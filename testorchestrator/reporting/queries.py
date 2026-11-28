@@ -22,6 +22,14 @@ from ..models import AuditEvent
 MAX_REPORT_ROWS = 5000
 MAX_CASE_ROWS = 500
 FLAKY_MIN_EXECUTED_RUNS = 3
+UNKNOWN_TRIGGER_DISCLOSURE = (
+    "unknown trigger origin is an explicit honest bucket for rows created "
+    "before durable trigger attribution or otherwise unattributable; it is "
+    "not treated as manual")
+TAG_SNAPSHOT_DISCLOSURE = (
+    "tag filters match immutable execution-snapshot tags only; legacy "
+    "repository-target rows without a tag snapshot are disclosed and do not "
+    "match tag filters")
 
 
 def _bounded_days(value):
@@ -193,6 +201,14 @@ def scoped_executions(user, filters, windowed=True, tz=None):
     return q, days
 
 
+def tag_snapshot_state(ex):
+    """present|missing|not-applicable for immutable source-target tag capture."""
+    st = ex.snapshot().get("source_target") or {}
+    if not (st.get("binding_id") or st.get("kind") or st.get("path")):
+        return "not-applicable"
+    return "present" if "tags" in st else "missing"
+
+
 def execution_summary(user, filters, tz=None):
     """Rows and aggregate cards for the first execution-summary report."""
     q, days = scoped_executions(user, filters, tz=tz)
@@ -218,6 +234,19 @@ def execution_summary(user, filters, tz=None):
             duration_sum += secs
             duration_count += 1
     avg_duration = duration_sum / duration_count if duration_count else None
+    st_binding = func.coalesce(func.json_extract(
+        Execution.snapshot_json, "$.source_target.binding_id"), "")
+    st_kind = func.coalesce(func.json_extract(
+        Execution.snapshot_json, "$.source_target.kind"), "")
+    st_path = func.coalesce(func.json_extract(
+        Execution.snapshot_json, "$.source_target.path"), "")
+    repo_target = or_(st_binding != "", st_kind != "", st_path != "")
+    tag_json = func.json_extract(Execution.snapshot_json,
+                                 "$.source_target.tags")
+    unknown_trigger_count = q.filter(
+        Execution.trigger_origin == "unknown").count()
+    missing_tag_snapshot_count = q.filter(repo_target,
+                                          tag_json.is_(None)).count()
     return {
         "generated_at": datetime.now(timezone.utc),
         "filters": _filter_snapshot(filters),
@@ -229,6 +258,10 @@ def execution_summary(user, filters, tz=None):
         "outcomes": {key(k): n for k, n in outcome_rows},
         "states": {key(k): n for k, n in state_rows},
         "avg_duration_s": round(float(avg_duration), 1) if avg_duration is not None else None,
+        "unknown_trigger_count": unknown_trigger_count,
+        "missing_tag_snapshot_count": missing_tag_snapshot_count,
+        "trigger_origin_disclosure": UNKNOWN_TRIGGER_DISCLOSURE,
+        "tag_snapshot_disclosure": TAG_SNAPSHOT_DISCLOSURE,
     }
 
 
@@ -1666,7 +1699,9 @@ def execution_csv(report):
     fields = ["execution_id", "project_id", "suite_id", "state", "outcome",
               "created_at_utc", "started_at_utc", "finished_at_utc",
               "created_by", "runner_id", "schedule_id", "source_ref",
-              "source_sha", "environment", "error_kind", "tz",
+              "source_sha", "environment", "error_kind", "trigger_origin",
+              "tag_snapshot_state", "trigger_origin_disclosure",
+              "tag_snapshot_disclosure", "tz",
               "generated_at_utc", "report_type", "total_executions",
               "truncated", "max_rows", "filters_json"]
     w = csv.DictWriter(out, fieldnames=fields)
@@ -1691,6 +1726,10 @@ def execution_csv(report):
             "source_sha": e.source_sha or "",
             "environment": _csv_safe(e.environment),
             "error_kind": _csv_safe(e.error_kind),
+            "trigger_origin": e.trigger_origin or "unknown",
+            "tag_snapshot_state": tag_snapshot_state(e),
+            "trigger_origin_disclosure": UNKNOWN_TRIGGER_DISCLOSURE,
+            "tag_snapshot_disclosure": TAG_SNAPSHOT_DISCLOSURE,
             "tz": "UTC",
             "generated_at_utc": generated,
             "report_type": "execution-summary",

@@ -41,7 +41,7 @@
   <div class="field"><label for="trigger">Trigger origin</label>
     <select name="trigger" id="trigger"><option value="">All origins</option>
       {% for trig in ("manual", "schedule", "api", "unknown") %}
-      <option value="{{ trig }}" {% if filters.get('trigger')==trig %}selected{% endif %}>{{ trig|capitalize }}</option>
+      <option value="{{ trig }}" {% if filters.get('trigger')==trig %}selected{% endif %}>{% if trig == 'unknown' %}Unknown / legacy{% else %}{{ trig|capitalize }}{% endif %}</option>
       {% endfor %}
     </select></div>
   <div class="field"><label for="tags">Tags</label>
@@ -87,7 +87,7 @@
   <div class="field"><label for="compare_b">Comparison set B</label>
     <input type="text" name="compare_b" id="compare_b" maxlength="1024" value="{{ compare_b }}"
            placeholder="trigger=manual&framework=pytest&days=30"></div>
-  <div class="field wide"><span class="muted"><small>Custom range uses local calendar days in your display timezone and overrides Period days when both dates are valid; maximum span 366 days. Framework attribution uses the immutable execution snapshot; framework-project filtering matches only executions created after that identity was snapshotted and never guesses overlapping historical roots.</small></span></div>
+  <div class="field wide"><span class="muted"><small>Custom range uses local calendar days in your display timezone and overrides Period days when both dates are valid; maximum span 366 days. Framework attribution uses the immutable execution snapshot; framework-project filtering matches only executions created after that identity was snapshotted and never guesses overlapping historical roots. <strong>unknown</strong> trigger origin is an explicit legacy/unattributed bucket, not manual. Tag filters match only immutable snapshot tags; legacy repository-target rows without tag snapshots are disclosed and excluded from tag matches.</small></span></div>
   <div class="form-actions"><button class="button" type="submit">Preview</button>
     <button class="button secondary" type="submit" name="format" value="csv">Export CSV</button>
     <a class="button ghost" href="{{ url_for('portal.reports') }}">Clear</a></div>
@@ -307,14 +307,16 @@
   <div class="metric"><span class="metric-value">{{ report.outcomes.get('incomplete',0) }}</span><span class="metric-label">incomplete</span></div>
   <div class="metric"><span class="metric-value">{{ report.avg_duration_s if report.avg_duration_s is not none else '—' }}</span><span class="metric-label">avg duration s</span></div>
 </div>
-<table class="data-table"><thead><tr><th>ID</th><th>Project</th><th>Suite</th><th>State</th><th>Outcome</th><th>Created</th><th>By</th><th>Environment</th></tr></thead><tbody>
+{% if report.unknown_trigger_count %}<p class="badge info">{{ report.unknown_trigger_count }} matching rows have explicit <strong>unknown</strong> trigger origin (legacy/unattributed, not manual).</p>{% endif %}
+{% if report.missing_tag_snapshot_count %}<p class="badge info">{{ report.missing_tag_snapshot_count }} matching repository-target rows have no immutable tag snapshot and cannot match tag filters.</p>{% endif %}
+<table class="data-table"><thead><tr><th>ID</th><th>Project</th><th>Suite</th><th>State</th><th>Outcome</th><th>Created</th><th>By</th><th>Trigger</th><th>Tag snapshot</th><th>Environment</th></tr></thead><tbody>
 {% for e in report.rows %}<tr>
 <td><a href="{{ url_for('portal.execution_detail', execution_id=e.id) }}"><code>{{ e.id[:8] }}</code></a></td>
 <td>{{ e.project.name if e.project }}</td><td>{{ e.snapshot().get('suite_name','') }}</td>
 <td><span class="badge {{ e.state.value }}">{{ e.state.value }}</span></td>
 <td><span class="badge outcome-{{ e.outcome.value }}">{{ e.outcome.value }}</span></td>
-<td>{{ e.created_at|localtime_short }}</td><td>{{ e.created_by }}</td><td>{{ e.environment or '—' }}</td>
-</tr>{% else %}<tr><td colspan="8" class="muted">No executions match the selected filters.</td></tr>{% endfor %}
+<td>{{ e.created_at|localtime_short }}</td><td>{{ e.created_by }}</td><td><span class="badge {% if e.trigger_origin == 'unknown' %}warn{% endif %}">{{ e.trigger_origin or 'unknown' }}</span></td><td>{{ tag_snapshot_state(e) }}</td><td>{{ e.environment or '—' }}</td>
+</tr>{% else %}<tr><td colspan="10" class="muted">No executions match the selected filters.</td></tr>{% endfor %}
 </tbody></table>
 {% endif %}
 {% endblock %}

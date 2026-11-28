@@ -1564,3 +1564,49 @@ def test_side_by_side_comparison_independent_scoped_sets_and_csv(app, client, lo
     assert "metric,set_a,set_b,delta_b_minus_a" in text
     assert "run_pass_rate,100.0,0.0,-100.0" in text
     assert "bogus" not in text
+
+
+def test_reports_disclose_unknown_trigger_and_missing_tag_snapshots(app, client, login_as):
+    with app.app_context():
+        p = Project(name="Disclosure")
+        db.session.add(p); db.session.flush()
+        now = datetime.now(timezone.utc)
+        legacy = _terminal(p, Outcome.PASSED, now)
+        legacy.trigger_origin = "unknown"
+        _merge_snapshot(legacy, source_target={
+            "binding_id": "b", "kind": "test", "path": "tests/test_old.py::test_old",
+            "framework": "pytest"})
+        manual = _terminal(p, Outcome.PASSED, now)
+        manual.trigger_origin = "manual"
+        _merge_snapshot(manual, source_target={
+            "binding_id": "b", "kind": "test", "path": "tests/test_new.py::test_new",
+            "framework": "pytest", "tags": "smoke"})
+        db.session.commit()
+        legacy_id, manual_id = legacy.id, manual.id
+    login_as("admin")
+    resp = client.get("/reports")
+    body = resp.data.decode()
+    assert resp.status_code == 200
+    assert "Unknown / legacy" in body
+    assert "1 matching rows have explicit" in body
+    assert "1 matching repository-target rows have no immutable tag snapshot" in body
+    assert "trigger origin is an explicit legacy/unattributed bucket" in body
+    assert "repository-target rows without tag snapshots" in body
+    assert legacy_id[:8] in body and manual_id[:8] in body
+    assert ">unknown</span>" in body
+    assert ">missing</td>" in body
+    assert ">present</td>" in body
+    # The explicit unknown filter remains selectable and returns only that bucket.
+    filtered = client.get("/reports?trigger=unknown")
+    filtered_body = filtered.data.decode()
+    assert legacy_id[:8] in filtered_body
+    assert manual_id[:8] not in filtered_body
+    csv_text = client.get("/reports?format=csv").data.decode()
+    assert "trigger_origin" in csv_text
+    assert "tag_snapshot_state" in csv_text
+    assert "trigger_origin_disclosure" in csv_text
+    assert "tag_snapshot_disclosure" in csv_text
+    assert f"{legacy_id}" in csv_text and ",unknown,missing," in csv_text
+    assert f"{manual_id}" in csv_text and ",manual,present," in csv_text
+    assert "not treated as manual" in csv_text
+    assert "do not match tag filters" in csv_text

@@ -304,7 +304,10 @@ use terminal logical-run semantics and identical metrics (run outcomes/rates,
 parsed case outcomes/rates, average and median duration); deltas are B−A,
 CSV export includes both filter snapshots, unknown keys are ignored through
 the same whitelist, and each set is independently constrained by the viewer's
-visible-project scope. This is deliberately not yet the shared
+visible-project scope. Execution-summary previews and CSV rows explicitly
+disclose unknown trigger attribution and missing immutable tag snapshots;
+unknown is a selectable explicit bucket, never silently folded into manual.
+This is deliberately not yet the shared
 saved-report-definition/share-link surface; those remain
 authorization-sensitive backlog work. Export-format dependency evaluation is
 now documented in `docs/reports-export-dependency-proposal.md`: fpdf2,
