@@ -109,6 +109,12 @@
 
 ### Documentation
 
+- **PostgreSQL application-database audit started.** Documented the existing
+  `TO_DATABASE_URI` entry point, SQLite-specific JSON/locking/updater risks,
+  migration verification requirements, and the unresolved owner-approved
+  driver dependency decision. PostgreSQL is not yet a supported production
+  database option and no driver dependency was added.
+
 - **Reports export dependency proposal.** Added an approval document covering
   fpdf2/python-docx/openpyxl, optional Kaleido+Chrome, existing Plotly usage,
   pinned versions and hashes, licenses including fpdf2 LGPL-3.0 obligations,
