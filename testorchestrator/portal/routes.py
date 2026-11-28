@@ -32,8 +32,8 @@ from ..execution import (ArtifactStore, DiscoveredItem, Execution,
                          Outcome, Plan, Project, Release,
                          Schedule, Suite, SuiteEntry, utcnow)
 from ..extensions import db
-from ..models import (Role, ReportDefinition, SavedReportFilter, User,
-                      record_audit)
+from ..models import (Role, ReportDefinition, ReportShareLink,
+                      SavedReportFilter, User, record_audit)
 from ..security import role_required
 from . import portal_bp
 from .. import results as results_mod
@@ -638,8 +638,104 @@ def edit_report_definition(definition_id):
                      definition.id)
         flash("Report definition updated.", "success")
         return redirect(url_for("portal.reports"))
+    links = ReportShareLink.query.filter_by(definition_id=definition.id).order_by(
+        ReportShareLink.created_at.desc()).all()
     return render_template("portal/report_definition_edit.html",
-                           definition=definition, plain_form=PlainForm())
+                           definition=definition, share_links=links,
+                           plain_form=PlainForm())
+
+
+def _share_token_hash(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+@portal_bp.route("/reports/definitions/<definition_id>/share-links/create", methods=["POST"])
+@login_required
+def create_report_share_link(definition_id):
+    """Create an expiring signed-in-user share grant; token shown once."""
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    definition = db.session.get(ReportDefinition, definition_id)
+    if definition is None or (
+            not _report_definition_visible(definition, current_user) and
+            not _report_definition_editable(definition, current_user)):
+        abort(404)
+    if not _report_definition_editable(definition, current_user):
+        abort(403)
+    try:
+        hours = int(request.form.get("expires_hours") or "168")
+    except ValueError:
+        hours = 168
+    hours = min(2160, max(1, hours))  # 1 hour through 90 days
+    import secrets
+    token = secrets.token_urlsafe(32)
+    link = ReportShareLink(
+        definition_id=definition.id,
+        owner_username=definition.owner_username,
+        token_hash=_share_token_hash(token),
+        expires_at=utcnow() + timedelta(hours=hours))
+    db.session.add(link)
+    db.session.commit()
+    record_audit(current_user.username, "report_share_link.created",
+                 f"{link.id} definition={definition.id}")
+    flash("Share link (shown once): " +
+          url_for("portal.open_report_share_link", token=token,
+                  _external=True), "success")
+    return redirect(url_for("portal.edit_report_definition",
+                            definition_id=definition.id))
+
+
+@portal_bp.route("/reports/shared/<token>")
+@login_required
+def open_report_share_link(token):
+    """Open an unexpired signed-in-user share link and audit access."""
+    link = ReportShareLink.query.filter_by(
+        token_hash=_share_token_hash(token)).first()
+    if link is None:
+        abort(404)
+    now = utcnow()
+    if link.revoked_at is not None:
+        record_audit(current_user.username, "report_share_link.denied",
+                     f"{link.id} revoked")
+        abort(410)
+    expires = link.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=now.tzinfo)
+    if expires <= now:
+        record_audit(current_user.username, "report_share_link.denied",
+                     f"{link.id} expired")
+        abort(410)
+    definition = db.session.get(ReportDefinition, link.definition_id)
+    if definition is None:
+        abort(404)
+    link.last_accessed_at = now
+    link.access_count = (link.access_count or 0) + 1
+    db.session.commit()
+    record_audit(current_user.username, "report_share_link.accessed",
+                 f"{link.id} definition={definition.id}")
+    return redirect(url_for("portal.reports") + "?" +
+                    _definition_query_string(definition))
+
+
+@portal_bp.route("/reports/share-links/<link_id>/revoke", methods=["POST"])
+@login_required
+def revoke_report_share_link(link_id):
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    link = db.session.get(ReportShareLink, link_id)
+    if link is None:
+        abort(404)
+    definition = db.session.get(ReportDefinition, link.definition_id)
+    if definition is None or not _report_definition_editable(definition,
+                                                             current_user):
+        abort(404)
+    if link.revoked_at is None:
+        link.revoked_at = utcnow()
+        db.session.commit()
+    record_audit(current_user.username, "report_share_link.revoked", link.id)
+    flash("Share link revoked.", "info")
+    return redirect(url_for("portal.edit_report_definition",
+                            definition_id=definition.id))
 
 
 @portal_bp.route("/reports/definitions/<definition_id>/duplicate", methods=["POST"])
@@ -679,6 +775,10 @@ def delete_report_definition(definition_id):
     if not _report_definition_editable(definition, current_user):
         abort(403)
     rid = definition.id
+    # Share grants are meaningless without their definition; remove only the
+    # dependent grant rows as part of the owner's explicit definition delete.
+    ReportShareLink.query.filter_by(definition_id=rid).delete(
+        synchronize_session=False)
     db.session.delete(definition)
     db.session.commit()
     record_audit(current_user.username, "report_definition.deleted", rid)
