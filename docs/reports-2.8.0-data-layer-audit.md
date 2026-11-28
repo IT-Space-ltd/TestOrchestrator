@@ -307,7 +307,12 @@ the same whitelist, and each set is independently constrained by the viewer's
 visible-project scope. Execution-summary previews and CSV rows explicitly
 disclose unknown trigger attribution and missing immutable tag snapshots;
 unknown is a selectable explicit bucket, never silently folded into manual.
-This is deliberately not yet the shared
+Plan, repository-collection and runtime filters are now first-class. Plan
+membership is read from the immutable execution snapshot rather than a new
+schema column; collection selection encodes the durable binding/path identity
+and matches the immutable snapshot binding/kind/path triple rather than
+mutable inventory rows; runtime filtering uses the execution's frozen
+runtime assignment. This is deliberately not yet the shared
 saved-report-definition/share-link surface; those remain
 authorization-sensitive backlog work. Export-format dependency evaluation is
 now documented in `docs/reports-export-dependency-proposal.md`: fpdf2,
