@@ -316,14 +316,21 @@ runtime assignment. The comparison builder no longer exposes raw query
 strings: users edit structured dimension/value rows, keys are whitelisted
 server-side, value suggestions are supplied for visible dimensions, at most
 16 rows per side are read, and legacy opaque comparison links are only a
-backward-compatible fallback. Reusable report definitions are now
+backward-compatible fallback. Reusable saved report definitions are now
 implemented as a separate authorization-aware surface rather than stretching
 private filter sets: definitions store a whitelisted report type and filter
-configuration, are private by default, may be shared with exactly one visible
-project only by Admin/Test Manager users, are visible/applicable only within
-that authorization boundary, and audit save/apply/delete actions. Comparison
-definitions round-trip structured A/B filter rows. Scheduled generation and
-expiring share links remain later authorization-sensitive slices. Export-format dependency evaluation is
+configuration as portable text JSON, are private by default, or are shared
+with all signed-in users (never anonymous). The UI separates My reports from
+Shared reports and supports open, rename/edit metadata, duplicate/save-a-copy,
+update filters, and delete. Only the owner and Admins can edit or delete the
+original. Viewer project scope is enforced when the definition runs, so a
+shared definition cannot expose hidden projects; unsupported stored filters
+are dropped and disclosed. Create, publish, edit, delete, and definition
+export actions are audited. Existing private filter-set rows are copied into
+private definitions by migration `c5d6e7f8a9b0`; the legacy table is retained
+as the additive pre-migration backup copy. Comparison definitions round-trip
+structured A/B filter rows. Scheduled generation and expiring share links
+remain later authorization-sensitive slices. Export-format dependency evaluation is
 now documented in `docs/reports-export-dependency-proposal.md`: fpdf2,
 python-docx, openpyxl, optional Kaleido/Chrome, pinned hashes, licenses,
 installer impact, security controls, and an isolated proof of concept. That

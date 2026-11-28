@@ -1132,9 +1132,11 @@ def test_saved_report_filters_render_on_reports_page(app, client, login_as):
         db.session.commit()
     login_as("admin")
     body = client.get("/reports").data.decode()
-    assert "Saved filter sets" in body
-    assert "mine" in body
-    assert "Apply" in body
+    assert "Saved reports" in body
+    # Legacy rows are backup data only; migrated copies appear as report
+    # definitions rather than a separate filter-set management surface.
+    assert "mine" not in body
+    assert "My reports" in body
 
 
 def test_reports_exposes_scoped_suite_runner_schedule_filters(app, client, login_as):
@@ -1740,77 +1742,208 @@ def test_plan_collection_and_runtime_filters_compose_raw_logical_and_ui(app, cli
     assert other_collection.id[:8] not in body
 
 
-def test_report_definitions_private_save_apply_sanitize_and_owner_scope(app, client, login_as):
-    login_as("admin")
-    payload = json.dumps({
-        "report_type": "trends",
-        "filters": {"outcome": "failed", "evil": "x", "days": "14"},
-        "filters_b": {"ignored": "because-not-comparison"}})
+def _definition_payload(report_type="execution-summary", filters=None,
+                        filters_b=None):
+    payload = {"report_type": report_type,
+               "filters": filters or {"days": "14"}}
+    if filters_b is not None:
+        payload["filters_b"] = filters_b
+    return json.dumps(payload)
+
+
+def test_saved_reports_private_isolation_shared_visibility_and_crud(app, client, login_as):
+    login_as("po")
     resp = client.post("/reports/definitions/save", data={
-        "definition_name": "failed trend",
-        "description": "private trend",
+        "definition_name": "po private",
+        "description": "private report",
         "scope": "private",
-        "config_json": payload})
+        "config_json": _definition_payload(
+            "trends", {"days": "14", "outcome": "failed", "evil": "x"})})
     assert resp.status_code == 302
     with app.app_context():
-        rd = ReportDefinition.query.filter_by(name="failed trend").one()
-        assert rd.owner_username == "admin"
-        assert rd.scope == "private"
-        assert rd.project_id is None
-        assert rd.report_type == "trends"
-        assert rd.config()["filters"] == {"days": "14", "outcome": "failed"}
-        assert "filters_b" not in rd.config()
-        rid = rd.id
-    resp = client.get(f"/reports/definitions/{rid}/apply")
-    assert resp.status_code == 302
-    assert "report_type=trends" in resp.headers["Location"]
-    assert "outcome=failed" in resp.headers["Location"]
-    assert "evil" not in resp.headers["Location"]
-    login_as("po")
-    assert client.get(f"/reports/definitions/{rid}/apply").status_code == 404
-
-
-def test_report_definitions_project_share_access_and_comparison_apply(app, client, login_as):
-    with app.app_context():
-        p = Project(name="DefinitionShared")
-        db.session.add(p); db.session.commit()
-        po = User.query.filter_by(username="po").one()
-        po.set_assigned_projects([p.id]); db.session.commit()
-        pid = p.id
-    login_as("po")
-    resp = client.post("/reports/definitions/save", data={
-        "definition_name": "po shared", "scope": "project",
-        "project_id": pid, "config_json": "{}"})
-    assert resp.status_code == 403
-    login_as("admin")
-    payload = json.dumps({
-        "report_type": "comparison",
-        "filters": {"trigger": "manual", "days": "30"},
-        "filters_b": {"trigger": "api", "days": "30"}})
-    resp = client.post("/reports/definitions/save", data={
-        "definition_name": "api versus manual",
-        "description": "shared comparison",
-        "scope": "project", "project_id": pid,
-        "config_json": payload})
-    assert resp.status_code == 302
-    with app.app_context():
-        rd = ReportDefinition.query.filter_by(name="api versus manual").one()
-        rid = rd.id
+        private_rd = ReportDefinition.query.filter_by(name="po private").one()
+        assert private_rd.owner_username == "po"
+        assert private_rd.scope == "private"
+        assert private_rd.report_type == "trends"
+        assert private_rd.config()["filters"] == {"days": "14", "outcome": "failed"}
+        assert "evil" not in private_rd.config()["filters"]
+        private_id = private_rd.id
     login_as("tester")
-    assert client.get(f"/reports/definitions/{rid}/apply").status_code == 404
+    assert client.get(f"/reports/definitions/{private_id}/apply").status_code == 404
+    assert client.post(f"/reports/definitions/{private_id}/delete").status_code == 404
+
     login_as("po")
+    resp = client.post("/reports/definitions/save", data={
+        "definition_name": "team shared", "scope": "shared",
+        "config_json": _definition_payload(
+            "comparison", {"trigger": "manual", "days": "30"},
+            {"trigger": "api", "days": "30"})})
+    assert resp.status_code == 302
+    with app.app_context():
+        shared = ReportDefinition.query.filter_by(name="team shared").one()
+        shared_id = shared.id
+    login_as("tester")
     page = client.get("/reports").data.decode()
-    assert "api versus manual" in page
-    resp = client.get(f"/reports/definitions/{rid}/apply")
+    assert "team shared" in page and "Shared reports" in page
+    resp = client.get(f"/reports/definitions/{shared_id}/apply")
     assert resp.status_code == 302
     loc = resp.headers["Location"]
     assert "report_type=comparison" in loc
     assert "a_key=trigger" in loc and "a_value=manual" in loc
     assert "b_key=trigger" in loc and "b_value=api" in loc
-    assert client.get(resp.headers["Location"]).status_code == 200
+    assert "definition_id=" in loc
+    assert client.get(loc).status_code == 200
+
+    # Non-owner/non-admin can open and copy, but cannot edit/delete the original.
+    assert client.get(f"/reports/definitions/{shared_id}/edit").status_code == 403
+    assert client.post(f"/reports/definitions/{shared_id}/delete").status_code == 403
+    assert client.post(f"/reports/definitions/{shared_id}/update", data={
+        "config_json": "{}"}).status_code == 403
+    resp = client.post(f"/reports/definitions/{shared_id}/duplicate")
+    assert resp.status_code == 302
+    with app.app_context():
+        copy = ReportDefinition.query.filter_by(
+            owner_username="tester", name="Copy of team shared").one()
+        assert copy.scope == "private"
+        copy_id = copy.id
+    # Owner rename/edit/publish path.
+    login_as("po")
+    resp = client.post(f"/reports/definitions/{copy_id}/edit", data={
+        "name": "nope", "scope": "private"}, follow_redirects=False)
+    assert resp.status_code == 404
+    resp = client.post(f"/reports/definitions/{shared_id}/edit", data={
+        "name": "team shared renamed", "description": "renamed",
+        "scope": "shared"})
+    assert resp.status_code == 302
+    with app.app_context():
+        rd = db.session.get(ReportDefinition, shared_id)
+        assert rd.name == "team shared renamed"
+        assert rd.description == "renamed"
+        actions = {a.event for a in AuditEvent.query.all()}
+        assert "report_definition.created" in actions
+        assert "report_definition.published" in actions
+        assert "report_definition.edited" in actions
+    # Admin can edit/delete another user's private or shared definition.
+    login_as("admin")
+    assert client.get(f"/reports/definitions/{private_id}/edit").status_code == 200
+    assert client.post(f"/reports/definitions/{private_id}/delete").status_code == 302
+    assert client.post(f"/reports/definitions/{shared_id}/edit", data={
+        "name": "admin renamed shared", "scope": "shared"}).status_code == 302
+    assert client.post(f"/reports/definitions/{shared_id}/delete").status_code == 302
+    with app.app_context():
+        assert db.session.get(ReportDefinition, shared_id) is None
+        assert "report_definition.deleted" in {
+            a.event for a in AuditEvent.query.all()}
 
 
-def test_report_definitions_migration_upgrade_downgrade(tmp_path):
+def test_saved_report_update_open_export_and_scope_enforced_at_runtime(app, client, login_as):
+    with app.app_context():
+        visible = Project(name="ReportVisible")
+        hidden = Project(name="ReportHidden")
+        db.session.add_all([visible, hidden]); db.session.commit()
+        po = User.query.filter_by(username="po").one()
+        po.set_assigned_projects([visible.id]); db.session.commit()
+        _mk_exec(hidden, Outcome.FAILED)
+        hidden_id = hidden.id
+    login_as("po")
+    payload = _definition_payload(
+        "execution-summary", {"days": "30", "project_id": hidden_id})
+    resp = client.post("/reports/definitions/save", data={
+        "definition_name": "widening attempt", "scope": "shared",
+        "config_json": payload})
+    assert resp.status_code == 302
+    with app.app_context():
+        rd = ReportDefinition.query.filter_by(name="widening attempt").one()
+        rid = rd.id
+    login_as("tester")
+    resp = client.get(f"/reports/definitions/{rid}/apply")
+    assert resp.status_code == 302
+    page_resp = client.get(resp.headers["Location"])
+    assert page_resp.status_code == 200
+    page = page_resp.data.decode()
+    # The stored hidden project filter must not widen the viewer's runtime scope.
+    assert '<span class="metric-value">0</span>' in page
+    assert "ReportHidden" not in page
+    csv_resp = client.get(resp.headers["Location"] + "&format=csv")
+    assert csv_resp.status_code == 200
+    with app.app_context():
+        assert "report_definition.export" in {
+            a.event for a in AuditEvent.query.all()}
+
+    # Open the report, alter filters through the UI state, and update it.
+    login_as("po")
+    updated = _definition_payload(
+        "execution-summary", {"days": "7", "outcome": "failed"})
+    resp = client.post(f"/reports/definitions/{rid}/update", data={
+        "config_json": updated})
+    assert resp.status_code == 302
+    assert "outcome=failed" in resp.headers["Location"]
+    with app.app_context():
+        rd = db.session.get(ReportDefinition, rid)
+        assert rd.config()["filters"] == {"days": "7", "outcome": "failed"}
+
+
+def test_saved_report_ui_config_preserves_report_type(app, client, login_as):
+    login_as("po")
+    page = client.get("/reports?report_type=trends&days=14").data.decode()
+    marker = 'name="config_json" value="'
+    assert marker in page
+    encoded = page.split(marker, 1)[1].split('"', 1)[0]
+    import html
+    embedded = json.loads(html.unescape(encoded))
+    assert embedded["report_type"] == "trends"
+    assert embedded["filters"]["days"] == "14"
+
+
+def test_saved_report_malformed_json_duplicate_names_and_dropped_filter_disclosure(app, client, login_as):
+    login_as("po")
+    with app.app_context():
+        before = ReportDefinition.query.count()
+    resp = client.post("/reports/definitions/save", data={
+        "definition_name": "broken", "scope": "private",
+        "config_json": "{not-json"}, follow_redirects=True)
+    assert resp.status_code == 200
+    assert b"malformed JSON" in resp.data
+    with app.app_context():
+        assert ReportDefinition.query.count() == before
+
+    resp = client.post("/reports/definitions/save", data={
+        "definition_name": "valid", "scope": "private",
+        "config_json": _definition_payload(
+            "execution-summary", {"days": "14", "unsupported_future_key": "x"})},
+        follow_redirects=True)
+    assert b"unsupported" in resp.data or b"dropped" in resp.data
+    with app.app_context():
+        rd = ReportDefinition.query.filter_by(name="valid").one()
+        rid = rd.id
+    resp = client.post("/reports/definitions/save", data={
+        "definition_name": "valid", "scope": "private",
+        "config_json": "{}"}, follow_redirects=True)
+    assert b"already exists" in resp.data
+    with app.app_context():
+        assert ReportDefinition.query.filter_by(owner_username="po", name="valid").count() == 1
+
+    # Simulate a definition written by a future version with now-unknown keys;
+    # opening discloses what was dropped instead of silently reinterpreting it.
+    with app.app_context():
+        rd = db.session.get(ReportDefinition, rid)
+        rd.config_json = json.dumps({
+            "report_type": "execution-summary",
+            "filters": {"days": "14", "future_filter": "yes"}})
+        db.session.commit()
+    resp = client.get(f"/reports/definitions/{rid}/apply", follow_redirects=True)
+    assert b"future_filter" in resp.data
+    assert b"dropped" in resp.data
+    with app.app_context():
+        rd = db.session.get(ReportDefinition, rid)
+        rd.config_json = "{malformed"
+        db.session.commit()
+    resp = client.get(f"/reports/definitions/{rid}/apply", follow_redirects=True)
+    assert resp.status_code == 200
+    assert b"malformed definition JSON" in resp.data
+
+
+def test_report_definitions_migration_folds_filter_sets_upgrade_downgrade(tmp_path):
     import sqlalchemy as sa
     from pathlib import Path
     from flask_migrate import downgrade, upgrade
@@ -1820,21 +1953,45 @@ def test_report_definitions_migration_upgrade_downgrade(tmp_path):
     app = make_app(tmp_path, "report-definitions.db")
     with app.app_context():
         upgrade(directory=migrations, revision="b4c5d6e7f8a9")
-    eng = sa.create_engine(f"sqlite:///{tmp_path / 'report-definitions.db'}")
+    db_file = tmp_path / "report-definitions.db"
+    eng = sa.create_engine(f"sqlite:///{db_file}")
+    now = datetime.now(timezone.utc).replace(microsecond=0)
     with eng.begin() as c:
         tables = {r[0] for r in c.execute(sa.text(
             "SELECT name FROM sqlite_master WHERE type='table'"))}
         assert "report_definitions" not in tables
+        c.execute(sa.text(
+            "INSERT INTO saved_report_filters "
+            "(id, username, name, filters_json, created_at, updated_at) "
+            "VALUES (:id, :username, :name, :filters, :created, :updated)"),
+            {"id": "legacy-filter-1", "username": "po", "name": "legacy mine",
+             "filters": json.dumps({"days": "21", "outcome": "failed"}),
+             "created": now, "updated": now})
     with app.app_context():
         upgrade(directory=migrations, revision="c5d6e7f8a9b0")
     with eng.begin() as c:
         cols = {r[1] for r in c.execute(sa.text(
             "PRAGMA table_info(report_definitions)"))}
-        assert {"id", "name", "scope", "owner_username", "project_id",
-                "config_json", "report_type"}.issubset(cols)
+        assert {"id", "name", "description", "scope", "owner_username",
+                "config_json", "report_type", "created_at",
+                "updated_at"}.issubset(cols)
+        assert "project_id" not in cols
+        row = c.execute(sa.text(
+            "SELECT name, scope, owner_username, report_type, config_json "
+            "FROM report_definitions WHERE owner_username='po'")).mappings().one()
+        assert row["name"] == "legacy mine"
+        assert row["scope"] == "private"
+        assert row["report_type"] == "execution-summary"
+        config = json.loads(row["config_json"])
+        assert config["filters"] == {"days": "21", "outcome": "failed"}
+        # Folding is additive: the pre-migration table/data remains as backup.
+        assert c.execute(sa.text(
+            "SELECT COUNT(*) FROM saved_report_filters")).scalar_one() == 1
     with app.app_context():
         downgrade(directory=migrations, revision="b4c5d6e7f8a9")
     with eng.begin() as c:
         tables = {r[0] for r in c.execute(sa.text(
             "SELECT name FROM sqlite_master WHERE type='table'"))}
         assert "report_definitions" not in tables
+        assert c.execute(sa.text(
+            "SELECT COUNT(*) FROM saved_report_filters")).scalar_one() == 1

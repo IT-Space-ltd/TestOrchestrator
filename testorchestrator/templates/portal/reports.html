@@ -3,8 +3,14 @@
 {% block content_class %}content-wide{% endblock %}
 {% block content %}
 <h1>Reports</h1>
-<p class="muted">Build and export report previews. Additional report types, saved definitions and PDF/docx/xlsx exports are later 2.8.0 slices.</p>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+<p class="muted">Build and export report previews. Additional report types and PDF/docx/xlsx exports are later 2.8.0 slices.</p>
 <form method="get" class="filter-bar card">
+  {% if active_definition %}<input type="hidden" name="definition_id" value="{{ active_definition.id }}">{% endif %}
   <div class="field"><label for="report_type">Report type</label>
     <select name="report_type" id="report_type">
       <option value="execution-summary" {% if report_type=='execution-summary' %}selected{% endif %}>Execution summary</option>
@@ -137,66 +143,67 @@
     <a class="button ghost" href="{{ url_for('portal.reports') }}">Clear</a></div>
 </form>
 
-<details class="card saved-filters">
-  <summary class="button secondary sm">Saved filter sets</summary>
-  <div class="saved-filter-grid">
-    <form method="post" action="{{ url_for('portal.save_report_filter') }}" class="inline-form">
-      {{ plain_form.csrf_token }}
-      <input type="hidden" name="filters_json" value="{{ filters|tojson }}">
-      <label for="filter_name">Save current filters as</label>
-      <input type="text" id="filter_name" name="filter_name" maxlength="128" required>
-      <button class="button secondary sm" type="submit">Save</button>
-    </form>
-    {% if saved_filters %}
-    <table class="data-table"><thead><tr><th>Name</th><th>Filters</th><th>Actions</th></tr></thead><tbody>
-      {% for sf in saved_filters %}<tr>
-        <td>{{ sf.name }}</td>
-        <td><code>{{ sf.filters_json }}</code></td>
-        <td><a class="button ghost sm" href="{{ url_for('portal.apply_report_filter', filter_id=sf.id) }}">Apply</a>
-          <form method="post" action="{{ url_for('portal.delete_report_filter', filter_id=sf.id) }}" class="inline" data-confirm="Delete this saved filter?">
-            {{ plain_form.csrf_token }}<button class="button secondary sm" type="submit">Delete</button></form></td>
-      </tr>{% endfor %}
-    </tbody></table>
-    {% else %}<p class="muted">No saved filter sets yet. Filters are private to your user; shared report definitions are a later slice.</p>{% endif %}
-  </div>
-</details>
-
 <details class="card report-definitions">
-  <summary class="button secondary sm">Saved report definitions</summary>
+  <summary class="button secondary sm">Saved reports</summary>
   <div class="saved-filter-grid">
+    {% if active_definition %}
+    <section class="card"><h2>Opened report: {{ active_definition.name }}</h2>
+      <p class="muted">Adjust filters in the report form, then update the saved definition. Project scoping is still enforced when the report runs.</p>
+      {% if active_definition.owner_username == current_user.username or current_user.role.value == 'admin' %}
+      <form method="post" action="{{ url_for('portal.update_report_definition', definition_id=active_definition.id) }}" class="inline-form">
+        {{ plain_form.csrf_token }}
+        <input type="hidden" name="config_json" value="{{ definition_config_json }}">
+        <button class="button secondary sm" type="submit">Update saved filters</button>
+      </form>
+      {% endif %}
+    </section>
+    {% endif %}
     <form method="post" action="{{ url_for('portal.save_report_definition') }}" class="inline-form">
       {{ plain_form.csrf_token }}
       <input type="hidden" name="config_json" value="{{ definition_config_json }}">
       <label for="definition_name">Save current report as</label>
       <input type="text" id="definition_name" name="definition_name" maxlength="128" required>
       <input type="text" name="description" maxlength="1000" placeholder="description (optional)">
-      <label for="definition_scope">Scope</label>
+      <label for="definition_scope">Visibility</label>
       <select id="definition_scope" name="scope">
-        <option value="private">Private to me</option>
-        {% if current_user.role.value in ('admin', 'test_manager') %}<option value="project">Shared with one project</option>{% endif %}
+        <option value="private">Private to me (default)</option>
+        <option value="shared">Shared with all signed-in users</option>
       </select>
-      {% if current_user.role.value in ('admin', 'test_manager') %}
-      <label for="definition_project">Project share</label>
-      <select id="definition_project" name="project_id">
-        {% for p in projects %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
-      </select>
-      {% endif %}
-      <button class="button secondary sm" type="submit">Save definition</button>
+      <button class="button secondary sm" type="submit">Save report</button>
     </form>
-    {% if report_definitions %}
-    <table class="data-table"><thead><tr><th>Name</th><th>Type</th><th>Scope</th><th>Owner</th><th>Description</th><th>Actions</th></tr></thead><tbody>
-      {% for rd in report_definitions %}<tr>
-        <td>{{ rd.name }}</td><td>{{ rd.report_type }}</td>
-        <td>{{ rd.scope }}{% if rd.scope == 'project' %} · {{ rd.project_id[:8] }}{% endif %}</td>
-        <td>{{ rd.owner_username }}</td><td>{{ rd.description }}</td>
-        <td><a class="button ghost sm" href="{{ url_for('portal.apply_report_definition', definition_id=rd.id) }}">Apply</a>
-          {% if rd.owner_username == current_user.username or current_user.role.value == 'admin' %}
+    <p class="muted"><small>Shared means authenticated signed-in users only — never anonymous access. The viewer's project scope is evaluated when the report is opened; hidden projects remain hidden.</small></p>
+
+    <h2>My reports</h2>
+    {% if my_report_definitions %}
+    <table class="data-table"><thead><tr><th>Name</th><th>Type</th><th>Visibility</th><th>Description</th><th>Actions</th></tr></thead><tbody>
+      {% for rd in my_report_definitions %}<tr>
+        <td>{{ rd.name }}</td><td>{{ rd.report_type }}</td><td>{{ rd.scope }}</td><td>{{ rd.description }}</td>
+        <td><a class="button ghost sm" href="{{ url_for('portal.apply_report_definition', definition_id=rd.id) }}">Open</a>
+          <a class="button ghost sm" href="{{ url_for('portal.edit_report_definition', definition_id=rd.id) }}">Rename/edit</a>
+          <form method="post" action="{{ url_for('portal.duplicate_report_definition', definition_id=rd.id) }}" class="inline">
+            {{ plain_form.csrf_token }}<button class="button ghost sm" type="submit">Save a copy</button></form>
+          <form method="post" action="{{ url_for('portal.delete_report_definition', definition_id=rd.id) }}" class="inline" data-confirm="Delete this report definition?">
+            {{ plain_form.csrf_token }}<button class="button secondary sm" type="submit">Delete</button></form></td>
+      </tr>{% endfor %}
+    </tbody></table>
+    {% else %}<p class="muted">No private or shared reports owned by you yet.</p>{% endif %}
+
+    <h2>Shared reports</h2>
+    {% if shared_report_definitions %}
+    <table class="data-table"><thead><tr><th>Name</th><th>Type</th><th>Owner</th><th>Description</th><th>Actions</th></tr></thead><tbody>
+      {% for rd in shared_report_definitions %}<tr>
+        <td>{{ rd.name }}</td><td>{{ rd.report_type }}</td><td>{{ rd.owner_username }}</td><td>{{ rd.description }}</td>
+        <td><a class="button ghost sm" href="{{ url_for('portal.apply_report_definition', definition_id=rd.id) }}">Open</a>
+          <form method="post" action="{{ url_for('portal.duplicate_report_definition', definition_id=rd.id) }}" class="inline">
+            {{ plain_form.csrf_token }}<button class="button ghost sm" type="submit">Save a copy</button></form>
+          {% if current_user.role.value == 'admin' %}
+          <a class="button ghost sm" href="{{ url_for('portal.edit_report_definition', definition_id=rd.id) }}">Rename/edit</a>
           <form method="post" action="{{ url_for('portal.delete_report_definition', definition_id=rd.id) }}" class="inline" data-confirm="Delete this report definition?">
             {{ plain_form.csrf_token }}<button class="button secondary sm" type="submit">Delete</button></form>
           {% endif %}</td>
       </tr>{% endfor %}
     </tbody></table>
-    {% else %}<p class="muted">No report definitions yet. Private definitions are visible only to their owner; project-shared definitions are visible only to users authorized for that project.</p>{% endif %}
+    {% else %}<p class="muted">No reports shared by other signed-in users.</p>{% endif %}
   </div>
 </details>
 

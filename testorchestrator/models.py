@@ -169,8 +169,8 @@ class SavedReportFilter(db.Model):
 class ReportDefinition(db.Model):
     """Reusable Reports-menu definition.
 
-    ``scope`` is private (owner only) or project (visible to users authorized
-    for ``project_id``). Configuration remains whitelisted/validated at the
+    ``scope`` is private (owner only) or shared (all signed-in users; never
+    anonymous). Configuration remains whitelisted/validated at the
     application boundary because this object is an authorization surface.
     """
 
@@ -184,10 +184,9 @@ class ReportDefinition(db.Model):
     description = db.Column(db.Text, nullable=False, default="")
     report_type = db.Column(db.String(40), nullable=False,
                             default="execution-summary")
-    scope = db.Column(db.String(16), nullable=False, default="private")
+    scope = db.Column(db.String(16), nullable=False, default="private",
+                      index=True)
     owner_username = db.Column(db.String(64), nullable=False, index=True)
-    project_id = db.Column(db.String(32), db.ForeignKey("projects.id"),
-                           nullable=True, index=True)
     config_json = db.Column(db.Text, nullable=False, default="{}")
     created_at = db.Column(
         db.DateTime(timezone=True), nullable=False,

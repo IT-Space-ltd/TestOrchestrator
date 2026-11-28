@@ -251,10 +251,20 @@ def reports():
                                    tz=_utz.user_zone(current_user))
         csv_body = execution_csv(report)
         csv_name = "testorchestrator-execution-summary.csv"
+    active_definition = None
+    active_definition_id = (request.args.get("definition_id") or "").strip()
+    if active_definition_id:
+        candidate = db.session.get(ReportDefinition, active_definition_id)
+        if candidate is not None and _report_definition_visible(
+                candidate, current_user):
+            active_definition = candidate
     if request.args.get("format") == "csv":
         record_audit(current_user.username, "report.export",
                      f"{report_type}-csv rows={len(report['rows'])} "
                      f"total={report['total']}")
+        if active_definition is not None:
+            record_audit(current_user.username,
+                         "report_definition.export", active_definition.id)
         return Response(
             csv_body, mimetype="text/csv",
             headers={"Content-Disposition":
@@ -267,9 +277,10 @@ def reports():
         comparison_rows_a.append({"key": "", "value": ""})
         comparison_rows_b.append({"key": "", "value": ""})
     if report_type == "comparison":
-        definition_config = {"filters": filters_a, "filters_b": filters_b}
+        definition_config = {"report_type": report_type,
+                             "filters": filters_a, "filters_b": filters_b}
     else:
-        definition_config = {"filters": filters}
+        definition_config = {"report_type": report_type, "filters": filters}
     definition_config_json = json.dumps(definition_config, sort_keys=True)
     ids = set(visible_project_ids(current_user))
     from ..execution import Runner
@@ -299,9 +310,16 @@ def reports():
                 "path": item.path,
                 "framework": item.framework or "unknown",
             })
-    report_definitions = sorted(
-        (rd for rd in ReportDefinition.query.all()
-         if _report_definition_visible(rd, current_user)),
+    visible_definitions = [rd for rd in ReportDefinition.query.all()
+                           if _report_definition_visible(rd, current_user)]
+    my_report_definitions = sorted(
+        (rd for rd in visible_definitions
+         if rd.owner_username == current_user.username),
+        key=lambda rd: rd.name.lower())
+    shared_report_definitions = sorted(
+        (rd for rd in visible_definitions
+         if rd.scope == "shared" and
+         rd.owner_username != current_user.username),
         key=lambda rd: rd.name.lower())
     return render_template(
         "portal/reports.html", report=report, report_type=report_type,
@@ -336,7 +354,9 @@ def reports():
         saved_filters=SavedReportFilter.query.filter_by(
             username=current_user.username).order_by(
                 SavedReportFilter.name).all(),
-        report_definitions=report_definitions,
+        my_report_definitions=my_report_definitions,
+        shared_report_definitions=shared_report_definitions,
+        active_definition=active_definition,
         definition_config_json=definition_config_json,
         plain_form=PlainForm())
 
@@ -349,13 +369,25 @@ _REPORT_FILTER_KEYS = ("project_id", "days", "from_date", "to_date", "state",
                        "runtime_id")
 
 
-def _clean_report_filters(raw):
-    """Whitelist and size-limit saved report filter values."""
+def _clean_report_filters_with_dropped(raw):
+    """Whitelist/size-limit filters and report unsupported keys honestly."""
+    dropped = []
+    if not isinstance(raw, dict):
+        return {}, ["malformed filter object"]
+    for key in raw:
+        if key not in _REPORT_FILTER_KEYS:
+            dropped.append(str(key)[:80])
     clean = {}
     for key in _REPORT_FILTER_KEYS:
         value = str((raw or {}).get(key, ""))[:1024].strip()
         if value:
             clean[key] = value
+    return clean, dropped
+
+
+def _clean_report_filters(raw):
+    """Whitelist and size-limit saved report filter values."""
+    clean, _dropped = _clean_report_filters_with_dropped(raw)
     return clean
 
 
@@ -384,36 +416,67 @@ def _comparison_filters(prefix):
 
 
 def _report_definition_visible(definition, user):
-    if definition.scope == "private":
-        return definition.owner_username == user.username
-    return (definition.scope == "project" and bool(definition.project_id)
-            and user.project_allowed(definition.project_id))
+    """Shared means signed-in users only; private means owner only."""
+    if definition.scope == "shared":
+        return True
+    return (definition.scope == "private" and
+            definition.owner_username == user.username)
 
 
-def _clean_definition_config(raw):
-    """Validate a saved report definition config without trusting JSON keys."""
+def _report_definition_editable(definition, user):
+    return (definition.owner_username == user.username or
+            user.role == Role.ADMIN)
+
+
+def _clean_definition_config_details(raw):
+    """Validate definition config and return (config, dropped disclosures)."""
+    dropped = []
     if not isinstance(raw, dict):
         raw = {}
+        dropped.append("malformed definition object")
     report_type = str(raw.get("report_type") or "execution-summary")
     if report_type not in _REPORT_TYPES:
+        dropped.append(f"unsupported report type {report_type[:80]!r}")
         report_type = "execution-summary"
-    filters = _clean_report_filters(raw.get("filters") or {})
+    filters, filter_dropped = _clean_report_filters_with_dropped(
+        raw.get("filters") or {})
+    dropped.extend(f"filters.{key}" for key in filter_dropped)
     filters.setdefault("days", "30")
     config = {"report_type": report_type, "filters": filters}
     if report_type == "comparison":
-        filters_b = _clean_report_filters(raw.get("filters_b") or {})
+        filters_b, dropped_b = _clean_report_filters_with_dropped(
+            raw.get("filters_b") or {})
+        dropped.extend(f"filters_b.{key}" for key in dropped_b)
         filters_b.setdefault("days", "30")
         config["filters_b"] = filters_b
+    elif raw.get("filters_b") is not None:
+        dropped.append("filters_b (not used outside comparison)")
+    return config, dropped
+
+
+def _clean_definition_config(raw):
+    config, _dropped = _clean_definition_config_details(raw)
     return config
+
+
+def _stored_definition_config_details(definition):
+    try:
+        raw = json.loads(definition.config_json or "{}")
+    except (TypeError, ValueError):
+        config, dropped = _clean_definition_config_details(
+            {"report_type": definition.report_type})
+        return config, ["malformed definition JSON"] + dropped
+    return _clean_definition_config_details(raw)
 
 
 def _definition_query_string(definition):
     from urllib.parse import urlencode
-    config = _clean_definition_config(definition.config())
+    config, _dropped = _stored_definition_config_details(definition)
     report_type = (definition.report_type
                    if definition.report_type in _REPORT_TYPES
                    else "execution-summary")
-    params = [("report_type", report_type)]
+    params = [("report_type", report_type),
+              ("definition_id", definition.id)]
     if report_type == "comparison":
         for key, value in config["filters"].items():
             params.extend((("a_key", key), ("a_value", value)))
@@ -424,46 +487,67 @@ def _definition_query_string(definition):
     return urlencode(params)
 
 
+def _definition_form_config():
+    """Parse posted config JSON; returns (config, dropped, malformed)."""
+    try:
+        raw = json.loads(request.form.get("config_json") or "{}")
+    except (TypeError, ValueError):
+        return None, ["malformed definition JSON"], True
+    config, dropped = _clean_definition_config_details(raw)
+    return config, dropped, False
+
+
+def _unique_copy_name(username, base):
+    stem = ("Copy of " + base)[:112]
+    candidate = stem[:128]
+    n = 2
+    while ReportDefinition.query.filter_by(
+            owner_username=username, name=candidate).first() is not None:
+        suffix = f" ({n})"
+        candidate = (stem[:128 - len(suffix)] + suffix)
+        n += 1
+    return candidate
+
+
 @portal_bp.route("/reports/definitions/save", methods=["POST"])
 @login_required
 def save_report_definition():
+    """Create a private/shared definition; never overwrite implicitly."""
     if not PlainForm().validate_on_submit():
         abort(400)
     name = (request.form.get("definition_name") or "").strip()[:128]
     description = (request.form.get("description") or "").strip()[:1000]
     scope = (request.form.get("scope") or "private").strip()
-    project_id = (request.form.get("project_id") or "").strip()
     if not name:
         flash("Report definition name is required.", "error")
         return redirect(url_for("portal.reports"))
-    if scope not in ("private", "project"):
+    if scope not in ("private", "shared"):
         abort(400)
-    if scope == "project":
-        if current_user.role not in EDIT_ROLES or not project_id or \
-                not current_user.project_allowed(project_id):
-            abort(403)
-    else:
-        project_id = None
-    try:
-        raw = json.loads(request.form.get("config_json") or "{}")
-    except (TypeError, ValueError):
-        raw = {}
-    config = _clean_definition_config(raw)
+    if ReportDefinition.query.filter_by(
+            owner_username=current_user.username, name=name).first():
+        flash("A report definition with that name already exists; use save a copy or rename it.", "error")
+        return redirect(url_for("portal.reports"))
+    config, dropped, malformed = _definition_form_config()
+    if malformed:
+        flash("Report definition was not saved: malformed JSON configuration.", "error")
+        return redirect(url_for("portal.reports"))
     report_type = config["report_type"]
-    definition = ReportDefinition.query.filter_by(
-        owner_username=current_user.username, name=name).first()
-    if definition is None:
-        definition = ReportDefinition(owner_username=current_user.username,
-                                      name=name)
-        db.session.add(definition)
+    definition = ReportDefinition(owner_username=current_user.username,
+                                  name=name)
     definition.description = description
     definition.report_type = report_type
     definition.scope = scope
-    definition.project_id = project_id
     definition.config_json = json.dumps(config, sort_keys=True)
+    db.session.add(definition)
     db.session.commit()
-    record_audit(current_user.username, "report_definition.saved",
-                 f"{definition.id} scope={scope} project={project_id or '-'}")
+    record_audit(current_user.username, "report_definition.created",
+                 f"{definition.id} scope={scope}")
+    if scope == "shared":
+        record_audit(current_user.username, "report_definition.published",
+                     definition.id)
+    if dropped:
+        flash("Some unsupported saved filters were dropped: " +
+              ", ".join(dropped[:8]), "warning")
     flash(f"Saved report definition '{name}'.", "success")
     return redirect(url_for("portal.reports"))
 
@@ -471,14 +555,115 @@ def save_report_definition():
 @portal_bp.route("/reports/definitions/<definition_id>/apply")
 @login_required
 def apply_report_definition(definition_id):
+    """Open a definition; execution-time project scoping still applies."""
     definition = db.session.get(ReportDefinition, definition_id)
     if definition is None or not _report_definition_visible(definition,
                                                             current_user):
         abort(404)
-    record_audit(current_user.username, "report_definition.applied",
-                 definition.id)
+    _config, dropped = _stored_definition_config_details(definition)
+    if dropped:
+        flash("Some saved filters were dropped because they are unsupported: "
+              + ", ".join(dropped[:8]), "warning")
     return redirect(url_for("portal.reports") + "?" +
                     _definition_query_string(definition))
+
+
+@portal_bp.route("/reports/definitions/<definition_id>/update", methods=["POST"])
+@login_required
+def update_report_definition(definition_id):
+    """Replace an editable definition's filter configuration."""
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    definition = db.session.get(ReportDefinition, definition_id)
+    if definition is None or (
+            not _report_definition_visible(definition, current_user) and
+            not _report_definition_editable(definition, current_user)):
+        abort(404)
+    if not _report_definition_editable(definition, current_user):
+        abort(403)
+    config, dropped, malformed = _definition_form_config()
+    if malformed:
+        flash("Report definition was not updated: malformed JSON configuration.", "error")
+        return redirect(url_for("portal.reports"))
+    definition.report_type = config["report_type"]
+    definition.config_json = json.dumps(config, sort_keys=True)
+    db.session.commit()
+    record_audit(current_user.username, "report_definition.edited",
+                 definition.id)
+    if dropped:
+        flash("Some unsupported saved filters were dropped: " +
+              ", ".join(dropped[:8]), "warning")
+    flash(f"Updated report definition '{definition.name}'.", "success")
+    return redirect(url_for("portal.reports") + "?" +
+                    _definition_query_string(definition))
+
+
+@portal_bp.route("/reports/definitions/<definition_id>/edit", methods=["GET", "POST"])
+@login_required
+def edit_report_definition(definition_id):
+    """Rename/edit metadata and publish/unpublish an editable definition."""
+    definition = db.session.get(ReportDefinition, definition_id)
+    if definition is None or (
+            not _report_definition_visible(definition, current_user) and
+            not _report_definition_editable(definition, current_user)):
+        abort(404)
+    if not _report_definition_editable(definition, current_user):
+        abort(403)
+    if request.method == "POST":
+        if not PlainForm().validate_on_submit():
+            abort(400)
+        name = (request.form.get("name") or "").strip()[:128]
+        scope = (request.form.get("scope") or "private").strip()
+        if not name:
+            flash("Report definition name is required.", "error")
+            return redirect(url_for("portal.edit_report_definition",
+                                  definition_id=definition.id))
+        if scope not in ("private", "shared"):
+            abort(400)
+        existing = ReportDefinition.query.filter_by(
+            owner_username=definition.owner_username, name=name).first()
+        if existing is not None and existing.id != definition.id:
+            flash("The owner already has a report definition with that name.", "error")
+            return redirect(url_for("portal.edit_report_definition",
+                                  definition_id=definition.id))
+        was_shared = definition.scope == "shared"
+        definition.name = name
+        definition.description = (request.form.get("description") or "").strip()[:1000]
+        definition.scope = scope
+        db.session.commit()
+        if scope == "shared" and not was_shared:
+            record_audit(current_user.username,
+                         "report_definition.published", definition.id)
+        record_audit(current_user.username, "report_definition.edited",
+                     definition.id)
+        flash("Report definition updated.", "success")
+        return redirect(url_for("portal.reports"))
+    return render_template("portal/report_definition_edit.html",
+                           definition=definition, plain_form=PlainForm())
+
+
+@portal_bp.route("/reports/definitions/<definition_id>/duplicate", methods=["POST"])
+@login_required
+def duplicate_report_definition(definition_id):
+    """Save a copy into the current user's private reports."""
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    source = db.session.get(ReportDefinition, definition_id)
+    if source is None or not _report_definition_visible(source, current_user):
+        abort(404)
+    copy = ReportDefinition(
+        owner_username=current_user.username,
+        name=_unique_copy_name(current_user.username, source.name),
+        description=source.description,
+        report_type=source.report_type,
+        scope="private",
+        config_json=source.config_json or "{}")
+    db.session.add(copy)
+    db.session.commit()
+    record_audit(current_user.username, "report_definition.created",
+                 f"{copy.id} duplicate_of={source.id}")
+    flash(f"Saved a private copy '{copy.name}'.", "success")
+    return redirect(url_for("portal.reports"))
 
 
 @portal_bp.route("/reports/definitions/<definition_id>/delete", methods=["POST"])
@@ -487,11 +672,11 @@ def delete_report_definition(definition_id):
     if not PlainForm().validate_on_submit():
         abort(400)
     definition = db.session.get(ReportDefinition, definition_id)
-    if definition is None or not _report_definition_visible(definition,
-                                                            current_user):
+    if definition is None or (
+            not _report_definition_visible(definition, current_user) and
+            not _report_definition_editable(definition, current_user)):
         abort(404)
-    if definition.owner_username != current_user.username and \
-            current_user.role != Role.ADMIN:
+    if not _report_definition_editable(definition, current_user):
         abort(403)
     rid = definition.id
     db.session.delete(definition)
