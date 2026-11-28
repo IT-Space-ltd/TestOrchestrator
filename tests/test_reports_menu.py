@@ -1995,3 +1995,16 @@ def test_report_definitions_migration_folds_filter_sets_upgrade_downgrade(tmp_pa
         assert "report_definitions" not in tables
         assert c.execute(sa.text(
             "SELECT COUNT(*) FROM saved_report_filters")).scalar_one() == 1
+
+def test_obsolete_project_scoped_report_definitions_shape_is_blocked(tmp_path):
+    import sqlite3
+    import pytest
+    from tests.conftest import make_app
+
+    db_file = tmp_path / "obsolete-report-definitions.db"
+    con = sqlite3.connect(db_file)
+    con.execute("CREATE TABLE report_definitions "
+                "(id TEXT PRIMARY KEY, project_id TEXT)")
+    con.commit(); con.close()
+    with pytest.raises(RuntimeError, match="Obsolete report_definitions schema"):
+        make_app(tmp_path, "obsolete-report-definitions.db")
