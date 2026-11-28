@@ -149,6 +149,28 @@ def create_app(config_object=Config) -> Flask:
     # external access is enabled; host allowlist; forced password change).
     # Provisioning happens inside the request gate, not here — a CLI/migration
     # invocation must never try to write users before the schema is current.
+    # Migration consistency guard: the unreleased intermediate c5 revision
+    # briefly used project-scoped definitions. That pushed shape must never be
+    # silently reinterpreted as the final private/shared model.
+    with app.app_context():
+        from sqlalchemy import inspect as _inspect
+        try:
+            inspector = _inspect(db.engine)
+            if inspector.has_table("report_definitions"):
+                cols = {c["name"] for c in inspector.get_columns(
+                    "report_definitions")}
+                if "project_id" in cols:
+                    raise RuntimeError(
+                        "Obsolete report_definitions schema detected: this "
+                        "database applied the short-lived unreleased "
+                        "project-scoped c5 migration. Restore the pre-upgrade "
+                        "backup or export/recreate those definitions; the "
+                        "application will not silently reinterpret or drop them.")
+        except RuntimeError:
+            raise
+        except Exception:
+            pass  # pre-initialization/unavailable database: migrations own setup
+
     from .bootstrap import install_gates
 
     install_gates(app)

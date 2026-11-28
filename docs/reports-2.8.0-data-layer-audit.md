@@ -356,9 +356,9 @@ Database/environment inventory for the corrected `c5d6e7f8a9b0` shape:
 - No other persistent `.db` file was found in the repository checkout.
 
 Because the intermediate project-scoped c5 file was pushed briefly on the
-unreleased branch, migration files must not be rewritten again. Proposed
-safeguard: add a startup consistency check (not a schema change) that refuses
-or loudly blocks Reports use when `report_definitions` contains the obsolete
+unreleased branch, migration files must not be rewritten again. Implemented
+safeguard: a startup consistency check (not a schema change) refuses application
+startup when `report_definitions` contains the obsolete
 `project_id` column. The message must tell the operator to restore the
 pre-upgrade backup or export/recreate definitions, and must not silently
 drop or reinterpret project-shared rows. A corrective migration cannot safely

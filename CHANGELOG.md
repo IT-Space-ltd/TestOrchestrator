@@ -88,7 +88,10 @@
   enforced at run time, dropped unsupported filters are disclosed, and create,
   publish, edit, delete, and definition export actions are audited. The
   earlier private filter-set rows are folded into private definitions by the
-  migration while their legacy table remains as an additive backup copy. Tag filters match
+  migration while their legacy table remains as an additive backup copy. A
+  startup consistency guard refuses the obsolete short-lived project-scoped
+  definition shape with a clear recovery message rather than silently
+  reinterpreting it. Tag filters match
   whole immutable inventory-tag tokens captured in execution snapshots (all
   entered tags must match); mutable inventory rows are never re-read and
   legacy rows without snapshot tags remain unmatched rather than guessed.
