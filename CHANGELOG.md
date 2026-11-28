@@ -69,7 +69,10 @@
   comparison report measures two independently specified filter query strings
   as terminal logical-run sets, with run/case rates, durations, deltas, CSV
   export, unknown-key rejection, and project scoping enforced separately for
-  each set. Tag filters match
+  each set. The execution-summary preview and CSV explicitly disclose rows in
+  the unknown trigger bucket and repository-target rows that lack immutable
+  tag snapshots; unknown remains a first-class filter option rather than being
+  folded into manual. Tag filters match
   whole immutable inventory-tag tokens captured in execution snapshots (all
   entered tags must match); mutable inventory rows are never re-read and
   legacy rows without snapshot tags remain unmatched rather than guessed.

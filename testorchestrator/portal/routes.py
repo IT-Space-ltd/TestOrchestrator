@@ -116,6 +116,7 @@ def reports():
                                      framework_comparison_report,
                                      schedule_reliability_csv,
                                      schedule_reliability_report,
+                                     tag_snapshot_state,
                                      target_results_csv, target_results_report,
                                      traceability_csv, traceability_report,
                                      trend_csv, trend_report,
@@ -265,6 +266,7 @@ def reports():
     return render_template(
         "portal/reports.html", report=report, report_type=report_type,
         figs=figs, filters=filters,
+        tag_snapshot_state=tag_snapshot_state,
         compare_a=request.args.get("compare_a", ""),
         compare_b=request.args.get("compare_b", ""),
         projects=sorted((p for p in Project.query.all() if p.id in ids),
