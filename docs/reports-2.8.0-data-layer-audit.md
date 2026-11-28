@@ -312,7 +312,11 @@ membership is read from the immutable execution snapshot rather than a new
 schema column; collection selection encodes the durable binding/path identity
 and matches the immutable snapshot binding/kind/path triple rather than
 mutable inventory rows; runtime filtering uses the execution's frozen
-runtime assignment. This is deliberately not yet the shared
+runtime assignment. The comparison builder no longer exposes raw query
+strings: users edit structured dimension/value rows, keys are whitelisted
+server-side, value suggestions are supplied for visible dimensions, at most
+16 rows per side are read, and legacy opaque comparison links are only a
+backward-compatible fallback. This is deliberately not yet the shared
 saved-report-definition/share-link surface; those remain
 authorization-sensitive backlog work. Export-format dependency evaluation is
 now documented in `docs/reports-export-dependency-proposal.md`: fpdf2,

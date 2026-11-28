@@ -76,7 +76,10 @@
   first-class composable dimensions: plan membership and collection identity
   use immutable execution snapshots (collection binding/kind/path rather than
   mutable inventory rows), while runtime uses the frozen execution assignment.
-  Tag filters match
+  Side-by-side comparison now uses a structured visual filter-row builder with
+  server-side key whitelisting and value suggestions instead of exposing raw
+  query strings; legacy comparison links remain accepted as a compatibility
+  fallback. Tag filters match
   whole immutable inventory-tag tokens captured in execution snapshots (all
   entered tags must match); mutable inventory rows are never re-read and
   legacy rows without snapshot tags remain unmatched rather than guessed.

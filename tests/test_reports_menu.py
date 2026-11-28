@@ -1550,15 +1550,21 @@ def test_side_by_side_comparison_independent_scoped_sets_and_csv(app, client, lo
         assert rows["case_pass_rate"]["b"] == 0.0
     login_as("po")
     resp = client.get("/reports?report_type=comparison"
-                      "&compare_a=trigger%3Dmanual%26bogus%3Dx"
-                      "&compare_b=trigger%3Dapi")
+                      "&a_key=trigger&a_value=manual"
+                      "&a_key=bogus&a_value=ignored"
+                      "&b_key=trigger&b_value=api")
     body = resp.data.decode()
     assert resp.status_code == 200
     assert "Side-by-side comparison" in body
     assert "Run pass rate" in body
-    assert "unknown keys are ignored" in body.lower() or "Unknown keys are ignored" in body
+    assert 'name="a_key"' in body and 'name="a_value"' in body
+    assert 'name="b_key"' in body and 'name="b_value"' in body
+    assert 'name="compare_a"' not in body and 'name="compare_b"' not in body
+    assert "unknown dimensions are ignored" in body.lower()
+    assert "report-filter-builder.js" in body
     csv_resp = client.get("/reports?report_type=comparison&format=csv"
-                          "&compare_a=trigger%3Dmanual&compare_b=trigger%3Dapi")
+                          "&a_key=trigger&a_value=manual"
+                          "&b_key=trigger&b_value=api")
     text = csv_resp.data.decode()
     assert csv_resp.status_code == 200
     assert "metric,set_a,set_b,delta_b_minus_a" in text
