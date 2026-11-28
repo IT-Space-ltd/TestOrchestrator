@@ -115,6 +115,34 @@ def _snapshot_tag_tokens(snapshot_tags):
             if part.strip()]
 
 
+def collection_key_encode(binding_id, path):
+    """Opaque durable collection filter key: binding + immutable path."""
+    import base64
+    encoded = base64.urlsafe_b64encode(str(path or "").encode()).decode().rstrip("=")
+    return f"{binding_id}.{encoded}"
+
+
+def collection_key_decode(value):
+    import base64
+    try:
+        binding, encoded = str(value or "").split(".", 1)
+        encoded += "=" * (-len(encoded) % 4)
+        path = base64.urlsafe_b64decode(encoded.encode()).decode()
+    except (ValueError, UnicodeDecodeError):
+        return "", ""
+    if not binding or not path or len(path) > 512:
+        return "", ""
+    return binding, path
+
+
+def _collection_matches_snapshot(st, collection_key):
+    binding, path = collection_key_decode(collection_key)
+    return bool(binding and path and
+                (st.get("binding_id") or "") == binding and
+                (st.get("kind") or "") == "collection" and
+                (st.get("path") or "") == path)
+
+
 def _framework_matches_sql(framework):
     fw, targetish = _framework_sql_parts()
     if framework == "unknown":
@@ -153,11 +181,15 @@ def scoped_executions(user, filters, windowed=True, tz=None):
                      Execution.created_at >= since)
         if until is not None:
             q = q.filter(Execution.created_at < until)
-    for field in ("state", "outcome", "suite_id", "runner_id",
+    for field in ("state", "outcome", "suite_id", "runner_id", "runtime_id",
                   "schedule_id", "release_id"):
         value = (filters.get(field) or "").strip()
         if value:
             q = q.filter(getattr(Execution, field) == value)
+    plan_id = (filters.get("plan_id") or "").strip()
+    if plan_id:
+        q = q.filter(func.json_extract(Execution.snapshot_json,
+                                       "$.plan_id") == plan_id)
     created_by = (filters.get("user") or "").strip()
     if created_by:
         q = q.filter(Execution.created_by == created_by)
@@ -182,6 +214,21 @@ def scoped_executions(user, filters, windowed=True, tz=None):
         q = q.filter(func.json_extract(
             Execution.snapshot_json,
             "$.source_target.framework_project_id") == framework_project_id)
+    collection_key = (filters.get("collection_key") or "").strip()
+    if collection_key:
+        binding, path = collection_key_decode(collection_key)
+        if binding and path:
+            q = q.filter(func.json_extract(
+                Execution.snapshot_json,
+                "$.source_target.binding_id") == binding,
+                         func.json_extract(
+                Execution.snapshot_json,
+                "$.source_target.kind") == "collection",
+                         func.json_extract(
+                Execution.snapshot_json,
+                "$.source_target.path") == path)
+        else:
+            q = q.filter(Execution.id == "")
     trigger = (filters.get("trigger") or "").strip().lower()
     if trigger in ("manual", "schedule", "api", "unknown"):
         q = q.filter(Execution.trigger_origin == trigger)
@@ -270,11 +317,14 @@ def _enum_value(value):
 
 
 def _final_matches_filters(final, filters):
-    for field in ("state", "outcome", "suite_id", "runner_id",
+    for field in ("state", "outcome", "suite_id", "runner_id", "runtime_id",
                   "schedule_id", "release_id"):
         expected = (filters.get(field) or "").strip()
         if expected and _enum_value(getattr(final, field)) != expected:
             return False
+    plan_id = (filters.get("plan_id") or "").strip()
+    if plan_id and (final.snapshot().get("plan_id") or "") != plan_id:
+        return False
     environment = (filters.get("environment") or "").strip()
     if environment == "__none__" and final.environment is not None:
         return False
@@ -298,6 +348,11 @@ def _final_matches_filters(final, filters):
     if framework_project_id:
         st = final.snapshot().get("source_target") or {}
         if (st.get("framework_project_id") or "") != framework_project_id:
+            return False
+    collection_key = (filters.get("collection_key") or "").strip()
+    if collection_key:
+        st = final.snapshot().get("source_target") or {}
+        if not _collection_matches_snapshot(st, collection_key):
             return False
     trigger = (filters.get("trigger") or "").strip().lower()
     if trigger in ("manual", "schedule", "api", "unknown") and \

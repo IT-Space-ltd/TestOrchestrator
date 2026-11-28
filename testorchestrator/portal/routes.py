@@ -116,7 +116,7 @@ def reports():
                                      framework_comparison_report,
                                      schedule_reliability_csv,
                                      schedule_reliability_report,
-                                     tag_snapshot_state,
+                                     collection_key_encode, tag_snapshot_state,
                                      target_results_csv, target_results_report,
                                      traceability_csv, traceability_report,
                                      trend_csv, trend_report,
@@ -139,7 +139,10 @@ def reports():
         "state": request.args.get("state", ""),
         "outcome": request.args.get("outcome", ""),
         "suite_id": request.args.get("suite_id", ""),
+        "plan_id": request.args.get("plan_id", ""),
+        "collection_key": request.args.get("collection_key", ""),
         "runner_id": request.args.get("runner_id", ""),
+        "runtime_id": request.args.get("runtime_id", ""),
         "schedule_id": request.args.get("schedule_id", ""),
         "environment": request.args.get("environment", ""),
         "source_ref": request.args.get("source_ref", ""),
@@ -263,6 +266,23 @@ def reports():
                 allowed = set()
             if not allowed or allowed.intersection(ids):
                 visible_runners.append(runner)
+    visible_runtimes = []
+    for runtime in RuntimeConnection.query.all():
+        try:
+            allowed = set(json.loads(runtime.allowed_projects or "[]"))
+        except (TypeError, ValueError):
+            allowed = set()
+        if not allowed or allowed.intersection(ids):
+            visible_runtimes.append(runtime)
+    collections = []
+    for item in DiscoveredItem.query.filter_by(kind="collection").all():
+        if item.project_id in ids:
+            collections.append({
+                "value": collection_key_encode(item.binding_id, item.path),
+                "name": item.name or item.path,
+                "path": item.path,
+                "framework": item.framework or "unknown",
+            })
     return render_template(
         "portal/reports.html", report=report, report_type=report_type,
         figs=figs, filters=filters,
@@ -277,6 +297,11 @@ def reports():
                        if su.project_id in ids),
                       key=lambda su: su.name.lower()),
         runners=sorted(visible_runners, key=lambda r: r.name.lower()),
+        runtimes=sorted(visible_runtimes, key=lambda r: r.name.lower()),
+        plans=sorted((pl for pl in Plan.query.all() if pl.project_id in ids),
+                     key=lambda pl: pl.name.lower()),
+        collections=sorted(collections,
+                           key=lambda item: item["name"].lower()),
         schedules=sorted((sc for sc in Schedule.query.all()
                           if sc.project_id in ids),
                          key=lambda sc: sc.name.lower()),
@@ -297,14 +322,15 @@ _REPORT_FILTER_KEYS = ("project_id", "days", "from_date", "to_date", "state",
                        "outcome", "suite_id", "runner_id", "schedule_id",
                        "framework", "framework_project_id", "environment",
                        "source_ref", "source_sha", "release_id", "user",
-                       "trigger", "tags")
+                       "trigger", "tags", "plan_id", "collection_key",
+                       "runtime_id")
 
 
 def _clean_report_filters(raw):
     """Whitelist and size-limit saved report filter values."""
     clean = {}
     for key in _REPORT_FILTER_KEYS:
-        value = str((raw or {}).get(key, ""))[:256].strip()
+        value = str((raw or {}).get(key, ""))[:1024].strip()
         if value:
             clean[key] = value
     return clean

@@ -72,7 +72,11 @@
   each set. The execution-summary preview and CSV explicitly disclose rows in
   the unknown trigger bucket and repository-target rows that lack immutable
   tag snapshots; unknown remains a first-class filter option rather than being
-  folded into manual. Tag filters match
+  folded into manual. Plan, repository-collection, and runtime filters are
+  first-class composable dimensions: plan membership and collection identity
+  use immutable execution snapshots (collection binding/kind/path rather than
+  mutable inventory rows), while runtime uses the frozen execution assignment.
+  Tag filters match
   whole immutable inventory-tag tokens captured in execution snapshots (all
   entered tags must match); mutable inventory rows are never re-read and
   legacy rows without snapshot tags remain unmatched rather than guessed.

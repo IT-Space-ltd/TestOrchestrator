@@ -1499,7 +1499,7 @@ def test_execution_creation_snapshots_source_tags(app):
     with app.app_context():
         p = Project(name="TagSnapshot")
         db.session.add(p); db.session.flush()
-        binding = GitBinding(project_id=p.id, name="repo",
+        binding = GitBinding(id="binding-a", project_id=p.id, name="repo",
                              url="https://example.invalid/repo.git")
         db.session.add(binding); db.session.flush()
         item = DiscoveredItem(binding_id=binding.id, project_id=p.id,
@@ -1666,3 +1666,68 @@ def test_trigger_origin_migration_path_from_270_head_and_downgrade(tmp_path):
         )).scalar_one() == 1
         cols = {r[1] for r in c.execute(sa.text("PRAGMA table_info(executions)"))}
         assert "trigger_origin" not in cols
+
+
+def test_plan_collection_and_runtime_filters_compose_raw_logical_and_ui(app, client, login_as):
+    from testorchestrator.reporting.queries import (collection_key_encode,
+                                                    execution_summary,
+                                                    trend_report)
+    with app.app_context():
+        p = Project(name="FirstClassFilters")
+        db.session.add(p); db.session.flush()
+        plan = Plan(project_id=p.id, name="Regression plan")
+        runner = Runner(name="fc-runner", allowed_projects=json.dumps([p.id]))
+        db.session.add_all([plan, runner]); db.session.flush()
+        runtime = RuntimeConnection(name="fc-runtime", runner_id=runner.id,
+                                    executable_path="/bin/kre",
+                                    allowed_projects=json.dumps([p.id]))
+        binding = GitBinding(project_id=p.id, name="repo",
+                             url="https://example.invalid/repo.git")
+        db.session.add_all([runtime, binding]); db.session.flush()
+        db.session.add(DiscoveredItem(
+            binding_id=binding.id, project_id=p.id, kind="collection",
+            path="collections/regression.postman_collection.json",
+            name="Regression collection", framework="postman"))
+        now = datetime.now(timezone.utc)
+        wanted = _terminal(p, Outcome.PASSED, now)
+        wanted.runtime_id = runtime.id
+        _merge_snapshot(wanted, plan_id=plan.id, source_target={
+            "binding_id": "binding-a", "kind": "collection",
+            "path": "collections/regression.postman_collection.json",
+            "framework": "postman"})
+        other_collection = _terminal(p, Outcome.PASSED, now)
+        other_collection.runtime_id = runtime.id
+        _merge_snapshot(other_collection, plan_id=plan.id, source_target={
+            "binding_id": "binding-b", "kind": "collection",
+            "path": "collections/regression.postman_collection.json",
+            "framework": "postman"})
+        other_plan = _terminal(p, Outcome.PASSED, now)
+        db.session.commit()
+        key = collection_key_encode(
+            "binding-a", "collections/regression.postman_collection.json")
+        user = User.query.filter_by(username="admin").one()
+        base = {"days": "30"}
+        for report_fn in (execution_summary, trend_report):
+            assert report_fn(user, {**base, "plan_id": plan.id})["total"] == 2
+            assert report_fn(user, {**base, "runtime_id": runtime.id})["total"] == 2
+            assert report_fn(user, {**base, "collection_key": key})["total"] == 1
+            assert report_fn(user, {**base, "collection_key": "bad-key"})["total"] == 0
+            combined = report_fn(user, {**base, "plan_id": plan.id,
+                                        "runtime_id": runtime.id,
+                                        "collection_key": key})
+            assert combined["total"] == 1
+        report = execution_summary(user, {**base, "collection_key": key})
+        assert [r.id for r in report["rows"]] == [wanted.id]
+    login_as("admin")
+    resp = client.get(f"/reports?plan_id={plan.id}&runtime_id={runtime.id}"
+                      f"&collection_key={key}")
+    body = resp.data.decode()
+    assert resp.status_code == 200
+    assert 'name="plan_id"' in body
+    assert 'name="runtime_id"' in body
+    assert 'name="collection_key"' in body
+    assert "Regression plan" in body
+    assert "fc-runtime" in body
+    assert "collections/regression.postman_collection.json" in body
+    assert wanted.id[:8] in body
+    assert other_collection.id[:8] not in body
