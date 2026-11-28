@@ -1610,3 +1610,59 @@ def test_reports_disclose_unknown_trigger_and_missing_tag_snapshots(app, client,
     assert f"{manual_id}" in csv_text and ",manual,present," in csv_text
     assert "not treated as manual" in csv_text
     assert "do not match tag filters" in csv_text
+
+
+def test_trigger_origin_migration_path_from_270_head_and_downgrade(tmp_path):
+    """2.7.0-head upgrade path p5 -> a3 -> b4, then downgrade b4 -> a3.
+
+    The pre-existing execution row must survive both migrations, gain only the
+    honest unknown trigger default at b4, and remain intact after downgrade.
+    """
+    import sqlalchemy as sa
+    from pathlib import Path
+    from flask_migrate import downgrade, upgrade
+    from tests.conftest import make_app
+
+    migrations = str(Path(__file__).resolve().parent.parent / "migrations")
+    app = make_app(tmp_path, "trigger-path.db")
+    with app.app_context():
+        upgrade(directory=migrations, revision="p5c6d7e8f9a0")
+    eng = sa.create_engine(f"sqlite:///{tmp_path / 'trigger-path.db'}")
+    row = {
+        "id": "legacy-execution", "project_id": "p1", "snapshot_json": "{}",
+        "source_sha": "", "created_by": "api:legacy", "state": "completed",
+        "outcome": "passed", "git_state": "clean", "dispatch_id": "",
+        "workspace_path": "", "report_dir": "", "error_kind": "",
+        "error_text": "", "cancel_reason": "", "schedule_id": "legacy-sched",
+    }
+    with eng.begin() as c:
+        c.execute(sa.text(
+            "INSERT INTO projects (id, name, description) "
+            "VALUES ('p1', 'P', '')"))
+        cols = ", ".join(row)
+        vals = ", ".join(f":{k}" for k in row)
+        c.execute(sa.text(f"INSERT INTO executions ({cols}) VALUES ({vals})"),
+                  row)
+    with app.app_context():
+        upgrade(directory=migrations, revision="a3b4c5d6e7f8")
+    with eng.begin() as c:
+        assert c.execute(sa.text(
+            "SELECT count(*) FROM executions WHERE id='legacy-execution'"
+        )).scalar_one() == 1
+        cols = {r[1] for r in c.execute(sa.text("PRAGMA table_info(executions)"))}
+        assert "trigger_origin" not in cols
+    with app.app_context():
+        upgrade(directory=migrations, revision="b4c5d6e7f8a9")
+    with eng.begin() as c:
+        value = c.execute(sa.text(
+            "SELECT trigger_origin FROM executions WHERE id='legacy-execution'"
+        )).scalar_one()
+        assert value == "unknown"
+    with app.app_context():
+        downgrade(directory=migrations, revision="a3b4c5d6e7f8")
+    with eng.begin() as c:
+        assert c.execute(sa.text(
+            "SELECT count(*) FROM executions WHERE id='legacy-execution'"
+        )).scalar_one() == 1
+        cols = {r[1] for r in c.execute(sa.text("PRAGMA table_info(executions)"))}
+        assert "trigger_origin" not in cols
