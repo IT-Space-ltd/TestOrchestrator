@@ -289,3 +289,8 @@ it under "Deferred to 2.8.0"; manuals must not describe it as available.
 
 Related deferred ideas (same epic family): product-defined collections,
 cross-framework suite generalization, plan polymorphism.
+52. **Drop legacy `saved_report_filters` backup table** — deferred to a later
+    release after at least one production-upgrade verification cycle. The
+    table currently preserves pre-migration private filter rows as the
+    additive backup copy; dropping it is destructive and must be a separate,
+    owner-approved migration with backup/restore evidence.

@@ -336,3 +336,47 @@ python-docx, openpyxl, optional Kaleido/Chrome, pinned hashes, licenses,
 installer impact, security controls, and an isolated proof of concept. That
 proposal is documentation only; no export dependency has been added or
 approved yet.
+
+
+## Saved-report migration consistency and operations plan
+
+Database/environment inventory for the corrected `c5d6e7f8a9b0` shape:
+
+- Local development `instance/testorchestrator.db`: inspected read-only;
+  Alembic revision `s9t0u1v2w3x4`, no `report_definitions` table. It never
+  applied either c5 shape.
+- Local empty `instance/app.db`: zero bytes; not a database.
+- Pytest databases: temporary SQLite databases; migration tests create and
+  dispose of them inside pytest temporary directories.
+- 2.7.0 Linux/Windows acceptance guests: ran released 2.7.0 artifacts before
+  the 2.8.0 saved-report migration existed. They are not 2.8.0 development
+  databases. The hypervisor socket is not accessible from this session, so
+  they could not be re-inspected live; no 2.8.0 branch artifact was installed
+  on them.
+- No other persistent `.db` file was found in the repository checkout.
+
+Because the intermediate project-scoped c5 file was pushed briefly on the
+unreleased branch, migration files must not be rewritten again. Proposed
+safeguard: add a startup consistency check (not a schema change) that refuses
+or loudly blocks Reports use when `report_definitions` contains the obsolete
+`project_id` column. The message must tell the operator to restore the
+pre-upgrade backup or export/recreate definitions, and must not silently
+drop or reinterpret project-shared rows. A corrective migration cannot safely
+infer intent for rows created under that hours-old unreleased shape.
+
+Downgrade behavior: downgrading `c5d6e7f8a9b0` to `b4c5d6e7f8a9` drops the
+whole `report_definitions` table, private and shared definitions alike. Rows
+copied from legacy `saved_report_filters` remain preserved in that legacy
+backup table, but definitions created or edited after the migration are lost
+unless exported/backed up first. This must be called out before any downgrade.
+
+PostgreSQL verification plan (no installation performed here): use a disposable
+PostgreSQL instance with an empty database and trusted test credentials;
+set `SQLALCHEMY_DATABASE_URI`/`DATABASE_URL` to it in an isolated instance;
+run `flask db upgrade` from the released 2.7.0 head through head, insert a
+legacy saved-filter row before c5, verify the folded definition and portable
+text JSON, run `tests/test_reports_menu.py` against that database, then
+`flask db downgrade` to `b4c5d6e7f8a9` and verify table removal/legacy backup
+retention. Also verify index creation, Unicode names/descriptions, comparison
+configs, duplicate owner/name constraint behavior, and timezone-aware
+timestamps. This requires a PostgreSQL environment chosen by the owner.
