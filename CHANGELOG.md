@@ -79,18 +79,23 @@
   Side-by-side comparison now uses a structured visual filter-row builder with
   server-side key whitelisting and value suggestions instead of exposing raw
   query strings; legacy comparison links remain accepted as a compatibility
-  fallback. Reusable report definitions can now be saved from the current
-  report configuration, including comparison sets; definitions are private by
-  default or shared with one visible project only by Admin/Test Manager users,
-  enforce owner/project visibility on apply, sanitize stored filter keys, and
-  audit save/apply/delete actions. Tag filters match
+  fallback. Reusable saved report definitions can now be saved from the
+  current report configuration, including comparison sets; definitions are
+  private by default or shared with all signed-in users (never anonymous).
+  The Reports UI separates My reports from Shared reports and supports open,
+  rename/edit, duplicate/save-a-copy, update filters, and delete. Only the
+  owner and Admins can edit or delete the original; viewer project scope is
+  enforced at run time, dropped unsupported filters are disclosed, and create,
+  publish, edit, delete, and definition export actions are audited. The
+  earlier private filter-set rows are folded into private definitions by the
+  migration while their legacy table remains as an additive backup copy. Tag filters match
   whole immutable inventory-tag tokens captured in execution snapshots (all
   entered tags must match); mutable inventory rows are never re-read and
   legacy rows without snapshot tags remain unmatched rather than guessed.
   Filter keys and value sizes are
   server-side whitelisted, ownership is enforced on apply/delete, and save /
-  delete actions are audited. Shared definitions, scheduled generation and
-  share links remain later authorization-sensitive slices.
+  delete actions are audited. Scheduled generation and share links remain
+  later authorization-sensitive slices.
 
 ### Documentation
 

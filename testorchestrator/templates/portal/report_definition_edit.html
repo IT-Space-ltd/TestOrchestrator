@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Edit saved report · TestOrchestrator{% endblock %}
+{% block content %}
+<h1>Edit saved report</h1>
+<section class="card">
+  <form method="post">
+    {{ plain_form.csrf_token }}
+    <div class="field"><label for="name">Name</label>
+      <input type="text" id="name" name="name" maxlength="128" required value="{{ definition.name }}"></div>
+    <div class="field"><label for="description">Description</label>
+      <input type="text" id="description" name="description" maxlength="1000" value="{{ definition.description }}"></div>
+    <div class="field"><label for="scope">Visibility</label>
+      <select id="scope" name="scope">
+        <option value="private" {% if definition.scope == 'private' %}selected{% endif %}>Private to owner</option>
+        <option value="shared" {% if definition.scope == 'shared' %}selected{% endif %}>Shared with all signed-in users</option>
+      </select></div>
+    <p class="muted">Report type: <code>{{ definition.report_type }}</code>. Filter contents are edited by opening the report, changing filters, and choosing “Update saved filters”.</p>
+    <p class="muted">Shared means signed-in users only, never anonymous access. Project scoping is enforced when each viewer runs the report.</p>
+    <div class="form-actions"><button class="button" type="submit">Save metadata</button>
+      <a class="button ghost" href="{{ url_for('portal.reports') }}">Back to Reports</a></div>
+  </form>
+</section>
+{% endblock %}
