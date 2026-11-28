@@ -161,6 +161,45 @@
   </div>
 </details>
 
+<details class="card report-definitions">
+  <summary class="button secondary sm">Saved report definitions</summary>
+  <div class="saved-filter-grid">
+    <form method="post" action="{{ url_for('portal.save_report_definition') }}" class="inline-form">
+      {{ plain_form.csrf_token }}
+      <input type="hidden" name="config_json" value="{{ definition_config_json }}">
+      <label for="definition_name">Save current report as</label>
+      <input type="text" id="definition_name" name="definition_name" maxlength="128" required>
+      <input type="text" name="description" maxlength="1000" placeholder="description (optional)">
+      <label for="definition_scope">Scope</label>
+      <select id="definition_scope" name="scope">
+        <option value="private">Private to me</option>
+        {% if current_user.role.value in ('admin', 'test_manager') %}<option value="project">Shared with one project</option>{% endif %}
+      </select>
+      {% if current_user.role.value in ('admin', 'test_manager') %}
+      <label for="definition_project">Project share</label>
+      <select id="definition_project" name="project_id">
+        {% for p in projects %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
+      </select>
+      {% endif %}
+      <button class="button secondary sm" type="submit">Save definition</button>
+    </form>
+    {% if report_definitions %}
+    <table class="data-table"><thead><tr><th>Name</th><th>Type</th><th>Scope</th><th>Owner</th><th>Description</th><th>Actions</th></tr></thead><tbody>
+      {% for rd in report_definitions %}<tr>
+        <td>{{ rd.name }}</td><td>{{ rd.report_type }}</td>
+        <td>{{ rd.scope }}{% if rd.scope == 'project' %} · {{ rd.project_id[:8] }}{% endif %}</td>
+        <td>{{ rd.owner_username }}</td><td>{{ rd.description }}</td>
+        <td><a class="button ghost sm" href="{{ url_for('portal.apply_report_definition', definition_id=rd.id) }}">Apply</a>
+          {% if rd.owner_username == current_user.username or current_user.role.value == 'admin' %}
+          <form method="post" action="{{ url_for('portal.delete_report_definition', definition_id=rd.id) }}" class="inline" data-confirm="Delete this report definition?">
+            {{ plain_form.csrf_token }}<button class="button secondary sm" type="submit">Delete</button></form>
+          {% endif %}</td>
+      </tr>{% endfor %}
+    </tbody></table>
+    {% else %}<p class="muted">No report definitions yet. Private definitions are visible only to their owner; project-shared definitions are visible only to users authorized for that project.</p>{% endif %}
+  </div>
+</details>
+
 {% if report.truncated %}<p class="badge warn">Preview/export truncated to the latest {{ report.max_rows }} matching {% if report_type == 'execution-summary' %}executions{% else %}logical runs{% endif %}; the limit is disclosed rather than silently applied.</p>{% endif %}
 
 {% if report_type == 'trends' %}

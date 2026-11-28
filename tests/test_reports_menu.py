@@ -6,7 +6,8 @@ from testorchestrator.execution import (CaseStatus, DiscoveredItem, Execution,
                                         Project, Release, ReleaseItem, Runner,
                                         RuntimeConnection, Schedule, Suite, TestResult)
 from testorchestrator.extensions import db
-from testorchestrator.models import AuditEvent, SavedReportFilter, User
+from testorchestrator.models import (AuditEvent, ReportDefinition,
+                                     SavedReportFilter, User)
 
 
 def _mk_exec(project, outcome=Outcome.PASSED, created_by="tester"):
@@ -1737,3 +1738,103 @@ def test_plan_collection_and_runtime_filters_compose_raw_logical_and_ui(app, cli
     assert "collections/regression.postman_collection.json" in body
     assert wanted.id[:8] in body
     assert other_collection.id[:8] not in body
+
+
+def test_report_definitions_private_save_apply_sanitize_and_owner_scope(app, client, login_as):
+    login_as("admin")
+    payload = json.dumps({
+        "report_type": "trends",
+        "filters": {"outcome": "failed", "evil": "x", "days": "14"},
+        "filters_b": {"ignored": "because-not-comparison"}})
+    resp = client.post("/reports/definitions/save", data={
+        "definition_name": "failed trend",
+        "description": "private trend",
+        "scope": "private",
+        "config_json": payload})
+    assert resp.status_code == 302
+    with app.app_context():
+        rd = ReportDefinition.query.filter_by(name="failed trend").one()
+        assert rd.owner_username == "admin"
+        assert rd.scope == "private"
+        assert rd.project_id is None
+        assert rd.report_type == "trends"
+        assert rd.config()["filters"] == {"days": "14", "outcome": "failed"}
+        assert "filters_b" not in rd.config()
+        rid = rd.id
+    resp = client.get(f"/reports/definitions/{rid}/apply")
+    assert resp.status_code == 302
+    assert "report_type=trends" in resp.headers["Location"]
+    assert "outcome=failed" in resp.headers["Location"]
+    assert "evil" not in resp.headers["Location"]
+    login_as("po")
+    assert client.get(f"/reports/definitions/{rid}/apply").status_code == 404
+
+
+def test_report_definitions_project_share_access_and_comparison_apply(app, client, login_as):
+    with app.app_context():
+        p = Project(name="DefinitionShared")
+        db.session.add(p); db.session.commit()
+        po = User.query.filter_by(username="po").one()
+        po.set_assigned_projects([p.id]); db.session.commit()
+        pid = p.id
+    login_as("po")
+    resp = client.post("/reports/definitions/save", data={
+        "definition_name": "po shared", "scope": "project",
+        "project_id": pid, "config_json": "{}"})
+    assert resp.status_code == 403
+    login_as("admin")
+    payload = json.dumps({
+        "report_type": "comparison",
+        "filters": {"trigger": "manual", "days": "30"},
+        "filters_b": {"trigger": "api", "days": "30"}})
+    resp = client.post("/reports/definitions/save", data={
+        "definition_name": "api versus manual",
+        "description": "shared comparison",
+        "scope": "project", "project_id": pid,
+        "config_json": payload})
+    assert resp.status_code == 302
+    with app.app_context():
+        rd = ReportDefinition.query.filter_by(name="api versus manual").one()
+        rid = rd.id
+    login_as("tester")
+    assert client.get(f"/reports/definitions/{rid}/apply").status_code == 404
+    login_as("po")
+    page = client.get("/reports").data.decode()
+    assert "api versus manual" in page
+    resp = client.get(f"/reports/definitions/{rid}/apply")
+    assert resp.status_code == 302
+    loc = resp.headers["Location"]
+    assert "report_type=comparison" in loc
+    assert "a_key=trigger" in loc and "a_value=manual" in loc
+    assert "b_key=trigger" in loc and "b_value=api" in loc
+    assert client.get(resp.headers["Location"]).status_code == 200
+
+
+def test_report_definitions_migration_upgrade_downgrade(tmp_path):
+    import sqlalchemy as sa
+    from pathlib import Path
+    from flask_migrate import downgrade, upgrade
+    from tests.conftest import make_app
+
+    migrations = str(Path(__file__).resolve().parent.parent / "migrations")
+    app = make_app(tmp_path, "report-definitions.db")
+    with app.app_context():
+        upgrade(directory=migrations, revision="b4c5d6e7f8a9")
+    eng = sa.create_engine(f"sqlite:///{tmp_path / 'report-definitions.db'}")
+    with eng.begin() as c:
+        tables = {r[0] for r in c.execute(sa.text(
+            "SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "report_definitions" not in tables
+    with app.app_context():
+        upgrade(directory=migrations, revision="c5d6e7f8a9b0")
+    with eng.begin() as c:
+        cols = {r[1] for r in c.execute(sa.text(
+            "PRAGMA table_info(report_definitions)"))}
+        assert {"id", "name", "scope", "owner_username", "project_id",
+                "config_json", "report_type"}.issubset(cols)
+    with app.app_context():
+        downgrade(directory=migrations, revision="b4c5d6e7f8a9")
+    with eng.begin() as c:
+        tables = {r[0] for r in c.execute(sa.text(
+            "SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "report_definitions" not in tables

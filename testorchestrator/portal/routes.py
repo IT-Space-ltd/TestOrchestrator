@@ -32,7 +32,8 @@ from ..execution import (ArtifactStore, DiscoveredItem, Execution,
                          Outcome, Plan, Project, Release,
                          Schedule, Suite, SuiteEntry, utcnow)
 from ..extensions import db
-from ..models import Role, SavedReportFilter, User, record_audit
+from ..models import (Role, ReportDefinition, SavedReportFilter, User,
+                      record_audit)
 from ..security import role_required
 from . import portal_bp
 from .. import results as results_mod
@@ -102,6 +103,12 @@ def _suite_hash(suite: Suite) -> str:
 
 # ---------- reports ----------
 
+_REPORT_TYPES = ("execution-summary", "trends", "failures",
+                 "failure-analysis", "schedule-reliability", "utilization",
+                 "target-results", "framework-comparison",
+                 "audit-compliance", "traceability", "comparison")
+
+
 @portal_bp.route("/reports")
 @login_required
 def reports():
@@ -123,11 +130,7 @@ def reports():
                                      utilization_csv, utilization_report,
                                      visible_project_ids)
     report_type = request.args.get("report_type") or "execution-summary"
-    if report_type not in ("execution-summary", "trends", "failures",
-                           "failure-analysis", "schedule-reliability",
-                           "utilization", "target-results",
-                           "framework-comparison", "audit-compliance",
-                           "traceability", "comparison"):
+    if report_type not in _REPORT_TYPES:
         report_type = "execution-summary"
     filters = {
         "project_id": request.args.get("project_id", ""),
@@ -263,6 +266,11 @@ def reports():
     if report_type == "comparison":
         comparison_rows_a.append({"key": "", "value": ""})
         comparison_rows_b.append({"key": "", "value": ""})
+    if report_type == "comparison":
+        definition_config = {"filters": filters_a, "filters_b": filters_b}
+    else:
+        definition_config = {"filters": filters}
+    definition_config_json = json.dumps(definition_config, sort_keys=True)
     ids = set(visible_project_ids(current_user))
     from ..execution import Runner
     visible_runners = []
@@ -291,6 +299,10 @@ def reports():
                 "path": item.path,
                 "framework": item.framework or "unknown",
             })
+    report_definitions = sorted(
+        (rd for rd in ReportDefinition.query.all()
+         if _report_definition_visible(rd, current_user)),
+        key=lambda rd: rd.name.lower())
     return render_template(
         "portal/reports.html", report=report, report_type=report_type,
         figs=figs, filters=filters,
@@ -324,6 +336,8 @@ def reports():
         saved_filters=SavedReportFilter.query.filter_by(
             username=current_user.username).order_by(
                 SavedReportFilter.name).all(),
+        report_definitions=report_definitions,
+        definition_config_json=definition_config_json,
         plain_form=PlainForm())
 
 
@@ -367,6 +381,124 @@ def _comparison_filters(prefix):
         clean = _clean_report_filters(dict(pairs[-32:]))
     clean.setdefault("days", "30")
     return clean
+
+
+def _report_definition_visible(definition, user):
+    if definition.scope == "private":
+        return definition.owner_username == user.username
+    return (definition.scope == "project" and bool(definition.project_id)
+            and user.project_allowed(definition.project_id))
+
+
+def _clean_definition_config(raw):
+    """Validate a saved report definition config without trusting JSON keys."""
+    if not isinstance(raw, dict):
+        raw = {}
+    report_type = str(raw.get("report_type") or "execution-summary")
+    if report_type not in _REPORT_TYPES:
+        report_type = "execution-summary"
+    filters = _clean_report_filters(raw.get("filters") or {})
+    filters.setdefault("days", "30")
+    config = {"report_type": report_type, "filters": filters}
+    if report_type == "comparison":
+        filters_b = _clean_report_filters(raw.get("filters_b") or {})
+        filters_b.setdefault("days", "30")
+        config["filters_b"] = filters_b
+    return config
+
+
+def _definition_query_string(definition):
+    from urllib.parse import urlencode
+    config = _clean_definition_config(definition.config())
+    report_type = (definition.report_type
+                   if definition.report_type in _REPORT_TYPES
+                   else "execution-summary")
+    params = [("report_type", report_type)]
+    if report_type == "comparison":
+        for key, value in config["filters"].items():
+            params.extend((("a_key", key), ("a_value", value)))
+        for key, value in config.get("filters_b", {}).items():
+            params.extend((("b_key", key), ("b_value", value)))
+    else:
+        params.extend(sorted(config["filters"].items()))
+    return urlencode(params)
+
+
+@portal_bp.route("/reports/definitions/save", methods=["POST"])
+@login_required
+def save_report_definition():
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    name = (request.form.get("definition_name") or "").strip()[:128]
+    description = (request.form.get("description") or "").strip()[:1000]
+    scope = (request.form.get("scope") or "private").strip()
+    project_id = (request.form.get("project_id") or "").strip()
+    if not name:
+        flash("Report definition name is required.", "error")
+        return redirect(url_for("portal.reports"))
+    if scope not in ("private", "project"):
+        abort(400)
+    if scope == "project":
+        if current_user.role not in EDIT_ROLES or not project_id or \
+                not current_user.project_allowed(project_id):
+            abort(403)
+    else:
+        project_id = None
+    try:
+        raw = json.loads(request.form.get("config_json") or "{}")
+    except (TypeError, ValueError):
+        raw = {}
+    config = _clean_definition_config(raw)
+    report_type = config["report_type"]
+    definition = ReportDefinition.query.filter_by(
+        owner_username=current_user.username, name=name).first()
+    if definition is None:
+        definition = ReportDefinition(owner_username=current_user.username,
+                                      name=name)
+        db.session.add(definition)
+    definition.description = description
+    definition.report_type = report_type
+    definition.scope = scope
+    definition.project_id = project_id
+    definition.config_json = json.dumps(config, sort_keys=True)
+    db.session.commit()
+    record_audit(current_user.username, "report_definition.saved",
+                 f"{definition.id} scope={scope} project={project_id or '-'}")
+    flash(f"Saved report definition '{name}'.", "success")
+    return redirect(url_for("portal.reports"))
+
+
+@portal_bp.route("/reports/definitions/<definition_id>/apply")
+@login_required
+def apply_report_definition(definition_id):
+    definition = db.session.get(ReportDefinition, definition_id)
+    if definition is None or not _report_definition_visible(definition,
+                                                            current_user):
+        abort(404)
+    record_audit(current_user.username, "report_definition.applied",
+                 definition.id)
+    return redirect(url_for("portal.reports") + "?" +
+                    _definition_query_string(definition))
+
+
+@portal_bp.route("/reports/definitions/<definition_id>/delete", methods=["POST"])
+@login_required
+def delete_report_definition(definition_id):
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    definition = db.session.get(ReportDefinition, definition_id)
+    if definition is None or not _report_definition_visible(definition,
+                                                            current_user):
+        abort(404)
+    if definition.owner_username != current_user.username and \
+            current_user.role != Role.ADMIN:
+        abort(403)
+    rid = definition.id
+    db.session.delete(definition)
+    db.session.commit()
+    record_audit(current_user.username, "report_definition.deleted", rid)
+    flash("Report definition deleted.", "info")
+    return redirect(url_for("portal.reports"))
 
 
 @portal_bp.route("/reports/filters/save", methods=["POST"])

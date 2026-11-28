@@ -165,3 +165,41 @@ class SavedReportFilter(db.Model):
             return json.loads(self.filters_json or "{}")
         except (TypeError, ValueError):
             return {}
+
+class ReportDefinition(db.Model):
+    """Reusable Reports-menu definition.
+
+    ``scope`` is private (owner only) or project (visible to users authorized
+    for ``project_id``). Configuration remains whitelisted/validated at the
+    application boundary because this object is an authorization surface.
+    """
+
+    __tablename__ = "report_definitions"
+    __table_args__ = (db.UniqueConstraint(
+        "owner_username", "name", name="uq_report_definitions_owner_name"),)
+
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    name = db.Column(db.String(128), nullable=False)
+    description = db.Column(db.Text, nullable=False, default="")
+    report_type = db.Column(db.String(40), nullable=False,
+                            default="execution-summary")
+    scope = db.Column(db.String(16), nullable=False, default="private")
+    owner_username = db.Column(db.String(64), nullable=False, index=True)
+    project_id = db.Column(db.String(32), db.ForeignKey("projects.id"),
+                           nullable=True, index=True)
+    config_json = db.Column(db.Text, nullable=False, default="{}")
+    created_at = db.Column(
+        db.DateTime(timezone=True), nullable=False,
+        default=lambda: datetime.now(timezone.utc))
+    updated_at = db.Column(
+        db.DateTime(timezone=True), nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc))
+
+    def config(self) -> dict:
+        import json
+        try:
+            return json.loads(self.config_json or "{}")
+        except (TypeError, ValueError):
+            return {}

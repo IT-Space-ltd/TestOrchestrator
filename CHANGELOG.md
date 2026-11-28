@@ -79,7 +79,11 @@
   Side-by-side comparison now uses a structured visual filter-row builder with
   server-side key whitelisting and value suggestions instead of exposing raw
   query strings; legacy comparison links remain accepted as a compatibility
-  fallback. Tag filters match
+  fallback. Reusable report definitions can now be saved from the current
+  report configuration, including comparison sets; definitions are private by
+  default or shared with one visible project only by Admin/Test Manager users,
+  enforce owner/project visibility on apply, sanitize stored filter keys, and
+  audit save/apply/delete actions. Tag filters match
   whole immutable inventory-tag tokens captured in execution snapshots (all
   entered tags must match); mutable inventory rows are never re-read and
   legacy rows without snapshot tags remain unmatched rather than guessed.
