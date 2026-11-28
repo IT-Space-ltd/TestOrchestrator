@@ -4038,6 +4038,11 @@ def worker_once() -> int:
           + _release_terminal_reservations() + _expire_queue_deadlines()
           + _enqueue_terminal_notifications()
           + _heartbeat_local_runners() + _redrive_queued_remote())
+    try:
+        from .reporting.scheduled import fire_due_report_schedules
+        n += fire_due_report_schedules()
+    except Exception:
+        pass  # report generation must not starve execution dispatch
     return n
 
 

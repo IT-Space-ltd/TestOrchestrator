@@ -226,3 +226,40 @@ class ReportShareLink(db.Model):
     access_count = db.Column(db.Integer, nullable=False, default=0)
 
     definition = db.relationship("ReportDefinition")
+
+class ReportSchedule(db.Model):
+    """Durable scheduled generation of a saved report definition."""
+
+    __tablename__ = "report_schedules"
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    definition_id = db.Column(db.String(32), db.ForeignKey("report_definitions.id"),
+                              nullable=False, index=True)
+    owner_username = db.Column(db.String(64), nullable=False, index=True)
+    interval_minutes = db.Column(db.Integer, nullable=False)
+    next_run_at = db.Column(db.DateTime(timezone=True), nullable=False, index=True)
+    enabled = db.Column(db.Boolean, nullable=False, default=True)
+    format = db.Column(db.String(8), nullable=False, default="csv")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))
+
+    definition = db.relationship("ReportDefinition")
+
+
+class ReportRun(db.Model):
+    """Generated downloadable output for one report schedule firing."""
+
+    __tablename__ = "report_runs"
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    schedule_id = db.Column(db.String(32), db.ForeignKey("report_schedules.id"),
+                            nullable=False, index=True)
+    definition_id = db.Column(db.String(32), nullable=False, index=True)
+    owner_username = db.Column(db.String(64), nullable=False, index=True)
+    status = db.Column(db.String(16), nullable=False, default="running")
+    file_path = db.Column(db.Text, nullable=False, default="")
+    row_count = db.Column(db.Integer, nullable=False, default=0)
+    error_text = db.Column(db.Text, nullable=False, default="")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))
+    completed_at = db.Column(db.DateTime(timezone=True), nullable=True)

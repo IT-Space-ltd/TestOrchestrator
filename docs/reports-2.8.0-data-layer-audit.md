@@ -388,3 +388,12 @@ lifetime, can be revoked, record use count/last access, and audit create,
 access, denial, and revocation. Opening a link does not bypass project scope:
 the authenticated recipient's visible projects are applied when the report
 runs. Deleting a definition explicitly removes its dependent grants.
+
+Scheduled report generation is CSV-only until export dependencies are
+approved. Schedules are durable DB rows fired by the existing worker tick with
+atomic next-run claims; output rows record success/failure, row count, error,
+and completion time. Generation evaluates the definition owner's current
+project scope. Downloads are restricted to the owner and Admins because the
+file contains owner-scoped results; sharing a definition or link does not
+share prior generated files. PDF/DOCX/XLSX scheduling remains blocked on the
+export dependency decision.

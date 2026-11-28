@@ -32,7 +32,7 @@ from ..execution import (ArtifactStore, DiscoveredItem, Execution,
                          Outcome, Plan, Project, Release,
                          Schedule, Suite, SuiteEntry, utcnow)
 from ..extensions import db
-from ..models import (Role, ReportDefinition, ReportShareLink,
+from ..models import (Role, ReportDefinition, ReportSchedule, ReportRun, ReportShareLink,
                       SavedReportFilter, User, record_audit)
 from ..security import role_required
 from . import portal_bp
@@ -640,8 +640,13 @@ def edit_report_definition(definition_id):
         return redirect(url_for("portal.reports"))
     links = ReportShareLink.query.filter_by(definition_id=definition.id).order_by(
         ReportShareLink.created_at.desc()).all()
+    schedules = ReportSchedule.query.filter_by(definition_id=definition.id).order_by(
+        ReportSchedule.created_at.desc()).all()
+    runs = ReportRun.query.filter_by(definition_id=definition.id).order_by(
+        ReportRun.created_at.desc()).limit(20).all()
     return render_template("portal/report_definition_edit.html",
                            definition=definition, share_links=links,
+                           schedules=schedules, report_runs=runs,
                            plain_form=PlainForm())
 
 
@@ -738,6 +743,71 @@ def revoke_report_share_link(link_id):
                             definition_id=definition.id))
 
 
+@portal_bp.route("/reports/definitions/<definition_id>/schedules/create", methods=["POST"])
+@login_required
+def create_report_schedule(definition_id):
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    definition = db.session.get(ReportDefinition, definition_id)
+    if definition is None or not _report_definition_editable(definition, current_user):
+        abort(404)
+    try:
+        minutes = int(request.form.get("interval_minutes") or "1440")
+    except ValueError:
+        minutes = 1440
+    minutes = min(10080, max(15, minutes))
+    sched = ReportSchedule(definition_id=definition.id,
+                           owner_username=definition.owner_username,
+                           interval_minutes=minutes,
+                           next_run_at=utcnow() + timedelta(minutes=minutes),
+                           format="csv")
+    db.session.add(sched); db.session.commit()
+    record_audit(current_user.username, "report_schedule.created", sched.id)
+    flash("CSV report schedule created.", "success")
+    return redirect(url_for("portal.edit_report_definition", definition_id=definition.id))
+
+
+@portal_bp.route("/reports/schedules/<schedule_id>/delete", methods=["POST"])
+@login_required
+def delete_report_schedule(schedule_id):
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    sched = db.session.get(ReportSchedule, schedule_id)
+    if sched is None:
+        abort(404)
+    definition = db.session.get(ReportDefinition, sched.definition_id)
+    if definition is None or not _report_definition_editable(definition, current_user):
+        abort(404)
+    did = sched.definition_id
+    root = Path(current_app.instance_path).resolve()
+    for run in ReportRun.query.filter_by(schedule_id=sched.id).all():
+        if run.file_path:
+            path = (root / run.file_path).resolve()
+            if root in path.parents and path.is_file():
+                path.unlink()
+        db.session.delete(run)
+    db.session.delete(sched); db.session.commit()
+    record_audit(current_user.username, "report_schedule.deleted", schedule_id)
+    return redirect(url_for("portal.edit_report_definition", definition_id=did))
+
+
+@portal_bp.route("/reports/runs/<run_id>/download")
+@login_required
+def download_report_run(run_id):
+    run = db.session.get(ReportRun, run_id)
+    if run is None or run.status != "complete":
+        abort(404)
+    if run.owner_username != current_user.username and current_user.role != Role.ADMIN:
+        abort(404)
+    root = Path(current_app.instance_path).resolve()
+    path = (root / run.file_path).resolve()
+    if root not in path.parents or not path.is_file():
+        abort(404)
+    record_audit(current_user.username, "report_schedule.downloaded", run.id)
+    return send_file(path, mimetype="text/csv", as_attachment=True,
+                     download_name=f"scheduled-report-{run.id[:8]}.csv")
+
+
 @portal_bp.route("/reports/definitions/<definition_id>/duplicate", methods=["POST"])
 @login_required
 def duplicate_report_definition(definition_id):
@@ -779,6 +849,8 @@ def delete_report_definition(definition_id):
     # dependent grant rows as part of the owner's explicit definition delete.
     ReportShareLink.query.filter_by(definition_id=rid).delete(
         synchronize_session=False)
+    ReportRun.query.filter_by(definition_id=rid).delete(synchronize_session=False)
+    ReportSchedule.query.filter_by(definition_id=rid).delete(synchronize_session=False)
     db.session.delete(definition)
     db.session.commit()
     record_audit(current_user.username, "report_definition.deleted", rid)
