@@ -7,7 +7,8 @@ from testorchestrator.execution import (CaseStatus, DiscoveredItem, Execution,
                                         RuntimeConnection, Schedule, Suite, TestResult)
 from testorchestrator.extensions import db
 from testorchestrator.models import (AuditEvent, ReportDefinition,
-                                     ReportShareLink, SavedReportFilter, User)
+                                     ReportRun, ReportSchedule, ReportShareLink,
+                                     SavedReportFilter, User)
 
 
 def _mk_exec(project, outcome=Outcome.PASSED, created_by="tester"):
@@ -2096,3 +2097,51 @@ def test_report_share_links_migration_upgrade_downgrade(tmp_path):
             "SELECT name FROM sqlite_master WHERE type='table'"))}
         assert "report_share_links" not in tables
         assert "report_definitions" in tables
+
+def test_scheduled_report_generation_download_security_and_migration(tmp_path, app, client, login_as):
+    login_as("po")
+    assert client.post("/reports/definitions/save", data={
+        "definition_name": "sched source", "scope": "private",
+        "config_json": _definition_payload("execution-summary", {"days": "14"})}).status_code == 302
+    with app.app_context():
+        rd = ReportDefinition.query.filter_by(name="sched source").one(); rid=rd.id
+    assert client.post(f"/reports/definitions/{rid}/schedules/create", data={
+        "interval_minutes": "15"}).status_code == 302
+    with app.app_context():
+        sched = ReportSchedule.query.filter_by(definition_id=rid).one()
+        sched.next_run_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.session.commit(); sid=sched.id
+        from testorchestrator.reporting.scheduled import fire_due_report_schedules
+        assert fire_due_report_schedules() == 1
+        run = ReportRun.query.filter_by(schedule_id=sid).one()
+        assert run.status == "complete" and run.row_count >= 0 and run.file_path
+        runid=run.id
+    resp=client.get(f"/reports/runs/{runid}/download")
+    assert resp.status_code==200 and b"generated_at_utc" in resp.data
+    login_as("tester")
+    assert client.get(f"/reports/runs/{runid}/download").status_code==404
+    login_as("admin")
+    assert client.get(f"/reports/runs/{runid}/download").status_code==200
+    with app.app_context():
+        events={a.event for a in AuditEvent.query.all()}
+        assert "report_schedule.created" in events
+        assert "report_schedule.generated" in events
+        assert "report_schedule.downloaded" in events
+
+
+def test_report_schedule_migration_upgrade_downgrade(tmp_path):
+    import sqlalchemy as sa
+    from pathlib import Path
+    from flask_migrate import downgrade, upgrade
+    from tests.conftest import make_app
+    migrations=str(Path(__file__).resolve().parent.parent/"migrations")
+    app=make_app(tmp_path,"report-schedules.db")
+    with app.app_context(): upgrade(directory=migrations,revision="f6a7b8c9d0e1")
+    eng=sa.create_engine(f"sqlite:///{tmp_path/'report-schedules.db'}")
+    with eng.begin() as c:
+        assert c.execute(sa.text("SELECT count(*) FROM sqlite_master WHERE name='report_schedules'")).scalar_one()==1
+        assert c.execute(sa.text("SELECT count(*) FROM sqlite_master WHERE name='report_runs'")).scalar_one()==1
+    with app.app_context(): downgrade(directory=migrations,revision="e5f6a7b8c9d0")
+    with eng.begin() as c:
+        assert c.execute(sa.text("SELECT count(*) FROM sqlite_master WHERE name='report_schedules'")).scalar_one()==0
+        assert c.execute(sa.text("SELECT count(*) FROM sqlite_master WHERE name='report_runs'")).scalar_one()==0

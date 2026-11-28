@@ -92,7 +92,10 @@
   Expiring report share links are signed-in-user grants (never anonymous):
   only the token hash is stored, links expire after 1 hour–90 days, can be
   revoked, enforce the viewer's runtime project scope, and audit create,
-  access, denial, and revocation. A
+  access, denial, and revocation. Saved definitions can also have CSV-only
+  background schedules; generation uses the definition owner's project scope,
+  stores durable success/failure rows, provides owner/Admin-only downloads,
+  and audits create/generate/download/delete events. A
   startup consistency guard refuses the obsolete short-lived project-scoped
   definition shape with a clear recovery message rather than silently
   reinterpreting it. Tag filters match
