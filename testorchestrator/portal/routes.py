@@ -154,6 +154,7 @@ def reports():
     }
     if report_type == "audit-compliance" and current_user.role != Role.ADMIN:
         abort(403)
+    filters_a = filters_b = {}
     figs = {}
     if report_type == "trends":
         from .. import usertz as _utz
@@ -235,8 +236,8 @@ def reports():
     elif report_type == "comparison":
         from .. import usertz as _utz
         from ..reporting.queries import comparison_csv, comparison_report
-        filters_a = _comparison_filters(request.args.get("compare_a"))
-        filters_b = _comparison_filters(request.args.get("compare_b"))
+        filters_a = _comparison_filters("a")
+        filters_b = _comparison_filters("b")
         report = comparison_report(current_user, filters_a, filters_b,
                                    tz=_utz.user_zone(current_user))
         csv_body = comparison_csv(report)
@@ -255,6 +256,13 @@ def reports():
             csv_body, mimetype="text/csv",
             headers={"Content-Disposition":
                      f"attachment; filename={csv_name}"})
+    comparison_rows_a = [{"key": k, "value": v}
+                         for k, v in (filters_a if report_type == "comparison" else {}).items()]
+    comparison_rows_b = [{"key": k, "value": v}
+                         for k, v in (filters_b if report_type == "comparison" else {}).items()]
+    if report_type == "comparison":
+        comparison_rows_a.append({"key": "", "value": ""})
+        comparison_rows_b.append({"key": "", "value": ""})
     ids = set(visible_project_ids(current_user))
     from ..execution import Runner
     visible_runners = []
@@ -287,8 +295,9 @@ def reports():
         "portal/reports.html", report=report, report_type=report_type,
         figs=figs, filters=filters,
         tag_snapshot_state=tag_snapshot_state,
-        compare_a=request.args.get("compare_a", ""),
-        compare_b=request.args.get("compare_b", ""),
+        comparison_keys=_REPORT_FILTER_KEYS,
+        comparison_rows_a=comparison_rows_a,
+        comparison_rows_b=comparison_rows_b,
         projects=sorted((p for p in Project.query.all() if p.id in ids),
                         key=lambda p: p.name.lower()),
         states=[s.value for s in ExecutionState],
@@ -336,11 +345,26 @@ def _clean_report_filters(raw):
     return clean
 
 
-def _comparison_filters(raw):
-    """Parse an independent comparison filter query string."""
-    from urllib.parse import parse_qsl
-    pairs = parse_qsl(str(raw or "")[:1024], keep_blank_values=False)
-    clean = _clean_report_filters(dict(pairs[-32:]))
+def _comparison_filters(prefix):
+    """Read one structured comparison filter set from key/value rows.
+
+    Legacy opaque query strings are still accepted as a compatibility fallback,
+    but the builder UI submits structured repeated fields instead.
+    """
+    keys = request.args.getlist(prefix + "_key")[:16]
+    values = request.args.getlist(prefix + "_value")[:16]
+    raw = {}
+    for key, value in zip(keys, values):
+        if key in _REPORT_FILTER_KEYS and value.strip():
+            raw[key] = value
+    if raw:
+        clean = _clean_report_filters(raw)
+    else:
+        # Backward-compatible parsing for links saved before the visual builder.
+        from urllib.parse import parse_qsl
+        legacy = request.args.get("compare_" + prefix, "")
+        pairs = parse_qsl(str(legacy or "")[:1024], keep_blank_values=False)
+        clean = _clean_report_filters(dict(pairs[-32:]))
     clean.setdefault("days", "30")
     return clean
 
