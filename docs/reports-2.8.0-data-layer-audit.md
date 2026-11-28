@@ -380,3 +380,11 @@ text JSON, run `tests/test_reports_menu.py` against that database, then
 retention. Also verify index creation, Unicode names/descriptions, comparison
 configs, duplicate owner/name constraint behavior, and timezone-aware
 timestamps. This requires a PostgreSQL environment chosen by the owner.
+
+Expiring share links are implemented as signed-in-user grants rather than
+anonymous public URLs. Tokens are random 256-bit URL-safe values; only their
+SHA-256 hashes are persisted. Links expire after a bounded 1-hour to 90-day
+lifetime, can be revoked, record use count/last access, and audit create,
+access, denial, and revocation. Opening a link does not bypass project scope:
+the authenticated recipient's visible projects are applied when the report
+runs. Deleting a definition explicitly removes its dependent grants.

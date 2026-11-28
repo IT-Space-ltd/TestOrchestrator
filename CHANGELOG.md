@@ -88,7 +88,11 @@
   enforced at run time, dropped unsupported filters are disclosed, and create,
   publish, edit, delete, and definition export actions are audited. The
   earlier private filter-set rows are folded into private definitions by the
-  migration while their legacy table remains as an additive backup copy. A
+  migration while their legacy table remains as an additive backup copy.
+  Expiring report share links are signed-in-user grants (never anonymous):
+  only the token hash is stored, links expire after 1 hour–90 days, can be
+  revoked, enforce the viewer's runtime project scope, and audit create,
+  access, denial, and revocation. A
   startup consistency guard refuses the obsolete short-lived project-scoped
   definition shape with a clear recovery message rather than silently
   reinterpreting it. Tag filters match

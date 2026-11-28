@@ -202,3 +202,27 @@ class ReportDefinition(db.Model):
             return json.loads(self.config_json or "{}")
         except (TypeError, ValueError):
             return {}
+
+class ReportShareLink(db.Model):
+    """Expiring signed-in-user share grant for one report definition.
+
+    Only the token hash is persisted. Links are not anonymous: recipients must
+    authenticate, and report project scoping is evaluated for that viewer.
+    """
+
+    __tablename__ = "report_share_links"
+
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    definition_id = db.Column(db.String(32), db.ForeignKey("report_definitions.id"),
+                              nullable=False, index=True)
+    owner_username = db.Column(db.String(64), nullable=False, index=True)
+    token_hash = db.Column(db.String(64), nullable=False, unique=True)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    revoked_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))
+    last_accessed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    access_count = db.Column(db.Integer, nullable=False, default=0)
+
+    definition = db.relationship("ReportDefinition")

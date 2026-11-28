@@ -7,7 +7,7 @@ from testorchestrator.execution import (CaseStatus, DiscoveredItem, Execution,
                                         RuntimeConnection, Schedule, Suite, TestResult)
 from testorchestrator.extensions import db
 from testorchestrator.models import (AuditEvent, ReportDefinition,
-                                     SavedReportFilter, User)
+                                     ReportShareLink, SavedReportFilter, User)
 
 
 def _mk_exec(project, outcome=Outcome.PASSED, created_by="tester"):
@@ -2008,3 +2008,91 @@ def test_obsolete_project_scoped_report_definitions_shape_is_blocked(tmp_path):
     con.commit(); con.close()
     with pytest.raises(RuntimeError, match="Obsolete report_definitions schema"):
         make_app(tmp_path, "obsolete-report-definitions.db")
+
+def test_report_share_links_signed_in_expiry_revoke_access_and_audit(app, client, login_as):
+    login_as("po")
+    resp = client.post("/reports/definitions/save", data={
+        "definition_name": "link source", "scope": "private",
+        "config_json": _definition_payload("execution-summary", {"days": "14"})})
+    assert resp.status_code == 302
+    with app.app_context():
+        rd = ReportDefinition.query.filter_by(name="link source").one()
+        rid = rd.id
+    login_as("tester")
+    assert client.post(f"/reports/definitions/{rid}/share-links/create", data={
+        "expires_hours": "24"}).status_code == 404
+    login_as("po")
+    resp = client.post(f"/reports/definitions/{rid}/share-links/create", data={
+        "expires_hours": "24"}, follow_redirects=True)
+    assert resp.status_code == 200
+    import re
+    match = re.search(r'href="[^"]*(/reports/shared/[^"]+)"|(?:^|\s)(/reports/shared/[^\s<]+)',
+                      resp.data.decode())
+    body = resp.data.decode()
+    match = re.search(r'/reports/shared/[A-Za-z0-9_\-]+', body)
+    assert match, body[-1000:]
+    path = match.group(0)
+    with app.app_context():
+        link = ReportShareLink.query.filter_by(definition_id=rid).one()
+        assert len(link.token_hash) == 64
+        assert path.rsplit("/", 1)[-1] not in link.token_hash
+        lid = link.id
+    login_as("tester")
+    opened = client.get(path)
+    assert opened.status_code == 302
+    assert "definition_id=" in opened.headers["Location"]
+    assert client.get(opened.headers["Location"]).status_code == 200
+    with app.app_context():
+        link = db.session.get(ReportShareLink, lid)
+        assert link.access_count == 1
+        assert link.last_accessed_at is not None
+        events = {a.event for a in AuditEvent.query.all()}
+        assert "report_share_link.created" in events
+        assert "report_share_link.accessed" in events
+    # Recipients cannot manage the grant; only owner/Admin can.
+    assert client.post(f"/reports/share-links/{lid}/revoke").status_code == 404
+    login_as("po")
+    assert client.post(f"/reports/share-links/{lid}/revoke").status_code == 302
+    login_as("tester")
+    assert client.get(path).status_code == 410
+    with app.app_context():
+        assert "report_share_link.revoked" in {
+            a.event for a in AuditEvent.query.all()}
+        assert "report_share_link.denied" in {
+            a.event for a in AuditEvent.query.all()}
+        link = db.session.get(ReportShareLink, lid)
+        link.revoked_at = None
+        link.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.session.commit()
+    assert client.get(path).status_code == 410
+    # Definition deletion explicitly removes dependent grants instead of
+    # failing on the foreign key.
+    login_as("po")
+    assert client.post(f"/reports/definitions/{rid}/delete").status_code == 302
+    with app.app_context():
+        assert ReportShareLink.query.filter_by(definition_id=rid).count() == 0
+
+
+def test_report_share_links_migration_upgrade_downgrade(tmp_path):
+    import sqlalchemy as sa
+    from pathlib import Path
+    from flask_migrate import downgrade, upgrade
+    from tests.conftest import make_app
+
+    migrations = str(Path(__file__).resolve().parent.parent / "migrations")
+    app = make_app(tmp_path, "report-share-links.db")
+    with app.app_context():
+        upgrade(directory=migrations, revision="e5f6a7b8c9d0")
+    eng = sa.create_engine(f"sqlite:///{tmp_path / 'report-share-links.db'}")
+    with eng.begin() as c:
+        cols = {r[1] for r in c.execute(sa.text(
+            "PRAGMA table_info(report_share_links)"))}
+        assert {"id", "definition_id", "owner_username", "token_hash",
+                "expires_at", "revoked_at", "access_count"}.issubset(cols)
+    with app.app_context():
+        downgrade(directory=migrations, revision="c5d6e7f8a9b0")
+    with eng.begin() as c:
+        tables = {r[0] for r in c.execute(sa.text(
+            "SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "report_share_links" not in tables
+        assert "report_definitions" in tables
