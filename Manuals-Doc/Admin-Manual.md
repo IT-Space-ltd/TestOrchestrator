@@ -2709,3 +2709,23 @@ certificate mismatch (validate before applying — §B.23), and a
 runtime probing failed because the framework tool is missing on the
 host (the probe output names the exact missing executable).
 
+## Reports operations (2.8.0)
+
+Saved report definitions are private by default or shared with all
+signed-in users; sharing is never anonymous. Admins can edit or delete any
+definition. Runtime project scoping still applies separately for every
+viewer.
+
+Expiring share links store only token hashes, require sign-in, expire after
+a bounded lifetime, can be revoked, and audit creation, access, denial, and
+revocation.
+
+Scheduled report generation currently produces CSV only. Generation runs
+with the definition owner's **current** project scope when the schedule
+fires. If the owner loses project access, output contains only their
+remaining visible scope (possibly zero rows); if the owner is disabled,
+the run is recorded as failed with an explicit error. Generated files are
+retained for the newest ten runs per schedule and a total generated-report
+disk cap of 256 MiB; older files expire while run metadata remains. Run
+downloads are restricted to the owner and Admins because the contents use
+the owner's scope.

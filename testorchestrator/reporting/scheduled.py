@@ -11,6 +11,9 @@ from ..extensions import db
 from ..models import ReportDefinition, ReportRun, ReportSchedule, User, record_audit
 from .. import usertz
 
+MAX_RUN_FILES_PER_SCHEDULE = 10
+MAX_GENERATED_REPORT_BYTES = 256 * 1024 * 1024
+
 
 def _config(definition):
     try:
@@ -61,6 +64,54 @@ def _generate_csv(definition, owner, run):
     run.row_count = len(report.get("rows", []))
 
 
+
+
+def _run_file_path(run):
+    if not run.file_path:
+        return None
+    root = Path(current_app.instance_path).resolve()
+    path = (root / run.file_path).resolve()
+    if root not in path.parents:
+        return None
+    return path
+
+
+def _expire_file(run, reason):
+    path = _run_file_path(run)
+    if path is not None and path.is_file():
+        path.unlink()
+    run.file_path = ""
+    run.status = "expired"
+    run.error_text = reason
+
+
+def prune_generated_report_files():
+    """Enforce disclosed file retention without deleting run metadata."""
+    changed = False
+    for sched in ReportSchedule.query.all():
+        runs = ReportRun.query.filter_by(
+            schedule_id=sched.id, status="complete").order_by(
+                ReportRun.created_at.desc()).all()
+        for run in runs[MAX_RUN_FILES_PER_SCHEDULE:]:
+            _expire_file(run, "retention limit: latest 10 generated files per schedule")
+            changed = True
+    root = Path(current_app.instance_path).resolve()
+    rows = []
+    total = 0
+    for run in ReportRun.query.filter_by(status="complete").order_by(
+            ReportRun.created_at.desc()).all():
+        path = _run_file_path(run)
+        size = path.stat().st_size if path is not None and path.is_file() else 0
+        rows.append((run, size)); total += size
+    for run, size in rows:
+        if total <= MAX_GENERATED_REPORT_BYTES:
+            break
+        _expire_file(run, "generated-report disk cap reached")
+        total -= size; changed = True
+    if changed:
+        record_audit("system", "report_schedule.retention_pruned", "generated files")
+
+
 def fire_due_report_schedules(now=None):
     """Fire due report schedules with atomic claims and durable failure rows."""
     now = now or utcnow()
@@ -85,6 +136,8 @@ def fire_due_report_schedules(now=None):
             owner = User.query.filter_by(username=sched.owner_username).first()
             if owner is None:
                 raise ValueError("schedule owner no longer exists")
+            if not owner.is_active:
+                raise ValueError("schedule owner is disabled")
             _generate_csv(definition, owner, run)
             run.status = "complete"
             record_audit("system", "report_schedule.generated", run.id)
@@ -93,6 +146,8 @@ def fire_due_report_schedules(now=None):
             run.error_text = str(exc)[:1000]
             record_audit("system", "report_schedule.failed", run.id)
         run.completed_at = now
+        db.session.commit()
+        prune_generated_report_files()
         db.session.commit()
         fired += 1
     return fired
