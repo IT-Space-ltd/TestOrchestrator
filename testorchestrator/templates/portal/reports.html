@@ -8,7 +8,7 @@
   <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
   {% endfor %}
 {% endwith %}
-<p class="muted">Build and export report previews. PDF/DOCX export is available; XLSX export is a later 2.8.0 slice.</p>
+<p class="muted">Build and export report previews. PDF, DOCX and XLSX exports are available.</p>
 <form method="get" class="filter-bar card">
   {% if active_definition %}<input type="hidden" name="definition_id" value="{{ active_definition.id }}">{% endif %}
   <div class="field"><label for="report_type">Report type</label>
@@ -146,6 +146,9 @@
     <button class="button secondary" type="button" data-export-docx
             data-export-url="{{ url_for('portal.export_report_docx') }}"
             data-csrf="{{ csrf_token_value }}">Export DOCX</button>
+    <button class="button secondary" type="button" data-export-xlsx
+            data-export-url="{{ url_for('portal.export_report_xlsx') }}"
+            data-csrf="{{ csrf_token_value }}">Export XLSX</button>
     <a class="button ghost" href="{{ url_for('portal.reports') }}">Clear</a></div>
 </form>
 <script src="{{ url_for('static', filename='js/report-export.js') }}" defer></script>
@@ -220,11 +223,11 @@
 <p class="muted"><small>Counting: terminal logical runs resolved to their final attempt; case pass-rate is passed / (passed + failed + error), skipped excluded. Windowed by final finish date in the viewer's display timezone ({{ report.timezone }}).</small></p>
 <div class="dash-2col">
   <section class="card"><h2>Outcome trend — logical runs/day</h2>
-    {% if figs.outcomes != 'null' %}<div data-plotly-fig="{{ figs.outcomes }}"></div>{% else %}<p class="muted">No outcome data.</p>{% endif %}</section>
+    {% if figs.outcomes != 'null' %}<div data-chart-key="outcomes" data-plotly-fig="{{ figs.outcomes }}"></div>{% else %}<p class="muted">No outcome data.</p>{% endif %}</section>
   <section class="card"><h2>Pass rate % — test cases/day</h2>
-    {% if figs.pass_rate != 'null' %}<div data-plotly-fig="{{ figs.pass_rate }}"></div>{% else %}<p class="muted">No parsed case results.</p>{% endif %}</section>
+    {% if figs.pass_rate != 'null' %}<div data-chart-key="pass_rate" data-plotly-fig="{{ figs.pass_rate }}"></div>{% else %}<p class="muted">No parsed case results.</p>{% endif %}</section>
   <section class="card"><h2>Duration (s) — logical runs</h2>
-    {% if figs.duration != 'null' %}<div data-plotly-fig="{{ figs.duration }}"></div>{% else %}<p class="muted">No duration data.</p>{% endif %}</section>
+    {% if figs.duration != 'null' %}<div data-chart-key="duration" data-plotly-fig="{{ figs.duration }}"></div>{% else %}<p class="muted">No duration data.</p>{% endif %}</section>
   <section class="card"><h2>Applied scope</h2>
     <div class="metric"><strong>{{ report.total }}</strong><span>matching terminal logical runs</span></div>
     <p class="muted">{{ report.counting }}</p></section>
@@ -240,7 +243,7 @@
 {% if report.cases_truncated %}<p class="badge warn">Case tables/exports are capped at {{ report.max_case_rows }} rows per ranking; the cap is disclosed rather than silently applied.</p>{% endif %}
 <div class="dash-2col">
   <section class="card"><h2>Top failing cases</h2>
-    {% if figs.failures != 'null' %}<div data-plotly-fig="{{ figs.failures }}"></div>{% else %}<p class="muted">No failing cases.</p>{% endif %}</section>
+    {% if figs.failures != 'null' %}<div data-chart-key="failures" data-plotly-fig="{{ figs.failures }}"></div>{% else %}<p class="muted">No failing cases.</p>{% endif %}</section>
   <section class="card"><h2>Applied scope</h2>
     <div class="metric"><strong>{{ report.total_cases }}</strong><span>cases with results</span></div>
     <div class="metric"><strong>{{ report.failing_cases }}</strong><span>failing cases</span></div>
@@ -261,7 +264,7 @@
 <p class="muted"><small>Counting: {{ report.counting }}.</small></p>
 <div class="dash-2col">
   <section class="card"><h2>Failure kinds</h2>
-    {% if figs.failure_kinds != 'null' %}<div data-plotly-fig="{{ figs.failure_kinds }}"></div>{% else %}<p class="muted">No failures match the selected filters.</p>{% endif %}</section>
+    {% if figs.failure_kinds != 'null' %}<div data-chart-key="failure_kinds" data-plotly-fig="{{ figs.failure_kinds }}"></div>{% else %}<p class="muted">No failures match the selected filters.</p>{% endif %}</section>
   <section class="card"><h2>Applied scope</h2>
     <div class="metric"><strong>{{ report.analyzed_failures }}</strong><span>non-passed logical runs</span></div>
     <div class="metric"><strong>{{ report.total }}</strong><span>terminal logical runs</span></div></section>
@@ -276,7 +279,7 @@
 <p class="muted"><small>Counting: {{ report.counting }}.</small></p>
 <div class="dash-2col">
   <section class="card"><h2>Release evidence coverage</h2>
-    {% if figs.coverage != 'null' %}<div data-plotly-fig="{{ figs.coverage }}"></div>{% else %}<p class="muted">No release items are visible in the selected scope.</p>{% endif %}</section>
+    {% if figs.coverage != 'null' %}<div data-chart-key="coverage" data-plotly-fig="{{ figs.coverage }}"></div>{% else %}<p class="muted">No release items are visible in the selected scope.</p>{% endif %}</section>
   <section class="card"><h2>Applied scope</h2>
     <div class="metric"><strong>{{ report.total }}</strong><span>release items</span></div>
     <div class="metric"><strong>{{ report.evidence_runs }}</strong><span>matched logical runs</span></div>
@@ -293,7 +296,7 @@
 <p class="muted"><small>Counting: {{ report.counting }}.</small></p>
 <div class="dash-2col">
   <section class="card"><h2>Audit event types</h2>
-    {% if figs.audit_events != 'null' %}<div data-plotly-fig="{{ figs.audit_events }}"></div>{% else %}<p class="muted">No audit events match the selected period.</p>{% endif %}</section>
+    {% if figs.audit_events != 'null' %}<div data-chart-key="audit_events" data-plotly-fig="{{ figs.audit_events }}"></div>{% else %}<p class="muted">No audit events match the selected period.</p>{% endif %}</section>
   <section class="card"><h2>Compliance summary</h2>
     <div class="metric"><strong>{{ report.total }}</strong><span>audit events</span></div>
     <div class="metric"><strong>{{ report.distinct_users }}</strong><span>actors</span></div>
@@ -316,7 +319,7 @@
 {% if report.excluded_collection_ops %}<p class="badge info">{{ report.excluded_collection_ops }} native collection operations excluded because they are inventory maintenance, not test executions.</p>{% endif %}
 <div class="dash-2col">
   <section class="card"><h2>Framework outcomes</h2>
-    {% if figs.frameworks != 'null' %}<div data-plotly-fig="{{ figs.frameworks }}"></div>{% else %}<p class="muted">No framework-attributed logical runs match the selected filters.</p>{% endif %}</section>
+    {% if figs.frameworks != 'null' %}<div data-chart-key="frameworks" data-plotly-fig="{{ figs.frameworks }}"></div>{% else %}<p class="muted">No framework-attributed logical runs match the selected filters.</p>{% endif %}</section>
   <section class="card"><h2>Applied scope</h2>
     <div class="metric"><strong>{{ report.rows|length }}</strong><span>framework buckets</span></div>
     <div class="metric"><strong>{{ report.total }}</strong><span>terminal logical runs</span></div>
@@ -334,7 +337,7 @@
 {% if report.omitted_logical_runs %}<p class="badge warn">{{ report.omitted_logical_runs }} direct test/case logical runs are outside this report's plan/suite/collection target grain and are not folded into a suite row.</p>{% endif %}
 <div class="dash-2col">
   <section class="card"><h2>Target member pass rates</h2>
-    {% if figs.targets != 'null' %}<div data-plotly-fig="{{ figs.targets }}"></div>{% else %}<p class="muted">No plan, suite or collection results match the selected filters.</p>{% endif %}</section>
+    {% if figs.targets != 'null' %}<div data-chart-key="targets" data-plotly-fig="{{ figs.targets }}"></div>{% else %}<p class="muted">No plan, suite or collection results match the selected filters.</p>{% endif %}</section>
   <section class="card"><h2>Applied scope</h2>
     <div class="metric"><strong>{{ report.total_targets }}</strong><span>targets</span></div>
     <div class="metric"><strong>{{ report.total }}</strong><span>terminal logical runs</span></div>
@@ -351,7 +354,7 @@
 <p class="muted"><small>Counting: {{ report.counting }}.</small></p>
 <div class="dash-2col">
   <section class="card"><h2>Runner utilization</h2>
-    {% if figs.utilization != 'null' %}<div data-plotly-fig="{{ figs.utilization }}"></div>{% else %}<p class="muted">No runners are visible in the selected scope.</p>{% endif %}</section>
+    {% if figs.utilization != 'null' %}<div data-chart-key="utilization" data-plotly-fig="{{ figs.utilization }}"></div>{% else %}<p class="muted">No runners are visible in the selected scope.</p>{% endif %}</section>
   <section class="card"><h2>Applied scope</h2>
     <div class="metric"><strong>{{ report.analyzed_attempts }}</strong><span>analyzed terminal attempts</span></div>
     <div class="metric"><strong>{{ report.runner_rows|length }}</strong><span>runners</span></div>
@@ -374,7 +377,7 @@
 <p class="muted"><small>Counting: {{ report.counting }}.</small></p>
 <div class="dash-2col">
   <section class="card"><h2>Schedule success rates</h2>
-    {% if figs.reliability != 'null' %}<div data-plotly-fig="{{ figs.reliability }}"></div>{% else %}<p class="muted">No terminal logical runs match the selected filters.</p>{% endif %}</section>
+    {% if figs.reliability != 'null' %}<div data-chart-key="reliability" data-plotly-fig="{{ figs.reliability }}"></div>{% else %}<p class="muted">No terminal logical runs match the selected filters.</p>{% endif %}</section>
   <section class="card"><h2>Applied scope</h2>
     <div class="metric"><strong>{{ report.total_schedules }}</strong><span>visible schedules</span></div>
     <div class="metric"><strong>{{ report.total }}</strong><span>schedule logical runs</span></div>

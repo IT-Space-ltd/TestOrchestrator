@@ -2720,7 +2720,8 @@ Expiring share links store only token hashes, require sign-in, expire after
 a bounded lifetime, can be revoked, and audit creation, access, denial, and
 revocation.
 
-Scheduled report generation currently produces CSV only. Generation runs
+Scheduled report generation produces CSV or XLSX. XLSX output uses native
+Excel charts and does not require Chrome or another browser. Generation runs
 with the definition owner's **current** project scope when the schedule
 fires. If the owner loses project access, output contains only their
 remaining visible scope (possibly zero rows); if the owner is disabled,
@@ -2734,8 +2735,12 @@ executable formulas in spreadsheet applications.
 
 On-demand PDF export uses pinned fpdf2, Pillow, fonttools, and vendored
 DejaVu fonts. On-demand DOCX export uses pinned python-docx and lxml and
-produces macro-free documents without external relationships. Browser-supplied
-chart images are accepted only as bounded single-frame PNGs, are re-encoded
-before embedding, and are not persisted. The fpdf2 LGPL-3.0 license text,
-exact corresponding source archive, and permissive license texts for the other
-export dependencies are included under `3rdparty/` in the installers.
+produces macro-free documents without external relationships. On-demand XLSX
+export uses pinned openpyxl and et-xmlfile; workbooks contain no macros,
+always include the canonical data sheet, use native Excel charts where
+representable, and escape spreadsheet-formula control characters in text
+cells. Browser-supplied chart images are accepted only as bounded single-frame
+PNGs, are re-encoded before embedding, and are not persisted. The fpdf2
+LGPL-3.0 license text, exact corresponding source archive, and permissive
+license texts for the other export dependencies are included under
+`3rdparty/` in the installers.

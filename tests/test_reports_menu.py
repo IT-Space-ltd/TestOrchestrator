@@ -2418,9 +2418,209 @@ def test_docx_builder_same_csv_numbers_and_rejected_images():
 
 def test_export_rejects_more_chart_images_than_report_renders(app, client, login_as):
     login_as("po")
-    for endpoint in ("/reports/export/pdf", "/reports/export/docx"):
+    for endpoint in ("/reports/export/pdf", "/reports/export/docx",
+                     "/reports/export/xlsx"):
         resp = client.post(endpoint, data={
             "report_type": "execution-summary", "days": "30",
             "chart_png": [_png_data_url()],
         })
         assert resp.status_code == 400, endpoint
+
+
+def test_report_xlsx_export_native_charts_audit_scope_and_csv_numbers(app, client, login_as):
+    with app.app_context():
+        p1 = Project(name="XlsxVisible")
+        p2 = Project(name="XlsxHidden")
+        db.session.add_all([p1, p2]); db.session.commit()
+        _completed_execution_with_results(p1, Outcome.PASSED)
+        _completed_execution_with_results(p2, Outcome.FAILED)
+        po = User.query.filter_by(username="po").one()
+        po.set_assigned_projects([p1.id]); db.session.commit()
+    login_as("po")
+    resp = client.post("/reports/export/xlsx", data={
+        "report_type": "trends", "days": "30",
+    })
+    assert resp.status_code == 200
+    assert resp.data.startswith(b"PK")
+    assert "spreadsheetml.sheet" in resp.mimetype
+    import io
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(resp.data))
+    assert {"Metadata", "Report data", "Chart data", "Charts"} <= set(wb.sheetnames)
+    data_ws = wb["Report data"]
+    headers = [cell.value for cell in data_ws[1]]
+    row = {header: data_ws.cell(2, pos + 1).value
+           for pos, header in enumerate(headers)}
+    assert row["logical_runs"] == "1"
+    assert row["case_passed"] == "1"
+    assert len(wb["Charts"]._charts) == 3
+    assert not wb["Charts"]._images  # native charts do not need browser PNGs
+    import zipfile
+    with zipfile.ZipFile(io.BytesIO(resp.data)) as zf:
+        names = set(zf.namelist())
+        assert not any(name.endswith("vbaProject.bin") for name in names)
+        rel_text = "".join(zf.read(name).decode("utf-8", "ignore")
+                           for name in names if name.endswith(".rels"))
+        assert "TargetMode=\"External\"" not in rel_text
+    csv_resp = client.get("/reports?report_type=trends&days=30&format=csv")
+    from testorchestrator.reporting.exports import csv_table
+    canonical = csv_table(csv_resp.data.decode())["rows"][0]
+    assert row["logical_runs"] == canonical["logical_runs"]
+    assert row["case_passed"] == canonical["case_passed"]
+    with app.app_context():
+        details = [e.detail for e in AuditEvent.query.filter_by(event="report.export").all()
+                   if "trends-xlsx" in e.detail]
+        assert details and "rows=1" in details[-1]
+        assert "native_charts=3" in details[-1] and "chart_images=0" in details[-1]
+
+
+def test_xlsx_builder_formula_escaping_same_numbers_and_png_fallback():
+    import io
+    import json
+    from openpyxl import load_workbook
+    from testorchestrator.charts import logical_outcome_trend
+    from testorchestrator.reporting.exports import build_xlsx
+    csv_body = (
+        "case,rate,generated_at_utc,tz,report_type,truncated,max_rows,filters_json\n"
+        "=formula,50.0,2026-01-01T00:00:00+00:00,UTC,execution-summary,false,5000,{}\n"
+    )
+    figures = {
+        "native": logical_outcome_trend([
+            {"day": "2026-01-01", "passed": 1, "failed": 0,
+             "incomplete": 0, "none": 0}]),
+        "heat": json.dumps({"data": [{"type": "heatmap", "z": [[1]]}],
+                            "layout": {"title": {"text": "Heatmap"}}}),
+    }
+    data, meta = build_xlsx(
+        "execution-summary", csv_body,
+        {"title": "Unicode täst ✓", "filters": {"project_id": "=bad"}},
+        figures, {"heat": _png_data_url()}, "UTC", expected_charts=2)
+    assert meta["table"]["rows"][0]["rate"] == "50.0"
+    assert meta["native_charts"] == 1
+    assert meta["embedded_chart_images"] == 1
+    wb = load_workbook(io.BytesIO(data))
+    data_ws = wb["Report data"]
+    assert data_ws["A2"].value == "'=formula"
+    assert data_ws["B2"].value == "50.0"
+    assert len(wb["Charts"]._charts) == 1
+    assert len(wb["Charts"]._images) == 1
+    metadata_values = [cell.value for row in wb["Metadata"].iter_rows()
+                       for cell in row if cell.value]
+    assert any("=bad" in str(v) for v in metadata_values)
+
+
+def test_xlsx_unsupported_chart_without_png_discloses_omission():
+    import io
+    import json
+    from openpyxl import load_workbook
+    from testorchestrator.reporting.exports import build_xlsx
+    csv_body = (
+        "case,generated_at_utc,tz,report_type,truncated,max_rows,filters_json\n"
+        "ok,2026-01-01T00:00:00+00:00,UTC,execution-summary,false,5000,{}\n"
+    )
+    figures = {"heat": json.dumps({"data": [{"type": "heatmap", "z": [[1]]}],
+                                   "layout": {}})}
+    data, meta = build_xlsx("execution-summary", csv_body,
+                            {"title": "No image", "filters": {}},
+                            figures, [], "UTC", expected_charts=1)
+    assert meta["omitted_chart_images"] == 1
+    wb = load_workbook(io.BytesIO(data))
+    values = [cell.value for row in wb["Charts"].iter_rows() for cell in row
+              if cell.value]
+    assert any("no native Excel equivalent" in str(v) for v in values)
+
+
+def test_pdf_docx_xlsx_exports_use_same_canonical_csv_numbers():
+    import io
+    from docx import Document
+    from openpyxl import load_workbook
+    from testorchestrator.charts import logical_outcome_trend
+    from testorchestrator.reporting.exports import (build_docx, build_pdf,
+                                                    build_xlsx, csv_table)
+    csv_body = (
+        "day,logical_runs,case_passed,generated_at_utc,tz,report_type,truncated,max_rows,filters_json\n"
+        "2026-01-01,7,42,2026-01-01T00:00:00+00:00,UTC,trends,false,5000,{}\n"
+    )
+    figures = {"outcomes": logical_outcome_trend([
+        {"day": "2026-01-01", "passed": 7, "failed": 0,
+         "incomplete": 0, "none": 0}])}
+    report = {"title": "Cross format", "filters": {"days": "30"}}
+    canonical = csv_table(csv_body)["rows"]
+    _pdf, pdf_meta = build_pdf("trends", csv_body, report, [], "UTC", 1)
+    docx_bytes, docx_meta = build_docx("trends", csv_body, report, [], "UTC", 1)
+    xlsx_bytes, xlsx_meta = build_xlsx("trends", csv_body, report, figures,
+                                       [], "UTC", 1)
+    assert pdf_meta["table"]["rows"] == canonical
+    assert docx_meta["table"]["rows"] == canonical
+    assert xlsx_meta["table"]["rows"] == canonical
+    doc = Document(io.BytesIO(docx_bytes))
+    assert doc.tables[0].cell(1, 1).text == "7"
+    assert doc.tables[0].cell(1, 2).text == "42"
+    wb = load_workbook(io.BytesIO(xlsx_bytes))
+    ws = wb["Report data"]
+    headers = [cell.value for cell in ws[1]]
+    row = {header: ws.cell(2, pos + 1).value
+           for pos, header in enumerate(headers)}
+    assert row["logical_runs"] == canonical[0]["logical_runs"]
+    assert row["case_passed"] == canonical[0]["case_passed"]
+
+
+def test_scheduled_xlsx_generation_native_charts_download_and_ui(app, client, login_as):
+    with app.app_context():
+        project = Project(name="ScheduledXlsx")
+        db.session.add(project); db.session.commit()
+        _completed_execution_with_results(project, Outcome.PASSED)
+        po = User.query.filter_by(username="po").one()
+        po.set_assigned_projects([project.id]); db.session.commit()
+    login_as("po")
+    assert client.post("/reports/definitions/save", data={
+        "definition_name": "xlsx sched", "scope": "private",
+        "config_json": _definition_payload("trends", {"days": "30"})}).status_code == 302
+    with app.app_context():
+        rd = ReportDefinition.query.filter_by(name="xlsx sched").one(); rid = rd.id
+    page = client.get(f"/reports/definitions/{rid}/edit")
+    assert page.status_code == 200
+    assert b"Scheduled generation" in page.data
+    assert b"XLSX" in page.data and b"native charts" in page.data
+    assert client.post(f"/reports/definitions/{rid}/schedules/create", data={
+        "interval_minutes": "15", "format": "xlsx"}).status_code == 302
+    with app.app_context():
+        from testorchestrator.reporting.scheduled import fire_due_report_schedules
+        sched = ReportSchedule.query.filter_by(definition_id=rid).one()
+        assert sched.format == "xlsx"
+        sched.next_run_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.session.commit(); sid = sched.id
+        assert fire_due_report_schedules() == 1
+        run = ReportRun.query.filter_by(schedule_id=sid).one()
+        assert run.status == "complete" and run.file_path.endswith(".xlsx")
+        from flask import current_app
+        from pathlib import Path
+        payload = (Path(current_app.instance_path) / run.file_path).read_bytes()
+        runid = run.id
+    assert payload.startswith(b"PK")
+    import io
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(payload))
+    assert "Report data" in wb.sheetnames and "Chart data" in wb.sheetnames
+    assert len(wb["Charts"]._charts) == 3
+    assert not wb["Charts"]._images
+    resp = client.get(f"/reports/runs/{runid}/download")
+    assert resp.status_code == 200
+    assert "spreadsheetml.sheet" in resp.mimetype
+    assert resp.headers["Content-Disposition"].endswith(".xlsx")
+
+
+def test_export_chart_upload_keys_remain_paired_in_order(app):
+    from flask import request
+    from testorchestrator.portal.routes import _submitted_chart_images
+    from werkzeug.datastructures import MultiDict
+    form = MultiDict([
+        ("report_type", "trends"),
+        ("chart_png__outcomes", "png-one"),
+        ("chart_png__duration", "png-two")])
+    with app.test_request_context("/reports/export/xlsx", method="POST", data=form):
+        uploads = _submitted_chart_images(request.form)
+    assert uploads == [
+        {"key": "outcomes", "data": "png-one"},
+        {"key": "duration", "data": "png-two"},
+    ]

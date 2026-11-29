@@ -14,7 +14,8 @@ def _sha256(path):
 def test_pdf_export_requirements_wheels_and_hashes():
     requirements = (REPO / "requirements.txt").read_text()
     for pin in ("fpdf2==2.9.0", "Pillow==13.0.0", "fonttools==4.68.0",
-                "python-docx==1.2.0", "lxml==6.1.3"):
+                "python-docx==1.2.0", "lxml==6.1.3",
+                "openpyxl==3.1.5", "et-xmlfile==2.0.0"):
         assert pin in requirements
     wheels = REPO / "3rdparty" / "python-wheels"
     expected = {
@@ -28,6 +29,10 @@ def test_pdf_export_requirements_wheels_and_hashes():
             "3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7",
         "lxml-6.1.3-cp312-cp312-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl":
             "909f4e927bb051f7740d6367285fc60cdcfdaf0258c2dba4ff5ba7eadadc250c",
+        "openpyxl-3.1.5-py2.py3-none-any.whl":
+            "5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2",
+        "et_xmlfile-2.0.0-py3-none-any.whl":
+            "7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa",
     }
     for name, digest in expected.items():
         path = wheels / name
@@ -47,6 +52,9 @@ def test_pdf_export_lgpl_font_licenses_and_corresponding_source():
                  "python-docx-1.2.0-LICENSE.txt",
                  "lxml-6.1.3-LICENSE.txt",
                  "lxml-6.1.3-LICENSES.txt",
+                 "openpyxl-3.1.5-LICENSE.txt",
+                 "et-xmlfile-2.0.0-LICENSE.txt",
+                 "et-xmlfile-2.0.0-LICENSE.python.txt",
                  "dejavu-fonts-2.37-LICENSE.txt"):
         assert (licenses / name).is_file(), name
     source = REPO / "3rdparty" / "corresponding-sources" / "fpdf2-2.9.0.tar.gz"
@@ -55,6 +63,7 @@ def test_pdf_export_lgpl_font_licenses_and_corresponding_source():
     notices = (licenses / "THIRD-PARTY-NOTICES.txt").read_text()
     assert "fpdf2 2.9.0" in notices and "LGPL-3.0-only" in notices
     assert "python-docx 1.2.0" in notices and "lxml 6.1.3" in notices
+    assert "openpyxl 3.1.5" in notices and "et-xmlfile 2.0.0" in notices
     assert "DejaVu Sans" in notices
 
 
@@ -78,7 +87,10 @@ def test_windows_payload_contains_pdf_export_dependencies():
                 "fonttools-4.68.0.dist-info/METADATA",
                 "pillow-13.0.0.dist-info/METADATA",
                 "python_docx-1.2.0.dist-info/METADATA",
-                "lxml-6.1.3.dist-info/METADATA"):
+                "lxml-6.1.3.dist-info/METADATA",
+                "openpyxl/__init__.py", "et_xmlfile/__init__.py",
+                "openpyxl-3.1.5.dist-info/METADATA",
+                "et_xmlfile-2.0.0.dist-info/METADATA"):
         assert (site / rel).is_file(), rel
     assert list((site / "PIL").glob("*.cp312-win_amd64.pyd")), \
         "Windows Pillow native extensions missing"
@@ -94,6 +106,8 @@ def test_windows_payload_contains_pdf_export_dependencies():
     assert "fpdf2==2.9.0" in requirements
     assert "python-docx==1.2.0" in requirements
     assert "lxml==6.1.3" in requirements
+    assert "openpyxl==3.1.5" in requirements
+    assert "et-xmlfile==2.0.0" in requirements
 
 
 def test_linux_and_windows_builds_include_export_compliance_assets():
@@ -110,3 +124,4 @@ def test_linux_and_windows_builds_include_export_compliance_assets():
     assert '"fpdf"' in spec and '"PIL"' in spec and '"fontTools"' in spec
     assert "testorchestrator/export_assets" in spec
     assert '"docx"' in spec and '"lxml"' in spec
+    assert '"openpyxl"' in spec and '"et_xmlfile"' in spec

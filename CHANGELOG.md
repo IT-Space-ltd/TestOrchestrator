@@ -96,7 +96,7 @@ no such release-specific references remained in the tree.
   Expiring report share links are signed-in-user grants (never anonymous):
   only the token hash is stored, links expire after 1 hour–90 days, can be
   revoked, enforce the viewer's runtime project scope, and audit create,
-  access, denial, and revocation. Saved definitions can also have CSV-only
+  access, denial, and revocation. Saved definitions can also have CSV or native-chart XLSX
   background schedules; generation uses the definition owner's project scope,
   stores durable success/failure rows, provides owner/Admin-only downloads,
   and audits create/generate/download/delete events. A
@@ -108,12 +108,12 @@ no such release-specific references remained in the tree.
   legacy rows without snapshot tags remain unmatched rather than guessed.
   Filter keys and value sizes are
   server-side whitelisted, ownership is enforced on apply/delete, and save /
-  delete actions are audited. Scheduled reports currently generate CSV files;
-  Word and Excel generation are implemented in separate approved export
-  slices.
+  delete actions are audited. Scheduled reports generate CSV or native-chart
+  XLSX files; scheduled PDF/DOCX chart rendering remains the later optional
+  Kaleido slice.
 
 
-- **Reports PDF/DOCX export.** On-demand report PDFs and Word documents use the same canonical CSV
+- **Reports PDF/DOCX/XLSX export.** On-demand report PDFs, Word documents and Excel workbooks use the same canonical CSV
   table as CSV export, include generated-at UTC, viewer time zone, filter
   snapshot, row-limit/truncation disclosure, report name, and audited export
   metadata. Browser-rendered Plotly charts are posted as PNG data for the
@@ -123,8 +123,12 @@ no such release-specific references remained in the tree.
   images in a shared location. PDF output uses pinned fpdf2/Pillow/fonttools
   and vendored DejaVu fonts. DOCX output uses pinned python-docx/lxml, contains
   no macros or external relationships, and embeds chart images as package-local
-  media. fpdf2 LGPL-3.0 text and corresponding source are shipped in installer
-  documentation assets.
+  media. XLSX output uses pinned openpyxl/et-xmlfile, always includes the
+  canonical data sheet, recreates Plotly bar/line figures as native Excel
+  charts from worksheet data where representable, uses validated browser PNGs
+  only for chart types without a native equivalent, and escapes spreadsheet
+  formula control characters in text cells. fpdf2 LGPL-3.0 text and
+  corresponding source are shipped in installer documentation assets.
 
 ### Documentation
 

@@ -381,3 +381,212 @@ def build_docx(report_type, csv_body, report, chart_submissions, viewer_tz,
     out = io.BytesIO()
     doc.save(out)
     return out.getvalue(), {"table": table, "charts": charts}
+
+
+def _xlsx_safe_text(value):
+    """Escape spreadsheet-formula control characters in text cells."""
+    text = str(value if value is not None else "")
+    if text.startswith(("=", "+", "-", "@")):
+        return "'" + text
+    return text
+
+
+def _number_or_none(value):
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return value
+    try:
+        return float(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _plotly_chart_spec(key, fig_json):
+    """Convert a supported Plotly bar/line figure to worksheet chart data.
+
+    Returns None for chart types with no straightforward native Excel
+    equivalent; callers may fall back to the browser-rendered PNG.
+    """
+    try:
+        fig = json.loads(fig_json)
+    except (TypeError, ValueError):
+        return None
+    traces = fig.get("data") or []
+    if not traces:
+        return None
+    kinds = {t.get("type") for t in traces}
+    if not kinds <= {"bar", "scatter"} or len(kinds) != 1:
+        return None
+    kind = kinds.pop()
+    orientation = traces[0].get("orientation", "v")
+    if any(t.get("orientation", "v") != orientation for t in traces):
+        return None
+    category_lists = []
+    series_values = []
+    for trace in traces:
+        x = list(trace.get("x") or [])
+        y = list(trace.get("y") or [])
+        if not x or not y or len(x) != len(y):
+            return None
+        if kind == "bar" and orientation == "h":
+            categories, values = y, x
+        else:
+            categories, values = x, y
+        category_lists.append([str(v) for v in categories])
+        series_values.append([_number_or_none(v) for v in values])
+    categories = category_lists[0]
+    if any(other != categories for other in category_lists[1:]):
+        return None
+    if not categories:
+        return None
+    headers = ["Category"] + [str(t.get("name") or f"Series {i + 1}")
+                              for i, t in enumerate(traces)]
+    rows = []
+    for idx, category in enumerate(categories):
+        rows.append([category] + [values[idx] for values in series_values])
+    layout = fig.get("layout") or {}
+    title = ((layout.get("title") or {}).get("text")
+             if isinstance(layout.get("title"), dict) else layout.get("title"))
+    return {"kind": kind, "orientation": orientation, "headers": headers,
+            "rows": rows, "title": str(title or key).replace("_", " "),
+            "barmode": layout.get("barmode")}
+
+
+def build_xlsx(report_type, csv_body, report, figures, chart_submissions,
+               viewer_tz, expected_charts=0):
+    """Build an XLSX report with native Excel charts where representable.
+
+    The canonical CSV table is always written to the visible "Report data"
+    sheet. Plotly bar/scatter figures are recreated as native openpyxl chart
+    objects from worksheet data. Other Plotly types fall back to validated
+    browser-rendered PNGs when supplied; scheduled XLSX output can omit those
+    images without failing because the data sheet remains authoritative.
+    """
+    from openpyxl import Workbook
+    from openpyxl.chart import BarChart, LineChart, Reference
+    from openpyxl.drawing.image import Image as XlsxImage
+    from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
+
+    if isinstance(chart_submissions, dict):
+        chart_keys = list(chart_submissions.keys())
+        raw_charts = list(chart_submissions.values())
+    else:
+        raw_charts = list(chart_submissions or [])
+        chart_keys = [None] * len(raw_charts)
+    charts = validate_chart_pngs(raw_charts)
+    keyed_charts = {key: chart for key, chart in zip(chart_keys, charts)
+                    if key}
+    table = csv_table(csv_body)
+    wb = Workbook()
+    meta_ws = wb.active
+    meta_ws.title = "Metadata"
+    meta_ws.append(["TestOrchestrator report export"])
+    meta_ws["A1"].font = Font(bold=True, size=14)
+    for line in _metadata_lines(report_type, table, report, viewer_tz,
+                                expected_charts, len(charts)):
+        meta_ws.append([_xlsx_safe_text(line)])
+    filters = report.get("filters") if isinstance(report, dict) else {}
+    meta_ws.append(["Filter snapshot"])
+    meta_ws.append([_xlsx_safe_text(
+        json.dumps(filters, sort_keys=True, ensure_ascii=False)
+        if filters else "No filters applied.")])
+    meta_ws.column_dimensions["A"].width = 120
+
+    data_ws = wb.create_sheet("Report data")
+    headers = table["headers"]
+    rows = table["rows"]
+    if headers:
+        data_ws.append([_xlsx_safe_text(h) for h in headers])
+        for cell in data_ws[1]:
+            cell.font = Font(bold=True)
+        for row in rows:
+            data_ws.append([_xlsx_safe_text(row.get(h, "")) for h in headers])
+        data_ws.freeze_panes = "A2"
+        data_ws.auto_filter.ref = data_ws.dimensions
+    else:
+        data_ws.append(["No tabular data."])
+
+    chart_data_ws = wb.create_sheet("Chart data")
+    charts_ws = wb.create_sheet("Charts")
+    chart_data_ws.append(["Native chart source series"])
+    chart_data_ws["A1"].font = Font(bold=True)
+    charts_ws.append(["Report charts"])
+    charts_ws["A1"].font = Font(bold=True, size=14)
+
+    native_count = embedded_count = omitted_count = 0
+    data_row = 3
+    anchor_row = 3
+    ordered_figs = [(key, value) for key, value in (figures or {}).items()
+                    if value and value != "null"]
+    for fig_index, (key, fig_json) in enumerate(ordered_figs):
+        spec = _plotly_chart_spec(key, fig_json)
+        if spec is not None:
+            start_col = 1
+            chart_data_ws.cell(data_row, start_col, str(spec["title"]))
+            chart_data_ws.cell(data_row, start_col).font = Font(bold=True)
+            header_row = data_row + 1
+            for col, header in enumerate(spec["headers"], start_col):
+                chart_data_ws.cell(header_row, col, header)
+            for ridx, row in enumerate(spec["rows"], header_row + 1):
+                for cidx, value in enumerate(row, start_col):
+                    chart_data_ws.cell(ridx, cidx, value)
+            max_row = header_row + len(spec["rows"])
+            max_col = start_col + len(spec["headers"]) - 1
+            if spec["kind"] == "bar":
+                chart = BarChart()
+                chart.type = "bar" if spec["orientation"] == "h" else "col"
+                chart.grouping = "stacked" if spec.get("barmode") == "stack" else "clustered"
+            else:
+                chart = LineChart()
+            chart.title = spec["title"]
+            chart.height = 8
+            chart.width = 15
+            values = Reference(chart_data_ws, min_col=start_col + 1,
+                               max_col=max_col, min_row=header_row,
+                               max_row=max_row)
+            cats = Reference(chart_data_ws, min_col=start_col,
+                             min_row=header_row + 1, max_row=max_row)
+            chart.add_data(values, titles_from_data=True)
+            chart.set_categories(cats)
+            charts_ws.add_chart(chart, f"A{anchor_row}")
+            native_count += 1
+            data_row = max_row + 3
+            anchor_row += 17
+            continue
+
+        # Unsupported native type: use the positional browser PNG fallback if
+        # it exists; otherwise disclose the omission without failing export.
+        fallback_chart = keyed_charts.get(key)
+        if fallback_chart is None and len(charts) == len(ordered_figs) \
+                and fig_index < len(charts):
+            fallback_chart = charts[fig_index]
+        if fallback_chart is not None:
+            image = XlsxImage(io.BytesIO(fallback_chart["bytes"]))
+            image.width = min(image.width, 900)
+            image.height = min(image.height, 540)
+            charts_ws.add_image(image, f"A{anchor_row}")
+            embedded_count += 1
+        else:
+            charts_ws.cell(anchor_row, 1,
+                           f"{key}: chart type has no native Excel equivalent "
+                           "and no browser PNG was supplied; see Report data.")
+            omitted_count += 1
+        anchor_row += 17
+
+    if not ordered_figs:
+        charts_ws.append(["No chart data for the selected report scope."])
+    meta_ws.append([f"Native Excel charts: {native_count}"])
+    meta_ws.append([f"Browser PNG fallback charts: {embedded_count}"])
+    if omitted_count:
+        meta_ws.append([f"Charts omitted because no native/PNG representation was available: {omitted_count}"])
+    for ws in (data_ws, chart_data_ws):
+        for col in range(1, min(ws.max_column, 12) + 1):
+            ws.column_dimensions[get_column_letter(col)].width = 18
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue(), {"table": table, "charts": charts,
+                            "native_charts": native_count,
+                            "embedded_chart_images": embedded_count,
+                            "omitted_chart_images": omitted_count}

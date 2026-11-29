@@ -1,23 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Edit saved report · TestOrchestrator
-<section class="card">
-  <h2>Scheduled generation</h2>
-  <p class="muted">Generates CSV in the background using the definition owner's project scope at generation time. PDF/DOCX/XLSX remain blocked pending dependency approval.</p>
-  <form method="post" action="{{ url_for('portal.create_report_schedule', definition_id=definition.id) }}" class="inline-form">
-    {{ plain_form.csrf_token }}<label for="interval_minutes">Every minutes</label>
-    <input type="number" id="interval_minutes" name="interval_minutes" min="15" max="10080" value="1440" required>
-    <button class="button secondary sm" type="submit">Create CSV schedule</button>
-  </form>
-  {% if schedules %}<table class="data-table"><thead><tr><th>Interval</th><th>Next run</th><th>Format</th><th>Actions</th></tr></thead><tbody>
-  {% for sched in schedules %}<tr><td>{{ sched.interval_minutes }} min</td><td>{{ sched.next_run_at|localtime_short }}</td><td>{{ sched.format }}</td>
-  <td><form method="post" action="{{ url_for('portal.delete_report_schedule', schedule_id=sched.id) }}" class="inline" data-confirm="Delete this report schedule?">{{ plain_form.csrf_token }}<button class="button secondary sm" type="submit">Delete</button></form></td></tr>{% endfor %}
-  </tbody></table>{% else %}<p class="muted">No schedules.</p>{% endif %}
-  {% if report_runs %}<h3>Recent generated reports</h3><table class="data-table"><thead><tr><th>Created</th><th>Status</th><th>Rows</th><th>Error</th><th>Download</th></tr></thead><tbody>
-  {% for run in report_runs %}<tr><td>{{ run.created_at|localtime_short }}</td><td>{{ run.status }}</td><td>{{ run.row_count }}</td><td>{{ run.error_text }}</td>
-  <td>{% if run.status == 'complete' %}<a class="button ghost sm" href="{{ url_for('portal.download_report_run', run_id=run.id) }}">Download CSV</a>{% endif %}</td></tr>{% endfor %}
-  </tbody></table>{% endif %}
-</section>
-{% endblock %}
+{% block title %}Edit saved report · TestOrchestrator{% endblock %}
 {% block content %}
 <h1>Edit saved report</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
@@ -62,5 +44,28 @@
     </tr>{% endfor %}
   </tbody></table>
   {% else %}<p class="muted">No share links yet.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2>Scheduled generation</h2>
+  <p class="muted">Generates CSV or XLSX in the background using the definition owner's project scope at generation time. XLSX uses native charts and does not require a browser or Chrome. Scheduled PDF/DOCX chart rendering is a later optional Kaleido slice.</p>
+  <form method="post" action="{{ url_for('portal.create_report_schedule', definition_id=definition.id) }}" class="inline-form">
+    {{ plain_form.csrf_token }}<label for="interval_minutes">Every minutes</label>
+    <input type="number" id="interval_minutes" name="interval_minutes" min="15" max="10080" value="1440" required>
+    <label for="format">Format</label>
+    <select id="format" name="format">
+      <option value="csv">CSV</option>
+      <option value="xlsx">XLSX — native charts</option>
+    </select>
+    <button class="button secondary sm" type="submit">Create schedule</button>
+  </form>
+  {% if schedules %}<table class="data-table"><thead><tr><th>Interval</th><th>Next run</th><th>Format</th><th>Actions</th></tr></thead><tbody>
+  {% for sched in schedules %}<tr><td>{{ sched.interval_minutes }} min</td><td>{{ sched.next_run_at|localtime_short }}</td><td>{{ sched.format }}</td>
+  <td><form method="post" action="{{ url_for('portal.delete_report_schedule', schedule_id=sched.id) }}" class="inline" data-confirm="Delete this report schedule?">{{ plain_form.csrf_token }}<button class="button secondary sm" type="submit">Delete</button></form></td></tr>{% endfor %}
+  </tbody></table>{% else %}<p class="muted">No schedules.</p>{% endif %}
+  {% if report_runs %}<h3>Recent generated reports</h3><table class="data-table"><thead><tr><th>Created</th><th>Status</th><th>Rows</th><th>Error</th><th>Download</th></tr></thead><tbody>
+  {% for run in report_runs %}<tr><td>{{ run.created_at|localtime_short }}</td><td>{{ run.status }}</td><td>{{ run.row_count }}</td><td>{{ run.error_text }}</td>
+  <td>{% if run.status == 'complete' %}<a class="button ghost sm" href="{{ url_for('portal.download_report_run', run_id=run.id) }}">Download {{ run.file_path.rsplit('.', 1)[-1] if run.file_path else 'file' }}</a>{% endif %}</td></tr>{% endfor %}
+  </tbody></table>{% endif %}
 </section>
 {% endblock %}

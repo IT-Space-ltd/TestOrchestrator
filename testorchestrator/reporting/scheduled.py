@@ -1,4 +1,4 @@
-"""Scheduled saved-report generation (CSV until export dependencies are approved)."""
+"""Scheduled saved-report generation (CSV and native-chart XLSX)."""
 
 import json
 from datetime import timedelta
@@ -23,7 +23,7 @@ def _config(definition):
         return {}
 
 
-def _generate_csv(definition, owner, run):
+def _report_and_csv(definition, owner):
     from . import queries as q
     cfg = _config(definition)
     filters = cfg.get("filters") or {}
@@ -49,21 +49,68 @@ def _generate_csv(definition, owner, run):
         body = mapping[rtype][1](report)
     else:
         raise ValueError("unsupported scheduled report type")
-    rel = Path("generated-reports") / f"{run.id}.csv"
+    return rtype, report, body, tz
+
+
+def _figure_json(rtype, report):
+    """Reconstruct the same server figure definitions used by the Reports UI."""
+    from ..charts import (audit_event_bars, duration_trend, failure_breakdown,
+                          failure_kind_bars, framework_outcome_bars,
+                          logical_outcome_trend, pass_rate_trend,
+                          schedule_reliability_bars, traceability_coverage_bars,
+                          utilization_bars)
+    if rtype == "trends":
+        return {
+            "outcomes": logical_outcome_trend(report["outcome_trend"]),
+            "pass_rate": pass_rate_trend(report["pass_rate"]),
+            "duration": duration_trend(report["durations"]),
+        }
+    if rtype == "failures":
+        return {"failures": failure_breakdown(report["chart_rows"])}
+    if rtype == "failure-analysis":
+        return {"failure_kinds": failure_kind_bars(report["rows"])}
+    if rtype == "traceability":
+        return {"coverage": traceability_coverage_bars(report["status_counts"])}
+    if rtype == "audit-compliance":
+        return {"audit_events": audit_event_bars(report["aggregates"])}
+    if rtype == "framework-comparison":
+        return {"frameworks": framework_outcome_bars(report["rows"])}
+    if rtype == "target-results":
+        return {"targets": schedule_reliability_bars(report["rows"])}
+    if rtype == "utilization":
+        return {"utilization": utilization_bars(report["runner_rows"])}
+    if rtype == "schedule-reliability":
+        return {"reliability": schedule_reliability_bars(report["rows"])}
+    return {}
+
+
+def _generate_output(definition, owner, run, output_format):
+    rtype, report, csv_body, tz = _report_and_csv(definition, owner)
+    suffix = output_format
+    if output_format == "csv":
+        payload = csv_body.encode("utf-8")
+    elif output_format == "xlsx":
+        from .exports import build_xlsx
+        figures = _figure_json(rtype, report)
+        expected = sum(1 for fig in figures.values() if fig and fig != "null")
+        report["title"] = rtype.replace("-", " ")
+        payload, _meta = build_xlsx(rtype, csv_body, report, figures, [], tz,
+                                    expected_charts=expected)
+    else:
+        raise ValueError("unsupported scheduled report format")
+    rel = Path("generated-reports") / f"{run.id}.{suffix}"
     root = Path(current_app.instance_path)
     (root / "generated-reports").mkdir(parents=True, exist_ok=True)
     path = root / rel
     part = path.with_name(path.name + ".part")
     try:
-        part.write_text(body, encoding="utf-8")
+        part.write_bytes(payload)
         part.replace(path)
     finally:
         if part.exists():
             part.unlink()
     run.file_path = str(rel)
     run.row_count = len(report.get("rows", []))
-
-
 
 
 def _run_file_path(run):
@@ -138,7 +185,7 @@ def fire_due_report_schedules(now=None):
                 raise ValueError("schedule owner no longer exists")
             if not owner.is_active:
                 raise ValueError("schedule owner is disabled")
-            _generate_csv(definition, owner, run)
+            _generate_output(definition, owner, run, sched.format or "csv")
             run.status = "complete"
             record_audit("system", "report_schedule.generated", run.id)
         except Exception as exc:  # durable per-run failure, retried next interval
