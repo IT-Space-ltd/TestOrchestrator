@@ -8,7 +8,7 @@
   <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
   {% endfor %}
 {% endwith %}
-<p class="muted">Build and export report previews. Additional report types and PDF/docx/xlsx exports are later 2.8.0 slices.</p>
+<p class="muted">Build and export report previews. PDF export is available; DOCX/XLSX exports are later 2.8.0 slices.</p>
 <form method="get" class="filter-bar card">
   {% if active_definition %}<input type="hidden" name="definition_id" value="{{ active_definition.id }}">{% endif %}
   <div class="field"><label for="report_type">Report type</label>
@@ -140,8 +140,12 @@
   <div class="field wide"><span class="muted"><small>Custom range uses local calendar days in your display timezone and overrides Period days when both dates are valid; maximum span 366 days. Framework attribution uses the immutable execution snapshot; framework-project filtering matches only executions created after that identity was snapshotted and never guesses overlapping historical roots. <strong>unknown</strong> trigger origin is an explicit legacy/unattributed bucket, not manual. Tag filters match only immutable snapshot tags; legacy repository-target rows without tag snapshots are disclosed and excluded from tag matches. Collection filtering uses the immutable binding/kind/path snapshot identity encoded in the selection value, not mutable inventory rows.</small></span></div>
   <div class="form-actions"><button class="button" type="submit">Preview</button>
     <button class="button secondary" type="submit" name="format" value="csv">Export CSV</button>
+    <button class="button secondary" type="button" data-export-pdf
+            data-export-url="{{ url_for('portal.export_report_pdf') }}"
+            data-csrf="{{ csrf_token_value }}">Export PDF</button>
     <a class="button ghost" href="{{ url_for('portal.reports') }}">Clear</a></div>
 </form>
+<script src="{{ url_for('static', filename='js/report-export.js') }}" defer></script>
 
 <details class="card report-definitions">
   <summary class="button secondary sm">Saved reports</summary>

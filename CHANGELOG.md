@@ -49,9 +49,7 @@ no such release-specific references remained in the tree.
   and
   truncation metadata. The query layer is scoped to the signed-in user's
   visible projects before filtering; CSV export is audited and
-  spreadsheet-formula-leading text is escaped. PDF/docx/xlsx and additional
-  report types remain pending owner-approved dependencies and later 2.8.0
-  slices.
+  spreadsheet-formula-leading text is escaped.
 
 - **Reports saved filter sets — first private slice.** Signed-in users can
   save the currently applied Reports filters under a private per-user name,
@@ -113,6 +111,18 @@ no such release-specific references remained in the tree.
   delete actions are audited. Scheduled reports currently generate CSV files;
   PDF, Word, and Excel generation are implemented in separate approved export
   slices.
+
+
+- **Reports PDF export.** On-demand report PDFs use the same canonical CSV
+  table as CSV export, include generated-at UTC, viewer time zone, filter
+  snapshot, row-limit/truncation disclosure, report name, and audited export
+  metadata. Browser-rendered Plotly charts are posted as PNG data for the
+  same authenticated report request; the server accepts PNG only, enforces
+  count/byte/dimension caps, rejects SVG/HTML/corrupt/animated input, re-encodes
+  images without metadata before embedding, and never stores uploaded chart
+  images in a shared location. PDF output uses pinned fpdf2/Pillow/fonttools
+  and vendored DejaVu fonts; fpdf2 LGPL-3.0 text and corresponding source are
+  shipped in installer documentation assets.
 
 ### Documentation
 

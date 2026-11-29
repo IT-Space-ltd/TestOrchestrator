@@ -50,3 +50,10 @@ tzdata==2026.6
 # reporting-labs==0.1.14 is vendored in-repo at 3rdparty/reporting_labs
 # (MIT) — imported from the source tree via the app's vendored-source
 # bootstrap, never downloaded at install time.
+# Report PDF export (2.8.0) — approved pinned dependencies. Wheel SHA-256:
+# fpdf2 e57f9eb183a61bbfc1a16ccb3eb68654f9ef3de0d9a78e37015a0df2eb29ab89
+# Pillow 42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca (linux cp312)
+# fonttools d76f8fdcb6936f5e1045a0c9dd721a4bf11112e60d1e243bfa1d39f06a8b3104
+fpdf2==2.9.0
+Pillow==13.0.0
+fonttools==4.68.0

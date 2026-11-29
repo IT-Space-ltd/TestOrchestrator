@@ -22,6 +22,7 @@ from flask import (abort, current_app, flash,
                    redirect, render_template, request, Response,
                    send_file, session, url_for)
 from flask_login import current_user, login_required
+from flask_wtf.csrf import generate_csrf
 
 from .. import dispatch, gitsync
 from ..capture import CAPTURE_CATEGORIES
@@ -109,10 +110,50 @@ _REPORT_TYPES = ("execution-summary", "trends", "failures",
                  "audit-compliance", "traceability", "comparison")
 
 
-@portal_bp.route("/reports")
-@login_required
-def reports():
-    """Report previews + CSV exports (2.8.0 incremental slices)."""
+_REPORT_TITLES = {
+    "execution-summary": "Execution summary",
+    "trends": "Pass-rate and duration trends",
+    "failures": "Top failing and flaky tests",
+    "failure-analysis": "Failure analysis",
+    "schedule-reliability": "Schedule reliability",
+    "utilization": "Runner/runtime utilization",
+    "target-results": "Plan/suite/collection results",
+    "framework-comparison": "Framework comparison",
+    "audit-compliance": "Admin audit and compliance",
+    "traceability": "Release traceability",
+    "comparison": "Side-by-side filter comparison",
+}
+
+
+def _report_filters_from_source(source):
+    return {
+        "project_id": source.get("project_id", ""),
+        "days": source.get("days", "30"),
+        "from_date": source.get("from_date", ""),
+        "to_date": source.get("to_date", ""),
+        "framework": source.get("framework", ""),
+        "framework_project_id": source.get("framework_project_id", ""),
+        "state": source.get("state", ""),
+        "outcome": source.get("outcome", ""),
+        "suite_id": source.get("suite_id", ""),
+        "plan_id": source.get("plan_id", ""),
+        "collection_key": source.get("collection_key", ""),
+        "runner_id": source.get("runner_id", ""),
+        "runtime_id": source.get("runtime_id", ""),
+        "schedule_id": source.get("schedule_id", ""),
+        "environment": source.get("environment", ""),
+        "source_ref": source.get("source_ref", ""),
+        "source_sha": source.get("source_sha", ""),
+        "release_id": source.get("release_id", ""),
+        "user": source.get("user", ""),
+        "trigger": source.get("trigger", ""),
+        "tags": source.get("tags", ""),
+    }
+
+
+def _compute_report(report_type, filters, source=None):
+    """Compute the canonical report rows, CSV serialization and figure JSON."""
+    source = source if source is not None else request.args
     from ..reporting.queries import (audit_compliance_csv,
                                      audit_compliance_report,
                                      execution_csv, execution_summary,
@@ -123,40 +164,10 @@ def reports():
                                      framework_comparison_report,
                                      schedule_reliability_csv,
                                      schedule_reliability_report,
-                                     collection_key_encode, tag_snapshot_state,
                                      target_results_csv, target_results_report,
                                      traceability_csv, traceability_report,
                                      trend_csv, trend_report,
-                                     utilization_csv, utilization_report,
-                                     visible_project_ids)
-    report_type = request.args.get("report_type") or "execution-summary"
-    if report_type not in _REPORT_TYPES:
-        report_type = "execution-summary"
-    filters = {
-        "project_id": request.args.get("project_id", ""),
-        "days": request.args.get("days", "30"),
-        "from_date": request.args.get("from_date", ""),
-        "to_date": request.args.get("to_date", ""),
-        "framework": request.args.get("framework", ""),
-        "framework_project_id": request.args.get("framework_project_id", ""),
-        "state": request.args.get("state", ""),
-        "outcome": request.args.get("outcome", ""),
-        "suite_id": request.args.get("suite_id", ""),
-        "plan_id": request.args.get("plan_id", ""),
-        "collection_key": request.args.get("collection_key", ""),
-        "runner_id": request.args.get("runner_id", ""),
-        "runtime_id": request.args.get("runtime_id", ""),
-        "schedule_id": request.args.get("schedule_id", ""),
-        "environment": request.args.get("environment", ""),
-        "source_ref": request.args.get("source_ref", ""),
-        "source_sha": request.args.get("source_sha", ""),
-        "release_id": request.args.get("release_id", ""),
-        "user": request.args.get("user", ""),
-        "trigger": request.args.get("trigger", ""),
-        "tags": request.args.get("tags", ""),
-    }
-    if report_type == "audit-compliance" and current_user.role != Role.ADMIN:
-        abort(403)
+                                     utilization_csv, utilization_report)
     filters_a = filters_b = {}
     figs = {}
     if report_type == "trends":
@@ -239,8 +250,8 @@ def reports():
     elif report_type == "comparison":
         from .. import usertz as _utz
         from ..reporting.queries import comparison_csv, comparison_report
-        filters_a = _comparison_filters("a")
-        filters_b = _comparison_filters("b")
+        filters_a = _comparison_filters("a", source)
+        filters_b = _comparison_filters("b", source)
         report = comparison_report(current_user, filters_a, filters_b,
                                    tz=_utz.user_zone(current_user))
         csv_body = comparison_csv(report)
@@ -251,6 +262,24 @@ def reports():
                                    tz=_utz.user_zone(current_user))
         csv_body = execution_csv(report)
         csv_name = "testorchestrator-execution-summary.csv"
+    return report, csv_body, csv_name, figs, filters_a, filters_b
+
+
+@portal_bp.route("/reports")
+@login_required
+def reports():
+    """Report previews + CSV exports (2.8.0 incremental slices)."""
+    from ..reporting.queries import (collection_key_encode,
+                                     tag_snapshot_state,
+                                     visible_project_ids)
+    report_type = request.args.get("report_type") or "execution-summary"
+    if report_type not in _REPORT_TYPES:
+        report_type = "execution-summary"
+    filters = _report_filters_from_source(request.args)
+    if report_type == "audit-compliance" and current_user.role != Role.ADMIN:
+        abort(403)
+    report, csv_body, csv_name, figs, filters_a, filters_b = _compute_report(
+        report_type, filters, request.args)
     active_definition = None
     active_definition_id = (request.args.get("definition_id") or "").strip()
     if active_definition_id:
@@ -358,7 +387,53 @@ def reports():
         shared_report_definitions=shared_report_definitions,
         active_definition=active_definition,
         definition_config_json=definition_config_json,
+        csrf_token_value=generate_csrf(),
         plain_form=PlainForm())
+
+
+@portal_bp.route("/reports/export/pdf", methods=["POST"])
+@login_required
+def export_report_pdf():
+    """On-demand PDF export using browser-rendered, validated PNG charts."""
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    report_type = request.form.get("report_type") or "execution-summary"
+    if report_type not in _REPORT_TYPES:
+        report_type = "execution-summary"
+    if report_type == "audit-compliance" and current_user.role != Role.ADMIN:
+        abort(403)
+    filters = _report_filters_from_source(request.form)
+    report, csv_body, _csv_name, figs, _fa, _fb = _compute_report(
+        report_type, filters, request.form)
+    report["title"] = _REPORT_TITLES.get(report_type, report_type)
+    expected_charts = sum(1 for fig in figs.values() if fig and fig != "null")
+    active_definition = None
+    active_definition_id = (request.form.get("definition_id") or "").strip()
+    if active_definition_id:
+        candidate = db.session.get(ReportDefinition, active_definition_id)
+        if candidate is not None and _report_definition_visible(
+                candidate, current_user):
+            active_definition = candidate
+    try:
+        from ..reporting.exports import build_pdf
+        from .. import usertz as _utz
+        pdf_bytes, export_meta = build_pdf(
+            report_type, csv_body, report,
+            request.form.getlist("chart_png"),
+            _utz.user_zone(current_user), expected_charts=expected_charts)
+    except ValueError as exc:
+        record_audit(current_user.username, "report.export",
+                     f"{report_type}-pdf rejected images: {exc}")
+        abort(400, description="Invalid chart image upload")
+    record_audit(current_user.username, "report.export",
+                 f"{report_type}-pdf rows={len(report['rows'])} "
+                 f"total={report['total']} charts={len(export_meta['charts'])}")
+    if active_definition is not None:
+        record_audit(current_user.username,
+                     "report_definition.export", active_definition.id)
+    filename = f"testorchestrator-{report_type}-report.pdf"
+    return send_file(io.BytesIO(pdf_bytes), mimetype="application/pdf",
+                     as_attachment=True, download_name=filename)
 
 
 _REPORT_FILTER_KEYS = ("project_id", "days", "from_date", "to_date", "state",
@@ -391,14 +466,15 @@ def _clean_report_filters(raw):
     return clean
 
 
-def _comparison_filters(prefix):
+def _comparison_filters(prefix, source=None):
     """Read one structured comparison filter set from key/value rows.
 
     Legacy opaque query strings are still accepted as a compatibility fallback,
     but the builder UI submits structured repeated fields instead.
     """
-    keys = request.args.getlist(prefix + "_key")[:16]
-    values = request.args.getlist(prefix + "_value")[:16]
+    source = source if source is not None else request.args
+    keys = source.getlist(prefix + "_key")[:16]
+    values = source.getlist(prefix + "_value")[:16]
     raw = {}
     for key, value in zip(keys, values):
         if key in _REPORT_FILTER_KEYS and value.strip():
@@ -408,7 +484,7 @@ def _comparison_filters(prefix):
     else:
         # Backward-compatible parsing for links saved before the visual builder.
         from urllib.parse import parse_qsl
-        legacy = request.args.get("compare_" + prefix, "")
+        legacy = source.get("compare_" + prefix, "")
         pairs = parse_qsl(str(legacy or "")[:1024], keep_blank_values=False)
         clean = _clean_report_filters(dict(pairs[-32:]))
     clean.setdefault("days", "30")

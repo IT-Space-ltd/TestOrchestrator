@@ -2731,3 +2731,9 @@ downloads are restricted to the owner and Admins because the contents use
 the owner's scope. Text cells beginning with spreadsheet-formula control
 characters are escaped before CSV publication so downloads cannot become
 executable formulas in spreadsheet applications.
+
+On-demand PDF export uses pinned fpdf2, Pillow, fonttools, and vendored
+DejaVu fonts. Browser-supplied chart images are accepted only as bounded
+single-frame PNGs, are re-encoded before embedding, and are not persisted.
+The fpdf2 LGPL-3.0 license text and exact corresponding source archive are
+included under `3rdparty/` in the installers.

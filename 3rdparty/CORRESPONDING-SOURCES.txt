@@ -12,6 +12,7 @@ buildbot          4.3.0    GPL-2.0    https://github.com/buildbot/buildbot  (tag
 buildbot-worker   4.3.0    GPL-2.0    https://github.com/buildbot/buildbot  (tag v4.3.0; PyPI: buildbot-worker)
 buildbot-www      4.3.0    GPL-2.0    https://github.com/buildbot/buildbot  (tag v4.3.0; PyPI: buildbot-www)
 paramiko          2.12.0   LGPL-2.1+  https://github.com/paramiko/paramiko  (tag v2.12.0; PyPI: paramiko)
+fpdf2             2.9.0    LGPL-3.0-only  https://github.com/py-pdf/fpdf2  (tag 2.9.0; PyPI: fpdf2)
 
 ACCOMPANYING SOURCE: the corresponding source for the components
 above is distributed together with the binaries in the archive
@@ -19,7 +20,10 @@ TestOrchestrator-Buildbot-Sources-<ver>.tar.gz — beside the
 controller package, inside the package at packaging/windows/, and
 next to the offline Windows worker installer download in the Admin
 UI. The archive contains the exact upstream sdists plus the build
-and installation scripts that produce the shipped artifacts.
+and installation scripts that produce the shipped artifacts. For fpdf2, the
+exact unmodified PyPI source archive is also shipped in
+3rdparty/corresponding-sources/fpdf2-2.9.0.tar.gz inside the application
+installers.
 
 WRITTEN OFFER: for any copy received without that archive, complete
 corresponding machine-readable source for the components above is

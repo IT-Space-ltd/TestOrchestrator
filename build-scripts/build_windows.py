@@ -106,6 +106,7 @@ def stage_app_payload(vpy: Path, dl: Path, log: Log) -> None:
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns(
         "__pycache__", "*.pyc"))
     for extra in ("3rdparty/licenses",
+                  "3rdparty/corresponding-sources",
                   "3rdparty/CORRESPONDING-SOURCES.txt"):
         src, dst = REPO / extra, PAYLOAD / extra
         if not src.exists():
@@ -172,6 +173,10 @@ def check_payload(log: Log) -> dict:
                 "3rdparty/reporting_labs/__init__.py",
                 "3rdparty/reporting_labs/LICENSE",
                 "3rdparty/CORRESPONDING-SOURCES.txt",
+                "3rdparty/corresponding-sources/fpdf2-2.9.0.tar.gz",
+                "3rdparty/licenses/fpdf2-2.9.0-LICENSE.txt",
+                "testorchestrator/export_assets/fonts/DejaVuSans.ttf",
+                "testorchestrator/export_assets/fonts/DejaVuSans-Bold.ttf",
                 "buildbot-py/python/python.exe"):
         need(rel)
     for pattern in (
