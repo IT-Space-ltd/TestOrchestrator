@@ -1187,6 +1187,16 @@ before embedding. Excel workbooks always include the canonical data sheet and
 use native Excel charts where the chart type exists. CSV remains the portable
 raw-data format.
 
+Choose **Custom report builder** as the report type to compose a report from
+up to eight chart, table, and summary sections. The checkboxes reuse the same
+scoped calculations as the corresponding single-purpose reports; select the
+matching data section when you need the rows behind a chart. Custom reports
+can be saved, shared, copied, exported, and scheduled like other definitions.
+Rows in the composite CSV and export data sheet carry a `section` value so
+numbers from different source sections are never silently merged. Audit-event
+sections are available only to Admins; if a shared custom report containing
+one is opened by a non-admin, that section is omitted with an on-page notice.
+
 ### 9.2 reportingLabs reports
 
 An execution's **Report** view embeds the generated reportingLabs

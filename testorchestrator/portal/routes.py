@@ -107,7 +107,7 @@ def _suite_hash(suite: Suite) -> str:
 _REPORT_TYPES = ("execution-summary", "trends", "failures",
                  "failure-analysis", "schedule-reliability", "utilization",
                  "target-results", "framework-comparison",
-                 "audit-compliance", "traceability", "comparison")
+                 "audit-compliance", "traceability", "comparison", "custom")
 
 
 _REPORT_TITLES = {
@@ -122,6 +122,7 @@ _REPORT_TITLES = {
     "audit-compliance": "Admin audit and compliance",
     "traceability": "Release traceability",
     "comparison": "Side-by-side filter comparison",
+    "custom": "Custom report builder",
 }
 
 
@@ -149,6 +150,16 @@ def _report_filters_from_source(source):
         "trigger": source.get("trigger", ""),
         "tags": source.get("tags", ""),
     }
+
+
+def _builder_sections_from_source(source):
+    """Read repeated custom-builder section selections from GET/POST data."""
+    if hasattr(source, "getlist"):
+        return source.getlist("builder_section")
+    value = source.get("builder_section", []) if source is not None else []
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return [value] if value else []
 
 
 def _compute_report(report_type, filters, source=None):
@@ -247,6 +258,13 @@ def _compute_report(report_type, filters, source=None):
         figs = {"reliability": schedule_reliability_bars(report["rows"])}
         csv_body = schedule_reliability_csv(report)
         csv_name = "testorchestrator-schedule-reliability.csv"
+    elif report_type == "custom":
+        from .. import usertz as _utz
+        from ..reporting.builder import compute_custom_report
+        report, csv_body, figs = compute_custom_report(
+            current_user, filters, _builder_sections_from_source(source),
+            tz=_utz.user_zone(current_user))
+        csv_name = "testorchestrator-custom-report.csv"
     elif report_type == "comparison":
         from .. import usertz as _utz
         from ..reporting.queries import comparison_csv, comparison_report
@@ -308,6 +326,9 @@ def reports():
     if report_type == "comparison":
         definition_config = {"report_type": report_type,
                              "filters": filters_a, "filters_b": filters_b}
+    elif report_type == "custom":
+        definition_config = {"report_type": report_type, "filters": filters,
+                             "builder_sections": report.get("selected_sections", [])}
     else:
         definition_config = {"report_type": report_type, "filters": filters}
     definition_config_json = json.dumps(definition_config, sort_keys=True)
@@ -350,6 +371,7 @@ def reports():
          if rd.scope == "shared" and
          rd.owner_username != current_user.username),
         key=lambda rd: rd.name.lower())
+    from ..reporting.builder import builder_section_options
     return render_template(
         "portal/reports.html", report=report, report_type=report_type,
         figs=figs, filters=filters,
@@ -387,6 +409,8 @@ def reports():
         shared_report_definitions=shared_report_definitions,
         active_definition=active_definition,
         definition_config_json=definition_config_json,
+        builder_section_options=builder_section_options(current_user),
+        builder_selected_sections=report.get("selected_sections", []),
         csrf_token_value=generate_csrf(),
         plain_form=PlainForm())
 
@@ -650,6 +674,20 @@ def _clean_definition_config_details(raw):
         config["filters_b"] = filters_b
     elif raw.get("filters_b") is not None:
         dropped.append("filters_b (not used outside comparison)")
+    if report_type == "custom":
+        from ..reporting.builder import normalize_builder_sections
+        raw_sections = raw.get("builder_sections")
+        if raw_sections is None:
+            raw_sections = []
+        if not isinstance(raw_sections, (list, tuple)):
+            dropped.append("builder_sections (malformed)")
+            raw_sections = []
+        sections, dropped_sections = normalize_builder_sections(
+            raw_sections, include_admin=True)
+        config["builder_sections"] = sections
+        dropped.extend(f"builder_sections.{key}" for key in dropped_sections)
+    elif raw.get("builder_sections") is not None:
+        dropped.append("builder_sections (not used outside custom reports)")
     return config, dropped
 
 
@@ -681,6 +719,10 @@ def _definition_query_string(definition):
             params.extend((("a_key", key), ("a_value", value)))
         for key, value in config.get("filters_b", {}).items():
             params.extend((("b_key", key), ("b_value", value)))
+    elif report_type == "custom":
+        params.extend(sorted(config["filters"].items()))
+        params.extend(("builder_section", section)
+                      for section in config.get("builder_sections", []))
     else:
         params.extend(sorted(config["filters"].items()))
     return urlencode(params)

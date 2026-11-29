@@ -2733,6 +2733,12 @@ the owner's scope. Text cells beginning with spreadsheet-formula control
 characters are escaped before CSV publication so downloads cannot become
 executable formulas in spreadsheet applications.
 
+Custom report-builder definitions store only a bounded list of section keys in
+the existing definition JSON; no extra schema is required. At generation time
+each section is recomputed with the owner's current role and project scope.
+Admin-only audit sections are omitted if the owner/viewer is not an Admin, so
+sharing a custom definition cannot bypass audit-report authorization.
+
 
 ### Optional Kaleido/Chrome setup for scheduled PDF/DOCX charts
 
