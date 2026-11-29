@@ -19,9 +19,50 @@ class TestConfig(Config):
     SESSION_COOKIE_SECURE = False
 
 
+import os as _os
+import pytest as _pytest
+
+# SQLite-specific migration-inspection tests create their own sqlite
+# engine file and assert on sqlite_master — they cannot run against
+# PostgreSQL and are honestly skipped in PG verification mode rather
+# than rewritten to fake portability.
+sqlite_only = _pytest.mark.skipif(
+    _os.environ.get("TO_TEST_DATABASE_URI", "").startswith("postgresql"),
+    reason="sqlite-specific migration inspection — PG chain verified separately")
+
+
+def _pg_uri_for(tmp_path):
+    """PostgreSQL test isolation: one schema per test inside the shared
+    test database, selected through the connection search_path. Enabled
+    only when TO_TEST_DATABASE_URI points at PostgreSQL — a test-
+    environment facility approved for verification, never product code."""
+    import os
+    uri = os.environ.get("TO_TEST_DATABASE_URI", "")
+    if not uri.startswith("postgresql"):
+        return None
+    import re
+    schema = "t_" + re.sub(r"[^a-z0-9]", "_", tmp_path.name.lower())[:48]
+    import psycopg
+    from sqlalchemy.engine import make_url
+    url = make_url(uri)
+    conn = psycopg.connect(host=url.host, port=url.port or 5432,
+                           dbname=url.database, user=url.username,
+                           password=url.password, autocommit=True)
+    conn.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
+    conn.execute(f"CREATE SCHEMA {schema}")
+    conn.close()
+    sep = "&" if "?" in uri else "?"
+    return f"{uri}{sep}options=-csearch_path%3D{schema}"
+
+
 def make_app(tmp_path, db_name="test.db", **overrides):
-    class Cfg(TestConfig):
-        SQLALCHEMY_DATABASE_URI = f"sqlite:///{tmp_path / db_name}"
+    pg_uri = _pg_uri_for(tmp_path)
+    if pg_uri:
+        class Cfg(TestConfig):
+            SQLALCHEMY_DATABASE_URI = pg_uri
+    else:
+        class Cfg(TestConfig):
+            SQLALCHEMY_DATABASE_URI = f"sqlite:///{tmp_path / db_name}"
 
     for key, value in overrides.items():
         setattr(Cfg, key, value)
