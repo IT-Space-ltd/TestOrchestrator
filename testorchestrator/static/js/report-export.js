@@ -25,14 +25,14 @@
   }
 
   document.addEventListener('click', async function (event) {
-    var button = event.target.closest('[data-export-pdf],[data-export-docx]');
+    var button = event.target.closest('[data-export-pdf],[data-export-docx],[data-export-xlsx]');
     if (!button) { return; }
     event.preventDefault();
     var sourceForm = button.closest('form');
     if (!sourceForm) { return; }
     var oldText = button.textContent;
     button.disabled = true;
-    button.textContent = button.hasAttribute('data-export-docx') ? 'Preparing DOCX…' : 'Preparing PDF…';
+    button.textContent = button.hasAttribute('data-export-xlsx') ? 'Preparing XLSX…' : (button.hasAttribute('data-export-docx') ? 'Preparing DOCX…' : 'Preparing PDF…');
     try {
       var form = document.createElement('form');
       form.method = 'post';
@@ -48,7 +48,8 @@
             var png = await Plotly.toImage(plots[i], {
               format: 'png', width: 1200, height: 675, scale: 2
             });
-            appendField(form, 'chart_png', png);
+            var chartKey = plots[i].getAttribute('data-chart-key') || String(i);
+            appendField(form, 'chart_png__' + chartKey, png);
           } catch (chartError) {
             // A chart rendering failure must not block data export; the PDF
             // discloses how many chart images were actually embedded.

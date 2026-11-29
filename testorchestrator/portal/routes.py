@@ -417,12 +417,12 @@ def export_report_pdf():
     try:
         from ..reporting.exports import build_pdf
         from .. import usertz as _utz
-        submitted_charts = request.form.getlist("chart_png")
-        if len(submitted_charts) > expected_charts:
+        submitted_uploads = _submitted_chart_images(request.form)
+        if len(submitted_uploads) > expected_charts:
             raise ValueError("more chart images than this report renders")
         pdf_bytes, export_meta = build_pdf(
             report_type, csv_body, report,
-            submitted_charts,
+            [item["data"] for item in submitted_uploads],
             _utz.user_zone(current_user), expected_charts=expected_charts)
     except ValueError as exc:
         record_audit(current_user.username, "report.export",
@@ -465,12 +465,12 @@ def export_report_docx():
     try:
         from ..reporting.exports import build_docx
         from .. import usertz as _utz
-        submitted_charts = request.form.getlist("chart_png")
-        if len(submitted_charts) > expected_charts:
+        submitted_uploads = _submitted_chart_images(request.form)
+        if len(submitted_uploads) > expected_charts:
             raise ValueError("more chart images than this report renders")
         docx_bytes, export_meta = build_docx(
             report_type, csv_body, report,
-            submitted_charts,
+            [item["data"] for item in submitted_uploads],
             _utz.user_zone(current_user), expected_charts=expected_charts)
     except ValueError as exc:
         record_audit(current_user.username, "report.export",
@@ -487,6 +487,76 @@ def export_report_docx():
         io.BytesIO(docx_bytes),
         mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         as_attachment=True, download_name=filename)
+
+
+@portal_bp.route("/reports/export/xlsx", methods=["POST"])
+@login_required
+def export_report_xlsx():
+    """On-demand XLSX export using native Excel charts where possible."""
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    report_type = request.form.get("report_type") or "execution-summary"
+    if report_type not in _REPORT_TYPES:
+        report_type = "execution-summary"
+    if report_type == "audit-compliance" and current_user.role != Role.ADMIN:
+        abort(403)
+    filters = _report_filters_from_source(request.form)
+    report, csv_body, _csv_name, figs, _fa, _fb = _compute_report(
+        report_type, filters, request.form)
+    report["title"] = _REPORT_TITLES.get(report_type, report_type)
+    expected_charts = sum(1 for fig in figs.values() if fig and fig != "null")
+    active_definition = None
+    active_definition_id = (request.form.get("definition_id") or "").strip()
+    if active_definition_id:
+        candidate = db.session.get(ReportDefinition, active_definition_id)
+        if candidate is not None and _report_definition_visible(
+                candidate, current_user):
+            active_definition = candidate
+    try:
+        from ..reporting.exports import build_xlsx
+        from .. import usertz as _utz
+        submitted_uploads = _submitted_chart_images(request.form)
+        if len(submitted_uploads) > expected_charts:
+            raise ValueError("more chart images than this report renders")
+        keyed_charts = {item["key"]: item["data"]
+                        for item in submitted_uploads if item.get("key")}
+        xlsx_bytes, export_meta = build_xlsx(
+            report_type, csv_body, report, figs, keyed_charts,
+            _utz.user_zone(current_user), expected_charts=expected_charts)
+    except ValueError as exc:
+        record_audit(current_user.username, "report.export",
+                     f"{report_type}-xlsx rejected images: {exc}")
+        abort(400, description="Invalid chart image upload")
+    record_audit(current_user.username, "report.export",
+                 f"{report_type}-xlsx rows={len(report['rows'])} "
+                 f"total={report['total']} native_charts={export_meta['native_charts']} "
+                 f"chart_images={export_meta['embedded_chart_images']}")
+    if active_definition is not None:
+        record_audit(current_user.username,
+                     "report_definition.export", active_definition.id)
+    filename = f"testorchestrator-{report_type}-report.xlsx"
+    return send_file(
+        io.BytesIO(xlsx_bytes),
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        as_attachment=True, download_name=filename)
+
+
+def _submitted_chart_images(form):
+    """Return chart uploads with optional report-figure keys.
+
+    Keyed browser uploads use independent chart_png__<key> fields because
+    multipart parsing does not preserve interleaving of same-named fields.
+    Legacy unkeyed chart_png posts remain accepted for PDF/DOCX compatibility.
+    """
+    uploads = []
+    for name, value in form.items(multi=True):
+        if name.startswith("chart_png__"):
+            uploads.append({"key": name[len("chart_png__"):] or None,
+                            "data": value})
+        elif name == "chart_png":
+            uploads.append({"key": None, "data": value})
+    return uploads
+
 
 
 _REPORT_FILTER_KEYS = ("project_id", "days", "from_date", "to_date", "state",
@@ -885,14 +955,17 @@ def create_report_schedule(definition_id):
     except ValueError:
         minutes = 1440
     minutes = min(10080, max(15, minutes))
+    output_format = request.form.get("format") or "csv"
+    if output_format not in {"csv", "xlsx"}:
+        output_format = "csv"
     sched = ReportSchedule(definition_id=definition.id,
                            owner_username=definition.owner_username,
                            interval_minutes=minutes,
                            next_run_at=utcnow() + timedelta(minutes=minutes),
-                           format="csv")
+                           format=output_format)
     db.session.add(sched); db.session.commit()
     record_audit(current_user.username, "report_schedule.created", sched.id)
-    flash("CSV report schedule created.", "success")
+    flash(f"{output_format.upper()} report schedule created.", "success")
     return redirect(url_for("portal.edit_report_definition", definition_id=definition.id))
 
 
@@ -933,8 +1006,11 @@ def download_report_run(run_id):
     if root not in path.parents or not path.is_file():
         abort(404)
     record_audit(current_user.username, "report_schedule.downloaded", run.id)
-    return send_file(path, mimetype="text/csv", as_attachment=True,
-                     download_name=f"scheduled-report-{run.id[:8]}.csv")
+    suffix = path.suffix.lower()
+    mimetype = ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                if suffix == ".xlsx" else "text/csv")
+    return send_file(path, mimetype=mimetype, as_attachment=True,
+                     download_name=f"scheduled-report-{run.id[:8]}{suffix or '.csv'}")
 
 
 @portal_bp.route("/reports/definitions/<definition_id>/duplicate", methods=["POST"])

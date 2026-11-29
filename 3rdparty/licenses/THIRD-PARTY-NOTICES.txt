@@ -42,5 +42,8 @@ Report export components (2.8.0):
   python-docx 1.2.0 — MIT (see python-docx-1.2.0-LICENSE.txt)
   lxml 6.1.3 — BSD-3-Clause with component notices (see
     lxml-6.1.3-LICENSE*.txt)
+  openpyxl 3.1.5 — MIT (see openpyxl-3.1.5-LICENSE.txt)
+  et-xmlfile 2.0.0 — MIT with Python-standard-library notice (see
+    et-xmlfile-2.0.0-LICENSE*.txt)
   DejaVu Sans / DejaVu Sans Bold 2.37 — Bitstream Vera licence
     (see dejavu-fonts-2.37-LICENSE.txt)

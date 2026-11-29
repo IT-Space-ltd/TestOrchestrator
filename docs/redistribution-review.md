@@ -182,6 +182,9 @@ distribution obligations are handled directly:
 - `python-docx==1.2.0` is MIT-licensed and `lxml==6.1.3` is BSD-3-Clause
   licensed; both are distributed as unmodified upstream wheels, and their
   license texts ship in `3rdparty/licenses/` for both installer payloads.
+- `openpyxl==3.1.5` and `et-xmlfile==2.0.0` are MIT-licensed pure-Python
+  wheels. Their license texts (including et-xmlfile's Python standard-library
+  notice) ship in `3rdparty/licenses/` for both installer payloads.
 
 This addendum does not change the Buildbot process boundary or the existing
 GPL-2.0 corresponding-source archive.

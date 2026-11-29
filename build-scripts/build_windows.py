@@ -177,6 +177,8 @@ def check_payload(log: Log) -> dict:
                 "3rdparty/licenses/fpdf2-2.9.0-LICENSE.txt",
                 "3rdparty/licenses/python-docx-1.2.0-LICENSE.txt",
                 "3rdparty/licenses/lxml-6.1.3-LICENSE.txt",
+                "3rdparty/licenses/openpyxl-3.1.5-LICENSE.txt",
+                "3rdparty/licenses/et-xmlfile-2.0.0-LICENSE.txt",
                 "testorchestrator/export_assets/fonts/DejaVuSans.ttf",
                 "testorchestrator/export_assets/fonts/DejaVuSans-Bold.ttf",
                 "buildbot-py/python/python.exe"):
