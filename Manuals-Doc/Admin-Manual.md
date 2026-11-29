@@ -2781,6 +2781,13 @@ no Chrome/Chromium executable is installed there. Do not claim a measured
 benchmark until the owner-approved test host runs one; browser startup and
 per-chart rendering will add latency compared with data-only output.
 
+Frozen PyInstaller builds currently do **not** support post-install Kaleido
+insertion: the frozen application does not provide a supported mutable
+site-packages environment or pip-based installation path. Use the standard
+Linux/Windows installer payloads when optional scheduled PDF/DOCX chart
+rendering is required; the frozen build still runs all data-only and XLSX
+functionality without Kaleido.
+
 On-demand PDF export uses pinned fpdf2, Pillow, fonttools, and vendored
 DejaVu fonts. On-demand DOCX export uses pinned python-docx and lxml and
 produces macro-free documents without external relationships. On-demand XLSX
