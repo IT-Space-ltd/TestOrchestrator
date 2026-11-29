@@ -45,5 +45,10 @@ Report export components (2.8.0):
   openpyxl 3.1.5 — MIT (see openpyxl-3.1.5-LICENSE.txt)
   et-xmlfile 2.0.0 — MIT with Python-standard-library notice (see
     et-xmlfile-2.0.0-LICENSE*.txt)
+Optional scheduled-report rendering wheels (not installed by default):
+  kaleido 1.5.2, choreographer 1.4.0, logistro 2.0.1,
+  platformdirs 4.14.5 — MIT
+  simplejson 4.3.0 — MIT or AFL-2.1
+  packaging 26.3 — Apache-2.0 or BSD-2-Clause
   DejaVu Sans / DejaVu Sans Bold 2.37 — Bitstream Vera licence
     (see dejavu-fonts-2.37-LICENSE.txt)

@@ -259,7 +259,7 @@ def _write_table(pdf, table):
 
 
 def build_pdf(report_type, csv_body, report, chart_submissions, viewer_tz,
-              expected_charts=0):
+              expected_charts=0, chart_note=None):
     """Build a bounded landscape PDF from the canonical CSV table."""
     charts = validate_chart_pngs(chart_submissions)
     table = csv_table(csv_body)
@@ -315,7 +315,7 @@ def _docx_text(value):
 
 
 def build_docx(report_type, csv_body, report, chart_submissions, viewer_tz,
-               expected_charts=0):
+               expected_charts=0, chart_note=None):
     """Build a DOCX report from the same canonical CSV table as PDF/CSV."""
     from docx import Document
     from docx.enum.section import WD_ORIENT
@@ -349,6 +349,7 @@ def build_docx(report_type, csv_body, report, chart_submissions, viewer_tz,
         doc.add_heading("Charts", level=2)
         if not charts:
             doc.add_paragraph(
+                chart_note or
                 "No browser chart image was supplied; data tables are authoritative.")
         for index, chart in enumerate(charts, 1):
             doc.add_paragraph(f"Chart {index}")

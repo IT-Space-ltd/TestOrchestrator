@@ -2733,6 +2733,54 @@ the owner's scope. Text cells beginning with spreadsheet-formula control
 characters are escaped before CSV publication so downloads cannot become
 executable formulas in spreadsheet applications.
 
+
+### Optional Kaleido/Chrome setup for scheduled PDF/DOCX charts
+
+Scheduled XLSX does **not** need Chrome because it uses native Excel charts.
+Scheduled PDF/DOCX chart rendering is optional. If either Kaleido or Chrome is
+missing, generation still succeeds and the document contains the data tables
+plus a clear "charts not available for scheduled output" note. The Admin →
+System health page shows whether the optional Kaleido package and an
+admin-installed Chrome/Chromium executable were detected.
+
+Kaleido is not a required install dependency. Its pinned wheels are shipped
+under `3rdparty/optional-wheels/kaleido/` but are not installed into the
+application environment by default. To enable them on Linux:
+
+```bash
+cd /opt/testorchestrator
+sudo venv/bin/python scripts/install_optional_kaleido.py \
+  --site-packages venv/lib/python3.12/site-packages
+sudo venv/bin/python scripts/install_optional_kaleido.py \
+  --site-packages venv/lib/python3.12/site-packages --check
+```
+
+On Windows, run from the installation directory:
+
+```powershell
+cd "<install-dir>"
+.\python\python.exe .\scripts\install_optional_kaleido.py --site-packages .\site-packages
+.\python\python.exe .\scripts\install_optional_kaleido.py --site-packages .\site-packages --check
+```
+
+Then install Chrome/Chromium using the operating-system vendor or distribution
+channel. TestOrchestrator never bundles, downloads, or updates the browser.
+If it is installed in a non-standard location, set `TO_REPORT_CHROME_PATH` (or
+`BROWSER_PATH`) to the executable in the service environment and restart the
+services. Each render uses headless mode, a bounded 30-second timeout, no shell,
+and the vendored Plotly figure definition; report data never leaves the host.
+
+Linux Chrome/Chromium may require ordinary desktop shared libraries even in
+headless mode (commonly NSS, ATK, CUPS, XKB, X11 composite/damage/fixes/RandR,
+GBM, and ALSA libraries; exact package names are distribution-specific). Use
+the Chrome package's own dependency metadata rather than copying libraries
+manually. Windows Chrome normally brings its required runtime components.
+
+Rendering speed could not be measured in the development environment because
+no Chrome/Chromium executable is installed there. Do not claim a measured
+benchmark until the owner-approved test host runs one; browser startup and
+per-chart rendering will add latency compared with data-only output.
+
 On-demand PDF export uses pinned fpdf2, Pillow, fonttools, and vendored
 DejaVu fonts. On-demand DOCX export uses pinned python-docx and lxml and
 produces macro-free documents without external relationships. On-demand XLSX

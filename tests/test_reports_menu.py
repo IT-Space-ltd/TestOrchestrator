@@ -2624,3 +2624,67 @@ def test_export_chart_upload_keys_remain_paired_in_order(app):
         {"key": "outcomes", "data": "png-one"},
         {"key": "duration", "data": "png-two"},
     ]
+
+
+def test_scheduled_pdf_docx_chartless_fallback_when_chrome_unavailable(app, client, login_as, monkeypatch):
+    import testorchestrator.reporting.chart_render as chart_render
+    def _missing(figures):
+        raise RuntimeError("admin-installed Chrome/Chromium was not found")
+    monkeypatch.setattr(chart_render, "render_plotly_pngs", _missing)
+    with app.app_context():
+        project = Project(name="ScheduledPdfDocx")
+        db.session.add(project); db.session.commit()
+        _completed_execution_with_results(project, Outcome.PASSED)
+        po = User.query.filter_by(username="po").one()
+        po.set_assigned_projects([project.id]); db.session.commit()
+    login_as("po")
+    assert client.post("/reports/definitions/save", data={
+        "definition_name": "pdfdocx sched", "scope": "private",
+        "config_json": _definition_payload("trends", {"days": "30"})}).status_code == 302
+    with app.app_context():
+        rd = ReportDefinition.query.filter_by(name="pdfdocx sched").one(); rid = rd.id
+    for output_format in ("pdf", "docx"):
+        assert client.post(f"/reports/definitions/{rid}/schedules/create", data={
+            "interval_minutes": "15", "format": output_format}).status_code == 302
+    with app.app_context():
+        from testorchestrator.reporting.scheduled import fire_due_report_schedules
+        schedules = ReportSchedule.query.filter_by(definition_id=rid).all()
+        assert {s.format for s in schedules} == {"pdf", "docx"}
+        for sched in schedules:
+            sched.next_run_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.session.commit()
+        assert fire_due_report_schedules() == 2
+        runs = ReportRun.query.filter_by(definition_id=rid).all()
+        assert len(runs) == 2
+        payloads = {}
+        for run in runs:
+            assert run.status == "complete"
+            assert "Charts not available for scheduled output" in run.error_text
+            assert "Data tables are authoritative" in run.error_text
+            from flask import current_app
+            from pathlib import Path
+            payloads[Path(run.file_path).suffix] = (
+                Path(current_app.instance_path) / run.file_path).read_bytes(), run.id
+    pdf_payload, pdf_run = payloads[".pdf"]
+    docx_payload, docx_run = payloads[".docx"]
+    assert pdf_payload.startswith(b"%PDF-")
+    import io
+    from docx import Document
+    doc = Document(io.BytesIO(docx_payload))
+    text = "\n".join(p.text for p in doc.paragraphs)
+    assert "Charts not available for scheduled output" in text
+    assert "Data tables are authoritative" in text
+    resp = client.get(f"/reports/runs/{pdf_run}/download")
+    assert resp.status_code == 200 and resp.mimetype == "application/pdf"
+    resp = client.get(f"/reports/runs/{docx_run}/download")
+    assert resp.status_code == 200 and "wordprocessingml.document" in resp.mimetype
+
+
+def test_admin_health_shows_optional_chart_rendering_status(app, client, login_as):
+    login_as("admin")
+    resp = client.get("/system/health")
+    assert resp.status_code == 200
+    assert b"Scheduled report chart rendering" in resp.data
+    assert b"Optional Kaleido package" in resp.data
+    assert b"Admin-installed Chrome/Chromium" in resp.data
+    assert b"chartless fallback" in resp.data
