@@ -1173,9 +1173,12 @@ all signed-in users. **My reports** and **Shared reports** are separate.
 A shared report is not anonymous and each viewer still sees only projects
 they are allowed to access. Owners and Admins can rename, edit, duplicate,
 update, delete, create expiring signed-in share links, and configure
-scheduled CSV or XLSX generation. Share links expire, can be revoked, and are
-audited. Scheduled XLSX uses native charts and does not need Chrome.
-Scheduled files can be downloaded by the owner or an Admin.
+scheduled CSV, XLSX, PDF or DOCX generation. Share links expire, can be
+revoked, and are audited. Scheduled XLSX uses native charts and does not need
+Chrome. Scheduled PDF/DOCX include charts only when the administrator has
+enabled optional Kaleido and installed Chrome; otherwise they clearly say that
+charts are unavailable and still include the data tables. Scheduled files can
+be downloaded by the owner or an Admin.
 
 PDF, Word (DOCX), and Excel (XLSX) export are available from the report
 filter bar. The browser renders any Plotly charts and sends PNG images with

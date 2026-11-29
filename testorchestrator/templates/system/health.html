@@ -50,6 +50,17 @@
   {% endif %}
 </section>
 <section class="card">
+  <h2>Scheduled report chart rendering</h2>
+  <p><span class="badge {{ 'ok' if chart_rendering.available else '' }}">
+    {{ 'available' if chart_rendering.available else 'chartless fallback' }}</span></p>
+  <table class="audit-table"><tbody>
+    <tr><th>Optional Kaleido package</th><td>{{ 'installed' if chart_rendering.kaleido_installed else 'not installed' }}</td></tr>
+    <tr><th>Admin-installed Chrome/Chromium</th><td>{{ 'found' if chart_rendering.chrome.found else 'not found' }}</td></tr>
+    {% if chart_rendering.chrome.found %}<tr><th>Browser</th><td><code>{{ chart_rendering.chrome.path }}</code> — {{ chart_rendering.chrome.version }}</td></tr>{% endif %}
+  </tbody></table>
+  <p class="muted">Chrome is never bundled or downloaded by TestOrchestrator. If Kaleido or Chrome is absent, scheduled PDF/DOCX output still succeeds with data tables and a chartless-output note. XLSX uses native charts and does not need Chrome.</p>
+</section>
+<section class="card">
   <h2>Recovery</h2>
   <p class="muted">If the UI is unavailable after a restart:
     <code>systemctl status testorchestrator-web testorchestrator-worker</code>;

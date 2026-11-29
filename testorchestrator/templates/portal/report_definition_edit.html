@@ -48,7 +48,7 @@
 
 <section class="card">
   <h2>Scheduled generation</h2>
-  <p class="muted">Generates CSV or XLSX in the background using the definition owner's project scope at generation time. XLSX uses native charts and does not require a browser or Chrome. Scheduled PDF/DOCX chart rendering is a later optional Kaleido slice.</p>
+  <p class="muted">Generates CSV, XLSX, PDF or DOCX in the background using the definition owner's project scope at generation time. XLSX uses native charts and does not require a browser or Chrome. PDF/DOCX use optional Kaleido plus admin-installed Chrome when available; otherwise they contain data tables with a clear chartless-output note.</p>
   <form method="post" action="{{ url_for('portal.create_report_schedule', definition_id=definition.id) }}" class="inline-form">
     {{ plain_form.csrf_token }}<label for="interval_minutes">Every minutes</label>
     <input type="number" id="interval_minutes" name="interval_minutes" min="15" max="10080" value="1440" required>
@@ -56,6 +56,8 @@
     <select id="format" name="format">
       <option value="csv">CSV</option>
       <option value="xlsx">XLSX — native charts</option>
+      <option value="pdf">PDF — optional Kaleido charts</option>
+      <option value="docx">DOCX — optional Kaleido charts</option>
     </select>
     <button class="button secondary sm" type="submit">Create schedule</button>
   </form>

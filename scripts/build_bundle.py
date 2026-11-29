@@ -48,6 +48,7 @@ INCLUDE = [
     ("assets", "app"),
     ("3rdparty/python-runtime", "python-runtime"),
     ("3rdparty/python-wheels", "python-deps"),
+    ("3rdparty/optional-wheels", "optional-python-deps"),
     # --frozen candidate swaps the two entries above for the onedir.
     # Bundled git removed: all workflows run on the Dulwich backend
     # (dulwich==1.2.20); TO_GIT_BACKEND=cli falls back to host git as a
@@ -66,6 +67,8 @@ REQUIRED = [
     "migrations", "deploy/testorchestrator-web.service",
     "deploy/buildbot/master.cfg",
     "scripts/provision_buildbot.py",
+    "scripts/install_optional_kaleido.py",
+    "3rdparty/optional-wheels/kaleido/kaleido-1.5.2-py3-none-any.whl",
     "scripts/to_ssh_exec.py",
     "3rdparty/reporting_labs/__init__.py",
     "3rdparty/reporting_labs/LICENSE",

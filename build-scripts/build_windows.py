@@ -106,6 +106,7 @@ def stage_app_payload(vpy: Path, dl: Path, log: Log) -> None:
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns(
         "__pycache__", "*.pyc"))
     for extra in ("3rdparty/licenses",
+                  "3rdparty/optional-wheels",
                   "3rdparty/corresponding-sources",
                   "3rdparty/CORRESPONDING-SOURCES.txt"):
         src, dst = REPO / extra, PAYLOAD / extra
@@ -167,6 +168,8 @@ def check_payload(log: Log) -> dict:
                 "requirements.txt",
                 "release/release.json",
                 "scripts/provision_buildbot.py",
+                "scripts/install_optional_kaleido.py",
+                "3rdparty/optional-wheels/kaleido/kaleido-1.5.2-py3-none-any.whl",
                 "scripts/init_env.py",
                 "scripts/to_ssh_exec.py",
                 "deploy/buildbot/master.cfg",

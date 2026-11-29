@@ -956,7 +956,7 @@ def create_report_schedule(definition_id):
         minutes = 1440
     minutes = min(10080, max(15, minutes))
     output_format = request.form.get("format") or "csv"
-    if output_format not in {"csv", "xlsx"}:
+    if output_format not in {"csv", "xlsx", "pdf", "docx"}:
         output_format = "csv"
     sched = ReportSchedule(definition_id=definition.id,
                            owner_username=definition.owner_username,
@@ -1007,8 +1007,12 @@ def download_report_run(run_id):
         abort(404)
     record_audit(current_user.username, "report_schedule.downloaded", run.id)
     suffix = path.suffix.lower()
-    mimetype = ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                if suffix == ".xlsx" else "text/csv")
+    mimetypes = {
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ".pdf": "application/pdf",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    }
+    mimetype = mimetypes.get(suffix, "text/csv")
     return send_file(path, mimetype=mimetype, as_attachment=True,
                      download_name=f"scheduled-report-{run.id[:8]}{suffix or '.csv'}")
 
