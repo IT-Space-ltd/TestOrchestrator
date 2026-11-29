@@ -1,5 +1,22 @@
 {% extends "base.html" %}
-{% block title %}System health · TestOrchestrator{% endblock %}
+{% block title %}System health · TestOrchestrator{% if report_files %}
+<div class="card{% if report_files.capped %} warning{% endif %}">
+  <h2>Generated report files</h2>
+  {% if report_files.capped %}
+  <p class="error"><strong>Disk cap reached</strong> — generated report
+  files use {{ report_files.use_bytes | filesizeformat }} of the
+  {{ report_files.cap_bytes | filesizeformat }} cap. Scheduled report
+  generation is paused. Files are never deleted to make room: raise the
+  cap in Admin → Reporting or delete schedules you no longer need.
+  This state was audited.</p>
+  {% else %}
+  <p class="muted">Generated report files use
+  {{ report_files.use_bytes | filesizeformat }} of the
+  {{ report_files.cap_bytes | filesizeformat }} cap.</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
 {% block content_class %}wide{% endblock %}
 {% block content %}
 <h1>System &rarr; Health &amp; services</h1>

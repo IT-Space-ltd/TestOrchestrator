@@ -71,6 +71,41 @@ Saving never regenerates reports.</p>
     </div>
   </div>
 
+  <div class="card settings-card">
+    <div class="settings-info">
+      <h2>Generated scheduled-report files</h2>
+      <p class="muted">Retention pruning runs from the worker tick and
+      applies only to generated report files and their run rows — never to
+      saved definitions or schedules. Reaching the total cap pauses new
+      scheduled generation with a System-health warning; files are never
+      deleted to make room.</p>
+      <div class="grid-2">
+        <div class="field">
+          <label for="rep-keep">Newest files kept per schedule</label>
+          <input id="rep-keep" name="report_files_keep_count"
+                 type="number" min="1"
+                 value="{{ settings.report_files_keep_count or 30 }}">
+        </div>
+        <div class="field">
+          <label for="rep-age">Delete files older than — days (0 = never)</label>
+          <input id="rep-age" name="report_files_max_age_days"
+                 type="number" min="0"
+                 value="{{ settings.report_files_max_age_days or 90 }}">
+        </div>
+        <div class="field">
+          <label for="rep-cap">Total disk cap — bytes</label>
+          <input id="rep-cap" name="report_files_total_cap_bytes"
+                 type="number" min="0"
+                 value="{{ settings.report_files_total_cap_bytes or 2147483648 }}">
+        </div>
+        <div class="field">
+          <label>Current disk use</label>
+          <span>{{ (report_files_use or 0) | filesizeformat }} of generated report files</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="form-actions">
     <button class="button primary" type="submit">Save settings</button>
   </div>

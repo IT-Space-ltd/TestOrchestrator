@@ -2244,8 +2244,11 @@ def test_scheduled_report_scope_disabled_owner_retention_and_csv_safety(tmp_path
         run = ReportRun.query.filter_by(schedule_id=sid).order_by(ReportRun.created_at.desc()).first()
         assert run.status == "failed" and "disabled" in run.error_text
         po.is_active=True; db.session.commit()
-    # Keep newest ten files per schedule while preserving run metadata.
+    # Keep newest ten files per schedule while preserving run metadata
+    # (configured explicitly here; the shipped default is thirty).
     with app.app_context():
+        from testorchestrator import settings as _smod
+        _smod.set("report_files_keep_count", 10); db.session.commit()
         from flask import current_app
         from pathlib import Path
         root=Path(current_app.instance_path)

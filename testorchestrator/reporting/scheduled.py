@@ -12,8 +12,50 @@ from ..extensions import db
 from ..models import ReportDefinition, ReportRun, ReportSchedule, User, record_audit
 from .. import usertz
 
-MAX_RUN_FILES_PER_SCHEDULE = 10
-MAX_GENERATED_REPORT_BYTES = 256 * 1024 * 1024
+DEFAULT_KEEP_COUNT = 30
+DEFAULT_MAX_AGE_DAYS = 90
+DEFAULT_TOTAL_CAP_BYTES = 2 * 1024 * 1024 * 1024
+
+
+def _retention_limits():
+    from .. import settings as settings_mod
+    def _int(key, default):
+        raw = settings_mod.get(key)
+        if raw is None:
+            return default
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            return default
+    keep = _int("report_files_keep_count", DEFAULT_KEEP_COUNT)
+    age = _int("report_files_max_age_days", DEFAULT_MAX_AGE_DAYS)
+    cap = _int("report_files_total_cap_bytes", DEFAULT_TOTAL_CAP_BYTES)
+    return {"keep": max(1, keep), "age": max(0, age), "cap": max(0, cap)}
+
+
+def generated_reports_disk_use():
+    """Bytes currently held by generated report files on disk (truth is the
+    directory, not the database rows)."""
+    root = Path(current_app.instance_path) / "generated-reports"
+    total = 0
+    try:
+        if root.is_dir():
+            for entry in root.iterdir():
+                try:
+                    if entry.is_file() and not entry.name.endswith(".part"):
+                        total += entry.stat().st_size
+                except OSError:
+                    continue
+    except OSError:
+        pass
+    return total
+
+
+def report_files_cap_state():
+    limits = _retention_limits()
+    use = generated_reports_disk_use()
+    return {"use_bytes": use, "cap_bytes": limits["cap"],
+            "capped": 0 < limits["cap"] <= use}
 
 
 def _config(definition):
@@ -125,39 +167,97 @@ def _run_file_path(run):
 
 
 def _expire_file(run, reason):
+    """Delete the file for a run already claimed with status='expiring'.
+
+    A failed delete must not abort pruning: the claim is released back to
+    'complete' so the next tick retries, and the error stays visible on the
+    run row.
+    """
     path = _run_file_path(run)
-    if path is not None and path.is_file():
-        path.unlink()
+    try:
+        if path is not None and path.is_file():
+            path.unlink()
+    except OSError as exc:
+        run.status = "complete"
+        run.error_text = f"retention delete failed (will retry): {exc}"[:1000]
+        db.session.commit()
+        return False
     run.file_path = ""
     run.status = "expired"
     run.error_text = reason
+    db.session.commit()
+    return True
 
 
-def prune_generated_report_files():
-    """Enforce disclosed file retention without deleting run metadata."""
-    changed = False
+def _claim_for_expiry(run_id):
+    """Atomically move complete -> expiring and commit, so overlapping ticks
+    cannot both delete the same file. True only for the winning tick."""
+    updated = db.session.query(ReportRun).filter(
+        ReportRun.id == run_id,
+        ReportRun.status == "complete").update(
+            {"status": "expiring"}, synchronize_session=False)
+    db.session.commit()
+    return bool(updated)
+
+
+def prune_generated_report_files(now=None):
+    """Worker-tick retention pruning for generated report files.
+
+    Rules (admin-configurable, defaults newest 30 per schedule / 90 days /
+    2 GiB total cap):
+
+    - count: files beyond the newest ``keep`` per schedule are pruned;
+    - age: files older than ``age`` days are pruned (0 disables age pruning);
+    - cap: NEVER deletes to make room — reaching the cap stops new
+      generation and raises a throttled admin warning instead.
+
+    Only generated files and their run rows are touched; definitions and
+    schedules are never modified. Every deletion writes an audit event with
+    the schedule, file name, and reason (count/age).
+    """
+    now = now or utcnow()
+    limits = _retention_limits()
+    cutoff = (now - timedelta(days=limits["age"])) if limits["age"] > 0 else None
+    pruned = 0
     for sched in ReportSchedule.query.all():
         runs = ReportRun.query.filter_by(
             schedule_id=sched.id, status="complete").order_by(
                 ReportRun.created_at.desc()).all()
-        for run in runs[MAX_RUN_FILES_PER_SCHEDULE:]:
-            _expire_file(run, "retention limit: latest 10 generated files per schedule")
-            changed = True
-    root = Path(current_app.instance_path).resolve()
-    rows = []
-    total = 0
-    for run in ReportRun.query.filter_by(status="complete").order_by(
-            ReportRun.created_at.desc()).all():
-        path = _run_file_path(run)
-        size = path.stat().st_size if path is not None and path.is_file() else 0
-        rows.append((run, size)); total += size
-    for run, size in rows:
-        if total <= MAX_GENERATED_REPORT_BYTES:
-            break
-        _expire_file(run, "generated-report disk cap reached")
-        total -= size; changed = True
-    if changed:
-        record_audit("system", "report_schedule.retention_pruned", "generated files")
+        for idx, run in enumerate(runs):
+            reasons = []
+            if idx >= limits["keep"]:
+                reasons.append("count")
+            created = run.created_at
+            if created is not None and created.tzinfo is None:
+                created = created.replace(tzinfo=now.tzinfo)
+            if cutoff is not None and created is not None and created < cutoff:
+                reasons.append("age")
+            if not reasons:
+                continue
+            fname = Path(run.file_path).name if run.file_path else "(no file)"
+            if not _claim_for_expiry(run.id):
+                continue  # an overlapping tick owns this run
+            label = "+".join(reasons)
+            if _expire_file(run, f"retention pruning: {label} limit"):
+                record_audit("system", "report_schedule.retention_pruned",
+                             f"schedule={sched.id} file={fname} reason={label}")
+                db.session.commit()
+                pruned += 1
+    # Cap warning: audited once per transition into the capped state, never
+    # silently, and cleared when usage drops below the cap again.
+    from .. import settings as settings_mod
+    state = report_files_cap_state()
+    warned = bool(settings_mod.get("report_files_cap_warned", False))
+    if state["capped"] and not warned:
+        record_audit("system", "report_schedule.retention_cap_warning",
+                     f"generated reports use {state['use_bytes']} bytes, "
+                     f"cap {state['cap_bytes']} — scheduled generation paused")
+        settings_mod.set("report_files_cap_warned", True)
+        db.session.commit()
+    elif not state["capped"] and warned:
+        settings_mod.set("report_files_cap_warned", False)
+        db.session.commit()
+    return pruned
 
 
 def fire_due_report_schedules(now=None):
@@ -186,6 +286,14 @@ def fire_due_report_schedules(now=None):
                 raise ValueError("schedule owner no longer exists")
             if not owner.is_active:
                 raise ValueError("schedule owner is disabled")
+            cap = report_files_cap_state()
+            if cap["capped"]:
+                raise ValueError(
+                    "generated-report disk cap reached "
+                    f"({cap['use_bytes']} of {cap['cap_bytes']} bytes) — "
+                    "scheduled generation is paused until an administrator "
+                    "frees space or raises the cap; no files were deleted "
+                    "to make room")
             _generate_output(definition, owner, run, sched.format or "csv")
             run.status = "complete"
             record_audit("system", "report_schedule.generated", run.id)
@@ -195,7 +303,7 @@ def fire_due_report_schedules(now=None):
             record_audit("system", "report_schedule.failed", run.id)
         run.completed_at = now
         db.session.commit()
-        prune_generated_report_files()
-        db.session.commit()
         fired += 1
+    prune_generated_report_files(now=now)
+    db.session.commit()
     return fired
