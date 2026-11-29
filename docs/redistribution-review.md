@@ -157,3 +157,28 @@ Owner approval recorded in the 2.7.0 release session on 2026-11-27, and explicit
       only as residual for onward copies
 - [x] Approve notice files above
 - [x] Then: `TO_BUILDBOT_GPL_APPROVED=1` for the final clean build only
+
+## 2.8.0 report-export addendum — fpdf2 LGPL-3.0
+
+The 2.8.0 report PDF feature adds `fpdf2==2.9.0` to the **application
+portal environment** as an unmodified upstream Python library. Unlike the
+Buildbot boundary above, this is in-process library use, so the LGPL-3.0
+distribution obligations are handled directly:
+
+- `3rdparty/licenses/fpdf2-2.9.0-LICENSE.txt` ships the complete LGPL-3.0
+  license text in the Linux and Windows installer payloads.
+- `3rdparty/corresponding-sources/fpdf2-2.9.0.tar.gz` ships the exact
+  unmodified PyPI source archive, SHA-256
+  `af2e7e06a5a2f9e32e24b146b56f58166142dfff45f55370ab03bfac9c8e3e21`.
+- The wheel is verbatim upstream, SHA-256
+  `e57f9eb183a61bbfc1a16ccb3eb68654f9ef3de0d9a78e37015a0df2eb29ab89`;
+  TestOrchestrator does not patch or copy fpdf2 source into its own code.
+- fpdf2 remains an inspectable Python package in the standard installer
+  virtualenv and Windows payload. Before a frozen PyInstaller build is
+  released, packaging must verify that the fpdf2 package files remain present
+  and replaceable in the onedir layout rather than assuming compliance.
+- `THIRD-PARTY-NOTICES.txt` discloses fpdf2, Pillow, fonttools, and the
+  DejaVu font assets with their license texts.
+
+This addendum does not change the Buildbot process boundary or the existing
+GPL-2.0 corresponding-source archive.

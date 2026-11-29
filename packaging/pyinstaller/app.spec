@@ -14,7 +14,7 @@ for pkg in ("testorchestrator", "flask", "flask_wtf", "wtforms",
             "urllib3", "certifi", "charset_normalizer", "idna",
             "cryptography", "cffi", "argon2", "mako.template",
             "itsdangerous", "blinker", "markupsafe", "pycparser",
-            "typing_extensions"):
+            "typing_extensions", "fpdf", "PIL", "fontTools"):
     try:
         d, b, h = collect_all(pkg)
         datas += d; binaries += b; hiddenimports += h
@@ -23,6 +23,7 @@ for pkg in ("testorchestrator", "flask", "flask_wtf", "wtforms",
 # Source-tree package: hook collection skips it — ship data explicitly.
 for src, dest in (("testorchestrator/templates","testorchestrator/templates"),
                   ("testorchestrator/static","testorchestrator/static"),
+                  ("testorchestrator/export_assets","testorchestrator/export_assets"),
                   ("migrations","migrations"), ("release","release")):
     p = os.path.join(ROOT, src)
     for f in sorted(__import__("pathlib").Path(p).rglob("*")):

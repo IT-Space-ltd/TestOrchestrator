@@ -1,0 +1,97 @@
+"""Approved report-export dependency packaging evidence (2.8.0)."""
+import hashlib
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+def _sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_pdf_export_requirements_wheels_and_hashes():
+    requirements = (REPO / "requirements.txt").read_text()
+    for pin in ("fpdf2==2.9.0", "Pillow==13.0.0", "fonttools==4.68.0"):
+        assert pin in requirements
+    wheels = REPO / "3rdparty" / "python-wheels"
+    expected = {
+        "fpdf2-2.9.0-py3-none-any.whl":
+            "e57f9eb183a61bbfc1a16ccb3eb68654f9ef3de0d9a78e37015a0df2eb29ab89",
+        "fonttools-4.68.0-py3-none-any.whl":
+            "d76f8fdcb6936f5e1045a0c9dd721a4bf11112e60d1e243bfa1d39f06a8b3104",
+        "pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl":
+            "42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca",
+    }
+    for name, digest in expected.items():
+        path = wheels / name
+        assert path.is_file(), name
+        assert _sha256(path) == digest
+
+
+def test_pdf_export_lgpl_font_licenses_and_corresponding_source():
+    licenses = REPO / "3rdparty" / "licenses"
+    lgpl = (licenses / "fpdf2-2.9.0-LICENSE.txt").read_text()
+    assert "GNU LESSER GENERAL PUBLIC LICENSE" in lgpl
+    assert "Version 3, 29 June 2007" in lgpl
+    for name in ("fpdf2-2.9.0-sRGB2014.icc.LICENSE.txt",
+                 "pillow-13.0.0-LICENSE.txt",
+                 "fonttools-4.68.0-LICENSE.txt",
+                 "fonttools-4.68.0-LICENSE.external.txt",
+                 "dejavu-fonts-2.37-LICENSE.txt"):
+        assert (licenses / name).is_file(), name
+    source = REPO / "3rdparty" / "corresponding-sources" / "fpdf2-2.9.0.tar.gz"
+    assert source.is_file()
+    assert _sha256(source) == "af2e7e06a5a2f9e32e24b146b56f58166142dfff45f55370ab03bfac9c8e3e21"
+    notices = (licenses / "THIRD-PARTY-NOTICES.txt").read_text()
+    assert "fpdf2 2.9.0" in notices and "LGPL-3.0-only" in notices
+    assert "DejaVu Sans" in notices
+
+
+def test_pdf_font_assets_exact_upstream_hashes():
+    fonts = REPO / "testorchestrator" / "export_assets" / "fonts"
+    assert _sha256(fonts / "DejaVuSans.ttf") == \
+        "7da195a74c55bef988d0d48f9508bd5d849425c1770dba5d7bfc6ce9ed848954"
+    assert _sha256(fonts / "DejaVuSans-Bold.ttf") == \
+        "e6476c1b80502924294eed40894c5b18e06c181444ca953e5334262df9c27724"
+    assert (fonts / "DejaVu-LICENSE.txt").is_file()
+
+
+def test_windows_payload_contains_pdf_export_dependencies():
+    payload = REPO / "packaging" / "windows" / "app-payload"
+    if not payload.exists():
+        pytest.skip("generated Windows payload is not present in this checkout")
+    site = payload / "site-packages"
+    for rel in ("fpdf/__init__.py", "fontTools/__init__.py",
+                "PIL/Image.py", "fpdf2-2.9.0.dist-info/METADATA",
+                "fonttools-4.68.0.dist-info/METADATA",
+                "pillow-13.0.0.dist-info/METADATA"):
+        assert (site / rel).is_file(), rel
+    assert list((site / "PIL").glob("*.cp312-win_amd64.pyd")), \
+        "Windows Pillow native extensions missing"
+    fonts = payload / "testorchestrator" / "export_assets" / "fonts"
+    assert (fonts / "DejaVuSans.ttf").is_file()
+    assert (fonts / "DejaVuSans-Bold.ttf").is_file()
+    lic = payload / "3rdparty" / "licenses"
+    assert "GNU LESSER GENERAL PUBLIC LICENSE" in \
+        (lic / "fpdf2-2.9.0-LICENSE.txt").read_text()
+    assert (payload / "3rdparty" / "corresponding-sources" /
+            "fpdf2-2.9.0.tar.gz").is_file()
+    requirements = (payload / "requirements.txt").read_text()
+    assert "fpdf2==2.9.0" in requirements
+
+
+def test_linux_and_windows_builds_include_export_compliance_assets():
+    import sys
+    sys.path.insert(0, str(REPO / "scripts"))
+    import build_bundle
+    assert ("3rdparty/corresponding-sources", "docs") in build_bundle.INCLUDE
+    assert "3rdparty/corresponding-sources/fpdf2-2.9.0.tar.gz" in \
+        build_bundle.REQUIRED
+    windows = (REPO / "build-scripts" / "build_windows.py").read_text()
+    assert '"3rdparty/corresponding-sources"' in windows
+    assert "3rdparty/corresponding-sources/fpdf2-2.9.0.tar.gz" in windows
+    spec = (REPO / "packaging" / "pyinstaller" / "app.spec").read_text()
+    assert '"fpdf"' in spec and '"PIL"' in spec and '"fontTools"' in spec
+    assert "testorchestrator/export_assets" in spec

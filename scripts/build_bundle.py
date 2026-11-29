@@ -56,6 +56,7 @@ INCLUDE = [
     # java-runtime removed: the JRE was shipped solely for Allure 2.
     # Allure 3 is Node-based; KRE carries its own runtime.
     ("3rdparty/licenses", "docs"),
+    ("3rdparty/corresponding-sources", "docs"),
 ]
 
 # Hard gate: the bundle is invalid without every one of these.
@@ -68,6 +69,7 @@ REQUIRED = [
     "scripts/to_ssh_exec.py",
     "3rdparty/reporting_labs/__init__.py",
     "3rdparty/reporting_labs/LICENSE",
+    "3rdparty/corresponding-sources/fpdf2-2.9.0.tar.gz",
     "3rdparty/python-runtime/python/bin/python3",  # swapped for app/toctl under --frozen
 ]
 

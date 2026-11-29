@@ -2245,3 +2245,85 @@ def test_scheduled_report_scope_disabled_owner_retention_and_csv_safety(tmp_path
         assert len(complete) <= 10
         assert expired
         assert all(not (root/r.file_path).exists() for r in expired if r.file_path)
+
+
+def _png_data_url(width=32, height=20, metadata=False):
+    import base64
+    import io
+    from PIL import Image
+    img = Image.new("RGB", (width, height), (30, 90, 160))
+    out = io.BytesIO()
+    if metadata:
+        img.save(out, format="PNG", pnginfo=None, comment="secret-metadata")
+    else:
+        img.save(out, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
+
+
+def test_report_pdf_export_validates_png_and_audits_same_csv_numbers(app, client, login_as):
+    with app.app_context():
+        p1 = Project(name="PdfVisible")
+        p2 = Project(name="PdfHidden")
+        db.session.add_all([p1, p2]); db.session.commit()
+        visible = _mk_exec(p1, Outcome.PASSED).id
+        hidden = _mk_exec(p2, Outcome.FAILED).id
+        po = User.query.filter_by(username="po").one()
+        po.set_assigned_projects([p1.id]); db.session.commit()
+        hidden_project_id = p2.id
+    login_as("po")
+    png = _png_data_url()
+    resp = client.post("/reports/export/pdf", data={
+        "report_type": "execution-summary", "days": "30", "project_id": hidden_project_id,
+        "chart_png": [png],
+    })
+    assert resp.status_code == 200
+    assert resp.mimetype == "application/pdf"
+    assert resp.data.startswith(b"%PDF-")
+    assert len(resp.data) > 1000
+    with app.app_context():
+        events = [e.detail for e in AuditEvent.query.filter_by(
+            event="report.export").all() if "execution-summary-pdf" in e.detail]
+        assert events and "rows=0" in events[-1] and "charts=1" in events[-1]
+    # Compare the canonical CSV rows for the same scoped request with the rows
+    # the PDF builder parses: hidden-project widening must produce zero rows.
+    csv_resp = client.get(f"/reports?report_type=execution-summary&project_id={hidden_project_id}&format=csv")
+    assert csv_resp.status_code == 200
+    assert visible not in csv_resp.data.decode() and hidden not in csv_resp.data.decode()
+    from testorchestrator.reporting.exports import csv_table
+    assert csv_table(csv_resp.data.decode())["row_count"] == 0
+
+
+def test_report_pdf_export_rejects_non_png_oversized_and_excess_images(app, client, login_as):
+    login_as("admin")
+    base = {"report_type": "execution-summary", "days": "30"}
+    svg = "data:image/svg+xml;base64,PHN2Zy8+"
+    resp = client.post("/reports/export/pdf", data={**base, "chart_png": [svg]})
+    assert resp.status_code == 400
+    oversized = _png_data_url(width=4001, height=10)
+    resp = client.post("/reports/export/pdf", data={**base, "chart_png": [oversized]})
+    assert resp.status_code == 400
+    many = [_png_data_url(width=2, height=2) for _ in range(9)]
+    resp = client.post("/reports/export/pdf", data={**base, "chart_png": many})
+    assert resp.status_code == 400
+    with app.app_context():
+        details = [e.detail for e in AuditEvent.query.filter_by(event="report.export").all()]
+        assert any("rejected images" in d for d in details)
+
+
+def test_pdf_builder_unicode_chart_reencoding_and_csv_formula_preservation():
+    import io
+    from testorchestrator.reporting.exports import build_pdf, csv_table, validate_chart_pngs
+    csv_body = (
+        "case,rate,generated_at_utc,tz,report_type,truncated,max_rows,filters_json\n"
+        "'=formula,50.0,2026-01-01T00:00:00+00:00,UTC,execution-summary,false,5000,{}\n"
+    )
+    accepted = validate_chart_pngs([_png_data_url()])
+    assert len(accepted) == 1
+    pdf_bytes, meta = build_pdf(
+        "execution-summary", csv_body,
+        {"title": "Unicode täst ✓", "filters": {"project_id": "p1"}},
+        [_png_data_url()], "UTC", expected_charts=1)
+    assert pdf_bytes.startswith(b"%PDF-")
+    assert meta["table"]["rows"][0]["case"] == "'=formula"
+    assert meta["table"]["rows"][0]["rate"] == "50.0"
+    assert csv_table(csv_body)["rows"] == meta["table"]["rows"]
