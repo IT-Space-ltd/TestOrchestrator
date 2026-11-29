@@ -439,54 +439,98 @@ def _result_status_counts(result_execution_ids):
     return result_counts
 
 
-def trend_report(user, filters, tz=None):
-    """Pass-rate/duration trends using logical-run semantics.
 
-    Retry chains are resolved before metadata filters so retries cannot
-    inflate counts. The source set is terminal logical-role attempts in the
-    rolling window ending now: an older missing chain head cannot change the
-    final resolved attempt, because any later terminal retry would also be
-    inside that window. A run belongs to the day its final resolved terminal
-    attempt finished; case pass rates use that attempt's parsed results (plus
-    unit-child results for partitioned parents), with skipped cases excluded
-    from the denominator. Output is bounded to MAX_REPORT_ROWS logical runs
-    and truncation is disclosed.
-    """
-    selection = _select_logical_runs(user, filters, tz=tz)
-    selected = selection["selected"]
-    days = selection["days"]
-    total = selection["total"]
-    bounded_count = selection["bounded_count"]
-    sources_by_final, result_execution_ids = _logical_result_sources(selected)
-    result_counts = _result_status_counts(result_execution_ids)
+_ROLLUP_FILTER_KEYS = {"project_id", "days", "from_date", "to_date",
+                       "framework", "tz"}
 
+
+def _rollup_compatible(filters):
+    """Whether every active filter dimension is one the per-run rollup
+    table reproduces exactly. Any other non-empty filter falls back to
+    the live chain-resolution path — never approximated."""
+    for key, value in (filters or {}).items():
+        if key in _ROLLUP_FILTER_KEYS:
+            continue
+        if isinstance(value, (list, tuple)):
+            if any(str(v).strip() for v in value):
+                return False
+        elif str(value or "").strip():
+            return False
+    return True
+
+
+def _trend_from_rollup(user, filters, tz=None):
+    """Trend input rows from report_run_rollups with exact live parity.
+
+    Rows are keyed by resolved logical run with the final attempt's
+    finished instant, so viewer-local day bucketing, window bounds,
+    ordering, capping and truncation semantics are identical to the live
+    path — only the chain-resolution scan is skipped."""
+    from ..models import ReportRunRollup
+    since, until, days, _custom = _window_bounds(filters, tz)
+    ids = visible_project_ids(user)
+    q = ReportRunRollup.query.filter(
+        ReportRunRollup.project_id.in_(ids or [""]))
+    project_id = (filters.get("project_id") or "").strip()
+    if project_id:
+        q = q.filter(ReportRunRollup.project_id ==
+                     (project_id if project_id in ids else ""))
+    framework = (filters.get("framework") or "").strip()
+    if framework:
+        q = q.filter(ReportRunRollup.framework == framework)
+    # SQL-side window bound (indexed) so the rollup actually reduces the
+    # scan; the Python re-check below keeps exact viewer-window semantics.
+    q = q.filter(ReportRunRollup.finished_at >= datetime_bound(since))
+    if until is not None:
+        q = q.filter(ReportRunRollup.finished_at < datetime_bound(until))
+    rows = []
+    for r in q.all():
+        fin = _aw(r.finished_at)
+        if fin < since or (until is not None and fin >= until):
+            continue
+        rows.append(r)
+    rows.sort(key=lambda r: _aw(r.finished_at), reverse=True)
+    total = len(rows)
+    rows = rows[:MAX_REPORT_ROWS]
+    rows.reverse()
+    selected = []
+    for r in rows:
+        selected.append({
+            "day_instant": _aw(r.finished_at), "outcome": r.outcome,
+            "duration_s": r.duration_s,
+            "case_passed": r.case_passed, "case_failed": r.case_failed,
+            "case_error": r.case_error, "case_skipped": r.case_skipped})
+    return {"selected": selected, "days": days, "total": total,
+            "bounded_count": len(rows)}
+
+
+def _trend_rows_from_inputs(inputs, days, total, bounded_count, filters,
+                            tz=None):
+    """Shared aggregation for live and rollup trend inputs. Each input is
+    a mapping with day_instant/outcome/duration_s/case_* — the shape both
+    sources produce after resolution."""
     zone_name = _zone_name(tz)
     by_day = {}
     duration_points = []
-    for _run, final in selected:
-        d = _day(final.finished_at, tz)
+    for item in inputs:
+        d = _day(item["day_instant"], tz) if not isinstance(
+            item["day_instant"], str) else item["day_instant"]
         row = by_day.setdefault(d, {
             "day": d, "logical_runs": 0, "passed_runs": 0,
             "failed_runs": 0, "incomplete_runs": 0, "none_runs": 0,
             "case_passed": 0, "case_failed": 0, "case_error": 0,
             "case_skipped": 0, "durations": []})
         row["logical_runs"] += 1
-        oc = _enum_value(final.outcome) or "none"
+        oc = item["outcome"] or "none"
         row[{"passed": "passed_runs", "failed": "failed_runs",
              "incomplete": "incomplete_runs"}.get(oc, "none_runs")] += 1
-        for source in sources_by_final[final.id]:
-            counts = result_counts.get(source.id, {})
-            for st in ("passed", "failed", "error", "skipped"):
-                row["case_" + st] += counts.get(st, 0)
-        if final.started_at and final.finished_at:
-            secs = (_aw(final.finished_at) - _aw(final.started_at)).total_seconds()
-            if secs >= 0:
-                row["durations"].append(secs)
-                duration_points.append({"day": d, "seconds": round(secs, 2)})
-
-    trend_rows = []
-    outcome_rows = []
-    pass_rows = []
+        for st in ("passed", "failed", "error", "skipped"):
+            row["case_" + st] += item["case_" + st]
+        if item["duration_s"] is not None:
+            row["durations"].append(item["duration_s"])
+            duration_points.append({"day": d,
+                                    "seconds": round(item["duration_s"], 2)})
+    trend_rows, outcome_rows, pass_rows = [], [], []
     for d in sorted(by_day):
         r = by_day[d]
         denom = r["case_passed"] + r["case_failed"] + r["case_error"]
@@ -511,6 +555,57 @@ def trend_report(user, filters, tz=None):
         "durations": duration_points,
         "counting": "logical runs; final resolved attempt; case pass-rate excludes skipped",
     }
+
+def trend_report(user, filters, tz=None):
+    """Pass-rate/duration trends using logical-run semantics.
+
+    Retry chains are resolved before metadata filters so retries cannot
+    inflate counts. The source set is terminal logical-role attempts in the
+    rolling window ending now: an older missing chain head cannot change the
+    final resolved attempt, because any later terminal retry would also be
+    inside that window. A run belongs to the day its final resolved terminal
+    attempt finished; case pass rates use that attempt's parsed results (plus
+    unit-child results for partitioned parents), with skipped cases excluded
+    from the denominator. Output is bounded to MAX_REPORT_ROWS logical runs
+    and truncation is disclosed.
+    """
+    if _rollup_compatible(filters):
+        # Completeness invariant: the rollup is derived data and the
+        # background tick can lag, so a read must either be fully current
+        # or fall back to live chain resolution — never silently miss
+        # executions finished since the watermark.
+        from .rollup import ensure_rollup_current
+        if ensure_rollup_current():
+            rolled = _trend_from_rollup(user, filters, tz=tz)
+            return _trend_rows_from_inputs(
+                rolled["selected"], rolled["days"], rolled["total"],
+                rolled["bounded_count"], filters, tz=tz)
+    selection = _select_logical_runs(user, filters, tz=tz)
+    selected = selection["selected"]
+    days = selection["days"]
+    total = selection["total"]
+    bounded_count = selection["bounded_count"]
+    sources_by_final, result_execution_ids = _logical_result_sources(selected)
+    result_counts = _result_status_counts(result_execution_ids)
+
+    inputs = []
+    for _run, final in selected:
+        item = {"day_instant": _aw(final.finished_at),
+                "outcome": _enum_value(final.outcome) or "none",
+                "duration_s": None,
+                "case_passed": 0, "case_failed": 0,
+                "case_error": 0, "case_skipped": 0}
+        for source in sources_by_final[final.id]:
+            counts = result_counts.get(source.id, {})
+            for st in ("passed", "failed", "error", "skipped"):
+                item["case_" + st] += counts.get(st, 0)
+        if final.started_at and final.finished_at:
+            secs = (_aw(final.finished_at) - _aw(final.started_at)).total_seconds()
+            if secs >= 0:
+                item["duration_s"] = secs
+        inputs.append(item)
+    return _trend_rows_from_inputs(inputs, days, total, bounded_count,
+                                   filters, tz=tz)
 
 
 def _case_run_status(counts):

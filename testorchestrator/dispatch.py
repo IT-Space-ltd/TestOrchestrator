@@ -4043,6 +4043,14 @@ def worker_once() -> int:
         n += fire_due_report_schedules()
     except Exception:
         pass  # report generation must not starve execution dispatch
+    try:
+        from .reporting.rollup import refresh_report_rollups
+        refresh_report_rollups()
+    except Exception:
+        db.session.rollback()
+        # derived-data refresh must never starve execution dispatch;
+        # the watermark only advances on success, so a failed batch is
+        # retried next tick rather than silently skipped
     return n
 
 

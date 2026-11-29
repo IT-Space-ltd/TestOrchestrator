@@ -263,3 +263,31 @@ class ReportRun(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), nullable=False,
                            default=lambda: datetime.now(timezone.utc))
     completed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+
+class ReportRunRollup(db.Model):
+    """One row per resolved logical run, refreshed incrementally by the
+    worker tick. Derived data only — the execution/result tables remain
+    authoritative, and a row is recomputed whenever any member of its
+    retry chain changes. Day/timezone bucketing intentionally happens at
+    query time so viewer-local calendars stay exact; this table removes
+    the chain-resolution scan, not the reporting semantics."""
+
+    __tablename__ = "report_run_rollups"
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    head_id = db.Column(db.String(32), nullable=False, unique=True,
+                        index=True)
+    project_id = db.Column(db.String(32), nullable=False, index=True)
+    framework = db.Column(db.String(20), nullable=False, default="unknown",
+                          index=True)
+    final_execution_id = db.Column(db.String(32), nullable=False)
+    finished_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    outcome = db.Column(db.String(16), nullable=False, default="none")
+    duration_s = db.Column(db.Float, nullable=True)
+    case_passed = db.Column(db.Integer, nullable=False, default=0)
+    case_failed = db.Column(db.Integer, nullable=False, default=0)
+    case_error = db.Column(db.Integer, nullable=False, default=0)
+    case_skipped = db.Column(db.Integer, nullable=False, default=0)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))

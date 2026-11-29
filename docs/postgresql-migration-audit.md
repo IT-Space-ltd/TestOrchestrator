@@ -86,3 +86,55 @@ Blocking/high-risk findings:
   JSON handling, index use, timezone-aware comparisons, and updater/backup
   semantics.
 - Audit and test Buildbot state migration separately before any wizard work.
+
+## Connection pooling and performance settings (item 47 documentation)
+
+Current state: the application uses Flask-SQLAlchemy defaults — SQLite with
+`NullPool`-style per-thread connections plus the WAL/busy-timeout PRAGMAs in
+`extensions.py`. No pool sizing is configured today. Before PostgreSQL is a
+supported option, these settings need owner-reviewed values (they are not
+changed yet because their correct values depend on the driver and deployment
+shape, both unverified here):
+
+- `SQLALCHEMY_POOL_SIZE` / `SQLALCHEMY_MAX_OVERFLOW` — web workers plus the
+  dispatch worker each hold connections; PostgreSQL `max_connections` must
+  cover `(web workers + dispatch workers) x (pool_size + overflow)` per host.
+- `SQLALCHEMY_POOL_RECYCLE` — required for PostgreSQL because idle
+  connections are reaped server-side (`idle_in_transaction_session_timeout`,
+  NAT timeouts); SQLite does not need it. A starting value of 1800s is
+  conventional but must be verified against the chosen driver's behavior.
+- `SQLALCHEMY_POOL_PRE_PING` — recommended for PostgreSQL so stale
+  connections are detected before use rather than surfacing as mid-request
+  errors; costs one round-trip per checkout.
+
+## Report rollup and retention (item 47 implementation notes)
+
+Implemented in 2.8.0: `report_run_rollups` stores one derived row per
+resolved logical run (keyed by chain root) with the final attempt's finished
+instant, outcome, duration, framework attribution, and pre-aggregated case
+counts including same-project partition units. The worker tick refreshes it
+incrementally from a `(finished_at, id)` watermark; chain resolution walks
+retry links in both directions so a late retry recomputes exactly one row.
+Rows are derived data — execution/result tables remain authoritative and no
+history is ever deleted by the rollup. Completeness invariant: because the
+background tick can lag, the report read path synchronously catches the
+rollup up (bounded batches) and falls back to live chain resolution when
+catch-up cannot complete — a report can never silently miss executions that
+finished after the watermark. Steady-state cost is one freshness probe plus
+the indexed rollup read; chain-resolution cost is paid once per chain during
+catch-up, never per report read.
+
+Semantics deliberately unchanged: day bucketing still happens at query time
+in the viewer's timezone, so rollup rows store instants rather than
+pre-bucketed days (a UTC-pre-bucketed table cannot reproduce viewer-local
+calendar days). The trend report uses the rollup only when every active
+filter dimension is rollup-compatible (project/window/framework); any other
+filter falls back to the live chain-resolution path. Exact-output parity is
+pinned by tests including retries, partition units, framework filtering,
+project scoping, and viewer-timezone bucketing.
+
+Retention: **not implemented** — pruning execution history is destructive
+and requires owner-approved policy (what to keep, per-project overrides,
+export-before-prune evidence). The rollup makes future retention safe to
+design because aggregated evidence survives in rollup form, but no deletion
+of any kind is performed today.
