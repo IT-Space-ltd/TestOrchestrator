@@ -543,6 +543,10 @@ def test_trend_report_does_not_nplus1_results(app):
                                       status=CaseStatus.PASSED))
         db.session.commit()
         user = User.query.filter_by(username="admin").one()
+        # First call pays the one-time rollup catch-up; the steady-state
+        # read path is what must never go one-query-per-run.
+        trend_report(user, {"days": "30"})
+        db.session.expire_all()
         queries = []
         engine = db.session.get_bind()
         def count(*a, **k): queries.append(1)
@@ -552,8 +556,9 @@ def test_trend_report_does_not_nplus1_results(app):
         finally:
             event.remove(engine, "before_cursor_execute", count)
         assert report["total"] == 4
-        # project scope + execution rows + one batched results query; never one per run
-        assert len(queries) <= 4, queries
+        # project scope + rollup freshness probe + rollup rows +
+        # watermark bookkeeping; never one per run
+        assert len(queries) <= 8, queries
 
 
 def test_reports_invalid_days_falls_back_instead_of_500(app, client, login_as):

@@ -115,6 +115,19 @@ no such release-specific references remained in the tree.
   installed Chrome/Chromium when available and otherwise produce data tables
   with a disclosed chartless note.
 
+- **Report run rollups for trend performance (backlog item 47).** A derived
+  `report_run_rollups` table now stores one row per resolved logical run —
+  final-attempt instant, outcome, duration, framework attribution, and
+  pre-aggregated case counts including partition units — refreshed
+  incrementally by the worker tick from a monotonic watermark with full
+  retry-chain invalidation. The pass-rate/duration trend report uses it when
+  every active filter is rollup-compatible and falls back to live chain
+  resolution otherwise; viewer-timezone day bucketing, window semantics,
+  capping, and truncation are unchanged and exact-output parity is pinned by
+  tests. No execution history is deleted: retention pruning remains an
+  owner-approved design decision, documented with connection-pooling
+  guidance in the PostgreSQL audit document.
+
 - **Schedule picker fed from the same inventory (Unified Test tab item 51).**
   The schedule target selector is fed from the same discovered-inventory rows
   as the Test tab tree, and the selectability semantics now travel with it:
