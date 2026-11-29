@@ -397,3 +397,21 @@ project scope. Downloads are restricted to the owner and Admins because the
 file contains owner-scoped results; sharing a definition or link does not
 share prior generated files. PDF/DOCX/XLSX scheduling remains blocked on the
 export dependency decision.
+
+## 2.8.0 migration chain proof
+
+Chain from the 2.7.0 head:
+
+- `p5c6d7e8f9a0` ← `o4b5c6d7e8f9` — API token expiry
+- `a3b4c5d6e7f8` ← `p5c6d7e8f9a0` — private saved report filters
+- `b4c5d6e7f8a9` ← `a3b4c5d6e7f8` — execution trigger origin
+- `c5d6e7f8a9b0` ← `b4c5d6e7f8a9` — report definitions
+- `e5f6a7b8c9d0` ← `c5d6e7f8a9b0` — report share links
+- `f6a7b8c9d0e1` ← `e5f6a7b8c9d0` — report schedules/runs
+
+There is intentionally no new `d…` revision between c5 and e5: the initially
+chosen `d5e6f7a8b9c0` collided with the pre-existing migration
+`d5e6f7a8b9c0_runner_agent_capabilities.py`; the uncommitted new file was
+renamed before push. Revision letters are identifiers, not sequence
+requirements. Static analysis of the migration tree shows the single head
+`f6a7b8c9d0e1`.
