@@ -306,3 +306,78 @@ def build_pdf(report_type, csv_body, report, chart_submissions, viewer_tz,
             pdf.set_y(pdf.get_y() + height + 3)
     _write_table(pdf, table)
     return bytes(pdf.output()), {"table": table, "charts": charts}
+
+
+def _docx_text(value):
+    """Remove XML-forbidden control characters without changing ordinary text."""
+    text = str(value or "")
+    return "".join(ch for ch in text if ch in "\t\n\r" or ord(ch) >= 0x20)
+
+
+def build_docx(report_type, csv_body, report, chart_submissions, viewer_tz,
+               expected_charts=0):
+    """Build a DOCX report from the same canonical CSV table as PDF/CSV."""
+    from docx import Document
+    from docx.enum.section import WD_ORIENT
+    from docx.shared import Inches, Pt
+
+    charts = validate_chart_pngs(chart_submissions)
+    table = csv_table(csv_body)
+    doc = Document()
+    section = doc.sections[0]
+    section.orientation = WD_ORIENT.LANDSCAPE
+    section.page_width, section.page_height = section.page_height, section.page_width
+    section.left_margin = section.right_margin = Inches(0.35)
+    section.top_margin = section.bottom_margin = Inches(0.45)
+    styles = doc.styles
+    styles["Normal"].font.name = "DejaVu Sans"
+    styles["Normal"].font.size = Pt(8)
+
+    title = str((report or {}).get("title") or report_type).replace("-", " ")
+    doc.add_heading(title, level=1)
+    for line in _metadata_lines(report_type, table, report, viewer_tz,
+                                expected_charts, len(charts)):
+        doc.add_paragraph(_docx_text(line))
+
+    doc.add_heading("Filter snapshot", level=2)
+    filters = report.get("filters") if isinstance(report, dict) else {}
+    filter_text = json.dumps(filters, sort_keys=True, ensure_ascii=False) \
+        if filters else "No filters applied."
+    doc.add_paragraph(_docx_text(filter_text))
+
+    if expected_charts:
+        doc.add_heading("Charts", level=2)
+        if not charts:
+            doc.add_paragraph(
+                "No browser chart image was supplied; data tables are authoritative.")
+        for index, chart in enumerate(charts, 1):
+            doc.add_paragraph(f"Chart {index}")
+            width = Inches(7.4)
+            if chart["width"] / chart["height"] < 1.2:
+                width = Inches(5.8)
+            doc.add_picture(io.BytesIO(chart["bytes"]), width=width)
+
+    doc.add_heading("Data table", level=2)
+    headers = table["headers"]
+    rows = table["rows"]
+    if not headers:
+        doc.add_paragraph("No tabular data.")
+    else:
+        grid = doc.add_table(rows=1, cols=len(headers))
+        grid.style = "Table Grid"
+        for pos, header in enumerate(headers):
+            grid.rows[0].cells[pos].text = _docx_text(header)
+        if not rows:
+            doc.add_paragraph("No rows match the report filters.")
+        for row in rows:
+            cells = grid.add_row().cells
+            for pos, header in enumerate(headers):
+                cells[pos].text = _docx_text(row.get(header, ""))
+        for row in grid.rows:
+            for cell in row.cells:
+                for paragraph in cell.paragraphs:
+                    for run in paragraph.runs:
+                        run.font.size = Pt(5.5)
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue(), {"table": table, "charts": charts}

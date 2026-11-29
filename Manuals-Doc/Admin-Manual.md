@@ -2733,7 +2733,9 @@ characters are escaped before CSV publication so downloads cannot become
 executable formulas in spreadsheet applications.
 
 On-demand PDF export uses pinned fpdf2, Pillow, fonttools, and vendored
-DejaVu fonts. Browser-supplied chart images are accepted only as bounded
-single-frame PNGs, are re-encoded before embedding, and are not persisted.
-The fpdf2 LGPL-3.0 license text and exact corresponding source archive are
-included under `3rdparty/` in the installers.
+DejaVu fonts. On-demand DOCX export uses pinned python-docx and lxml and
+produces macro-free documents without external relationships. Browser-supplied
+chart images are accepted only as bounded single-frame PNGs, are re-encoded
+before embedding, and are not persisted. The fpdf2 LGPL-3.0 license text,
+exact corresponding source archive, and permissive license texts for the other
+export dependencies are included under `3rdparty/` in the installers.

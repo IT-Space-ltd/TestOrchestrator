@@ -1176,10 +1176,11 @@ update, delete, create expiring signed-in share links, and configure
 CSV-only scheduled generation. Share links expire, can be revoked, and are
 audited. Scheduled files can be downloaded by the owner or an Admin.
 
-PDF export is available from the report filter bar. The browser renders any
-Plotly charts and sends PNG images with the same signed-in export request;
-the server validates and re-encodes them before embedding. Word and Excel
-export are being added separately; CSV remains the portable raw-data format.
+PDF and Word (DOCX) export are available from the report filter bar. The
+browser renders any Plotly charts and sends PNG images with the same signed-in
+export request; the server validates and re-encodes them before embedding.
+Excel export is being added separately; CSV remains the portable raw-data
+format.
 
 ### 9.2 reportingLabs reports
 

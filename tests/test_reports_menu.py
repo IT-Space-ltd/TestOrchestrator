@@ -2260,21 +2260,37 @@ def _png_data_url(width=32, height=20, metadata=False):
     return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
 
 
+def _completed_execution_with_results(project, outcome=Outcome.PASSED):
+    now = datetime.now(timezone.utc)
+    execution = Execution(project_id=project.id, outcome=outcome,
+                          state=ExecutionState.COMPLETED, created_at=now,
+                          started_at=now, finished_at=now,
+                          created_by="tester")
+    db.session.add(execution)
+    db.session.flush()
+    db.session.add_all([
+        TestResult(execution_id=execution.id, case_name="passing",
+                   status=CaseStatus.PASSED),
+        TestResult(execution_id=execution.id, case_name="failing",
+                   status=CaseStatus.FAILED),
+    ])
+    db.session.commit()
+    return execution
+
+
 def test_report_pdf_export_validates_png_and_audits_same_csv_numbers(app, client, login_as):
     with app.app_context():
         p1 = Project(name="PdfVisible")
         p2 = Project(name="PdfHidden")
         db.session.add_all([p1, p2]); db.session.commit()
-        visible = _mk_exec(p1, Outcome.PASSED).id
-        hidden = _mk_exec(p2, Outcome.FAILED).id
+        visible = _completed_execution_with_results(p1, Outcome.PASSED).id
+        hidden = _completed_execution_with_results(p2, Outcome.FAILED).id
         po = User.query.filter_by(username="po").one()
         po.set_assigned_projects([p1.id]); db.session.commit()
-        hidden_project_id = p2.id
     login_as("po")
     png = _png_data_url()
     resp = client.post("/reports/export/pdf", data={
-        "report_type": "execution-summary", "days": "30", "project_id": hidden_project_id,
-        "chart_png": [png],
+        "report_type": "trends", "days": "30", "chart_png": [png],
     })
     assert resp.status_code == 200
     assert resp.mimetype == "application/pdf"
@@ -2282,20 +2298,28 @@ def test_report_pdf_export_validates_png_and_audits_same_csv_numbers(app, client
     assert len(resp.data) > 1000
     with app.app_context():
         events = [e.detail for e in AuditEvent.query.filter_by(
-            event="report.export").all() if "execution-summary-pdf" in e.detail]
-        assert events and "rows=0" in events[-1] and "charts=1" in events[-1]
-    # Compare the canonical CSV rows for the same scoped request with the rows
-    # the PDF builder parses: hidden-project widening must produce zero rows.
-    csv_resp = client.get(f"/reports?report_type=execution-summary&project_id={hidden_project_id}&format=csv")
+            event="report.export").all() if "trends-pdf" in e.detail]
+        assert events and "rows=1" in events[-1] and "charts=1" in events[-1]
+    # Compare the canonical CSV rows for the same scoped request: exactly one
+    # logical run is visible even though a hidden project also has one.
+    csv_resp = client.get("/reports?report_type=trends&days=30&format=csv")
     assert csv_resp.status_code == 200
-    assert visible not in csv_resp.data.decode() and hidden not in csv_resp.data.decode()
+    csv_text = csv_resp.data.decode()
+    assert str(visible) not in csv_text and str(hidden) not in csv_text
     from testorchestrator.reporting.exports import csv_table
-    assert csv_table(csv_resp.data.decode())["row_count"] == 0
+    table = csv_table(csv_text)
+    assert table["row_count"] == 1
+    assert table["rows"][0]["logical_runs"] == "1"
+    assert table["rows"][0]["case_passed"] == "1"
 
 
 def test_report_pdf_export_rejects_non_png_oversized_and_excess_images(app, client, login_as):
+    with app.app_context():
+        p = Project(name="PdfValidation")
+        db.session.add(p); db.session.commit()
+        _completed_execution_with_results(p)
     login_as("admin")
-    base = {"report_type": "execution-summary", "days": "30"}
+    base = {"report_type": "trends", "days": "30"}
     svg = "data:image/svg+xml;base64,PHN2Zy8+"
     resp = client.post("/reports/export/pdf", data={**base, "chart_png": [svg]})
     assert resp.status_code == 400
@@ -2327,3 +2351,76 @@ def test_pdf_builder_unicode_chart_reencoding_and_csv_formula_preservation():
     assert meta["table"]["rows"][0]["case"] == "'=formula"
     assert meta["table"]["rows"][0]["rate"] == "50.0"
     assert csv_table(csv_body)["rows"] == meta["table"]["rows"]
+
+
+def test_report_docx_export_valid_docx_audit_and_scope(app, client, login_as):
+    with app.app_context():
+        p1 = Project(name="DocxVisible")
+        p2 = Project(name="DocxHidden")
+        db.session.add_all([p1, p2]); db.session.commit()
+        visible = _mk_exec(p1, Outcome.PASSED).id
+        hidden = _mk_exec(p2, Outcome.FAILED).id
+        po = User.query.filter_by(username="po").one()
+        po.set_assigned_projects([p1.id]); db.session.commit()
+        hidden_project_id = p2.id
+    login_as("po")
+    resp = client.post("/reports/export/docx", data={
+        "report_type": "execution-summary", "days": "30",
+        "project_id": hidden_project_id,
+    })
+    assert resp.status_code == 200
+    assert resp.data.startswith(b"PK")
+    assert "wordprocessingml.document" in resp.mimetype
+    import io
+    import zipfile
+    from docx import Document
+    doc = Document(io.BytesIO(resp.data))
+    assert doc.tables and len(doc.tables[0].rows) == 1  # headers only: hidden scope widened to zero rows
+    assert len(doc.inline_shapes) == 0
+    with zipfile.ZipFile(io.BytesIO(resp.data)) as zf:
+        names = set(zf.namelist())
+        assert not any(name.endswith("vbaProject.bin") for name in names)
+        rels = zf.read("word/_rels/document.xml.rels").decode()
+        assert "TargetMode=\"External\"" not in rels
+    assert visible not in str(resp.data) and hidden not in str(resp.data)
+    with app.app_context():
+        details = [e.detail for e in AuditEvent.query.filter_by(event="report.export").all()
+                   if "execution-summary-docx" in e.detail]
+        assert details and "rows=0" in details[-1] and "charts=0" in details[-1]
+
+
+def test_docx_builder_same_csv_numbers_and_rejected_images():
+    import io
+    from docx import Document
+    from testorchestrator.reporting.exports import build_docx
+    csv_body = (
+        "case,rate,generated_at_utc,tz,report_type,truncated,max_rows,filters_json\n"
+        "'=formula,50.0,2026-01-01T00:00:00+00:00,UTC,execution-summary,false,5000,{}\n"
+    )
+    data, meta = build_docx(
+        "execution-summary", csv_body,
+        {"title": "Unicode täst ✓", "filters": {"project_id": "p1"}},
+        [_png_data_url()], "UTC", expected_charts=1)
+    doc = Document(io.BytesIO(data))
+    table = doc.tables[0]
+    assert table.cell(1, 0).text == "'=formula"
+    assert table.cell(1, 1).text == "50.0"
+    assert meta["table"]["rows"][0]["rate"] == "50.0"
+    assert len(doc.inline_shapes) == 1
+    try:
+        build_docx("execution-summary", csv_body, {"filters": {}},
+                   ["data:image/svg+xml;base64,PHN2Zy8+"], "UTC", 1)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("SVG chart input accepted")
+
+
+def test_export_rejects_more_chart_images_than_report_renders(app, client, login_as):
+    login_as("po")
+    for endpoint in ("/reports/export/pdf", "/reports/export/docx"):
+        resp = client.post(endpoint, data={
+            "report_type": "execution-summary", "days": "30",
+            "chart_png": [_png_data_url()],
+        })
+        assert resp.status_code == 400, endpoint

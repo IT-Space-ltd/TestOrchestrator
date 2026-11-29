@@ -25,14 +25,14 @@
   }
 
   document.addEventListener('click', async function (event) {
-    var button = event.target.closest('[data-export-pdf]');
+    var button = event.target.closest('[data-export-pdf],[data-export-docx]');
     if (!button) { return; }
     event.preventDefault();
     var sourceForm = button.closest('form');
     if (!sourceForm) { return; }
     var oldText = button.textContent;
     button.disabled = true;
-    button.textContent = 'Preparing PDF…';
+    button.textContent = button.hasAttribute('data-export-docx') ? 'Preparing DOCX…' : 'Preparing PDF…';
     try {
       var form = document.createElement('form');
       form.method = 'post';

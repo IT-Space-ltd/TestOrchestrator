@@ -8,7 +8,7 @@
   <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
   {% endfor %}
 {% endwith %}
-<p class="muted">Build and export report previews. PDF export is available; DOCX/XLSX exports are later 2.8.0 slices.</p>
+<p class="muted">Build and export report previews. PDF/DOCX export is available; XLSX export is a later 2.8.0 slice.</p>
 <form method="get" class="filter-bar card">
   {% if active_definition %}<input type="hidden" name="definition_id" value="{{ active_definition.id }}">{% endif %}
   <div class="field"><label for="report_type">Report type</label>
@@ -143,6 +143,9 @@
     <button class="button secondary" type="button" data-export-pdf
             data-export-url="{{ url_for('portal.export_report_pdf') }}"
             data-csrf="{{ csrf_token_value }}">Export PDF</button>
+    <button class="button secondary" type="button" data-export-docx
+            data-export-url="{{ url_for('portal.export_report_docx') }}"
+            data-csrf="{{ csrf_token_value }}">Export DOCX</button>
     <a class="button ghost" href="{{ url_for('portal.reports') }}">Clear</a></div>
 </form>
 <script src="{{ url_for('static', filename='js/report-export.js') }}" defer></script>

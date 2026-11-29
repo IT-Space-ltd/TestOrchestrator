@@ -417,9 +417,12 @@ def export_report_pdf():
     try:
         from ..reporting.exports import build_pdf
         from .. import usertz as _utz
+        submitted_charts = request.form.getlist("chart_png")
+        if len(submitted_charts) > expected_charts:
+            raise ValueError("more chart images than this report renders")
         pdf_bytes, export_meta = build_pdf(
             report_type, csv_body, report,
-            request.form.getlist("chart_png"),
+            submitted_charts,
             _utz.user_zone(current_user), expected_charts=expected_charts)
     except ValueError as exc:
         record_audit(current_user.username, "report.export",
@@ -434,6 +437,56 @@ def export_report_pdf():
     filename = f"testorchestrator-{report_type}-report.pdf"
     return send_file(io.BytesIO(pdf_bytes), mimetype="application/pdf",
                      as_attachment=True, download_name=filename)
+
+
+@portal_bp.route("/reports/export/docx", methods=["POST"])
+@login_required
+def export_report_docx():
+    """On-demand DOCX export using the canonical report CSV table."""
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    report_type = request.form.get("report_type") or "execution-summary"
+    if report_type not in _REPORT_TYPES:
+        report_type = "execution-summary"
+    if report_type == "audit-compliance" and current_user.role != Role.ADMIN:
+        abort(403)
+    filters = _report_filters_from_source(request.form)
+    report, csv_body, _csv_name, figs, _fa, _fb = _compute_report(
+        report_type, filters, request.form)
+    report["title"] = _REPORT_TITLES.get(report_type, report_type)
+    expected_charts = sum(1 for fig in figs.values() if fig and fig != "null")
+    active_definition = None
+    active_definition_id = (request.form.get("definition_id") or "").strip()
+    if active_definition_id:
+        candidate = db.session.get(ReportDefinition, active_definition_id)
+        if candidate is not None and _report_definition_visible(
+                candidate, current_user):
+            active_definition = candidate
+    try:
+        from ..reporting.exports import build_docx
+        from .. import usertz as _utz
+        submitted_charts = request.form.getlist("chart_png")
+        if len(submitted_charts) > expected_charts:
+            raise ValueError("more chart images than this report renders")
+        docx_bytes, export_meta = build_docx(
+            report_type, csv_body, report,
+            submitted_charts,
+            _utz.user_zone(current_user), expected_charts=expected_charts)
+    except ValueError as exc:
+        record_audit(current_user.username, "report.export",
+                     f"{report_type}-docx rejected images: {exc}")
+        abort(400, description="Invalid chart image upload")
+    record_audit(current_user.username, "report.export",
+                 f"{report_type}-docx rows={len(report['rows'])} "
+                 f"total={report['total']} charts={len(export_meta['charts'])}")
+    if active_definition is not None:
+        record_audit(current_user.username,
+                     "report_definition.export", active_definition.id)
+    filename = f"testorchestrator-{report_type}-report.docx"
+    return send_file(
+        io.BytesIO(docx_bytes),
+        mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        as_attachment=True, download_name=filename)
 
 
 _REPORT_FILTER_KEYS = ("project_id", "days", "from_date", "to_date", "state",
