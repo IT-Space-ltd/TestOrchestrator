@@ -109,11 +109,11 @@ no such release-specific references remained in the tree.
   Filter keys and value sizes are
   server-side whitelisted, ownership is enforced on apply/delete, and save /
   delete actions are audited. Scheduled reports currently generate CSV files;
-  PDF, Word, and Excel generation are implemented in separate approved export
+  Word and Excel generation are implemented in separate approved export
   slices.
 
 
-- **Reports PDF export.** On-demand report PDFs use the same canonical CSV
+- **Reports PDF/DOCX export.** On-demand report PDFs and Word documents use the same canonical CSV
   table as CSV export, include generated-at UTC, viewer time zone, filter
   snapshot, row-limit/truncation disclosure, report name, and audited export
   metadata. Browser-rendered Plotly charts are posted as PNG data for the
@@ -121,8 +121,10 @@ no such release-specific references remained in the tree.
   count/byte/dimension caps, rejects SVG/HTML/corrupt/animated input, re-encodes
   images without metadata before embedding, and never stores uploaded chart
   images in a shared location. PDF output uses pinned fpdf2/Pillow/fonttools
-  and vendored DejaVu fonts; fpdf2 LGPL-3.0 text and corresponding source are
-  shipped in installer documentation assets.
+  and vendored DejaVu fonts. DOCX output uses pinned python-docx/lxml, contains
+  no macros or external relationships, and embeds chart images as package-local
+  media. fpdf2 LGPL-3.0 text and corresponding source are shipped in installer
+  documentation assets.
 
 ### Documentation
 

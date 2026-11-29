@@ -57,3 +57,9 @@ tzdata==2026.6
 fpdf2==2.9.0
 Pillow==13.0.0
 fonttools==4.68.0
+# Report DOCX export (2.8.0) — approved pinned dependencies. Wheel SHA-256:
+# python-docx 3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7
+# lxml 909f4e927bb051f7740d6367285fc60cdcfdaf0258c2dba4ff5ba7eadadc250c (linux cp312)
+# lxml 3e9a00d1c2c30936f7add097c41afc5da6556c580909104aafd382cac92a855c (windows cp312)
+python-docx==1.2.0
+lxml==6.1.3

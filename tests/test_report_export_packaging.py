@@ -13,7 +13,8 @@ def _sha256(path):
 
 def test_pdf_export_requirements_wheels_and_hashes():
     requirements = (REPO / "requirements.txt").read_text()
-    for pin in ("fpdf2==2.9.0", "Pillow==13.0.0", "fonttools==4.68.0"):
+    for pin in ("fpdf2==2.9.0", "Pillow==13.0.0", "fonttools==4.68.0",
+                "python-docx==1.2.0", "lxml==6.1.3"):
         assert pin in requirements
     wheels = REPO / "3rdparty" / "python-wheels"
     expected = {
@@ -23,6 +24,10 @@ def test_pdf_export_requirements_wheels_and_hashes():
             "d76f8fdcb6936f5e1045a0c9dd721a4bf11112e60d1e243bfa1d39f06a8b3104",
         "pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl":
             "42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca",
+        "python_docx-1.2.0-py3-none-any.whl":
+            "3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7",
+        "lxml-6.1.3-cp312-cp312-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl":
+            "909f4e927bb051f7740d6367285fc60cdcfdaf0258c2dba4ff5ba7eadadc250c",
     }
     for name, digest in expected.items():
         path = wheels / name
@@ -39,6 +44,9 @@ def test_pdf_export_lgpl_font_licenses_and_corresponding_source():
                  "pillow-13.0.0-LICENSE.txt",
                  "fonttools-4.68.0-LICENSE.txt",
                  "fonttools-4.68.0-LICENSE.external.txt",
+                 "python-docx-1.2.0-LICENSE.txt",
+                 "lxml-6.1.3-LICENSE.txt",
+                 "lxml-6.1.3-LICENSES.txt",
                  "dejavu-fonts-2.37-LICENSE.txt"):
         assert (licenses / name).is_file(), name
     source = REPO / "3rdparty" / "corresponding-sources" / "fpdf2-2.9.0.tar.gz"
@@ -46,6 +54,7 @@ def test_pdf_export_lgpl_font_licenses_and_corresponding_source():
     assert _sha256(source) == "af2e7e06a5a2f9e32e24b146b56f58166142dfff45f55370ab03bfac9c8e3e21"
     notices = (licenses / "THIRD-PARTY-NOTICES.txt").read_text()
     assert "fpdf2 2.9.0" in notices and "LGPL-3.0-only" in notices
+    assert "python-docx 1.2.0" in notices and "lxml 6.1.3" in notices
     assert "DejaVu Sans" in notices
 
 
@@ -64,9 +73,12 @@ def test_windows_payload_contains_pdf_export_dependencies():
         pytest.skip("generated Windows payload is not present in this checkout")
     site = payload / "site-packages"
     for rel in ("fpdf/__init__.py", "fontTools/__init__.py",
-                "PIL/Image.py", "fpdf2-2.9.0.dist-info/METADATA",
+                "PIL/Image.py", "docx/__init__.py", "lxml/etree.cp312-win_amd64.pyd",
+                "fpdf2-2.9.0.dist-info/METADATA",
                 "fonttools-4.68.0.dist-info/METADATA",
-                "pillow-13.0.0.dist-info/METADATA"):
+                "pillow-13.0.0.dist-info/METADATA",
+                "python_docx-1.2.0.dist-info/METADATA",
+                "lxml-6.1.3.dist-info/METADATA"):
         assert (site / rel).is_file(), rel
     assert list((site / "PIL").glob("*.cp312-win_amd64.pyd")), \
         "Windows Pillow native extensions missing"
@@ -80,6 +92,8 @@ def test_windows_payload_contains_pdf_export_dependencies():
             "fpdf2-2.9.0.tar.gz").is_file()
     requirements = (payload / "requirements.txt").read_text()
     assert "fpdf2==2.9.0" in requirements
+    assert "python-docx==1.2.0" in requirements
+    assert "lxml==6.1.3" in requirements
 
 
 def test_linux_and_windows_builds_include_export_compliance_assets():
@@ -95,3 +109,4 @@ def test_linux_and_windows_builds_include_export_compliance_assets():
     spec = (REPO / "packaging" / "pyinstaller" / "app.spec").read_text()
     assert '"fpdf"' in spec and '"PIL"' in spec and '"fontTools"' in spec
     assert "testorchestrator/export_assets" in spec
+    assert '"docx"' in spec and '"lxml"' in spec

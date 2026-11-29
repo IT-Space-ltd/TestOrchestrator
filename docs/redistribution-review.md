@@ -177,8 +177,11 @@ distribution obligations are handled directly:
   virtualenv and Windows payload. Before a frozen PyInstaller build is
   released, packaging must verify that the fpdf2 package files remain present
   and replaceable in the onedir layout rather than assuming compliance.
-- `THIRD-PARTY-NOTICES.txt` discloses fpdf2, Pillow, fonttools, and the
-  DejaVu font assets with their license texts.
+- `THIRD-PARTY-NOTICES.txt` discloses fpdf2, Pillow, fonttools,
+  python-docx, lxml, and the DejaVu font assets with their license texts.
+- `python-docx==1.2.0` is MIT-licensed and `lxml==6.1.3` is BSD-3-Clause
+  licensed; both are distributed as unmodified upstream wheels, and their
+  license texts ship in `3rdparty/licenses/` for both installer payloads.
 
 This addendum does not change the Buildbot process boundary or the existing
 GPL-2.0 corresponding-source archive.
