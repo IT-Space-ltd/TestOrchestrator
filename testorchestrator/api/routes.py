@@ -198,8 +198,9 @@ def list_executions():
     if args.get("since"):
         try:
             from datetime import datetime, timezone
-            q = q.filter(Execution.created_at >= datetime.fromisoformat(
-                args["since"]).astimezone(timezone.utc))
+            from ..dbcompat import datetime_bound
+            q = q.filter(Execution.created_at >= datetime_bound(
+                datetime.fromisoformat(args["since"]).astimezone(timezone.utc)))
         except ValueError:
             return _error(400, "param", "bad since timestamp")
     limit = min(max(int(args.get("limit", 50) or 50), 1), 200)

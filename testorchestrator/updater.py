@@ -23,6 +23,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
 from . import settings as settings_mod
+from .dbcompat import sqlite_database_path
 from .extensions import db
 
 
@@ -138,11 +139,15 @@ def apply_update(app, bundle_dir: Path, payload_dir: Path,
     settings_mod.set("update_lock", True)
     db.session.commit()
     try:
+        db_path = sqlite_database_path(app.config["SQLALCHEMY_DATABASE_URI"])
+        if db_path is None:
+            raise UpdateError(
+                "offline update backup currently requires a file-backed "
+                "SQLite application database; external-database backup/restore "
+                "must be designed and verified before PostgreSQL updates")
         backup = backup_state(
             Path(app.instance_path) / "backups",
-            [Path(app.config["SQLALCHEMY_DATABASE_URI"].replace(
-                "sqlite:///", "")),
-             Path(app.instance_path), app.config["CERT_DIR"]],
+            [db_path, Path(app.instance_path), app.config["CERT_DIR"]],
         )
         stage_dir.mkdir(parents=True, exist_ok=True)
         payload_tar = bundle_dir / "update.tar.gz"

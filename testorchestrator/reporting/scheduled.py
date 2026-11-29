@@ -7,6 +7,7 @@ from pathlib import Path
 from flask import current_app
 
 from ..execution import utcnow
+from ..dbcompat import datetime_bound
 from ..extensions import db
 from ..models import ReportDefinition, ReportRun, ReportSchedule, User, record_audit
 from .. import usertz
@@ -164,7 +165,7 @@ def fire_due_report_schedules(now=None):
     now = now or utcnow()
     fired = 0
     due = ReportSchedule.query.filter(ReportSchedule.enabled.is_(True),
-                                      ReportSchedule.next_run_at <= now).all()
+                                      ReportSchedule.next_run_at <= datetime_bound(now)).all()
     for sched in due:
         claimed = db.session.query(ReportSchedule).filter(
             ReportSchedule.id == sched.id,
