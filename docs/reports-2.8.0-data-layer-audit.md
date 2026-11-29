@@ -415,3 +415,11 @@ chosen `d5e6f7a8b9c0` collided with the pre-existing migration
 renamed before push. Revision letters are identifiers, not sequence
 requirements. Static analysis of the migration tree shows the single head
 `f6a7b8c9d0e1`.
+
+Scheduled-report semantics are now explicit: generation uses the definition
+owner's current scope at fire time; lost project access naturally yields a
+smaller/empty scoped result, while a disabled owner produces a durable
+failed run. Generated CSV files are retained for the newest ten runs per
+schedule and capped at 256 MiB total. Expiry removes files but preserves
+metadata/audit history. CSV output uses the same spreadsheet-formula
+escaping as on-demand export.

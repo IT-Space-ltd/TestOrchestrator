@@ -1161,6 +1161,24 @@ lifecycle state, outcome, target, schedule, date range, origin
 
 ![Execution history](Screenshot-Doc/user/execution-history.png)
 
+### 9.2 Reports menu
+
+The top-level **Reports** menu builds project-scoped execution, trend,
+failure, schedule, utilization, target, framework, traceability, and
+comparison reports. Filters combine; hidden projects are never exposed
+through a saved or shared report.
+
+You can save the current report as a private definition or share it with
+all signed-in users. **My reports** and **Shared reports** are separate.
+A shared report is not anonymous and each viewer still sees only projects
+they are allowed to access. Owners and Admins can rename, edit, duplicate,
+update, delete, create expiring signed-in share links, and configure
+CSV-only scheduled generation. Share links expire, can be revoked, and are
+audited. Scheduled files can be downloaded by the owner or an Admin.
+
+PDF, Word, and Excel export are being added separately; CSV is currently
+the portable download format.
+
 ### 9.2 reportingLabs reports
 
 An execution's **Report** view embeds the generated reportingLabs
@@ -2858,5 +2876,3 @@ inventory row and you normally never touch it.
 **Resolve UNKNOWN (administrative — does NOT stop a process)** — the
 full label matters: resolving an UNKNOWN outcome only corrects the
 record; it never kills anything on the target. Verify first (§B.13).
-
-

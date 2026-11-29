@@ -2182,3 +2182,66 @@ def test_280_migration_chain_from_270_head_preserves_data_and_downgrades(tmp_pat
         for table in ("report_definitions", "report_share_links", "report_schedules", "report_runs"):
             assert c.execute(sa.text(
                 f"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='{table}'")).scalar_one() == 0
+
+def test_scheduled_report_scope_disabled_owner_retention_and_csv_safety(tmp_path, app, client, login_as):
+    with app.app_context():
+        project = Project(name="ScheduledScope")
+        db.session.add(project); db.session.commit()
+        po = User.query.filter_by(username="po").one()
+        po.set_assigned_projects([project.id]); db.session.commit()
+        e = _mk_exec(project, Outcome.PASSED)
+        e.environment = "=cmd|'/c calc'!A0"
+        db.session.commit()
+    login_as("po")
+    assert client.post("/reports/definitions/save", data={
+        "definition_name": "scope sched", "scope": "private",
+        "config_json": _definition_payload("execution-summary", {"days": "30"})}).status_code == 302
+    with app.app_context():
+        rd = ReportDefinition.query.filter_by(name="scope sched").one(); rid=rd.id
+    assert client.post(f"/reports/definitions/{rid}/schedules/create", data={
+        "interval_minutes": "15"}).status_code == 302
+    with app.app_context():
+        from testorchestrator.reporting.scheduled import fire_due_report_schedules
+        sched = ReportSchedule.query.filter_by(definition_id=rid).one(); sid=sched.id
+        sched.next_run_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.session.commit()
+        assert fire_due_report_schedules() == 1
+        run = ReportRun.query.filter_by(schedule_id=sid).order_by(ReportRun.created_at.desc()).first()
+        assert run.status == "complete" and run.row_count == 1
+    # CSV content uses the same spreadsheet-formula escaping as on-demand export.
+    with app.app_context():
+        run = ReportRun.query.filter_by(schedule_id=sid).order_by(ReportRun.created_at.desc()).first()
+        from flask import current_app
+        content = (__import__('pathlib').Path(current_app.instance_path) / run.file_path).read_text()
+        assert "'=cmd" in content
+    # Losing project access does not fail or widen scope; it generates the now-empty owner scope.
+    with app.app_context():
+        po = User.query.filter_by(username="po").one(); po.set_assigned_projects([]); db.session.commit()
+        sched = db.session.get(ReportSchedule, sid)
+        sched.next_run_at = datetime.now(timezone.utc) - timedelta(minutes=1); db.session.commit()
+        assert fire_due_report_schedules() == 1
+        run = ReportRun.query.filter_by(schedule_id=sid).order_by(ReportRun.created_at.desc()).first()
+        assert run.status == "complete" and run.row_count == 0
+    # Disabled owner is a durable explained failure, never generation with stale authority.
+    with app.app_context():
+        po = User.query.filter_by(username="po").one(); po.is_active=False; db.session.commit()
+        sched = db.session.get(ReportSchedule, sid)
+        sched.next_run_at = datetime.now(timezone.utc) - timedelta(minutes=1); db.session.commit()
+        assert fire_due_report_schedules() == 1
+        run = ReportRun.query.filter_by(schedule_id=sid).order_by(ReportRun.created_at.desc()).first()
+        assert run.status == "failed" and "disabled" in run.error_text
+        po.is_active=True; db.session.commit()
+    # Keep newest ten files per schedule while preserving run metadata.
+    with app.app_context():
+        from flask import current_app
+        from pathlib import Path
+        root=Path(current_app.instance_path)
+        for i in range(11):
+            sched=db.session.get(ReportSchedule,sid)
+            sched.next_run_at=datetime.now(timezone.utc)-timedelta(minutes=1)
+            db.session.commit(); fire_due_report_schedules()
+        complete=ReportRun.query.filter_by(schedule_id=sid,status="complete").all()
+        expired=ReportRun.query.filter_by(schedule_id=sid,status="expired").all()
+        assert len(complete) <= 10
+        assert expired
+        assert all(not (root/r.file_path).exists() for r in expired if r.file_path)
