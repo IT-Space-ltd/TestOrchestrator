@@ -55,7 +55,8 @@ def _dash_trend(qs, days: int = 14):
     from datetime import date, timedelta
     from sqlalchemy import func
     cutoff = utcnow() - timedelta(days=days)
-    rows = (qs.filter(Execution.created_at >= cutoff)
+    from ..dbcompat import datetime_bound
+    rows = (qs.filter(Execution.created_at >= datetime_bound(cutoff))
               .with_entities(func.date(Execution.created_at),
                              Execution.outcome,
                              func.count(Execution.id))
@@ -1372,8 +1373,9 @@ def project_detail(project_id):
     _since = request.args.get("since", "")
     if _since:
         from datetime import datetime as _dt, timezone as _tz
-        _qs = _qs.filter(Execution.created_at >= _dt.fromisoformat(
-            _since).replace(tzinfo=_tz.utc))
+        from ..dbcompat import datetime_bound as _db
+        _qs = _qs.filter(Execution.created_at >= _db(_dt.fromisoformat(
+            _since).replace(tzinfo=_tz.utc)))
     _n = _qs.count()
     _done = _qs.filter(Execution.finished_at.isnot(None)).all()
     _pass = sum(1 for e in _done if e.outcome.value == "passed")
@@ -3376,12 +3378,11 @@ def executions():
                 _utz.user_zone(current_user))
         except ValueError:
             _lo = _hi = None
+        from ..dbcompat import datetime_bound
         if _lo is not None:
-            q = q.filter(Execution.created_at
-                         >= _lo.replace(tzinfo=None))
+            q = q.filter(Execution.created_at >= datetime_bound(_lo))
         if _hi is not None:
-            q = q.filter(Execution.created_at
-                         < _hi.replace(tzinfo=None))
+            q = q.filter(Execution.created_at < datetime_bound(_hi))
     page = max(1, int(args.get("page", 1) or 1))
     per = 50
     total = q.count()
@@ -3445,7 +3446,8 @@ def reconciliation():
         # SQLite returns tz-naive datetimes; treat them as UTC before
         # comparing against the tz-aware `now`.
         return dt if dt is None or dt.tzinfo else dt.replace(tzinfo=_tz.utc)
-    now_sql = now.replace(tzinfo=None)   # stored values are naive UTC
+    from ..dbcompat import datetime_bound
+    now_sql = datetime_bound(now)   # SQLite is naive UTC; timestamptz stays aware
     ambiguous = (Execution.query.filter(
         Execution.state.in_([ExecutionState.UNKNOWN,
                              ExecutionState.CANCEL_REQUESTED]))

@@ -112,9 +112,10 @@ def audit_query(filters: dict):
                 dt = datetime.fromisoformat(raw)
                 if bound == "to" and len(raw) == 10:
                     dt = dt + timedelta(days=1)
-                q = q.filter(AuditEvent.occurred_at >= dt
+                from .dbcompat import datetime_bound
+                q = q.filter(AuditEvent.occurred_at >= datetime_bound(dt)
                              if bound == "from"
-                             else AuditEvent.occurred_at <= dt)
+                             else AuditEvent.occurred_at <= datetime_bound(dt))
             except ValueError:
                 pass
     return q.order_by(AuditEvent.occurred_at.desc(),

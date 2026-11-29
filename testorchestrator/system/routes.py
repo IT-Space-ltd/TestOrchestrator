@@ -685,9 +685,10 @@ def operational_logs_tail():
         logs.OperationalLog.id.desc()).limit(200)
     if after:
         try:
+            from ..dbcompat import datetime_bound
             q = logs.OperationalLog.query.filter(
                 logs.OperationalLog.occurred_at >
-                datetime.fromisoformat(after)).order_by(
+                datetime_bound(datetime.fromisoformat(after))).order_by(
                     logs.OperationalLog.occurred_at)
         except ValueError:
             pass

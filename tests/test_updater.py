@@ -157,3 +157,26 @@ def test_interrupted_update_recovery_decision(app, tmp_path, keypair):
         (live / "app" / "x").write_text("old")
         res2 = updater.activate(stage, live, tmp_path / "bk")
         assert Path(res2["retired"]).exists()  # rollback point kept
+
+
+def test_apply_update_rejects_non_sqlite_database_path_clearly(app, tmp_path, keypair):
+    key, pub = keypair
+    b = _bundle(tmp_path, key, {"payload/app.py": b"v2"},
+                manifest={"version": "2.0"})
+    with tarfile.open(b / "update.tar.gz", "w:gz") as t:
+        import io
+        content = b"v2"
+        ti = tarfile.TarInfo("payload/app.py")
+        ti.size = len(content)
+        t.addfile(ti, io.BytesIO(content))
+    with app.app_context():
+        original = app.config["SQLALCHEMY_DATABASE_URI"]
+        app.config["SQLALCHEMY_DATABASE_URI"] = (
+            "postgresql+psycopg://user:pass@example.invalid/testorchestrator")
+        try:
+            with pytest.raises(updater.UpdateError,
+                               match="external-database backup/restore"):
+                updater.apply_update(app, b, b / "payload", pub,
+                                     tmp_path / "staged-pg")
+        finally:
+            app.config["SQLALCHEMY_DATABASE_URI"] = original

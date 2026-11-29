@@ -47,6 +47,8 @@ from .execution import (ApiToken, Artifact, DiscoveredItem, Execution,
                         TestResult, TRIGGER_ORIGINS, utcnow)
 from sqlalchemy.exc import OperationalError
 
+from .dbcompat import (datetime_bound, is_lock_contention_error,
+                       json_text)
 from .extensions import db
 from .models import record_audit
 from .results import aggregate_outcome, entry_state, parse_junit
@@ -1363,15 +1365,14 @@ UNBOUNDED_PROCS = 1 << 20
 
 def _active_procs_subquery(runner: Runner, exclude_id):
     """Sum of requested procs across active executions on the runner.
-    Stored per execution in snapshot_json — SQLite json_extract reads
-    it directly inside the CAS."""
-    from sqlalchemy import func
-    procs = func.coalesce(func.json_extract(
+    Stored per execution in snapshot_json — dialect-aware JSON extraction
+    reads it directly inside the CAS."""
+    from sqlalchemy import Integer, cast, func
+    procs = func.coalesce(cast(json_text(
         Execution.snapshot_json,
-        "$.run_config.parallel"), 0)
-    mode = func.coalesce(func.json_extract(
-        Execution.snapshot_json,
-        "$.run_config.parallel_mode"), "default")
+        "run_config", "parallel", coalesce_empty=False), Integer), 0)
+    mode = json_text(Execution.snapshot_json,
+                     "run_config", "parallel_mode")
     eff = db.case((mode == "parallel", procs), else_=1)
     return (db.session.query(func.coalesce(func.sum(eff), 0))
             .filter(Execution.runner_id == runner.id,
@@ -2457,7 +2458,7 @@ def process_outbox(limit: int = 10) -> int:
     now = utcnow()
     events = OutboxEvent.query.filter(
         OutboxEvent.status == "pending",
-        OutboxEvent.available_at <= now,
+        OutboxEvent.available_at <= datetime_bound(now),
     ).order_by(OutboxEvent.created_at).limit(limit).all()
     processed = 0
     for event in events:
@@ -3639,7 +3640,7 @@ def reconcile_stale() -> int:
             ExecutionState.NORMALIZING, ExecutionState.CANCEL_REQUESTED,
         ]),
         Execution.lease_expires_at.isnot(None),
-        Execution.lease_expires_at < now,
+        Execution.lease_expires_at < datetime_bound(now),
     ).all()
     for ex in stale:
         ex.state = ExecutionState.UNKNOWN
@@ -3664,7 +3665,7 @@ def fire_due_schedules(now=None) -> int:
     due = Schedule.query.filter(
         Schedule.enabled.is_(True),
         Schedule.next_run_at.isnot(None),
-        Schedule.next_run_at <= now).all()
+        Schedule.next_run_at <= datetime_bound(now)).all()
     fired = 0
     for sched in due:
         # Atomic claim (multi-worker safe): exactly one worker advances
@@ -3691,8 +3692,7 @@ def fire_due_schedules(now=None) -> int:
         except OperationalError as exc:
             # Only expected writer-lock/busy conditions are retried —
             # unrelated DB failures stay visible (raised, not skipped).
-            if "locked" not in str(exc).lower() \
-                    and "busy" not in str(exc).lower():
+            if not is_lock_contention_error(exc):
                 raise
             db.session.rollback()   # session stays usable next tick
             continue

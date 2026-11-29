@@ -13,6 +13,7 @@ from sqlalchemy import and_, func, or_
 
 from ..analytics import (LOGICAL_ROLES, TERMINAL, _aw, _day,
                          resolve_logical_runs)
+from ..dbcompat import datetime_bound, json_text
 from ..extensions import db
 from ..execution import (DiscoveredItem, Execution, Plan, Project, Release,
                          ReleaseItem, Runner, RuntimeConnection, Schedule, Suite,
@@ -77,17 +78,12 @@ def visible_project_ids(user):
 
 
 def _framework_sql_parts():
-    fw = func.coalesce(func.json_extract(
-        Execution.snapshot_json, "$.source_target.framework"), "")
-    st_binding = func.coalesce(func.json_extract(
-        Execution.snapshot_json, "$.source_target.binding_id"), "")
-    st_kind = func.coalesce(func.json_extract(
-        Execution.snapshot_json, "$.source_target.kind"), "")
-    st_path = func.coalesce(func.json_extract(
-        Execution.snapshot_json, "$.source_target.path"), "")
+    fw = json_text(Execution.snapshot_json, "source_target", "framework")
+    st_binding = json_text(Execution.snapshot_json, "source_target", "binding_id")
+    st_kind = json_text(Execution.snapshot_json, "source_target", "kind")
+    st_path = json_text(Execution.snapshot_json, "source_target", "path")
     st_identified = or_(st_binding != "", st_kind != "", st_path != "")
-    snap_suite = func.coalesce(func.json_extract(
-        Execution.snapshot_json, "$.suite_id"), "")
+    snap_suite = json_text(Execution.snapshot_json, "suite_id")
     targetish = or_(Execution.suite_id.isnot(None), st_identified,
                     snap_suite != "")
     return fw, targetish
@@ -177,10 +173,13 @@ def scoped_executions(user, filters, windowed=True, tz=None):
         q = q.filter(Execution.project_id == (project_id if project_id in ids else ""))
     since, until, days, _custom = _window_bounds(filters, tz)
     if windowed:
+        # datetime_bound: SQLite stores naive UTC while PostgreSQL
+        # timestamptz binds/compares aware values; the window bounds are
+        # aware UTC and must reach each dialect in its native shape.
         q = q.filter(Execution.created_at.isnot(None),
-                     Execution.created_at >= since)
+                     Execution.created_at >= datetime_bound(since))
         if until is not None:
-            q = q.filter(Execution.created_at < until)
+            q = q.filter(Execution.created_at < datetime_bound(until))
     for field in ("state", "outcome", "suite_id", "runner_id", "runtime_id",
                   "schedule_id", "release_id"):
         value = (filters.get(field) or "").strip()
@@ -188,8 +187,7 @@ def scoped_executions(user, filters, windowed=True, tz=None):
             q = q.filter(getattr(Execution, field) == value)
     plan_id = (filters.get("plan_id") or "").strip()
     if plan_id:
-        q = q.filter(func.json_extract(Execution.snapshot_json,
-                                       "$.plan_id") == plan_id)
+        q = q.filter(json_text(Execution.snapshot_json, "plan_id") == plan_id)
     created_by = (filters.get("user") or "").strip()
     if created_by:
         q = q.filter(Execution.created_by == created_by)
@@ -211,22 +209,22 @@ def scoped_executions(user, filters, windowed=True, tz=None):
         q = q.filter(_framework_matches_sql(framework))
     framework_project_id = (filters.get("framework_project_id") or "").strip()
     if framework_project_id:
-        q = q.filter(func.json_extract(
+        q = q.filter(json_text(
             Execution.snapshot_json,
-            "$.source_target.framework_project_id") == framework_project_id)
+            "source_target", "framework_project_id") == framework_project_id)
     collection_key = (filters.get("collection_key") or "").strip()
     if collection_key:
         binding, path = collection_key_decode(collection_key)
         if binding and path:
-            q = q.filter(func.json_extract(
+            q = q.filter(json_text(
                 Execution.snapshot_json,
-                "$.source_target.binding_id") == binding,
-                         func.json_extract(
+                "source_target", "binding_id") == binding,
+                         json_text(
                 Execution.snapshot_json,
-                "$.source_target.kind") == "collection",
-                         func.json_extract(
+                "source_target", "kind") == "collection",
+                         json_text(
                 Execution.snapshot_json,
-                "$.source_target.path") == path)
+                "source_target", "path") == path)
         else:
             q = q.filter(Execution.id == "")
     trigger = (filters.get("trigger") or "").strip().lower()
@@ -238,8 +236,8 @@ def scoped_executions(user, filters, windowed=True, tz=None):
         # rows. Snapshot tags use comma/semicolon separators depending on the
         # source framework, so normalize semicolons and wrap token boundaries.
         normalized = func.lower(func.replace(func.replace(func.coalesce(
-            func.json_extract(Execution.snapshot_json,
-                              "$.source_target.tags"), ""),
+            json_text(Execution.snapshot_json,
+                      "source_target", "tags", coalesce_empty=False), ""),
             ";", ","), ", ", ","))
         wrapped = func.concat(",", normalized, ",")
         for tag in tags:
@@ -281,15 +279,12 @@ def execution_summary(user, filters, tz=None):
             duration_sum += secs
             duration_count += 1
     avg_duration = duration_sum / duration_count if duration_count else None
-    st_binding = func.coalesce(func.json_extract(
-        Execution.snapshot_json, "$.source_target.binding_id"), "")
-    st_kind = func.coalesce(func.json_extract(
-        Execution.snapshot_json, "$.source_target.kind"), "")
-    st_path = func.coalesce(func.json_extract(
-        Execution.snapshot_json, "$.source_target.path"), "")
+    st_binding = json_text(Execution.snapshot_json, "source_target", "binding_id")
+    st_kind = json_text(Execution.snapshot_json, "source_target", "kind")
+    st_path = json_text(Execution.snapshot_json, "source_target", "path")
     repo_target = or_(st_binding != "", st_kind != "", st_path != "")
-    tag_json = func.json_extract(Execution.snapshot_json,
-                                 "$.source_target.tags")
+    tag_json = json_text(Execution.snapshot_json,
+                         "source_target", "tags", coalesce_empty=False)
     unknown_trigger_count = q.filter(
         Execution.trigger_origin == "unknown").count()
     missing_tag_snapshot_count = q.filter(repo_target,
@@ -386,7 +381,7 @@ def _select_logical_runs(user, filters, tz=None):
     execution_q = q.filter(Execution.role.in_(LOGICAL_ROLES),
                            Execution.state.in_(tuple(TERMINAL)),
                            Execution.finished_at.isnot(None),
-                           Execution.finished_at >= since)
+                           Execution.finished_at >= datetime_bound(since))
     executions = execution_q.all()
     runs = resolve_logical_runs(executions)
     selected = []
@@ -1029,9 +1024,10 @@ def audit_compliance_report(user, filters, tz=None):
     Admin users by the route layer.
     """
     since, until, days, _custom = _window_bounds(filters, tz)
-    q = AuditEvent.query.filter(AuditEvent.occurred_at >= since)
+    q = AuditEvent.query.filter(
+        AuditEvent.occurred_at >= datetime_bound(since))
     if until is not None:
-        q = q.filter(AuditEvent.occurred_at < until)
+        q = q.filter(AuditEvent.occurred_at < datetime_bound(until))
     event_filter = (filters.get("event") or "").strip()
     username_filter = (filters.get("username") or "").strip()
     if event_filter:
@@ -1390,8 +1386,8 @@ def utilization_report(user, filters, tz=None):
     q = q.filter(Execution.state.in_(terminal),
                  Execution.started_at.isnot(None),
                  Execution.finished_at.isnot(None),
-                 Execution.finished_at >= since,
-                 Execution.started_at < window_end)
+                 Execution.finished_at >= datetime_bound(since),
+                 Execution.started_at < datetime_bound(window_end))
     total = q.count()
     attempts = (q.order_by(Execution.finished_at.desc())
                 .limit(MAX_REPORT_ROWS).all())
@@ -1621,13 +1617,13 @@ def schedule_reliability_report(user, filters, tz=None):
         # characters covers both exact IDs and "id: detail" audit payloads
         # while keeping the audit query scoped to visible schedules.
         event_q = (AuditEvent.query
-                   .filter(AuditEvent.occurred_at >= since,
+                   .filter(AuditEvent.occurred_at >= datetime_bound(since),
                            AuditEvent.event.in_(tuple(event_map)),
                            func.substr(AuditEvent.detail, 1, 32)
                            .in_(tuple(schedule_ids))))
         if selection.get("until") is not None:
             event_q = event_q.filter(
-                AuditEvent.occurred_at < selection["until"])
+                AuditEvent.occurred_at < datetime_bound(selection["until"]))
         events = event_q.all()
     for event in events:
         detail_schedule = (event.detail or "").split(":", 1)[0]
