@@ -2771,6 +2771,16 @@ cd "<install-dir>"
 
 Then install Chrome/Chromium using the operating-system vendor or distribution
 channel. TestOrchestrator never bundles, downloads, or updates the browser.
+
+**Ubuntu caveat — snap Chromium does not work.** The Ubuntu `chromium` snap
+(and any other strictly-confined snap browser) cannot be driven by Kaleido's
+browser-control pipe: the sandbox closes the connection immediately and
+rendering fails with "browser seemed to close immediately after starting".
+On Ubuntu, install Google Chrome or Chromium as a `.deb`/vendor package, or
+use the unconfined Chrome build that `choreo_get_chrome` fetches, and point
+`TO_REPORT_CHROME_PATH` at it. Verification on Ubuntu 26.04: the snap build
+failed consistently; the unconfined chrome-linux64 build rendered correctly.
+
 If it is installed in a non-standard location, set `TO_REPORT_CHROME_PATH` (or
 `BROWSER_PATH`) to the executable in the service environment and restart the
 services. Each render uses headless mode, a bounded 30-second timeout, no shell,
@@ -2782,10 +2792,11 @@ GBM, and ALSA libraries; exact package names are distribution-specific). Use
 the Chrome package's own dependency metadata rather than copying libraries
 manually. Windows Chrome normally brings its required runtime components.
 
-Rendering speed could not be measured in the development environment because
-no Chrome/Chromium executable is installed there. Do not claim a measured
-benchmark until the owner-approved test host runs one; browser startup and
-per-chart rendering will add latency compared with data-only output.
+Measured rendering speed on a 2-vCPU Ubuntu 26.04 VM with the unconfined
+chrome-linux64 build: first render including browser startup about 2 seconds,
+steady-state about 1.5 seconds per chart (rounded). Treat these as indicative
+figures for a small VM, not a benchmark guarantee; browser startup and
+per-chart rendering add latency compared with data-only output.
 
 Frozen PyInstaller builds currently do **not** support post-install Kaleido
 insertion: the frozen application does not provide a supported mutable
