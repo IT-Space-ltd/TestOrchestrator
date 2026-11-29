@@ -356,7 +356,7 @@ def reporting_page():
     return render_template(
         "system/reporting.html",
         settings=settings_mod.all_settings(),
-    )
+        report_files_use=_report_files_use())
 
 
 @system_bp.route("/integrations")
@@ -559,6 +559,14 @@ def integrations_save():
     return redirect(url_for("system.integrations_page"))
 
 
+
+def _report_files_use():
+    try:
+        from ..reporting.scheduled import generated_reports_disk_use
+        return generated_reports_disk_use()
+    except Exception:
+        return 0
+
 @system_bp.route("/reporting/save", methods=["POST"])
 @role_required(Role.ADMIN)
 def reporting_save():
@@ -567,13 +575,20 @@ def reporting_save():
     from flask import request
     upd = {"reportinglabs_enabled":
            bool(request.form.get("reportinglabs_enabled"))}
-    for key in ("retention_artifact_days", "retention_metadata_days"):
+    for key in ("retention_artifact_days", "retention_metadata_days",
+                "report_files_max_age_days", "report_files_total_cap_bytes"):
         raw = (request.form.get(key) or "").strip()
         try:
             upd[key] = max(0, int(raw or 0))
         except ValueError:
             flash(f"{key} must be a whole number ≥ 0.", "error")
             return redirect(url_for("system.reporting_page"))
+    raw = (request.form.get("report_files_keep_count") or "").strip()
+    try:
+        upd["report_files_keep_count"] = max(1, int(raw or 30))
+    except ValueError:
+        flash("report_files_keep_count must be a whole number ≥ 1.", "error")
+        return redirect(url_for("system.reporting_page"))
     settings_mod.update(upd)
     record_audit(current_user.username, "reporting.config.saved",
                  "reporting settings updated (no values)")
@@ -1382,10 +1397,17 @@ def system_health():
             pass
     healthy = (not status["managed"]) or all(
         s["state"] == "active" for s in status["services"])
+    report_files = None
+    try:
+        from ..reporting.scheduled import report_files_cap_state
+        report_files = report_files_cap_state()
+    except Exception:
+        report_files = None
     return render_template(
         "system/health.html", status=status, healthy=healthy,
         active_work=_active_work_count(), last_restart=last_restart,
-        restart_form=ApplyForm(), chart_rendering=chart_rendering)
+        restart_form=ApplyForm(), chart_rendering=chart_rendering,
+        report_files=report_files)
 
 
 @system_bp.route("/services/restart", methods=["POST"])

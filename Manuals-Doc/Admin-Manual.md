@@ -2740,6 +2740,31 @@ Admin-only audit sections are omitted if the owner/viewer is not an Admin, so
 sharing a custom definition cannot bypass audit-report authorization.
 
 
+### Generated scheduled-report retention
+
+Generated files from report schedules are pruned by the worker tick with
+admin-configurable limits (Admin → Reporting, defaults in parentheses):
+
+- **Newest files kept per schedule** (30): older files beyond that count
+  are deleted.
+- **Delete files older than — days** (90): older files are deleted;
+  0 disables age-based pruning.
+- **Total disk cap — bytes** (2 GiB): when generated files reach this
+  total, new scheduled generation pauses and System health shows a warning.
+  Files are **never** deleted to make room; raise the cap or remove
+  schedules you no longer need. The first transition into the capped state
+  is audited.
+
+Pruning deletes only generated files and marks their run rows expired —
+saved report definitions and schedules are never touched. Every deletion
+writes an audit event naming the schedule, file, and reason (count or
+age). Expiry is claimed atomically before deletion, so overlapping worker
+ticks cannot double-delete, and a file that cannot be deleted keeps its
+run row with a visible error instead of aborting the remaining pruning.
+Downloading a pruned file shows a clear explanation rather than a 404.
+The Reporting settings page shows current disk use; changes apply at the
+next worker tick — nothing is deleted on save.
+
 ### Optional Kaleido/Chrome setup for scheduled PDF/DOCX charts
 
 Scheduled XLSX does **not** need Chrome because it uses native Excel charts.

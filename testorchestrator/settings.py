@@ -67,6 +67,13 @@ DEFAULTS = {
     # the sole enhanced backend in 2.0; native-KRE reporting always on.
     "reportinglabs_enabled": True,
     "logs_retention_days": 30,
+    # Generated scheduled-report file retention (worker-tick pruning).
+    # keep_count: newest files kept per schedule; max_age_days: files older
+    # are pruned; total_cap_bytes: hard disk-use ceiling — reaching it stops
+    # new generation with an admin warning, never deletes files for space.
+    "report_files_keep_count": 30,
+    "report_files_max_age_days": 90,
+    "report_files_total_cap_bytes": 2147483648,
     # Evidence retention defaults (M9 §storage-7): days after an
     # execution finishes before its artifact FILES / its metadata
     # row expire. 0 = keep forever. Projects may override per-key.

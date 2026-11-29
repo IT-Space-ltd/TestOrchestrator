@@ -10,6 +10,22 @@ no such release-specific references remained in the tree.
 
 ### Added
 
+- **Generated scheduled-report retention pruning (owner-approved policy).**
+  The worker tick now prunes generated report files with admin-configurable
+  limits: newest 30 files kept per schedule, files older than 90 days
+  pruned (0 disables age pruning), and a 2 GiB total disk cap that — when
+  reached — pauses new scheduled generation with a System-health warning
+  and an audited cap event instead of deleting files to make room. Pruning
+  touches only generated files and their run rows, never definitions or
+  schedules; every deletion is audited with the schedule, file name, and
+  reason (count/age); overlapping ticks cannot double-delete because each
+  expiry is atomically claimed first, and a failed file delete releases the
+  claim with a visible error without aborting the rest. Limits are editable
+  in Admin → Reporting with the current disk use shown; System health shows
+  use-versus-cap and the capped warning. Downloading a pruned file now
+  returns a clear explanation pointing back to the schedule instead of a
+  bare 404.
+
 - **Render-browser hardening for scheduled PDF/DOCX charts.** Server-side
   Kaleido/Chrome rendering now blackholes all network access through a
   discard-port proxy, disables browser extensions, uses a private 0700
