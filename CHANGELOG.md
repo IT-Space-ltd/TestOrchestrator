@@ -10,6 +10,17 @@ no such release-specific references remained in the tree.
 
 ### Added
 
+- **Render-browser hardening for scheduled PDF/DOCX charts.** Server-side
+  Kaleido/Chrome rendering now blackholes all network access through a
+  discard-port proxy, disables browser extensions, uses a private 0700
+  per-render temporary directory, HTML-escapes any tag-like figure string
+  and textually breaks `javascript:`/`data:` schemes before rendering,
+  refuses to run as root without an explicit override, and documents the
+  `--no-sandbox` residual risk with an opt-in `TO_REPORT_CHROME_SANDBOX=1`
+  for distributions where Chrome's sandbox is reliable. Defaults are
+  unchanged: rendering remains optional and chartless fallback output is
+  unaffected.
+
 - **Reports main menu — starter report slices.** A new
   top-level Reports page provides a project-scoped execution-summary preview
   with period/state/outcome/environment/source-ref filters, aggregate outcome
