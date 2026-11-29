@@ -2,6 +2,12 @@
 
 ## [Unreleased 2.8.0]
 
+Note: early 2.8.0 development commits accidentally used `(2.0)` in their
+commit-message prefixes. History is not rewritten; `feat(2.8.0)` /
+`fix(2.8.0)` are used from the correction point forward. Branch, docs, and
+release references were checked for the wrong `2.0-backlog`/`2.0` naming and
+no such release-specific references remained in the tree.
+
 ### Added
 
 - **Reports main menu — starter report slices.** A new
