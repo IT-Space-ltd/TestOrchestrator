@@ -6,6 +6,7 @@ from testorchestrator.execution import (CaseStatus, DiscoveredItem, Execution,
                                         Project, Release, ReleaseItem, Runner,
                                         RuntimeConnection, Schedule, Suite, TestResult)
 from testorchestrator.extensions import db
+from conftest import sqlite_only
 from testorchestrator.models import (AuditEvent, ReportDefinition,
                                      ReportRun, ReportSchedule, ReportShareLink,
                                      SavedReportFilter, User)
@@ -1423,6 +1424,7 @@ def test_trigger_origin_filters_compose_raw_and_logical(app, client, login_as):
     assert rows["manual"][:8] not in body
 
 
+@sqlite_only
 def test_trigger_origin_upgrade_keeps_ambiguous_history_unknown(tmp_path):
     """The additive migration must not infer legacy trigger attribution.
 
@@ -1627,6 +1629,7 @@ def test_reports_disclose_unknown_trigger_and_missing_tag_snapshots(app, client,
     assert "do not match tag filters" in csv_text
 
 
+@sqlite_only
 def test_trigger_origin_migration_path_from_270_head_and_downgrade(tmp_path):
     """2.7.0-head upgrade path p5 -> a3 -> b4, then downgrade b4 -> a3.
 
@@ -1949,6 +1952,7 @@ def test_saved_report_malformed_json_duplicate_names_and_dropped_filter_disclosu
     assert b"malformed definition JSON" in resp.data
 
 
+@sqlite_only
 def test_report_definitions_migration_folds_filter_sets_upgrade_downgrade(tmp_path):
     import sqlalchemy as sa
     from pathlib import Path
@@ -2002,6 +2006,7 @@ def test_report_definitions_migration_folds_filter_sets_upgrade_downgrade(tmp_pa
         assert c.execute(sa.text(
             "SELECT COUNT(*) FROM saved_report_filters")).scalar_one() == 1
 
+@sqlite_only
 def test_obsolete_project_scoped_report_definitions_shape_is_blocked(tmp_path):
     import sqlite3
     import pytest
@@ -2079,6 +2084,7 @@ def test_report_share_links_signed_in_expiry_revoke_access_and_audit(app, client
         assert ReportShareLink.query.filter_by(definition_id=rid).count() == 0
 
 
+@sqlite_only
 def test_report_share_links_migration_upgrade_downgrade(tmp_path):
     import sqlalchemy as sa
     from pathlib import Path
@@ -2134,6 +2140,7 @@ def test_scheduled_report_generation_download_security_and_migration(tmp_path, a
         assert "report_schedule.downloaded" in events
 
 
+@sqlite_only
 def test_report_schedule_migration_upgrade_downgrade(tmp_path):
     import sqlalchemy as sa
     from pathlib import Path
@@ -2151,6 +2158,7 @@ def test_report_schedule_migration_upgrade_downgrade(tmp_path):
         assert c.execute(sa.text("SELECT count(*) FROM sqlite_master WHERE name='report_schedules'")).scalar_one()==0
         assert c.execute(sa.text("SELECT count(*) FROM sqlite_master WHERE name='report_runs'")).scalar_one()==0
 
+@sqlite_only
 def test_280_migration_chain_from_270_head_preserves_data_and_downgrades(tmp_path):
     import sqlalchemy as sa
     from pathlib import Path

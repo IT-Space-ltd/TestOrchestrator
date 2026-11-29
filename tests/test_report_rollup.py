@@ -6,13 +6,14 @@ from datetime import datetime, timedelta, timezone
 from testorchestrator.execution import (CaseStatus, Execution, ExecutionState,
                                         Outcome, Project, TestResult)
 from testorchestrator.extensions import db
+from conftest import sqlite_only
 from testorchestrator.models import ReportRunRollup, User
 from testorchestrator.reporting import queries
 from testorchestrator.reporting.rollup import refresh_report_rollups
 
 
 def _exec(project, when, outcome=Outcome.PASSED, retry_of="", attempt=1,
-          role="", started=True, parent_id=""):
+          role="", started=True, parent_id=None):
     snap = {"source_target": {"framework": "pytest"}}
     if retry_of:
         snap["retry_of"] = retry_of
@@ -21,7 +22,7 @@ def _exec(project, when, outcome=Outcome.PASSED, retry_of="", attempt=1,
                   state=ExecutionState.COMPLETED,
                   created_at=when, started_at=when if started else None,
                   finished_at=when, created_by="tester", role=role,
-                  parent_id=parent_id,
+                  parent_id=parent_id or None,
                   snapshot_json=json.dumps(snap))
     db.session.add(e)
     db.session.flush()
@@ -206,6 +207,7 @@ def test_viewer_timezone_day_bucketing_parity(app):
         assert rolled["rows"] == live["rows"]
 
 
+@sqlite_only
 def test_rollup_migration_upgrade_downgrade(tmp_path):
     import sqlalchemy as sa
     from pathlib import Path

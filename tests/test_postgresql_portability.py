@@ -105,8 +105,11 @@ def test_json_text_sqlite_behavior_remains_unchanged(app):
     from testorchestrator.execution import Project
     import json
     with app.app_context():
+        from testorchestrator.execution import Suite
         project = Project(name="JsonPortable")
         db.session.add(project); db.session.flush()
+        suite = Suite(id="s1", project_id=project.id, name="s1")
+        db.session.add(suite); db.session.flush()
         execution = Execution(
             project_id=project.id, suite_id="s1",
             snapshot_json=json.dumps({"source_target": {"framework": "pytest"}}),
