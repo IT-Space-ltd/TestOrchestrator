@@ -2688,3 +2688,178 @@ def test_admin_health_shows_optional_chart_rendering_status(app, client, login_a
     assert b"Optional Kaleido package" in resp.data
     assert b"Admin-installed Chrome/Chromium" in resp.data
     assert b"chartless fallback" in resp.data
+
+
+def _custom_definition_payload(sections, filters=None):
+    return json.dumps({
+        "report_type": "custom",
+        "filters": filters or {"days": "30"},
+        "builder_sections": list(sections),
+    })
+
+
+def test_custom_report_builder_selection_saved_definition_and_scope(app, client, login_as):
+    with app.app_context():
+        visible = Project(name="BuilderVisible")
+        hidden = Project(name="BuilderHidden")
+        db.session.add_all([visible, hidden]); db.session.commit()
+        visible_exec = _completed_execution_with_results(visible, Outcome.PASSED).id
+        hidden_exec = _completed_execution_with_results(hidden, Outcome.FAILED).id
+        po = User.query.filter_by(username="po").one()
+        po.set_assigned_projects([visible.id]); db.session.commit()
+    login_as("po")
+    url = ("/reports?report_type=custom&builder_section=summary-cards"
+           "&builder_section=outcome-trend-chart&builder_section=trend-table")
+    resp = client.get(url)
+    assert resp.status_code == 200
+    body = resp.data.decode()
+    assert "Custom report builder" in body
+    assert "Execution summary cards" in body
+    assert "Outcome trend chart" in body
+    assert "Daily trend rows" in body
+    assert 'data-chart-key="custom__outcome_trend_chart"' in body
+    assert "BuilderHidden" not in body and hidden_exec[:8] not in body
+
+    marker = 'name="config_json" value="'
+    assert marker in body
+    import html
+    embedded = json.loads(html.unescape(body.split(marker, 1)[1].split('"', 1)[0]))
+    assert embedded["report_type"] == "custom"
+    assert embedded["builder_sections"] == [
+        "summary-cards", "outcome-trend-chart", "trend-table"]
+
+    assert client.post("/reports/definitions/save", data={
+        "definition_name": "builder saved", "scope": "private",
+        "config_json": json.dumps(embedded)}).status_code == 302
+    with app.app_context():
+        rd = ReportDefinition.query.filter_by(name="builder saved").one()
+        assert rd.report_type == "custom"
+        assert rd.config()["builder_sections"] == [
+            "summary-cards", "outcome-trend-chart", "trend-table"]
+        rid = rd.id
+    resp = client.get(f"/reports/definitions/{rid}/apply")
+    assert resp.status_code == 302
+    loc = resp.headers["Location"]
+    assert "report_type=custom" in loc
+    assert loc.count("builder_section=") == 3
+    page = client.get(loc)
+    assert page.status_code == 200
+    assert visible_exec[:8] not in page.data.decode()  # execution-table was not selected
+    assert "50.0" in page.data.decode()
+
+
+def test_custom_builder_rejects_unknown_and_admin_only_sections_for_non_admin(app, client, login_as):
+    with app.app_context():
+        project = Project(name="BuilderDenied")
+        db.session.add(project); db.session.commit()
+        _completed_execution_with_results(project, Outcome.PASSED)
+        tester = User.query.filter_by(username="tester").one()
+        tester.set_assigned_projects([project.id]); db.session.commit()
+    login_as("tester")
+    resp = client.get("/reports?report_type=custom"
+                      "&builder_section=trend-table"
+                      "&builder_section=audit-events-table"
+                      "&builder_section=no-such-section")
+    assert resp.status_code == 200
+    body = resp.data.decode()
+    assert "Ignored builder sections" in body
+    assert "no-such-section" in body
+    assert "audit-events-table (admin only)" in body
+    assert "Daily trend rows" in body
+    assert "Audit event rows" not in body
+    csv_resp = client.get("/reports?report_type=custom&format=csv"
+                          "&builder_section=trend-table"
+                          "&builder_section=audit-events-table")
+    text = csv_resp.data.decode()
+    assert "audit_id" not in text
+    assert "trend-table" in text
+
+
+def test_custom_report_csv_pdf_docx_xlsx_share_canonical_rows(app, client, login_as):
+    with app.app_context():
+        project = Project(name="BuilderExport")
+        db.session.add(project); db.session.commit()
+        _completed_execution_with_results(project, Outcome.PASSED)
+    login_as("admin")
+    from werkzeug.datastructures import MultiDict
+    form = MultiDict([
+        ("report_type", "custom"), ("days", "30"),
+        ("builder_section", "outcome-trend-chart"),
+        ("builder_section", "trend-table"),
+    ])
+    csv_resp = client.get("/reports?report_type=custom&days=30&format=csv"
+                          "&builder_section=outcome-trend-chart"
+                          "&builder_section=trend-table")
+    assert csv_resp.status_code == 200
+    text = csv_resp.data.decode()
+    assert text.startswith("section,")
+    assert "outcome-trend-chart" in text and "trend-table" in text
+    from testorchestrator.reporting.exports import csv_table
+    canonical = csv_table(text)
+    assert canonical["row_count"] == 2
+    assert "selected_sections_json" not in canonical["headers"]
+    assert canonical["metadata"]["selected_sections_json"]
+    assert {row["section"] for row in canonical["rows"]} == {
+        "outcome-trend-chart", "trend-table"}
+    assert all(row["logical_runs"] == "1" for row in canonical["rows"])
+
+    pdf = client.post("/reports/export/pdf", data=form)
+    assert pdf.status_code == 200 and pdf.data.startswith(b"%PDF-")
+    docx = client.post("/reports/export/docx", data=form)
+    assert docx.status_code == 200 and docx.data.startswith(b"PK")
+    xlsx = client.post("/reports/export/xlsx", data=form)
+    assert xlsx.status_code == 200 and xlsx.data.startswith(b"PK")
+    import io
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(xlsx.data))
+    assert "Report data" in wb.sheetnames
+    ws = wb["Report data"]
+    headers = [cell.value for cell in ws[1]]
+    rows = [{header: ws.cell(r, pos + 1).value
+             for pos, header in enumerate(headers)}
+            for r in range(2, 4)]
+    assert [row["logical_runs"] for row in rows] == ["1", "1"]
+    assert len(wb["Charts"]._charts) == 1
+    with app.app_context():
+        details = [e.detail for e in AuditEvent.query.filter_by(event="report.export").all()]
+        assert any("custom-pdf" in detail for detail in details)
+        assert any("custom-docx" in detail for detail in details)
+        assert any("custom-xlsx" in detail for detail in details)
+
+
+def test_scheduled_custom_xlsx_generation_uses_saved_builder_sections(app, client, login_as):
+    with app.app_context():
+        project = Project(name="BuilderScheduled")
+        db.session.add(project); db.session.commit()
+        _completed_execution_with_results(project, Outcome.PASSED)
+        po = User.query.filter_by(username="po").one()
+        po.set_assigned_projects([project.id]); db.session.commit()
+    login_as("po")
+    payload = _custom_definition_payload(
+        ["outcome-trend-chart", "trend-table"], {"days": "30"})
+    assert client.post("/reports/definitions/save", data={
+        "definition_name": "custom sched", "scope": "private",
+        "config_json": payload}).status_code == 302
+    with app.app_context():
+        rd = ReportDefinition.query.filter_by(name="custom sched").one(); rid = rd.id
+    assert client.post(f"/reports/definitions/{rid}/schedules/create", data={
+        "interval_minutes": "15", "format": "xlsx"}).status_code == 302
+    with app.app_context():
+        from testorchestrator.reporting.scheduled import fire_due_report_schedules
+        sched = ReportSchedule.query.filter_by(definition_id=rid).one()
+        sched.next_run_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.session.commit(); sid = sched.id
+        assert fire_due_report_schedules() == 1
+        run = ReportRun.query.filter_by(schedule_id=sid).one()
+        assert run.status == "complete" and run.file_path.endswith(".xlsx")
+        from flask import current_app
+        from pathlib import Path
+        payload_bytes = (Path(current_app.instance_path) / run.file_path).read_bytes()
+    import io
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(payload_bytes))
+    ws = wb["Report data"]
+    headers = [cell.value for cell in ws[1]]
+    assert "section" in headers and "logical_runs" in headers
+    assert ws.max_row == 3
+    assert len(wb["Charts"]._charts) == 1

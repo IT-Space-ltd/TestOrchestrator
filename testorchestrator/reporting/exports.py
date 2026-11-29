@@ -32,7 +32,8 @@ Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 _METADATA_EXACT = {
     "tz", "generated_at_utc", "report_type", "truncated", "max_rows",
     "max_case_rows", "filters_json", "filters_a_json", "filters_b_json",
-    "trigger_origin_disclosure", "tag_snapshot_disclosure",
+    "selected_sections_json", "trigger_origin_disclosure",
+    "tag_snapshot_disclosure",
 }
 
 

@@ -23,6 +23,7 @@
       <option value="framework-comparison" {% if report_type=='framework-comparison' %}selected{% endif %}>Framework comparison</option>
       <option value="traceability" {% if report_type=='traceability' %}selected{% endif %}>Release traceability</option>
       <option value="comparison" {% if report_type=='comparison' %}selected{% endif %}>Side-by-side filter comparison</option>
+      <option value="custom" {% if report_type=='custom' %}selected{% endif %}>Custom report builder</option>
       {% if current_user.role.value == 'admin' %}<option value="audit-compliance" {% if report_type=='audit-compliance' %}selected{% endif %}>Admin audit and compliance</option>{% endif %}
     </select></div>
   <div class="field"><label for="project_id">Project</label>
@@ -99,6 +100,17 @@
     <input type="text" name="source_ref" id="source_ref" value="{{ filters.get('source_ref','') }}"></div>
   <div class="field"><label for="source_sha">Commit SHA</label>
     <input type="text" name="source_sha" id="source_sha" value="{{ filters.get('source_sha','') }}"></div>
+  {% if report_type == 'custom' %}
+  <div class="field wide report-builder">
+    <h2>Custom report builder</h2>
+    <p class="muted"><small>Select up to 8 charts and data sections. Each selection reuses the scoped source report's counting semantics; select the matching data section when you need the table behind a chart. Admin audit sections are visible only to Admins.</small></p>
+    <div class="dash-2col">
+      {% for item in builder_section_options %}
+      <label class="check"><input type="checkbox" name="builder_section" value="{{ item.key }}" {% if item.key in builder_selected_sections %}checked{% endif %}> {{ item.title }} <span class="badge">{{ item.kind }}</span></label>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
   {% if report_type == 'comparison' %}
   <div class="field wide comparison-builder">
     <h2>Comparison filter sets</h2>
@@ -387,6 +399,33 @@
 <table class="data-table"><thead><tr><th>Schedule</th><th>Project</th><th>Target</th><th>Kind</th><th>Enabled</th><th>Runs</th><th>Success</th><th>Pass/fail/inc/none</th><th>Fire failures</th><th>Misfire skips</th><th>Overlap skips</th><th>Target unavailable</th><th>Last run</th><th>Next run</th><th>Latest outcome</th></tr></thead><tbody>
 {% for r in report.rows %}<tr><td>{{ r.name }}</td><td>{{ r.project }}</td><td>{{ r.target_type }}</td><td>{{ r.kind }}</td><td>{{ 'yes' if r.enabled else 'no' }}</td><td>{{ r.runs }}</td><td>{{ r.success_rate if r.success_rate is not none else '—' }}{% if r.success_rate is not none %}%{% endif %}</td><td>{{ r.passed }}/{{ r.failed }}/{{ r.incomplete }}/{{ r.none }}</td><td>{{ r.fire_failures }}</td><td>{{ r.misfire_skips }}</td><td>{{ r.overlap_skips }}</td><td>{{ r.target_unavailable }}</td><td>{{ r.last_run_at|localtime_short }}</td><td>{{ r.next_run_at|localtime_short }}</td><td>{{ r.latest_outcome or '—' }}</td></tr>{% else %}<tr><td colspan="15" class="muted">No schedules are visible in the selected project scope.</td></tr>{% endfor %}
 </tbody></table></section>
+<script src="{{ url_for('static', filename='vendor/plotly.min.js') }}" defer></script>
+<script src="{{ url_for('static', filename='vendor/plot-init.js') }}" defer></script>
+{% elif report_type == 'custom' %}
+<p class="muted"><small>Counting: {{ report.counting }}.</small></p>
+{% if report.dropped_sections %}<p class="badge warn">Ignored builder sections: {{ report.dropped_sections|join(', ') }}.</p>{% endif %}
+<div class="dash-2col">
+{% for section in report.builder_sections %}
+  <section class="card"><h2>{{ section.title }}</h2>
+    {% if section.kind == 'metrics' %}
+    <div class="metric-strip">
+      <div class="metric"><span class="metric-value">{{ section.metrics.total }}</span><span class="metric-label">executions</span></div>
+      <div class="metric"><span class="metric-value">{{ section.metrics.outcomes.get('passed',0) }}</span><span class="metric-label">passed</span></div>
+      <div class="metric"><span class="metric-value">{{ section.metrics.outcomes.get('failed',0) }}</span><span class="metric-label">failed</span></div>
+      <div class="metric"><span class="metric-value">{{ section.metrics.outcomes.get('incomplete',0) }}</span><span class="metric-label">incomplete</span></div>
+      <div class="metric"><span class="metric-value">{{ section.metrics.avg_duration_s if section.metrics.avg_duration_s is not none else '—' }}</span><span class="metric-label">avg duration s</span></div>
+    </div>
+    {% elif section.kind == 'chart' %}
+      {% if figs.get(section.figure_key, 'null') != 'null' %}<div data-chart-key="{{ section.figure_key }}" data-plotly-fig="{{ figs.get(section.figure_key) }}"></div>{% else %}<p class="muted">No chart data in the selected scope.</p>{% endif %}
+    {% else %}
+      <p class="muted"><small>{{ section.row_count }} canonical rows{% if section.preview_truncated %}; preview limited to first 100 rows, export contains the bounded canonical rows{% endif %}.</small></p>
+      <table class="data-table"><thead><tr>{% for h in section.headers %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>
+      {% for row in section.rows %}<tr>{% for h in section.headers %}<td>{{ row.get(h,'') }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ section.headers|length or 1 }}" class="muted">No rows match this section.</td></tr>{% endfor %}
+      </tbody></table>
+    {% endif %}
+  </section>
+{% endfor %}
+</div>
 <script src="{{ url_for('static', filename='vendor/plotly.min.js') }}" defer></script>
 <script src="{{ url_for('static', filename='vendor/plot-init.js') }}" defer></script>
 {% elif report_type == 'comparison' %}

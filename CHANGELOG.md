@@ -84,8 +84,9 @@ no such release-specific references remained in the tree.
   server-side key whitelisting and value suggestions instead of exposing raw
   query strings; legacy comparison links remain accepted as a compatibility
   fallback. Reusable saved report definitions can now be saved from the
-  current report configuration, including comparison sets; definitions are
-  private by default or shared with all signed-in users (never anonymous).
+  current report configuration, including comparison sets and custom-builder
+  selections; definitions are private by default or shared with all signed-in
+  users (never anonymous).
   The Reports UI separates My reports from Shared reports and supports open,
   rename/edit, duplicate/save-a-copy, update filters, and delete. Only the
   owner and Admins can edit or delete the original; viewer project scope is
@@ -108,9 +109,21 @@ no such release-specific references remained in the tree.
   legacy rows without snapshot tags remain unmatched rather than guessed.
   Filter keys and value sizes are
   server-side whitelisted, ownership is enforced on apply/delete, and save /
-  delete actions are audited. Scheduled reports generate CSV or native-chart
-  XLSX files; scheduled PDF/DOCX chart rendering remains the later optional
-  Kaleido slice.
+  delete actions are audited. Scheduled reports generate CSV, XLSX, PDF, or
+  DOCX files. Scheduled XLSX uses native Excel charts without a browser;
+  scheduled PDF/DOCX use optional admin-enabled Kaleido plus separately
+  installed Chrome/Chromium when available and otherwise produce data tables
+  with a disclosed chartless note.
+
+- **Custom report builder.** Signed-in users can compose a custom report from
+  up to eight selectable chart, table, and summary sections sourced from the
+  existing scoped reports. Selections are stored in saved-report definitions,
+  survive sharing and scheduling, and are evaluated with the viewer/owner's
+  current project scope. Audit-event sections are Admin-only and are dropped
+  with disclosure for non-admin viewers. The composite CSV uses a controlled
+  `section` column and remains the canonical numeric source for preview,
+  PDF, DOCX, XLSX, and scheduled output; Plotly figure definitions are reused
+  rather than reimplemented.
 
 
 - **Reports PDF/DOCX/XLSX export.** On-demand report PDFs, Word documents and Excel workbooks use the same canonical CSV

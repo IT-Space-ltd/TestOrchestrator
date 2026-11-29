@@ -44,6 +44,10 @@ def _report_and_csv(definition, owner):
     if rtype == "comparison":
         report = q.comparison_report(owner, filters, cfg.get("filters_b") or {}, tz=tz)
         body = q.comparison_csv(report)
+    elif rtype == "custom":
+        from .builder import compute_custom_report
+        report, body, _figures = compute_custom_report(
+            owner, filters, cfg.get("builder_sections") or [], tz=tz)
     elif rtype in mapping:
         report = mapping[rtype][0](owner, filters, tz=tz)
         body = mapping[rtype][1](report)
@@ -54,34 +58,8 @@ def _report_and_csv(definition, owner):
 
 def _figure_json(rtype, report):
     """Reconstruct the same server figure definitions used by the Reports UI."""
-    from ..charts import (audit_event_bars, duration_trend, failure_breakdown,
-                          failure_kind_bars, framework_outcome_bars,
-                          logical_outcome_trend, pass_rate_trend,
-                          schedule_reliability_bars, traceability_coverage_bars,
-                          utilization_bars)
-    if rtype == "trends":
-        return {
-            "outcomes": logical_outcome_trend(report["outcome_trend"]),
-            "pass_rate": pass_rate_trend(report["pass_rate"]),
-            "duration": duration_trend(report["durations"]),
-        }
-    if rtype == "failures":
-        return {"failures": failure_breakdown(report["chart_rows"])}
-    if rtype == "failure-analysis":
-        return {"failure_kinds": failure_kind_bars(report["rows"])}
-    if rtype == "traceability":
-        return {"coverage": traceability_coverage_bars(report["status_counts"])}
-    if rtype == "audit-compliance":
-        return {"audit_events": audit_event_bars(report["aggregates"])}
-    if rtype == "framework-comparison":
-        return {"frameworks": framework_outcome_bars(report["rows"])}
-    if rtype == "target-results":
-        return {"targets": schedule_reliability_bars(report["rows"])}
-    if rtype == "utilization":
-        return {"utilization": utilization_bars(report["runner_rows"])}
-    if rtype == "schedule-reliability":
-        return {"reliability": schedule_reliability_bars(report["rows"])}
-    return {}
+    from .builder import figure_json_for_report
+    return figure_json_for_report(rtype, report)
 
 
 def _generate_output(definition, owner, run, output_format):
