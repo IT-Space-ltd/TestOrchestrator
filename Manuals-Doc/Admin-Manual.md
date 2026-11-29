@@ -2798,6 +2798,44 @@ steady-state about 1.5 seconds per chart (rounded). Treat these as indicative
 figures for a small VM, not a benchmark guarantee; browser startup and
 per-chart rendering add latency compared with data-only output.
 
+### Render-browser hardening and residual risk
+
+Every scheduled render runs with these controls, which need no configuration:
+
+- the browser is launched with a blackhole proxy (`127.0.0.1:9`) so chart
+  content cannot reach the network even if a malicious string smuggles
+  script into the render page; browser control uses a local pipe, not TCP;
+- browser extensions are disabled; rendering is headless, shell-free, and
+  bounded by a 30-second timeout per batch;
+- each render batch uses a dedicated 0700 temporary directory that is
+  deleted afterwards;
+- every text string in the figure is sanitized before rendering: anything
+  resembling an HTML tag is HTML-escaped wholesale and `javascript:`/`data:`
+  schemes are textually broken, so a crafted test or case name cannot become
+  live markup inside the render browser;
+- MathJax stays disabled and Plotly.js is Kaleido's vendored local copy, so
+  no CDN is ever contacted;
+- rendering is refused when the service runs as root
+  (`TO_REPORT_CHROME_ALLOW_ROOT=1` overrides for controlled test rigs only).
+
+Chrome's own sandbox: choreographer launches Chrome with `--no-sandbox` by
+default because Chrome's user-namespace sandbox is unreliable under modern
+Ubuntu's AppArmor restrictions and inside containers. You can opt in to the
+sandbox with `TO_REPORT_CHROME_SANDBOX=1` in the service environment when the
+browser is a distro-packaged Chrome on a distribution whose kernel allows
+unprivileged user namespaces; verify rendering still succeeds after enabling
+it. We deliberately do not enable it by default.
+
+Residual risk, honestly stated: even with the proxy blackhole, sanitization,
+and per-render temp isolation, Chrome still runs as the service user and can
+in principle read files that user can read; `--no-sandbox` weakens Chrome's
+own renderer isolation. If you need stronger isolation, run the whole
+TestOrchestrator service inside a dedicated unprivileged account or container
+with a read-only filesystem view, or place a wrapper script around Chrome
+(bubblewrap/firejail on Linux) and point `TO_REPORT_CHROME_PATH` at the
+wrapper. Keep Chrome updated through your normal OS patching channel.
+
+
 Frozen PyInstaller builds currently do **not** support post-install Kaleido
 insertion: the frozen application does not provide a supported mutable
 site-packages environment or pip-based installation path. Use the standard
