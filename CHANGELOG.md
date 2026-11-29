@@ -115,6 +115,18 @@ no such release-specific references remained in the tree.
   installed Chrome/Chromium when available and otherwise produce data tables
   with a disclosed chartless note.
 
+- **Schedule picker fed from the same inventory (Unified Test tab item 51).**
+  The schedule target selector is fed from the same discovered-inventory rows
+  as the Test tab tree, and the selectability semantics now travel with it:
+  discovery candidates the tree badges as "not selectable" are visible in the
+  picker with the same badge but cannot be added, add-all skips them, and the
+  server rejects framework-project candidates at schedule creation/edit time
+  with a clear error instead of failing later when the schedule fires
+  (mirroring the dispatch gate). Legacy path-executed Katalon items are not
+  gated, matching dispatch behavior. A pre-existing edit-schedule attribute
+  error on the repository-target path was fixed; failed edits roll back
+  without partial changes.
+
 - **Custom report builder.** Signed-in users can compose a custom report from
   up to eight selectable chart, table, and summary sections sourced from the
   existing scoped reports. Selections are stored in saved-report definitions,
@@ -150,6 +162,18 @@ no such release-specific references remained in the tree.
   migration verification requirements, and the unresolved owner-approved
   driver dependency decision. PostgreSQL is not yet a supported production
   database option and no driver dependency was added.
+
+- **PostgreSQL portability fixes without new dependencies.** SQLite-specific
+  database code now uses dialect-aware helpers: JSON extraction compiles to
+  SQLite `json_extract` or PostgreSQL JSONB operators according to the active
+  dialect; schedule claiming recognizes PostgreSQL lock SQLSTATEs in addition
+  to SQLite locked/busy text; the updater rejects non-SQLite application
+  databases with a clear unsupported-backup error instead of treating the
+  connection URI as a filename; datetime window binds use naive UTC on SQLite
+  and aware UTC on `timestamptz` across reports, dispatch, schedules, log
+  export, and API filters. Verification is static/dialect-level only — no
+  PostgreSQL server was available, and live verification remains required
+  before PostgreSQL can be claimed as supported.
 
 - **Reports export dependency proposal.** Added an approval document covering
   fpdf2/python-docx/openpyxl, optional Kaleido+Chrome, existing Plotly usage,
