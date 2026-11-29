@@ -1345,6 +1345,7 @@ def project_detail(project_id):
              f"{d.path}",
          "fw": d.framework or "katalon",
          "kind": d.kind,
+         "sel": bool(d.selectable),
          "members": json.loads(d.members_json or "[]"),
          "runmode": next((t[8:] for t in (d.tags or "").split(";")
                           if t.startswith("runmode:")), "")}
@@ -4657,6 +4658,14 @@ SCHED_FW_ORDER = ["katalon", "cypress", "playwright", "pytest",
                   "jest", "postman", "bruno"]
 
 
+
+def _nonselectable_fp_item(item) -> bool:
+    """Framework-project discovery candidates cannot execute — the
+    dispatch gate rejects them, so schedule creation/edit must too.
+    Legacy Katalon items execute by path and are not gated here."""
+    return bool(getattr(item, "framework_project_id", None)) \
+        and not item.selectable
+
 def project_frameworks(project) -> list:
     """Frameworks this project actually has, in canonical order —
     framework projects by their adapter kind, plus 'katalon' when
@@ -4758,6 +4767,12 @@ def create_schedule(project_id):
                       "this project.", "error")
                 return redirect(url_for("portal.project_detail",
                                         project_id=project_id))
+            if _nonselectable_fp_item(d):
+                flash(f"{d.name or d.path} is a discovery candidate — "
+                      "it needs native collection before it can be "
+                      "scheduled.", "error")
+                return redirect(url_for("portal.project_detail",
+                                        project_id=project_id))
             targets = [{"kind": d.kind, "path": d.path,
                         "source_item_id": d.id,
                         "binding_id": d.binding_id}]
@@ -4780,6 +4795,12 @@ def create_schedule(project_id):
                 if d is None or d.project_id != project.id:
                     missing.append(ref)
                     continue
+                if _nonselectable_fp_item(d):
+                    flash(f"{d.name or d.path} is a discovery candidate — "
+                          "it needs native collection before it can be "
+                          "scheduled.", "error")
+                    return redirect(url_for("portal.project_detail",
+                                            project_id=project_id))
                 if target_kind == "collection" \
                         and d.kind != "collection":
                     bad_kind.append(d.path)
@@ -4993,7 +5014,15 @@ def edit_schedule(schedule_id):
         targets = []
         for ref in refs:
             d = db.session.get(DiscoveredItem, ref[5:])
-            if d and d.binding.project_id == sched.project_id:
+            if d and d.project_id == sched.project_id:
+                if _nonselectable_fp_item(d):
+                    flash(f"{d.name or d.path} is a discovery candidate — "
+                          "it needs native collection before it can be "
+                          "scheduled; no changes were saved.", "error")
+                    db.session.rollback()
+                    return redirect(url_for(
+                        "portal.project_detail",
+                        project_id=sched.project_id))
                 targets.append({"kind": d.kind, "path": d.path,
                                 "source_item_id": d.id,
                                 "binding_id": d.binding_id})

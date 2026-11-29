@@ -777,12 +777,18 @@ or a portal suite.
 1. Open the project → **Schedules-Executions** → **Create schedule**.
 2. Fields:
    - **Schedule name** — required.
-   - **Runs** (target) — pick **one** entry via the two-panel
-     selector: a discovered repository item (`suite · path` /
-     `collection · path`) or a portal suite. Only one target is
-     persisted per schedule — to run several, create a portal suite
-     or a collection first. Repository items resolve to their
-     current repo path at fire time.
+   - **Runs** (target) — pick entries via the two-panel selector:
+     discovered repository items (`suite · path` /
+     `collection · path`) or a portal suite. The selector is fed
+     from the same discovered inventory shown in the project's
+     **Test** tab tree — an entry you can see in the inventory is
+     the same entry the schedule resolves at fire time. Discovery
+     candidates the inventory marks **not selectable** are shown
+     with that badge and cannot be added: they need native
+     collection before they can execute, so the server rejects them
+     at creation/edit time instead of failing later when the
+     schedule fires. Repository items resolve to their current repo
+     path at fire time.
    - **Kind** — `Once` (single run) or `Repeating`.
    - **First run (UTC, `YYYY-MM-DD HH:MM`)** — required for `Once`;
      on `Repeating` a blank means "start now".

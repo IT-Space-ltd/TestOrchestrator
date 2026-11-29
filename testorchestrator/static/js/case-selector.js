@@ -13,10 +13,12 @@
     let data = JSON.parse(root.dataset.cases || "[]");
     const labels = {};
     const kinds = {};
+    const unselectable = new Set();
     data = data.map((x) => {
       if (typeof x === "object" && x !== null) {
         labels[x.v] = x.l;
         if (x.kind) kinds[x.v] = x.kind;
+        if (x.sel === false) unselectable.add(x.v);
         return x.v;
       }
       return x;
@@ -80,8 +82,11 @@
     function render() {
       const vis = visibleAvailable();
       avail.innerHTML = vis.length
-        ? vis.map((c) => `
-          <li><span class="case-path" title="${c}">${esc(label(c))}</span>
+        ? vis.map((c) => unselectable.has(c)
+          ? `<li><span class="case-path" title="${c}">${esc(label(c))}</span>
+            <span class="badge warn"
+                  title="discovery candidate — needs native collection before it can execute">not selectable</span></li>`
+          : `<li><span class="case-path" title="${c}">${esc(label(c))}</span>
             <span class="case-actions">
               <button type="button" class="button ghost icon"
                       data-add="${c}" aria-label="Add ${c}">+</button>
@@ -126,12 +131,15 @@
     root.addEventListener("click", (e) => {
       const t = e.target.closest("[data-add],[data-del],[data-up],[data-down],[data-act]");
       if (!t) return;
-      if (t.dataset.add) selected.set(t.dataset.add, true);
+      if (t.dataset.add && !unselectable.has(t.dataset.add))
+        selected.set(t.dataset.add, true);
       if (t.dataset.del) selected.delete(t.dataset.del);
       if (t.dataset.up) move(+t.dataset.up, -1);
       if (t.dataset.down) move(+t.dataset.down, +1);
       if (t.dataset.act === "add-visible")
-        visibleAvailable().forEach((c) => selected.set(c, true));
+        visibleAvailable().forEach((c) => {
+          if (!unselectable.has(c)) selected.set(c, true);
+        });
       if (t.dataset.act === "remove-visible")
         visibleAvailable().forEach((c) => selected.delete(c));
       render();

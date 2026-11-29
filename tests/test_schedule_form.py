@@ -411,3 +411,109 @@ def test_validation_failure_is_never_silent(app, client, login_as):
     assert b"not saved" in resp.data or b"Schedule" in resp.data
     with app.app_context():
         assert Schedule.query.count() == 0
+
+
+# ---------- item 51: picker fed from the same inventory ----------
+
+
+def _fp_project(app, selectable, fw="pytest"):
+    """Framework-project item whose selectability is explicit."""
+    with app.app_context():
+        p = Project(name="FP")
+        db.session.add(p)
+        db.session.flush()
+        b = GitBinding(project_id=p.id, name="b", url="/x",
+                       worktree_path="/tmp/x")
+        db.session.add(b)
+        db.session.flush()
+        fp = FrameworkProject(project_id=p.id, name="fp", framework=fw,
+                              binding_id=b.id, discovery_status="ok")
+        db.session.add(fp)
+        db.session.flush()
+        item = DiscoveredItem(
+            project_id=p.id, binding_id=b.id, framework_project_id=fp.id,
+            sha="s", kind="suite", path="tests/login.spec.py",
+            name="login.spec", framework=fw, selectable=selectable)
+        db.session.add(item)
+        db.session.commit()
+        return p.id, item.id
+
+
+def test_nonselectable_candidate_rejected_at_creation(app, client, login_as):
+    """A discovery candidate can never execute (dispatch gate); the
+    schedule picker must reject it at creation, not fail at fire time."""
+    pid, iid = _fp_project(app, selectable=False)
+    login_as("admin")
+    resp = _post(client, pid, framework="pytest", target_id=f"repo:{iid}")
+    assert resp.status_code == 200
+    assert b"discovery candidate" in resp.data
+    with app.app_context():
+        assert Schedule.query.count() == 0
+
+
+def test_nonselectable_candidate_rejected_in_multi_picker(
+        app, client, login_as):
+    pid, iid = _fp_project(app, selectable=False)
+    login_as("admin")
+    resp = _post(client, pid, framework="pytest", target_kind="selection",
+                 case_refs=[f"repo:{iid}"])
+    assert b"discovery candidate" in resp.data
+    with app.app_context():
+        assert Schedule.query.count() == 0
+
+
+def test_selectable_fp_item_accepted(app, client, login_as):
+    pid, iid = _fp_project(app, selectable=True)
+    login_as("admin")
+    _post(client, pid, framework="pytest", target_id=f"repo:{iid}")
+    with app.app_context():
+        assert Schedule.query.count() == 1
+
+
+def test_legacy_path_executed_item_not_gated(app, client, login_as):
+    """Legacy Katalon items execute by path — dispatch does not gate them,
+    so schedule creation must not either (selectable only constrains
+    framework-project candidates)."""
+    pid, iid = _project(app)   # no framework_project_id
+    login_as("admin")
+    with app.app_context():
+        item = db.session.get(DiscoveredItem, iid)
+        item.selectable = False
+        db.session.commit()
+    _post(client, pid, framework="katalon", target_id=f"repo:{iid}")
+    with app.app_context():
+        assert Schedule.query.count() == 1
+
+
+def test_edit_schedule_rejects_nonselectable_without_partial_apply(
+        app, client, login_as):
+    pid, iid = _fp_project(app, selectable=True)
+    login_as("admin")
+    _post(client, pid, framework="pytest", target_id=f"repo:{iid}",
+          name="orig-name")
+    with app.app_context():
+        sched = Schedule.query.one()
+        sid = sched.id
+        item = db.session.get(DiscoveredItem, iid)
+        item.selectable = False   # inventory regressed after creation
+        db.session.commit()
+    resp = client.post(f"/schedules/{sid}/edit",
+                       data={"name": "renamed",
+                             "case_refs": [f"repo:{iid}"]},
+                       follow_redirects=True)
+    assert b"no changes were saved" in resp.data
+    with app.app_context():
+        sched = db.session.get(Schedule, sid)
+        assert sched.name == "orig-name"     # rollback, no partial apply
+
+
+def test_picker_data_marks_nonselectable_items(app, client, login_as):
+    """The schedule picker is fed from the same inventory as the tree:
+    selectability semantics travel with the entry so the client widget
+    can badge/block candidates instead of offering them as valid."""
+    pid, iid = _fp_project(app, selectable=False)
+    login_as("admin")
+    resp = client.get(f"/projects/{pid}?tab=schedules")
+    assert resp.status_code == 200
+    html = resp.data.decode()
+    assert '"sel": false' in html or '"sel":false' in html
