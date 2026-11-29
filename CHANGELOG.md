@@ -110,8 +110,9 @@ no such release-specific references remained in the tree.
   legacy rows without snapshot tags remain unmatched rather than guessed.
   Filter keys and value sizes are
   server-side whitelisted, ownership is enforced on apply/delete, and save /
-  delete actions are audited. Scheduled generation and share links remain
-  later authorization-sensitive slices.
+  delete actions are audited. Scheduled reports currently generate CSV files;
+  PDF, Word, and Excel generation are implemented in separate approved export
+  slices.
 
 ### Documentation
 
