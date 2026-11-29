@@ -2728,4 +2728,6 @@ the run is recorded as failed with an explicit error. Generated files are
 retained for the newest ten runs per schedule and a total generated-report
 disk cap of 256 MiB; older files expire while run metadata remains. Run
 downloads are restricted to the owner and Admins because the contents use
-the owner's scope.
+the owner's scope. Text cells beginning with spreadsheet-formula control
+characters are escaped before CSV publication so downloads cannot become
+executable formulas in spreadsheet applications.
