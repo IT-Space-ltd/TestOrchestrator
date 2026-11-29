@@ -2145,3 +2145,40 @@ def test_report_schedule_migration_upgrade_downgrade(tmp_path):
     with eng.begin() as c:
         assert c.execute(sa.text("SELECT count(*) FROM sqlite_master WHERE name='report_schedules'")).scalar_one()==0
         assert c.execute(sa.text("SELECT count(*) FROM sqlite_master WHERE name='report_runs'")).scalar_one()==0
+
+def test_280_migration_chain_from_270_head_preserves_data_and_downgrades(tmp_path):
+    import sqlalchemy as sa
+    from pathlib import Path
+    from flask_migrate import downgrade, upgrade
+    from tests.conftest import make_app
+
+    migrations = str(Path(__file__).resolve().parent.parent / "migrations")
+    db_name = "full-280-chain.db"
+    app = make_app(tmp_path, db_name)
+    with app.app_context():
+        upgrade(directory=migrations, revision="p5c6d7e8f9a0")
+    eng = sa.create_engine(f"sqlite:///{tmp_path / db_name}")
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    with eng.begin() as c:
+        c.execute(sa.text(
+            "INSERT INTO projects (id, name, description, created_at) "
+            "VALUES ('chain-project', 'Chain Project', '', :now)"),
+            {"now": now})
+    with app.app_context():
+        upgrade(directory=migrations, revision="f6a7b8c9d0e1")
+    with eng.begin() as c:
+        assert c.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one() == "f6a7b8c9d0e1"
+        assert c.execute(sa.text(
+            "SELECT COUNT(*) FROM projects WHERE id='chain-project'")).scalar_one() == 1
+        for table in ("report_share_links", "report_schedules", "report_runs"):
+            assert c.execute(sa.text(
+                f"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='{table}'")).scalar_one() == 1
+    with app.app_context():
+        downgrade(directory=migrations, revision="p5c6d7e8f9a0")
+    with eng.begin() as c:
+        assert c.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one() == "p5c6d7e8f9a0"
+        assert c.execute(sa.text(
+            "SELECT COUNT(*) FROM projects WHERE id='chain-project'")).scalar_one() == 1
+        for table in ("report_definitions", "report_share_links", "report_schedules", "report_runs"):
+            assert c.execute(sa.text(
+                f"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='{table}'")).scalar_one() == 0
