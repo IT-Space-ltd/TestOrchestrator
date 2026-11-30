@@ -36,6 +36,7 @@ corresponding-source offer and archive):
 
 SSO / external authentication (2.8.0):
   authlib 1.9.10 — BSD-3-Clause (see authlib-1.9.10-LICENSE.txt)
+  joserfc 1.8.0 — BSD-3-Clause (see joserfc-1.8.0-LICENSE.txt)
 
 Report export components (2.8.0):
   fpdf2 2.9.0 — LGPL-3.0-only, distributed unmodified (see
