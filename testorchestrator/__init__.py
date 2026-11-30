@@ -115,6 +115,7 @@ def create_app(config_object=Config) -> Flask:
     app.after_request(security_headers)
 
     from . import models  # noqa: F401  (register models with SQLAlchemy)
+    from . import sso  # noqa: F401  (register external_identities)
     from .auth import auth_bp
     from .main import main_bp
     from .system import system_bp
