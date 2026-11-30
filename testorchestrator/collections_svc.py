@@ -1,0 +1,99 @@
+"""Collections service layer (2.8.0 slice C1) — validation and CRUD.
+
+Owner-decided rules enforced here:
+- exactly one target per entry (schema CHECK is the backstop; service
+  validates first for clean errors)
+- no nesting: a collection may not contain another collection (entries
+  reference suites or repo items only — collections are not valid
+  entry targets by construction)
+- mixed-framework suites rejected upstream (A2) — collection members
+  are suites/repo items as-is; slice 1 is Katalon-only by validation
+- snapshot-at-dispatch reproducibility: content_hash recomputed on
+  every mutation so a dispatch snapshot is meaningful
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+
+from .execution import (Collection, CollectionEntry, DiscoveredItem, Suite,
+                        db, new_id)
+
+
+class CollectionError(ValueError):
+    """Clean validation failure — safe to show in the UI."""
+
+
+def _content_hash(entries) -> str:
+    payload = json.dumps(
+        [(e.order, e.suite_id, e.repo_item_id, e.enabled) for e in entries],
+        sort_keys=True)
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def create_collection(project_id: str, name: str, description: str = "",
+                      run_mode: str = "sequential",
+                      created_by: str = "") -> Collection:
+    if run_mode not in ("sequential", "parallel"):
+        raise CollectionError(f"invalid run_mode {run_mode!r}")
+    if run_mode == "parallel":
+        raise CollectionError(
+            "parallel mode is not available in this release slice")
+    if not name.strip():
+        raise CollectionError("name is required")
+    c = Collection(id=new_id(), project_id=project_id, name=name.strip(),
+                   description=description, run_mode=run_mode,
+                   created_by=created_by)
+    db.session.add(c)
+    db.session.flush()
+    c.content_hash = _content_hash([])
+    return c
+
+
+def _validate_target(project_id: str, suite_id: str | None,
+                     repo_item_id: str | None) -> None:
+    if bool(suite_id) == bool(repo_item_id):
+        raise CollectionError(
+            "exactly one of suite_id / repo_item_id is required")
+    if suite_id:
+        suite = db.session.get(Suite, suite_id)
+        if suite is None:
+            raise CollectionError("suite not found")
+        if suite.project_id != project_id:
+            raise CollectionError("suite belongs to a different project")
+    if repo_item_id:
+        item = db.session.get(DiscoveredItem, repo_item_id)
+        if item is None:
+            raise CollectionError("repository item not found")
+        if item.project_id != project_id:
+            raise CollectionError("item belongs to a different project")
+        # slice 1: Katalon members only
+        if getattr(item, "kind", None) not in ("suite", "collection"):
+            raise CollectionError(
+                "slice 1 accepts Katalon suites/collections only")
+
+
+def add_entry(collection: Collection, suite_id: str | None = None,
+              repo_item_id: str | None = None,
+              order: int | None = None) -> CollectionEntry:
+    _validate_target(collection.project_id, suite_id, repo_item_id)
+    if order is None:
+        order = max([e.order for e in collection.entries], default=-1) + 1
+    e = CollectionEntry(id=new_id(), collection_id=collection.id,
+                        order=order, suite_id=suite_id,
+                        repo_item_id=repo_item_id)
+    db.session.add(e)
+    db.session.flush()
+    db.session.refresh(collection)
+    collection.content_hash = _content_hash(collection.entries)
+    return e
+
+
+def remove_entry(collection: Collection, entry_id: str) -> None:
+    entry = db.session.get(CollectionEntry, entry_id)
+    if entry is None or entry.collection_id != collection.id:
+        raise CollectionError("entry not found")
+    db.session.delete(entry)
+    db.session.flush()
+    db.session.refresh(collection)
+    collection.content_hash = _content_hash(collection.entries)
