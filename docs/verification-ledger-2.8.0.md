@@ -555,3 +555,19 @@ PY
 sudo systemctl restart testorchestrator-web
 sudo pkill -f fwdtls.py   # stop the forwarder
 ```
+
+## 2026-11-30 — security-review tooling coverage (owner item c)
+
+Confirmed runnable in this environment (`.venv`):
+- **bandit 1.8.3** — present and runnable.
+- **semgrep 1.187.0** — installed this session and runs.
+- **pip-audit 2.9.0** — installed BUT cannot execute its requirements-
+  mode scan here: it builds an isolated venv for dependency resolution
+  and this host's python3.12 lacks ensurepip/python3-venv support
+  ("ensurepip is not available"). WORKAROUND used for the pin audit:
+  direct OSV API queries (the same advisory data pip-audit consumes).
+  COVERAGE GAP for the review: pip-audit must be run in a working
+  environment before the review closes — either install python3.12-venv
+  on this host (needs sudo) or run it on a review VM. Recorded as an
+  open review-readiness item; the OSV direct-query method remains the
+  documented fallback.
