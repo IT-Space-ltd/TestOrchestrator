@@ -445,3 +445,66 @@ work, and the rehearsal matrix findings are already ledgered with
 proven causes. The lab provisioning ledger entry (2026-11-30) plus
 the run-order dependency (fixture commit before binding sync) are the
 reusable knowledge.
+
+## 2026-11-30 (later) — 2.7.0-baseline matrix reproduction + advisory audit
+
+### Matrix reproduction on the 2.7.0 baseline — verdict: PRE-EXISTING, not a blocker
+
+Two independent evidence lines:
+1. **Diff proof**: between tag 2.7.0 and rc1 (45cf2ca5), `adapters/` and
+   the buildbot/ssh machinery are byte-identical; `dispatch.py` differs
+   only in additive metadata (trigger_origin, snapshot fields) and
+   PG-compatibility binds — none touch result collection or build-outcome
+   handling. A regression in behavior requires a code change; there is
+   none in the relevant paths.
+2. **Live reproduction**: test_04+05+06 run against the rolled-back
+   schema-pure 2.7.0 install (to-evidence-linux, stamp p5c6d7e8f9a0):
+   **12 passed / 15 failed** — the failing cells are the same matrix
+   cluster as on rc1 (pytest/pw/cy cells, vm_exec_evidence,
+   dispatch_watch, license_failure; robot cells also failed here but
+   test_04's sync itself failed on 2.7.0, a cascade — noted honestly:
+   sync behavior on 2.7.0 vs rc1 may differ in the harness path).
+   ssh-dispatcher inactivity reproduces identically (pre-existing).
+
+Conclusion per the owner's rule: **pre-existing — report the cause, no
+2.8.0 blocker.** The cause chain as understood: dispatch/result-collection
+for non-Katalon frameworks behaves identically in both versions; the
+residual root-cause work (why collection completes for robot but not the
+others, why the ssh dispatcher never activates) is product debugging that
+applies equally to 2.7.0 and is recommended as a backlog item rather
+than release-blocking evidence. The matrix failure is not introduced by
+2.8.0 changes.
+
+### Downgrade guard — implemented (owner item 2)
+`testorchestrator/downgrade_guard.py` + installer wiring: refuses when
+the existing database stamp is outside the payload's migration chain
+(newer data/foreign/unverifiable), `--allow-downgrade` loud override.
+Suite: tests/test_downgrade_guard.py — 6 tests, all pass; installer
+suite unaffected (29 passed incl. existing).
+
+### pip-audit/OSV advisory audit of new pins (owner item 4)
+(pip-audit itself could not build its isolated env on this host — the
+same OSV advisory data was queried directly, recorded here honestly.)
+- ldap3 2.9.1: 0 advisories
+- authlib 1.9.10: 0 advisories
+- joserfc 1.8.0: 0 advisories
+- signxml 5.3.1: 0 advisories
+- pyasn1 0.5.1: **12 unfixed advisories** (incl. PYSEC-2026-2263/3455/
+  3456/3457, fixed in 0.6.3–0.6.5) — pin moved to pyasn1 0.6.5 (zero
+  advisories), hash-verified, on feature/sso-ldap 66e726b3. The original
+  0.5.x pairing rationale does not survive the advisory evidence.
+
+### recover() foreign-WAL defect — FINDING reported, not fixed (owner item)
+Failing-test reproduction committed xfail-strict
+(tests/test_recover_wal.py): when the extraction target already contains
+the same relative db path with foreign -wal/-shm siblings (live-dir or
+reused-target recovery), tar extraction overwrites the .db but never
+deletes the siblings — the restored database replays foreign wal pages
+on first open. This is the exact mechanism of the phantom-stamp incident
+in the rollback exercise. NOTE for owner decision: the documented
+recover-into-separate-location flow is safe as written; the defect
+materializes on recover-into-live-dir or operator-manual file-level
+swaps. Fix options: (a) recover deletes wal/shm siblings of any db it
+restores when the archive doesn't carry them; (b) recover refuses
+non-empty targets at the db path; (c) documentation-only. Awaiting
+owner direction before implementation per instruction.
