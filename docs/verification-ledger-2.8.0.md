@@ -772,3 +772,22 @@ test_280_migration_chain_from_270_head_preserves_data_and_downgrades.
   it rather than duplicating.
 - Remaining P-a scope: installer/backend selection surface, SQLite-
   specifics elimination overlap with P-c, alembic dual-backend (P-b).
+
+## 2026-12-01 — R1 closure: export round-trips on the installed rc1 instance
+
+Evidence instance: to-evidence-linux (2.8.0rc1, pristine-seeded +
+matrix data), access via ssh tunnel, real chromium, real UI clicks on
+the reports page export buttons (chart images browser-rendered and
+submitted by the page JS — the full production path):
+
+| format | file | bytes | magic |
+|---|---|---|---|
+| PDF | testorchestrator-execution-summary-report.pdf | 23,642 | %PDF-1.3 |
+| DOCX | …execution-summary-report.docx | 37,967 | PK\x03\x04 (OOXML zip) |
+| XLSX | …execution-summary-report.xlsx | 8,209 | PK\x03\x04 (OOXML zip) |
+
+All byte-nonempty, correct format magic, correct attachment filenames.
+Combined with the green serial reporting suites (69+7 earlier, re-green
+post-merge) and retention tests incl. cap-pause, R1's done-definition is
+met: browser suites green + round-trips verified on the installed
+instance + no open correctness findings. R1 CLOSED.
