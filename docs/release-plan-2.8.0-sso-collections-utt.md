@@ -1,143 +1,178 @@
-# Release plan — 2.8.0: SSO, collections, Universal Test Tab
+# Release plan — 2.8.0: the four main items
 
-Status: plan for owner approval. Nothing implemented. Owner decisions of
-2026-11-30 are incorporated (A1 snapshot-only, A2 reject mixed-framework
-suites, A3 backfill to parallel-with-explicit-mode, A4 1h configurable,
-A5 schedules in slice 2; B1–B5 as designed with mandatory mapping preview
-and lockout test; python-ldap rejected; full SSO ships — OIDC+LDAP+SAML,
-no unsupported fallback).
+Restructured 2026-11-30 per owner direction. The four main items of 2.8.0
+are, in delivery order: **(R) the Test Reporting menu**, **(S) SSO and
+auth**, **(U) the unified Test Tab including collections**, and **(I) CI
+ingestion** — with CI running in parallel after R and S. Nothing outside
+these four is added without owner approval. Precedence before everything:
+the 2.7.0 baseline matrix reproduction and the downgrade guard
+(evidence-integrity items, not features).
 
-## 1. Branches and freeze discipline
+## 0. Branches, freeze, evidence discipline
 
-Three separate feature branches off the frozen evidence head:
-`feature/sso`, `feature/collections`, `feature/universal-test-tab`.
-The mainline `feature/2.8.0-backlog` stays frozen except owner-approved
-changes and evidence blockers. Each feature merges back only with its
-acceptance gates green.
+Feature branches: `feature/sso-oidc`, `feature/sso-saml`, `feature/sso-ldap`,
+`feature/collections`, `feature/universal-test-tab` (when started),
+`feature/ci-ingestion` (when started). Mainline `feature/2.8.0-backlog`
+carries Reporting and shared evidence. Every merge: alembic merge-head
+revision + upgrade test on a real-shape 2.7.0 database + full serial
+SQLite suite green. Evidence: rehearsal already done (ledgered); full
+evidence repeated on the release candidate including tests/e2e-ui on a
+fresh install with host_seed.py — every failure with a proven cause.
 
-## 2. Slices and order
+## 1. Item R — Test Reporting menu (nearest to done)
 
-### Track 1 — SSO (feature/sso)
-1. **S1: OIDC core** — authlib pinned (exact version + hash verification
-   like export deps); providers table + users additive columns; code flow
-   with mandatory PKCE/state/nonce; subject-ID linking; group/role mapping
-   with mandatory preview; break-glass local admin + lockout test.
-2. **S2: Entra ID + Google presets** — configuration, not code: tenant
-   restriction, `hd` validation, overage-claim treated as no-groups.
-3. **S3: LDAP** — blocked on owner's LGPL license decision for ldap3.
-   LDAPS/StartTLS only, objectGUID/entryUUID linkage, RFC 4515 escaping.
-4. **S4: SAML** — blocked on the xmlsec packaging decision (see gate
-   evidence below). Signed assertions required, persistent NameID,
-   no IdP-initiated SSO in v1.
-5. **S5: hardening + acceptance** — item-27 negative tests per provider,
-   account-takeover-negative test, token-invalidation regression,
-   stand-in provider matrix on the VM (Keycloak, OpenLDAP/Samba),
-   labelled "stand-in, not live-provider accepted".
+Implemented on the mainline (see CHANGELOG): five starter report slices
+with filters/CSV, saved private filter sets, run rollups for trends,
+custom report builder, PDF/DOCX/XLSX export with pinned deps, scheduled
+reports with retention pruning and render-browser hardening.
 
-Dependencies: authlib pin decision (changelog check below); owner LGPL
-decision for ldap3; xmlsec/lxml packaging decision for SAML. Effort:
-S1 largest (schema + flows + admin UI + preview), roughly 40–50% of the
-track; S3/S4 medium; S2/S5 small-to-medium. Cut-if-slips: S2 presets
-(generic OIDC still works), S5 matrix breadth — never the negative tests.
+Remaining slices:
+- **R1: evidence closure** — verify every report type's browser tests
+  exist and pass on the RC head; close any acceptance gaps found.
+- **R2: performance evidence** — rollups validated against a
+  large-shape seeded database (the 5000-row disclosure honesty check).
+- **R3: documentation** — user manual sections verified against the
+  shipped UI (screenshots current).
 
-### Track 2 — Collections (feature/collections)
-1. **C1 (slice 1, owner-approved shape): product-defined collections,
-   sequential only, run-now only, Katalon members only** — two tables +
-   CHECK constraints, picker reuse, fan-out via existing unit-run
-   machinery, ordering via parent collector tick. No dispatcher hot-path
-   change.
-2. **C2: parallel mode + capacity warning (A4, 1h configurable).**
-3. **C3: collections as schedule targets (A5) + overlap policy.**
-4. **C4: suite generalization** — `suites.framework` backfill migration
-   with ISS-025-pattern resolution-identity proof; mixed-framework
-   rejected (A2); item_id references with CHECK.
-5. **C5: plan polymorphism + Plan.parallelism real semantics** — includes
-   the A3 migration backfilling existing plans to parallel with an
-   explicit mode; two-level fan-out aggregation.
+Dependencies: none. Effort: small — the code exists; this is proof work.
+**Done definition:** report browser-test files green in the serial
+suite; export round-trips (PDF/DOCX/XLSX) verified byte-nonempty with
+correct MIME on the installed evidence instance; retention pruning
+tested incl. the cap-pause path; no open correctness findings in the
+ledger.
 
-Dependencies: none outside the repo for C1–C3; C4/C5 depend on C1 schema
-settling. Effort: C1 small (machinery reuse), C4/C5 medium (migration
-proofs are the cost). Cut-if-slips: C5 parallelism enforcement (ships
-cosmetic with documentation) — never the migration correctness proofs.
+## 2. Item S — SSO and auth
 
-### Track 3 — Universal Test Tab (feature/universal-test-tab)
-Design with open decisions is in
-`docs/universal-test-tab-design.md`. Implementation starts only after
-owner decisions there. Depends on collections C4 (framework-neutral
-suite references) for full value but slice 1 is independently useful.
+Done so far (on branches, tests green): OIDC providers schema + flow core
+(11), authlib integration with discovery/PKCE/JWKS (8), break-glass guard
+(4), account linking/provisioning with takeover-negatives (5), login
+routes (7); SAML validation module with 16 negative tests; ldap3 pinned.
 
-### Track 4 — CI ingestion (feature/ci-ingestion)
-1. **I1: push ingestion for Jenkins** — ingest endpoint with dedicated
-   `ingest` token scope, provenance_json schema (D1), CI identity tuple
-   (system, job, build, attempt — D3), JUnit artifact parsing,
-   status-only push (D7), D8 safety bounds (HTTPS-only, archive-bomb
-   limits, member/nesting caps, per-token rate limit), 14-day token
-   expiry warning, ingestion log in System health, Jenkins snippet docs.
-2. **I2: Azure DevOps** — Runs-API-shaped payloads accepted alongside
-   JUnit, ADO pipeline task snippet.
+Remaining slices:
+- **S1-complete: group/role mapping with mandatory preview; lockout
+  integration tests; admin UI for provider management.**
+- **S2: Entra ID + Google presets** — configuration, not code.
+- **S3: LDAP** — ldap3 pinned, license owner-confirmed; LDAPS/StartTLS
+  only, objectGUID/entryUUID linkage, RFC 4515 escaping.
+- **S4: SAML integration** — the validation module exists; remaining:
+  SP metadata generation, IdP config UI, login flow wiring, the
+  SLO/attribute-mapping decisions.
+- **S5: hardening + acceptance** — stand-in matrix (Keycloak, OpenLDAP)
+  on the VM labelled "stand-in, not live-provider accepted"; the
+  tool-based layered security review (below) covering all SSO code.
 
-Dependencies: none outside the repo; the endpoint reuses api_tokens
-machinery and the import dedup/confirm contract. Effort: I1 medium
-(endpoint + bounds + docs), I2 small-medium. Cut-if-slips: I2 —
-never the D8 bounds.
+Dependencies: S3 unblocked (ldap3 confirmed); S4 unblocked (signxml
+chosen). Effort: S1-completion + S4 are the large remainder; S2 small;
+S3/S5 medium. Cut-if-slips: S2 presets, S5 matrix breadth — never
+negative tests.
+**Done definition:** per-provider negative-test suites green; mapping
+preview mandatory-path browser test; break-glass + lockout integration
+tests pass; stand-in login demonstrated end-to-end on the VM for OIDC
+and LDAP at minimum; layered security review report ledgered with
+residual risk; upgrade test proving local-account coexistence.
 
-## 3. Test strategy (all tracks)
+## 3. Item U — unified Test Tab including collections
 
-- Failing test first, then implementation, per repo convention.
-- Full serial SQLite suite green on every merge; PostgreSQL suite runs
-  as experimental evidence only (PG stays experimental in 2.8.0).
-- Browser tests for every new UI surface; accessibility at the existing
-  admin-form standard.
-- Migration: upgrade tests on real-shape database copies; downgrade
-  wording in the manual where data loss exists.
-- Every track's final gate: fresh install + 2.7.0 upgrade evidence
-  rehearsal on clean guests, then full evidence on the release candidate.
+Done so far: collections schema foundation (5) + C1 service layer (10)
+on `feature/collections`; UTT owner decisions recorded (U1a–U4a).
 
-## 4. Cross-track dependencies
+Remaining slices:
+- **U1 (C1-complete): collection picker/UI wiring; run fan-out via
+  unit-run machinery; ordering via parent collector tick.**
+- **U2 (C2/C3): parallel mode + capacity warning; collections as
+  schedule targets with overlap policy.**
+- **U3 (C4): suite generalization — `suites.framework` backfill with
+  ISS-025-pattern resolution-identity proof; item_id CHECK constraints.**
+- **U4 (C5): plan polymorphism + real parallelism semantics with the
+  A3 migration backfill.**
+- **U5 (tab): tree view consuming the decisions — suite/collection run
+  actions only (U1a), single payload (U4a) with a large-repo measurement
+  as an acceptance item, product collections badged alongside .tsc (U2a),
+  no ad-hoc multi-select (U3a).**
 
-- SAML packaging decision gates S4 only.
-- UTT consumes collections' framework-neutral references for its full
-  form; order therefore: collections C1–C4 can run parallel to SSO;
-  UTT design decisions can be made in parallel now.
-- All three share: no overlap in schema namespaces (auth_* vs
-  collection* vs test-tab additive columns) — migration ordering is by
-  merge order, alembic chain resolved at merge time.
+Dependencies: U5 tree consumes U3's framework-neutral references for
+full value; U1 independently useful. Effort: U1 small-medium, U3/U4
+medium (migration proofs are the cost), U5 medium. Cut-if-slips: U4
+parallelism enforcement — never migration correctness proofs.
+**Done definition:** collection CRUD + fan-out browser tests green;
+sequential ordering proven by execution timestamps in test; migration
+proof tests (backfill identity, CHECK rejection) pass on real-shape db
+copies; tab tree browser test incl. keyboard/screen-reader semantics at
+the existing admin standard; large-repo payload measurement ledgered.
 
-## 5. Evidence plan (rehearsal → RC)
+## 4. Item I — CI ingestion (eight systems, owner-expanded 2026-11-30)
 
-**Rehearsal now (on `504b3a67`-lineage installer):** build installer on
-frozen head; second clean Linux guest — fresh install, service systemd
-units, HTTPS self-signed, 2.7.0 upgrade with new packages, 2.7.0-encrypted
-secret still decrypts; then clean Windows guest (never a guest that may
-have held the Katalon key without asking). Recorded in the ledger with
-counts, hashes, free disk.
-**Full evidence on the release candidate:** same matrix repeated on the
-final RC build, plus tests/e2e-ui against the installed instance, plus
-the full serial suite on the RC head. Numbers replace rehearsal numbers
-in the release evidence pack; rehearsal exists to de-risk installer
-breakage early.
+Scope: Jenkins, Azure DevOps, GitHub Actions, GitLab CI, CircleCI,
+TeamCity, Bitbucket Pipelines, Harness. Design detail in
+`docs/ci-ingestion-design.md` — one CI-neutral push endpoint plus an
+official cross-platform ingestion client that auto-detects the CI from
+environment variables and fills provenance. **Order: Jenkins first,
+then Azure DevOps, then the remaining six.**
 
-## 6. Consolidated security review — schedule
+Slices:
+- **I1: endpoint + client core** — ingest endpoint with `ingest` token
+  scope, provenance_json schema, CI identity tuple (system, job, build,
+  attempt), JUnit artifact parsing, status-only push, D8 bounds
+  (HTTPS-only, archive-bomb limits, member/nesting caps, per-token rate
+  limit), 14-day token expiry warning, ingestion log in System health.
+  The client: single binary/python zipapp, zero deps, auto-detection.
+- **I2: Jenkins** — tested snippet, env-var mapping table, failed-build
+  handling (step must still run — post/always semantics), status-only
+  push; real pipeline evidence on a VM Jenkins.
+- **I3: Azure DevOps** — same deliverables; Runs-API-shaped payloads
+  accepted alongside JUnit.
+- **I4–I9: GitHub Actions, GitLab CI, CircleCI, TeamCity, Bitbucket,
+  Harness** — same deliverables each; real pipelines where the CI can
+  run on a VM (Jenkins, GitLab Runner); everything else labelled
+  "stand-in, not live accepted".
 
-Scope: SAML validation module (`testorchestrator/saml_sp.py`), OIDC
-flows (S1), CI push-ingest endpoint and D8 bounds. Timing: **after S4
-and I1 land, before the RC branch is cut** — findings must be fixable
-without re-running release evidence. Target date: **2026-12-19**
-(concrete anchor; adjust with the RC date).
+Dependencies: none outside the repo; reuses api_tokens + the import
+dedup/confirm contract. Effort: I1 medium-large (endpoint + client),
+I2/I3 medium each (first-of-kind deliverable shape), I4–I9 small each
+once the pattern exists — total track is the largest of the four.
+Cut-if-slips: I6–I9 (TeamCity/Bitbucket/Harness/CircleCI snippets ship
+as documented-but-stand-in) — never the D8 bounds or the Jenkins/ADO
+live evidence.
+**Done definition:** fixture-based mapping tests per CI green; Jenkins
+live-pipeline ingestion demonstrated on the VM with a failing-before-
+publication build visible in the ingestion log; D8 bounds tests green
+(oversize, bomb, nesting, rate); client auto-detection tested per CI
+env-var fixture; snippets copy-paste-verified; security review coverage
+of endpoint + client ledgered.
 
-Method (owner decision 2026-11-30): the previously planned independent
-human review is replaced by a **tool-based layered review** — it is not
-an independent review and must not be called one. Layers:
-1. Static analysis over the security-sensitive modules (SAML/OIDC/
-   ingest): bandit + semgrep rule sets for XML signature, XML parsing,
-   and OAuth/OIDC misuse — clean or every finding dispositioned.
-2. Dependency/CVE scanning of the pinned security dependency set
-   (signxml, authlib, joserfc, cryptography, lxml, ldap3) with results
-   recorded in the evidence pack.
-3. The negative-test suites as executable specifications — SAML's 16
-   wrapping/replay/parser-differential tests, OIDC state/nonce/PKCE/
-   linking negatives, ingest D8 bounds tests — all green on the RC head.
-4. Checklist-driven self-review against OWASP SAML Security Cheat
-   Sheet and the OAuth 2.0 Security Best Current Practice, each item
-   marked conforming / not-applicable / deviation-with-rationale,
-   signed by the author and countersigned by the owner.
+## 5. Tool-based layered security review (owner-defined 2026-11-30)
+
+Not an independent review and never called one. Seven elements, all
+required, covering: SAML validation module, OIDC flows, LDAP bind logic,
+the ingest endpoint AND the ingestion client:
+1. **Threat model** — assets, actors, trust boundaries per feature;
+   written before the review passes begin.
+2. **Static analysis + pip-audit** — bandit/semgrep over the security
+   modules; pip-audit over every new pin with advisories recorded and
+   dispositioned.
+3. **Standards checklists** — OWASP SAML cheat sheet, OAuth 2.0 BCP,
+   LDAP injection (RFC 4515) coverage, each item conforming / n-a /
+   deviation-with-rationale.
+4. **Attack corpora + fuzzing** — known SAML/OIDC attack-xml corpora
+   replayed against the validators; fuzz the ingest endpoint's archive
+   and XML parsing.
+5. **A fresh-context separate review pass** — a reviewer (human or
+   agent) with no prior context on the implementation reviews the
+   threat model against the code as-written, not as-intended.
+6. **Dynamic stand-in checks** — Keycloak/OpenLDAP stand-ins on the VM:
+   token tampering, replay, wrong-audience attempts observed failing.
+7. **Report with residual risk** — findings, dispositions, what remains
+   exposed and why it is acceptable; ledgered before the RC cut.
+
+Timing: after S4/I1 land, before the RC branch — target 2026-12-19.
+
+## 6. Order and dependencies summary
+
+1. 2.7.0 baseline matrix reproduction + downgrade guard (evidence
+   integrity — in progress).
+2. R (reporting evidence closure) and S-completion — parallelizable.
+3. U (collections then tab); I in parallel from I1 once S is done.
+4. Security review window, then RC evidence.
+
+Cross-item: U5 needs U3; I has no feature dependencies; S and U share
+only migration-ordering concerns resolved at merge time.
