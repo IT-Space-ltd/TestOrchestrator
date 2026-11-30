@@ -42,3 +42,22 @@ class ExternalIdentity(db.Model):
     last_login_at = db.Column(db.DateTime(timezone=True), nullable=True)
     user = db.relationship("User", backref=db.backref(
         "external_identities", cascade="all, delete-orphan"))
+
+class SsoProvider(db.Model):
+    """External identity provider configuration. client_secret is NEVER
+    stored inline — secret_ref names the entry in the encrypted secret
+    store. Mapping config is JSON: claim names for groups/role/projects;
+    the mapping-preview evaluates drafts before saving (mandatory)."""
+
+    __tablename__ = "sso_providers"
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    type = db.Column(db.String(8), nullable=False)  # oidc|ldap|saml
+    name = db.Column(db.String(128), nullable=False)
+    enabled = db.Column(db.Boolean, nullable=False, default=False)
+    issuer = db.Column(db.String(512), nullable=False, default="")
+    client_id = db.Column(db.String(256), nullable=False, default="")
+    secret_ref = db.Column(db.String(128), nullable=False, default="")
+    preset = db.Column(db.String(32), nullable=False, default="")  # entra|google|generic
+    mapping_json = db.Column(db.Text, nullable=False, default="{}")
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow)
+
