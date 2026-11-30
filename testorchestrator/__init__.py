@@ -125,6 +125,8 @@ def create_app(config_object=Config) -> Flask:
     app.register_blueprint(auth_bp)
     app.register_blueprint(main_bp)
     app.register_blueprint(system_bp)
+    from .sso_routes import bp as sso_bp
+    app.register_blueprint(sso_bp)
     app.register_blueprint(portal_bp)
     app.register_blueprint(api_bp)
     csrf.exempt(api_bp)
