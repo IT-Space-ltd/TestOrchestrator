@@ -28,10 +28,12 @@ def _run_cleanup(target):
 
 
 def test_removes_only_recorded_workdir(tmp_path):
-    work = tempfile.mkdtemp(prefix="to-work-")
-    evid = tempfile.mkdtemp(prefix="to-evid-")
-    other = tempfile.mkdtemp(prefix="to-work-other-")
-    unrelated = tempfile.mkdtemp(prefix="unrelated-")
+    # The snippet under test hardcodes /tmp/to-work-* — the dirs must
+    # be rooted there explicitly, not wherever TMPDIR points.
+    work = tempfile.mkdtemp(prefix="to-work-", dir="/tmp")
+    evid = tempfile.mkdtemp(prefix="to-evid-", dir="/tmp")
+    other = tempfile.mkdtemp(prefix="to-work-other-", dir="/tmp")
+    unrelated = tempfile.mkdtemp(prefix="unrelated-", dir="/tmp")
     r = _run_cleanup(work)
     assert r.returncode == 0
     assert not os.path.exists(work)            # the attempt dir is gone

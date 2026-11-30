@@ -112,8 +112,18 @@ def test_sigint_kills_descendant_too(tmp_path):
     Path(env["TMPDIR"]).mkdir()
     proc = subprocess.Popen([str(run)], env=env,
                             start_new_session=True)
-    time.sleep(1.4)
-    gc = int(outfile.read_text().split(":")[1])
+    # Poll for the grandchild pid file — a fixed sleep races the payload
+    # extraction under load.
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        try:
+            gc = int(outfile.read_text().split(":")[1])
+            break
+        except (OSError, ValueError, IndexError):
+            time.sleep(0.2)
+    else:
+        proc.kill(); proc.wait()
+        raise AssertionError("install.sh never wrote the grandchild pid")
     proc.send_signal(signal.SIGINT)
     proc.wait(timeout=30)
     assert not list(Path(env["TMPDIR"]).iterdir()), "dir not cleaned"
@@ -143,8 +153,18 @@ def test_term_ignoring_child_is_killed(tmp_path):
     Path(env["TMPDIR"]).mkdir()
     proc = subprocess.Popen([str(run)], env=env,
                             start_new_session=True)
-    time.sleep(1.4)
-    gc = int(outfile.read_text().split(":")[1])
+    # Poll for the grandchild pid file — a fixed sleep races the payload
+    # extraction under load.
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        try:
+            gc = int(outfile.read_text().split(":")[1])
+            break
+        except (OSError, ValueError, IndexError):
+            time.sleep(0.2)
+    else:
+        proc.kill(); proc.wait()
+        raise AssertionError("install.sh never wrote the grandchild pid")
     proc.send_signal(signal.SIGTERM)
     proc.wait(timeout=30)
     # sleep has no TERM handler -> dies on TERM (grandchild assertion)
