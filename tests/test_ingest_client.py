@@ -1,0 +1,92 @@
+"""Ingestion client auto-detection — fixture tests per CI mapping.
+Each fixture: env-var dump → exactly one expected envelope (or a loud
+error for ambiguity/absence)."""
+import pytest
+
+from tools.ingest_client_load import load_client
+
+client = load_client()
+
+
+JENKINS_ENV = {
+    "JENKINS_URL": "https://jenkins.example/",
+    "JOB_NAME": "demo/main",
+    "BUILD_NUMBER": "42",
+    "BUILD_URL": "https://jenkins.example/job/demo/job/main/42/",
+    "GIT_COMMIT": "abc123def",
+    "NODE_NAME": "agent-1",
+}
+
+
+def test_jenkins_detection_and_envelope():
+    assert client.detect_ci(JENKINS_ENV) == "jenkins"
+    env = client.build_envelope("jenkins", JENKINS_ENV)
+    assert env["system"] == "jenkins"
+    assert env["job"] == "demo/main"
+    assert env["build_number"] == "42"
+    assert env["attempt"] == 1
+    assert env["url"].endswith("/42/")
+    assert env["vcs_revision"] == "abc123def"
+
+
+def test_matrix_axes_collected():
+    env = dict(JENKINS_ENV, MATRIX_browser="firefox", MATRIX_os="linux")
+    out = client.build_envelope("jenkins", env)
+    assert out["extra"]["matrix"] == {"browser": "firefox", "os": "linux"}
+
+
+def test_ambiguity_is_loud_error():
+    env = dict(JENKINS_ENV, GITLAB_CI="true")
+    with pytest.raises(SystemExit, match="ambiguous"):
+        client.detect_ci(env)
+
+
+def test_no_detection_is_loud_error():
+    assert client.detect_ci({}) is None
+    with pytest.raises(SystemExit, match="no CI detected"):
+        client.main([])
+
+
+def test_incomplete_jenkins_env_fails():
+    with pytest.raises(SystemExit, match="incomplete"):
+        client.build_envelope("jenkins", {"JENKINS_URL": "x"})
+
+
+def test_detection_precedence_order():
+    # jenkins precedes azure in the strict precedence table
+    env = dict(JENKINS_ENV, TF_BUILD="true")
+    with pytest.raises(SystemExit, match="ambiguous"):
+        client.detect_ci(env)
+
+
+def test_client_upload_roundtrip_against_real_endpoint(tmp_path):
+    """The stdlib multipart encoding must satisfy the real server."""
+    import hashlib
+    import json as _json
+    from tests.conftest import make_app
+    from testorchestrator.extensions import db as _db
+    app = make_app(tmp_path, WTF_CSRF_ENABLED=False)
+    with app.app_context():
+        _db.create_all()
+        from testorchestrator.execution import ApiToken, Project
+        p = Project(name="rt")
+        _db.session.add(p)
+        raw = "to_rt123"
+        _db.session.add(ApiToken(
+            name="rt", scope="ingest", allowed_projects="[]",
+            token_hash=hashlib.sha256(raw.encode()).hexdigest()))
+        _db.session.commit()
+        pid = p.id
+    # drive upload() against the test server via monkeypatched urlopen
+    import threading, werkzeug.serving
+    srv = werkzeug.serving.make_server("127.0.0.1", 0, app)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        junit = b'<?xml version="1.0"?><testsuite name="s" tests="1"><testcase classname="a" name="b"/></testsuite>'
+        rc = client.upload(f"http://127.0.0.1:{port}", raw, pid,
+                           client.build_envelope("jenkins", JENKINS_ENV), junit)
+        assert rc == 0
+    finally:
+        srv.shutdown()

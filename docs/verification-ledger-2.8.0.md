@@ -835,3 +835,19 @@ Suite: tests/test_ingest_api.py **11/11** failing-first-then-green;
 regression 27 passed (api_ci + migration chain + structural head tests).
 NOT yet done in this slice: zip archives, client zipapp, Jenkins
 snippet + real pipeline evidence.
+
+## 2026-12-01 — Jenkins slice batch 2: ingestion client
+
+tools/ingest-client/to_ingest.py — zero-dependency stdlib client:
+strict-precedence detection (8 systems ordered per design; ambiguity =
+loud SystemExit, never a guess), Jenkins envelope builder (JOB_NAME /
+BUILD_NUMBER / BUILD_URL / GIT_COMMIT / NODE_NAME + MATRIX_* axes into
+extra, attempt=1 since Jenkins rebuilds are new build numbers),
+stdlib multipart upload with server-reject loudness, client-side size
+cap mirror, --dry-run support, status-only mode wired. Suite:
+tests/test_ingest_client.py **7/7** including a live roundtrip — the
+client's stdlib multipart encoding accepted by the real endpoint
+in-process. Honesty note: tests and implementation landed in one batch
+for the detection module; the roundtrip test is the meaningful
+integration proof. NOT yet done: zipapp packaging, other seven systems'
+builders, Jenkins snippet, real pipeline evidence.
