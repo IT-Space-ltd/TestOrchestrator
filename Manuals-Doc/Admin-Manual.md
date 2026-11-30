@@ -1286,6 +1286,15 @@ visibility updates immediately.
 | `data/` (the rest) | Evidence files (`imported-evidence/`, `remote-runs/`), `licence.json`, `certs/`, `secret.key`, and binding worktrees. Example: without `secret.key`, stored credentials cannot be decrypted. |
 | `config/` | `web.env`, Buildbot credentials, and `master.cfg`. Example: without these, services cannot start with the same wiring after a restore. |
 
+> **Invoking toctl on a packaged install:** no `toctl` binary is on
+> PATH. Run it as a module with the installed venv interpreter:
+> `sudo PYTHONPATH=/opt/testorchestrator /opt/testorchestrator/venv/bin/python -m testorchestrator.cli backup --to <dir>`
+> (substitute `recover`, etc.). **SQLite/WAL caution:** restore the
+> database as a consistent triplet (`testorchestrator.db` plus any
+> `.db-shm`/`.db-wal` from the same backup) — never mix files from
+> different epochs; quiesced backups (services stopped) contain no
+> live WAL and are the safe default.
+
 `toctl backup --to <dir>` produces `backup-<timestamp>.tar.gz` of the
 instance dir + cert dir (atomic: `.part` renamed on success; newest
 N retained) **[verified]**. For a hot backup of the SQLite file use a

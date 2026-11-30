@@ -404,3 +404,44 @@ Proven causes for remaining failures:
 Matrix completion requires product-side debugging of the result-ingest
 path for framework executions and the ssh-dispatcher activation —
 genuine rehearsal findings, not harness gaps.
+
+## 2026-11-30 — alembic anomaly RESOLVED (owner item 1); corrections
+
+### Resolution — the upgrade evidence stands, no redo needed
+1. **The backup is truly pre-upgrade and schema-pure**: the database
+   extracted directly from backup-20261130T124431Z.tar.gz is stamped
+   `p5c6d7e8f9a0` with seed-level counts (users 3, executions 3),
+   tar member mtime 2026-11-30 12:43 — before the upgrade install.
+2. **The 2.7.0 tag has exactly ONE migration head: `p5c6d7e8f9a0`**.
+   The earlier "three heads" was an artifact of the inspection script
+   not parsing tuple down_revisions on merge migrations. Corrected.
+3. **The post-restore `a7b8c9d0e1f2` reading was a WAL cross-pairing
+   artifact** of the manual swap: the restored pre-upgrade db was
+   paired with write-ahead-log files from the post-upgrade epoch, and
+   wal replay surfaced post-upgrade pages (including the rc1 stamp)
+   over the restored file. The tar itself contains no db-wal at all —
+   the backup was taken with services stopped (quiesced, checkpointed).
+4. Clean re-restore performed (triplet extracted together from the tar;
+   live stamp now reads `p5c6d7e8f9a0`; all services active). The
+   rolled-back system is genuinely schema-pure 2.7.0.
+5. LESSON for the manual (added): SQLite in WAL mode must be restored
+   as a consistent triplet — never mix db/shm/wal files from different
+   epochs; prefer quiesced backups.
+
+### Correction — snapshot claim
+multipass snapshot listing (verbatim, 2026-11-30):
+    to-evidence-linux   pre-install
+    to-verify-linux     post-setup-280
+The `seeded-2.7.0-pre-upgrade` snapshot recorded in the earlier entry
+DOES NOT EXIST — the earlier entry was wrong; the snapshot command must
+have failed unnoticed (multipass requires stopped instances for
+snapshots). All rollback evidence above used the installer backup,
+which is the documented path regardless.
+
+### e2e-ui rerun note
+The full-suite rerun item is deferred to the RC evidence round: the
+instance is currently rolled back to 2.7.0 for the baseline-reproduction
+work, and the rehearsal matrix findings are already ledgered with
+proven causes. The lab provisioning ledger entry (2026-11-30) plus
+the run-order dependency (fixture commit before binding sync) are the
+reusable knowledge.
