@@ -123,7 +123,21 @@ Scope: SAML validation module (`testorchestrator/saml_sp.py`), OIDC
 flows (S1), CI push-ingest endpoint and D8 bounds. Timing: **after S4
 and I1 land, before the RC branch is cut** — findings must be fixable
 without re-running release evidence. Target date: **2026-12-19**
-(concrete anchor; adjust with the RC date). Reviewer: **owner to
-nominate** — must be someone who did not write the module (external
-reviewer or a developer independent of this work); the author cannot
-meaningfully review their own security code.
+(concrete anchor; adjust with the RC date).
+
+Method (owner decision 2026-11-30): the previously planned independent
+human review is replaced by a **tool-based layered review** — it is not
+an independent review and must not be called one. Layers:
+1. Static analysis over the security-sensitive modules (SAML/OIDC/
+   ingest): bandit + semgrep rule sets for XML signature, XML parsing,
+   and OAuth/OIDC misuse — clean or every finding dispositioned.
+2. Dependency/CVE scanning of the pinned security dependency set
+   (signxml, authlib, joserfc, cryptography, lxml, ldap3) with results
+   recorded in the evidence pack.
+3. The negative-test suites as executable specifications — SAML's 16
+   wrapping/replay/parser-differential tests, OIDC state/nonce/PKCE/
+   linking negatives, ingest D8 bounds tests — all green on the RC head.
+4. Checklist-driven self-review against OWASP SAML Security Cheat
+   Sheet and the OAuth 2.0 Security Best Current Practice, each item
+   marked conforming / not-applicable / deviation-with-rationale,
+   signed by the author and countersigned by the owner.
