@@ -307,3 +307,34 @@ settings, backup pages, reports/chart filters/share links, accessibility.
 
 For the RC evidence: seed the lab via host_seed.py first (as the suite
 documentation prescribes), and expect the infra matrix to exercise fully.
+
+## 2026-11-30 — e2e-ui lab provisioning requirements (rehearsal-discovered)
+
+The infrastructure matrix (test_04/05/06) requires operator-provisioned
+lab assets the suite does not create. Discovered in rehearsal, in order:
+
+1. **Katalon fixture repo** at `/var/lib/testorchestrator/fixture` on
+   the install host: a git repo (branch `master`) with `P.prj`,
+   `Test Suites/TS1.ts` referencing three cases TC1–TC3, and
+   `Test Suites/TSC1.tsc`. Builder script used in rehearsal recorded
+   in shell history; the shape comes from tests/test_discovery_acceptance.py.
+2. **Worker target VM** reachable over ssh with key auth
+   (`TO_VM_HOST/TO_VM_KEY`), AND a python3.12 runtime at `/opt/py312`
+   — the worker bundle's wheels carry only 3.9–3.12 ABI tags and
+   Ubuntu 26.04 ships python 3.14. IMPORTANT: the runtime must be
+   extracted with the real directory layout (bin/ at top level) —
+   a symlinked bin/ breaks python's home resolution and venv creation
+   fails with `sys.base_prefix = '/install'`.
+3. **SSH keys on BOTH guests** (the suite self-seeds framework
+   inventory over ssh via TO_APP_HOST/TO_APP_KEY).
+4. Env for the full run: TO_UI_BASE_URL, TO_VM_HOST, TO_VM_MASTER
+   (the controller's external PB endpoint — the guest IP, not the
+   default host-bridge), TO_APP_HOST/USER/KEY, TO_APP_ENV_FILE
+   (/etc/testorchestrator/web.env on a packaged install).
+5. Harness defect found and fixed (4adecd2e): the worker-install
+   idempotency guard false-passed on the substring 'connected' inside
+   'has not connected' — the install never ran in early rehearsal runs.
+
+Focused verification after provisioning: test_04+test_05 = **8 passed,
+0 failed** — real sync discovery of TS1/TSC1, real worker install and
+PB attachment on the VM.
