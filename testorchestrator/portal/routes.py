@@ -416,6 +416,20 @@ def reports():
         plain_form=PlainForm())
 
 
+
+def _export_dependency_guard(import_error, fmt):
+    """Missing export dependencies are a deployment/incomplete-install
+    condition, never an opaque 500: audit honestly and return a clean 503
+    with an actionable message."""
+    record_audit(current_user.username, "report.export",
+                 f"{fmt} unavailable: missing dependency {import_error}")
+    abort(503, description=(
+        f"{fmt.upper()} export is unavailable because an export dependency "
+        f"failed to import ({import_error}). The installation is incomplete "
+        "or corrupted — reinstall or repair the application packages. This "
+        "incident was audited."))
+
+
 @portal_bp.route("/reports/export/pdf", methods=["POST"])
 @login_required
 def export_report_pdf():
@@ -440,7 +454,10 @@ def export_report_pdf():
                 candidate, current_user):
             active_definition = candidate
     try:
-        from ..reporting.exports import build_pdf
+        try:
+            from ..reporting.exports import build_pdf
+        except ImportError as _dep_exc:
+            _export_dependency_guard(_dep_exc, "pdf")
         from .. import usertz as _utz
         submitted_uploads = _submitted_chart_images(request.form)
         if len(submitted_uploads) > expected_charts:
@@ -488,7 +505,10 @@ def export_report_docx():
                 candidate, current_user):
             active_definition = candidate
     try:
-        from ..reporting.exports import build_docx
+        try:
+            from ..reporting.exports import build_docx
+        except ImportError as _dep_exc:
+            _export_dependency_guard(_dep_exc, "docx")
         from .. import usertz as _utz
         submitted_uploads = _submitted_chart_images(request.form)
         if len(submitted_uploads) > expected_charts:
@@ -538,7 +558,10 @@ def export_report_xlsx():
                 candidate, current_user):
             active_definition = candidate
     try:
-        from ..reporting.exports import build_xlsx
+        try:
+            from ..reporting.exports import build_xlsx
+        except ImportError as _dep_exc:
+            _export_dependency_guard(_dep_exc, "xlsx")
         from .. import usertz as _utz
         submitted_uploads = _submitted_chart_images(request.form)
         if len(submitted_uploads) > expected_charts:
