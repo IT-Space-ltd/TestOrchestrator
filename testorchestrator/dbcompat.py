@@ -101,3 +101,40 @@ def sqlite_database_path(uri: str):
         return None
     from pathlib import Path
     return Path(database)
+
+
+def _force_pg_session_tz_utc(dbapi_connection, _connection_record):
+    """Pin PostgreSQL sessions to UTC at connect time.
+
+    psycopg returns ``timestamptz`` values in the *session* time zone, and
+    SQL-side ``extract``/``date_trunc`` bucketing uses it too. The product's
+    storage invariant is naive-UTC wallclock semantics (SQLite behaviour), so
+    a non-UTC session zone shifts both read representations and aggregation
+    results. Pinning the session to UTC keeps PostgreSQL aligned with that
+    invariant. Non-PostgreSQL drivers are untouched.
+    """
+    module = type(dbapi_connection).__module__
+    if not module.startswith(("psycopg", "pg8000")):
+        return
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("SET TIME ZONE 'UTC'")
+    finally:
+        cursor.close()
+    # psycopg runs an implicit transaction and SQLAlchemy rolls back after
+    # connect, which undoes the SET. Committing makes the pin durable.
+    try:
+        dbapi_connection.commit()
+    except Exception:
+        pass
+
+
+def install_postgres_session_handling():
+    """Register the UTC session pin on all SQLAlchemy engines (idempotent)."""
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+    if not event.contains(Engine, "connect", _force_pg_session_tz_utc):
+        event.listen(Engine, "connect", _force_pg_session_tz_utc)
+
+
+install_postgres_session_handling()

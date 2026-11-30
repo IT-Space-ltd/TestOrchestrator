@@ -132,3 +132,24 @@ opening the details first. Product visibility logic verified correct
 **Serial suite output note:** `pytest -q` dot output is small enough to
 sit in the block buffer until late in the run — a quiet log is not a hang;
 check CPU before concluding.
+
+## PostgreSQL discrepancy record (owner item 5)
+
+The focused PostgreSQL runs (report rollup, dispatch locks, migration chain)
+passed. The **full** serial suite against PostgreSQL 18.6 (old VM,
+`e997c54e`) had **62 failures and 8 errors** — the focused scope simply
+never exercised the failing paths. Categorized in
+`docs/postgresql-verification-e997c54e.md`. Lesson recorded: focused-pass
+never implies full-suite-pass; only full serial counts are reported as
+suite results.
+
+## /tmp tmpfs root cause (both VMs)
+
+`Disk quota exceeded (os error 122)` on the old VM was **not** a user
+quota: Ubuntu 26.04 mounts `/tmp` as a **2 GB tmpfs** (`usrquota` flag —
+tmpfs enforces its size limit as EDQUOT, which Python reports as "Disk
+quota exceeded"). pytest temp dirs (`/tmp/pytest-of-ubuntu`, 1.6 GB)
+filled it. The fresh VM has the same layout. Mitigation for all suite
+runs: `TMPDIR` and pytest `--basetemp` redirected to disk-backed
+`/home/ubuntu/pytest-tmp` in `run-suite.sh`. No quota or data-loss issue
+ever existed; free disk figures were accurate throughout.
