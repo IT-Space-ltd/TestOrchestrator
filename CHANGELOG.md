@@ -10,6 +10,31 @@ no such release-specific references remained in the tree.
 
 ### Added
 
+- **SSO: OpenID Connect login (S1, feature branch `feature/sso-oidc`).**
+  OIDC provider configuration with discovery, mandatory PKCE/state/nonce,
+  JWKS-verified ID tokens, subject-identifier account linking with explicit
+  operator confirmation for takeover-sensitive cases, break-glass local-login
+  guard (cannot lock yourself out), and login initiation/callback routes with
+  the full validation chain. authlib 1.9.10 + joserfc 1.8.0 pinned exactly
+  with license texts in the third-party notices.
+
+- **SSO: SAML service-provider validation module (feature branch
+  `feature/sso-saml`).** signxml-based validation with a 16-test negative
+  suite covering signature wrapping, parser differentials, replay,
+  wrong audience/destination/recipient, InResponseTo misuse, expiry,
+  unsigned assertions, XXE, and fail-closed encrypted assertions.
+  signxml 5.3.1 pinned exactly with license texts.
+
+- **SSO: LDAP authentication dependency pinning (feature branch
+  `feature/sso-ldap`).** ldap3 2.9.1 + pyasn1 0.5.1 pinned exactly with
+  wheel SHA-256s and LGPL-3.0/BSD-2 license texts in the notices;
+  distributed as loose replaceable files.
+
+- **Collections (C1, feature branch `feature/collections`).** Collection
+  schema foundation with CHECK constraints plus the service layer:
+  validation, CRUD, and content-hash versioning.
+
+
 - Backup/restore backend guard: restore now refuses on non-SQLite backends
   with a clear message pointing at database-native tooling (pg_dump), instead
   of risking a partially-applied transaction on foreign-key-enforcing
