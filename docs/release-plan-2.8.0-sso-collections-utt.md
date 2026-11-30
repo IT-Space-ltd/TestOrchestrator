@@ -140,6 +140,154 @@ publication build visible in the ingestion log; D8 bounds tests green
 env-var fixture; snippets copy-paste-verified; security review coverage
 of endpoint + client ledgered.
 
+## 4b. Item P — PostgreSQL support (fifth main item, owner 2026-11-30)
+
+Status: **design for owner approval — nothing built.** The audit foundation
+exists (`docs/postgresql-migration-audit.md`, findings 1–4 already fixed
+dependency-free: JSON extraction, lock handling, URI parsing, timezone
+binds). PG verification docs exist for two experimental heads. Everything
+below is the design those findings imply.
+
+### P1. Posture: optional backend, SQLite stays the default
+
+SQLite remains the default and the only zero-configuration backend —
+the single-machine install shape is the product's core deployment.
+PostgreSQL is an **optional, explicitly-configured backend** for
+multi-user/heavier deployments, selected via the existing
+`TO_DATABASE_URI` mechanism, now promoted to a documented installer/
+first-boot choice: the installer asks "embedded SQLite (default) or
+external PostgreSQL URI". No bundled PostgreSQL server — the database is
+always external/customer-operated. Driver: psycopg 3
+(`postgresql+psycopg`), pinned exactly with wheel hashes and license
+audit like every other new dependency. Configuration surface:
+`TO_DATABASE_URI` plus pool settings (`SQLALCHEMY_POOL_SIZE`,
+`SQLALCHEMY_MAX_OVERFLOW`, `SQLALCHEMY_POOL_RECYCLE` ~1800s,
+`SQLALCHEMY_POOL_PRE_PING` on) with owner-reviewed defaults documented
+in the admin manual (sizing formula already drafted in the audit doc).
+
+### P2. SQLite-specific code inventory (as audited)
+
+- `extensions.py` — sqlite3 PRAGMA hook (WAL, busy_timeout), already
+  type-gated; needs no change.
+- `dbcompat.py` — the centralization point: `json_text` (dialect-aware
+  JSON extraction), `is_lock_contention_error`, `datetime_bound`,
+  `sqlite_database_path`. All product JSON/lock/datetime binds already
+  route through it — this is the seam that makes the port tractable.
+- `updater.py` — backup/recover paths assume file-backed SQLite
+  (rejected cleanly for external DBs today — see P3).
+- `migrations/versions/q7r8s9t0u1v2` — one migration with SQLite-shaped
+  SQL (result import); audit required for the full chain on PG (P5).
+- Log-export high-water mark (audit finding 5) — insertion-id ordering
+  assumption; needs transaction-scoped snapshot semantics.
+- Buildbot state database — separate SQLite, NOT audited (audit finding
+  8); out of scope for item P v1, documented as remaining-SQLite.
+- Tests: restore-exercising tests are `sqlite_only`-marked already.
+
+### P3. Backup, restore, recover on PostgreSQL
+
+Principle: the application never reimplements database-native tooling.
+- **Backup**: `toctl backup` bundles instance data (evidence, certs,
+  secret.key, config) as today, PLUS a `pg_dump --format=custom` of the
+  application database taken through the configured URI. The dump is a
+  member of the same tar; the backup manifest records backend=postgresql
+  and the dump format version.
+- **Restore/recover**: `toctl recover` unpacks beside the original as
+  today; database restoration is `pg_restore` into an empty database —
+  never over a live one. The operator provisions the empty target
+  database; recover refuses if the target is non-empty (safety parity
+  with the SQLite refusal-to-clobber posture).
+- The in-product restore UI keeps its current honesty: on PG it already
+  refuses with a pointer to native tooling; that refusal is replaced by
+  the pg_dump/pg_restore flow only when the full chain including the
+  non-empty-target guard is implemented and tested.
+- WAL-triplet class of problems does not exist on PG; instead the
+  consistency question is dump atomicity — `pg_dump` is
+  transactionally consistent by construction, documented as such.
+
+### P4. Migration of existing SQLite installs
+
+A one-way, operator-initiated migration path `toctl migrate-to-pg
+--target <uri>`: (1) preflight — target empty, version compatible,
+driver reachable; (2) consistent SQLite snapshot (quiesced or
+online-backup API); (3) schema creation on PG via alembic upgrade to
+head — never hand-written DDL; (4) row copy in dependency order with
+type adaptation (booleans, datetimes naive-UTC→timestamptz, JSON text
+→ JSONB) through SQLAlchemy Core reflection-driven bulk inserts, not
+raw SQL; (5) sequence resets to max(id); (6) verification — row counts
+per table plus spot-checksums; report before any cutover; (7) cutover
+is a config flip + restart, the SQLite file retained untouched as the
+rollback position. Rollback = flip back; PG data written after cutover
+does not migrate back (same honesty as the downgrade position).
+Live-online migration (zero downtime) is explicitly out of scope.
+
+### P5. Alembic on both backends
+
+One migration tree serving both dialects: operations constrained to
+portable alembic primitives; the audit's portability review of the full
+chain (DateTime, booleans, constraint naming, indexes, FKs) is a
+required slice, fixing dialect-specific SQL in
+`q7r8s9t0u1v2` and anywhere else found. Gate: `alembic upgrade head`
+from empty AND from a real-shape 2.7.0 SQLite-migrated database, on
+owner-selected PostgreSQL versions (proposal: 15 and 16), plus
+downgrade-by-one-step verification. New CI-ish check: migration lint
+rejecting raw `op.execute` with SQLite-only SQL unless dialect-gated.
+
+### P6. Downgrade guard on PostgreSQL
+
+The approved downgrade guard (installer refuses or loudly requires
+explicit override when binaries go backward) is backend-neutral: it
+keys on the alembic version stamp versus the installing binaries'
+head. On PG the stamp is read through the configured URI identically.
+The guard's refuse/override contract does not change; the PG-specific
+addition is that the guard must not attempt any schema write — alembic
+has no downgrade path here either, documented identically.
+
+### P7. Test matrix: full suite and e2e-ui on PostgreSQL
+
+- Full pytest suite against PG: the suite already runs with
+  `TO_DATABASE_URI` pointed at PG (experimental evidence exists on two
+  heads); the `sqlite_only` marks partition the suite. PG suite runs
+  inside a multipass VM with a pinned PostgreSQL server — fresh VM or
+  the verify guest — with TZ-aware-read cluster fixes as they surface.
+  Target: same green bar as SQLite minus the honestly-marked
+  sqlite_only tests; every remaining failure categorized.
+- e2e-ui: the full suite runs against a PG-backed installed instance as
+  a second evidence leg of the RC matrix (same host_seed flow), not as
+  a per-commit gate.
+- Concurrency proofs: schedule claiming under parallel workers,
+  outbox/lease behavior — the behaviors SQLite approximates with
+  busy-timeouts must be demonstrated correct on PG, live.
+
+### P8. Effort and slices
+
+- **P-a: driver pin + pool config + installer choice** (small).
+- **P-b: migration-chain portability audit + fixes** (medium — 56+
+  migrations, mostly mechanical, but each needs verification).
+- **P-c: full-suite-on-PG green-bar work** (medium-large, unknowable
+  until first full run — the tz-aware read cluster is already known).
+- **P-d: backup/restore pg_dump/pg_restore chain** (medium).
+- **P-e: SQLite→PG migration tool** (medium-large — verification and
+  rollback honesty are the cost).
+- **P-f: log-export high-water redesign** (small-medium).
+- **P-g: evidence: e2e-ui PG leg + concurrency proofs** (medium).
+
+### P9. Risk assessment for the mid-December 2026 target
+
+Reading "2019-12" as the 2026-12-19 window. Honest assessment: **full
+item P inside 2.8.0 by that date is high-risk.** P-c is the classic
+long-tail item — the PG experimental runs already showed 62+8 failures
+needing categorization, and the long tail of dialect behavior (JSONB
+query planning, tz edge cases, lock semantics under real concurrency)
+does not compress. Recommended posture options for the owner:
+(a) scope item P for 2.8.0 as P-a + P-b + P-d only — installation and
+backup/restore supported, migration tool and full suite evidence slip
+to 2.8.x — labelled "experimental" in-product exactly as today;
+(b) full P in 2.8.0 with the release date slipping as required;
+(c) full P with scope cut elsewhere (I4–I9 stand-ins are the
+pre-identified slack). Recommendation: (a) — PG experimental-but-
+installable in 2.8.0, supported in 2.8.x — because the four other items
+are user-visible commitments already in motion.
+
 ## 5. Tool-based layered security review (owner-defined 2026-11-30)
 
 Not an independent review and never called one. Seven elements, all
