@@ -38,3 +38,24 @@ def count_local_admins(db_session, User, ExternalIdentity) -> int:
         if getattr(admin, "password_hash", None):
             count += 1
     return count
+
+
+def get_enforce_sso() -> bool:
+    from . import settings as settings_mod
+    return bool(settings_mod.get("sso_enforce", False))
+
+
+def set_enforce_sso(value: bool) -> None:
+    """Persist the enforce-SSO flag under the break-glass invariant —
+    enabling it is refused when no working local admin would survive;
+    disabling is always safe. Stored in the settings table so the flag
+    survives upgrades exactly like other security posture."""
+    from . import settings as settings_mod
+    from .extensions import db
+    from .models import User
+    from .sso import ExternalIdentity
+    if value:
+        n = count_local_admins(db.session, User, ExternalIdentity)
+        assert_not_orphaned(n, True)
+    settings_mod.set("sso_enforce", bool(value))
+    db.session.commit()
