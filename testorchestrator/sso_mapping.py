@@ -98,16 +98,45 @@ def evaluate_mapping(mapping: dict, claims: dict) -> MappingResult:
                          denied=False, note=note)
 
 
-def issue_preview_token(mapping: dict, claims: dict) -> str:
-    payload = _canon({"mapping": mapping, "claims": claims})
-    return hmac.new(_secret(), payload.encode(),
-                    hashlib.sha256).hexdigest()
+# S-G1: preview tokens carry a 10-minute expiry and are bound to the
+# issuing admin session. Token format: "<expiry_unix>.<hmac-hex>"; the
+# HMAC covers the canonical mapping+claims payload AND the expiry AND
+# the session id — tampering with any part invalidates the token.
+PREVIEW_TOKEN_TTL_S = 600
+
+
+def issue_preview_token(mapping: dict, claims: dict, session_id: str = "",
+                        now: float | None = None) -> str:
+    import time as _t
+    issued = now if now is not None else _t.time()
+    expiry = int(issued) + PREVIEW_TOKEN_TTL_S
+    payload = _canon({"mapping": mapping, "claims": claims,
+                      "session": session_id, "expiry": expiry})
+    sig = hmac.new(_secret(), payload.encode(), hashlib.sha256).hexdigest()
+    return f"{expiry}.{sig}"
 
 
 def verify_preview_token(token: str, mapping: dict,
-                         claims: dict) -> None:
-    expect = issue_preview_token(mapping, claims)
-    if not hmac.compare_digest(token or "", expect):
+                         claims: dict, session_id: str = "") -> None:
+    import time as _t
+    parts = (token or "").split(".", 1)
+    if len(parts) != 2 or not parts[0].isdigit():
+        raise MappingError("preview token malformed")
+    expiry, sig = int(parts[0]), parts[1]
+    if not session_id:
         raise MappingError(
-            "preview token does not match this mapping — the mapping "
-            "must be previewed exactly as saved (mandatory preview)")
+            "preview token has no session binding — tokens are issued "
+            "per admin session and cannot be used outside one")
+    payload = _canon({"mapping": mapping, "claims": claims,
+                      "session": session_id, "expiry": expiry})
+    expect = hmac.new(_secret(), payload.encode(),
+                      hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expect):
+        raise MappingError(
+            "preview token does not match this mapping+session — the "
+            "mapping must be previewed exactly as saved, in the same "
+            "session (mandatory preview)")
+    if _t.time() > expiry:
+        raise MappingError(
+            "preview token expired — preview tokens live 10 minutes; "
+            "re-run the preview before saving")

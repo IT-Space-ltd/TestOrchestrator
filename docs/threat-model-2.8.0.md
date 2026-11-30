@@ -47,13 +47,12 @@ the tool-based layered security review (release plan §5). Rows marked
 - Rotation: rotating secret.key invalidates outstanding preview tokens —
   acceptable because tokens are single-flow short-lived by design;
   documented in the admin manual.
-- **Gap S-G1 (recorded honestly): tokens currently carry no expiry and
-  no single-use marking.** A captured token remains valid for the exact
-  payload it binds. Risk is bounded: the token authorizes only re-saving
-  what was already previewed, and saving a mapping is an admin-
-  privileged operation audited in the log. Residual risk accepted for
-  S1; expiry+binding-to-admin-session is scheduled with the admin-UI
-  slice (the token will be session-bound, 10-minute expiry).
+- **S-G1 CLOSED 2026-12-01**: tokens carry a 10-minute expiry and are
+  bound to the issuing admin session — the HMAC covers mapping+claims+
+  expiry+session-id; tampering with the expiry invalidates the signature,
+  use in another session is rejected, expiry is enforced server-side.
+  Tests: tests/test_preview_token_expiry.py 5/5. The admin-UI slice
+  passes the real session id through.
 - Replay across instances: impossible — keys are per-instance.
 
 ## Threat rows — CI ingestion (design-stage)

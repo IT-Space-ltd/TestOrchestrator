@@ -65,17 +65,17 @@ def test_invalid_role_in_rule_rejected():
 
 
 def test_preview_token_roundtrip_and_binding():
-    tok = issue_preview_token(MAPPING, CLAIMS)
+    tok = issue_preview_token(MAPPING, CLAIMS, session_id="s1")
     # same mapping + claims verifies
-    verify_preview_token(tok, MAPPING, CLAIMS)
+    verify_preview_token(tok, MAPPING, CLAIMS, session_id="s1")
     # a DIFFERENT mapping must not verify — the preview is bound to
     # exactly what was shown to the admin
     with pytest.raises(MappingError):
         verify_preview_token(tok, dict(MAPPING, default_role="admin"),
-                             CLAIMS)
+                             CLAIMS, session_id="s1")
 
 
 def test_token_tampering_rejected():
-    tok = issue_preview_token(MAPPING, CLAIMS)
+    tok = issue_preview_token(MAPPING, CLAIMS, session_id="s1")
     with pytest.raises(MappingError):
-        verify_preview_token(tok + "x", MAPPING, CLAIMS)
+        verify_preview_token(tok + "x", MAPPING, CLAIMS, session_id="s1")

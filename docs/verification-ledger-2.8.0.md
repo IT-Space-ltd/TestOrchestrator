@@ -851,3 +851,19 @@ in-process. Honesty note: tests and implementation landed in one batch
 for the detection module; the roundtrip test is the meaningful
 integration proof. NOT yet done: zipapp packaging, other seven systems'
 builders, Jenkins snippet, real pipeline evidence.
+
+## 2026-12-01 — Jenkins slice batch 3 + S-G1 closure
+
+- zipapp packaging: tools/to-ingest.pyz (6321 bytes, single-file,
+  executes with correct loud failure outside CI)
+- Jenkins declarative snippet: tools/ingest-client/snippets/Jenkinsfile —
+  post-always ingestion, secret-file credential pattern, results push
+  vs status-only fallback when no results published
+- client gaps found+fixed while writing the snippet: --status-only was
+  unwired in main(), flag parsing broken; both fixed with roundtrip
+  tests (19 passed incl. audit-trail verification for status-only)
+- S-G1 CLOSED: preview tokens now carry 10-min expiry + session binding
+  (HMAC over payload+expiry+session; tampered-expiry forgery rejected).
+  tests/test_preview_token_expiry.py 5/5 failing-first-then-green;
+  pre-existing roundtrip tests updated to the session contract (NOT
+  loosened — binding semantics unchanged, now stricter).
