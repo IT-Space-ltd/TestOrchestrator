@@ -28,8 +28,8 @@ cryptography==50.0.2
 # opt-in fallback using bundled/host git via subprocess)
 dulwich==1.2.21
 requests==2.34.2
-authlib==1.9.10
-joserfc==1.8.0   # authlib transitive — pinned exactly for reproducible builds  # OIDC (2.8.0 SSO) — pinned exactly per owner gate conditions; security churn tracked
+authlib==1.9.10  # OIDC (2.8.0 SSO) — pinned exactly per owner gate conditions; security churn tracked
+joserfc==1.8.0   # authlib transitive — pinned exactly for reproducible builds
 paramiko==3.5.1
 urllib3==2.8.0
 # S3-compatible durable artifact storage (server-side only — the storage
