@@ -791,3 +791,29 @@ Combined with the green serial reporting suites (69+7 earlier, re-green
 post-merge) and retention tests incl. cap-pause, R1's done-definition is
 met: browser suites green + round-trips verified on the installed
 instance + no open correctness findings. R1 CLOSED.
+
+## 2026-12-01 — migration-stamp integrity audit (owner item 1)
+
+Verified every shipped/stamped database and artifact for renumbered or
+collision-original migration ids:
+- live evidence db (to-evidence-linux): `a7b8c9d0e1f2` — pre-merge 2.8.0
+  head, correct
+- backup-20261130T124431Z: `p5c6d7e8f9a0` — 2.7.0 head, correct
+- backup-pre-rc1-rerun: `a7b8c9d0e1f2` — correct
+- dist/packaging payloads: no branch-migration files present (the rc1
+  installer predates the merges); no multipass snapshots exist (proven
+  earlier); dev scratch instance stamped s9t0u1v2w3x4 — a valid chain
+  member, irrelevant to evidence
+- renumbered ids (c9d0e1f2a3b4/d0e1f2a3b4c5/e2f3a4b5c6d7): appear
+  NOWHERE outside the post-merge chain — they are brand new
+- collision originals with branch semantics (external_identities/
+  sso_providers/collections under their original ids): never installed
+  anywhere — the feature branches never reached a VM or installer
+VERDICT: **no evidence invalid, nothing needs redoing.**
+
+## 2026-12-01 — R1 content spot check (owner item 2)
+
+Exported XLSX vs rendered UI on the installed rc1 instance: all 9 UI
+report rows matched verbatim in the export content, zero missed (25
+xlsx rows incl. headers/metadata). R1 closure now includes content
+correctness, not just format validity.
