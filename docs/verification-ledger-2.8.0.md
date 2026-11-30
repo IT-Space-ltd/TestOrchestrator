@@ -508,3 +508,50 @@ swaps. Fix options: (a) recover deletes wal/shm siblings of any db it
 restores when the archive doesn't carry them; (b) recover refuses
 non-empty targets at the db path; (c) documentation-only. Awaiting
 owner direction before implementation per instruction.
+
+## 2026-11-30 — to-evidence-linux external-access changes (owner item b)
+
+For the 2.7.0 baseline matrix reproduction the following operator-visible
+changes were made to the rolled-back install. Each is a normal admin
+setting (the same values the System → Network UI manages); nothing was
+patched in code.
+
+Settings changed in the database (settings table):
+1. `external_enabled` = true — opens LAN access (default false: loopback
+   only until an admin explicitly enables).
+2. `external_host` = "10.97.0.120" — the LAN address the instance serves.
+3. `allowed_hosts` = ["localhost","127.0.0.1","::1","10.97.0.120",
+   "10.97.0.120:4443","localhost:4443"] — Host-header allowlist.
+4. `setup_completed` = true (was already true in the seed state; re-asserted).
+5. The `Admin` account password was reset to the e2e throwaway
+   ("UiThrowaway-Passw0rd!") with must_change_password=false — the e2e
+   suite owns this account on lab installs by design.
+
+Additionally: a Python TCP forwarder (/tmp/fwdtls.py, nohup, port 4443 →
+loopback 443) runs on the guest — a rehearsal access-path artifact from
+the rc1 leg; it is NOT needed now that external access is properly
+enabled (direct 443 answers 200).
+
+Reversal — to return the guest to the pre-change posture:
+```
+sudo PYTHONPATH=/opt/testorchestrator /opt/testorchestrator/venv/bin/python - <<'PY'
+from testorchestrator import create_app
+from testorchestrator.extensions import db
+from testorchestrator.settings import Setting
+import json
+app = create_app()
+with app.app_context():
+    for k, v in (("external_enabled", False),
+                 ("external_host", ""),
+                 ("allowed_hosts", ["localhost","127.0.0.1","::1"])):
+        row = Setting.query.filter_by(key=k).first()
+        if row is None:
+            row = Setting(key=k, value=json.dumps(v)); db.session.add(row)
+        else:
+            row.value = json.dumps(v)
+    db.session.commit()
+    print("reversed")
+PY
+sudo systemctl restart testorchestrator-web
+sudo pkill -f fwdtls.py   # stop the forwarder
+```
