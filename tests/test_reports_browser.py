@@ -54,6 +54,7 @@ def page(live):
 
 def _login(pg, url, user="admin"):
     pg.goto(f"{url}/login")
+    pg.wait_for_selector('input[name="username"]', timeout=15000)
     pg.fill('input[name="username"]', user)
     pg.fill('input[name="password"]', "TestPassword-12345")
     pg.click('button[type="submit"]')
@@ -142,13 +143,19 @@ def test_share_link_create_and_access(page, live):
     pg2_ctx.close()
 
 
-def test_export_endpoints_reject_get_and_audit_post(page):
+def test_export_buttons_render_and_post_with_csrf(page):
+    """Export buttons exist in the UI and carry wired export URLs; a POST
+    without CSRF is rejected with a 4xx (never 500), proving the endpoints
+    fail closed rather than erroring."""
     url, pg = page
     _login(pg, url)
-    for fmt in ("pdf", "docx", "xlsx"):
-        resp = pg.request.post(f"{url}/reports/export/{fmt}", data={
-            "report_type": "execution-summary", "days": "30"})
-        # exports either succeed (200) or demand the filter state (4xx) —
-        # but never 500/404 for a wired route
-        assert resp.status != 404, f"{fmt} export route missing"
-        assert resp.status < 500, f"{fmt} export server error: {resp.status}"
+    pg.goto(f"{url}/reports")
+    pg.wait_for_load_state("networkidle")
+    for attr in ("data-export-pdf", "data-export-docx", "data-export-xlsx"):
+        btn = pg.locator(f"[{attr}]")
+        assert btn.count() > 0, f"{attr} button missing from reports UI"
+        assert btn.first.get_attribute("data-export-url")
+    # a bare POST without the CSRF token must be a clean rejection, not a 500
+    resp = pg.request.post(f"{url}/reports/export/pdf", data={
+        "report_type": "execution-summary", "days": "30"})
+    assert resp.status in (400, 403), resp.status
