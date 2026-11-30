@@ -702,3 +702,28 @@ machines with an assembled payload — fresh checkouts cannot satisfy it;
 recorded as a harness portability gap, not a product defect.
 OPEN for full R1 closure: export round-trips on the INSTALLED evidence
 instance (PDF/DOCX/XLSX byte-nonempty + MIME) — not yet done.
+
+## 2026-12-01 — SAML-merge failure debugging notes (owner item 1)
+
+Root causes, both harness-side, NEITHER a product defect nor a true
+merge-logic conflict:
+
+1. **Migration revision-id collision** (the real merge hazard): the SAML
+   branch's `b2c3d4e5f6a7_external_identities.py` collided with the
+   pre-existing `b2c3d4e5f6a7_execution_rp_endpoint_used.py` — same
+   revision id, and its down_revision pointed at z8a9b0c1d2e3
+   mid-chain, forking the chain. Dict-keyed scans silently collapsed the
+   collision (first single-head test false-passed — test strengthened
+   with a duplicate-id detector). Fix: renumbered to c9d0e1f2a3b4,
+   reparented onto head a7b8c9d0e1f2 (linear chain, additive table).
+   Migration-test cluster (101 tests incl. upgrade/downgrade paths)
+   green after. Dependency versions compared FIRST per instruction:
+   signxml 5.3.1/lxml 6.1.3/cryptography 50.0.2 identical both sides —
+   not the cause.
+2. **SAML test time-freeze**: `NOW` was a module-level constant —
+   pytest collection imports all modules at suite start, so in the
+   12-minute serial run the assertions were built on a 10+-minute-stale
+   clock and expired before execution ('conditions: expired' shadowing
+   the expected rejection messages). Fixed to per-call timestamps —
+   windows unchanged (±5min), negative tests verified still rejecting
+   every attack class (16/16). Never loosened.

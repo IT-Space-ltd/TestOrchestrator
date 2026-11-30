@@ -36,3 +36,19 @@ def test_exactly_one_alembic_head():
     assert len(heads) == 1, \
         f"expected exactly one alembic head, found {len(heads)}: " + \
         ", ".join(f"{h} ({revs[h]})" for h in heads)
+
+
+def test_no_duplicate_revision_ids():
+    """Two files sharing one revision id silently collapse in dict-
+    keyed scans — the exact SAML-merge collision of 2026-11-30."""
+    import collections
+    ids = []
+    for f in MIGRATIONS.glob("*.py"):
+        m = re.search(r'^revision\s*=\s*["\']([^"\']+)', f.read_text(), re.M)
+        if m:
+            ids.append((m.group(1), f.name))
+    dupes = [rid for rid, n in collections.Counter(i for i, _ in ids).items()
+             if n > 1]
+    assert not dupes, \
+        "duplicate revision ids: " + ", ".join(
+            f"{rid} in {[f for i, f in ids if i == rid]}" for rid in dupes)

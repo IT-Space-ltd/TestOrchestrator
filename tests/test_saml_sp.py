@@ -19,7 +19,8 @@ SP_ENTITY = "https://sp.example.com/metadata"
 ACS = "https://sp.example.com/acs"
 REQUEST_ID = "_request-abc"
 
-NOW = datetime.now(timezone.utc)
+def NOW():
+    return datetime.now(timezone.utc)
 
 
 @pytest.fixture(scope="module")
@@ -34,8 +35,8 @@ def idp_keypair():
             .subject_name(name).issuer_name(name)
             .public_key(key.public_key())
             .serial_number(x509.random_serial_number())
-            .not_valid_before(NOW - timedelta(days=1))
-            .not_valid_after(NOW + timedelta(days=30))
+            .not_valid_before(NOW() - timedelta(days=1))
+            .not_valid_after(NOW() + timedelta(days=30))
             .sign(key, hashes.SHA256()))
     key_pem = key.private_bytes(
         serialization.Encoding.PEM,
@@ -67,11 +68,11 @@ def build_response(assertion_id=None, audience=SP_ENTITY, destination=ACS,
                    scd_not_on_or_after=None, name_id="user@example.com"):
     """Builds an UNSIGNED response tree; callers sign as needed."""
     aid = assertion_id or ("_" + uuid.uuid4().hex)
-    nb = (not_before or (NOW - timedelta(minutes=5))).strftime(
+    nb = (not_before or (NOW() - timedelta(minutes=5))).strftime(
         "%Y-%m-%dT%H:%M:%SZ")
-    noa = (not_on_or_after or (NOW + timedelta(minutes=5))).strftime(
+    noa = (not_on_or_after or (NOW() + timedelta(minutes=5))).strftime(
         "%Y-%m-%dT%H:%M:%SZ")
-    scd_noa = (scd_not_on_or_after or (NOW + timedelta(minutes=5))).strftime(
+    scd_noa = (scd_not_on_or_after or (NOW() + timedelta(minutes=5))).strftime(
         "%Y-%m-%dT%H:%M:%SZ")
 
     response = E(f"{{{SAMLP_NS}}}Response", ID="_resp" + uuid.uuid4().hex,
@@ -211,7 +212,7 @@ def test_rejects_expired_assertion(config, idp_keypair):
     with pytest.raises(SamlError, match="expired"):
         validate_response(
             valid_payload(idp_keypair,
-                          not_on_or_after=NOW - timedelta(minutes=10)),
+                          not_on_or_after=NOW() - timedelta(minutes=10)),
             config, expected_in_response_to=REQUEST_ID)
 
 
@@ -219,7 +220,7 @@ def test_rejects_not_yet_valid(config, idp_keypair):
     with pytest.raises(SamlError, match="not yet valid"):
         validate_response(
             valid_payload(idp_keypair,
-                          not_before=NOW + timedelta(minutes=10)),
+                          not_before=NOW() + timedelta(minutes=10)),
             config, expected_in_response_to=REQUEST_ID)
 
 
@@ -265,5 +266,5 @@ def test_rejects_expired_subject_confirmation(config, idp_keypair):
     with pytest.raises(SamlError, match="expired"):
         validate_response(
             valid_payload(idp_keypair,
-                          scd_not_on_or_after=NOW - timedelta(minutes=10)),
+                          scd_not_on_or_after=NOW() - timedelta(minutes=10)),
             config, expected_in_response_to=REQUEST_ID)

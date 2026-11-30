@@ -1,7 +1,7 @@
 """SSO foundation (2.8.0): external_identities linkage table
 
-Revision ID: b2c3d4e5f6a7
-Revises: z8a9b0c1d2e3
+Revision ID: c9d0e1f2a3b4
+Revises: a7b8c9d0e1f2
 Create Date: 2026-11-30
 
 Additive only. UNIQUE(issuer, subject) is the account-linkage key —
@@ -11,8 +11,8 @@ local-only (their local rows are untouched).
 from alembic import op
 import sqlalchemy as sa
 
-revision = "b2c3d4e5f6a7"
-down_revision = "z8a9b0c1d2e3"
+revision = "c9d0e1f2a3b4"
+down_revision = "a7b8c9d0e1f2"
 branch_labels = None
 depends_on = None
 
