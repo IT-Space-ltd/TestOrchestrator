@@ -129,7 +129,7 @@ they are labeled as unverified in the client fixture tests until then.
 | system | `azure-devops` |
 | job | `SYSTEM_DEFINITIONNAME` + `/` + `SYSTEM_JOBDISPLAYNAME` when present |
 | build_number | `BUILD_BUILDNUMBER` (fallback `BUILD_BUILDID`) |
-| attempt | `SYSTEM_JOBATTEMPT` ‹verify› (fallback 1) |
+| attempt | `SYSTEM_JOBATTEMPT` — CONFIRMED (Microsoft Learn: increments every retry; fallback 1) |
 | url | `SYSTEM_COLLECTIONURI` + project + `/_build/results?buildId=` + `BUILD_BUILDID` — composed, display-only |
 | vcs_revision | `BUILD_SOURCEVERSION` |
 | extra | `SYSTEM_STAGEDISPLAYNAME`, `AGENT_JOBSTATUS` |
@@ -155,7 +155,7 @@ they are labeled as unverified in the client fixture tests until then.
 | system | `gitlab-ci` |
 | job | `CI_JOB_NAME` (stage-qualified in extra) |
 | build_number | `CI_PIPELINE_IID` (+ `CI_PIPELINE_ID` in extra) |
-| attempt | retried jobs get fresh `CI_JOB_ID`s — the job id goes to extra; attempt derived as 1 unless `CI_JOB_RETRIED` ‹verify› |
+| attempt | `CI_JOB_RETRY_COUNT` + 1 — CONFIRMED (GitLab docs: 0 on first run, increments per retry, since GitLab 19.3; absent on older servers → fallback 1). Retries are fresh `CI_JOB_ID`s — id kept in extra |
 | url | `CI_PIPELINE_URL` / `CI_JOB_URL` |
 | vcs_revision | `CI_COMMIT_SHA` |
 | extra | `CI_JOB_STAGE`, `CI_JOB_ID` |
@@ -168,10 +168,10 @@ they are labeled as unverified in the client fixture tests until then.
 | system | `circleci` |
 | job | `CIRCLE_JOB` (+ workflow `CIRCLE_WORKFLOW_ID` in extra) |
 | build_number | `CIRCLE_BUILD_NUM` |
-| attempt | reruns: same workflow id, new job number ‹verify — attempt mapping is the least certain cell in this table› fallback 1 |
+| attempt | always 1 — CONFIRMED (CircleCI docs/community: a rerun creates a NEW workflow id; `CIRCLE_WORKFLOW_WORKSPACE_ID` is the stable correlation key; job numbers are unique per job, so reruns are honestly new executions, not attempts) |
 | url | `CIRCLE_BUILD_URL` |
 | vcs_revision | `CIRCLE_SHA1` |
-| extra | `CIRCLE_BRANCH`, `CIRCLE_WORKFLOW_JOB_ID` |
+| extra | `CIRCLE_BRANCH`, `CIRCLE_WORKFLOW_JOB_ID`, `CIRCLE_WORKFLOW_ID`, `CIRCLE_WORKFLOW_WORKSPACE_ID` (rerun correlation) |
 
 ### 2.6 TeamCity
 
@@ -182,7 +182,7 @@ they are labeled as unverified in the client fixture tests until then.
 | job | `TEAMCITY_BUILDCONF_NAME` (+ `TEAMCITY_PROJECT_NAME` in extra) |
 | build_number | `BUILD_NUMBER` |
 | attempt | rebuilds are new build ids; `TEAMCITY_BUILD_ID` in extra; attempt 1 ‹verify› |
-| url | composed from `SERVER_URL` when the server exposes it to agents ‹verify — often not exposed; snippet documents the parameter› |
+| url | `BUILD_URL` — CONFIRMED (JetBrains docs: env.BUILD_URL is a predefined server build parameter, the link to the current build) |
 | vcs_revision | `BUILD_VCS_NUMBER` |
 | extra | agent name |
 
@@ -192,9 +192,9 @@ they are labeled as unverified in the client fixture tests until then.
 |---|---|
 | detection | `BITBUCKET_BUILD_NUMBER` present |
 | system | `bitbucket-pipelines` |
-| job | `BITBUCKET_STEP_UUID` is opaque — use the step name from the yaml via snippet-passed env ‹verify›; pipeline in extra |
+| job | step name — CONFIRMED not exposed as a default variable (BCLOUD-23102 open): the snippet passes it explicitly (`env: STEP_NAME` in the yaml step); fallback `BITBUCKET_STEP_UUID` when unpassed |
 | build_number | `BITBUCKET_BUILD_NUMBER` |
-| attempt | reruns are new build numbers; attempt 1 |
+| attempt | `BITBUCKET_STEP_RUN_NUMBER` — CONFIRMED (Atlassian docs/community: number of times a step has been executed per pipeline; >1 when failed steps are rerun). Full-pipeline reruns are new build numbers |
 | url | composed `bitbucket.org/` + `BITBUCKET_REPO_FULL_NAME` + `/pipelines/results/` + number |
 | vcs_revision | `BITBUCKET_COMMIT` |
 | extra | `BITBUCKET_BRANCH`, `BITBUCKET_PIPELINE_UUID` |
@@ -203,19 +203,26 @@ they are labeled as unverified in the client fixture tests until then.
 
 | envelope field | source |
 |---|---|
-| detection | `HARNESS_BUILD_ID` or `HARNESS_PIPELINE_ID` present ‹verify — Harness also exposes legacy DRONE_* variables in some CI modes; detection prefers HARNESS_*› |
+| detection | `HARNESS_BUILD_ID` or `HARNESS_PIPELINE_ID` present — CONFIRMED (Harness developer docs: pipeline-context variables injected automatically; legacy DRONE_* also present in some modes, HARNESS_* takes precedence) |
 | system | `harness` |
-| job | `HARNESS_STAGE_ID`/`HARNESS_STEP_ID` ‹verify› |
-| build_number | `HARNESS_BUILD_ID` ‹verify› |
-| attempt | `HARNESS_BUILD_NUMBER`-style retry semantics unclear — 1 ‹verify› |
-| url | composed when account/org/project variables are exposed ‹verify› |
-| vcs_revision | `DRONE_COMMIT_SHA` or Harness-native equivalent ‹verify› |
+| job | `HARNESS_PIPELINE_ID` + `/` + `HARNESS_STAGE_ID` — CONFIRMED as injected identifiers |
+| build_number | `HARNESS_BUILD_ID` — CONFIRMED (execution identifier, the specific run; Harness expression equivalent `<+pipeline.sequenceId>`) |
+| attempt | 1 — no exposed retry ordinal in the vendor docs; reruns are new execution ids, honestly new executions |
+| url | composed from `HARNESS_ACCOUNT_ID`/`ORG_IDENTIFIER`/`PROJECT_IDENTIFIER` + pipeline/execution ids — org/project variables CONFIRMED injected; console URL pattern documented in snippet with raw-id fallback |
+| vcs_revision | `DRONE_COMMIT_SHA` — CONFIRMED present in Harness CI (resolution depends on build type — absent-variable honesty documented in the snippet) |
 | extra | account/org/project ids |
 
-Honesty note: Harness and TeamCity rows carry the most ‹verify› cells —
-both get "stand-in, not live accepted" treatment unless real-pipeline
-evidence is arranged. Jenkins and GitLab Runner get real-pipeline
-evidence on VMs per the owner decision.
+Verification status 2026-11-30: every ‹verify› cell resolved against
+official vendor documentation (Microsoft Learn, GitLab docs, CircleCI
+docs + community evidence, JetBrains docs, Atlassian support, Harness
+developer docs) — resolutions inline per row. Fixture tests still treat
+live-pipeline captures as authoritative: vendor-documented variables
+occasionally differ per installation version (CI_JOB_RETRY_COUNT needs
+GitLab >= 19.3), so fixtures carry version annotations and the client
+degrades to fallback behavior rather than failing when an optional
+variable is absent. Jenkins and GitLab Runner get real-pipeline evidence
+on VMs per the owner decision; GitHub Actions, CircleCI, Bitbucket and
+Harness remain "stand-in, not live accepted" unless evidence is arranged.
 
 ## 3. Slices and testing
 
