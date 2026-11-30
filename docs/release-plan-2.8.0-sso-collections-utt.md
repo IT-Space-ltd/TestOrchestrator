@@ -66,6 +66,21 @@ Design with open decisions is in
 owner decisions there. Depends on collections C4 (framework-neutral
 suite references) for full value but slice 1 is independently useful.
 
+### Track 4 — CI ingestion (feature/ci-ingestion)
+1. **I1: push ingestion for Jenkins** — ingest endpoint with dedicated
+   `ingest` token scope, provenance_json schema (D1), CI identity tuple
+   (system, job, build, attempt — D3), JUnit artifact parsing,
+   status-only push (D7), D8 safety bounds (HTTPS-only, archive-bomb
+   limits, member/nesting caps, per-token rate limit), 14-day token
+   expiry warning, ingestion log in System health, Jenkins snippet docs.
+2. **I2: Azure DevOps** — Runs-API-shaped payloads accepted alongside
+   JUnit, ADO pipeline task snippet.
+
+Dependencies: none outside the repo; the endpoint reuses api_tokens
+machinery and the import dedup/confirm contract. Effort: I1 medium
+(endpoint + bounds + docs), I2 small-medium. Cut-if-slips: I2 —
+never the D8 bounds.
+
 ## 3. Test strategy (all tracks)
 
 - Failing test first, then implementation, per repo convention.
@@ -101,3 +116,14 @@ final RC build, plus tests/e2e-ui against the installed instance, plus
 the full serial suite on the RC head. Numbers replace rehearsal numbers
 in the release evidence pack; rehearsal exists to de-risk installer
 breakage early.
+
+## 6. Consolidated security review — schedule
+
+Scope: SAML validation module (`testorchestrator/saml_sp.py`), OIDC
+flows (S1), CI push-ingest endpoint and D8 bounds. Timing: **after S4
+and I1 land, before the RC branch is cut** — findings must be fixable
+without re-running release evidence. Target date: **2026-12-19**
+(concrete anchor; adjust with the RC date). Reviewer: **owner to
+nominate** — must be someone who did not write the module (external
+reviewer or a developer independent of this work); the author cannot
+meaningfully review their own security code.

@@ -39,6 +39,8 @@ single operational entry point without inventing new execution semantics.
 genuinely irregular (Cypress cannot select below file level).
 Blocks first slice: yes — defines it.
 
+**OWNER DECISION (2026-11-30): (a).**
+
 ### U2. Does the tree consume collections-track objects?
 
 Once product-defined collections exist (collections C1), the tree has
@@ -56,6 +58,8 @@ defeats it. The honesty-pattern labeling already exists for app-side
 suites. Depends on collections C1 schema, not on C4/C5.
 Blocks first slice: no — can land as a follow-up once C1 merges.
 
+**OWNER DECISION (2026-11-30): (a).**
+
 ### U3. Multi-framework mixed execution: selection composition
 
 The deeper vision: select arbitrary nodes across frameworks and run them
@@ -72,6 +76,8 @@ multi-framework execution has no coherent runtime or audit story. (c) is
 a reasonable middle ground if users ask for it; (b) is not recommended.
 Blocks first slice: yes, by exclusion — it keeps the first slice small.
 
+**OWNER DECISION (2026-11-30): (a).**
+
 ### U4. Tree performance contract at scale
 
 The rollup query is already single-query. Open question: lazy expansion
@@ -85,6 +91,8 @@ Recommendation: **(a)** — measure with the largest available real repo;
 premature lazy-loading is the accessibility and correctness risk.
 Blocks first slice: no — but the measurement belongs in acceptance.
 
+**OWNER DECISION (2026-11-30): (a) — measurement is an acceptance item.**
+
 ### U5. Interaction with suite generalization (C4)
 
 When suites become framework-neutral, the tree's suite nodes can contain
@@ -92,6 +100,8 @@ non-Katalon members. Display decision: per-member framework badge vs
 suite-level framework label. Since mixed-framework suites are rejected
 (A2), suite-level labeling is coherent. **No real decision needed —
 suite-level framework label, per A2.** Recorded for completeness.
+
+**OWNER CONFIRMED (2026-11-30): no decision needed.**
 
 ## 3. Proposed first slice
 

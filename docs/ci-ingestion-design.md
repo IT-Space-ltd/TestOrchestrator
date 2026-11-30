@@ -1,6 +1,6 @@
 # CI ingestion — Jenkins and Azure DevOps: design with open decisions
 
-Status: **design for owner review — no implementation.** Written against
+Status: **owner decisions RECORDED 2026-11-30** — D1–D8 below. Implementation may proceed on the push-first slice. Written against
 the existing import pipeline (`importer.py`: detect → parse → fingerprint
 → classify → preview → confirm, transactional, audit-trailed).
 
@@ -112,3 +112,28 @@ project → reject), oversize/malformed payload bounds,
 credential-never-logged audit review. Stand-in Jenkins on the
 verification VM, labelled "stand-in, not live accepted" exactly like
 the SSO matrix.
+
+
+---
+
+## 5. Owner decisions (recorded 2026-11-30)
+
+- **D1:** additive `executions.provenance_json` column — approved as proposed.
+- **D2:** push — confirmed.
+- **D3:** execution identity keyed on the CI identity tuple
+  **(system, job, build number, attempt)** — a rebuild is a new attempt
+  hence a new execution; re-pushed identical content dedups under the
+  existing fingerprint contract.
+- **D4:** dedicated `ingest` token scope (not reusing `run`), with the
+  14-day expiry warning in System health.
+- **D5:** JUnit artifacts first; matrix configurations ingest as
+  separate executions keyed by configuration label.
+- **D6:** deferred to slice 2 (Azure DevOps) — both shapes accepted at
+  that point.
+- **D7:** failure honesty as stated, PLUS a status-only push mode — a
+  pipeline may push a minimal status record ("build X finished with no
+  test results") so absence-of-results is explicit rather than silent.
+- **D8:** safety bounds as proposed, PLUS: HTTPS-only endpoint
+  enforcement, archive-bomb limits (compression-ratio and total
+  uncompressed-size caps), per-member and nesting-depth caps, and a
+  per-token rate limit.
