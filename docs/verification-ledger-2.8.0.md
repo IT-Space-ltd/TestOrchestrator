@@ -727,3 +727,32 @@ merge-logic conflict:
    the expected rejection messages). Fixed to per-call timestamps —
    windows unchanged (±5min), negative tests verified still rejecting
    every attack class (16/16). Never loosened.
+
+## 2026-12-01 — branch consolidation sequence (owner items 2-3)
+
+Merge order executed: SAML → OIDC → collections, each with --no-ff into
+feature/2.8.0-backlog, full serial suite after each.
+
+Recurring merge hazard confirmed THREE times: every feature branch
+generated migration revision ids that collided with existing backlog
+revisions AND chained onto the stale pre-branch head (z8a9b0c1d2e3).
+Repairs: external_identities → c9d0e1f2a3b4, sso_providers →
+d0e1f2a3b4c5, collections → e2f3a4b5c6d7 — renumbered collision-free
+and reparented into one linear chain on a7b8c9d0e1f2. The strengthened
+structural test (single-head + duplicate-id detection) now guards this
+permanently. PROCESS LESSON for future slices: generate migrations
+against the CURRENT integration head, or expect this repair at merge
+time — added to the plan's slice done-definitions.
+
+Suite results:
+- post-SAML+repair: migration cluster 101 passed (upgrade/downgrade
+  paths incl. 2.7.0-head chain)
+- post-OIDC: **1419 passed, 0 failed**, 20 skipped; 14 browser errors
+  in .venv are the documented environmental split — the same files are
+  green in pw-venv (53 passed incl. licence/reports browser, timezone,
+  rp-removal)
+- post-collections: **1434 passed, 0 failed**, 20 skipped; browser files
+  green in pw-venv (14 passed)
+
+Chain integrity verified after each repair via
+test_280_migration_chain_from_270_head_preserves_data_and_downgrades.
