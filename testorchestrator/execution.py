@@ -133,6 +133,52 @@ class Plan(db.Model):
     project = db.relationship("Project", backref="plans")
 
 
+class Collection(db.Model):
+    """Product-defined collection (2.8.0 slice 1) — framework-neutral
+    composition target, distinct from repo-discovered Katalon .tsc files.
+    Owner decisions: snapshot-at-dispatch reproducibility (no version
+    rows), mixed-framework suites rejected upstream, no nesting."""
+
+    __tablename__ = "collections"
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    project_id = db.Column(db.String(32), db.ForeignKey("projects.id"),
+                           nullable=False)
+    name = db.Column(db.String(128), nullable=False)
+    description = db.Column(db.Text, nullable=False, default="")
+    run_mode = db.Column(db.String(16), nullable=False, default="sequential")
+    content_hash = db.Column(db.String(64), nullable=False, default="")
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow)
+    created_by = db.Column(db.String(64), nullable=False, default="")
+    project = db.relationship("Project", backref="collections")
+
+
+class CollectionEntry(db.Model):
+    """Ordered membership — exactly one of suite_id / repo_item_id set,
+    enforced by CHECK constraint portable across SQLite/PostgreSQL."""
+
+    __tablename__ = "collection_entries"
+    __table_args__ = (
+        db.CheckConstraint(
+            "(suite_id IS NOT NULL AND repo_item_id IS NULL) OR "
+            "(suite_id IS NULL AND repo_item_id IS NOT NULL)",
+            name="ck_collection_entries_exactly_one_target"),
+    )
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    collection_id = db.Column(db.String(32), db.ForeignKey("collections.id"),
+                              nullable=False)
+    order = db.Column(db.Integer, nullable=False, default=0)
+    suite_id = db.Column(db.String(32), db.ForeignKey("suites.id"),
+                         nullable=True)
+    repo_item_id = db.Column(db.String(32),
+                             db.ForeignKey("discovered_items.id"),
+                             nullable=True)
+    config_json = db.Column(db.Text, nullable=False, default="{}")
+    enabled = db.Column(db.Boolean, nullable=False, default=True)
+    collection = db.relationship("Collection", backref=db.backref(
+        "entries", order_by="CollectionEntry.order",
+        cascade="all, delete-orphan"))
+
+
 class PlanEntry(db.Model):
     __tablename__ = "plan_entries"
     id = db.Column(db.String(32), primary_key=True, default=new_id)
