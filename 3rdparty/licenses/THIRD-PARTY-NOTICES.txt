@@ -13,6 +13,9 @@ Python runtime components (see requirements.txt for pinned versions):
   typing_extensions — PSF
   tzdata — public-domain data / Apache-2.0 notices (see tzdata-LICENSE*)
   waitress — ZPL-2.1-derived (see waitress-*-LICENSE.txt)
+  certifi — MPL-2.0 (see certifi-2026.10.23-LICENSE.txt; Mozilla Public
+    License 2.0, GPL-compatible absent secondary-license incompatibility
+    notice, which certifi does not carry)
 
 S3-compatible durable artifact storage (server-side storage layer):
   boto3, botocore, s3transfer — Apache-2.0 (see *-LICENSE.txt / *-NOTICE.txt)

@@ -191,3 +191,39 @@ ever existed; free disk figures were accurate throughout.
 - `/tmp/pytest-of-ubuntu` deletion (owner-approved): 1.6 GB, 2 stale run
   dirs. tmpfs back to 1%; free RAM 200→1850 MB. 4 GB swapfile recorded
   earlier remains in place.
+
+## 2026-11-30 — Untracked build artifact: Windows worker installer
+
+**What it is:** `packaging/windows/TestOrchestrator-Buildbot-Worker-Setup-4.3.0-UNSIGNED.exe`
+— the NSIS installer Windows machines download when enrolling a Buildbot
+worker. Even the **Linux** package carries it as a distributable asset,
+which is why `validate_package.py` hard-gates on its presence inside
+every assembled package.
+
+**How it is produced:** built **on the Linux host** with `makensis`
+(`buildbot-worker-installer.nsi`, `-DVERSION=4.3.0`) from
+`bb-worker-payload/` — pip-downloaded win_amd64/cp312 wheels of
+`buildbot-worker==4.3.0 pywin32 pystray pillow pip==26.2.2`, plus the
+GPLv2 corresponding-sources tarball. No Windows machine is involved in
+its construction. It is UNTRACKED in git because it is a build output,
+not source.
+
+**Non-determinism — important:** two documented builds on 2026-11-27
+produced different bytes: release-final-build 19:18 UTC = 40,146,517 B;
+build-windows 20:18 = 40,146,503 B. Same payload wheels (pinned), same
+NSIS script — the 14-byte variance is NSIS packaging noise. The
+installer is NOT byte-reproducible as currently built; content identity
+is established via the pinned wheels, not the exe hash.
+
+**Hash as recorded 2026-11-30** (copy used for the 2.8.0rc1 rehearsal,
+last written by the 2026-11-27 20:18 build lineage):
+- Worker-Setup-4.3.0-UNSIGNED.exe sha256 bb26024209a7b615e7cb71a0d099b9d1c3f107b528ff7ac6f78901578ccbca94
+- Buildbot-Sources-4.3.0.tar.gz sha256 ae409fe5fd3797d6b692f1dab0376aea821fda27fb02073cdd74bce1743d1a0e
+- Worker-4.3.0-linux-x86_64.tar.gz sha256 d87e77d4b429a207aad791a956ad0afcef8ca47203a5e88fe29e6251fc021f63
+
+**Baseline-evidence consequence:** "the 2.7.0 baseline" cannot be
+validated by exe hash equality; correct validation is version alignment
+(4.3.0 exe ↔ buildbot 4.3.0 wheel — enforced by the gate) plus pinned
+wheel hashes. For RC evidence the worker installer should be REBUILT in
+the same session as the packages shipping it; unsigned/internal labels
+stay until the real signing process runs.
