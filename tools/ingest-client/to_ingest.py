@@ -50,7 +50,128 @@ def envelope_jenkins(e):
     }
 
 
-ENVELOPE_BUILDERS = {"jenkins": envelope_jenkins}
+def envelope_azure(e):
+    job = e.get("SYSTEM_DEFINITIONNAME", "")
+    if e.get("SYSTEM_JOBDISPLAYNAME"):
+        job = job + "/" + e["SYSTEM_JOBDISPLAYNAME"] if job else e["SYSTEM_JOBDISPLAYNAME"]
+    url = ""
+    if e.get("SYSTEM_COLLECTIONURI") and e.get("SYSTEM_TEAMPROJECT") and e.get("BUILD_BUILDID"):
+        url = (e["SYSTEM_COLLECTIONURI"] + e["SYSTEM_TEAMPROJECT"] +
+               "/_build/results?buildId=" + e["BUILD_BUILDID"])
+    return {
+        "system": "azure-devops", "job": job,
+        "build_number": e.get("BUILD_BUILDNUMBER") or e.get("BUILD_BUILDID", ""),
+        "attempt": int(e.get("SYSTEM_JOBATTEMPT", "1") or "1"),
+        "url": url, "vcs_revision": e.get("BUILD_SOURCEVERSION", ""),
+        "extra": {"stage": e.get("SYSTEM_STAGEDISPLAYNAME", ""),
+                  "agent_status": e.get("AGENT_JOBSTATUS", "")},
+    }
+
+
+def envelope_github(e):
+    wf, job = e.get("GITHUB_WORKFLOW", ""), e.get("GITHUB_JOB", "")
+    url = ""
+    if e.get("GITHUB_SERVER_URL") and e.get("GITHUB_REPOSITORY") and e.get("GITHUB_RUN_ID"):
+        url = (e["GITHUB_SERVER_URL"] + "/" + e["GITHUB_REPOSITORY"] +
+               "/actions/runs/" + e["GITHUB_RUN_ID"])
+    return {
+        "system": "github-actions",
+        "job": (wf + "/" + job) if wf else job,
+        "build_number": e.get("GITHUB_RUN_NUMBER", ""),
+        "attempt": int(e.get("GITHUB_RUN_ATTEMPT", "1") or "1"),
+        "url": url, "vcs_revision": e.get("GITHUB_SHA", ""),
+        "extra": {"run_id": e.get("GITHUB_RUN_ID", ""),
+                  "note": "matrix values must be passed into env by the workflow"},
+    }
+
+
+def envelope_gitlab(e):
+    try:
+        attempt = int(e.get("CI_JOB_RETRY_COUNT", "0")) + 1
+    except ValueError:
+        attempt = 1  # pre-19.3 servers lack the variable
+    return {
+        "system": "gitlab-ci", "job": e.get("CI_JOB_NAME", ""),
+        "build_number": e.get("CI_PIPELINE_IID") or e.get("CI_PIPELINE_ID", ""),
+        "attempt": attempt,
+        "url": e.get("CI_JOB_URL") or e.get("CI_PIPELINE_URL", ""),
+        "vcs_revision": e.get("CI_COMMIT_SHA", ""),
+        "extra": {"stage": e.get("CI_JOB_STAGE", ""), "job_id": e.get("CI_JOB_ID", ""),
+                  "pipeline_id": e.get("CI_PIPELINE_ID", "")},
+    }
+
+
+def envelope_circleci(e):
+    return {
+        "system": "circleci", "job": e.get("CIRCLE_JOB", ""),
+        "build_number": e.get("CIRCLE_BUILD_NUM", ""),
+        "attempt": 1,  # reruns are new workflow ids — new executions, not attempts
+        "url": e.get("CIRCLE_BUILD_URL", ""),
+        "vcs_revision": e.get("CIRCLE_SHA1", ""),
+        "extra": {"branch": e.get("CIRCLE_BRANCH", ""),
+                  "workflow_job_id": e.get("CIRCLE_WORKFLOW_JOB_ID", ""),
+                  "workflow_id": e.get("CIRCLE_WORKFLOW_ID", ""),
+                  "workspace_id": e.get("CIRCLE_WORKFLOW_WORKSPACE_ID", "")},
+    }
+
+
+def envelope_teamcity(e):
+    return {
+        "system": "teamcity", "job": e.get("TEAMCITY_BUILDCONF_NAME", ""),
+        "build_number": e.get("BUILD_NUMBER", ""),
+        "attempt": 1,  # rebuilds are new build ids
+        "url": e.get("BUILD_URL", ""),
+        "vcs_revision": e.get("BUILD_VCS_NUMBER", ""),
+        "extra": {"project": e.get("TEAMCITY_PROJECT_NAME", ""),
+                  "build_id": e.get("TEAMCITY_BUILD_ID", ""),
+                  "agent": e.get("AGENT_NAME", "")},
+    }
+
+
+def envelope_bitbucket(e):
+    try:
+        attempt = int(e.get("BITBUCKET_STEP_RUN_NUMBER", "1") or "1")
+    except ValueError:
+        attempt = 1
+    return {
+        "system": "bitbucket-pipelines",
+        # step name is not env-exposed (BCLOUD-23102) — the snippet passes
+        # STEP_NAME explicitly; fall back to the opaque uuid honestly
+        "job": e.get("STEP_NAME") or e.get("BITBUCKET_STEP_UUID", ""),
+        "build_number": e.get("BITBUCKET_BUILD_NUMBER", ""),
+        "attempt": attempt,
+        "url": "",  # composed server-side display only when available
+        "vcs_revision": e.get("BITBUCKET_COMMIT", ""),
+        "extra": {"pipeline_uuid": e.get("BITBUCKET_PIPELINE_UUID", ""),
+                  "repo": e.get("BITBUCKET_REPO_FULL_NAME", "")},
+    }
+
+
+def envelope_harness(e):
+    job = "/".join(x for x in (e.get("HARNESS_PIPELINE_ID", ""),
+                               e.get("HARNESS_STAGE_ID", "")) if x)
+    return {
+        "system": "harness", "job": job,
+        "build_number": e.get("HARNESS_BUILD_ID", ""),
+        "attempt": 1,  # no exposed retry ordinal; reruns are new executions
+        "url": e.get("HARNESS_BUILD_URL", ""),
+        "vcs_revision": e.get("DRONE_COMMIT_SHA", ""),
+        "extra": {"org": e.get("HARNESS_ORG_IDENTIFIER", ""),
+                  "project": e.get("HARNESS_PROJECT_IDENTIFIER", ""),
+                  "execution_id": e.get("HARNESS_EXECUTION_ID", "")},
+    }
+
+
+ENVELOPE_BUILDERS = {
+    "jenkins": envelope_jenkins,
+    "azure-devops": envelope_azure,
+    "github-actions": envelope_github,
+    "gitlab-ci": envelope_gitlab,
+    "circleci": envelope_circleci,
+    "teamcity": envelope_teamcity,
+    "bitbucket-pipelines": envelope_bitbucket,
+    "harness": envelope_harness,
+}
 
 
 def build_envelope(system, env):
