@@ -29,6 +29,7 @@ cryptography==50.0.2
 dulwich==1.2.21
 requests==2.34.2
 authlib==1.9.10  # OIDC (2.8.0 SSO) — pinned exactly per owner gate conditions; security churn tracked
+signxml==5.3.1  # SAML SP validation — pure-Python signatures, no xmlsec; owner-chosen
 paramiko==3.5.1
 urllib3==2.8.0
 # S3-compatible durable artifact storage (server-side only — the storage
