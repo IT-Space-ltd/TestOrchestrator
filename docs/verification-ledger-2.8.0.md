@@ -234,3 +234,49 @@ RC evidence REBUILDS the worker installer in-session — the installer
 bytes shipped in a package must come from the same build session as
 the package itself. Unsigned/internal labels stay until the real
 approval and signing process runs for the release candidate.
+
+## 2026-11-30 — Rehearsal upgrade evidence: 2.7.0 → 2.8.0rc1 on to-evidence-linux
+
+Environment: fresh multipass guest (Ubuntu 26.04.1, no dev tooling, no
+repo mount, no Katalon key), snapshots `pre-install` and
+`seeded-2.7.0-pre-upgrade` taken. Baseline installer built from the
+2.7.0 tag; candidate 2.8.0rc1 from 45cf2ca5 (unsigned / internal-test-only
+labels, as required for rehearsal).
+
+**Seed (pre-upgrade):** 2 evidence users (admin+tester roles), 1 API
+token (scope run), 1 project/suite/entry/plan/entry chain, 1 interval
+schedule (disabled), encrypted secret `evidence-secret` =
+"evidence-secret-value-270", 3 executions. NOTE — evidence finding:
+**no report-definition table exists in 2.7.0**; saved reports are a
+2.8.0-era feature with nothing to migrate.
+
+**Procedure followed** (Admin Manual §8.4): the first upgrade attempt
+with services running was REFUSED by the installer (port 443 occupied)
+— correct failure behavior, no partial state. Documented sequence:
+stop all 5 units → `toctl backup` →
+backup-20261130T124431Z.tar.gz created in /var/backups/testorchestrator →
+run installer over same dirs.
+
+**Results:**
+- Installer: payload merged, "web.env: secrets preserved", database
+  migrated to head (alembic a7b8c9d0e1f2), all 5 services enabled+started.
+- Certificate preservation: fullchain/private-key/local-ca sha256
+  bit-identical pre vs post (87ffc21e…, d80ed5bc…, 50086dbf…);
+  secret.key bit-identical (845c2c7b…) — HTTPS evidence and secret
+  decryption continuity confirmed.
+- HTTPS serving: https://localhost/login → 200; http :8080 → 301.
+- Seeded objects post-upgrade identical: users 3, api_tokens 1, plans 1,
+  suites 1, schedules 1, secret_refs 4, executions 3.
+- **2.7.0-encrypted secret decrypts post-upgrade: PASS.**
+- Rollback path documented: pre-upgrade backup + VM snapshot
+  `seeded-2.7.0-pre-upgrade`; not exercised (no failure needed it) —
+  downgrade behavior itself remains unverified; the manual's wording
+  stands untested in rehearsal.
+
+**Seed defect (test-harness, not product):** the seed wrote execution
+states 'finished'/'completed' lowercase — invalid: SQLAlchemy persists
+enum NAMES (uppercase) and 'finished' doesn't exist at all (correct:
+COMPLETED). Post-upgrade worker crashed reading the bad rows — notable
+because it proves the worker validates state on read rather than
+crashing silently-later; repaired to COMPLETED/FAILED, worker healthy.
+For RC evidence: seed via the app's own state machine, not raw inserts.
