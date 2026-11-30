@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import sqlite_only
 from testorchestrator import backup as bk
 from testorchestrator.extensions import db
 from testorchestrator.models import Role, User
@@ -175,6 +176,7 @@ def test_wrong_checksum_section_fails(app):
 
 # ------------------------------------------------------------- restore ---
 
+@sqlite_only
 def test_fresh_install_restore_via_setup_token(app, tmp_path):
     client = app.test_client()
     _login(client)
@@ -201,6 +203,7 @@ def test_fresh_install_wrong_token_rejected(tmp_path):
     assert _stage(fc, b"TOBK....", "bogus-token").status_code == 403
 
 
+@sqlite_only
 def test_replace_mode_safety_backup_and_revocation(app, tmp_path):
     client = app.test_client()
     _login(client)
@@ -219,6 +222,7 @@ def test_replace_mode_safety_backup_and_revocation(app, tmp_path):
                    for t in ApiToken.query.all())
 
 
+@sqlite_only
 def test_restore_runners_marked_needs_verification(app):
     client = app.test_client()
     _login(client)
@@ -236,6 +240,7 @@ def test_restore_runners_marked_needs_verification(app):
         assert r.health == "unknown" and r.check_status == "pending"
 
 
+@sqlite_only
 def test_restore_without_admin_refused(app):
     with app.app_context():
         data = bk.create_backup(app, PASS)
@@ -275,6 +280,7 @@ def test_stage_expiry_and_cleanup(app, tmp_path):
         bk.cleanup_staging(app)
 
 
+@sqlite_only
 def test_session_revoked_after_restore(app):
     client = app.test_client()
     _login(client)
@@ -290,3 +296,29 @@ def test_session_revoked_after_restore(app):
         tester.session_version += 1      # simulate restore bump
         db.session.commit()
     assert other.get("/system/users").status_code == 302
+# ----------------------------------------------------- backend guard ---
+
+
+def test_restore_refused_on_non_sqlite_backend(app, monkeypatch):
+    """Restore is SQLite-only by design: on foreign-key-enforcing backends
+    it must refuse with the clear message, never attempt the transaction.
+    Backup creation is unaffected."""
+    from testorchestrator import dbcompat
+    with app.app_context():
+        payload = bk.decrypt_backup(bk.create_backup(app, PASS), PASS)
+        monkeypatch.setattr(dbcompat, "dialect_name", lambda: "postgresql")
+        with pytest.raises(bk.BackupError) as excinfo:
+            bk.apply_restore(app, payload, "replace", "admin")
+        msg = str(excinfo.value)
+        assert "SQLite backend only" in msg
+        assert "pg_dump" in msg
+
+
+def test_backup_creation_not_backend_gated(app, monkeypatch):
+    """The hybrid decision: backup stays available everywhere — only
+    restore is refused on non-SQLite backends."""
+    from testorchestrator import dbcompat
+    with app.app_context():
+        monkeypatch.setattr(dbcompat, "dialect_name", lambda: "postgresql")
+        data = bk.create_backup(app, PASS)
+        assert data and len(data) > 100

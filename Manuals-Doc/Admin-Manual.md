@@ -1273,6 +1273,11 @@ visibility updates immediately.
 
 ## 8. Backup, restore, and upgrades
 
+> **Backend boundary:** the in-product restore is supported on the SQLite
+> backend only. On PostgreSQL (experimental), restore refuses with a clear
+> message — use database-native tooling (`pg_dump`/`pg_restore`) there.
+> In-product backup *creation* remains available on every backend.
+
 ### 8.1 What to back up
 
 | Path | Why you need it — example |

@@ -433,6 +433,14 @@ def apply_restore(app, payload: dict, mode: str,
     never touched; a failure rolls everything back atomically."""
     if mode not in ("fresh", "replace"):
         raise BackupError("unknown restore mode")
+    from .dbcompat import dialect_name
+    if dialect_name() != "sqlite":
+        raise BackupError(
+            "restore is supported on the SQLite backend only — on "
+            "PostgreSQL use database-native tooling (pg_dump/pg_restore) "
+            "for backup and restore. Backup creation remains available; "
+            "restore on foreign-key-enforcing backends is refused rather "
+            "than risking a partially-applied transaction.")
     from . import execution as ex
     from .models import User, record_audit
     now = datetime.now(timezone.utc)
