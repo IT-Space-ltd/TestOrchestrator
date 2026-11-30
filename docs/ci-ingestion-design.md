@@ -1,139 +1,239 @@
-# CI ingestion — Jenkins and Azure DevOps: design with open decisions
+# CI ingestion — eight systems: design for owner review
 
-Status: **owner decisions RECORDED 2026-11-30** — D1–D8 below. Implementation may proceed on the push-first slice. Written against
-the existing import pipeline (`importer.py`: detect → parse → fingerprint
-→ classify → preview → confirm, transactional, audit-trailed).
+Status: **design — nothing built.** Owner decisions of 2026-11-30
+incorporated (D1 additive provenance column, D2 push, D3 identity keyed on
+(system, job, build number, attempt), D4 dedicated `ingest` scope + 14-day
+expiry warning, D5 JUnit-first with matrix configurations as separate
+executions, D6 deferred to slice 2, D7 plus status-only push, D8 HTTPS-only,
+archive-bomb limits, member and nesting caps, per-token rate limit).
+Scope owner-expanded to eight systems: Jenkins, Azure DevOps, GitHub
+Actions, GitLab CI, CircleCI, TeamCity, Bitbucket Pipelines, Harness.
+Order: Jenkins first, then Azure DevOps, then the other six.
 
-## 0. Intent (owner-stated)
+## 1. Architecture — one endpoint, one client
 
-The pipeline calls a step which SENDS the results to TestOrchestrator —
-**push, with a project-scoped token**. Polling is optional and later.
-First slice: push for Jenkins, then Azure DevOps. Results ingest
-through the same dedup/preview/confirm contract as repository-result
-imports, so CI runs appear as executions with full history, reporting,
-and rollup parity.
+### 1.1 The CI-neutral push endpoint
 
-## 1. What exists today
+`POST /api/ingest/results` — accepts one result bundle per call:
+- Auth: project-scoped API token with the dedicated `ingest` scope (D4),
+  HTTPS-only (D8), per-token rate limit.
+- Content type: `multipart/form-data` — metadata JSON part + one or more
+  result-file parts (JUnit XML primary; other shapes per D6 in slice 2+),
+  OR a single zip archive part. Archive handling under D8 caps:
+  size cap per payload, per-member size cap, member-count cap, nesting
+  depth cap (no archives-in-archives beyond depth 1 — flat archives
+  preferred), XML-bomb defenses in the parser posture already proven in
+  the SAML module.
+- Metadata JSON: the CI-neutral provenance envelope (below). The server
+  validates shape, never trusts client-reported identity into executable
+  paths, and audit-logs every ingestion attempt including rejections.
+- Response: ingestion receipt id + dedup verdict (new / exact duplicate /
+  supplement / ambiguous — the existing fingerprint contract). Ingestion
+  lands in the existing preview-then-confirm pipeline; the execution
+  carries `provenance_json` (D1).
 
-- Framework-independent parsing of result trees (JUnit-shaped first),
-  content-fingerprint dedup (exact duplicate / supplement / ambiguous),
-  preview-then-confirm with transactional recheck.
-- Executions carry `created_by`, `role`, `environment`, and snapshot
-  identity — a CI-originated execution can be represented without schema
-  distortion (provenance needs one new field — decision D1).
+Provenance envelope (CI-neutral):
+```
+system       — canonical key: jenkins | azure-devops | github-actions |
+               gitlab-ci | circleci | teamcity | bitbucket-pipelines |
+               harness
+job          — job/pipeline identifier as the CI displays it
+build_number — the CI's build/pipeline number or id (string, opaque)
+attempt      — rebuild/attempt ordinal (integer, default 1)
+url          — human link to the build (display only)
+vcs_revision — commit sha when the CI reports it
+extra        — CI-specific extras (matrix axes, workflow id, ...) kept
+               verbatim for forensics, never used in identity
+```
+Execution identity = the token's project binding + (system, job,
+build_number, attempt) per D3. Re-pushed identical content for the same
+identity is a confirmed duplicate; same identity with different content
+follows the existing supplement/ambiguous contract; a new attempt is a
+new execution.
 
-## 2. The shape of the feature
+### 1.2 Status-only push (D7)
 
-Three ingestion modes are possible per CI system:
+`POST /api/ingest/status` — same auth, tiny JSON body: provenance
+envelope + `status` (started | completed-no-results | failed-before-
+publication). Purpose: failure honesty — a build that dies before
+publishing tests is visible in the ingestion log instead of silently
+absent. Never creates executions; renders as rows in the per-project
+ingestion log in System health.
 
-1. **Pull-polling**: the product polls the CI API on a schedule for new
-   completed builds of configured jobs/pipelines, downloads test-result
-   artifacts (JUnit XML), ingests.
-2. **Push-webhook**: the CI system notifies the product (inbound webhook
-   endpoint), the product then pulls the artifacts. No polling load;
-   needs inbound network reachability and webhook authentication.
-3. **Push-artifact-only**: CI pipelines push result bundles directly to
-   the existing import API/token surface as their last step. No new
-   product machinery beyond hardening — the pipeline is already built
-   for uploaded staging.
+### 1.3 The official ingestion client
 
-## 3. Open decisions
+One cross-platform client, distributed as (a) a single-file Python
+zipapp with **zero third-party dependencies** (stdlib only — the same
+hardened XML posture is server-side, not client) and (b) a compiled
+static binary for windows/linux/macOS where Python-absent containers
+need it (evaluation deferred — zipapp first). Usage is one line in any
+pipeline: `python to-ingest.pyz --server https://to.example --token-file
+$TO_TOKEN_FILE [results-dir-or-files...]`.
 
-**D1. Provenance model.** How is a CI-ingested execution identified?
-Proposal: additive `executions.provenance_json` (system, job, build
-number, URL, VCS revision) — never interleaved into `snapshot_json`
-semantics. Existing executions backfill NULL; zero behavior change.
-Blocks slice 1: yes — schema shape.
+Auto-detection: the client inspects well-known CI environment variables
+in a fixed precedence order (table below). The first match wins — no
+heuristic merging; ambiguity (two CI signatures present) is a loud
+error, never a guess. The client fills the entire provenance envelope
+from the environment; the user never configures system/job/build/attempt
+manually. Every mapping is fixture-tested: a per-CI env-var fixture
+dump produces exactly one expected envelope.
 
-**D2. Ingestion mode for v1 — DECIDED (owner): push.** The CI pipeline
-calls a step that pushes results to the product's ingest endpoint with
-a project-scoped token. Polling is optional, later. Consequences: zero
-outbound scheduling machinery; the attack surface is one authenticated
-endpoint accepting untrusted content (bounded per D8); customers edit
-their pipelines — the documentation deliverable includes copy-paste
-pipeline snippets for Jenkins (post step) and Azure DevOps (task).
+Client honesty rules: it fails visibly (nonzero exit, stderr message)
+when the server rejects, when no results exist at the given paths, or
+when detection yields nothing; `--status-only` mode emits the D7 push
+for the failed-before-publication case; it never shells out, never
+follows symlinks outside the given paths, caps what it reads before
+sending (client-side mirror of D8 caps so operators get fast local
+failure rather than server rejection).
 
-**D3. Identity mapping: what execution does a CI build become?** A
-Jenkins job is not a suite. Proposal: admin configures binding —
-CI job/pipeline ↔ project (+ optional suite mapping). Unmapped jobs are
-never auto-ingested (no surprise executions). Rebuilds of the same
-build number: dedup treats re-ingestion as duplicate — but a Jenkins
-*rebuild* is a genuinely different run; proposal: rebuilds ingest as
-new executions when content fingerprint differs, same as repository
-imports. Blocks slice 1: yes.
+### 1.4 Pipeline integration — the failed-build requirement
 
-**D4. Credential model.** Jenkins: user API token (not password);
-Azure DevOps: PAT with least scopes (Build read + Test read). Both as
-SecretRef, never plain config. PAT expiry is operational reality —
-decision: warn-only at N days before configured expiry vs silent
-failure. Recommendation: warn at 14 days in System health.
-Blocks slice 1: no (constant), but the SecretRef pattern is mandatory.
+The ingestion step must run even when earlier steps fail. Per-CI
+mechanism (snippet deliverable per system):
+- Jenkins: `post { always { ... } }` in declarative pipelines.
+- Azure DevOps: step with `condition: always()`.
+- GitHub Actions: step with `if: always()`.
+- GitLab CI: `when: always` in `after_script` or a dedicated job.
+- CircleCI: `when: always` on the run step.
+- TeamCity: build step with "Execute step: Always, even if build stop
+  command was issued" / failure-condition independent step.
+- Bitbucket Pipelines: `after-script` in the step.
+- Harness: step with failure-strategy-independent execution ("Always"
+  execution condition).
 
-**D5. Jenkins specifics.** Jenkins test results are published per-build
-via the JUnit plugin (`/testReport/api/json`) or as archived artifacts —
-two different shapes with different fidelity. Artifact-download is
-closer to the existing parser; the JSON API loses per-case attachments.
-Recommendation: artifacts-first, JSON fallback documented. Open: matrix
-builds (each configuration is a run?) — proposal: each matrix
-configuration becomes its own execution, keyed by configuration label.
-Blocks slice 1: yes for the shape choice, no for matrix.
+## 2. Environment-variable mapping tables
 
-**D6. Azure DevOps specifics.** Test Runs API is richer than files
-(first-class test run objects). Proposal: use the Runs API directly and
-map to the import contract — different ingestion path than file parsing,
-same dedup/confirm machinery. Open decision: accept two different fetch
-mechanisms inside one feature, or force everything through file-shaped
-artifacts for uniformity. Recommendation: accept both — fidelity wins,
-the dedup contract is the unifier. Blocks slice 1: yes.
+Detection marker = the variable whose presence identifies the CI.
+Cells marked ‹verify› are documented expectations that MUST be
+confirmed against the live system in the real-pipeline evidence phase —
+they are labeled as unverified in the client fixture tests until then.
 
-**D7. Failure honesty.** A CI build that fails before test publication
-produces no results — should absence be visible? Proposal: ingestion
-log per binding in System health (last check, last ingestion, errors),
-never silent. Not a decision so much as a requirement restated.
+### 2.1 Jenkins
 
-**D8. Attack surface.** Polling outbound-only adds no inbound surface.
-The CI responses are untrusted input — size caps, XML bomb defenses
-(defusedxml-style parsing — check the existing parser posture),
-artifact count/size bounds per build. Blocks slice 1: yes as review
-criteria, not as design.
+| envelope field | source |
+|---|---|
+| detection | `JENKINS_URL` or `JENKINS_HOME` present |
+| system | `jenkins` |
+| job | `JOB_NAME` (folders included, slash-separated); matrix axes appended from `JOB_BASE_NAME` axis env when present ‹verify per-installation› |
+| build_number | `BUILD_NUMBER` |
+| attempt | always 1 — Jenkins rebuilds are new build numbers |
+| url | `BUILD_URL` |
+| vcs_revision | `GIT_COMMIT` when present |
+| extra | `NODE_NAME`, axis values |
 
-## 4. Proposed first slice (revised per owner)
+### 2.2 Azure DevOps
 
-**Push ingestion for Jenkins first**, then Azure DevOps. One ingest
-endpoint, project-scoped tokens (the existing api_tokens machinery —
-scope check: a new `ingest` scope or reuse of `run`), the push payload
-being a result bundle (JUnit XML + optional attachments, bounded per
-D8), full dedup/confirm parity with repository imports, provenance
-field per D1, ingestion log in System health. Ship with copy-paste
-pipeline snippets: Jenkins `post { always { ... } }` step and an Azure
-DevOps task. Tests: fixture payloads in Jenkins/Azure shapes, dedup of
-re-pushed builds, rebuild-as-new-run identity, token scoping (wrong
-project → reject), oversize/malformed payload bounds,
-credential-never-logged audit review. Stand-in Jenkins on the
-verification VM, labelled "stand-in, not live accepted" exactly like
-the SSO matrix.
+| envelope field | source |
+|---|---|
+| detection | `TF_BUILD` = True |
+| system | `azure-devops` |
+| job | `SYSTEM_DEFINITIONNAME` + `/` + `SYSTEM_JOBDISPLAYNAME` when present |
+| build_number | `BUILD_BUILDNUMBER` (fallback `BUILD_BUILDID`) |
+| attempt | `SYSTEM_JOBATTEMPT` ‹verify› (fallback 1) |
+| url | `SYSTEM_COLLECTIONURI` + project + `/_build/results?buildId=` + `BUILD_BUILDID` — composed, display-only |
+| vcs_revision | `BUILD_SOURCEVERSION` |
+| extra | `SYSTEM_STAGEDISPLAYNAME`, `AGENT_JOBSTATUS` |
 
+### 2.3 GitHub Actions
 
----
+| envelope field | source |
+|---|---|
+| detection | `GITHUB_ACTIONS` = true |
+| system | `github-actions` |
+| job | `GITHUB_WORKFLOW` + `/` + `GITHUB_JOB` |
+| build_number | `GITHUB_RUN_NUMBER` (+ `GITHUB_RUN_ID` in extra — reruns share the number) |
+| attempt | `GITHUB_RUN_ATTEMPT` |
+| url | `GITHUB_SERVER_URL`/`GITHUB_REPOSITORY`/actions/runs/`GITHUB_RUN_ID` — composed |
+| vcs_revision | `GITHUB_SHA` |
+| extra | `MATRIX_*` context is not env-exposed ‹verify: matrix values must be passed via the workflow into env — documented in the snippet› |
 
-## 5. Owner decisions (recorded 2026-11-30)
+### 2.4 GitLab CI
 
-- **D1:** additive `executions.provenance_json` column — approved as proposed.
-- **D2:** push — confirmed.
-- **D3:** execution identity keyed on the CI identity tuple
-  **(system, job, build number, attempt)** — a rebuild is a new attempt
-  hence a new execution; re-pushed identical content dedups under the
-  existing fingerprint contract.
-- **D4:** dedicated `ingest` token scope (not reusing `run`), with the
-  14-day expiry warning in System health.
-- **D5:** JUnit artifacts first; matrix configurations ingest as
-  separate executions keyed by configuration label.
-- **D6:** deferred to slice 2 (Azure DevOps) — both shapes accepted at
-  that point.
-- **D7:** failure honesty as stated, PLUS a status-only push mode — a
-  pipeline may push a minimal status record ("build X finished with no
-  test results") so absence-of-results is explicit rather than silent.
-- **D8:** safety bounds as proposed, PLUS: HTTPS-only endpoint
-  enforcement, archive-bomb limits (compression-ratio and total
-  uncompressed-size caps), per-member and nesting-depth caps, and a
-  per-token rate limit.
+| envelope field | source |
+|---|---|
+| detection | `GITLAB_CI` = true |
+| system | `gitlab-ci` |
+| job | `CI_JOB_NAME` (stage-qualified in extra) |
+| build_number | `CI_PIPELINE_IID` (+ `CI_PIPELINE_ID` in extra) |
+| attempt | retried jobs get fresh `CI_JOB_ID`s — the job id goes to extra; attempt derived as 1 unless `CI_JOB_RETRIED` ‹verify› |
+| url | `CI_PIPELINE_URL` / `CI_JOB_URL` |
+| vcs_revision | `CI_COMMIT_SHA` |
+| extra | `CI_JOB_STAGE`, `CI_JOB_ID` |
+
+### 2.5 CircleCI
+
+| envelope field | source |
+|---|---|
+| detection | `CIRCLECI` = true |
+| system | `circleci` |
+| job | `CIRCLE_JOB` (+ workflow `CIRCLE_WORKFLOW_ID` in extra) |
+| build_number | `CIRCLE_BUILD_NUM` |
+| attempt | reruns: same workflow id, new job number ‹verify — attempt mapping is the least certain cell in this table› fallback 1 |
+| url | `CIRCLE_BUILD_URL` |
+| vcs_revision | `CIRCLE_SHA1` |
+| extra | `CIRCLE_BRANCH`, `CIRCLE_WORKFLOW_JOB_ID` |
+
+### 2.6 TeamCity
+
+| envelope field | source |
+|---|---|
+| detection | `TEAMCITY_VERSION` present |
+| system | `teamcity` |
+| job | `TEAMCITY_BUILDCONF_NAME` (+ `TEAMCITY_PROJECT_NAME` in extra) |
+| build_number | `BUILD_NUMBER` |
+| attempt | rebuilds are new build ids; `TEAMCITY_BUILD_ID` in extra; attempt 1 ‹verify› |
+| url | composed from `SERVER_URL` when the server exposes it to agents ‹verify — often not exposed; snippet documents the parameter› |
+| vcs_revision | `BUILD_VCS_NUMBER` |
+| extra | agent name |
+
+### 2.7 Bitbucket Pipelines
+
+| envelope field | source |
+|---|---|
+| detection | `BITBUCKET_BUILD_NUMBER` present |
+| system | `bitbucket-pipelines` |
+| job | `BITBUCKET_STEP_UUID` is opaque — use the step name from the yaml via snippet-passed env ‹verify›; pipeline in extra |
+| build_number | `BITBUCKET_BUILD_NUMBER` |
+| attempt | reruns are new build numbers; attempt 1 |
+| url | composed `bitbucket.org/` + `BITBUCKET_REPO_FULL_NAME` + `/pipelines/results/` + number |
+| vcs_revision | `BITBUCKET_COMMIT` |
+| extra | `BITBUCKET_BRANCH`, `BITBUCKET_PIPELINE_UUID` |
+
+### 2.8 Harness
+
+| envelope field | source |
+|---|---|
+| detection | `HARNESS_BUILD_ID` or `HARNESS_PIPELINE_ID` present ‹verify — Harness also exposes legacy DRONE_* variables in some CI modes; detection prefers HARNESS_*› |
+| system | `harness` |
+| job | `HARNESS_STAGE_ID`/`HARNESS_STEP_ID` ‹verify› |
+| build_number | `HARNESS_BUILD_ID` ‹verify› |
+| attempt | `HARNESS_BUILD_NUMBER`-style retry semantics unclear — 1 ‹verify› |
+| url | composed when account/org/project variables are exposed ‹verify› |
+| vcs_revision | `DRONE_COMMIT_SHA` or Harness-native equivalent ‹verify› |
+| extra | account/org/project ids |
+
+Honesty note: Harness and TeamCity rows carry the most ‹verify› cells —
+both get "stand-in, not live accepted" treatment unless real-pipeline
+evidence is arranged. Jenkins and GitLab Runner get real-pipeline
+evidence on VMs per the owner decision.
+
+## 3. Slices and testing
+
+1. **I1 endpoint + client core** — endpoint with D8 bounds, ingest
+   scope, envelope validation, dedup wiring, status endpoint, client
+   with detection framework + Jenkins and Azure DevOps mappings,
+   zipapp packaging. Tests: D8 bounds tests, envelope validation
+   negatives, dedup contract tests, fixture tests for the two mappings.
+2. **I2 Jenkins live evidence** — VM Jenkins, real pipeline with the
+   snippet, failing-before-publication build visible in the log.
+3. **I3 Azure DevOps** — mapping fixtures verified against real ADO
+   env dumps where obtainable; otherwise labeled stand-in.
+4. **I4–I9 the remaining six** — fixture-tested mappings + snippets;
+   GitLab Runner real evidence; CircleCI/TeamCity/Bitbucket/Harness
+   stand-in-labeled unless evidence is arranged.
+
+Security review coverage: endpoint AND client are in the threat model —
+the client executes inside customer pipelines with a project-scoped
+token; token leakage, client tampering, supply-chain of the zipapp
+distribution, and server-side trust of client-reported provenance are
+explicit threat-model rows.
