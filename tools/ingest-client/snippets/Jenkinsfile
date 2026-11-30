@@ -1,0 +1,50 @@
+// TestOrchestrator ingestion — Jenkins declarative snippet.
+// Deliverable per docs/ci-ingestion-design.md §1.4: the step runs even
+// when earlier stages FAIL (post { always }), and a failed build still
+// pushes status-only when no results were published.
+//
+// Prerequisites (documented in the snippet header for operators):
+// 1. to-ingest.pyz available — either committed to the repo or fetched
+//    in an early step (curl from your artifact mirror; verify sha256).
+// 2. Jenkins credential of kind "Secret file" with id 'to-ingest-token'
+//    holding a file whose ONLY content is the ingest-scoped token.
+// 3. Environment: TO_SERVER and TO_PROJECT set in the pipeline or folder.
+pipeline {
+    agent any
+    stages {
+        stage('test') {
+            steps {
+                sh 'echo "your test stage here"'
+            }
+        }
+    }
+    post {
+        always {
+            withCredentials([file(credentialsId: 'to-ingest-token',
+                                  variable: 'TO_TOKEN_FILE')]) {
+                script {
+                    def resultsExist = fileExists('results/junit.xml')
+                    if (resultsExist) {
+                        sh label: 'push results to TestOrchestrator', script: '''
+                            python3 to-ingest.pyz \
+                              --server "$TO_SERVER" \
+                              --token-file "$TO_TOKEN_FILE" \
+                              --project "$TO_PROJECT" \
+                              results/junit.xml
+                        '''
+                    } else {
+                        // failure honesty: build died before publishing —
+                        // visible in the ingestion log instead of absent
+                        sh label: 'push status-only to TestOrchestrator', script: '''
+                            python3 to-ingest.pyz \
+                              --server "$TO_SERVER" \
+                              --token-file "$TO_TOKEN_FILE" \
+                              --project "$TO_PROJECT" \
+                              --status-only
+                        '''
+                    }
+                }
+            }
+        }
+    }
+}

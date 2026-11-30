@@ -90,3 +90,40 @@ def test_client_upload_roundtrip_against_real_endpoint(tmp_path):
         assert rc == 0
     finally:
         srv.shutdown()
+
+
+def test_status_only_roundtrip_creates_no_execution(tmp_path):
+    import hashlib
+    from tests.conftest import make_app
+    from testorchestrator.extensions import db as _db
+    app = make_app(tmp_path, WTF_CSRF_ENABLED=False)
+    with app.app_context():
+        _db.create_all()
+        from testorchestrator.execution import ApiToken, Project
+        p = Project(name="rt2")
+        _db.session.add(p)
+        raw = "to_rt456"
+        _db.session.add(ApiToken(
+            name="rt2", scope="ingest", allowed_projects="[]",
+            token_hash=hashlib.sha256(raw.encode()).hexdigest()))
+        _db.session.commit()
+        pid = p.id
+    import threading, werkzeug.serving
+    srv = werkzeug.serving.make_server("127.0.0.1", 0, app)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        env = client.build_envelope("jenkins", JENKINS_ENV)
+        env["status"] = "failed-before-publication"
+        rc = client.upload(f"http://127.0.0.1:{port}", raw, pid, env, b"",
+                           status_only=True)
+        assert rc == 0
+    finally:
+        srv.shutdown()
+    with app.app_context():
+        from testorchestrator.execution import Execution
+        assert Execution.query.count() == 0
+        from testorchestrator.models import AuditEvent
+        assert AuditEvent.query.filter(
+            AuditEvent.event.like("ingest.status%")).count() == 1

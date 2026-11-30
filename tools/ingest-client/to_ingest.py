@@ -131,15 +131,20 @@ def main(argv):
         print(json.dumps(build_envelope(system, env)))
         return 0
     # upload mode: to-ingest --server X --token-file F --project ID files...
-    args = iter(range(len(argv)))
+    FLAGS = {"dry-run", "status-only"}
     opts = {}
     files = []
     i = 0
     while i < len(argv):
         a = argv[i]
         if a.startswith("--"):
-            opts[a[2:]] = argv[i + 1] if i + 1 < len(argv) and not a.endswith("run") else ""
-            i += 2
+            key = a[2:]
+            if key in FLAGS:
+                opts[key] = True
+                i += 1
+            else:
+                opts[key] = argv[i + 1]
+                i += 2
         else:
             files.append(a)
             i += 1
@@ -147,14 +152,21 @@ def main(argv):
     if system is None:
         raise SystemExit("error: no CI detected")
     envelope = build_envelope(system, env)
+    for req in ("server", "token-file", "project"):
+        if req not in opts:
+            raise SystemExit(f"error: --{req} is required")
     token = open(opts["token-file"]).read().strip()
+    if opts.get("status-only"):
+        envelope["status"] = "failed-before-publication"
+        return upload(opts["server"], token, opts["project"], envelope, b"",
+                      status_only=True, dry_run=bool(opts.get("dry-run")))
     if not files:
         raise SystemExit("error: no result files given")
     data = open(files[0], "rb").read()
     if len(data) > MAX_XML_BYTES:
         raise SystemExit("error: results file exceeds the size cap")
     return upload(opts["server"], token, opts["project"], envelope, data,
-                  dry_run="dry-run" in opts)
+                  dry_run=bool(opts.get("dry-run")))
 
 
 if __name__ == "__main__":
