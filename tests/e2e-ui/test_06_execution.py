@@ -69,6 +69,14 @@ CELLS = [
 DISPATCHED = {}
 
 
+def _ssh_app(cmd):
+    """ssh to the controller/app host."""
+    full = ["ssh", "-i", APP_KEY, "-o", "StrictHostKeyChecking=no",
+            "-o", "BatchMode=yes", f"{APP_USER}@{APP_HOST}", cmd]
+    import subprocess
+    return subprocess.run(full, capture_output=True, text=True, timeout=60)
+
+
 def _ssh(*args, timeout=120):
     return subprocess.run(
         ["ssh", "-i", VM_KEY, "-o", "BatchMode=yes",
@@ -362,13 +370,21 @@ def test_vm_exec_evidence(admin_page):
         # after upload, so the retained evidence is in the master
         # artifact store on that same guest.
         find_roots += " /opt/to-final/data/buildbot/artifacts"
+    # worker-side build dirs are cleaned post-upload BY DESIGN — the
+    # durable evidence is the master artifact store on the controller.
+    # (The earlier worker-side find assertion was a harness design gap:
+    # empty worker dirs are correct behavior, not missing evidence.)
     r = _ssh("sudo find " + find_roots + " "
              "-name 'junit*.xml' -o -name 'output.xml' 2>/dev/null | "
              "head -10; hostname")
     assert r.returncode == 0
     want_host = os.environ.get("TO_VM_NAME", "to-worker")
     assert want_host in r.stdout
-    assert re.search(r"junit.*xml|output\.xml", r.stdout), r.stdout
+    app_r = _ssh_app("sudo find /var/lib/testorchestrator/buildbot/artifacts "
+                     "-name 'junit*.xml' -o -name 'output.xml' 2>/dev/null | "
+                     "head -10") if APP_HOST else r
+    assert re.search(r"junit.*xml|output\.xml", app_r.stdout), \
+        "no result artifacts in the master artifact store: " + app_r.stdout
     # and the executions carry the vm-runner attribution in the UI
     admin_page.goto("/executions")
     body = admin_page.inner_text("body")

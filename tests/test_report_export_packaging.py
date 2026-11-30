@@ -78,6 +78,9 @@ def test_pdf_font_assets_exact_upstream_hashes():
 
 def test_windows_payload_contains_pdf_export_dependencies():
     payload = REPO / "packaging" / "windows" / "app-payload"
+    assert (payload / "3rdparty" / "licenses").is_dir(), (
+        "windows payload missing or stale: packaging/windows/app-payload is a "
+        "gitignored build artifact — assemble/refresh it before running this test")
     if not payload.exists():
         pytest.skip("generated Windows payload is not present in this checkout")
     site = payload / "site-packages"

@@ -45,6 +45,18 @@ vcs_revision — commit sha when the CI reports it
 extra        — CI-specific extras (matrix axes, workflow id, ...) kept
                verbatim for forensics, never used in identity
 ```
+Auto-confirm (owner decision 2026-11-30): `ingest`-scoped tokens
+auto-confirm — no human preview step for CI pushes. Guardrails, all
+mandatory: (1) the scope is write-only ingest — no read, no admin, no
+other scope combinable on one token; (2) per-token rate limit + the D8
+size/member/nesting caps; (3) idempotency — the identity key makes
+re-pushes exact duplicates, never new executions; (4) instant revocation
+via the normal token UI, revocation audit-logged; (5) `--dry-run` client
+mode that validates + reports what WOULD be ingested without writing;
+(6) every ingestion (accepted, duplicate, rejected) audit-logged with
+the provenance envelope; the ingestion log is the operator-visible
+audit trail in System health.
+
 Execution identity = the token's project binding + (system, job,
 build_number, attempt) per D3. Re-pushed identical content for the same
 identity is a confirmed duplicate; same identity with different content

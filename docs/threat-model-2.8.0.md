@@ -61,6 +61,7 @@ the tool-based layered security review (release plan §5). Rows marked
 | id | threat | mitigation | status |
 |---|---|---|---|
 | I-T1 | forged provenance in client-reported metadata | server treats envelope as display/identity data only, never executable paths; audit-logged | design |
+| I-T0 | auto-confirm abuse — a leaked ingest token silently writing forged results | write-only scope minimality, rate+size caps, idempotent identity (flooding one identity = duplicates), instant revocation, dry-run for operator validation, full audit trail in the ingestion log | design |
 | I-T2 | archive bomb / oversized payload | D8 caps: payload, per-member, count, nesting depth, XML-bomb parser posture | design |
 | I-T3 | token leakage from pipeline logs | token-file pattern (never inline), ingest-scope minimality (write-only, no read), 14-day expiry warning | design |
 | I-T4 | malicious zip paths (zip-slip) | extraction path containment validation, no symlinks | design |
