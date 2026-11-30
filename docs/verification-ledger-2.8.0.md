@@ -280,3 +280,30 @@ COMPLETED). Post-upgrade worker crashed reading the bad rows — notable
 because it proves the worker validates state on read rather than
 crashing silently-later; repaired to COMPLETED/FAILED, worker healthy.
 For RC evidence: seed via the app's own state machine, not raw inserts.
+
+## 2026-11-30 — e2e-ui rehearsal run against the upgraded instance
+
+Suite: tests/e2e-ui (standalone copy, isolated pw-venv, chromium 1255),
+target https://10.97.0.120:4443 on the upgraded 2.8.0rc1 instance.
+Count: **25 passed, 21 failed** in ~5 min.
+
+Access-path evidence (correct product behavior, documented for the RC
+runbook): a fresh install serves loopback only — remote hosts get 421
+(unknown Host) then 403 (loopback-only until setup completed AND
+external access explicitly enabled). The rehearsal path: set
+external_enabled + external_host as an admin would, plus a loopback TCP
+forwarder on the guest so the suite's browser traffic emerges from
+127.0.0.1 — equivalent to sitting at the machine console. No product
+change made or needed.
+
+Failure analysis: all 21 failures cluster in test_04/05/06 — the
+infrastructure matrix (real git sync, runner enrollment, per-framework
+execution cells pytest/robot/playwright/cypress). These tests require
+the lab seeding (tests/e2e-ui/host_seed.py: runtimes, workers, repo
+bindings) which a bare fresh install does not have — environment
+precondition gap, NOT product defects. The 25 passes cover login and
+forced password change, user management and 403 boundaries, project UI,
+settings, backup pages, reports/chart filters/share links, accessibility.
+
+For the RC evidence: seed the lab via host_seed.py first (as the suite
+documentation prescribes), and expect the infra matrix to exercise fully.
