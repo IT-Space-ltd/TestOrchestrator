@@ -12,8 +12,6 @@ restored db replays foreign wal pages on first open.
 import sqlite3
 import tarfile
 
-import pytest
-
 from testorchestrator.updater import recover
 
 
@@ -32,9 +30,6 @@ def _mktar(tmp_path, name, members):
     return tar_path
 
 
-@pytest.mark.xfail(strict=True, reason="known defect reported to owner "
-                 "2026-11-30 — recover leaves foreign wal/shm beside a "
-                 "restored db; fix pending owner acknowledgement")
 def test_recover_removes_foreign_wal_shadowing_restored_db(tmp_path):
     # archive: quiesced backup — db only, no wal/shm members
     src = tmp_path / "src"

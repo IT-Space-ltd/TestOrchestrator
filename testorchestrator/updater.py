@@ -258,6 +258,29 @@ def recover(backup_tar: Path, target_dir: Path) -> dict:
                 return tarfile.data_filter(member, dest)
 
             tar.extractall(target_dir, filter=_restore_filter)
+
+            # Foreign-WAL defense (owner decision 2026-11-30, option a):
+            # a restored SQLite database must never be shadowed by
+            # -wal/-shm siblings from a different epoch — tar extraction
+            # overwrites the .db but never deletes siblings, and replay
+            # of foreign wal pages surfaces phantom state (the
+            # 2026-11-30 rollback-incident mechanism). For every
+            # database file the archive carries, delete sibling wal/shm
+            # files the archive does NOT carry.
+            for n in names:
+                base = n[:-3] if n.endswith(".db") else None
+                if base is None:
+                    continue
+                for suffix in (".db-wal", ".db-shm"):
+                    sibling_rel = base + suffix
+                    if sibling_rel in member_set:
+                        continue  # the archive's own triplet is kept
+                    stale = target_dir / sibling_rel
+                    if stale.exists():
+                        try:
+                            stale.unlink()
+                        except OSError:
+                            pass
     except (tarfile.TarError, EOFError, OSError) as exc:
         raise UpdateError(
             f"backup archive unreadable/incomplete: {exc}") from exc

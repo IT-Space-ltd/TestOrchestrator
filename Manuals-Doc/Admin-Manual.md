@@ -1289,7 +1289,13 @@ visibility updates immediately.
 > **Invoking toctl on a packaged install:** no `toctl` binary is on
 > PATH. Run it as a module with the installed venv interpreter:
 > `sudo PYTHONPATH=/opt/testorchestrator /opt/testorchestrator/venv/bin/python -m testorchestrator.cli backup --to <dir>`
-> (substitute `recover`, etc.). **SQLite/WAL caution:** restore the
+> (substitute `recover`, etc.). **SQLite/WAL caution:** since 2.8.0, ``recover`` automatically deletes
+``-wal``/``-shm`` siblings of any database it restores when the archive
+itself does not carry them — foreign write-ahead logs from a different
+epoch can otherwise shadow the restored database and replay phantom
+state. Restores into a directory that already contains a live database
+remain an operator-initiated overwrite: stop the services first. The
+original caution: restore the
 > database as a consistent triplet (`testorchestrator.db` plus any
 > `.db-shm`/`.db-wal` from the same backup) — never mix files from
 > different epochs; quiesced backups (services stopped) contain no
