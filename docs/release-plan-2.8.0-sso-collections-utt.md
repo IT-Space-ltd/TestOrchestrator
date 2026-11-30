@@ -329,3 +329,14 @@ Timing: after S4/I1 land, before the RC branch — target 2026-12-19.
 
 Cross-item: U5 needs U3; I has no feature dependencies; S and U share
 only migration-ordering concerns resolved at merge time.
+
+
+### Security-review corpora inventory (updated 2026-12-01)
+
+- `tests/test_ingest_fuzz.py` — 15 corpora cases for the ingestion
+  endpoint: XML abuse (billion-laughs, XXE, deep nesting, truncated,
+  non-XML, empty, huge attributes), upload-shape abuse (oversize
+  metadata, non-JSON, missing parts), envelope type abuse (embedded
+  NULs, negative/wrong-type attempt), auth fuzzing, rate-limit burst.
+  Assertion contract: never a 500, never uncontrolled resource use —
+  every input produces controlled acceptance or controlled rejection.
