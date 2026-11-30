@@ -42,3 +42,49 @@ dual-backend evidence leg and will be flagged when it happens).
 ## Cost/schedule note
 Provisioning is ~30 minutes once; per-run overhead is seconds (fresh
 database creation). No CI cost — nothing external.
+
+## Owner-review amendments 2026-12-01 (item 1 — pre-build)
+
+### Two version lanes
+- **Minimum supported**: PostgreSQL 13 — the oldest version still widely
+  deployed in conservative customer environments; the product must not
+  require anything newer without a documented reason. If any product
+  SQL/migration fails on 13, that is a SUPPORT-MATRIX DEFECT to fix or
+  an explicitly documented floor raise — owner decides, never silent.
+- **Current lane**: the distro default on Ubuntu 26.04 (exact version
+  recorded at provisioning). Both lanes get the migration chain tests;
+  the full suite runs on the current lane, the migration+core cluster
+  on the minimum lane.
+- Implementation: two databases on ONE to-pg VM if the distro allows a
+  second-version install side by side; otherwise a second small VM
+  (to-pg-min) — decided at provisioning, ledgered either way.
+
+### Client tooling versions
+`pg_dump`/`pg_restore` versions recorded at provisioning and pinned in
+the ledger. Backup design constraint: dump/restore must work with the
+client matching the server major version — the installer evidence must
+record which client shipped/pinned.
+
+### Product instance on PG for RC evidence + e2e-ui
+For the RC leg: to-evidence-linux installs with TO_DATABASE_URI pointed
+at to-pg (documented install-time configuration path — part of P-d).
+The corrected-order e2e matrix reruns in that shape; the rollback/
+backup-restore exercise repeats against pg_dump artifacts. Three VMs
+(evidence+worker+pg) for that leg only — flagged here in advance.
+
+### Credentials + TLS tests
+- wrong password / unknown user / missing database → loud boot-time
+  failure, never a silent fallback to sqlite (this is already the P-a
+  posture; tests pin it)
+- pg_hba host restriction honored: connection from a disallowed host
+  fails; TLS-required connection (`sslmode=require`) succeeds when the
+  server offers TLS and fails loudly when it does not — self-signed
+  server cert handling documented (sslmode=verify-full needs a CA the
+  operator controls; require/verify-ca matrix tested)
+
+### Schema-leak check
+A test that enumerates the actual database schema after migration and
+asserts: no leftover temporary schemas/tables from migrations or the
+test harness (search_path hygiene), no objects outside the product
+schema set, no test-schema leakage when the suite runs against a shared
+instance. Runs in both lanes.
