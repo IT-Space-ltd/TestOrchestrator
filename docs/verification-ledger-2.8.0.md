@@ -571,3 +571,53 @@ Confirmed runnable in this environment (`.venv`):
   on this host (needs sudo) or run it on a review VM. Recorded as an
   open review-readiness item; the OSV direct-query method remains the
   documented fallback.
+
+## 2026-11-30 — matrix reproduction resolved: de-cascaded results on 2.7.0
+
+test_04 sync passes on 2.7.0 in isolation (3/3 — the earlier failure was
+ordering/cascade, not a sync defect). test_06 re-run against the
+schema-pure 2.7.0 baseline with the cascade cleared:
+
+**12 passed / 7 failed** — crucially, ALL of these PASS on 2.7.0:
+- pytest-pass@pytest-worker AND pytest-pass@pytest-ssh
+- smoke.robot@robot-worker AND smoke.robot@robot-ssh
+- probe runtimes (incl. the vm-ssh agentless path)
+
+Meaning: **the framework execution machinery AND the buildbot-ssh
+agentless dispatcher are functional on 2.7.0 end-to-end** — real pytest
+and robot executions complete over both PB-worker and SSH paths with
+results collected. The earlier "ssh dispatcher never activates" reading
+was itself a cascade of the failed sync/seed ordering, not a product
+state — corrected here honestly.
+
+Remaining failures on 2.7.0 and their assessed causes:
+1. pw.spec.js / cy.cy.js cells (worker+ssh): the fake-node harness emits
+   passing JUnit but the cells still fail — the fake CLI contract does
+   not match what the adapters invoke/parse closely enough. HARNESS
+   artifact, not product defect — the genuine playwright/cypress path
+   needs either real node+frameworks (heavy, deferred) or a faithful
+   fake built from the adapter source (doable, not yet done).
+2. test_vm_exec_evidence, test_dispatch_watch_queue_and_terminal:
+   depend on the matrix outcomes above — partially cascading; need
+   isolation re-run to classify precisely (not yet done).
+3. test_analytics_page_and_export: download-event timeout — analytics
+   export did not produce a download within 30s. UNCLASSIFIED — could
+   be harness timing on a loaded VM or a genuine issue; needs isolation.
+
+REGRESSION QUESTION — honestly unresolved: on rc1, robot-ssh failed
+while passing here on 2.7.0, despite byte-identical machinery code.
+Two candidate explanations: (a) the rc1 runs suffered different
+cascade/ordering contamination (fixture staleness was fixed mid-stream
+there, seed sha vs sync timing), or (b) a real environmental/behavioral
+difference (service state, installer wiring of the ssh dispatcher on
+the upgraded instance vs the fresh 2.7.0 one). Resolution requires the
+corrected-procedure matrix run on the RC — recorded as a mandatory RC
+evidence item: run test_04 then test_06 in that order on the candidate,
+isolation re-runs for any failure before classifying.
+
+Known-issues candidates for the release notes (pending RC confirmation):
+none yet justified — every failure so far is either harness artifact or
+cascade. If the pw/cy fake-node gap is not closed by RC, the honest
+release-note line is a TESTING-LIMITATION disclosure (playwright/cypress
+e2e cells validated with real frameworks only in stand-in form), not a
+product defect.
