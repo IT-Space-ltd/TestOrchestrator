@@ -2879,3 +2879,32 @@ def test_scheduled_custom_xlsx_generation_uses_saved_builder_sections(app, clien
     assert "section" in headers and "logical_runs" in headers
     assert ws.max_row == 3
     assert len(wb["Charts"]._charts) == 1
+
+
+def test_missing_export_dependency_returns_clean_503_not_500(app, client, login_as, monkeypatch):
+    """Owner requirement: a missing export dependency (e.g. Pillow absent
+    from a broken install) must produce a clear actionable error, never an
+    opaque 500."""
+    import builtins
+    import sys as _sys
+    # ensure the lazy import inside the route really re-executes regardless
+    # of test ordering in a full-suite run
+    for mod in [m for m in list(_sys.modules)
+                if m == "testorchestrator.reporting.exports"
+                or m.startswith("PIL") or m in ("fpdf", "docx", "openpyxl")]:
+        monkeypatch.delitem(_sys.modules, mod)
+    real_import = builtins.__import__
+
+    def blocking_import(name, *args, **kwargs):
+        if name == "PIL" or name.startswith("PIL."):
+            raise ImportError("No module named 'PIL'")
+        return real_import(name, *args, **kwargs)
+
+    login_as("admin")
+    monkeypatch.setattr(builtins, "__import__", blocking_import)
+    for fmt in ("pdf", "docx", "xlsx"):
+        resp = client.post(f"/reports/export/{fmt}", data={
+            "report_type": "execution-summary", "days": "30"})
+        assert resp.status_code == 503, (fmt, resp.status_code)
+        assert resp.status_code != 500
+        assert b"dependency" in resp.data.lower() or b"unavailable" in resp.data.lower()
