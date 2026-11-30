@@ -288,6 +288,11 @@ pre-identified slack). Recommendation: (a) — PG experimental-but-
 installable in 2.8.0, supported in 2.8.x — because the four other items
 are user-visible commitments already in motion.
 
+**OWNER DECISION 2026-11-30: option (a) confirmed** — PG is experimental
+but installable in 2.8.0 (slices P-a, P-b, P-d only). Full support in
+2.8.x. It must not be labeled supported until backup, restore AND the
+migration tool are proven — in-product labeling stays "experimental".
+
 ## 5. Tool-based layered security review (owner-defined 2026-11-30)
 
 Not an independent review and never called one. Seven elements, all
