@@ -227,3 +227,10 @@ validated by exe hash equality; correct validation is version alignment
 wheel hashes. For RC evidence the worker installer should be REBUILT in
 the same session as the packages shipping it; unsigned/internal labels
 stay until the real signing process runs.
+
+## 2026-11-30 — RC evidence rule (owner-confirmed)
+
+RC evidence REBUILDS the worker installer in-session — the installer
+bytes shipped in a package must come from the same build session as
+the package itself. Unsigned/internal labels stay until the real
+approval and signing process runs for the release candidate.
