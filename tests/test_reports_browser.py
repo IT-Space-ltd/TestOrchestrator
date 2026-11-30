@@ -114,7 +114,15 @@ def test_shared_definition_visible_to_other_users(page, live):
     _login(pg, url, user="po")
     pg.goto(f"{url}/reports")
     pg.wait_for_load_state("networkidle")
-    assert "browser saved" in pg.locator("body").inner_text()
+    # Saved definitions live inside a collapsed <details> card — open it
+    # the way a user would before asserting on its contents.
+    pg.locator("details.report-definitions summary").first.click()
+    body = pg.locator("details.report-definitions").inner_text()
+    if "browser saved" not in body:
+        raise AssertionError(
+            f"shared definition missing; landed on {pg.url}; "
+            f"definitions excerpt: {body[:300]!r}")
+    assert "browser saved" in body
 
 
 def test_share_link_anonymous_is_denied_and_signed_in_flow(page, live):

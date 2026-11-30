@@ -85,3 +85,50 @@ versions.
 secured first: all commits pushed through `7a7734f0`, evidence logs copied
 to `verification-evidence/vm-logs/`. Host free disk before deletion:
 111 GiB. After: see below (filled at deletion time).
+
+## Fresh verification VM `to-verify-linux` (replaces deleted to-accept-linux)
+
+Built per owner instruction, 2026-11-30:
+
+- multipass, 60 GB disk, Ubuntu 26.04.1 clean base, no Katalon key,
+  synthetic credentials only. Pre-install checks: `df -h` 55 GiB free,
+  no user quota (`quota`/`repquota` clean — the failure mode of the old
+  VM verified absent), `df -i` normal.
+- Python 3.12.16 from python-build-standalone 20261124, sha256 verified
+  before install, at `/opt/py312`. Venv `/home/ubuntu/venv` owned by the
+  ubuntu test user (the root-owned venv was why pip failed silently on
+  the old VM). Full pinned requirements installed visibly with pip —
+  every package confirmed, no silent failures.
+- Playwright chromium 1255 + headless shell + ffmpeg at
+  `/home/ubuntu/.cache/ms-playwright` (user-owned default location).
+- PostgreSQL 18.6, role `to_test` with synthetic password, database
+  `to_test`, scram-sha-256. psycopg 3.2.9 test-environment only.
+- Snapshot `post-setup-280` taken after setup (VM stopped/restarted).
+- Repo mounted at `/home/ubuntu/TestOrchestrator` (multipass mount).
+
+**Suite-invocation correction:** the repo's automated serial suite is
+`tests/` **excluding** `tests/e2e-ui/` — that directory is a separate
+acceptance suite run from its own directory against an installed package
+(per its README), with its own conftest. Collecting it inside the serial
+suite collides the two top-level `conftest` modules under pytest's
+prepend import mode (4 collection errors on the fresh VM). The correct
+serial invocation is `pytest tests/ -q --ignore=tests/e2e-ui`.
+
+**Head under verification: `7878d888`** (export dependency guard).
+
+
+**Fresh-VM browser findings (2026-11-30):** Playwright chromium initially
+failed with exitCode 127 — system libraries missing on the clean base
+(`playwright install-deps chromium` fixed it; this step is required in
+addition to the browser download). The first serial suite attempt hung in
+browser teardown because browsers mid-run were broken before deps landed —
+invalid, not counted. After deps: all 6 `test_reports_browser.py` tests
+pass in real chromium, including `test_shared_definition_visible_to_other_users`
+whose failure was a harness bug — saved definitions live in a collapsed
+`<details>` card and `inner_text` only captures visible text; fixed by
+opening the details first. Product visibility logic verified correct
+(`_report_definition_visible`: shared = any signed-in user).
+
+**Serial suite output note:** `pytest -q` dot output is small enough to
+sit in the block buffer until late in the run — a quiet log is not a hang;
+check CPU before concluding.
