@@ -98,3 +98,39 @@ class Config:
     LOGIN_RATE_LIMIT_ATTEMPTS = 5
     LOGIN_RATE_LIMIT_WINDOW_S = 60
 
+
+
+_SUPPORTED_BACKENDS = ("sqlite", "postgresql")
+
+
+def backend_name() -> str:
+    """The configured database backend family ("sqlite" or "postgresql")."""
+    return _validate_backend_uri(Config.SQLALCHEMY_DATABASE_URI)
+
+
+def _validate_backend_uri(uri: str) -> str:
+    """Validate the database URI's backend, loudly.
+
+    SQLite is the default. PostgreSQL requires an explicit psycopg driver
+    in the URI (postgresql+psycopg://) — a bare postgresql:// silently
+    resolves to whatever SQLAlchemy picks up first, which is an operator
+    surprise. Anything else is unsupported in 2.8.0.
+    """
+    scheme = uri.split(":", 1)[0]
+    base = scheme.split("+", 1)[0]
+    if base == "sqlite":
+        return "sqlite"
+    if base == "postgresql":
+        if "+" not in scheme or "psycopg" not in scheme:
+            raise ValueError(
+                "postgresql backend requires an explicit psycopg driver in "
+                "the URI, e.g. postgresql+psycopg://user:pass@host/db")
+        return "postgresql"
+    raise ValueError(
+        f"unsupported database backend {base!r} — supported: "
+        + ", ".join(_SUPPORTED_BACKENDS))
+
+
+# Validate at import time: a misconfigured backend must fail fast at boot,
+# not after migrations have partially run.
+backend_name()

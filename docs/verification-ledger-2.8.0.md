@@ -756,3 +756,19 @@ Suite results:
 
 Chain integrity verified after each repair via
 test_280_migration_chain_from_270_head_preserves_data_and_downgrades.
+
+## 2026-12-01 — P-a increment 1: backend config + driver pin
+
+- psycopg[binary]==3.2.13 pinned — OSV direct query: zero advisories for
+  psycopg 3.2.13 AND psycopg-binary 3.2.13. Wheel sha256 a4813745…
+  recorded here. Binary-variant packaging detail deferred to P-d.
+- config.py: backend validation at import time — sqlite default
+  unchanged; postgresql requires explicit +psycopg in the URI (bare
+  postgresql:// refused as an operator-surprise guard); anything else
+  rejected loudly with the supported list. backend_name() helper.
+  Failing-test-first: tests/test_backend_config.py 5/5.
+- Existing foundation noted: dbcompat.py already carries the dialect
+  helpers (json_text, datetime_bound, lock sqlstates) — P-a builds on
+  it rather than duplicating.
+- Remaining P-a scope: installer/backend selection surface, SQLite-
+  specifics elimination overlap with P-c, alembic dual-backend (P-b).
