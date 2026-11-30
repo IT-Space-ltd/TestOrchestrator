@@ -34,6 +34,11 @@ corresponding-source offer and archive):
     packaging, six, ujson, cbor2 — MIT / Apache-2.0 / BSD-3-Clause /
     ZPL-2.1 (see per-wheel licence files in 3rdparty/licenses/)
 
+SSO / external authentication (2.8.0):
+  authlib 1.9.10 — BSD-3-Clause (see authlib-1.9.10-LICENSE.txt)
+  signxml 5.3.1 — Apache-2.0 (see signxml-5.3.1-LICENSE.txt and
+    signxml-5.3.1-NOTICE.txt)
+
 Report export components (2.8.0):
   fpdf2 2.9.0 — LGPL-3.0-only, distributed unmodified (see
     fpdf2-2.9.0-LICENSE.txt and 3rdparty/corresponding-sources/)
