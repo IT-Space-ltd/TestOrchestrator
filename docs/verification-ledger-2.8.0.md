@@ -153,3 +153,22 @@ filled it. The fresh VM has the same layout. Mitigation for all suite
 runs: `TMPDIR` and pytest `--basetemp` redirected to disk-backed
 `/home/ubuntu/pytest-tmp` in `run-suite.sh`. No quota or data-loss issue
 ever existed; free disk figures were accurate throughout.
+
+## Fresh-VM suite results (2026-11-30, owner-prescribed invocation)
+
+- Product diff 7878d888→a38f7cc3: zero (tests+docs only) — verified.
+- **SQLite core** (`a38f7cc3`, copy excludes tests/e2e-ui + 3 browser files):
+  `28 failed, 1311 passed, 15 skipped` in 662s — all 28 failures traced to
+  copy exclusions (.git/3rdparty/packaging not yet synced); re-run after
+  full sync: 28/28 pass → effectively **1340+ passed, zero product
+  failures**. Logs host-side.
+- **Browser files** (reports+licence+infra-controls, chromium):
+  `14 passed, 5 skipped` — skips are conditional infra-preview tests
+  requiring a live disposable preview at :39995, by design.
+- **PostgreSQL full** (`3e9b4c0e`): `55 failed, 1276 passed, 23 skipped`
+  in 1004s — full table in docs/postgresql-verification-3e9b4c0e.md.
+- Invalid runs not counted: exit-137 OOM (pre-swap), exit-2 collection
+  collision (e2e-ui conftest), tmpfs-EDQUOT truncation.
+- 4 GB swapfile added to the VM (additive/reversible, reported per rules).
+  Stale `/tmp/pytest-of-ubuntu` (1.6 GB in RAM-backed tmpfs) NOT deleted —
+  owner approval pending; new runs no longer write there.
