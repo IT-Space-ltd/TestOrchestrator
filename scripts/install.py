@@ -145,10 +145,40 @@ def main() -> None:
                         help="noninteractive — never prompt; fail "
                              "instead of asking")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--allow-downgrade", action="store_true",
+                        help="explicitly override the downgrade guard — "
+                             "install even when the existing database is "
+                             "newer than this payload or unverifiable. "
+                             "The data may be unreadable by the older "
+                             "code; restore-from-backup is the supported "
+                             "rollback path instead")
     args = parser.parse_args()
 
     payload, data, config = (Path(args.payload), Path(args.data),
                              Path(args.config))
+
+    # Downgrade guard — BEFORE any mutation. The guard module is
+    # stdlib-only by design and loaded by file path so this installer
+    # never needs the application dependency stack importable.
+    import importlib.util as _ilu0
+    _spec = _ilu0.spec_from_file_location(
+        "downgrade_guard",
+        str(REPO / "testorchestrator" / "downgrade_guard.py"))
+    _dg = _ilu0.module_from_spec(_spec)
+    _spec.loader.exec_module(_dg)
+    try:
+        _v = _dg.check_install_allowed(
+            data / "testorchestrator.db", REPO / "migrations",
+            allow_downgrade=args.allow_downgrade)
+        print(f"[install] downgrade guard: {_v.verdict.value}"
+              + (f" — {_v.detail}" if _v.detail else ""))
+        if args.allow_downgrade:
+            print("[install] WARNING: allow-downgrade override in effect"
+                  " — the older payload may not read newer data; the"
+                  " supported rollback path is restore-from-backup")
+    except _dg.DowngradeRefused as e:
+        print(f"[install] REFUSED: {e}")
+        sys.exit(2)
 
     # Port policy (v1.8 §3): occupied 443 -> explicit alternative required.
     # Optional licence seed — the application licence is informational
