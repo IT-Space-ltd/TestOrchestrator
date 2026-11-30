@@ -1,0 +1,173 @@
+EEEEEEEEEEE.EF.EEEEEEEEE.EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE [  5%]
+EEEEEEEEEEEEEEEEEEEEEFEEFFFFFFFFFFFF.FFFFFFFFF..FFFFFFFFEEEEEEEEEFEEEEEE [ 10%]
+EEFFFFFFFFEEEEEEEEEEEEEEEEEEEEEEEE.E.EEEEEEEEEEEEEEE..FFEEEEF.....FFFE.. [ 15%]
+........EEEEEEEEEEEEEEEE.........EEE..E...FFFEEEEEEEEEEEEEEEE...EEEEEEEE [ 21%]
+EEEEEFEEEEEEEEEE.F..EEEEEEEEEEEEFEEEEEEEFEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE [ 26%]
+EEEEEEEEEEEEEEEEEEEEE.EEEEEE...FFFFFFFFFFFFFFEEEEE.FFF...FEEEEEFFF.ssEEE [ 31%]
+EEEEEEEE....FF...sEEEEEEEEEEEEEEEEEEEEEEEEEEEEEFEEEEEEEEEEEEEEEEEEEEEEEE [ 37%]
+EsssssFFFEEEEEEEEE...FFF...F.....F.FF.....F.F.EEEEEE.....EEEE.E..EEEEEEE [ 42%]
+EEEEEEEEEEEEFs.FFF...........FFFFFFFFFFFFEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE [ 47%]
+E..EEEEFEssssssssss............EE.EEEEE...........EEEEEEEEEEEEEEEEEEEEsE [ 53%]
+EEEEEE.EEEEEEEEEEEEEEEEEEEEEE.E......E......FFEEEEEEEEEEEEEEEEFFEEEEEEEE [ 58%]
+EEEEEEEEEEEEEEEEEEE.....F....EEEEEEEEEEEEEE.....F.EEEEEEEEEEEFEEEEEEEEEE [ 63%]
+EEEEEEEEEEEEEEEEEF.EEEEEEEEEEEEEEE..EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE.E [ 69%]
+EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEFEEEEFEEEEEFFEFEFFEEEFEFEEFFFE [ 74%]
+EEEEEEEFFFFF.FFFFFFFFFEE.FFFFFFF...........F...FEEEEEEEEEEEEEEEEEEEEEEF. [ 79%]
+.......FEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE.EEEEEEEEEEEFFFF [ 85%]
+FEEEEEEEEEEEEEEEEEEE......EEE.....EEEEEEEEEEEFEEEEEEEEEE.EEEEEEEEEEEEEEE [ 90%]
+EEFFFFFFFFFFFFFFFFEEEEEEE.EE........EEEEEEEEEEEEEEEEEEEEEFEEEEEEEEFFEEEE [ 95%]
+EEEEF.EEEE....FFFFF..............FFFFFFFEEEEEEEEEEEEEEE                  [100%]
+==================================== ERRORS ====================================
+_________ ERROR at setup of test_ab01_every_role_can_open_about[admin] _________
+
+self = <sqlalchemy.engine.base.Connection object at 0x72fc62d3e8a0>
+dialect = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x72fc6310b440>
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x72fc62d3fcb0>
+statement = <sqlalchemy.dialects.sqlite.base.SQLiteDDLCompiler object at 0x72fc63101610>
+parameters = [()]
+
+    def _exec_single_context(
+        self,
+        dialect: Dialect,
+        context: ExecutionContext,
+        statement: Union[str, Compiled],
+        parameters: Optional[_AnyMultiExecuteParams],
+    ) -> CursorResult[Unpack[TupleAny]]:
+        """continue the _execute_context() method for a single DBAPI
+        cursor.execute() or cursor.executemany() call.
+    
+        """
+        if dialect.bind_typing is BindTyping.SETINPUTSIZES:
+            generic_setinputsizes = context._prepare_set_input_sizes()
+    
+            if generic_setinputsizes:
+                try:
+                    dialect.do_set_input_sizes(
+                        context.cursor, generic_setinputsizes, context
+                    )
+                except BaseException as e:
+                    self._handle_dbapi_exception(
+                        e, str(statement), parameters, None, context
+                    )
+    
+        cursor, str_statement, parameters = (
+            context.cursor,
+            context.statement,
+            context.parameters,
+        )
+    
+        effective_parameters: Optional[_AnyExecuteParams]
+    
+        if not context.executemany:
+            effective_parameters = parameters[0]
+        else:
+            effective_parameters = parameters
+    
+        evt_handled: bool = False
+        try:
+            if self._has_events or self.engine._has_events:
+                for fn in self.dispatch.before_cursor_execute:
+                    str_statement, effective_parameters = fn(
+                        self,
+                        cursor,
+                        str_statement,
+                        effective_parameters,
+                        context,
+                        context.executemany,
+                    )
+    
+            if self._echo:
+                self._log_info(str_statement)
+    
+                stats = context._get_cache_stats()
+    
+                self._log_parameters(
+                    effective_parameters, stats, ismulti=context.executemany
+                )
+    
+            if context.execute_style is ExecuteStyle.EXECUTEMANY:
+                effective_parameters = cast(
+                    "_CoreMultiExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_executemany:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_executemany(
+                        cursor,
+                        str_statement,
+                        effective_parameters,
+                        context,
+                    )
+            elif not effective_parameters and context.no_parameters:
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute_no_params:
+                        if fn(cursor, str_statement, context):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_execute_no_params(
+                        cursor, str_statement, context
+                    )
+            else:
+                effective_parameters = cast(
+                    "_CoreSingleExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+>                   self.dialect.do_execute(
+                        cursor, str_statement, effective_parameters, context
+                    )
+
+/opt/testorchestrator/venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1977: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x72fc6310b440>
+cursor = <sqlite3.Cursor object at 0x72fc62d39f40>
+statement = "\nCREATE TABLE users (\n\tid INTEGER NOT NULL, \n\tusername VARCHAR(64) NOT NULL, \n\tdisplay_name VARCHAR(128) NOT N...T NULL, \n\ttimezone VARCHAR(64) DEFAULT 'UTC' NOT NULL, \n\tcreated_at DATETIME NOT NULL, \n\tPRIMARY KEY (id)\n)\n\n"
+parameters = ()
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x72fc62d3fcb0>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlite3.OperationalError: disk I/O error
+
+/opt/testorchestrator/venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1192: OperationalError
+
+The above exception was the direct cause of the following exception:
+
+tmp_path = PosixPath('/tmp/pytest-of-ubuntu/pytest-7/test_ab01_every_role_can_open_0')
+
+    @pytest.fixture()
+    def app(tmp_path):
+        application = make_app(tmp_path)
+        with application.app_context():
+>           _db.create_all()
+
+tests/conftest.py:114: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/opt/testorchestrator/venv/lib/python3.12/site-packages/flask_sqlalchemy/extension.py:900: in create_all
+    self._call_for_binds(bind_key, "create_all")
+/opt/testorchestrator/venv/lib/python3.12/site-packages/flask_sqlalchemy/extension.py:881: in _call_for_binds
+    getattr(metadata, op_name)(bind=engine)
+/opt/testorchestrator/venv/lib/python3.12/site-packages/sqlalchemy/sql/schema.py:6766: in create_all
+    bind._run_ddl_visitor(
+/opt/testorchestrator/venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:3254: in _run_ddl_visitor
+    conn._run_ddl_visitor(visitorcallable, element, **kwargs)
+/opt/testorchestrator/

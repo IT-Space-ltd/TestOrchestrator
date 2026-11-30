@@ -1,0 +1,610 @@
+........................................................................ [  5%]
+........................................................................ [ 10%]
+........................................................................ [ 16%]
+........................................................................ [ 21%]
+........................................................................ [ 26%]
+........................................................................ [ 32%]
+.......s.......................................................sssss.... [ 37%]
+.......................................................EEEEEEEE......... [ 42%]
+...s...................................................................s [ 48%]
+sssssssss...................................................s........... [ 53%]
+........................................................................ [ 58%]
+........................................................................ [ 64%]
+........................................................................ [ 69%]
+........................................................................ [ 75%]
+........................................................................ [ 80%]
+........................................................................ [ 85%]
+........................................................................ [ 91%]
+........................................................................ [ 96%]
+...............................................                          [100%]
+==================================== ERRORS ====================================
+_________ ERROR at setup of test_licence_page_renders_activation_form __________
+
+live = ('http://127.0.0.1:38751', <Flask 'testorchestrator'>)
+
+    @pytest.fixture()
+    def pg(live):
+        url, _ = live
+        with sync_playwright() as p:
+>           b = p.chromium.launch(headless=True)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_licence_browser.py:57: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:4103: in launch
+    self._sync(
+.venv/lib/python3.12/site-packages/playwright/_impl/_browser_type.py:101: in launch
+    await self._channel.send(
+.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py:78: in send
+    return await self._connection.wrap_api_call(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <playwright._impl._connection.Connection object at 0x7706bb46ed80>
+cb = <function Channel.send.<locals>.<lambda> at 0x7706bc0ccb80>
+is_internal = False, title = None
+
+    async def wrap_api_call(
+        self, cb: Callable[[], Any], is_internal: bool = False, title: str = None
+    ) -> Any:
+        if self._api_zone.get():
+            return await cb()
+        task = asyncio.current_task(self._loop)
+        parsed_st = _attach_api_call_information(
+            getattr(task, "__pw_stack__", None) or _capture_stack_trace(),
+            is_internal,
+            title,
+        )
+        self._api_zone.set(parsed_st)
+        try:
+            return await cb()
+        except Exception as error:
+>           raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+E           playwright._impl._errors.Error: BrowserType.launch: Executable doesn't exist at /home/szefi/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell
+E           ╔════════════════════════════════════════════════════════════╗
+E           ║ Looks like Playwright was just installed or updated.       ║
+E           ║ Please run the following command to download new browsers: ║
+E           ║                                                            ║
+E           ║     playwright install                                     ║
+E           ║                                                            ║
+E           ║ <3 Playwright Team                                         ║
+E           ╚════════════════════════════════════════════════════════════╝
+
+.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py:636: Error
+____________ ERROR at setup of test_login_shows_unsupported_notice _____________
+
+live = ('http://127.0.0.1:38751', <Flask 'testorchestrator'>)
+
+    @pytest.fixture()
+    def pg(live):
+        url, _ = live
+        with sync_playwright() as p:
+>           b = p.chromium.launch(headless=True)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_licence_browser.py:57: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:4103: in launch
+    self._sync(
+.venv/lib/python3.12/site-packages/playwright/_impl/_browser_type.py:101: in launch
+    await self._channel.send(
+.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py:78: in send
+    return await self._connection.wrap_api_call(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <playwright._impl._connection.Connection object at 0x7706bb46d7f0>
+cb = <function Channel.send.<locals>.<lambda> at 0x7706bda877e0>
+is_internal = False, title = None
+
+    async def wrap_api_call(
+        self, cb: Callable[[], Any], is_internal: bool = False, title: str = None
+    ) -> Any:
+        if self._api_zone.get():
+            return await cb()
+        task = asyncio.current_task(self._loop)
+        parsed_st = _attach_api_call_information(
+            getattr(task, "__pw_stack__", None) or _capture_stack_trace(),
+            is_internal,
+            title,
+        )
+        self._api_zone.set(parsed_st)
+        try:
+            return await cb()
+        except Exception as error:
+>           raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+E           playwright._impl._errors.Error: BrowserType.launch: Executable doesn't exist at /home/szefi/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell
+E           ╔════════════════════════════════════════════════════════════╗
+E           ║ Looks like Playwright was just installed or updated.       ║
+E           ║ Please run the following command to download new browsers: ║
+E           ║                                                            ║
+E           ║     playwright install                                     ║
+E           ║                                                            ║
+E           ║ <3 Playwright Team                                         ║
+E           ╚════════════════════════════════════════════════════════════╝
+
+.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py:636: Error
+_______________ ERROR at setup of test_activate_via_licence_page _______________
+
+live = ('http://127.0.0.1:38751', <Flask 'testorchestrator'>)
+
+    @pytest.fixture()
+    def pg(live):
+        url, _ = live
+        with sync_playwright() as p:
+>           b = p.chromium.launch(headless=True)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_licence_browser.py:57: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:4103: in launch
+    self._sync(
+.venv/lib/python3.12/site-packages/playwright/_impl/_browser_type.py:101: in launch
+    await self._channel.send(
+.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py:78: in send
+    return await self._connection.wrap_api_call(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <playwright._impl._connection.Connection object at 0x7706bb46c800>
+cb = <function Channel.send.<locals>.<lambda> at 0x7706bda87c40>
+is_internal = False, title = None
+
+    async def wrap_api_call(
+        self, cb: Callable[[], Any], is_internal: bool = False, title: str = None
+    ) -> Any:
+        if self._api_zone.get():
+            return await cb()
+        task = asyncio.current_task(self._loop)
+        parsed_st = _attach_api_call_information(
+            getattr(task, "__pw_stack__", None) or _capture_stack_trace(),
+            is_internal,
+            title,
+        )
+        self._api_zone.set(parsed_st)
+        try:
+            return await cb()
+        except Exception as error:
+>           raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+E           playwright._impl._errors.Error: BrowserType.launch: Executable doesn't exist at /home/szefi/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell
+E           ╔════════════════════════════════════════════════════════════╗
+E           ║ Looks like Playwright was just installed or updated.       ║
+E           ║ Please run the following command to download new browsers: ║
+E           ║                                                            ║
+E           ║     playwright install                                     ║
+E           ║                                                            ║
+E           ║ <3 Playwright Team                                         ║
+E           ╚════════════════════════════════════════════════════════════╝
+
+.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py:636: Error
+_____ ERROR at setup of test_protected_route_auth_gated_not_licence_gated ______
+
+live = ('http://127.0.0.1:38751', <Flask 'testorchestrator'>)
+
+    @pytest.fixture()
+    def pg(live):
+        url, _ = live
+        with sync_playwright() as p:
+>           b = p.chromium.launch(headless=True)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_licence_browser.py:57: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:4103: in launch
+    self._sync(
+.venv/lib/python3.12/site-packages/playwright/_impl/_browser_type.py:101: in launch
+    await self._channel.send(
+.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py:78: in send
+    return await self._connection.wrap_api_call(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <playwright._impl._connection.Connection object at 0x7706bdab8650>
+cb = <function Channel.send.<locals>.<lambda> at 0x7706bc0cc5e0>
+is_internal = False, title = None
+
+    async def wrap_api_call(
+        self, cb: Callable[[], Any], is_internal: bool = False, title: str = None
+    ) -> Any:
+        if self._api_zone.get():
+            return await cb()
+        task = asyncio.current_task(self._loop)
+        parsed_st = _attach_api_call_information(
+            getattr(task, "__pw_stack__", None) or _capture_stack_trace(),
+            is_internal,
+            title,
+        )
+        self._api_zone.set(parsed_st)
+        try:
+            return await cb()
+        except Exception as error:
+>           raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+E           playwright._impl._errors.Error: BrowserType.launch: Executable doesn't exist at /home/szefi/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell
+E           ╔════════════════════════════════════════════════════════════╗
+E           ║ Looks like Playwright was just installed or updated.       ║
+E           ║ Please run the following command to download new browsers: ║
+E           ║                                                            ║
+E           ║     playwright install                                     ║
+E           ║                                                            ║
+E           ║ <3 Playwright Team                                         ║
+E           ╚════════════════════════════════════════════════════════════╝
+
+.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py:636: Error
+__________________ ERROR at setup of test_admin_licence_page ___________________
+
+live = ('http://127.0.0.1:38751', <Flask 'testorchestrator'>)
+
+    @pytest.fixture()
+    def pg(live):
+        url, _ = live
+        with sync_playwright() as p:
+>           b = p.chromium.launch(headless=True)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_licence_browser.py:57: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:4103: in launch
+    self._sync(
+.venv/lib/python3.12/site-packages/playwright/_impl/_browser_type.py:101: in launch
+    await self._channel.send(
+.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py:78: in send
+    return await self._connection.wrap_api_call(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <playwright._impl._connection.Connection object at 0x7706bd8c5730>
+cb = <function Channel.send.<locals>.<lambda> at 0x7706bd8a1bc0>
+is_internal = False, title = None
+
+    async def wrap_api_call(
+        self, cb: Callable[[], Any], is_internal: bool = False, title: str = None
+    ) -> Any:
+        if self._api_zone.get():
+            return await cb()
+        task = asyncio.current_task(self._loop)
+        parsed_st = _attach_api_call_information(
+            getattr(task, "__pw_stack__", None) or _capture_stack_trace(),
+            is_internal,
+            title,
+        )
+        self._api_zone.set(parsed_st)
+        try:
+            return await cb()
+        except Exception as error:
+>           raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+E           playwright._impl._errors.Error: BrowserType.launch: Executable doesn't exist at /home/szefi/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell
+E           ╔════════════════════════════════════════════════════════════╗
+E           ║ Looks like Playwright was just installed or updated.       ║
+E           ║ Please run the following command to download new browsers: ║
+E           ║                                                            ║
+E           ║     playwright install                                     ║
+E           ║                                                            ║
+E           ║ <3 Playwright Team                                         ║
+E           ╚════════════════════════════════════════════════════════════╝
+
+.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py:636: Error
+________________ ERROR at setup of test_renewal_and_login_flow _________________
+
+live = ('http://127.0.0.1:38751', <Flask 'testorchestrator'>)
+
+    @pytest.fixture()
+    def pg(live):
+        url, _ = live
+        with sync_playwright() as p:
+>           b = p.chromium.launch(headless=True)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_licence_browser.py:57: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:4103: in launch
+    self._sync(
+.venv/lib/python3.12/site-packages/playwright/_impl/_browser_type.py:101: in launch
+    await self._channel.send(
+.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py:78: in send
+    return await self._connection.wrap_api_call(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <playwright._impl._connection.Connection object at 0x7706bdd303b0>
+cb = <function Channel.send.<locals>.<lambda> at 0x7706bda85440>
+is_internal = False, title = None
+
+    async def wrap_api_call(
+        self, cb: Callable[[], Any], is_internal: bool = False, title: str = None
+    ) -> Any:
+        if self._api_zone.get():
+            return await cb()
+        task = asyncio.current_task(self._loop)
+        parsed_st = _attach_api_call_information(
+            getattr(task, "__pw_stack__", None) or _capture_stack_trace(),
+            is_internal,
+            title,
+        )
+        self._api_zone.set(parsed_st)
+        try:
+            return await cb()
+        except Exception as error:
+>           raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+E           playwright._impl._errors.Error: BrowserType.launch: Executable doesn't exist at /home/szefi/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell
+E           ╔════════════════════════════════════════════════════════════╗
+E           ║ Looks like Playwright was just installed or updated.       ║
+E           ║ Please run the following command to download new browsers: ║
+E           ║                                                            ║
+E           ║     playwright install                                     ║
+E           ║                                                            ║
+E           ║ <3 Playwright Team                                         ║
+E           ╚════════════════════════════════════════════════════════════╝
+
+.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py:636: Error
+___________ ERROR at setup of test_session_survives_missing_licence ____________
+
+live = ('http://127.0.0.1:38751', <Flask 'testorchestrator'>)
+
+    @pytest.fixture()
+    def pg(live):
+        url, _ = live
+        with sync_playwright() as p:
+>           b = p.chromium.launch(headless=True)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_licence_browser.py:57: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:4103: in launch
+    self._sync(
+.venv/lib/python3.12/site-packages/playwright/_impl/_browser_type.py:101: in launch
+    await self._channel.send(
+.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py:78: in send
+    return await self._connection.wrap_api_call(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <playwright._impl._connection.Connection object at 0x7706bb46e360>
+cb = <function Channel.send.<locals>.<lambda> at 0x7706bc0cc5e0>
+is_internal = False, title = None
+
+    async def wrap_api_call(
+        self, cb: Callable[[], Any], is_internal: bool = False, title: str = None
+    ) -> Any:
+        if self._api_zone.get():
+            return await cb()
+        task = asyncio.current_task(self._loop)
+        parsed_st = _attach_api_call_information(
+            getattr(task, "__pw_stack__", None) or _capture_stack_trace(),
+            is_internal,
+            title,
+        )
+        self._api_zone.set(parsed_st)
+        try:
+            return await cb()
+        except Exception as error:
+>           raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+E           playwright._impl._errors.Error: BrowserType.launch: Executable doesn't exist at /home/szefi/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell
+E           ╔════════════════════════════════════════════════════════════╗
+E           ║ Looks like Playwright was just installed or updated.       ║
+E           ║ Please run the following command to download new browsers: ║
+E           ║                                                            ║
+E           ║     playwright install                                     ║
+E           ║                                                            ║
+E           ║ <3 Playwright Team                                         ║
+E           ╚════════════════════════════════════════════════════════════╝
+
+.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py:636: Error
+_______________ ERROR at setup of test_queue_resume_is_post_only _______________
+
+live = ('http://127.0.0.1:38751', <Flask 'testorchestrator'>)
+
+    @pytest.fixture()
+    def pg(live):
+        url, _ = live
+        with sync_playwright() as p:
+>           b = p.chromium.launch(headless=True)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_licence_browser.py:57: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:4103: in launch
+    self._sync(
+.venv/lib/python3.12/site-packages/playwright/_impl/_browser_type.py:101: in launch
+    await self._channel.send(
+.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py:78: in send
+    return await self._connection.wrap_api_call(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <playwright._impl._connection.Connection object at 0x7706bdc9a180>
+cb = <function Channel.send.<locals>.<lambda> at 0x7706b3b38360>
+is_internal = False, title = None
+
+    async def wrap_api_call(
+        self, cb: Callable[[], Any], is_internal: bool = False, title: str = None
+    ) -> Any:
+        if self._api_zone.get():
+            return await cb()
+        task = asyncio.current_task(self._loop)
+        parsed_st = _attach_api_call_information(
+            getattr(task, "__pw_stack__", None) or _capture_stack_trace(),
+            is_internal,
+            title,
+        )
+        self._api_zone.set(parsed_st)
+        try:
+            return await cb()
+        except Exception as error:
+>           raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+E           playwright._impl._errors.Error: BrowserType.launch: Executable doesn't exist at /home/szefi/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell
+E           ╔════════════════════════════════════════════════════════════╗
+E           ║ Looks like Playwright was just installed or updated.       ║
+E           ║ Please run the following command to download new browsers: ║
+E           ║                                                            ║
+E           ║     playwright install                                     ║
+E           ║                                                            ║
+E           ║ <3 Playwright Team                                         ║
+E           ╚════════════════════════════════════════════════════════════╝
+
+.venv/lib/python3.12/site-packages/playwright/_impl/_connection.py:636: Error
+=============================== warnings summary ===============================
+testorchestrator/execution.py:656
+  /home/szefi/Documents/TestOrchestrator/testorchestrator/execution.py:656: PytestCollectionWarning: cannot collect test class 'TestResult' because it has a __init__ constructor (from: tests/test_analytics.py)
+    class TestResult(db.Model):
+
+testorchestrator/execution.py:656
+  /home/szefi/Documents/TestOrchestrator/testorchestrator/execution.py:656: PytestCollectionWarning: cannot collect test class 'TestResult' because it has a __init__ constructor (from: tests/test_api_ci.py)
+    class TestResult(db.Model):
+
+testorchestrator/execution.py:656
+  /home/szefi/Documents/TestOrchestrator/testorchestrator/execution.py:656: PytestCollectionWarning: cannot collect test class 'TestResult' because it has a __init__ constructor (from: tests/test_import_hardening.py)
+    class TestResult(db.Model):
+
+testorchestrator/execution.py:656
+  /home/szefi/Documents/TestOrchestrator/testorchestrator/execution.py:656: PytestCollectionWarning: cannot collect test class 'TestResult' because it has a __init__ constructor (from: tests/test_import_results.py)
+    class TestResult(db.Model):
+
+testorchestrator/execution.py:656
+  /home/szefi/Documents/TestOrchestrator/testorchestrator/execution.py:656: PytestCollectionWarning: cannot collect test class 'TestResult' because it has a __init__ constructor (from: tests/test_pipeline.py)
+    class TestResult(db.Model):
+
+testorchestrator/execution.py:656
+  /home/szefi/Documents/TestOrchestrator/testorchestrator/execution.py:656: PytestCollectionWarning: cannot collect test class 'TestResult' because it has a __init__ constructor (from: tests/test_project_dashboard.py)
+    class TestResult(db.Model):
+
+testorchestrator/execution.py:656
+  /home/szefi/Documents/TestOrchestrator/testorchestrator/execution.py:656: PytestCollectionWarning: cannot collect test class 'TestResult' because it has a __init__ constructor (from: tests/test_report_rollup.py)
+    class TestResult(db.Model):
+
+testorchestrator/execution.py:656
+  /home/szefi/Documents/TestOrchestrator/testorchestrator/execution.py:656: PytestCollectionWarning: cannot collect test class 'TestResult' because it has a __init__ constructor (from: tests/test_reporting_labs_poc.py)
+    class TestResult(db.Model):
+
+testorchestrator/execution.py:656
+  /home/szefi/Documents/TestOrchestrator/testorchestrator/execution.py:656: PytestCollectionWarning: cannot collect test class 'TestResult' because it has a __init__ constructor (from: tests/test_reports_menu.py)
+    class TestResult(db.Model):
+
+testorchestrator/execution.py:656
+  /home/szefi/Documents/TestOrchestrator/testorchestrator/execution.py:656: PytestCollectionWarning: cannot collect test class 'TestResult' because it has a __init__ constructor (from: tests/test_safe_under.py)
+    class TestResult(db.Model):
+
+tests/ssh_test_server.py:156
+  /home/szefi/Documents/TestOrchestrator/tests/ssh_test_server.py:156: PytestCollectionWarning: cannot collect test class 'TestSSHServer' because it has a __init__ constructor (from: tests/test_ssh_check.py)
+    class TestSSHServer:
+
+tests/ssh_test_server.py:156
+  /home/szefi/Documents/TestOrchestrator/tests/ssh_test_server.py:156: PytestCollectionWarning: cannot collect test class 'TestSSHServer' because it has a __init__ constructor (from: tests/test_ssh_dispatch.py)
+    class TestSSHServer:
+
+testorchestrator/execution.py:656
+  /home/szefi/Documents/TestOrchestrator/testorchestrator/execution.py:656: PytestCollectionWarning: cannot collect test class 'TestResult' because it has a __init__ constructor (from: tests/test_timezone.py)
+    class TestResult(db.Model):
+
+tests/test_accessibility.py: 5 warnings
+tests/test_bundle_packaging.py: 2 warnings
+tests/test_certs.py: 1 warning
+tests/test_direct_run.py: 4 warnings
+tests/test_execution_readiness.py: 4 warnings
+tests/test_execution_targets.py: 74 warnings
+tests/test_infra.py: 1 warning
+tests/test_network.py: 1 warning
+tests/test_project_access.py: 1 warning
+tests/test_runbook_wiring.py: 2 warnings
+tests/test_secret_scope_acceptance.py: 6 warnings
+tests/test_settings_backup.py: 8 warnings
+tests/test_timezone.py: 8 warnings
+  /home/szefi/Documents/TestOrchestrator/.venv/lib/python3.12/site-packages/wtforms/fields/choices.py:624: DeprecationWarning: Passing SelectField choices as tuples is deprecated and will be removed in wtforms 3.4. Please use SelectChoice instead.
+    super().__init__(label, validators, **kwargs)
+
+tests/test_accessibility.py: 12 warnings
+tests/test_artifact_storage.py: 18 warnings
+tests/test_deps_prepare.py: 30 warnings
+tests/test_execution_controls.py: 12 warnings
+tests/test_infra.py: 6 warnings
+tests/test_pipeline.py: 42 warnings
+tests/test_project_access.py: 18 warnings
+tests/test_retention.py: 12 warnings
+tests/test_runbook_wiring.py: 6 warnings
+tests/test_schedule_form.py: 336 warnings
+tests/test_suite_editor.py: 30 warnings
+tests/test_testtree.py: 6 warnings
+tests/test_timezone.py: 12 warnings
+  /home/szefi/Documents/TestOrchestrator/.venv/lib/python3.12/site-packages/wtforms/fields/core.py:427: DeprecationWarning: Passing SelectField choices as tuples is deprecated and will be removed in wtforms 3.4. Please use SelectChoice instead.
+    return self.field_class(*self.args, **kw)
+
+tests/test_direct_run.py::test_report_writable_control_and_publish_gate
+  /home/szefi/Documents/TestOrchestrator/tests/test_direct_run.py:316: LegacyAPIWarning: The Query.get() method is considered legacy as of the 1.x series of SQLAlchemy and becomes a legacy construct in 2.0. The method is now available as Session.get() (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    assert GitBinding.query.get(bid).report_writable is True
+
+tests/test_direct_run.py::test_report_writable_control_and_publish_gate
+  /home/szefi/Documents/TestOrchestrator/tests/test_direct_run.py:320: LegacyAPIWarning: The Query.get() method is considered legacy as of the 1.x series of SQLAlchemy and becomes a legacy construct in 2.0. The method is now available as Session.get() (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    assert GitBinding.query.get(bid).report_writable is False
+
+tests/test_discovery.py: 4 warnings
+tests/test_execution_controls.py: 4 warnings
+tests/test_framework_discovery.py: 8 warnings
+tests/test_report_rollup.py: 4 warnings
+tests/test_reports_menu.py: 32 warnings
+tests/test_rp_removal_upgrade.py: 4 warnings
+tests/test_timezone.py: 4 warnings
+  /home/szefi/Documents/TestOrchestrator/migrations/env.py:21: DeprecationWarning: 'get_engine' is deprecated and will be removed in Flask-SQLAlchemy 3.2. Use 'engine' or 'engines[key]' instead. If you're using Flask-Migrate or Alembic, you'll need to update your 'env.py' file.
+    return current_app.extensions['migrate'].db.get_engine()
+
+tests/test_execution_metadata.py::test_source_ref_and_env_snapshotted
+tests/test_execution_metadata.py::test_no_invented_sha_or_env
+tests/test_execution_metadata.py::test_nullable_historical
+  /home/szefi/Documents/TestOrchestrator/tests/test_execution_metadata.py:9: LegacyAPIWarning: The Query.get() method is considered legacy as of the 1.x series of SQLAlchemy and becomes a legacy construct in 2.0. The method is now available as Session.get() (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    p = Project.query.get("p1") or Project(id="p1", name="p1")
+
+tests/test_execution_metadata.py::test_source_ref_and_env_snapshotted
+tests/test_execution_metadata.py::test_no_invented_sha_or_env
+tests/test_execution_metadata.py::test_nullable_historical
+  /home/szefi/Documents/TestOrchestrator/tests/test_execution_metadata.py:10: LegacyAPIWarning: The Query.get() method is considered legacy as of the 1.x series of SQLAlchemy and becomes a legacy construct in 2.0. The method is now available as Session.get() (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    b = GitBinding.query.get("b1") or GitBinding(
+
+tests/test_execution_metadata.py::test_source_ref_and_env_snapshotted
+tests/test_execution_metadata.py::test_no_invented_sha_or_env
+tests/test_execution_metadata.py::test_nullable_historical
+  /home/szefi/Documents/TestOrchestrator/tests/test_execution_metadata.py:13: LegacyAPIWarning: The Query.get() method is considered legacy as of the 1.x series of SQLAlchemy and becomes a legacy construct in 2.0. The method is now available as Session.get() (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    s = Suite.query.get("s1") or Suite(id="s1", project_id="p1", name="s1")
+
+tests/test_import_hardening.py::test_execution_delete_removes_managed_evidence
+  /home/szefi/Documents/TestOrchestrator/tests/test_import_hardening.py:228: LegacyAPIWarning: The Query.get() method is considered legacy as of the 1.x series of SQLAlchemy and becomes a legacy construct in 2.0. The method is now available as Session.get() (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    assert Execution.query.get(ex_id) is None
+
+tests/test_import_results.py::test_import_persists_across_reopen
+  /home/szefi/Documents/TestOrchestrator/tests/test_import_results.py:428: DeprecationWarning: 'get_engine' is deprecated and will be removed in Flask-SQLAlchemy 3.2. Use 'engine' or 'engines[key]' instead. If you're using Flask-Migrate or Alembic, you'll need to update your 'env.py' file.
+    db.get_engine().dispose()
+
+tests/test_pipeline.py::test_binding_authoring_default_and_toggle
+  /home/szefi/Documents/TestOrchestrator/tests/test_pipeline.py:388: LegacyAPIWarning: The Query.get() method is considered legacy as of the 1.x series of SQLAlchemy and becomes a legacy construct in 2.0. The method is now available as Session.get() (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    if not Project.query.get("p1"):
+
+tests/test_project_dashboard.py::test_pass_rate_excludes_skips_from_denominator
+tests/test_project_dashboard.py::test_executions_vs_test_case_counts_separate
+tests/test_project_dashboard.py::test_top_failure_ranking_counts_across_runs
+tests/test_project_dashboard.py::test_duration_only_terminal_states_contribute
+tests/test_project_dashboard.py::test_figures_serializable_json
+  /home/szefi/Documents/TestOrchestrator/tests/test_project_dashboard.py:13: LegacyAPIWarning: The Query.get() method is considered legacy as of the 1.x series of SQLAlchemy and becomes a legacy construct in 2.0. The method is now available as Session.get() (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    p = Project.query.get(project_id) or Project(
+
+tests/test_project_dashboard.py::test_duration_only_terminal_states_contribute
+  /home/szefi/Documents/TestOrchestrator/tests/test_project_dashboard.py:78: LegacyAPIWarning: The Query.get() method is considered legacy as of the 1.x series of SQLAlchemy and becomes a legacy construct in 2.0. The method is now available as Session.get() (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    p = Project.query.get("pd") or Project(id="pd", name="pd")
+
+tests/test_reports_menu.py::test_report_definitions_migration_folds_filter_sets_upgrade_downgrade
+tests/test_reports_menu.py::test_report_definitions_migration_folds_filter_sets_upgrade_downgrade
+tests/test_reports_menu.py::test_280_migration_chain_from_270_head_preserves_data_and_downgrades
+  /home/szefi/Documents/TestOrchestrator/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1192: DeprecationWarning: The default datetime adapter is deprecated as of Python 3.12; see the sqlite3 documentation for suggested replacement recipes
+    cursor.execute(statement, parameters)
+
+tests/test_schedule_form.py::test_multi_suite_picker_stores_all_targets
+  /home/szefi/Documents/TestOrchestrator/tests/test_schedule_form.py:367: LegacyAPIWarning: The Query.get() method is considered legacy as of the 1.x series of SQLAlchemy and becomes a legacy construct in 2.0. The method is now available as Session.get() (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    binding_id=DiscoveredItem.query.get(sid).binding_id,
+
+tests/test_schedules_plans.py::test_failure_and_cancel_release_capacity
+  /home/szefi/Documents/TestOrchestrator/tests/test_schedules_plans.py:302: LegacyAPIWarning: The Query.get() method is considered legacy as of the 1.x series of SQLAlchemy and becomes a legacy construct in 2.0. The method is now available as Session.get() (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    run = Runner.query.get(runner.id)
+
+tests/test_testtree.py::test_tree_renders_escaped_and_badged
+  /home/szefi/Documents/TestOrchestrator/tests/test_testtree.py:109: LegacyAPIWarning: The Query.get() method is considered legacy as of the 1.x series of SQLAlchemy and becomes a legacy construct in 2.0. The method is now available as Session.get() (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    it = DiscoveredItem.query.get(caid)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+ERROR tests/test_licence_browser.py::test_licence_page_renders_activation_form
+ERROR tests/test_licence_browser.py::test_login_shows_unsupported_notice - pl...
+ERROR tests/test_licence_browser.py::test_activate_via_licence_page - playwri...
+ERROR tests/test_licence_browser.py::test_protected_route_auth_gated_not_licence_gated
+ERROR tests/test_licence_browser.py::test_admin_licence_page - playwright._im...
+ERROR tests/test_licence_browser.py::test_renewal_and_login_flow - playwright...
+ERROR tests/test_licence_browser.py::test_session_survives_missing_licence - ...
+ERROR tests/test_licence_browser.py::test_queue_resume_is_post_only - playwri...
+1317 passed, 18 skipped, 756 warnings, 8 errors in 791.43s (0:13:11)

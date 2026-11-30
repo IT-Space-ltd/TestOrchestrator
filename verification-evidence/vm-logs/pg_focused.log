@@ -1,0 +1,1578 @@
+.....................................................F....F.....FF.F.FF. [ 60%]
+..........................F....................                          [100%]
+=================================== FAILURES ===================================
+_________ test_trigger_origin_upgrade_keeps_ambiguous_history_unknown __________
+
+self = <sqlalchemy.engine.base.Connection object at 0x79f84380e270>
+dialect = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x79f841981730>
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x79f84380e120>
+statement = <sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x79f8425a0110>
+parameters = [()]
+
+    def _exec_single_context(
+        self,
+        dialect: Dialect,
+        context: ExecutionContext,
+        statement: Union[str, Compiled],
+        parameters: Optional[_AnyMultiExecuteParams],
+    ) -> CursorResult[Unpack[TupleAny]]:
+        """continue the _execute_context() method for a single DBAPI
+        cursor.execute() or cursor.executemany() call.
+    
+        """
+        if dialect.bind_typing is BindTyping.SETINPUTSIZES:
+            generic_setinputsizes = context._prepare_set_input_sizes()
+    
+            if generic_setinputsizes:
+                try:
+                    dialect.do_set_input_sizes(
+                        context.cursor, generic_setinputsizes, context
+                    )
+                except BaseException as e:
+                    self._handle_dbapi_exception(
+                        e, str(statement), parameters, None, context
+                    )
+    
+        cursor, str_statement, parameters = (
+            context.cursor,
+            context.statement,
+            context.parameters,
+        )
+    
+        effective_parameters: Optional[_AnyExecuteParams]
+    
+        if not context.executemany:
+            effective_parameters = parameters[0]
+        else:
+            effective_parameters = parameters
+    
+        evt_handled: bool = False
+        try:
+            if self._has_events or self.engine._has_events:
+                for fn in self.dispatch.before_cursor_execute:
+                    str_statement, effective_parameters = fn(
+                        self,
+                        cursor,
+                        str_statement,
+                        effective_parameters,
+                        context,
+                        context.executemany,
+                    )
+    
+            if self._echo:
+                self._log_info(str_statement)
+    
+                stats = context._get_cache_stats()
+    
+                if not self.engine.hide_parameters:
+                    self._log_info(
+                        "[%s] %r",
+                        stats,
+                        sql_util._repr_params(
+                            effective_parameters,
+                            batches=10,
+                            ismulti=context.executemany,
+                        ),
+                    )
+                else:
+                    self._log_info(
+                        "[%s] [SQL parameters hidden due to "
+                        "hide_parameters=True]",
+                        stats,
+                    )
+            if context.execute_style is ExecuteStyle.EXECUTEMANY:
+                effective_parameters = cast(
+                    "_CoreMultiExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_executemany:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_executemany(
+                        cursor,
+                        str_statement,
+                        effective_parameters,
+                        context,
+                    )
+            elif not effective_parameters and context.no_parameters:
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute_no_params:
+                        if fn(cursor, str_statement, context):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_execute_no_params(
+                        cursor, str_statement, context
+                    )
+            else:
+                effective_parameters = cast(
+                    "_CoreSingleExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+>                   self.dialect.do_execute(
+                        cursor, str_statement, effective_parameters, context
+                    )
+
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1958: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x79f841981730>
+cursor = <sqlite3.Cursor object at 0x79f84259cbc0>
+statement = "INSERT INTO projects (id, name, description) VALUES ('p1', 'P', '')"
+parameters = ()
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x79f84380e120>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlite3.OperationalError: no such table: projects
+
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1192: OperationalError
+
+The above exception was the direct cause of the following exception:
+
+tmp_path = PosixPath('/tmp/pytest-of-szefi/pytest-1035/test_trigger_origin_upgrade_ke0')
+
+    def test_trigger_origin_upgrade_keeps_ambiguous_history_unknown(tmp_path):
+        """The additive migration must not infer legacy trigger attribution.
+    
+        In particular, a non-null schedule_id is ambiguous because manual run-now
+        also links the schedule, and an api:* created_by string is only an actor
+        convention. Both stay unknown until newly explicit rows are created.
+        """
+        import sqlalchemy as sa
+        from pathlib import Path
+        from flask_migrate import upgrade
+        from tests.conftest import make_app
+    
+        migrations = str(Path(__file__).resolve().parent.parent / "migrations")
+        app = make_app(tmp_path, "trigger-upgrade.db")
+        with app.app_context():
+            upgrade(directory=migrations, revision="a3b4c5d6e7f8")
+        eng = sa.create_engine(f"sqlite:///{tmp_path / 'trigger-upgrade.db'}")
+        row = {
+            "id": "e1", "project_id": "p1", "snapshot_json": "{}",
+            "source_sha": "", "created_by": "api:legacy", "state": "completed",
+            "outcome": "passed", "git_state": "clean", "dispatch_id": "",
+            "workspace_path": "", "report_dir": "", "error_kind": "",
+            "error_text": "", "cancel_reason": "", "schedule_id": "legacy-sched",
+        }
+        with eng.begin() as c:
+>           c.execute(sa.text(
+                "INSERT INTO projects (id, name, description) "
+                "VALUES ('p1', 'P', '')"))
+
+tests/test_reports_menu.py:1451: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1463: in execute
+    return meth(
+.venv/lib/python3.12/site-packages/sqlalchemy/sql/elements.py:533: in _execute_on_connection
+    return connection._execute_clauseelement(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1683: in _execute_clauseelement
+    ret = self._execute_context(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1837: in _execute_context
+    return self._exec_single_context(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1977: in _exec_single_context
+    self._handle_dbapi_exception(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:2347: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1958: in _exec_single_context
+    self.dialect.do_execute(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x79f841981730>
+cursor = <sqlite3.Cursor object at 0x79f84259cbc0>
+statement = "INSERT INTO projects (id, name, description) VALUES ('p1', 'P', '')"
+parameters = ()
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x79f84380e120>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) no such table: projects
+E       [SQL: INSERT INTO projects (id, name, description) VALUES ('p1', 'P', '')]
+E       (Background on this error at: https://sqlalche.me/e/21/e3q8)
+
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1192: OperationalError
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 6ea754d7d782, initial schema: users, roles, audit events
+INFO  [alembic.runtime.migration] Running upgrade 6ea754d7d782 -> fe706965c745, v1.8: must_change_password, settings table
+INFO  [alembic.runtime.migration] Running upgrade fe706965c745 -> f1e2c72bd8a7, execution domain + user session revocation/project scope
+INFO  [alembic.runtime.migration] Running upgrade f1e2c72bd8a7 -> a1b2c3d4e5f6, execution report_status + report_path (local-report tracking)
+INFO  [alembic.runtime.migration] Running upgrade a1b2c3d4e5f6 -> b2c3d4e5f6a7, execution rp_endpoint_used (retry destination pinning)
+INFO  [alembic.runtime.migration] Running upgrade b2c3d4e5f6a7 -> c3d4e5f6a7b8, execution rp_project_used (retry destination pinning, project)
+INFO  [alembic.runtime.migration] Running upgrade f1e2c72bd8a7 -> 3e8ce0647018, agent transport + RP mapping persistence
+INFO  [alembic.runtime.migration] Running upgrade 3e8ce0647018, c3d4e5f6a7b8 -> 2296aff581c6, merge transport/rp heads
+INFO  [alembic.runtime.migration] Running upgrade 2296aff581c6 -> 7a8b9c0d1e2f, runner license_slots — declared KRE licence allowance
+INFO  [alembic.runtime.migration] Running upgrade 7a8b9c0d1e2f -> 8b9c0d1e2f3a, drop ReportPortal columns + active config (scope change)
+INFO  [alembic.runtime.migration] Running upgrade 8b9c0d1e2f3a -> c4d5e6f7a8b9, schedules table — durable suite/plan execution schedules
+INFO  [alembic.runtime.migration] Running upgrade c4d5e6f7a8b9 -> d5e6f7a8b9c0, runner agent_capabilities column (protocol capability gate)
+INFO  [alembic.runtime.migration] Running upgrade d5e6f7a8b9c0 -> e6f7a8b9c0d1, schedule overlap_policy + executions.schedule_id (run linkage)
+INFO  [alembic.runtime.migration] Running upgrade e6f7a8b9c0d1 -> f7a8b9c0d1e2, submit_tokens idempotency table (Run-now duplicate protection)
+INFO  [alembic.runtime.migration] Running upgrade f7a8b9c0d1e2 -> f8a9b0c1d2e3, discovery inventory table + binding discovery columns
+INFO  [alembic.runtime.migration] Running upgrade f8a9b0c1d2e3 -> g9a0b1c2d3e4, discovered_items.members_json — forward path for DBs already at
+f8a9b0c1d2e3 before the column was added
+INFO  [alembic.runtime.migration] Running upgrade g9a0b1c2d3e4 -> h0a1b2c3d4e5, executions: nullable suite_id + source_item link (direct repo-def runs)
+INFO  [alembic.runtime.migration] Running upgrade h0a1b2c3d4e5 -> h1a2b3c4d5e6, report publication + synchronized deletion state on executions
+INFO  [alembic.runtime.migration] Running upgrade h1a2b3c4d5e6 -> h2a3b4c5d6e7, source_item ON DELETE SET NULL + binding writable-report flag
+INFO  [alembic.runtime.migration] Running upgrade h2a3b4c5d6e7 -> h3a4b5c6d7e8, authoring: writable flag + drafts table
+INFO  [alembic.runtime.migration] Running upgrade h3a4b5c6d7e8 -> h4a5b6c7d8e9, authoring drafts: settings_json
+INFO  [alembic.runtime.migration] Running upgrade h4a5b6c7d8e9 -> h5a6b7c8d9e0, release scope items + executions.release_id
+INFO  [alembic.runtime.migration] Running upgrade h5a6b7c8d9e0 -> h6a7b8c9d0e1, release sync-to-repo state
+INFO  [alembic.runtime.migration] Running upgrade h6a7b8c9d0e1 -> h7a8b9c0d1e2, release start/end dates
+INFO  [alembic.runtime.migration] Running upgrade h7a8b9c0d1e2 -> h8a9b0c1d2e3, schedule multi-targets_json
+INFO  [alembic.runtime.migration] Running upgrade h8a9b0c1d2e3 -> h9a0b1c2d3e4, runtime last_check_at
+INFO  [alembic.runtime.migration] Running upgrade h9a0b1c2d3e4 -> i0a1b2c3d4e5, runtime worker_label (remote install binding)
+INFO  [alembic.runtime.migration] Running upgrade i0a1b2c3d4e5 -> 384ccd74d298, runtime git_ssh_key_path
+INFO  [alembic.runtime.migration] Running upgrade 384ccd74d298 -> k1b2c3d4e5f6, operational_logs table — Admin -> Operational Logs
+INFO  [alembic.runtime.migration] Running upgrade k1b2c3d4e5f6 -> m2n3o4p5q6r7, execution: nullable source_ref + environment snapshots
+INFO  [alembic.runtime.migration] Running upgrade m2n3o4p5q6r7 -> n4o5p6q7r8s9, Runtime worker-local credential file path
+INFO  [alembic.runtime.migration] Running upgrade n4o5p6q7r8s9 -> o5p6q7r8s9t0, reporting-labs backend status columns
+INFO  [alembic.runtime.migration] Running upgrade o5p6q7r8s9t0 -> p6q7r8s9t0u1, drop allure report columns — 2.0 sole-backend removal
+INFO  [alembic.runtime.migration] Running upgrade p6q7r8s9t0u1 -> q7r8s9t0u1v2, executions: import origin/provenance/dedup + import bookkeeping tables
+INFO  [alembic.runtime.migration] Running upgrade q7r8s9t0u1v2 -> r8s9t0u1v2w3, executions.suite_keys_json + import_locks (2.0.2 import hardening)
+INFO  [alembic.runtime.migration] Running upgrade r8s9t0u1v2w3 -> s9t0u1v2w3x4, runners: execution-target fields (buildbot worker + agentless ssh)
+INFO  [alembic.runtime.migration] Running upgrade s9t0u1v2w3x4 -> t1u2v3w4x5y6, runtime_connections: runtime_kind for node test frameworks
+INFO  [alembic.runtime.migration] Running upgrade t1u2v3w4x5y6 -> u3v4w5x6y7z8, executions: parent/child unit columns for parallel runs
+INFO  [alembic.runtime.migration] Running upgrade u3v4w5x6y7z8 -> v4w5x6y7z8a9, runtime_connections: probe_json — last probe markers, machine-readable
+INFO  [alembic.runtime.migration] Running upgrade v4w5x6y7z8a9 -> w5x6y7z8a9b0, runners: max_procs — combined process budget for parallel jobs
+INFO  [alembic.runtime.migration] Running upgrade w5x6y7z8a9b0 -> x6y7z8a9b0c1, executions: bb_slot — which slot-builder carries this run
+INFO  [alembic.runtime.migration] Running upgrade x6y7z8a9b0c1 -> y7z8a9b0c1d2, queue policies: wait reasons, queue deadlines, misfire policy,
+resource_reservations ledger
+INFO  [alembic.runtime.migration] Running upgrade y7z8a9b0c1d2 -> z8a9b0c1d2e3, CI API + webhooks: api_tokens, webhook_endpoints, execution
+client_ref / notified_at
+INFO  [alembic.runtime.migration] Running upgrade z8a9b0c1d2e3 -> a9b0c1d2e3f4, Log export jobs: log_export_jobs table
+INFO  [alembic.runtime.migration] Running upgrade a9b0c1d2e3f4 -> a2b3c4d5e6f7, Per-user display time zone: users.timezone (IANA name, UTC default)
+INFO  [alembic.runtime.migration] Running upgrade a2b3c4d5e6f7 -> b7c8d9e0f1a2, framework_projects + framework-aware discovered_items (2.7.0)
+INFO  [alembic.runtime.migration] Running upgrade b7c8d9e0f1a2 -> c8d9e0f1a2b3, backfill: one katalon FrameworkProject per existing binding (2.7.0)
+INFO  [alembic.runtime.migration] Running upgrade c8d9e0f1a2b3 -> d9e0f1a2b3c4, discovery fingerprint + tags columns
+INFO  [alembic.runtime.migration] Running upgrade d9e0f1a2b3c4 -> e0f1a2b3c4d5, discovered_items.item_type — static vs native provenance
+INFO  [alembic.runtime.migration] Running upgrade e0f1a2b3c4d5 -> f1a2b3c4d5e6, artifact_stores table + artifact durable-storage columns
+INFO  [alembic.runtime.migration] Running upgrade f1a2b3c4d5e6 -> j1a2b3c4d5e6, projects.capture_policy_json — artifact capture permissions
+INFO  [alembic.runtime.migration] Running upgrade j1a2b3c4d5e6 -> l1a2b3c4d5e6, runtime_connections: framework-adapted config + readiness state
+INFO  [alembic.runtime.migration] Running upgrade l1a2b3c4d5e6 -> m1a2b3c4d5e6, projects: per-project retention policy overrides
+INFO  [alembic.runtime.migration] Running upgrade m1a2b3c4d5e6 -> n2b3c4d5e6f7, secret authorization scope: scope_json grants + migration_pending
+INFO  [alembic.runtime.migration] Running upgrade n2b3c4d5e6f7 -> o4b5c6d7e8f9, KRE licensing modes: runtime_connections.licensing_mode /
+license_refs / license_server_url
+INFO  [alembic.runtime.migration] Running upgrade o4b5c6d7e8f9 -> p5c6d7e8f9a0, CI API tokens: optional expires_at (P3.13)
+INFO  [alembic.runtime.migration] Running upgrade p5c6d7e8f9a0 -> a3b4c5d6e7f8, Saved per-user report filter sets.
+________ test_trigger_origin_migration_path_from_270_head_and_downgrade ________
+
+self = <sqlalchemy.engine.base.Connection object at 0x79f8418d9250>
+dialect = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x79f842478380>
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x79f84247b650>
+statement = <sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x79f842478170>
+parameters = [()]
+
+    def _exec_single_context(
+        self,
+        dialect: Dialect,
+        context: ExecutionContext,
+        statement: Union[str, Compiled],
+        parameters: Optional[_AnyMultiExecuteParams],
+    ) -> CursorResult[Unpack[TupleAny]]:
+        """continue the _execute_context() method for a single DBAPI
+        cursor.execute() or cursor.executemany() call.
+    
+        """
+        if dialect.bind_typing is BindTyping.SETINPUTSIZES:
+            generic_setinputsizes = context._prepare_set_input_sizes()
+    
+            if generic_setinputsizes:
+                try:
+                    dialect.do_set_input_sizes(
+                        context.cursor, generic_setinputsizes, context
+                    )
+                except BaseException as e:
+                    self._handle_dbapi_exception(
+                        e, str(statement), parameters, None, context
+                    )
+    
+        cursor, str_statement, parameters = (
+            context.cursor,
+            context.statement,
+            context.parameters,
+        )
+    
+        effective_parameters: Optional[_AnyExecuteParams]
+    
+        if not context.executemany:
+            effective_parameters = parameters[0]
+        else:
+            effective_parameters = parameters
+    
+        evt_handled: bool = False
+        try:
+            if self._has_events or self.engine._has_events:
+                for fn in self.dispatch.before_cursor_execute:
+                    str_statement, effective_parameters = fn(
+                        self,
+                        cursor,
+                        str_statement,
+                        effective_parameters,
+                        context,
+                        context.executemany,
+                    )
+    
+            if self._echo:
+                self._log_info(str_statement)
+    
+                stats = context._get_cache_stats()
+    
+                if not self.engine.hide_parameters:
+                    self._log_info(
+                        "[%s] %r",
+                        stats,
+                        sql_util._repr_params(
+                            effective_parameters,
+                            batches=10,
+                            ismulti=context.executemany,
+                        ),
+                    )
+                else:
+                    self._log_info(
+                        "[%s] [SQL parameters hidden due to "
+                        "hide_parameters=True]",
+                        stats,
+                    )
+            if context.execute_style is ExecuteStyle.EXECUTEMANY:
+                effective_parameters = cast(
+                    "_CoreMultiExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_executemany:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_executemany(
+                        cursor,
+                        str_statement,
+                        effective_parameters,
+                        context,
+                    )
+            elif not effective_parameters and context.no_parameters:
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute_no_params:
+                        if fn(cursor, str_statement, context):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_execute_no_params(
+                        cursor, str_statement, context
+                    )
+            else:
+                effective_parameters = cast(
+                    "_CoreSingleExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+>                   self.dialect.do_execute(
+                        cursor, str_statement, effective_parameters, context
+                    )
+
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1958: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x79f842478380>
+cursor = <sqlite3.Cursor object at 0x79f843328fc0>
+statement = "INSERT INTO projects (id, name, description) VALUES ('p1', 'P', '')"
+parameters = ()
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x79f84247b650>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlite3.OperationalError: no such table: projects
+
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1192: OperationalError
+
+The above exception was the direct cause of the following exception:
+
+tmp_path = PosixPath('/tmp/pytest-of-szefi/pytest-1035/test_trigger_origin_migration_0')
+
+    def test_trigger_origin_migration_path_from_270_head_and_downgrade(tmp_path):
+        """2.7.0-head upgrade path p5 -> a3 -> b4, then downgrade b4 -> a3.
+    
+        The pre-existing execution row must survive both migrations, gain only the
+        honest unknown trigger default at b4, and remain intact after downgrade.
+        """
+        import sqlalchemy as sa
+        from pathlib import Path
+        from flask_migrate import downgrade, upgrade
+        from tests.conftest import make_app
+    
+        migrations = str(Path(__file__).resolve().parent.parent / "migrations")
+        app = make_app(tmp_path, "trigger-path.db")
+        with app.app_context():
+            upgrade(directory=migrations, revision="p5c6d7e8f9a0")
+        eng = sa.create_engine(f"sqlite:///{tmp_path / 'trigger-path.db'}")
+        row = {
+            "id": "legacy-execution", "project_id": "p1", "snapshot_json": "{}",
+            "source_sha": "", "created_by": "api:legacy", "state": "completed",
+            "outcome": "passed", "git_state": "clean", "dispatch_id": "",
+            "workspace_path": "", "report_dir": "", "error_kind": "",
+            "error_text": "", "cancel_reason": "", "schedule_id": "legacy-sched",
+        }
+        with eng.begin() as c:
+>           c.execute(sa.text(
+                "INSERT INTO projects (id, name, description) "
+                "VALUES ('p1', 'P', '')"))
+
+tests/test_reports_menu.py:1654: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1463: in execute
+    return meth(
+.venv/lib/python3.12/site-packages/sqlalchemy/sql/elements.py:533: in _execute_on_connection
+    return connection._execute_clauseelement(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1683: in _execute_clauseelement
+    ret = self._execute_context(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1837: in _execute_context
+    return self._exec_single_context(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1977: in _exec_single_context
+    self._handle_dbapi_exception(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:2347: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1958: in _exec_single_context
+    self.dialect.do_execute(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x79f842478380>
+cursor = <sqlite3.Cursor object at 0x79f843328fc0>
+statement = "INSERT INTO projects (id, name, description) VALUES ('p1', 'P', '')"
+parameters = ()
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x79f84247b650>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) no such table: projects
+E       [SQL: INSERT INTO projects (id, name, description) VALUES ('p1', 'P', '')]
+E       (Background on this error at: https://sqlalche.me/e/21/e3q8)
+
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1192: OperationalError
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 6ea754d7d782, initial schema: users, roles, audit events
+INFO  [alembic.runtime.migration] Running upgrade 6ea754d7d782 -> fe706965c745, v1.8: must_change_password, settings table
+INFO  [alembic.runtime.migration] Running upgrade fe706965c745 -> f1e2c72bd8a7, execution domain + user session revocation/project scope
+INFO  [alembic.runtime.migration] Running upgrade f1e2c72bd8a7 -> a1b2c3d4e5f6, execution report_status + report_path (local-report tracking)
+INFO  [alembic.runtime.migration] Running upgrade a1b2c3d4e5f6 -> b2c3d4e5f6a7, execution rp_endpoint_used (retry destination pinning)
+INFO  [alembic.runtime.migration] Running upgrade b2c3d4e5f6a7 -> c3d4e5f6a7b8, execution rp_project_used (retry destination pinning, project)
+INFO  [alembic.runtime.migration] Running upgrade f1e2c72bd8a7 -> 3e8ce0647018, agent transport + RP mapping persistence
+INFO  [alembic.runtime.migration] Running upgrade 3e8ce0647018, c3d4e5f6a7b8 -> 2296aff581c6, merge transport/rp heads
+INFO  [alembic.runtime.migration] Running upgrade 2296aff581c6 -> 7a8b9c0d1e2f, runner license_slots — declared KRE licence allowance
+INFO  [alembic.runtime.migration] Running upgrade 7a8b9c0d1e2f -> 8b9c0d1e2f3a, drop ReportPortal columns + active config (scope change)
+INFO  [alembic.runtime.migration] Running upgrade 8b9c0d1e2f3a -> c4d5e6f7a8b9, schedules table — durable suite/plan execution schedules
+INFO  [alembic.runtime.migration] Running upgrade c4d5e6f7a8b9 -> d5e6f7a8b9c0, runner agent_capabilities column (protocol capability gate)
+INFO  [alembic.runtime.migration] Running upgrade d5e6f7a8b9c0 -> e6f7a8b9c0d1, schedule overlap_policy + executions.schedule_id (run linkage)
+INFO  [alembic.runtime.migration] Running upgrade e6f7a8b9c0d1 -> f7a8b9c0d1e2, submit_tokens idempotency table (Run-now duplicate protection)
+INFO  [alembic.runtime.migration] Running upgrade f7a8b9c0d1e2 -> f8a9b0c1d2e3, discovery inventory table + binding discovery columns
+INFO  [alembic.runtime.migration] Running upgrade f8a9b0c1d2e3 -> g9a0b1c2d3e4, discovered_items.members_json — forward path for DBs already at
+f8a9b0c1d2e3 before the column was added
+INFO  [alembic.runtime.migration] Running upgrade g9a0b1c2d3e4 -> h0a1b2c3d4e5, executions: nullable suite_id + source_item link (direct repo-def runs)
+INFO  [alembic.runtime.migration] Running upgrade h0a1b2c3d4e5 -> h1a2b3c4d5e6, report publication + synchronized deletion state on executions
+INFO  [alembic.runtime.migration] Running upgrade h1a2b3c4d5e6 -> h2a3b4c5d6e7, source_item ON DELETE SET NULL + binding writable-report flag
+INFO  [alembic.runtime.migration] Running upgrade h2a3b4c5d6e7 -> h3a4b5c6d7e8, authoring: writable flag + drafts table
+INFO  [alembic.runtime.migration] Running upgrade h3a4b5c6d7e8 -> h4a5b6c7d8e9, authoring drafts: settings_json
+INFO  [alembic.runtime.migration] Running upgrade h4a5b6c7d8e9 -> h5a6b7c8d9e0, release scope items + executions.release_id
+INFO  [alembic.runtime.migration] Running upgrade h5a6b7c8d9e0 -> h6a7b8c9d0e1, release sync-to-repo state
+INFO  [alembic.runtime.migration] Running upgrade h6a7b8c9d0e1 -> h7a8b9c0d1e2, release start/end dates
+INFO  [alembic.runtime.migration] Running upgrade h7a8b9c0d1e2 -> h8a9b0c1d2e3, schedule multi-targets_json
+INFO  [alembic.runtime.migration] Running upgrade h8a9b0c1d2e3 -> h9a0b1c2d3e4, runtime last_check_at
+INFO  [alembic.runtime.migration] Running upgrade h9a0b1c2d3e4 -> i0a1b2c3d4e5, runtime worker_label (remote install binding)
+INFO  [alembic.runtime.migration] Running upgrade i0a1b2c3d4e5 -> 384ccd74d298, runtime git_ssh_key_path
+INFO  [alembic.runtime.migration] Running upgrade 384ccd74d298 -> k1b2c3d4e5f6, operational_logs table — Admin -> Operational Logs
+INFO  [alembic.runtime.migration] Running upgrade k1b2c3d4e5f6 -> m2n3o4p5q6r7, execution: nullable source_ref + environment snapshots
+INFO  [alembic.runtime.migration] Running upgrade m2n3o4p5q6r7 -> n4o5p6q7r8s9, Runtime worker-local credential file path
+INFO  [alembic.runtime.migration] Running upgrade n4o5p6q7r8s9 -> o5p6q7r8s9t0, reporting-labs backend status columns
+INFO  [alembic.runtime.migration] Running upgrade o5p6q7r8s9t0 -> p6q7r8s9t0u1, drop allure report columns — 2.0 sole-backend removal
+INFO  [alembic.runtime.migration] Running upgrade p6q7r8s9t0u1 -> q7r8s9t0u1v2, executions: import origin/provenance/dedup + import bookkeeping tables
+INFO  [alembic.runtime.migration] Running upgrade q7r8s9t0u1v2 -> r8s9t0u1v2w3, executions.suite_keys_json + import_locks (2.0.2 import hardening)
+INFO  [alembic.runtime.migration] Running upgrade r8s9t0u1v2w3 -> s9t0u1v2w3x4, runners: execution-target fields (buildbot worker + agentless ssh)
+INFO  [alembic.runtime.migration] Running upgrade s9t0u1v2w3x4 -> t1u2v3w4x5y6, runtime_connections: runtime_kind for node test frameworks
+INFO  [alembic.runtime.migration] Running upgrade t1u2v3w4x5y6 -> u3v4w5x6y7z8, executions: parent/child unit columns for parallel runs
+INFO  [alembic.runtime.migration] Running upgrade u3v4w5x6y7z8 -> v4w5x6y7z8a9, runtime_connections: probe_json — last probe markers, machine-readable
+INFO  [alembic.runtime.migration] Running upgrade v4w5x6y7z8a9 -> w5x6y7z8a9b0, runners: max_procs — combined process budget for parallel jobs
+INFO  [alembic.runtime.migration] Running upgrade w5x6y7z8a9b0 -> x6y7z8a9b0c1, executions: bb_slot — which slot-builder carries this run
+INFO  [alembic.runtime.migration] Running upgrade x6y7z8a9b0c1 -> y7z8a9b0c1d2, queue policies: wait reasons, queue deadlines, misfire policy,
+resource_reservations ledger
+INFO  [alembic.runtime.migration] Running upgrade y7z8a9b0c1d2 -> z8a9b0c1d2e3, CI API + webhooks: api_tokens, webhook_endpoints, execution
+client_ref / notified_at
+INFO  [alembic.runtime.migration] Running upgrade z8a9b0c1d2e3 -> a9b0c1d2e3f4, Log export jobs: log_export_jobs table
+INFO  [alembic.runtime.migration] Running upgrade a9b0c1d2e3f4 -> a2b3c4d5e6f7, Per-user display time zone: users.timezone (IANA name, UTC default)
+INFO  [alembic.runtime.migration] Running upgrade a2b3c4d5e6f7 -> b7c8d9e0f1a2, framework_projects + framework-aware discovered_items (2.7.0)
+INFO  [alembic.runtime.migration] Running upgrade b7c8d9e0f1a2 -> c8d9e0f1a2b3, backfill: one katalon FrameworkProject per existing binding (2.7.0)
+INFO  [alembic.runtime.migration] Running upgrade c8d9e0f1a2b3 -> d9e0f1a2b3c4, discovery fingerprint + tags columns
+INFO  [alembic.runtime.migration] Running upgrade d9e0f1a2b3c4 -> e0f1a2b3c4d5, discovered_items.item_type — static vs native provenance
+INFO  [alembic.runtime.migration] Running upgrade e0f1a2b3c4d5 -> f1a2b3c4d5e6, artifact_stores table + artifact durable-storage columns
+INFO  [alembic.runtime.migration] Running upgrade f1a2b3c4d5e6 -> j1a2b3c4d5e6, projects.capture_policy_json — artifact capture permissions
+INFO  [alembic.runtime.migration] Running upgrade j1a2b3c4d5e6 -> l1a2b3c4d5e6, runtime_connections: framework-adapted config + readiness state
+INFO  [alembic.runtime.migration] Running upgrade l1a2b3c4d5e6 -> m1a2b3c4d5e6, projects: per-project retention policy overrides
+INFO  [alembic.runtime.migration] Running upgrade m1a2b3c4d5e6 -> n2b3c4d5e6f7, secret authorization scope: scope_json grants + migration_pending
+INFO  [alembic.runtime.migration] Running upgrade n2b3c4d5e6f7 -> o4b5c6d7e8f9, KRE licensing modes: runtime_connections.licensing_mode /
+license_refs / license_server_url
+INFO  [alembic.runtime.migration] Running upgrade o4b5c6d7e8f9 -> p5c6d7e8f9a0, CI API tokens: optional expires_at (P3.13)
+____ test_report_definitions_migration_folds_filter_sets_upgrade_downgrade _____
+
+self = <sqlalchemy.engine.base.Connection object at 0x79f841250fe0>
+dialect = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x79f840a26360>
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x79f8422705f0>
+statement = <sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x79f842271760>
+parameters = [('legacy-filter-1', 'po', 'legacy mine', '{"days": "21", "outcome": "failed"}', datetime.datetime(2026, 11, 29, 17, 54, 39, tzinfo=datetime.timezone.utc), datetime.datetime(2026, 11, 29, 17, 54, 39, tzinfo=datetime.timezone.utc))]
+
+    def _exec_single_context(
+        self,
+        dialect: Dialect,
+        context: ExecutionContext,
+        statement: Union[str, Compiled],
+        parameters: Optional[_AnyMultiExecuteParams],
+    ) -> CursorResult[Unpack[TupleAny]]:
+        """continue the _execute_context() method for a single DBAPI
+        cursor.execute() or cursor.executemany() call.
+    
+        """
+        if dialect.bind_typing is BindTyping.SETINPUTSIZES:
+            generic_setinputsizes = context._prepare_set_input_sizes()
+    
+            if generic_setinputsizes:
+                try:
+                    dialect.do_set_input_sizes(
+                        context.cursor, generic_setinputsizes, context
+                    )
+                except BaseException as e:
+                    self._handle_dbapi_exception(
+                        e, str(statement), parameters, None, context
+                    )
+    
+        cursor, str_statement, parameters = (
+            context.cursor,
+            context.statement,
+            context.parameters,
+        )
+    
+        effective_parameters: Optional[_AnyExecuteParams]
+    
+        if not context.executemany:
+            effective_parameters = parameters[0]
+        else:
+            effective_parameters = parameters
+    
+        evt_handled: bool = False
+        try:
+            if self._has_events or self.engine._has_events:
+                for fn in self.dispatch.before_cursor_execute:
+                    str_statement, effective_parameters = fn(
+                        self,
+                        cursor,
+                        str_statement,
+                        effective_parameters,
+                        context,
+                        context.executemany,
+                    )
+    
+            if self._echo:
+                self._log_info(str_statement)
+    
+                stats = context._get_cache_stats()
+    
+                if not self.engine.hide_parameters:
+                    self._log_info(
+                        "[%s] %r",
+                        stats,
+                        sql_util._repr_params(
+                            effective_parameters,
+                            batches=10,
+                            ismulti=context.executemany,
+                        ),
+                    )
+                else:
+                    self._log_info(
+                        "[%s] [SQL parameters hidden due to "
+                        "hide_parameters=True]",
+                        stats,
+                    )
+            if context.execute_style is ExecuteStyle.EXECUTEMANY:
+                effective_parameters = cast(
+                    "_CoreMultiExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_executemany:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_executemany(
+                        cursor,
+                        str_statement,
+                        effective_parameters,
+                        context,
+                    )
+            elif not effective_parameters and context.no_parameters:
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute_no_params:
+                        if fn(cursor, str_statement, context):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_execute_no_params(
+                        cursor, str_statement, context
+                    )
+            else:
+                effective_parameters = cast(
+                    "_CoreSingleExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+>                   self.dialect.do_execute(
+                        cursor, str_statement, effective_parameters, context
+                    )
+
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1958: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x79f840a26360>
+cursor = <sqlite3.Cursor object at 0x79f841dcfbc0>
+statement = 'INSERT INTO saved_report_filters (id, username, name, filters_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
+parameters = ('legacy-filter-1', 'po', 'legacy mine', '{"days": "21", "outcome": "failed"}', datetime.datetime(2026, 11, 29, 17, 54, 39, tzinfo=datetime.timezone.utc), datetime.datetime(2026, 11, 29, 17, 54, 39, tzinfo=datetime.timezone.utc))
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x79f8422705f0>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlite3.OperationalError: no such table: saved_report_filters
+
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1192: OperationalError
+
+The above exception was the direct cause of the following exception:
+
+tmp_path = PosixPath('/tmp/pytest-of-szefi/pytest-1035/test_report_definitions_migrat0')
+
+    def test_report_definitions_migration_folds_filter_sets_upgrade_downgrade(tmp_path):
+        import sqlalchemy as sa
+        from pathlib import Path
+        from flask_migrate import downgrade, upgrade
+        from tests.conftest import make_app
+    
+        migrations = str(Path(__file__).resolve().parent.parent / "migrations")
+        app = make_app(tmp_path, "report-definitions.db")
+        with app.app_context():
+            upgrade(directory=migrations, revision="b4c5d6e7f8a9")
+        db_file = tmp_path / "report-definitions.db"
+        eng = sa.create_engine(f"sqlite:///{db_file}")
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        with eng.begin() as c:
+            tables = {r[0] for r in c.execute(sa.text(
+                "SELECT name FROM sqlite_master WHERE type='table'"))}
+            assert "report_definitions" not in tables
+>           c.execute(sa.text(
+                "INSERT INTO saved_report_filters "
+                "(id, username, name, filters_json, created_at, updated_at) "
+                "VALUES (:id, :username, :name, :filters, :created, :updated)"),
+                {"id": "legacy-filter-1", "username": "po", "name": "legacy mine",
+                 "filters": json.dumps({"days": "21", "outcome": "failed"}),
+                 "created": now, "updated": now})
+
+tests/test_reports_menu.py:1969: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1463: in execute
+    return meth(
+.venv/lib/python3.12/site-packages/sqlalchemy/sql/elements.py:533: in _execute_on_connection
+    return connection._execute_clauseelement(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1683: in _execute_clauseelement
+    ret = self._execute_context(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1837: in _execute_context
+    return self._exec_single_context(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1977: in _exec_single_context
+    self._handle_dbapi_exception(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:2347: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1958: in _exec_single_context
+    self.dialect.do_execute(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x79f840a26360>
+cursor = <sqlite3.Cursor object at 0x79f841dcfbc0>
+statement = 'INSERT INTO saved_report_filters (id, username, name, filters_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
+parameters = ('legacy-filter-1', 'po', 'legacy mine', '{"days": "21", "outcome": "failed"}', datetime.datetime(2026, 11, 29, 17, 54, 39, tzinfo=datetime.timezone.utc), datetime.datetime(2026, 11, 29, 17, 54, 39, tzinfo=datetime.timezone.utc))
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x79f8422705f0>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) no such table: saved_report_filters
+E       [SQL: INSERT INTO saved_report_filters (id, username, name, filters_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)]
+E       [parameters: ('legacy-filter-1', 'po', 'legacy mine', '{"days": "21", "outcome": "failed"}', datetime.datetime(2026, 11, 29, 17, 54, 39, tzinfo=datetime.timezone.utc), datetime.datetime(2026, 11, 29, 17, 54, 39, tzinfo=datetime.timezone.utc))]
+E       (Background on this error at: https://sqlalche.me/e/21/e3q8)
+
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1192: OperationalError
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 6ea754d7d782, initial schema: users, roles, audit events
+INFO  [alembic.runtime.migration] Running upgrade 6ea754d7d782 -> fe706965c745, v1.8: must_change_password, settings table
+INFO  [alembic.runtime.migration] Running upgrade fe706965c745 -> f1e2c72bd8a7, execution domain + user session revocation/project scope
+INFO  [alembic.runtime.migration] Running upgrade f1e2c72bd8a7 -> a1b2c3d4e5f6, execution report_status + report_path (local-report tracking)
+INFO  [alembic.runtime.migration] Running upgrade a1b2c3d4e5f6 -> b2c3d4e5f6a7, execution rp_endpoint_used (retry destination pinning)
+INFO  [alembic.runtime.migration] Running upgrade b2c3d4e5f6a7 -> c3d4e5f6a7b8, execution rp_project_used (retry destination pinning, project)
+INFO  [alembic.runtime.migration] Running upgrade f1e2c72bd8a7 -> 3e8ce0647018, agent transport + RP mapping persistence
+INFO  [alembic.runtime.migration] Running upgrade 3e8ce0647018, c3d4e5f6a7b8 -> 2296aff581c6, merge transport/rp heads
+INFO  [alembic.runtime.migration] Running upgrade 2296aff581c6 -> 7a8b9c0d1e2f, runner license_slots — declared KRE licence allowance
+INFO  [alembic.runtime.migration] Running upgrade 7a8b9c0d1e2f -> 8b9c0d1e2f3a, drop ReportPortal columns + active config (scope change)
+INFO  [alembic.runtime.migration] Running upgrade 8b9c0d1e2f3a -> c4d5e6f7a8b9, schedules table — durable suite/plan execution schedules
+INFO  [alembic.runtime.migration] Running upgrade c4d5e6f7a8b9 -> d5e6f7a8b9c0, runner agent_capabilities column (protocol capability gate)
+INFO  [alembic.runtime.migration] Running upgrade d5e6f7a8b9c0 -> e6f7a8b9c0d1, schedule overlap_policy + executions.schedule_id (run linkage)
+INFO  [alembic.runtime.migration] Running upgrade e6f7a8b9c0d1 -> f7a8b9c0d1e2, submit_tokens idempotency table (Run-now duplicate protection)
+INFO  [alembic.runtime.migration] Running upgrade f7a8b9c0d1e2 -> f8a9b0c1d2e3, discovery inventory table + binding discovery columns
+INFO  [alembic.runtime.migration] Running upgrade f8a9b0c1d2e3 -> g9a0b1c2d3e4, discovered_items.members_json — forward path for DBs already at
+f8a9b0c1d2e3 before the column was added
+INFO  [alembic.runtime.migration] Running upgrade g9a0b1c2d3e4 -> h0a1b2c3d4e5, executions: nullable suite_id + source_item link (direct repo-def runs)
+INFO  [alembic.runtime.migration] Running upgrade h0a1b2c3d4e5 -> h1a2b3c4d5e6, report publication + synchronized deletion state on executions
+INFO  [alembic.runtime.migration] Running upgrade h1a2b3c4d5e6 -> h2a3b4c5d6e7, source_item ON DELETE SET NULL + binding writable-report flag
+INFO  [alembic.runtime.migration] Running upgrade h2a3b4c5d6e7 -> h3a4b5c6d7e8, authoring: writable flag + drafts table
+INFO  [alembic.runtime.migration] Running upgrade h3a4b5c6d7e8 -> h4a5b6c7d8e9, authoring drafts: settings_json
+INFO  [alembic.runtime.migration] Running upgrade h4a5b6c7d8e9 -> h5a6b7c8d9e0, release scope items + executions.release_id
+INFO  [alembic.runtime.migration] Running upgrade h5a6b7c8d9e0 -> h6a7b8c9d0e1, release sync-to-repo state
+INFO  [alembic.runtime.migration] Running upgrade h6a7b8c9d0e1 -> h7a8b9c0d1e2, release start/end dates
+INFO  [alembic.runtime.migration] Running upgrade h7a8b9c0d1e2 -> h8a9b0c1d2e3, schedule multi-targets_json
+INFO  [alembic.runtime.migration] Running upgrade h8a9b0c1d2e3 -> h9a0b1c2d3e4, runtime last_check_at
+INFO  [alembic.runtime.migration] Running upgrade h9a0b1c2d3e4 -> i0a1b2c3d4e5, runtime worker_label (remote install binding)
+INFO  [alembic.runtime.migration] Running upgrade i0a1b2c3d4e5 -> 384ccd74d298, runtime git_ssh_key_path
+INFO  [alembic.runtime.migration] Running upgrade 384ccd74d298 -> k1b2c3d4e5f6, operational_logs table — Admin -> Operational Logs
+INFO  [alembic.runtime.migration] Running upgrade k1b2c3d4e5f6 -> m2n3o4p5q6r7, execution: nullable source_ref + environment snapshots
+INFO  [alembic.runtime.migration] Running upgrade m2n3o4p5q6r7 -> n4o5p6q7r8s9, Runtime worker-local credential file path
+INFO  [alembic.runtime.migration] Running upgrade n4o5p6q7r8s9 -> o5p6q7r8s9t0, reporting-labs backend status columns
+INFO  [alembic.runtime.migration] Running upgrade o5p6q7r8s9t0 -> p6q7r8s9t0u1, drop allure report columns — 2.0 sole-backend removal
+INFO  [alembic.runtime.migration] Running upgrade p6q7r8s9t0u1 -> q7r8s9t0u1v2, executions: import origin/provenance/dedup + import bookkeeping tables
+INFO  [alembic.runtime.migration] Running upgrade q7r8s9t0u1v2 -> r8s9t0u1v2w3, executions.suite_keys_json + import_locks (2.0.2 import hardening)
+INFO  [alembic.runtime.migration] Running upgrade r8s9t0u1v2w3 -> s9t0u1v2w3x4, runners: execution-target fields (buildbot worker + agentless ssh)
+INFO  [alembic.runtime.migration] Running upgrade s9t0u1v2w3x4 -> t1u2v3w4x5y6, runtime_connections: runtime_kind for node test frameworks
+INFO  [alembic.runtime.migration] Running upgrade t1u2v3w4x5y6 -> u3v4w5x6y7z8, executions: parent/child unit columns for parallel runs
+INFO  [alembic.runtime.migration] Running upgrade u3v4w5x6y7z8 -> v4w5x6y7z8a9, runtime_connections: probe_json — last probe markers, machine-readable
+INFO  [alembic.runtime.migration] Running upgrade v4w5x6y7z8a9 -> w5x6y7z8a9b0, runners: max_procs — combined process budget for parallel jobs
+INFO  [alembic.runtime.migration] Running upgrade w5x6y7z8a9b0 -> x6y7z8a9b0c1, executions: bb_slot — which slot-builder carries this run
+INFO  [alembic.runtime.migration] Running upgrade x6y7z8a9b0c1 -> y7z8a9b0c1d2, queue policies: wait reasons, queue deadlines, misfire policy,
+resource_reservations ledger
+INFO  [alembic.runtime.migration] Running upgrade y7z8a9b0c1d2 -> z8a9b0c1d2e3, CI API + webhooks: api_tokens, webhook_endpoints, execution
+client_ref / notified_at
+INFO  [alembic.runtime.migration] Running upgrade z8a9b0c1d2e3 -> a9b0c1d2e3f4, Log export jobs: log_export_jobs table
+INFO  [alembic.runtime.migration] Running upgrade a9b0c1d2e3f4 -> a2b3c4d5e6f7, Per-user display time zone: users.timezone (IANA name, UTC default)
+INFO  [alembic.runtime.migration] Running upgrade a2b3c4d5e6f7 -> b7c8d9e0f1a2, framework_projects + framework-aware discovered_items (2.7.0)
+INFO  [alembic.runtime.migration] Running upgrade b7c8d9e0f1a2 -> c8d9e0f1a2b3, backfill: one katalon FrameworkProject per existing binding (2.7.0)
+INFO  [alembic.runtime.migration] Running upgrade c8d9e0f1a2b3 -> d9e0f1a2b3c4, discovery fingerprint + tags columns
+INFO  [alembic.runtime.migration] Running upgrade d9e0f1a2b3c4 -> e0f1a2b3c4d5, discovered_items.item_type — static vs native provenance
+INFO  [alembic.runtime.migration] Running upgrade e0f1a2b3c4d5 -> f1a2b3c4d5e6, artifact_stores table + artifact durable-storage columns
+INFO  [alembic.runtime.migration] Running upgrade f1a2b3c4d5e6 -> j1a2b3c4d5e6, projects.capture_policy_json — artifact capture permissions
+INFO  [alembic.runtime.migration] Running upgrade j1a2b3c4d5e6 -> l1a2b3c4d5e6, runtime_connections: framework-adapted config + readiness state
+INFO  [alembic.runtime.migration] Running upgrade l1a2b3c4d5e6 -> m1a2b3c4d5e6, projects: per-project retention policy overrides
+INFO  [alembic.runtime.migration] Running upgrade m1a2b3c4d5e6 -> n2b3c4d5e6f7, secret authorization scope: scope_json grants + migration_pending
+INFO  [alembic.runtime.migration] Running upgrade n2b3c4d5e6f7 -> o4b5c6d7e8f9, KRE licensing modes: runtime_connections.licensing_mode /
+license_refs / license_server_url
+INFO  [alembic.runtime.migration] Running upgrade o4b5c6d7e8f9 -> p5c6d7e8f9a0, CI API tokens: optional expires_at (P3.13)
+INFO  [alembic.runtime.migration] Running upgrade p5c6d7e8f9a0 -> a3b4c5d6e7f8, Saved per-user report filter sets.
+INFO  [alembic.runtime.migration] Running upgrade a3b4c5d6e7f8 -> b4c5d6e7f8a9, Execution trigger origin.
+_______ test_obsolete_project_scoped_report_definitions_shape_is_blocked _______
+
+tmp_path = PosixPath('/tmp/pytest-of-szefi/pytest-1035/test_obsolete_project_scoped_r0')
+
+    def test_obsolete_project_scoped_report_definitions_shape_is_blocked(tmp_path):
+        import sqlite3
+        import pytest
+        from tests.conftest import make_app
+    
+        db_file = tmp_path / "obsolete-report-definitions.db"
+        con = sqlite3.connect(db_file)
+        con.execute("CREATE TABLE report_definitions "
+                    "(id TEXT PRIMARY KEY, project_id TEXT)")
+        con.commit(); con.close()
+>       with pytest.raises(RuntimeError, match="Obsolete report_definitions schema"):
+E       Failed: DID NOT RAISE RuntimeError
+
+tests/test_reports_menu.py:2015: Failed
+_____________ test_report_share_links_migration_upgrade_downgrade ______________
+
+tmp_path = PosixPath('/tmp/pytest-of-szefi/pytest-1035/test_report_share_links_migrat0')
+
+    def test_report_share_links_migration_upgrade_downgrade(tmp_path):
+        import sqlalchemy as sa
+        from pathlib import Path
+        from flask_migrate import downgrade, upgrade
+        from tests.conftest import make_app
+    
+        migrations = str(Path(__file__).resolve().parent.parent / "migrations")
+        app = make_app(tmp_path, "report-share-links.db")
+        with app.app_context():
+            upgrade(directory=migrations, revision="e5f6a7b8c9d0")
+        eng = sa.create_engine(f"sqlite:///{tmp_path / 'report-share-links.db'}")
+        with eng.begin() as c:
+            cols = {r[1] for r in c.execute(sa.text(
+                "PRAGMA table_info(report_share_links)"))}
+>           assert {"id", "definition_id", "owner_username", "token_hash",
+                    "expires_at", "revoked_at", "access_count"}.issubset(cols)
+E           AssertionError: assert False
+E            +  where False = <built-in method issubset of set object at 0x79f84118f680>(set())
+E            +    where <built-in method issubset of set object at 0x79f84118f680> = {'access_count', 'definition_id', 'expires_at', 'id', 'owner_username', 'revoked_at', ...}.issubset
+
+tests/test_reports_menu.py:2096: AssertionError
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 6ea754d7d782, initial schema: users, roles, audit events
+INFO  [alembic.runtime.migration] Running upgrade 6ea754d7d782 -> fe706965c745, v1.8: must_change_password, settings table
+INFO  [alembic.runtime.migration] Running upgrade fe706965c745 -> f1e2c72bd8a7, execution domain + user session revocation/project scope
+INFO  [alembic.runtime.migration] Running upgrade f1e2c72bd8a7 -> a1b2c3d4e5f6, execution report_status + report_path (local-report tracking)
+INFO  [alembic.runtime.migration] Running upgrade a1b2c3d4e5f6 -> b2c3d4e5f6a7, execution rp_endpoint_used (retry destination pinning)
+INFO  [alembic.runtime.migration] Running upgrade b2c3d4e5f6a7 -> c3d4e5f6a7b8, execution rp_project_used (retry destination pinning, project)
+INFO  [alembic.runtime.migration] Running upgrade f1e2c72bd8a7 -> 3e8ce0647018, agent transport + RP mapping persistence
+INFO  [alembic.runtime.migration] Running upgrade 3e8ce0647018, c3d4e5f6a7b8 -> 2296aff581c6, merge transport/rp heads
+INFO  [alembic.runtime.migration] Running upgrade 2296aff581c6 -> 7a8b9c0d1e2f, runner license_slots — declared KRE licence allowance
+INFO  [alembic.runtime.migration] Running upgrade 7a8b9c0d1e2f -> 8b9c0d1e2f3a, drop ReportPortal columns + active config (scope change)
+INFO  [alembic.runtime.migration] Running upgrade 8b9c0d1e2f3a -> c4d5e6f7a8b9, schedules table — durable suite/plan execution schedules
+INFO  [alembic.runtime.migration] Running upgrade c4d5e6f7a8b9 -> d5e6f7a8b9c0, runner agent_capabilities column (protocol capability gate)
+INFO  [alembic.runtime.migration] Running upgrade d5e6f7a8b9c0 -> e6f7a8b9c0d1, schedule overlap_policy + executions.schedule_id (run linkage)
+INFO  [alembic.runtime.migration] Running upgrade e6f7a8b9c0d1 -> f7a8b9c0d1e2, submit_tokens idempotency table (Run-now duplicate protection)
+INFO  [alembic.runtime.migration] Running upgrade f7a8b9c0d1e2 -> f8a9b0c1d2e3, discovery inventory table + binding discovery columns
+INFO  [alembic.runtime.migration] Running upgrade f8a9b0c1d2e3 -> g9a0b1c2d3e4, discovered_items.members_json — forward path for DBs already at
+f8a9b0c1d2e3 before the column was added
+INFO  [alembic.runtime.migration] Running upgrade g9a0b1c2d3e4 -> h0a1b2c3d4e5, executions: nullable suite_id + source_item link (direct repo-def runs)
+INFO  [alembic.runtime.migration] Running upgrade h0a1b2c3d4e5 -> h1a2b3c4d5e6, report publication + synchronized deletion state on executions
+INFO  [alembic.runtime.migration] Running upgrade h1a2b3c4d5e6 -> h2a3b4c5d6e7, source_item ON DELETE SET NULL + binding writable-report flag
+INFO  [alembic.runtime.migration] Running upgrade h2a3b4c5d6e7 -> h3a4b5c6d7e8, authoring: writable flag + drafts table
+INFO  [alembic.runtime.migration] Running upgrade h3a4b5c6d7e8 -> h4a5b6c7d8e9, authoring drafts: settings_json
+INFO  [alembic.runtime.migration] Running upgrade h4a5b6c7d8e9 -> h5a6b7c8d9e0, release scope items + executions.release_id
+INFO  [alembic.runtime.migration] Running upgrade h5a6b7c8d9e0 -> h6a7b8c9d0e1, release sync-to-repo state
+INFO  [alembic.runtime.migration] Running upgrade h6a7b8c9d0e1 -> h7a8b9c0d1e2, release start/end dates
+INFO  [alembic.runtime.migration] Running upgrade h7a8b9c0d1e2 -> h8a9b0c1d2e3, schedule multi-targets_json
+INFO  [alembic.runtime.migration] Running upgrade h8a9b0c1d2e3 -> h9a0b1c2d3e4, runtime last_check_at
+INFO  [alembic.runtime.migration] Running upgrade h9a0b1c2d3e4 -> i0a1b2c3d4e5, runtime worker_label (remote install binding)
+INFO  [alembic.runtime.migration] Running upgrade i0a1b2c3d4e5 -> 384ccd74d298, runtime git_ssh_key_path
+INFO  [alembic.runtime.migration] Running upgrade 384ccd74d298 -> k1b2c3d4e5f6, operational_logs table — Admin -> Operational Logs
+INFO  [alembic.runtime.migration] Running upgrade k1b2c3d4e5f6 -> m2n3o4p5q6r7, execution: nullable source_ref + environment snapshots
+INFO  [alembic.runtime.migration] Running upgrade m2n3o4p5q6r7 -> n4o5p6q7r8s9, Runtime worker-local credential file path
+INFO  [alembic.runtime.migration] Running upgrade n4o5p6q7r8s9 -> o5p6q7r8s9t0, reporting-labs backend status columns
+INFO  [alembic.runtime.migration] Running upgrade o5p6q7r8s9t0 -> p6q7r8s9t0u1, drop allure report columns — 2.0 sole-backend removal
+INFO  [alembic.runtime.migration] Running upgrade p6q7r8s9t0u1 -> q7r8s9t0u1v2, executions: import origin/provenance/dedup + import bookkeeping tables
+INFO  [alembic.runtime.migration] Running upgrade q7r8s9t0u1v2 -> r8s9t0u1v2w3, executions.suite_keys_json + import_locks (2.0.2 import hardening)
+INFO  [alembic.runtime.migration] Running upgrade r8s9t0u1v2w3 -> s9t0u1v2w3x4, runners: execution-target fields (buildbot worker + agentless ssh)
+INFO  [alembic.runtime.migration] Running upgrade s9t0u1v2w3x4 -> t1u2v3w4x5y6, runtime_connections: runtime_kind for node test frameworks
+INFO  [alembic.runtime.migration] Running upgrade t1u2v3w4x5y6 -> u3v4w5x6y7z8, executions: parent/child unit columns for parallel runs
+INFO  [alembic.runtime.migration] Running upgrade u3v4w5x6y7z8 -> v4w5x6y7z8a9, runtime_connections: probe_json — last probe markers, machine-readable
+INFO  [alembic.runtime.migration] Running upgrade v4w5x6y7z8a9 -> w5x6y7z8a9b0, runners: max_procs — combined process budget for parallel jobs
+INFO  [alembic.runtime.migration] Running upgrade w5x6y7z8a9b0 -> x6y7z8a9b0c1, executions: bb_slot — which slot-builder carries this run
+INFO  [alembic.runtime.migration] Running upgrade x6y7z8a9b0c1 -> y7z8a9b0c1d2, queue policies: wait reasons, queue deadlines, misfire policy,
+resource_reservations ledger
+INFO  [alembic.runtime.migration] Running upgrade y7z8a9b0c1d2 -> z8a9b0c1d2e3, CI API + webhooks: api_tokens, webhook_endpoints, execution
+client_ref / notified_at
+INFO  [alembic.runtime.migration] Running upgrade z8a9b0c1d2e3 -> a9b0c1d2e3f4, Log export jobs: log_export_jobs table
+INFO  [alembic.runtime.migration] Running upgrade a9b0c1d2e3f4 -> a2b3c4d5e6f7, Per-user display time zone: users.timezone (IANA name, UTC default)
+INFO  [alembic.runtime.migration] Running upgrade a2b3c4d5e6f7 -> b7c8d9e0f1a2, framework_projects + framework-aware discovered_items (2.7.0)
+INFO  [alembic.runtime.migration] Running upgrade b7c8d9e0f1a2 -> c8d9e0f1a2b3, backfill: one katalon FrameworkProject per existing binding (2.7.0)
+INFO  [alembic.runtime.migration] Running upgrade c8d9e0f1a2b3 -> d9e0f1a2b3c4, discovery fingerprint + tags columns
+INFO  [alembic.runtime.migration] Running upgrade d9e0f1a2b3c4 -> e0f1a2b3c4d5, discovered_items.item_type — static vs native provenance
+INFO  [alembic.runtime.migration] Running upgrade e0f1a2b3c4d5 -> f1a2b3c4d5e6, artifact_stores table + artifact durable-storage columns
+INFO  [alembic.runtime.migration] Running upgrade f1a2b3c4d5e6 -> j1a2b3c4d5e6, projects.capture_policy_json — artifact capture permissions
+INFO  [alembic.runtime.migration] Running upgrade j1a2b3c4d5e6 -> l1a2b3c4d5e6, runtime_connections: framework-adapted config + readiness state
+INFO  [alembic.runtime.migration] Running upgrade l1a2b3c4d5e6 -> m1a2b3c4d5e6, projects: per-project retention policy overrides
+INFO  [alembic.runtime.migration] Running upgrade m1a2b3c4d5e6 -> n2b3c4d5e6f7, secret authorization scope: scope_json grants + migration_pending
+INFO  [alembic.runtime.migration] Running upgrade n2b3c4d5e6f7 -> o4b5c6d7e8f9, KRE licensing modes: runtime_connections.licensing_mode /
+license_refs / license_server_url
+INFO  [alembic.runtime.migration] Running upgrade o4b5c6d7e8f9 -> p5c6d7e8f9a0, CI API tokens: optional expires_at (P3.13)
+INFO  [alembic.runtime.migration] Running upgrade p5c6d7e8f9a0 -> a3b4c5d6e7f8, Saved per-user report filter sets.
+INFO  [alembic.runtime.migration] Running upgrade a3b4c5d6e7f8 -> b4c5d6e7f8a9, Execution trigger origin.
+INFO  [alembic.runtime.migration] Running upgrade b4c5d6e7f8a9 -> c5d6e7f8a9b0, Reusable report definitions.
+INFO  [alembic.runtime.migration] Running upgrade c5d6e7f8a9b0 -> e5f6a7b8c9d0, Expiring report share links.
+_______________ test_report_schedule_migration_upgrade_downgrade _______________
+
+tmp_path = PosixPath('/tmp/pytest-of-szefi/pytest-1035/test_report_schedule_migration0')
+
+    def test_report_schedule_migration_upgrade_downgrade(tmp_path):
+        import sqlalchemy as sa
+        from pathlib import Path
+        from flask_migrate import downgrade, upgrade
+        from tests.conftest import make_app
+        migrations=str(Path(__file__).resolve().parent.parent/"migrations")
+        app=make_app(tmp_path,"report-schedules.db")
+        with app.app_context(): upgrade(directory=migrations,revision="f6a7b8c9d0e1")
+        eng=sa.create_engine(f"sqlite:///{tmp_path/'report-schedules.db'}")
+        with eng.begin() as c:
+>           assert c.execute(sa.text("SELECT count(*) FROM sqlite_master WHERE name='report_schedules'")).scalar_one()==1
+E           assert 0 == 1
+E            +  where 0 = scalar_one()
+E            +    where scalar_one = <sqlalchemy.engine.cursor.CursorResult object at 0x79f840aabd20>.scalar_one
+E            +      where <sqlalchemy.engine.cursor.CursorResult object at 0x79f840aabd20> = execute(<sqlalchemy.sql.elements.TextClause object at 0x79f841d09940>)
+E            +        where execute = <sqlalchemy.engine.base.Connection object at 0x79f841a990d0>.execute
+E            +        and   <sqlalchemy.sql.elements.TextClause object at 0x79f841d09940> = <function text at 0x79f8494f4cc0>("SELECT count(*) FROM sqlite_master WHERE name='report_schedules'")
+E            +          where <function text at 0x79f8494f4cc0> = <module 'sqlalchemy' from '/home/szefi/Documents/TestOrchestrator/.venv/lib/python3.12/site-packages/sqlalchemy/__init__.py'>.text
+
+tests/test_reports_menu.py:2147: AssertionError
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 6ea754d7d782, initial schema: users, roles, audit events
+INFO  [alembic.runtime.migration] Running upgrade 6ea754d7d782 -> fe706965c745, v1.8: must_change_password, settings table
+INFO  [alembic.runtime.migration] Running upgrade fe706965c745 -> f1e2c72bd8a7, execution domain + user session revocation/project scope
+INFO  [alembic.runtime.migration] Running upgrade f1e2c72bd8a7 -> a1b2c3d4e5f6, execution report_status + report_path (local-report tracking)
+INFO  [alembic.runtime.migration] Running upgrade a1b2c3d4e5f6 -> b2c3d4e5f6a7, execution rp_endpoint_used (retry destination pinning)
+INFO  [alembic.runtime.migration] Running upgrade b2c3d4e5f6a7 -> c3d4e5f6a7b8, execution rp_project_used (retry destination pinning, project)
+INFO  [alembic.runtime.migration] Running upgrade f1e2c72bd8a7 -> 3e8ce0647018, agent transport + RP mapping persistence
+INFO  [alembic.runtime.migration] Running upgrade 3e8ce0647018, c3d4e5f6a7b8 -> 2296aff581c6, merge transport/rp heads
+INFO  [alembic.runtime.migration] Running upgrade 2296aff581c6 -> 7a8b9c0d1e2f, runner license_slots — declared KRE licence allowance
+INFO  [alembic.runtime.migration] Running upgrade 7a8b9c0d1e2f -> 8b9c0d1e2f3a, drop ReportPortal columns + active config (scope change)
+INFO  [alembic.runtime.migration] Running upgrade 8b9c0d1e2f3a -> c4d5e6f7a8b9, schedules table — durable suite/plan execution schedules
+INFO  [alembic.runtime.migration] Running upgrade c4d5e6f7a8b9 -> d5e6f7a8b9c0, runner agent_capabilities column (protocol capability gate)
+INFO  [alembic.runtime.migration] Running upgrade d5e6f7a8b9c0 -> e6f7a8b9c0d1, schedule overlap_policy + executions.schedule_id (run linkage)
+INFO  [alembic.runtime.migration] Running upgrade e6f7a8b9c0d1 -> f7a8b9c0d1e2, submit_tokens idempotency table (Run-now duplicate protection)
+INFO  [alembic.runtime.migration] Running upgrade f7a8b9c0d1e2 -> f8a9b0c1d2e3, discovery inventory table + binding discovery columns
+INFO  [alembic.runtime.migration] Running upgrade f8a9b0c1d2e3 -> g9a0b1c2d3e4, discovered_items.members_json — forward path for DBs already at
+f8a9b0c1d2e3 before the column was added
+INFO  [alembic.runtime.migration] Running upgrade g9a0b1c2d3e4 -> h0a1b2c3d4e5, executions: nullable suite_id + source_item link (direct repo-def runs)
+INFO  [alembic.runtime.migration] Running upgrade h0a1b2c3d4e5 -> h1a2b3c4d5e6, report publication + synchronized deletion state on executions
+INFO  [alembic.runtime.migration] Running upgrade h1a2b3c4d5e6 -> h2a3b4c5d6e7, source_item ON DELETE SET NULL + binding writable-report flag
+INFO  [alembic.runtime.migration] Running upgrade h2a3b4c5d6e7 -> h3a4b5c6d7e8, authoring: writable flag + drafts table
+INFO  [alembic.runtime.migration] Running upgrade h3a4b5c6d7e8 -> h4a5b6c7d8e9, authoring drafts: settings_json
+INFO  [alembic.runtime.migration] Running upgrade h4a5b6c7d8e9 -> h5a6b7c8d9e0, release scope items + executions.release_id
+INFO  [alembic.runtime.migration] Running upgrade h5a6b7c8d9e0 -> h6a7b8c9d0e1, release sync-to-repo state
+INFO  [alembic.runtime.migration] Running upgrade h6a7b8c9d0e1 -> h7a8b9c0d1e2, release start/end dates
+INFO  [alembic.runtime.migration] Running upgrade h7a8b9c0d1e2 -> h8a9b0c1d2e3, schedule multi-targets_json
+INFO  [alembic.runtime.migration] Running upgrade h8a9b0c1d2e3 -> h9a0b1c2d3e4, runtime last_check_at
+INFO  [alembic.runtime.migration] Running upgrade h9a0b1c2d3e4 -> i0a1b2c3d4e5, runtime worker_label (remote install binding)
+INFO  [alembic.runtime.migration] Running upgrade i0a1b2c3d4e5 -> 384ccd74d298, runtime git_ssh_key_path
+INFO  [alembic.runtime.migration] Running upgrade 384ccd74d298 -> k1b2c3d4e5f6, operational_logs table — Admin -> Operational Logs
+INFO  [alembic.runtime.migration] Running upgrade k1b2c3d4e5f6 -> m2n3o4p5q6r7, execution: nullable source_ref + environment snapshots
+INFO  [alembic.runtime.migration] Running upgrade m2n3o4p5q6r7 -> n4o5p6q7r8s9, Runtime worker-local credential file path
+INFO  [alembic.runtime.migration] Running upgrade n4o5p6q7r8s9 -> o5p6q7r8s9t0, reporting-labs backend status columns
+INFO  [alembic.runtime.migration] Running upgrade o5p6q7r8s9t0 -> p6q7r8s9t0u1, drop allure report columns — 2.0 sole-backend removal
+INFO  [alembic.runtime.migration] Running upgrade p6q7r8s9t0u1 -> q7r8s9t0u1v2, executions: import origin/provenance/dedup + import bookkeeping tables
+INFO  [alembic.runtime.migration] Running upgrade q7r8s9t0u1v2 -> r8s9t0u1v2w3, executions.suite_keys_json + import_locks (2.0.2 import hardening)
+INFO  [alembic.runtime.migration] Running upgrade r8s9t0u1v2w3 -> s9t0u1v2w3x4, runners: execution-target fields (buildbot worker + agentless ssh)
+INFO  [alembic.runtime.migration] Running upgrade s9t0u1v2w3x4 -> t1u2v3w4x5y6, runtime_connections: runtime_kind for node test frameworks
+INFO  [alembic.runtime.migration] Running upgrade t1u2v3w4x5y6 -> u3v4w5x6y7z8, executions: parent/child unit columns for parallel runs
+INFO  [alembic.runtime.migration] Running upgrade u3v4w5x6y7z8 -> v4w5x6y7z8a9, runtime_connections: probe_json — last probe markers, machine-readable
+INFO  [alembic.runtime.migration] Running upgrade v4w5x6y7z8a9 -> w5x6y7z8a9b0, runners: max_procs — combined process budget for parallel jobs
+INFO  [alembic.runtime.migration] Running upgrade w5x6y7z8a9b0 -> x6y7z8a9b0c1, executions: bb_slot — which slot-builder carries this run
+INFO  [alembic.runtime.migration] Running upgrade x6y7z8a9b0c1 -> y7z8a9b0c1d2, queue policies: wait reasons, queue deadlines, misfire policy,
+resource_reservations ledger
+INFO  [alembic.runtime.migration] Running upgrade y7z8a9b0c1d2 -> z8a9b0c1d2e3, CI API + webhooks: api_tokens, webhook_endpoints, execution
+client_ref / notified_at
+INFO  [alembic.runtime.migration] Running upgrade z8a9b0c1d2e3 -> a9b0c1d2e3f4, Log export jobs: log_export_jobs table
+INFO  [alembic.runtime.migration] Running upgrade a9b0c1d2e3f4 -> a2b3c4d5e6f7, Per-user display time zone: users.timezone (IANA name, UTC default)
+INFO  [alembic.runtime.migration] Running upgrade a2b3c4d5e6f7 -> b7c8d9e0f1a2, framework_projects + framework-aware discovered_items (2.7.0)
+INFO  [alembic.runtime.migration] Running upgrade b7c8d9e0f1a2 -> c8d9e0f1a2b3, backfill: one katalon FrameworkProject per existing binding (2.7.0)
+INFO  [alembic.runtime.migration] Running upgrade c8d9e0f1a2b3 -> d9e0f1a2b3c4, discovery fingerprint + tags columns
+INFO  [alembic.runtime.migration] Running upgrade d9e0f1a2b3c4 -> e0f1a2b3c4d5, discovered_items.item_type — static vs native provenance
+INFO  [alembic.runtime.migration] Running upgrade e0f1a2b3c4d5 -> f1a2b3c4d5e6, artifact_stores table + artifact durable-storage columns
+INFO  [alembic.runtime.migration] Running upgrade f1a2b3c4d5e6 -> j1a2b3c4d5e6, projects.capture_policy_json — artifact capture permissions
+INFO  [alembic.runtime.migration] Running upgrade j1a2b3c4d5e6 -> l1a2b3c4d5e6, runtime_connections: framework-adapted config + readiness state
+INFO  [alembic.runtime.migration] Running upgrade l1a2b3c4d5e6 -> m1a2b3c4d5e6, projects: per-project retention policy overrides
+INFO  [alembic.runtime.migration] Running upgrade m1a2b3c4d5e6 -> n2b3c4d5e6f7, secret authorization scope: scope_json grants + migration_pending
+INFO  [alembic.runtime.migration] Running upgrade n2b3c4d5e6f7 -> o4b5c6d7e8f9, KRE licensing modes: runtime_connections.licensing_mode /
+license_refs / license_server_url
+INFO  [alembic.runtime.migration] Running upgrade o4b5c6d7e8f9 -> p5c6d7e8f9a0, CI API tokens: optional expires_at (P3.13)
+INFO  [alembic.runtime.migration] Running upgrade p5c6d7e8f9a0 -> a3b4c5d6e7f8, Saved per-user report filter sets.
+INFO  [alembic.runtime.migration] Running upgrade a3b4c5d6e7f8 -> b4c5d6e7f8a9, Execution trigger origin.
+INFO  [alembic.runtime.migration] Running upgrade b4c5d6e7f8a9 -> c5d6e7f8a9b0, Reusable report definitions.
+INFO  [alembic.runtime.migration] Running upgrade c5d6e7f8a9b0 -> e5f6a7b8c9d0, Expiring report share links.
+INFO  [alembic.runtime.migration] Running upgrade e5f6a7b8c9d0 -> f6a7b8c9d0e1, Scheduled report generation.
+_____ test_280_migration_chain_from_270_head_preserves_data_and_downgrades _____
+
+self = <sqlalchemy.engine.base.Connection object at 0x79f84380ccb0>
+dialect = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x79f840924470>
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x79f840768200>
+statement = <sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x79f842c98080>
+parameters = [(datetime.datetime(2026, 11, 29, 17, 54, 51, tzinfo=datetime.timezone.utc),)]
+
+    def _exec_single_context(
+        self,
+        dialect: Dialect,
+        context: ExecutionContext,
+        statement: Union[str, Compiled],
+        parameters: Optional[_AnyMultiExecuteParams],
+    ) -> CursorResult[Unpack[TupleAny]]:
+        """continue the _execute_context() method for a single DBAPI
+        cursor.execute() or cursor.executemany() call.
+    
+        """
+        if dialect.bind_typing is BindTyping.SETINPUTSIZES:
+            generic_setinputsizes = context._prepare_set_input_sizes()
+    
+            if generic_setinputsizes:
+                try:
+                    dialect.do_set_input_sizes(
+                        context.cursor, generic_setinputsizes, context
+                    )
+                except BaseException as e:
+                    self._handle_dbapi_exception(
+                        e, str(statement), parameters, None, context
+                    )
+    
+        cursor, str_statement, parameters = (
+            context.cursor,
+            context.statement,
+            context.parameters,
+        )
+    
+        effective_parameters: Optional[_AnyExecuteParams]
+    
+        if not context.executemany:
+            effective_parameters = parameters[0]
+        else:
+            effective_parameters = parameters
+    
+        evt_handled: bool = False
+        try:
+            if self._has_events or self.engine._has_events:
+                for fn in self.dispatch.before_cursor_execute:
+                    str_statement, effective_parameters = fn(
+                        self,
+                        cursor,
+                        str_statement,
+                        effective_parameters,
+                        context,
+                        context.executemany,
+                    )
+    
+            if self._echo:
+                self._log_info(str_statement)
+    
+                stats = context._get_cache_stats()
+    
+                if not self.engine.hide_parameters:
+                    self._log_info(
+                        "[%s] %r",
+                        stats,
+                        sql_util._repr_params(
+                            effective_parameters,
+                            batches=10,
+                            ismulti=context.executemany,
+                        ),
+                    )
+                else:
+                    self._log_info(
+                        "[%s] [SQL parameters hidden due to "
+                        "hide_parameters=True]",
+                        stats,
+                    )
+            if context.execute_style is ExecuteStyle.EXECUTEMANY:
+                effective_parameters = cast(
+                    "_CoreMultiExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_executemany:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_executemany(
+                        cursor,
+                        str_statement,
+                        effective_parameters,
+                        context,
+                    )
+            elif not effective_parameters and context.no_parameters:
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute_no_params:
+                        if fn(cursor, str_statement, context):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_execute_no_params(
+                        cursor, str_statement, context
+                    )
+            else:
+                effective_parameters = cast(
+                    "_CoreSingleExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+>                   self.dialect.do_execute(
+                        cursor, str_statement, effective_parameters, context
+                    )
+
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1958: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x79f840924470>
+cursor = <sqlite3.Cursor object at 0x79f841bdfc40>
+statement = "INSERT INTO projects (id, name, description, created_at) VALUES ('chain-project', 'Chain Project', '', ?)"
+parameters = (datetime.datetime(2026, 11, 29, 17, 54, 51, tzinfo=datetime.timezone.utc),)
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x79f840768200>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlite3.OperationalError: no such table: projects
+
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1192: OperationalError
+
+The above exception was the direct cause of the following exception:
+
+tmp_path = PosixPath('/tmp/pytest-of-szefi/pytest-1035/test_280_migration_chain_from_0')
+
+    def test_280_migration_chain_from_270_head_preserves_data_and_downgrades(tmp_path):
+        import sqlalchemy as sa
+        from pathlib import Path
+        from flask_migrate import downgrade, upgrade
+        from tests.conftest import make_app
+    
+        migrations = str(Path(__file__).resolve().parent.parent / "migrations")
+        db_name = "full-280-chain.db"
+        app = make_app(tmp_path, db_name)
+        with app.app_context():
+            upgrade(directory=migrations, revision="p5c6d7e8f9a0")
+        eng = sa.create_engine(f"sqlite:///{tmp_path / db_name}")
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        with eng.begin() as c:
+>           c.execute(sa.text(
+                "INSERT INTO projects (id, name, description, created_at) "
+                "VALUES ('chain-project', 'Chain Project', '', :now)"),
+                {"now": now})
+
+tests/test_reports_menu.py:2168: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1463: in execute
+    return meth(
+.venv/lib/python3.12/site-packages/sqlalchemy/sql/elements.py:533: in _execute_on_connection
+    return connection._execute_clauseelement(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1683: in _execute_clauseelement
+    ret = self._execute_context(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1837: in _execute_context
+    return self._exec_single_context(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1977: in _exec_single_context
+    self._handle_dbapi_exception(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:2347: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1958: in _exec_single_context
+    self.dialect.do_execute(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x79f840924470>
+cursor = <sqlite3.Cursor object at 0x79f841bdfc40>
+statement = "INSERT INTO projects (id, name, description, created_at) VALUES ('chain-project', 'Chain Project', '', ?)"
+parameters = (datetime.datetime(2026, 11, 29, 17, 54, 51, tzinfo=datetime.timezone.utc),)
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x79f840768200>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) no such table: projects
+E       [SQL: INSERT INTO projects (id, name, description, created_at) VALUES ('chain-project', 'Chain Project', '', ?)]
+E       [parameters: (datetime.datetime(2026, 11, 29, 17, 54, 51, tzinfo=datetime.timezone.utc),)]
+E       (Background on this error at: https://sqlalche.me/e/21/e3q8)
+
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1192: OperationalError
+----------------------------- Captured stderr call -----------------------------
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 6ea754d7d782, initial schema: users, roles, audit events
+INFO  [alembic.runtime.migration] Running upgrade 6ea754d7d782 -> fe706965c745, v1.8: must_change_password, settings table
+INFO  [alembic.runtime.migration] Running upgrade fe706965c745 -> f1e2c72bd8a7, execution domain + user session revocation/project scope
+INFO  [alembic.runtime.migration] Running upgrade f1e2c72bd8a7 -> a1b2c3d4e5f6, execution report_status + report_path (local-report tracking)
+INFO  [alembic.runtime.migration] Running upgrade a1b2c3d4e5f6 -> b2c3d4e5f6a7, execution rp_endpoint_used (retry destination pinning)
+INFO  [alembic.runtime.migration] Running upgrade b2c3d4e5f6a7 -> c3d4e5f6a7b8, execution rp_project_used (retry destination pinning, project)
+INFO  [alembic.runtime.migration] Running upgrade f1e2c72bd8a7 -> 3e8ce0647018, agent transport + RP mapping persistence
+INFO  [alembic.runtime.migration] Running upgrade 3e8ce0647018, c3d4e5f6a7b8 -> 2296aff581c6, merge transport/rp heads
+INFO  [alembic.runtime.migration] Running upgrade 2296aff581c6 -> 7a8b9c0d1e2f, runner license_slots — declared KRE licence allowance
+INFO  [alembic.runtime.migration] Running upgrade 7a8b9c0d1e2f -> 8b9c0d1e2f3a, drop ReportPortal columns + active config (scope change)
+INFO  [alembic.runtime.migration] Running upgrade 8b9c0d1e2f3a -> c4d5e6f7a8b9, schedules table — durable suite/plan execution schedules
+INFO  [alembic.runtime.migration] Running upgrade c4d5e6f7a8b9 -> d5e6f7a8b9c0, runner agent_capabilities column (protocol capability gate)
+INFO  [alembic.runtime.migration] Running upgrade d5e6f7a8b9c0 -> e6f7a8b9c0d1, schedule overlap_policy + executions.schedule_id (run linkage)
+INFO  [alembic.runtime.migration] Running upgrade e6f7a8b9c0d1 -> f7a8b9c0d1e2, submit_tokens idempotency table (Run-now duplicate protection)
+INFO  [alembic.runtime.migration] Running upgrade f7a8b9c0d1e2 -> f8a9b0c1d2e3, discovery inventory table + binding discovery columns
+INFO  [alembic.runtime.migration] Running upgrade f8a9b0c1d2e3 -> g9a0b1c2d3e4, discovered_items.members_json — forward path for DBs already at
+f8a9b0c1d2e3 before the column was added
+INFO  [alembic.runtime.migration] Running upgrade g9a0b1c2d3e4 -> h0a1b2c3d4e5, executions: nullable suite_id + source_item link (direct repo-def runs)
+INFO  [alembic.runtime.migration] Running upgrade h0a1b2c3d4e5 -> h1a2b3c4d5e6, report publication + synchronized deletion state on executions
+INFO  [alembic.runtime.migration] Running upgrade h1a2b3c4d5e6 -> h2a3b4c5d6e7, source_item ON DELETE SET NULL + binding writable-report flag
+INFO  [alembic.runtime.migration] Running upgrade h2a3b4c5d6e7 -> h3a4b5c6d7e8, authoring: writable flag + drafts table
+INFO  [alembic.runtime.migration] Running upgrade h3a4b5c6d7e8 -> h4a5b6c7d8e9, authoring drafts: settings_json
+INFO  [alembic.runtime.migration] Running upgrade h4a5b6c7d8e9 -> h5a6b7c8d9e0, release scope items + executions.release_id
+INFO  [alembic.runtime.migration] Running upgrade h5a6b7c8d9e0 -> h6a7b8c9d0e1, release sync-to-repo state
+INFO  [alembic.runtime.migration] Running upgrade h6a7b8c9d0e1 -> h7a8b9c0d1e2, release start/end dates
+INFO  [alembic.runtime.migration] Running upgrade h7a8b9c0d1e2 -> h8a9b0c1d2e3, schedule multi-targets_json
+INFO  [alembic.runtime.migration] Running upgrade h8a9b0c1d2e3 -> h9a0b1c2d3e4, runtime last_check_at
+INFO  [alembic.runtime.migration] Running upgrade h9a0b1c2d3e4 -> i0a1b2c3d4e5, runtime worker_label (remote install binding)
+INFO  [alembic.runtime.migration] Running upgrade i0a1b2c3d4e5 -> 384ccd74d298, runtime git_ssh_key_path
+INFO  [alembic.runtime.migration] Running upgrade 384ccd74d298 -> k1b2c3d4e5f6, operational_logs table — Admin -> Operational Logs
+INFO  [alembic.runtime.migration] Running upgrade k1b2c3d4e5f6 -> m2n3o4p5q6r7, execution: nullable source_ref + environment snapshots
+INFO  [alembic.runtime.migration] Running upgrade m2n3o4p5q6r7 -> n4o5p6q7r8s9, Runtime worker-local credential file path
+INFO  [alembic.runtime.migration] Running upgrade n4o5p6q7r8s9 -> o5p6q7r8s9t0, reporting-labs backend status columns
+INFO  [alembic.runtime.migration] Running upgrade o5p6q7r8s9t0 -> p6q7r8s9t0u1, drop allure report columns — 2.0 sole-backend removal
+INFO  [alembic.runtime.migration] Running upgrade p6q7r8s9t0u1 -> q7r8s9t0u1v2, executions: import origin/provenance/dedup + import bookkeeping tables
+INFO  [alembic.runtime.migration] Running upgrade q7r8s9t0u1v2 -> r8s9t0u1v2w3, executions.suite_keys_json + import_locks (2.0.2 import hardening)
+INFO  [alembic.runtime.migration] Running upgrade r8s9t0u1v2w3 -> s9t0u1v2w3x4, runners: execution-target fields (buildbot worker + agentless ssh)
+INFO  [alembic.runtime.migration] Running upgrade s9t0u1v2w3x4 -> t1u2v3w4x5y6, runtime_connections: runtime_kind for node test frameworks
+INFO  [alembic.runtime.migration] Running upgrade t1u2v3w4x5y6 -> u3v4w5x6y7z8, executions: parent/child unit columns for parallel runs
+INFO  [alembic.runtime.migration] Running upgrade u3v4w5x6y7z8 -> v4w5x6y7z8a9, runtime_connections: probe_json — last probe markers, machine-readable
+INFO  [alembic.runtime.migration] Running upgrade v4w5x6y7z8a9 -> w5x6y7z8a9b0, runners: max_procs — combined process budget for parallel jobs
+INFO  [alembic.runtime.migration] Running upgrade w5x6y7z8a9b0 -> x6y7z8a9b0c1, executions: bb_slot — which slot-builder carries this run
+INFO  [alembic.runtime.migration] Running upgrade x6y7z8a9b0c1 -> y7z8a9b0c1d2, queue policies: wait reasons, queue deadlines, misfire policy,
+resource_reservations ledger
+INFO  [alembic.runtime.migration] Running upgrade y7z8a9b0c1d2 -> z8a9b0c1d2e3, CI API + webhooks: api_tokens, webhook_endpoints, execution
+client_ref / notified_at
+INFO  [alembic.runtime.migration] Running upgrade z8a9b0c1d2e3 -> a9b0c1d2e3f4, Log export jobs: log_export_jobs table
+INFO  [alembic.runtime.migration] Running upgrade a9b0c1d2e3f4 -> a2b3c4d5e6f7, Per-user display time zone: users.timezone (IANA name, UTC default)
+INFO  [alembic.runtime.migration] Running upgrade a2b3c4d5e6f7 -> b7c8d9e0f1a2, framework_projects + framework-aware discovered_items (2.7.0)
+INFO  [alembic.runtime.migration] Running upgrade b7c8d9e0f1a2 -> c8d9e0f1a2b3, backfill: one katalon FrameworkProject per existing binding (2.7.0)
+INFO  [alembic.runtime.migration] Running upgrade c8d9e0f1a2b3 -> d9e0f1a2b3c4, discovery fingerprint + tags columns
+INFO  [alembic.runtime.migration] Running upgrade d9e0f1a2b3c4 -> e0f1a2b3c4d5, discovered_items.item_type — static vs native provenance
+INFO  [alembic.runtime.migration] Running upgrade e0f1a2b3c4d5 -> f1a2b3c4d5e6, artifact_stores table + artifact durable-storage columns
+INFO  [alembic.runtime.migration] Running upgrade f1a2b3c4d5e6 -> j1a2b3c4d5e6, projects.capture_policy_json — artifact capture permissions
+INFO  [alembic.runtime.migration] Running upgrade j1a2b3c4d5e6 -> l1a2b3c4d5e6, runtime_connections: framework-adapted config + readiness state
+INFO  [alembic.runtime.migration] Running upgrade l1a2b3c4d5e6 -> m1a2b3c4d5e6, projects: per-project retention policy overrides
+INFO  [alembic.runtime.migration] Running upgrade m1a2b3c4d5e6 -> n2b3c4d5e6f7, secret authorization scope: scope_json grants + migration_pending
+INFO  [alembic.runtime.migration] Running upgrade n2b3c4d5e6f7 -> o4b5c6d7e8f9, KRE licensing modes: runtime_connections.licensing_mode /
+license_refs / license_server_url
+INFO  [alembic.runtime.migration] Running upgrade o4b5c6d7e8f9 -> p5c6d7e8f9a0, CI API tokens: optional expires_at (P3.13)
+_______________ test_json_text_sqlite_behavior_remains_unchanged _______________
+
+self = <sqlalchemy.engine.base.Connection object at 0x79f83c9957c0>
+dialect = <sqlalchemy.dialects.postgresql.psycopg.PGDialect_psycopg object at 0x79f83d1ccb90>
+context = <sqlalchemy.dialects.postgresql.psycopg.PGExecutionContext_psycopg object at 0x79f83fef7ec0>
+statement = <sqlalchemy.dialects.postgresql.psycopg.PGCompiler_psycopg object at 0x79f83c9973e0>
+parameters = [{'id': '59326747d87f46c0bb0fc95da0b3abb9', 'project_id': '7522789da090425fa0990974ac3d43d8', 'suite_id': 's1', 'release_id': None, ...}]
+
+    def _exec_single_context(
+        self,
+        dialect: Dialect,
+        context: ExecutionContext,
+        statement: Union[str, Compiled],
+        parameters: Optional[_AnyMultiExecuteParams],
+    ) -> CursorResult[Unpack[TupleAny]]:
+        """continue the _execute_context() method for a single DBAPI
+        cursor.execute() or cursor.executemany() call.
+    
+        """
+        if dialect.bind_typing is BindTyping.SETINPUTSIZES:
+            generic_setinputsizes = context._prepare_set_input_sizes()
+    
+            if generic_setinputsizes:
+                try:
+                    dialect.do_set_input_sizes(
+                        context.cursor, generic_setinputsizes, context
+                    )
+                except BaseException as e:
+                    self._handle_dbapi_exception(
+                        e, str(statement), parameters, None, context
+                    )
+    
+        cursor, str_statement, parameters = (
+            context.cursor,
+            context.statement,
+            context.parameters,
+        )
+    
+        effective_parameters: Optional[_AnyExecuteParams]
+    
+        if not context.executemany:
+            effective_parameters = parameters[0]
+        else:
+            effective_parameters = parameters
+    
+        evt_handled: bool = False
+        try:
+            if self._has_events or self.engine._has_events:
+                for fn in self.dispatch.before_cursor_execute:
+                    str_statement, effective_parameters = fn(
+                        self,
+                        cursor,
+                        str_statement,
+                        effective_parameters,
+                        context,
+                        context.executemany,
+                    )
+    
+            if self._echo:
+                self._log_info(str_statement)
+    
+                stats = context._get_cache_stats()
+    
+                if not self.engine.hide_parameters:
+                    self._log_info(
+                        "[%s] %r",
+                        stats,
+                        sql_util._repr_params(
+                            effective_parameters,
+                            batches=10,
+                            ismulti=context.executemany,
+                        ),
+                    )
+                else:
+                    self._log_info(
+                        "[%s] [SQL parameters hidden due to "
+                        "hide_parameters=True]",
+                        stats,
+                    )
+            if context.execute_style is ExecuteStyle.EXECUTEMANY:
+                effective_parameters = cast(
+                    "_CoreMultiExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_executemany:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_executemany(
+                        cursor,
+                        str_statement,
+                        effective_parameters,
+                        context,
+                    )
+            elif not effective_parameters and context.no_parameters:
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute_no_params:
+                        if fn(cursor, str_statement, context):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_execute_no_params(
+                        cursor, str_statement, context
+                    )
+            else:
+                effective_parameters = cast(
+                    "_CoreSingleExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+>                   self.dialect.do_execute(
+                        cursor, str_statement, effective_parameters, context
+                    )
+
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1958: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1192: in do_execute
+    cursor.execute(statement, parameters)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <psycopg.Cursor [closed] [IDLE] (host=10.97.0.14 database=to_test) at 0x79f8412aa2d0>
+query = 'INSERT INTO executions (id, project_id, suite_id, release_id, source_item_id, snapshot_json, source_sha, source_ref, ...VARCHAR, %(suite_keys_json)s::VARCHAR, %(source_repo)s::VARCHAR, %(source_commit)s::VARCHAR, %(source_path)s::VARCHAR)'
+params = {'id': '59326747d87f46c0bb0fc95da0b3abb9', 'project_id': '7522789da090425fa0990974ac3d43d8', 'suite_id': 's1', 'release_id': None, ...}
+prepare = None, binary = None
+
+    def execute(
+        self,
+        query: Query,
+        params: Params | None = None,
+        *,
+        prepare: bool | None = None,
+        binary: bool | None = None,
+    ) -> Self:
+        """
+        Execute a query or command to the database.
+        """
+        try:
+            with self._conn.lock:
+                self._conn.wait(
+                    self._execute_gen(query, params, prepare=prepare, binary=binary)
+                )
+        except e._NO_TRACEBACK as ex:
+>           raise ex.with_traceback(None)
+E           psycopg.errors.ForeignKeyViolation: insert or update on table "executions" violates foreign key constraint "executions_suite_id_fkey"
+E           DETAIL:  Key (suite_id)=(s1) is not present in table "suites".
+
+.venv/lib/python3.12/site-packages/psycopg/cursor.py:97: ForeignKeyViolation
+
+The above exception was the direct cause of the following exception:
+
+app = <Flask 'testorchestrator'>
+
+    def test_json_text_sqlite_behavior_remains_unchanged(app):
+        """Live SQLite regression: nested extraction still returns stored values."""
+        from testorchestrator.extensions import db
+        from testorchestrator.execution import Project
+        import json
+        with app.app_context():
+            project = Project(name="JsonPortable")
+            db.session.add(project); db.session.flush()
+            execution = Execution(
+                project_id=project.id, suite_id="s1",
+                snapshot_json=json.dumps({"source_target": {"framework": "pytest"}}),
+                created_by="tester")
+>           db.session.add(execution); db.session.commit()
+                                       ^^^^^^^^^^^^^^^^^^^
+
+tests/test_postgresql_portability.py:114: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/sqlalchemy/orm/scoping.py:611: in commit
+    return self._proxied.commit()
+           ^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:2095: in commit
+    trans.commit(_to_root=True)
+<sqlalchemy generated _go() wrapper for sqlalchemy.orm.session.SessionTransaction.commit>:2: in commit
+    return target(fn, self, _to_root=_to_root)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/sqlalchemy/orm/state_changes.py:137: in _go
+    ret_value = fn(self, *arg, **kw)
+                ^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:1330: in commit
+    self._prepare_impl()
+<sqlalchemy generated _go() wrapper for sqlalchemy.orm.session.SessionTransaction._prepare_impl>:2: in _prepare_impl
+    return target(fn, self)
+           ^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/sqlalchemy/orm/state_changes.py:137: in _go
+    ret_value = fn(self, *arg, **kw)
+                ^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:1304: in _prepare_impl
+    self.session.flush()
+.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:4543: in flush
+    self._flush(objects)
+<sqlalchemy generated warned() wrapper for sqlalchemy.orm.session.Session._flush>:2: in _flush
+    return target(fn, self, objects=objects)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/sqlalchemy/util/deprecations.py:281: in warned
+    return fn(*args, **kwargs)  # type: ignore[no-any-return]
+           ^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:4686: in _flush
+    with util.safe_reraise():
+.venv/lib/python3.12/site-packages/sqlalchemy/util/langhelpers.py:166: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:4647: in _flush
+    flush_context.execute()
+.venv/lib/python3.12/site-packages/sqlalchemy/orm/unitofwork.py:467: in execute
+    rec.execute(self)
+.venv/lib/python3.12/site-packages/sqlalchemy/orm/unitofwork.py:643: in execute
+    util.preloaded.orm_persistence._save_obj(
+.venv/lib/python3.12/site-packages/sqlalchemy/orm/persistence.py:92: in _save_obj
+    _emit_insert_statements(
+.venv/lib/python3.12/site-packages/sqlalchemy/orm/persistence.py:1237: in _emit_insert_statements
+    result = connection.execute(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1463: in execute
+    return meth(
+.venv/lib/python3.12/site-packages/sqlalchemy/sql/elements.py:533: in _execute_on_connection
+    return connection._execute_clauseelement(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1683: in _execute_clauseelement
+    ret = self._execute_context(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1837: in _execute_context
+    return self._exec_single_context(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1977: in _exec_single_context
+    self._handle_dbapi_exception(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:2347: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1958: in _exec_single_context
+    self.dialect.do_execute(
+.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1192: in do_execute
+    cursor.execute(statement, parameters)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <psycopg.Cursor [closed] [IDLE] (host=10.97.0.14 database=to_test) at 0x79f8412aa2d0>
+query = 'INSERT INTO executions (id, project_id, suite_id, release_id, source_item_id, snapshot_json, source_sha, source_ref, ...VARCHAR, %(suite_keys_json)s::VARCHAR, %(source_repo)s::VARCHAR, %(source_commit)s::VARCHAR, %(source_path)s::VARCHAR)'
+params = {'id': '59326747d87f46c0bb0fc95da0b3abb9', 'project_id': '7522789da090425fa0990974ac3d43d8', 'suite_id': 's1', 'release_id': None, ...}
+prepare = None, binary = None
+
+    def execute(
+        self,
+        query: Query,
+        params: Params | None = None,
+        *,
+        prepare: bool | None = None,
+        binary: bool | None = None,
+    ) -> Self:
+        """
+        Execute a query or command to the database.
+        """
+        try:
+            with self._conn.lock:
+                self._conn.wait(
+                    self._execute_gen(query, params, prepare=prepare, binary=binary)
+                )
+        except e._NO_TRACEBACK as ex:
+>           raise ex.with_traceback(None)
+E           sqlalchemy.exc.IntegrityError: (psycopg.errors.ForeignKeyViolation) insert or update on table "executions" violates foreign key constraint "executions_suite_id_fkey"
+E           DETAIL:  Key (suite_id)=(s1) is not present in table "suites".
+E           [SQL: INSERT INTO executions (id, project_id, suite_id, release_id, source_item_id, snapshot_json, source_sha, source_ref, environment, binding_id, runner_id, runtime_id, created_by, created_at, started_at, finished_at, state, outcome, git_state, schedule_id, trigger_origin, dispatch_id, workspace_path, report_dir, report_status, report_path, rl_status, rl_path, rl_version, exit_status, error_kind, error_text, cancel_reason, role, parent_id, unit_index, unit_key, unit_count, bb_slot, lease_expires_at, heartbeat_at, wait_reason, queue_deadline_at, client_ref, notified_at, report_pub_status, report_pub_repo, report_pub_branch, report_pub_dir, report_pub_sha, report_pub_digest, report_pub_error, deletion_status, deletion_error, origin, framework, result_format, imported_at, imported_by, run_uuid, content_hash, suite_keys_json, source_repo, source_commit, source_path) VALUES (%(id)s::VARCHAR, %(project_id)s::VARCHAR, %(suite_id)s::VARCHAR, %(release_id)s::VARCHAR, %(source_item_id)s::VARCHAR, %(snapshot_json)s::VARCHAR, %(source_sha)s::VARCHAR, %(source_ref)s::VARCHAR, %(environment)s::VARCHAR, %(binding_id)s::VARCHAR, %(runner_id)s::VARCHAR, %(runtime_id)s::VARCHAR, %(created_by)s::VARCHAR, %(created_at)s::TIMESTAMP WITH TIME ZONE, %(started_at)s::TIMESTAMP WITH TIME ZONE, %(finished_at)s::TIMESTAMP WITH TIME ZONE, %(state)s, %(outcome)s, %(git_state)s, %(schedule_id)s::VARCHAR, %(trigger_origin)s::VARCHAR, %(dispatch_id)s::VARCHAR, %(workspace_path)s::VARCHAR, %(report_dir)s::VARCHAR, %(report_status)s::VARCHAR, %(report_path)s::VARCHAR, %(rl_status)s::VARCHAR, %(rl_path)s::VARCHAR, %(rl_version)s::VARCHAR, %(exit_status)s::INTEGER, %(error_kind)s::VARCHAR, %(error_text)s::VARCHAR, %(cancel_reason)s::VARCHAR, %(role)s::VARCHAR, %(parent_id)s::VARCHAR, %(unit_index)s::INTEGER, %(unit_key)s::VARCHAR, %(unit_count)s::INTEGER, %(bb_slot)s::INTEGER, %(lease_expires_at)s::TIMESTAMP WITH TIME ZONE, %(heartbeat_at)s::TIMESTAMP WITH TIME ZONE, %(wait_reason)s::VARCHAR, %(queue_deadline_at)s::TIMESTAMP WITH TIME ZONE, %(client_ref)s::VARCHAR, %(notified_at)s::TIMESTAMP WITH TIME ZONE, %(report_pub_status)s::VARCHAR, %(report_pub_repo)s::VARCHAR, %(report_pub_branch)s::VARCHAR, %(report_pub_dir)s::VARCHAR, %(report_pub_sha)s::VARCHAR, %(report_pub_digest)s::VARCHAR, %(report_pub_error)s::VARCHAR, %(deletion_status)s::VARCHAR, %(deletion_error)s::VARCHAR, %(origin)s::VARCHAR, %(framework)s::VARCHAR, %(result_format)s::VARCHAR, %(imported_at)s::TIMESTAMP WITH TIME ZONE, %(imported_by)s::VARCHAR, %(run_uuid)s::VARCHAR, %(content_hash)s::VARCHAR, %(suite_keys_json)s::VARCHAR, %(source_repo)s::VARCHAR, %(source_commit)s::VARCHAR, %(source_path)s::VARCHAR)]
+E           [parameters: {'id': '59326747d87f46c0bb0fc95da0b3abb9', 'project_id': '7522789da090425fa0990974ac3d43d8', 'suite_id': 's1', 'release_id': None, 'source_item_id': None, 'snapshot_json': '{"source_target": {"framework": "pytest"}}', 'source_sha': '', 'source_ref': None, 'environment': None, 'binding_id': None, 'runner_id': None, 'runtime_id': None, 'created_by': 'tester', 'created_at': datetime.datetime(2026, 11, 29, 17, 55, 12, 801951, tzinfo=datetime.timezone.utc), 'started_at': None, 'finished_at': None, 'state': 'QUEUED', 'outcome': 'NONE', 'git_state': 'NONE', 'schedule_id': None, 'trigger_origin': 'unknown', 'dispatch_id': '', 'workspace_path': '', 'report_dir': '', 'report_status': 'pending', 'report_path': '', 'rl_status': 'pending', 'rl_path': '', 'rl_version': '', 'exit_status': None, 'error_kind': '', 'error_text': '', 'cancel_reason': '', 'role': '', 'parent_id': None, 'unit_index': None, 'unit_key': '', 'unit_count': None, 'bb_slot': None, 'lease_expires_at': None, 'heartbeat_at': None, 'wait_reason': '', 'queue_deadline_at': None, 'client_ref': '', 'notified_at': None, 'report_pub_status': 'none', 'report_pub_repo': '', 'report_pub_branch': '', 'report_pub_dir': '', 'report_pub_sha': '', 'report_pub_digest': '', 'report_pub_error': '', 'deletion_status': 'none', 'deletion_error': '', 'origin': 'live', 'framework': 'katalon', 'result_format': 'junit', 'imported_at': None, 'imported_by': '', 'run_uuid': '', 'content_hash': '', 'suite_keys_json': None, 'source_repo': '', 'source_commit': '', 'source_path': ''}]
+E           (Background on this error at: https://sqlalche.me/e/21/gkpj)
+
+.venv/lib/python3.12/site-packages/psycopg/cursor.py:97: IntegrityError
+=============================== warnings summary ===============================
+testorchestrator/execution.py:656
+  /home/szefi/Documents/TestOrchestrator/testorchestrator/execution.py:656: PytestCollectionWarning: cannot collect test class 'TestResult' because it has a __init__ constructor (from: tests/test_reports_menu.py)
+    class TestResult(db.Model):
+
+tests/test_reports_menu.py: 12 warnings
+  /home/szefi/Documents/TestOrchestrator/migrations/env.py:21: DeprecationWarning: 'get_engine' is deprecated and will be removed in Flask-SQLAlchemy 3.2. Use 'engine' or 'engines[key]' instead. If you're using Flask-Migrate or Alembic, you'll need to update your 'env.py' file.
+    return current_app.extensions['migrate'].db.get_engine()
+
+tests/test_schedules_plans.py::test_failure_and_cancel_release_capacity
+  /home/szefi/Documents/TestOrchestrator/tests/test_schedules_plans.py:302: LegacyAPIWarning: The Query.get() method is considered legacy as of the 1.x series of SQLAlchemy and becomes a legacy construct in 2.0. The method is now available as Session.get() (deprecated since: 2.0) (Background on SQLAlchemy 2.0 at: https://sqlalche.me/e/b8d9)
+    run = Runner.query.get(runner.id)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_reports_menu.py::test_trigger_origin_upgrade_keeps_ambiguous_history_unknown
+FAILED tests/test_reports_menu.py::test_trigger_origin_migration_path_from_270_head_and_downgrade
+FAILED tests/test_reports_menu.py::test_report_definitions_migration_folds_filter_sets_upgrade_downgrade
+FAILED tests/test_reports_menu.py::test_obsolete_project_scoped_report_definitions_shape_is_blocked
+FAILED tests/test_reports_menu.py::test_report_share_links_migration_upgrade_downgrade
+FAILED tests/test_reports_menu.py::test_report_schedule_migration_upgrade_downgrade
+FAILED tests/test_reports_menu.py::test_280_migration_chain_from_270_head_preserves_data_and_downgrades
+FAILED tests/test_postgresql_portability.py::test_json_text_sqlite_behavior_remains_unchanged
+8 failed, 111 passed, 14 warnings in 122.93s (0:02:02)
