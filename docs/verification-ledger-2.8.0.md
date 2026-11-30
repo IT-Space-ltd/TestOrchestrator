@@ -338,3 +338,69 @@ lab assets the suite does not create. Discovered in rehearsal, in order:
 Focused verification after provisioning: test_04+test_05 = **8 passed,
 0 failed** — real sync discovery of TS1/TSC1, real worker install and
 PB attachment on the VM.
+
+## 2026-11-30 — rollback exercise + e2e matrix final rehearsal state
+
+### Rollback (owner item 2) — PARTIAL PASS with an open anomaly
+
+Sequence executed on to-evidence-linux:
+1. Post-upgrade DB preserved off-system (/home/ubuntu/post-upgrade-2.8.0rc1.db on the guest).
+2. Services stopped; the **2.7.0 installer was run over the 2.8.0rc1 install**.
+   FINDING: it proceeded without any downgrade detection, warning, or
+   refusal — printed "database migrated to head" and reported readiness ok.
+   2.7.0 binaries run against the 2.8.0-shaped schema without complaint
+   (additive schema makes this mostly survivable, but nothing protects
+   the operator). Recorded as a product gap candidate: no downgrade guard.
+3. Documented recovery: `python -m testorchestrator.cli recover --from
+   /var/backups/testorchestrator/backup-20261130T124431Z.tar.gz --into
+   /var/lib/testorchestrator` — restored 50 members beside the original
+   (as the manual describes). NOTE: no `toctl` entry point exists on the
+   installed system — the manual's `toctl` invocations require PYTHONPATH
+   + the venv python; documentation gap recorded.
+4. Manual swap (current aside to /var/lib/to-superseded, recovered into
+   place), ownership fixed, services restarted: all 5 active, HTTPS 200.
+5. Post-restore verification: users 3 / api_tokens 1 / plans 1 /
+   suites 1 / schedules 1 / executions 3 — exactly the seeded pre-upgrade
+   state; all post-upgrade data (dozens of e2e executions, framework
+   inventory, runners) ABSENT. Data created after the upgrade does not
+   survive rollback — consistent with the manual: backup-restore is the
+   only rollback path; there is no schema downgrade.
+
+### OPEN ANOMALY — migration stamp
+The rolled-back DB carries alembic_version `a7b8c9d0e1f2`
+(report_run_rollups), which does NOT exist in the 2.7.0 tag's migration
+chain (verified: 56 migrations in tag, heads 3e8ce0647018 / c3d4e5f6a7b8
+/ p5c6d7e8f9a0 — note: THREE heads in the 2.7.0 tag, itself a finding
+worth investigating). Possible causes: (a) the pre-upgrade backup's DB
+was stamped by a newer migration chain during seeding or install —
+meaning the 2.7.0 baseline was never schema-pure; (b) the swap sequence
+left a mixed state. Unresolved — flagged for the RC evidence round.
+Also note: multipass shows the `seeded-2.7.0-pre-upgrade` snapshot does
+NOT exist (only pre-install) despite the earlier session recording it as
+taken — snapshot-based rollback was impossible; backup-based rollback
+was the only path, which is what was exercised.
+
+### e2e-ui matrix final state (rehearsal)
+test_06 standalone after full provisioning: 8 passed / 19 total.
+smoke.robot@robot-worker cell PASSES end-to-end: real robot framework
+7.5.1 executing on the PB worker, evidence staged, results visible.
+Proven causes for remaining failures:
+1. Fixture staleness fixed during the session: binding must be re-synced
+   after fixture changes — dispatches stage the synced sha, so the
+   framework files must be committed BEFORE the binding sync (run-order
+   dependency: test_04 sync then test_06).
+2. pytest cells: execution succeeds on the worker ("1 test, 1 passed,
+   exit code 0" in the remote-run log) but the run ends "results=2 with
+   no result data" or terminal-state assertion mismatches — result
+   collection/publication path for non-Katalon frameworks not completing;
+   not fully root-caused (needs product-side debugging).
+3. vm-ssh cluster (probe + 4 ssh cells): the buildbot-ssh dispatcher
+   journal has NO entries at all — the agentless SSH dispatch path never
+   activates in the installed instance. Runtime rows stay "unprobed".
+   Not root-caused; candidate installation/config issue or product defect.
+4. pw/cy worker cells: fake-node harness emits passing JUnit but cells
+   still fail — plausibly the same result-collection path as (2).
+5. license/evidence/queue tests: cascade of the above.
+Matrix completion requires product-side debugging of the result-ingest
+path for framework executions and the ssh-dispatcher activation —
+genuine rehearsal findings, not harness gaps.
