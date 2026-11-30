@@ -63,7 +63,11 @@ def test_issue_password_download_and_install_on_vm(admin_page):
     page = admin_page
     page.goto("/system/infrastructure")
     row = page.locator("tr", has_text="vm-worker").first
-    if "ok" in row.inner_text() or "connected" in row.inner_text():
+    row_txt = row.inner_text()
+    # precise guard: "has not connected" contains the substring
+    # "connected" — a naive substring check false-passes the install
+    # step without ever installing (found in 2.8.0 rehearsal evidence)
+    if "awaiting registration" not in row_txt and "ok" in row_txt:
         return  # already attached — reissuing would break the worker
     # workername was shown once at creation; if this is a rerun after
     # a partial failure the password must be reissued via Manage.
