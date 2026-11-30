@@ -641,6 +641,10 @@ class Execution(db.Model):
     # junit evidence per row. NULL = never fingerprinted; "[]" =
     # fingerprinted, nothing found (evidence missing/unreadable).
     suite_keys_json = db.Column(db.Text, nullable=True)
+    # CI-ingest provenance envelope (2.8.0) — JSON with system/job/
+    # build_number/attempt/url/vcs_revision/extra. Empty for live and
+    # repository-imported executions.
+    provenance_json = db.Column(db.Text, nullable=False, default="")
     # Import provenance — empty for live executions.
     source_repo = db.Column(db.String(512), nullable=False, default="")
     source_commit = db.Column(db.String(64), nullable=False, default="")

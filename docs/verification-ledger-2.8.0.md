@@ -817,3 +817,21 @@ Exported XLSX vs rendered UI on the installed rc1 instance: all 9 UI
 report rows matched verbatim in the export content, zero missed (25
 xlsx rows incl. headers/metadata). R1 closure now includes content
 correctness, not just format validity.
+
+## 2026-12-01 — Jenkins ingestion slice, batch 1: endpoint + guardrails
+
+POST /api/ingest/results + /api/ingest/status implemented
+(testorchestrator/ingest.py) with the owner-mandated guardrails:
+ingest-scope-only auth (read/run tokens 403), per-token rate limit
+(30/min), metadata/XML size caps, envelope shape validation with the
+eight-system allowlist, idempotent identity on project+(system, job,
+build_number, attempt) — identical re-push = duplicate, same identity
+different content = 409 ambiguous (never silent), new attempt = new
+execution, instant revocation honored, full audit trail
+(ingest.accepted/duplicate/rejected/denied/rate_limited/status).
+Auto-confirm: no human preview step. Migration f3a4b5c6d7e8 adds
+executions.provenance_json (additive, chain integrity test green).
+Suite: tests/test_ingest_api.py **11/11** failing-first-then-green;
+regression 27 passed (api_ci + migration chain + structural head tests).
+NOT yet done in this slice: zip archives, client zipapp, Jenkins
+snippet + real pipeline evidence.
