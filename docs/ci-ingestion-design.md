@@ -4,14 +4,14 @@ Status: **design for owner review — no implementation.** Written against
 the existing import pipeline (`importer.py`: detect → parse → fingerprint
 → classify → preview → confirm, transactional, audit-trailed).
 
-## 0. Interpretation (confirm or correct)
+## 0. Intent (owner-stated)
 
-CI ingestion means: TestOrchestrator pulls (or receives) test results
-produced by external CI systems — Jenkins and Azure DevOps Pipelines —
-and ingests them through the same dedup/preview/confirm contract as
-repository-result imports, so external CI runs appear as executions with
-full history, reporting, and rollup parity. If the intent was narrower
-or broader, correct me before any implementation.
+The pipeline calls a step which SENDS the results to TestOrchestrator —
+**push, with a project-scoped token**. Polling is optional and later.
+First slice: push for Jenkins, then Azure DevOps. Results ingest
+through the same dedup/preview/confirm contract as repository-result
+imports, so CI runs appear as executions with full history, reporting,
+and rollup parity.
 
 ## 1. What exists today
 
@@ -45,12 +45,13 @@ number, URL, VCS revision) — never interleaved into `snapshot_json`
 semantics. Existing executions backfill NULL; zero behavior change.
 Blocks slice 1: yes — schema shape.
 
-**D2. Ingestion mode for v1.** Polling is the only mode that works when
-the product sits behind NAT/firewall (the common case for on-prem CI);
-webhooks are efficient but demand inbound reachability; push-artifact
-requires editing customer pipelines but zero product attack surface.
-Recommendation: **polling first** (outbound-only, TLS-verified, SecretRef
-credentials), webhook as a documented later slice. Blocks slice 1: yes.
+**D2. Ingestion mode for v1 — DECIDED (owner): push.** The CI pipeline
+calls a step that pushes results to the product's ingest endpoint with
+a project-scoped token. Polling is optional, later. Consequences: zero
+outbound scheduling machinery; the attack surface is one authenticated
+endpoint accepting untrusted content (bounded per D8); customers edit
+their pipelines — the documentation deliverable includes copy-paste
+pipeline snippets for Jenkins (post step) and Azure DevOps (task).
 
 **D3. Identity mapping: what execution does a CI build become?** A
 Jenkins job is not a suite. Proposal: admin configures binding —
@@ -96,13 +97,18 @@ The CI responses are untrusted input — size caps, XML bomb defenses
 artifact count/size bounds per build. Blocks slice 1: yes as review
 criteria, not as design.
 
-## 4. Proposed first slice
+## 4. Proposed first slice (revised per owner)
 
-One CI system (**Jenkins first** — simpler artifact model, wider install
-base in the target market), polling only, artifact-first, binding table
-+ provenance field, System-health ingestion log, full dedup/audit
-parity. Azure DevOps follows as slice 2 with the Runs-API path. Tests:
-fixture Jenkins API responses (recorded shapes), dedup of re-ingested
-builds, rebuild-as-new-run identity, credential-never-logged audit
-review. Stand-in Jenkins on the verification VM, labelled
-"stand-in, not live accepted" exactly like the SSO matrix.
+**Push ingestion for Jenkins first**, then Azure DevOps. One ingest
+endpoint, project-scoped tokens (the existing api_tokens machinery —
+scope check: a new `ingest` scope or reuse of `run`), the push payload
+being a result bundle (JUnit XML + optional attachments, bounded per
+D8), full dedup/confirm parity with repository imports, provenance
+field per D1, ingestion log in System health. Ship with copy-paste
+pipeline snippets: Jenkins `post { always { ... } }` step and an Azure
+DevOps task. Tests: fixture payloads in Jenkins/Azure shapes, dedup of
+re-pushed builds, rebuild-as-new-run identity, token scoping (wrong
+project → reject), oversize/malformed payload bounds,
+credential-never-logged audit review. Stand-in Jenkins on the
+verification VM, labelled "stand-in, not live accepted" exactly like
+the SSO matrix.
