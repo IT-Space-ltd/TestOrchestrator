@@ -621,3 +621,19 @@ cascade. If the pw/cy fake-node gap is not closed by RC, the honest
 release-note line is a TESTING-LIMITATION disclosure (playwright/cypress
 e2e cells validated with real frameworks only in stand-in form), not a
 product defect.
+
+## 2026-11-30 — playwright/cypress e2e gap disposition (owner item 3)
+
+Decision-recorded-in-advance for the RC: the fake-node harness does not
+faithfully reproduce the npx playwright/cypress CLI contract closely
+enough for the e2e cells, and building a faithful fake requires
+re-implementing reporter/output behavior that is itself test-critical
+(the fake would mirror what the adapter expects, proving nothing).
+HONEST DISPOSITION: the playwright/cypress execution path is UNVERIFIED
+at the e2e level in 2.8.0 evidence unless a real-node run is arranged.
+Plan for the RC leg: install genuine node+playwright+cypress on the
+worker VM (heavier provisioning — node runtime + browser downloads,
+est. 1–2 GB) and run the pw/cy cells for real. If RC scheduling forbids,
+the release notes must carry: "playwright/cypress end-to-end execution
+validated in unit/integration form only; e2e cells unverified" — this
+line is pre-drafted here so it cannot be forgotten.
