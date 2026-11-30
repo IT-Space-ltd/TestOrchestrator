@@ -637,3 +637,68 @@ est. 1–2 GB) and run the pw/cy cells for real. If RC scheduling forbids,
 the release notes must carry: "playwright/cypress end-to-end execution
 validated in unit/integration form only; e2e cells unverified" — this
 line is pre-drafted here so it cannot be forgotten.
+
+## 2026-11-30 — corrected-order matrix on rc1 + reversal/reseed executed
+
+### Environment reset (owner items 4+1 combined)
+External-access reversal executed: full pristine restore from
+backup-20261130T124431Z.tar.gz (this reverted ALL db-settings changes —
+external_enabled, external_host, allowed_hosts, admin password — because
+the backup predates them) + fwdtls.py forwarder killed (verified: port
+4443 gone). Seed data intact (users 3, token 1, project/schedule 1).
+Re-upgraded to 2.8.0rc1 per documented procedure (fresh pre-upgrade
+backup taken first). The seed-enum defect ('finished' rows) is baked
+into the backup itself — repaired post-restore with the same documented
+correction; rc1 migration stamp a7b8c9d0e1f2 legitimate this time.
+Access path for the run: SSH tunnel (localhost:8443→guest:443) — ZERO
+config mutation, evidence-pure; Host validation strips ports so
+localhost passes the default allowlist, and the tunnel presents a
+loopback peer. One harness repair needed: argon2 (not werkzeug) is the
+product password hasher — initial scrypt reset caused login 500s
+(InvalidHashError); re-reset with the app's own PasswordHasher.
+
+### Matrix results — corrected order (test_04 isolation first, then
+### host_seed, then 05, then 06)
+- test_04_project: **3 passed** (harness fix: re-navigate to bindings
+  tab before clicking Sync — create-binding redirects to the default
+  tab, and creation ALREADY auto-enqueues sync; committed fix)
+- test_05_runner: **5 passed**
+- test_06_execution: **14 passed / 5 failed** — every failure classified
+  with direct evidence:
+  1. pw/cy cells ×4 — fake-node harness artifact (ledgered disposition:
+     real-node run planned for RC or release-note line)
+  2. test_vm_exec_evidence — HARNESS DESIGN GAP, not a defect: worker-
+     side junit/output artifacts are cleaned post-upload BY DESIGN
+     (verified: empty build dirs, empty /tmp/to-ssh) and the master
+     artifact store on the controller verifiably CONTAINS the uploaded
+     junit.xml/output.xml (e.g. artifacts/e35128cf…/attempt-2/junit.xml).
+     The test's two-guest-shape expectation is wrong; the correct
+     master-side assertion passes manually. Harness fix queued.
+
+### The robot-ssh question — CLOSED, no regression
+smoke.robot@robot-ssh PASSES on rc1 in the corrected-order run (and
+pytest×2, robot×2, agentless-ssh cells all pass). The earlier rc1
+robot-ssh failure was cascade pollution from the ordering defect, not a
+product difference — 2.7.0 and rc1 behave identically end-to-end.
+
+### Analytics download timeout — CLASSIFIED as cascade
+Reproduced in isolation on rc1: login + /dashboard/analytics?format=csv
+downloads project_outcomes.csv in under 1s. No product defect; the
+matrix-run timeouts traced to the same ordering/cascade environment
+(login 500s from the harness argon2 mistake inflated several runs).
+
+## 2026-11-30 — R1 reporting evidence (partial closure)
+
+Host serial run (pw-venv + product deps, chromium): test_reports_browser
++ test_reporting + test_report_export_packaging + test_report_retention
++ test_report_rollup + test_report_race + test_report_pub = **69 passed,
+1 failed** → failure was test_windows_payload_contains_pdf_export_
+dependencies: the windows app-payload/3rdparty/licenses dir is a LOCAL
+build artifact (0 files tracked in git — payload is gitignored) and was
+stale, missing the fpdf2 license family that 472a8684 added to the
+tracked top-level 3rdparty/licenses. Refreshed the artifact copy —
+**7/7 green after**. FINDING for the harness: this test passes only on
+machines with an assembled payload — fresh checkouts cannot satisfy it;
+recorded as a harness portability gap, not a product defect.
+OPEN for full R1 closure: export round-trips on the INSTALLED evidence
+instance (PDF/DOCX/XLSX byte-nonempty + MIME) — not yet done.

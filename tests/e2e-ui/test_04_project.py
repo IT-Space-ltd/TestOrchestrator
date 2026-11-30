@@ -83,7 +83,10 @@ def test_vm_e2e_project_binding_and_real_sync(admin_page):
         bform.locator("button[type=submit]").click()
         page.wait_for_load_state("load")
         expect(page.locator("body")).to_contain_text("vm-bind")
-    # trigger Sync and wait for the discovered inventory to appear
+    # trigger Sync and wait for the discovered inventory to appear.
+    # The create-binding redirect lands on the project default tab, so
+    # return to the bindings tab before clicking (what a user does).
+    page.goto(page.url.split("?")[0] + "?tab=bindings")
     panel = page.locator("#panel-bindings")
     sync_btn = panel.locator("button", has_text="Sync")
     if sync_btn.count():
