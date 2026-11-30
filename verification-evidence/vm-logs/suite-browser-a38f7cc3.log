@@ -1,0 +1,319 @@
+..............sssss                                                      [100%]
+==================================== PASSES ====================================
+_____________ test_reports_page_renders_chart_container[chromium] ______________
+------------------------------ Captured log call -------------------------------
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:37:59] "GET /login HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:37:59] "GET /static/css/app.css HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:37:59] "GET /static/branding/iT-space-logo.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:37:59] "GET /static/branding/login-mosaic.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:37:59] "[32mPOST /login HTTP/1.1[0m" 302 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:37:59] "GET / HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:00] "GET /static/css/app.css?v=1795806715 HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:00] "GET /static/js/theme.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:00] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:00] "GET /static/vendor/plotly.min.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:00] "GET /static/vendor/plot-init.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:00] "GET /static/js/dashboard.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:00] "GET /static/js/dashboard-advanced.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:00] "GET /static/js/user-menu.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:00] "GET /static/js/about.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:00] "GET /static/js/ui-inline.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:00] "GET /reports HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:00] "[36mGET /static/css/app.css?v=1795806715 HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:00] "[36mGET /static/js/theme.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:00] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:00] "GET /static/js/report-export.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:00] "[36mGET /static/js/user-menu.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:00] "[36mGET /static/js/about.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:00] "[36mGET /static/js/ui-inline.js HTTP/1.1[0m" 304 -
+________________ test_plotly_chart_renders_in_browser[chromium] ________________
+------------------------------ Captured log call -------------------------------
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:01] "GET /login HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:01] "GET /static/css/app.css HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:01] "GET /static/branding/iT-space-logo.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:01] "GET /static/branding/login-mosaic.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:02] "[32mPOST /login HTTP/1.1[0m" 302 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:02] "GET / HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:02] "GET /static/js/theme.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:02] "GET /static/css/app.css?v=1795806715 HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:02] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:02] "GET /static/vendor/plotly.min.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:02] "GET /static/vendor/plot-init.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:02] "GET /static/js/dashboard.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:02] "GET /static/js/dashboard-advanced.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:02] "GET /static/js/user-menu.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:02] "GET /static/js/about.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:02] "GET /static/js/ui-inline.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:02] "GET /reports?report_type=trends HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:03] "[36mGET /static/js/theme.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:03] "[36mGET /static/css/app.css?v=1795806715 HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:03] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:03] "GET /static/js/report-export.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:03] "[36mGET /static/vendor/plotly.min.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:03] "[36mGET /static/vendor/plot-init.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:03] "[36mGET /static/js/user-menu.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:03] "[36mGET /static/js/about.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:03] "[36mGET /static/js/ui-inline.js HTTP/1.1[0m" 304 -
+___________ test_filter_builder_rows_present_on_comparison[chromium] ___________
+------------------------------ Captured log call -------------------------------
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:05] "GET /login HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:05] "GET /static/css/app.css HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:05] "GET /static/branding/iT-space-logo.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:05] "GET /static/branding/login-mosaic.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "[32mPOST /login HTTP/1.1[0m" 302 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "GET / HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "GET /static/css/app.css?v=1795806715 HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "GET /static/js/theme.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "GET /static/vendor/plotly.min.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "GET /static/vendor/plot-init.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "GET /static/js/dashboard.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "GET /static/js/dashboard-advanced.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "GET /static/js/user-menu.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "GET /static/js/about.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "GET /static/js/ui-inline.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "GET /reports?report_type=comparison HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "[36mGET /static/css/app.css?v=1795806715 HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "[36mGET /static/js/theme.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "GET /static/js/report-export.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "GET /static/js/report-filter-builder.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "[36mGET /static/js/user-menu.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "[36mGET /static/js/about.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:06] "[36mGET /static/js/ui-inline.js HTTP/1.1[0m" 304 -
+___________ test_shared_definition_visible_to_other_users[chromium] ____________
+------------------------------ Captured log call -------------------------------
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:08] "GET /login HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:08] "GET /static/css/app.css HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:08] "GET /static/branding/iT-space-logo.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:08] "GET /static/branding/login-mosaic.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:08] "[32mPOST /login HTTP/1.1[0m" 302 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:08] "GET / HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:08] "GET /static/css/app.css?v=1795806715 HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:08] "GET /static/js/theme.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:08] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:08] "GET /static/vendor/plotly.min.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:08] "GET /static/vendor/plot-init.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:08] "GET /static/js/dashboard.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:08] "GET /static/js/dashboard-advanced.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:08] "GET /static/js/user-menu.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:08] "GET /static/js/about.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:08] "GET /static/js/ui-inline.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:08] "GET /reports HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:09] "[36mGET /static/css/app.css?v=1795806715 HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:09] "[36mGET /static/js/theme.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:09] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:09] "GET /static/js/report-export.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:09] "[36mGET /static/js/user-menu.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:09] "[36mGET /static/js/about.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:09] "[36mGET /static/js/ui-inline.js HTTP/1.1[0m" 304 -
+_______ test_share_link_anonymous_is_denied_and_signed_in_flow[chromium] _______
+------------------------------ Captured log call -------------------------------
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:10] "[32mGET /reports/shared/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx HTTP/1.1[0m" 302 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:10] "GET /login?next=/reports/shared/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:10] "GET /static/css/app.css HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:10] "GET /static/branding/iT-space-logo.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:10] "GET /static/branding/login-mosaic.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:10] "GET /login HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:10] "GET /static/css/app.css HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:10] "GET /static/branding/iT-space-logo.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:10] "GET /static/branding/login-mosaic.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:11] "[32mPOST /login HTTP/1.1[0m" 302 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:11] "GET / HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:11] "GET /static/css/app.css?v=1795806715 HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:11] "GET /static/js/theme.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:11] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:11] "GET /static/vendor/plotly.min.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:11] "GET /static/vendor/plot-init.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:11] "GET /static/js/dashboard.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:11] "GET /static/js/dashboard-advanced.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:11] "GET /static/js/user-menu.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:11] "GET /static/js/about.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:11] "GET /static/js/ui-inline.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:11] "[33mGET /reports/shared/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx HTTP/1.1[0m" 404 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:12] "[36mGET /static/css/app.css?v=1795806715 HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:12] "[36mGET /static/js/theme.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:12] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:12] "[36mGET /static/js/user-menu.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:12] "[36mGET /static/js/about.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:12] "[36mGET /static/js/ui-inline.js HTTP/1.1[0m" 304 -
+___________ test_export_buttons_render_and_post_with_csrf[chromium] ____________
+------------------------------ Captured log call -------------------------------
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:13] "GET /login HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:13] "GET /static/css/app.css HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:13] "GET /static/branding/iT-space-logo.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:13] "GET /static/branding/login-mosaic.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:13] "[32mPOST /login HTTP/1.1[0m" 302 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:13] "GET / HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:13] "GET /static/css/app.css?v=1795806715 HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:13] "GET /static/js/theme.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:13] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:13] "GET /static/vendor/plotly.min.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:13] "GET /static/vendor/plot-init.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:13] "GET /static/js/dashboard.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:13] "GET /static/js/dashboard-advanced.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:13] "GET /static/js/user-menu.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:13] "GET /static/js/about.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:13] "GET /static/js/ui-inline.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:14] "GET /reports HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:14] "[36mGET /static/css/app.css?v=1795806715 HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:14] "[36mGET /static/js/theme.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:14] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:14] "GET /static/js/report-export.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:14] "[36mGET /static/js/user-menu.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:14] "[36mGET /static/js/about.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:14] "[36mGET /static/js/ui-inline.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:15] "POST /reports/export/pdf HTTP/1.1" 200 -
+__________________ test_licence_page_renders_activation_form ___________________
+------------------------------ Captured log call -------------------------------
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:16] "GET /licence HTTP/1.1" 200 -
+_____________________ test_login_shows_unsupported_notice ______________________
+------------------------------ Captured log call -------------------------------
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:17] "GET /login HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:17] "GET /static/css/app.css HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:17] "GET /static/branding/iT-space-logo.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:17] "GET /static/branding/login-mosaic.png HTTP/1.1" 200 -
+________________________ test_activate_via_licence_page ________________________
+------------------------------ Captured log call -------------------------------
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:17] "GET /licence HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:17] "[32mPOST /licence-activate HTTP/1.1[0m" 302 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:17] "GET /login HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:17] "GET /static/css/app.css HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:17] "GET /static/branding/iT-space-logo.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:17] "GET /static/branding/login-mosaic.png HTTP/1.1" 200 -
+______________ test_protected_route_auth_gated_not_licence_gated _______________
+------------------------------ Captured log call -------------------------------
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:18] "[32mGET /projects HTTP/1.1[0m" 302 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:18] "GET /login?next=/projects HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:18] "GET /static/css/app.css HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:18] "GET /static/branding/iT-space-logo.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:18] "GET /static/branding/login-mosaic.png HTTP/1.1" 200 -
+___________________________ test_admin_licence_page ____________________________
+------------------------------ Captured log call -------------------------------
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:19] "GET /login HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:19] "GET /static/css/app.css HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:19] "GET /static/branding/iT-space-logo.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:19] "GET /static/branding/login-mosaic.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:19] "[32mPOST /login HTTP/1.1[0m" 302 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:19] "GET / HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:19] "GET /static/css/app.css?v=1795806715 HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:19] "GET /static/js/theme.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:19] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:19] "GET /static/vendor/plotly.min.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:19] "GET /static/vendor/plot-init.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:19] "GET /static/js/dashboard.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:19] "GET /static/js/dashboard-advanced.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:19] "GET /static/js/user-menu.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:19] "GET /static/js/about.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:19] "GET /static/js/ui-inline.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:19] "GET /system/licence HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:20] "[36mGET /static/css/app.css?v=1795806715 HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:20] "[36mGET /static/js/theme.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:20] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:20] "[36mGET /static/js/user-menu.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:20] "[36mGET /static/js/about.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:20] "[36mGET /static/js/ui-inline.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:20] "GET /static/branding/login-bg.png HTTP/1.1" 200 -
+_________________________ test_renewal_and_login_flow __________________________
+------------------------------ Captured log call -------------------------------
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "GET /licence HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "[32mPOST /licence-activate HTTP/1.1[0m" 302 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "GET /login HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "GET /static/css/app.css HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "GET /static/branding/iT-space-logo.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "GET /static/branding/login-mosaic.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "[32mGET /projects HTTP/1.1[0m" 302 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "GET /login?next=/projects HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "[36mGET /static/css/app.css HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "[36mGET /static/branding/login-mosaic.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "GET /login HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "[36mGET /static/css/app.css HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "[36mGET /static/branding/login-mosaic.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "[32mPOST /login HTTP/1.1[0m" 302 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "GET / HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "GET /static/css/app.css?v=1795806715 HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "GET /static/js/theme.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "GET /static/vendor/plotly.min.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "GET /static/vendor/plot-init.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "GET /static/js/dashboard.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "GET /static/js/dashboard-advanced.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "GET /static/js/user-menu.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "GET /static/js/about.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:21] "GET /static/js/ui-inline.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:22] "GET /dashboard/data?days=30 HTTP/1.1" 200 -
+____________________ test_session_survives_missing_licence _____________________
+------------------------------ Captured log call -------------------------------
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:23] "GET /login HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:23] "GET /static/css/app.css HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:23] "GET /static/branding/iT-space-logo.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:23] "GET /static/branding/login-mosaic.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:23] "[32mPOST /login HTTP/1.1[0m" 302 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:23] "GET / HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:23] "GET /static/css/app.css?v=1795806715 HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:23] "GET /static/js/theme.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:23] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:23] "GET /static/vendor/plotly.min.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:23] "GET /static/vendor/plot-init.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:23] "GET /static/js/dashboard.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:23] "GET /static/js/dashboard-advanced.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:23] "GET /static/js/user-menu.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:23] "GET /static/js/about.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:23] "GET /static/js/ui-inline.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:23] "GET /projects HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:24] "[36mGET /static/css/app.css?v=1795806715 HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:24] "[36mGET /static/js/theme.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:24] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:24] "[36mGET /static/js/user-menu.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:24] "[36mGET /static/js/about.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:24] "[36mGET /static/js/ui-inline.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:24] "GET /system/licence HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:24] "[36mGET /static/css/app.css?v=1795806715 HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:24] "[36mGET /static/js/theme.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:24] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:24] "[36mGET /static/js/user-menu.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:24] "[36mGET /static/js/about.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:24] "[36mGET /static/js/ui-inline.js HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:24] "GET /static/branding/login-bg.png HTTP/1.1" 200 -
+________________________ test_queue_resume_is_post_only ________________________
+------------------------------ Captured log call -------------------------------
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:25] "GET /login HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:25] "GET /static/css/app.css HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:25] "GET /static/branding/iT-space-logo.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:25] "GET /static/branding/login-mosaic.png HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:25] "[32mPOST /login HTTP/1.1[0m" 302 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:25] "GET / HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:25] "GET /static/css/app.css?v=1795806715 HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:25] "GET /static/js/theme.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:25] "[36mGET /static/branding/iT-space-logo.png HTTP/1.1[0m" 304 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:25] "GET /static/vendor/plotly.min.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:25] "GET /static/vendor/plot-init.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:25] "GET /static/js/dashboard.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:25] "GET /static/js/dashboard-advanced.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:25] "GET /static/js/user-menu.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:25] "GET /static/js/about.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:25] "GET /static/js/ui-inline.js HTTP/1.1" 200 -
+INFO     werkzeug:_internal.py:97 127.0.0.1 - - [30/Nov/2026 09:38:25] "[31m[1mGET /system/licence/resume HTTP/1.1[0m" 405 -
+=========================== short test summary info ============================
+PASSED tests/test_reports_browser.py::test_reports_page_renders_chart_container[chromium]
+PASSED tests/test_reports_browser.py::test_plotly_chart_renders_in_browser[chromium]
+PASSED tests/test_reports_browser.py::test_filter_builder_rows_present_on_comparison[chromium]
+PASSED tests/test_reports_browser.py::test_shared_definition_visible_to_other_users[chromium]
+PASSED tests/test_reports_browser.py::test_share_link_anonymous_is_denied_and_signed_in_flow[chromium]
+PASSED tests/test_reports_browser.py::test_export_buttons_render_and_post_with_csrf[chromium]
+PASSED tests/test_licence_browser.py::test_licence_page_renders_activation_form
+PASSED tests/test_licence_browser.py::test_login_shows_unsupported_notice
+PASSED tests/test_licence_browser.py::test_activate_via_licence_page
+PASSED tests/test_licence_browser.py::test_protected_route_auth_gated_not_licence_gated
+PASSED tests/test_licence_browser.py::test_admin_licence_page
+PASSED tests/test_licence_browser.py::test_renewal_and_login_flow
+PASSED tests/test_licence_browser.py::test_session_survives_missing_licence
+PASSED tests/test_licence_browser.py::test_queue_resume_is_post_only
+SKIPPED [1] tests/test_infra_controls_browser.py:43: disposable preview :39995 not running
+SKIPPED [1] tests/test_infra_controls_browser.py:55: disposable preview :39995 not running
+SKIPPED [1] tests/test_infra_controls_browser.py:74: disposable preview :39995 not running
+SKIPPED [1] tests/test_infra_controls_browser.py:89: disposable preview :39995 not running
+SKIPPED [1] tests/test_infra_controls_browser.py:106: disposable preview :39995 not running
+14 passed, 5 skipped in 28.18s
