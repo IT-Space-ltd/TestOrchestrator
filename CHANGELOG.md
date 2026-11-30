@@ -10,6 +10,12 @@ no such release-specific references remained in the tree.
 
 ### Added
 
+- Backup/restore backend guard: restore now refuses on non-SQLite backends
+  with a clear message pointing at database-native tooling (pg_dump), instead
+  of risking a partially-applied transaction on foreign-key-enforcing
+  databases. Backup creation remains available on every backend. Restore-
+  exercising tests are marked `sqlite_only` in PostgreSQL verification mode.
+
 - **Generated scheduled-report retention pruning (owner-approved policy).**
   The worker tick now prunes generated report files with admin-configurable
   limits: newest 30 files kept per schedule, files older than 90 days
