@@ -195,3 +195,24 @@ def test_audit_trail_written(app):
         rows = AuditLog.query.filter(
             AuditLog.event.like("ingest%")).all()
         assert rows, "ingestion must be audit-logged"
+
+
+def test_csrf_enabled_bearer_still_works(tmp_path):
+    """The endpoint is bearer-only — no cookies, no CSRF. Regression:
+    the blueprint must be csrf-exempt or real API clients get 400s."""
+    from tests.conftest import make_app
+    app = make_app(tmp_path)  # CSRF left ENABLED on purpose
+    with app.app_context():
+        _db.create_all()
+        from testorchestrator.execution import ApiToken, Project
+        p = Project(name="csrf-probe")
+        _db.session.add(p)
+        raw = "to_csrfprobe"
+        _db.session.add(ApiToken(
+            name="cx", scope="ingest", allowed_projects="[]",
+            token_hash=hashlib.sha256(raw.encode()).hexdigest()))
+        _db.session.commit()
+        pid = p.id
+    c = app.test_client()
+    r = _post(c, raw, project_id=pid)
+    assert r.status_code == 200,         f"bearer-only ingest must not require CSRF (got {r.status_code})"

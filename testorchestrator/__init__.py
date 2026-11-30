@@ -132,6 +132,8 @@ def create_app(config_object=Config) -> Flask:
     app.register_blueprint(portal_bp)
     app.register_blueprint(api_bp)
     csrf.exempt(api_bp)
+    from .ingest import ingest_bp as _ingest_bp_csrf
+    csrf.exempt(_ingest_bp_csrf)
     from .system.setup_routes import setup_bp
     app.register_blueprint(setup_bp)
 
