@@ -8,6 +8,55 @@ commit-message prefixes. History is not rewritten; `feat(2.8.0)` /
 release references were checked for the wrong `2.0-backlog`/`2.0` naming and
 no such release-specific references remained in the tree.
 
+### Fixed (verification batch — owner-mandated acceptance testing)
+- **Ingestion discarded parsed results (critical data-correctness).** The
+  CI ingestion API parsed junit XML then discarded the parse — every
+  ingested execution stayed a QUEUED/NONE husk, leaving Reports tables
+  and charts empty despite successful pushes. Ingestion now materializes
+  exactly like the import-confirm path. (0166f67f)
+- **Report rollup watermark lost backfilled/delayed pushes.** The
+  watermark advanced by junit build-time, not arrival-time — any CI
+  result finishing earlier than the current watermark (backfills,
+  delayed agents) was permanently invisible to reports. Fixed with an
+  inclusive watermark rewind wired into both backfill-capable write
+  paths; same-timestamp boundary loss (random hex ids losing the
+  ordering coin flip) fixed in the same change set. (d1b438a7, b7d0513f)
+- **Operational Logs 500 on create_all-initialized instances.** logs.py
+  was never imported by the application factory, so the table silently
+  never existed outside migration-built installs. (c40cbc39)
+- **sso_mapping validated against a stale role list** missing the `po`
+  role and carrying the nonexistent `viewer` — real cross-slice defect
+  found via the new SSO admin UI. (5d17f7bf)
+- **Ingest client: `--help` crashed with IndexError** when the positional
+  arg was absent; added `--system/--job/--build` manual overrides so
+  provenance detection is no longer env-only. (59069966)
+- **external_identities.user_id was String(32) referencing Integer
+  users.id** — sqlite-tolerated, fatal on PostgreSQL (both 13 and 18):
+  the migration chain could not complete on PG at all. Corrected to
+  Integer in migration and model; pre-fix sqlite divergence documented
+  as intentional in docs/postgresql-support-policy.md. (73178084)
+- **Frozen `toctl web` never started the public HTTPS tier** — the
+  Cheroot frontend lived only in wsgi.py's __main__, so a frozen
+  installed package was unreachable by any browser. Serving logic
+  extracted to frontend.serve_production() shared by both entry points.
+  (b3a391ea)
+- **Frozen install dropped `--https-port`** — printed in the success URL
+  but never written to web.env, silently reverting custom-port installs
+  to 443. Now persisted like the legacy installer. (0b9a81da)
+
+### Added (verification batch)
+- **SSO & authentication admin UI** — full provider management surface
+  with honest working/unfinished provider badges, session-aware preview.
+  (5d17f7bf)
+- **System → Database status page** — active backend, redacted URI,
+  migration/restart requirements; deliberately no runtime backend
+  switcher. (dd07a60f)
+- **Reports: chart loading/error/empty states** and filter-bar
+  readability overhaul (uniform grid, visible focus ring, verified
+  light/dark/narrow). (0166f67f, ad54ba61)
+- **About page shows running commit and dev-mode/dirty badges** for
+  truthful deployed identity. (8d6acf43)
+
 ### Added
 
 - **SSO: OpenID Connect login (S1, feature branch `feature/sso-oidc`).**
