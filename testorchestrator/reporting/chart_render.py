@@ -583,14 +583,16 @@ def _render_heatmap(img, draw, trace, layout, plot):
     cw = (right - left) / cols
     ch = (bottom - top) / rows
     font = _font(11)
-    for ri in range(rows):
+    row_order = list(range(rows))[::-1]
+    for visual_ri, source_ri in enumerate(row_order):
+        ri = source_ri
         for ci in range(cols):
             value = _number(zrows[ri][ci]) if ci < len(zrows[ri]) else None
             color = _scale_color(trace.get("colorscale"), value, zmin, zmax)
             x1 = left + ci * cw + xgap / 2
             x2 = left + (ci + 1) * cw - xgap / 2
-            y1 = top + ri * ch + ygap / 2
-            y2 = top + (ri + 1) * ch - ygap / 2
+            y1 = top + visual_ri * ch + ygap / 2
+            y2 = top + (visual_ri + 1) * ch - ygap / 2
             draw.rectangle((x1, y1, x2, y2), fill=color)
             text_values = trace.get("text") or []
             text = ""
@@ -610,8 +612,9 @@ def _render_heatmap(img, draw, trace, layout, plot):
         x = left + (ci + 0.5) * cw
         label = _fit(draw, label, min(80, max(24, cw * label_every - 4)), xfont)
         _draw_centered_label(draw, label, x, bottom + 8, xfont)
-    for ri, label in enumerate(ylabels[:rows]):
-        y = top + (ri + 0.5) * ch
+    for visual_ri, source_ri in enumerate(row_order):
+        label = ylabels[source_ri] if source_ri < len(ylabels) else str(source_ri)
+        y = top + (visual_ri + 0.5) * ch
         label = _fit(draw, label, left - 16, font)
         draw.text((left - 8 - _text_width(draw, label, font), y - 6),
                   label, fill="#4b5563", font=font)
@@ -647,9 +650,16 @@ def _quartiles(values):
         if lo == hi:
             return vals[lo]
         return vals[lo] + (vals[hi] - vals[lo]) * (pos - lo)
-    return {"min": vals[0], "q1": percentile(0.25),
-            "median": percentile(0.5), "q3": percentile(0.75),
-            "max": vals[-1], "values": vals}
+    q1 = percentile(0.25); q3 = percentile(0.75)
+    iqr = q3 - q1
+    low_fence = q1 - 1.5 * iqr
+    high_fence = q3 + 1.5 * iqr
+    inside = [v for v in vals if low_fence <= v <= high_fence]
+    return {"min": min(inside) if inside else vals[0],
+            "q1": q1, "median": percentile(0.5), "q3": q3,
+            "max": max(inside) if inside else vals[-1],
+            "outliers": [v for v in vals if v < low_fence or v > high_fence],
+            "values": vals}
 
 
 def _render_box(img, draw, traces, layout, plot):
@@ -686,6 +696,10 @@ def _render_box(img, draw, traces, layout, plot):
                        fill=_blend_with_white(box["color"]))
         draw.line((cx - half, y(stats["median"]), cx + half, y(stats["median"])),
                   fill="#111827", width=2)
+        for outlier in stats["outliers"][:200]:
+            oy = y(outlier)
+            draw.ellipse((cx - 3, oy - 3, cx + 3, oy + 3),
+                         fill="white", outline=box["color"], width=2)
         label = _fit(draw, box["name"], max(45, band * 0.86), font)
         _draw_centered_label(draw, label, cx, bottom + 9, font)
     return True

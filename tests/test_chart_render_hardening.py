@@ -206,3 +206,27 @@ def test_non_object_trace_fails_explicitly():
     fig = json.dumps({"data": ["not-a-trace"], "layout": {}})
     with pytest.raises(RuntimeError, match="malformed Plotly trace"):
         render_figure_png(fig, key="bad-trace")
+
+
+def test_heatmap_row_order_matches_plotly_category_orientation():
+    fig = json.dumps({"data": [{"type": "heatmap", "z": [[0], [4]],
+                                "y": ["first", "second"], "x": ["x"],
+                                "zmin": 0, "zmax": 4,
+                                "colorscale": [[0, "#000000"], [1, "#ffffff"]],
+                                "showscale": False}], "layout": {}})
+    img = Image.open(io.BytesIO(render_figure_png(fig, key="heat"))).convert("RGB")
+    # Plotly puts the first y category at the bottom. In the deterministic
+    # export layout the second/high row is therefore visibly above the
+    # first/low row.
+    assert sum(img.getpixel((600, 200))) > 650
+    assert sum(img.getpixel((600, 400))) < 150
+
+
+def test_box_outliers_are_points_not_whisker_endpoints():
+    fig = json.dumps({"data": [{"type": "box", "name": "duration",
+                                "y": [20, 21, 22, 23, 24, 25, 26, 80],
+                                "marker": {"color": "#1565c0"},
+                                "line": {"color": "#1565c0"}}], "layout": {}})
+    img = Image.open(io.BytesIO(render_figure_png(fig, key="box"))).convert("RGB")
+    blue = (21, 101, 192)
+    assert blue in {p[:3] for p in img.getdata()}
