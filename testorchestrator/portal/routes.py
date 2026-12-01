@@ -491,11 +491,11 @@ def export_report_pdf():
             active_definition = candidate
     chart_note = _chart_no_data_note(figs, expected_charts)
     try:
-        try:
-            from ..reporting.exports import ExportResourceError, build_pdf
-        except ImportError as _dep_exc:
-            _export_dependency_guard(_dep_exc, "pdf")
-        from .. import usertz as _utz
+        from ..reporting.exports import ExportResourceError, build_pdf
+    except ImportError as _dep_exc:
+        _export_dependency_guard(_dep_exc, "pdf")
+    from .. import usertz as _utz
+    try:
         rendered_charts = _server_rendered_chart_images(
             figs, report_type, "pdf")
         pdf_bytes, export_meta = build_pdf(
@@ -545,11 +545,11 @@ def export_report_docx():
             active_definition = candidate
     chart_note = _chart_no_data_note(figs, expected_charts)
     try:
-        try:
-            from ..reporting.exports import ExportResourceError, build_docx
-        except ImportError as _dep_exc:
-            _export_dependency_guard(_dep_exc, "docx")
-        from .. import usertz as _utz
+        from ..reporting.exports import ExportResourceError, build_docx
+    except ImportError as _dep_exc:
+        _export_dependency_guard(_dep_exc, "docx")
+    from .. import usertz as _utz
+    try:
         rendered_charts = _server_rendered_chart_images(
             figs, report_type, "docx")
         docx_bytes, export_meta = build_docx(
@@ -600,11 +600,11 @@ def export_report_xlsx():
                 candidate, current_user):
             active_definition = candidate
     try:
-        try:
-            from ..reporting.exports import ExportResourceError, build_xlsx
-        except ImportError as _dep_exc:
-            _export_dependency_guard(_dep_exc, "xlsx")
-        from .. import usertz as _utz
+        from ..reporting.exports import ExportResourceError, build_xlsx
+    except ImportError as _dep_exc:
+        _export_dependency_guard(_dep_exc, "xlsx")
+    from .. import usertz as _utz
+    try:
         keyed_charts = _server_rendered_chart_images(
             figs, report_type, "xlsx")
         xlsx_bytes, export_meta = build_xlsx(
