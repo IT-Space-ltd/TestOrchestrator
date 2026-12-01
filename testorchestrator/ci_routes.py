@@ -15,6 +15,7 @@ shown once at creation/rotation and never stored — only its SHA-256.
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 import json
 import secrets
 
@@ -43,77 +44,107 @@ SYSTEMS = {
 # push happens even when tests fail (the results are the evidence), and
 # the snippet notes the exit-code decision belongs to the pipeline.
 SNIPPETS = {
-    "jenkins": """// Jenkinsfile — post-always so results push even when tests fail
+    "jenkins": """// Jenkinsfile — results push in post-always, so failed test runs
+// still upload; the test step's own failure status is unchanged.
+// 1. Store the bearer token as a Jenkins credential (secret text) TO_TOKEN.
+// 2. Download the client once: curl -o to-ingest.pyz <server>/system/integrations/client
 post {{
   always {{
-    sh 'python3 to-ingest.py --server {base} --project {project} \\
-      --token $TO_TOKEN --system jenkins \\
-      --job "$JOB_NAME" --build "$BUILD_NUMBER" \\
-      --results "reports/*.xml"'
+    withCredentials([string(credentialsId: 'TO_TOKEN', variable: 'TO_TOKEN')]) {{
+      sh 'umask 077; printf %s "$TO_TOKEN" > .to-token
+python3 to-ingest.pyz --server {base} --project {project} \
+  --token-file .to-token --system jenkins \
+  --job "$JOB_NAME" --build "$BUILD_NUMBER" \
+  reports/*.xml; rc=$?; rm -f .to-token; exit $rc'
+    }}
   }}
 }}""",
-    "azure-devops": """# azure-pipelines.yml
-- task: Bash@3
-  condition: always()   # push even when the test step failed
-  inputs:
-    targetType: inline
-    script: |
-      python3 to-ingest.py --server {base} --project {project} \\
-        --token $(TO_TOKEN) --system azure-devops \\
-        --job "$(Build.DefinitionName)" --build "$(Build.BuildNumber)" \\
-        --results "reports/*.xml"
+    "azure-devops": """# azure-pipelines.yml — condition: always() uploads even when tests
+# failed; the test task's failure status is untouched.
+# TO_TOKEN is a secret pipeline variable. Client: download once from
+# {base}/system/integrations/client
+- bash: |
+    umask 077; printf %s "$TO_TOKEN" > .to-token
+    python3 to-ingest.pyz --server {base} --project {project} \
+      --token-file .to-token --system azure-devops \
+      --job "$(Build.DefinitionName)" --build "$(Build.BuildNumber)" \
+      reports/*.xml; rc=$?; rm -f .to-token; exit $rc
+  condition: always()
+  env:
+    TO_TOKEN: $(TO_TOKEN)
 """,
-    "github-actions": """# .github/workflows/tests.yml
+    "github-actions": """# .github/workflows/tests.yml — if: always() uploads even when the
+# test step failed; the workflow outcome is still failure.
 - name: Push results to TestOrchestrator
-  if: always()   # run even when the test step failed
+  if: always()
   env:
     TO_TOKEN: ${{{{ secrets.TO_TOKEN }}}}
   run: |
-    python3 to-ingest.py --server {base} --project {project} \\
-      --token "$TO_TOKEN" --system github-actions \\
-      --job "${{{{ github.workflow }}}}" --build "${{{{ github.run_number }}}}" \\
-      --results "reports/*.xml"
+    umask 077; printf %s "$TO_TOKEN" > .to-token
+    python3 to-ingest.pyz --server {base} --project {project} \
+      --token-file .to-token --system github-actions \
+      --job "${{{{ github.workflow }}}}" --build "${{{{ github.run_number }}}}" \
+      reports/*.xml
+    rc=$?; rm -f .to-token; exit $rc
 """,
-    "gitlab-ci": """# .gitlab-ci.yml
+    "gitlab-ci": """# .gitlab-ci.yml — when:always uploads even when the test job failed.
+# TO_TOKEN is a masked CI/CD variable. Client from
+# {base}/system/integrations/client
 push_results:
   stage: .post
-  when: always   # push even when the test job failed
+  when: always
   script:
-    - python3 to-ingest.py --server {base} --project {project}
-        --token "$TO_TOKEN" --system gitlab-ci
+    - umask 077; printf %s "$TO_TOKEN" > .to-token
+    - python3 to-ingest.pyz --server {base} --project {project}
+        --token-file .to-token --system gitlab-ci
         --job "$CI_JOB_NAME" --build "$CI_PIPELINE_ID"
-        --results "reports/*.xml"
+        reports/*.xml; rc=$?; rm -f .to-token; exit $rc
 """,
-    "circleci": """# .circleci/config.yml
+    "circleci": """# .circleci/config.yml — when: always uploads even on test failure.
+# TO_TOKEN is a project environment variable (secret).
 - run:
     name: Push results to TestOrchestrator
     when: always
     command: |
-      python3 to-ingest.py --server {base} --project {project} \\
-        --token "$TO_TOKEN" --system circleci \\
-        --job "$CIRCLE_JOB" --build "$CIRCLE_BUILD_NUM" \\
-        --results "reports/*.xml"
+      umask 077; printf %s "$TO_TOKEN" > .to-token
+      python3 to-ingest.pyz --server {base} --project {project} \
+        --token-file .to-token --system circleci \
+        --job "$CIRCLE_JOB" --build "$CIRCLE_BUILD_NUM" \
+        reports/*.xml
+      rc=$?; rm -f .to-token; exit $rc
 """,
-    "teamcity": """# TeamCity build step (command line, execute even if previous steps failed)
-python3 to-ingest.py --server {base} --project {project} \\
-  --token "%env.TO_TOKEN%" --system teamcity \\
-  --job "%system.teamcity.buildType.id%" --build "%build.number%" \\
-  --results "reports/*.xml"
+    "teamcity": """# TeamCity command-line step — set "Execute step" to "Even if some of
+# the previous steps failed" so failed runs still upload.
+# TO_TOKEN is a password-type build parameter.
+umask 077; printf %s "%env.TO_TOKEN%" > .to-token
+python3 to-ingest.pyz --server {base} --project {project} \
+  --token-file .to-token --system teamcity \
+  --job "%system.teamcity.buildType.id%" --build "%build.number%" \
+  reports/*.xml
+rc=$?; rm -f .to-token; exit $rc
 """,
-    "bitbucket-pipelines": """# bitbucket-pipelines.yml — after-script runs even when the step fails
+    "bitbucket-pipelines": """# bitbucket-pipelines.yml — the upload runs before exiting with the
+# TEST step's own exit code: failed test runs upload AND the pipeline
+# still fails. TO_TOKEN is a secured repository variable.
 script:
   - python3 -m pytest --junitxml=reports/results.xml; TEST_RC=$?
-  - python3 to-ingest.py --server {base} --project {project}
-      --token "$TO_TOKEN" --system bitbucket-pipelines
+  - umask 077; printf %s "$TO_TOKEN" > .to-token
+  - python3 to-ingest.pyz --server {base} --project {project}
+      --token-file .to-token --system bitbucket-pipelines
       --job "$BITBUCKET_PIPELINE_UUID" --build "$BITBUCKET_BUILD_NUMBER"
-      --results "reports/*.xml"
+      reports/*.xml; rm -f .to-token
   - exit $TEST_RC
 """,
-    "harness": """# Harness pipeline step (shell script, execution conditional: always)
-python3 to-ingest.py --server {base} --project {project} \\
-  --token "<+secrets.getValue(\\"to_token\\")>" --system harness \\
-  --job "<+pipeline.identifier>" --build "<+pipeline.executionId>" \\
-  --results "reports/*.xml"
+    "harness": """# Harness shell-script step — execution conditional "always" so failed
+# runs upload; step failure semantics unchanged.
+# to_token is a Harness secret. Client from
+# {base}/system/integrations/client
+umask 077; printf %s "<+secrets.getValue(\"to_token\")>" > .to-token
+python3 to-ingest.pyz --server {base} --project {project} \
+  --token-file .to-token --system harness \
+  --job "<+pipeline.identifier>" --build "<+pipeline.executionId>" \
+  reports/*.xml
+rc=$?; rm -f .to-token; exit $rc
 """,
 }
 
@@ -159,6 +190,34 @@ def _integration_or_404(project, integration_id):
 def _snippet_for(system: str, project) -> str:
     base = request.url_root.rstrip("/")
     return SNIPPETS[system].format(base=base, project=project.id)
+
+
+def client_path():
+    """Locate the distributed ingestion client inside source or frozen
+    layouts — same sys._MEIPASS resolution as the migrations."""
+    import sys
+    base = Path(getattr(sys, "_MEIPASS",
+                        Path(__file__).resolve().parent.parent))
+    for cand in (base / "client" / "to_ingest.py",
+                 base / "tools" / "ingest-client" / "to_ingest.py"):
+        if cand.is_file():
+            return cand
+    return None
+
+
+@portal_bp.route("/system/integrations/client")
+@login_required
+def download_ingest_client():
+    """Any authenticated user may fetch the zero-dependency ingestion
+    client — it carries no credentials itself; the bearer token comes
+    from project-scoped connections."""
+    from flask import send_file
+    path = client_path()
+    if path is None:
+        abort(404)
+    return send_file(path, as_attachment=True,
+                     download_name="to-ingest.pyz",
+                     mimetype="application/octet-stream")
 
 
 @portal_bp.route("/projects/<project_id>/settings/ci")

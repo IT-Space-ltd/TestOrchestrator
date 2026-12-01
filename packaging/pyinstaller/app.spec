@@ -28,6 +28,9 @@ for pkg in ("testorchestrator", "flask", "flask_wtf", "wtforms",
 # dispatcher (sys.executable surrogate) — it must exist as a real file
 # under _internal/scripts in the frozen layout.
 datas.append((os.path.join(ROOT, "scripts", "to_ssh_exec.py"), "scripts"))
+# Distributed ingestion client — served for download at
+# /system/integrations/client; pipelines run it with python3.
+datas.append((os.path.join(ROOT, "tools", "ingest-client", "to_ingest.py"), "client"))
 for src, dest in (("testorchestrator/templates","testorchestrator/templates"),
                   ("testorchestrator/static","testorchestrator/static"),
                   ("testorchestrator/export_assets","testorchestrator/export_assets"),

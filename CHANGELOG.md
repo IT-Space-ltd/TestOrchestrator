@@ -247,6 +247,23 @@ no such release-specific references remained in the tree.
   job, build) is visible per connection. New migration i6c7d8e9f0a1
   (single head verified).
 
+- **CI integration usability closure.** Pipeline snippets rewritten to the
+  distributed client's real contract (`--token-file`, positional results,
+  auto-detection with overrides); the zero-dependency client is now served
+  from the installation at /system/integrations/client and shipped in the
+  frozen payload. Proven end-to-end: connection created in the UI, token
+  written to file, the actual client run as a subprocess against a live
+  server — execution materializes, receipt status lands on the owning
+  connection. Failed-test uploads succeed with client exit reflecting the
+  upload only; snippets preserve the pipeline's own pass/fail. Receipt
+  attribution is bound to the authenticated credential, never to
+  client-declared metadata. Authorization policy demonstrated: Admin
+  manages any project (membership ignored through role), Test Manager
+  only assigned projects — for listing, viewing, rotation and deletion.
+- **Login exception precision.** /login degrades to an empty provider list
+  ONLY for the missing-table shape of unmigrated instances; live database
+  failures surface loudly instead of hiding every SSO user's login path.
+
 ### Added
 
 - **SSO: OpenID Connect login (S1, feature branch `feature/sso-oidc`).**

@@ -180,3 +180,49 @@ def test_entra_preset_requires_tenant_guid(admin_client):
                                 "client_id": "x", "preset": "entra",
                                 "secret_ref": ""}, follow_redirects=True)
     assert "does not match" not in r.get_data(as_text=True)
+
+
+def test_login_hides_only_missing_table_not_real_db_failure(admin_client, monkeypatch):
+    """A live database failure must NOT silently render as 'no providers' —
+    SSO users would lose their login path with no signal. Probed
+    UNAUTHENTICATED: /login redirects authenticated users before rendering."""
+    import sqlalchemy.exc as saexc
+    import testorchestrator.sso as sso_mod
+    anon = admin_client.application.test_client()
+
+    class FakeProvider:
+        class query:
+            @staticmethod
+            def filter_by(**kw):
+                class _R:
+                    @staticmethod
+                    def all():
+                        raise saexc.OperationalError(
+                            "x", {}, Exception("connection refused"))
+                return _R()
+
+    monkeypatch.setattr(sso_mod, "SsoProvider", FakeProvider)
+    # TESTING mode propagates exceptions instead of returning 500 — the
+    # proof is identical either way: the error escapes rather than
+    # silently rendering an empty provider list.
+    import pytest as _pt
+    try:
+        r = anon.get("/login")
+        assert r.status_code == 500, "real db failure must surface, not degrade"
+    except saexc.OperationalError:
+        pass  # propagated in TESTING mode — surfaced, not hidden
+
+    class FakeProvider2(FakeProvider):
+        class query:
+            @staticmethod
+            def filter_by(**kw):
+                class _R:
+                    @staticmethod
+                    def all():
+                        raise saexc.OperationalError(
+                            "x", {}, Exception("no such table: sso_providers"))
+                return _R()
+
+    monkeypatch.setattr(sso_mod, "SsoProvider", FakeProvider2)
+    r = anon.get("/login")
+    assert r.status_code == 200, "missing table on unmigrated instance still renders"

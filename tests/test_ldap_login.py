@@ -337,8 +337,65 @@ def test_login_page_renders_on_unmigrated_instance(tmp_path):
     """Regression: fresh instances have no sso_providers table yet — /login
     must still render (it is the recovery path). Frozen-build smoke caught this."""
     from tests.conftest import make_app
-    app = make_app(tmp_path / "fresh")
-    # deliberately NO create_all / migrations — the pre-bootstrap state
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()  # sqlite can OPEN the db file — genuinely empty:
+    # no create_all / migrations, so sso_providers does not exist
+    app = make_app(fresh)
     client = app.test_client()
     r = client.get("/login")
     assert r.status_code == 200
+
+
+def test_role_capability_distinctions_after_login(client, provider, app):
+    """Effective authorization is role×membership, not membership alone:
+    an imported TESTER with membership can VIEW the project but cannot
+    manage its CI integrations (server-enforced 403), while the same
+    user re-imported/mapped as TEST_MANAGER can. The capability probe
+    is a real mutating route, not a visibility check."""
+    with app.app_context():
+        from testorchestrator.directory_import import classify_entries, import_users
+        from testorchestrator.execution import Project
+        proj = Project(name="CapProof")
+        db.session.add(proj)
+        db.session.commit()
+        entries = classify_entries(provider, [
+            {"subject": GUID_TEXT, "username": "alice", "display_name": "",
+             "email": "", "active": True}])
+        import_users(provider, entries, Role.TESTER, [proj.id], "Admin")
+        pid = proj.id
+    r = _ldap_login(client, provider)
+    assert r.status_code == 200
+    # membership visibility: yes
+    assert client.get(f"/projects/{pid}").status_code == 200
+    # capability distinction: tester membership does NOT permit management
+    r = client.post(f"/projects/{pid}/settings/ci/new",
+                    data={"system": "jenkins", "name": "x"},
+                    follow_redirects=False)
+    assert r.status_code == 403, \
+        "tester must be refused CI management despite membership"
+    # even viewing the page works (member) — view vs manage are distinct
+    r = client.get(f"/projects/{pid}/settings/ci")
+    assert r.status_code == 200
+    assert "only Administrators" in r.get_data(as_text=True) or \
+        "may manage them" in r.get_data(as_text=True)
+    # elevate through group mapping and re-login: same account, new capability
+    import json
+    with app.app_context():
+        prov = db.session.get(SsoProvider, provider.id)
+        prov.mapping_json = json.dumps({
+            "groups_claim": "groups",
+            "role_rules": [{"match": "cn=grp-testers,*", "role": "test_manager"}],
+            "default_role": "tester", "unmatched": "default"})
+        db.session.commit()
+    client.get("/logout", follow_redirects=True)
+    r = _ldap_login(client, provider)
+    assert r.status_code == 200
+    with app.app_context():
+        users = User.query.filter_by(username="alice").all()
+        assert len(users) == 1, "elevation must never duplicate the account"
+        assert users[0].role == Role.TEST_MANAGER
+    r = client.post(f"/projects/{pid}/settings/ci/new",
+                    data={"system": "jenkins", "name": "x"},
+                    follow_redirects=False)
+    assert r.status_code in (200, 302), \
+        "test_manager with membership may manage CI integrations"
