@@ -340,3 +340,28 @@ only migration-ordering concerns resolved at merge time.
   NULs, negative/wrong-type attempt), auth fuzzing, rate-limit burst.
   Assertion contract: never a 500, never uncontrolled resource use —
   every input produces controlled acceptance or controlled rejection.
+
+## Open verification gates (updated 2026-12-01, post install-arrangement batch)
+- PG full-suite + schema-leak + migration-tool proofs: BLOCKED on host
+  multipassd recovery (orphaned root-owned qemu/dnsmasq hold bridge
+  resources; daemon restart-loops with 'dnsmasq died: port 53 in use').
+  Migration-chain + TLS + backup/restore legs DONE on both lanes.
+- Installed e2e-ui: arrangement must be completed per tests/e2e-ui/README
+  (dispatch worker, VM-E2E project + git binding + fixture repos, worker
+  fleet for the framework matrix, inventory seeding) with a preflight
+  gate; chromium+firefox legs run only after preflight passes. The
+  first leg's 21 failures stay UNCLASSIFIED until corrected-arrangement
+  evidence establishes causes. Frozen-payload note: host_seed.py assumes
+  a source layout at /opt/testorchestrator — frozen payloads have no
+  importable package; the seed path needs a frozen-compatible variant.
+- Fixed this batch (regression-tested): external_identities PG-fatal FK
+  type; frozen toctl-web missing public HTTPS tier; frozen install
+  dropping --https-port.
+- Remaining 2.8.0 scope, nothing moved to 2.8.1: Azure DevOps CI (+ other
+  CI systems), collections C1, OIDC S2, LDAP.
+- FK-correction completeness: no additional migration needed — the defect
+  could never complete on PG (transactional DDL rolls back), existing
+  sqlite databases are dynamically typed and the table is empty on all
+  known instances; in-place revision edit does not disturb alembic
+  revision identity. Cosmetic-only divergence (VARCHAR decl in pre-fix
+  sqlite files) documented in postgresql-support-policy.md.
