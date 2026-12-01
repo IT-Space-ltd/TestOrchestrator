@@ -132,3 +132,45 @@ was then counted automatically (11 rows, 21p/10f/1s exact arithmetic).
 `c82c2621`: P-a backend config tests poisoned process-global Config via
 importlib.reload — three serial-only failures (database status x2, installer
 sigint) shared this single root cause. No test was loosened; hygiene fixed.
+
+## Verification batch completion (2026-12-01)
+
+### Item 1 — Jenkins post-materialization revalidation: COMPLETE
+See evidence/jenkins-lab/REVALIDATION.md. Both legs server-side verified
+(state COMPLETED, exact parsed counts, correct outcomes), duplicate re-push
+idempotent (same execution id), status-only recorded, report rows and chart
+values match database truth exactly. VM stopped after preservation.
+
+### Item 2 — watermark boundary verification + rendered-chart proof: COMPLETE
+Three new regression tests (same-timestamp boundary — which exposed a SECOND
+latent loss mode: random hex ids lose a coin flip at the exact watermark
+timestamp; inclusive rewind fix; duplicate-processing idempotency with exact
+row-identity equality; interleaved backfill in all orders) plus end-to-end
+wiring proofs through BOTH write paths (ingestion API, import-confirm).
+Rendered-chart demonstration on the owner instance: database truth
+(13 runs/24p/11f/1s/68.6%) = report table row = plotly figure JSON =
+drawn SVG with zero loading residue — screenshot chart-verify-trends.png.
+
+### Item 3 — migration-built install verification: COMPLETE
+evidence/install-verification-2.8.0/: schema drift check identical,
+fresh-install leg passes (full bootstrap flow + surfaces + ingestion),
+2.7.0-upgrade leg passes 8/8 (data preserved, no manual repair anywhere).
+
+### Item 4 — canonical startup: COMPLETE
+OWNER-INSTANCE-STARTUP.md + scripts/run-owner-instance.sh + reference copy
+of the app definition. Three observed failure modes documented and prevented.
+
+### Item 6 — inventories: COMPLETE
+HUSK-INVENTORY.md: 9 husks enumerated (report-inert, verified excluded from
+rollups), deletion proposed as recommended repair — awaiting owner decision.
+Verification-records inventory included.
+
+### Item 5 — suite results at this checkpoint
+Serial (.venv): 1509 passed, 0 failed, 20 skipped, 16 errors — all 16 errors
+are the documented playwright-absent environmental split (8 licence + 8
+reports browser). A confirming serial run at the final batch head is in
+flight; exact commit reported with it. Browser suites in pw-venv per
+convention: 16 passed, 5 skipped, 0 errors (chromium reinstalled into the
+cache — it had been cleaned since the last run). e2e-ui not run: it targets
+an installed package per its README and no installed-instance arrangement
+exists at this checkpoint — honestly outstanding.
