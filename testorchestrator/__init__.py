@@ -116,6 +116,11 @@ def create_app(config_object=Config) -> Flask:
 
     from . import models  # noqa: F401  (register models with SQLAlchemy)
     from . import sso  # noqa: F401  (register external_identities)
+    # logs defines OperationalLog — it must register with the shared
+    # metadata HERE, not lazily inside the logs routes: create_all
+    # consumers (dev instances, tests, first-run setup) otherwise miss
+    # the operational_logs table and the admin logs page 500s.
+    from . import logs  # noqa: F401
     from .auth import auth_bp
     from .main import main_bp
     from .system import system_bp
