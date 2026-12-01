@@ -174,15 +174,22 @@ ENVELOPE_BUILDERS = {
 }
 
 
-def build_envelope(system, env):
+def build_envelope(system, env, overrides=None):
     builder = ENVELOPE_BUILDERS.get(system)
     if builder is None:
         raise SystemExit(f"error: no envelope builder for {system} yet")
     env_out = builder(env)
+    # manual overrides fill or replace fields — they are how a user runs
+    # the client outside a real pipeline (dry-run testing) without having
+    # to fabricate a dozen vendor variables.
+    for key, value in (overrides or {}).items():
+        if value not in (None, ""):
+            env_out[key] = value
     if not env_out["job"] or not env_out["build_number"]:
         raise SystemExit(
             f"error: {system} environment incomplete — job/build_number "
-            f"empty; is this running inside a real pipeline step?")
+            f"empty; pass --job/--build explicitly or run inside a real "
+            f"pipeline step")
     return env_out
 
 
@@ -241,8 +248,34 @@ def upload(server, token, project_id, envelope, xml_bytes, status_only=False,
         return 1
 
 
+USAGE = """to-ingest — push test results to a TestOrchestrator ingestion endpoint.
+
+usage:
+  to-ingest --detect
+  to-ingest --server URL --token-file PATH --project ID [options] RESULTS.xml
+
+options:
+  --detect            print the detected CI envelope as JSON and exit
+  --dry-run           print what would be pushed; no network traffic
+  --status-only       push a failed-before-publication status, no results
+  --system KEY        override CI detection (jenkins, azure-devops,
+                      github-actions, gitlab-ci, circleci, teamcity,
+                      bitbucket-pipelines, harness)
+  --job NAME          override the detected job/pipeline name
+  --build NUMBER      override the detected build number
+  --attempt N         override the retry/attempt number (default 1)
+  --job-url URL       override the detected build URL
+  --help              show this text and exit
+
+CI detection is automatic inside pipeline steps; the overrides exist for
+local dry-run testing and unusual layouts. Detection never guesses: when
+several systems' variables are present it fails loudly instead."""
+
 def main(argv):
     env = dict(os.environ)
+    if "--help" in argv or "-h" in argv:
+        print(USAGE)
+        return 0
     if "--detect" in argv:
         system = env.get("TO_CI_SYSTEM") or detect_ci(env)
         if system is None:
@@ -264,15 +297,31 @@ def main(argv):
                 opts[key] = True
                 i += 1
             else:
+                if i + 1 >= len(argv):
+                    raise SystemExit(f"error: --{key} requires a value")
                 opts[key] = argv[i + 1]
                 i += 2
         else:
             files.append(a)
             i += 1
-    system = env.get("TO_CI_SYSTEM") or detect_ci(env)
+    system = opts.get("system") or env.get("TO_CI_SYSTEM") or detect_ci(env)
     if system is None:
-        raise SystemExit("error: no CI detected")
-    envelope = build_envelope(system, env)
+        raise SystemExit(
+            "error: no CI detected — run inside a pipeline step, set "
+            "TO_CI_SYSTEM, or pass --system explicitly")
+    overrides = {}
+    if opts.get("job"):
+        overrides["job"] = opts["job"]
+    if opts.get("build"):
+        overrides["build_number"] = opts["build"]
+    if opts.get("attempt"):
+        try:
+            overrides["attempt"] = int(opts["attempt"])
+        except ValueError:
+            raise SystemExit("error: --attempt must be an integer")
+    if opts.get("job-url"):
+        overrides["url"] = opts["job-url"]
+    envelope = build_envelope(system, env, overrides)
     for req in ("server", "token-file", "project"):
         if req not in opts:
             raise SystemExit(f"error: --{req} is required")

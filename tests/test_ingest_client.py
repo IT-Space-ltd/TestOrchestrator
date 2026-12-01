@@ -127,3 +127,43 @@ def test_status_only_roundtrip_creates_no_execution(tmp_path):
         from testorchestrator.models import AuditEvent
         assert AuditEvent.query.filter(
             AuditEvent.event.like("ingest.status%")).count() == 1
+
+
+def test_help_exits_zero_without_crash():
+    """Regression: --help crashed with IndexError (the hand-rolled parser
+    treated it as a value-taking option)."""
+    import subprocess, sys
+    from pathlib import Path
+    client = Path(__file__).parent.parent / "tools" / "ingest-client" / "to_ingest.py"
+    r = subprocess.run([sys.executable, str(client), "--help"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, f"--help must exit 0, got {r.returncode}: {r.stderr[:200]}"
+    assert "usage" in r.stdout.lower()
+
+
+def test_value_option_without_argument_fails_cleanly():
+    """A trailing value-expecting option must error cleanly, not IndexError."""
+    import subprocess, sys
+    from pathlib import Path
+    client = Path(__file__).parent.parent / "tools" / "ingest-client" / "to_ingest.py"
+    r = subprocess.run([sys.executable, str(client), "--server"],
+                       capture_output=True, text=True)
+    assert r.returncode != 0
+    assert "requires a value" in (r.stderr + r.stdout)
+
+
+def test_manual_overrides_feed_envelope_without_ci_env(monkeypatch):
+    """--system/--job/--build must suffice outside any CI — dry-run testing
+    must not require fabricating vendor variables."""
+    for key in list(__import__("os").environ):
+        if key.startswith(("JENKINS", "BUILD_", "JOB_")):
+            monkeypatch.delenv(key, raising=False)
+    monkeypatch.delenv("TO_CI_SYSTEM", raising=False)
+    mod = load_client()
+    env = {}
+    envelope = mod.build_envelope("jenkins", env, {
+        "job": "localtest", "build_number": "42", "attempt": 2})
+    assert envelope["job"] == "localtest"
+    assert envelope["build_number"] == "42"
+    assert envelope["attempt"] == 2
+    assert envelope["system"] == "jenkins"
