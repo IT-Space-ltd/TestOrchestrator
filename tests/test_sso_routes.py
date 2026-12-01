@@ -117,3 +117,103 @@ class TestCallback:
         assert resp.status_code == 302
         from testorchestrator.models import User
         assert User.query.filter_by(username="New User").first() is not None
+
+
+class TestCallbackSecurityFixtures:
+    """Owner-required callback rejection fixtures: invalid state, nonce and
+    issuer must produce NO authenticated session and NO partial provisioning.
+    Network fully stubbed — these are controlled fixtures, not live-IdP proof."""
+
+    def _setup_pending(self, client, provider):
+        with patch("testorchestrator.sso_routes.discover",
+                   return_value=dict(DISCOVERY)):
+            r = client.get(f"/login/sso/{provider}")
+        from urllib.parse import parse_qs, urlparse
+        qs = parse_qs(urlparse(r.headers["Location"]).query)
+        state = qs["state"][0]
+        with client.session_transaction() as sess:
+            nonce = sess["sso_pending"]["nonce"]
+        return state, nonce
+
+    def _attempt(self, client, state, claims):
+        with patch("testorchestrator.sso_routes.discover",
+                   return_value=dict(DISCOVERY)), \
+             patch("testorchestrator.sso_routes.exchange_code",
+                   return_value={"id_token": "tok"}), \
+             patch("testorchestrator.sso_routes.fetch_jwks",
+                   return_value={"keys": []}), \
+             patch("testorchestrator.sso_routes.verify_id_token",
+                   return_value=claims):
+            return client.get(f"/login/sso/callback?code=c&state={state}",
+                              follow_redirects=False)
+
+    def _assert_rejected_cleanly(self, client, resp, users_before):
+        from testorchestrator.models import User
+        assert resp.status_code == 401
+        assert User.query.count() == users_before, \
+            "rejected callback must not partially provision a user"
+        # no authenticated session: a protected route must redirect to login
+        r = client.get("/projects")
+        assert r.status_code in (302, 401, 403)
+        assert "/login" in (r.headers.get("Location") or "") or \
+            r.status_code in (401, 403)
+
+    def test_nonce_mismatch_rejected(self, client, provider):
+        state, _nonce = self._setup_pending(client, provider)
+        from testorchestrator.models import User
+        before = User.query.count()
+        claims = {"iss": "https://idp.example.com", "sub": "u1",
+                  "aud": "client-1", "nonce": "wrong-nonce"}
+        resp = self._attempt(client, state, claims)
+        self._assert_rejected_cleanly(client, resp, before)
+
+    def test_issuer_mismatch_rejected(self, client, provider):
+        state, nonce = self._setup_pending(client, provider)
+        from testorchestrator.models import User
+        before = User.query.count()
+        claims = {"iss": "https://evil.example.com", "sub": "u1",
+                  "aud": "client-1", "nonce": nonce}
+        resp = self._attempt(client, state, claims)
+        self._assert_rejected_cleanly(client, resp, before)
+
+    def test_missing_subject_rejected(self, client, provider):
+        state, nonce = self._setup_pending(client, provider)
+        from testorchestrator.models import User
+        before = User.query.count()
+        claims = {"iss": "https://idp.example.com", "aud": "client-1",
+                  "nonce": nonce}  # no sub
+        resp = self._attempt(client, state, claims)
+        self._assert_rejected_cleanly(client, resp, before)
+
+    def test_state_mismatch_rejected_with_fixture(self, client, provider):
+        _state, nonce = self._setup_pending(client, provider)
+        from testorchestrator.models import User
+        before = User.query.count()
+        claims = {"iss": "https://idp.example.com", "sub": "u1",
+                  "aud": "client-1", "nonce": nonce}
+        resp = self._attempt(client, "forged-state", claims)
+        self._assert_rejected_cleanly(client, resp, before)
+
+    def test_repeat_login_links_same_account_no_duplicate(self, client, provider):
+        """Successful identity linkage: first login provisions, second login
+        with the same issuer+subject lands on the SAME account — count stays 1."""
+        from testorchestrator.models import User
+        from testorchestrator.sso import ExternalIdentity
+
+        def one_round():
+            state, nonce = self._setup_pending(client, provider)
+            claims = {"iss": "https://idp.example.com", "sub": "stable-sub",
+                      "aud": "client-1", "nonce": nonce,
+                      "email": "repeat@example.com", "name": "Repeat User"}
+            return self._attempt(client, state, claims)
+
+        r1 = one_round()
+        assert r1.status_code == 302
+        count_after_first = User.query.count()
+        client.get("/logout", follow_redirects=True)
+        r2 = one_round()
+        assert r2.status_code == 302
+        assert User.query.count() == count_after_first, \
+            "repeat login must never duplicate-provision"
+        assert ExternalIdentity.query.filter_by(
+            issuer="https://idp.example.com", subject="stable-sub").count() == 1
