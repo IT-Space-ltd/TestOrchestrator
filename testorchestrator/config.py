@@ -45,6 +45,29 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 INSTANCE_DIR = Path(os.environ.get("TO_INSTANCE_DIR", BASE_DIR / "instance"))
 
 
+def _database_uri() -> str:
+    """Resolve the configured database URI at process start.
+
+    ``TO_DATABASE_URI`` always wins for service-manager controlled installs.
+    Without it, the administrator-approved migration workflow may persist a
+    restart-bound URI in ``instance/database.uri`` (mode 0600) or in
+    ``TO_DATABASE_URI_FILE`` when overridden. The file is read only at boot —
+    changing it never live-switches a running process.
+    """
+    env_uri = os.environ.get("TO_DATABASE_URI")
+    if env_uri:
+        return env_uri
+    path = Path(os.environ.get(
+        "TO_DATABASE_URI_FILE", str(INSTANCE_DIR / "database.uri")))
+    try:
+        stored = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        stored = ""
+    if stored:
+        return stored
+    return f"sqlite:///{INSTANCE_DIR / 'testorchestrator.db'}"
+
+
 class Config:
     """Base configuration suitable for local development."""
 
@@ -53,9 +76,7 @@ class Config:
     # the environment or instance config.
     SECRET_KEY = os.environ.get("TO_SECRET_KEY")
 
-    SQLALCHEMY_DATABASE_URI = os.environ.get(
-        "TO_DATABASE_URI", f"sqlite:///{INSTANCE_DIR / 'testorchestrator.db'}"
-    )
+    SQLALCHEMY_DATABASE_URI = _database_uri()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
     # Session hardening. Cookies are Secure by default because production

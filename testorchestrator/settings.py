@@ -96,6 +96,15 @@ DEFAULTS = {
     "git_export_repo": "",
     "git_export_credential_ref": "",
     "git_export_ref": "main",
+    # PostgreSQL migration target metadata. The password itself is never
+    # stored here; it lives in SecretRef postgresql-target. These settings
+    # describe only the administrator-configured migration destination.
+    "pg_target_host": "",
+    "pg_target_port": 5432,
+    "pg_target_database": "",
+    "pg_target_username": "",
+    "pg_target_sslmode": "require",
+    "pg_target_sslrootcert": "",
 }
 
 

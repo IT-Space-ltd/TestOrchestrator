@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v={{ app_v }}">
   <link rel="icon" type="image/png"
         href="{{ url_for('static', filename='branding/iT-space-logo.png') }}">
+  {% block head_extra %}{% endblock %}
 </head>
 <body>
 <div class="layout">

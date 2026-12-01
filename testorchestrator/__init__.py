@@ -231,9 +231,24 @@ def create_app(config_object=Config) -> Flask:
             from . import backup as _backup
             _backup.cleanup_staging(app)
             _backup.ensure_setup_token(app)
-            # A crash mid-restore leaves the SQLite transaction rolled
-            # back by the DB itself — clearing the gate is always safe.
-            _backup._exit_maintenance(app)
+            # A crash mid-settings-restore leaves the SQLite transaction rolled
+            # back by the DB itself — clearing that restore gate is safe. A
+            # PostgreSQL migration gate is different: it must survive until
+            # explicit activation/abandonment so the SQLite source cannot drift.
+            import json as _json
+            operation = ""
+            try:
+                operation = _json.loads(
+                    _backup._maintenance_flag(app).read_text()).get("operation", "")
+            except Exception:
+                operation = "settings-restore"  # legacy unlabeled flag
+            if operation != "postgresql-migration":
+                _backup._exit_maintenance(app)
+            # A PostgreSQL activation is restart-bound. Once the restarted
+            # process is really using the staged PostgreSQL URI, clear the
+            # migration write freeze; before that restart SQLite stays frozen.
+            from . import pgmigrate as _pgmigrate
+            _pgmigrate.complete_activation_if_needed(app)
     except Exception:
         pass
 

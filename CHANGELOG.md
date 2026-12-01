@@ -133,6 +133,30 @@ no such release-specific references remained in the tree.
   producing a chartless report. The optional Kaleido wheel payload/installer
   and the System health “Scheduled report chart rendering” section were removed.
 
+- **PostgreSQL administrator UI workflow: configure, initialize, migrate,
+  activate.** System → Database now provides the three-stage administrator
+  workflow required for 2.8.0: PostgreSQL connection configuration with TLS
+  modes (password stored in the Fernet secret store, redacted everywhere),
+  Test Connection with actionable feedback, and table initialization through
+  the real Alembic migration chain — never create_all. Populated, unmanaged,
+  or incompatible-revision targets are refused rather than overwritten. After
+  initialization, a separate Migrate SQLite Data to PostgreSQL button copies
+  every table in dependency order inside a single PostgreSQL transaction with
+  per-table progress, row-count verification, and integer-sequence
+  realignment; the copy enters maintenance mode first so workers, scheduled
+  jobs and ingestion cannot write during cutover, and the SQLite source is
+  preserved untouched. Failure rolls back the transaction, keeps sanitized
+  diagnostics (never the password), and defines the retry path: an empty
+  rolled-back target can be re-initialized and retried, while a partial or
+  uninspectable target is preserved for manual review with maintenance held —
+  never silently cleaned or reused. Crash recovery classifies interrupted
+  migrations by comparing source/target row counts. Explicit activation is a
+  separate confirmed step that stages the restart-bound database.uri (mode
+  0600) and pending marker; the next process start completes activation on
+  PostgreSQL and lifts maintenance automatically, and abandonment is always
+  available before restart. The toctl CLI migration command uses the same
+  pgmigrate implementation as the UI.
+
 ### Added
 
 - **SSO: OpenID Connect login (S1, feature branch `feature/sso-oidc`).**

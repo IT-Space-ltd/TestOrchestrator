@@ -666,6 +666,7 @@ def database_status():
     url = make_url(Config.SQLALCHEMY_DATABASE_URI)
     redacted = url.render_as_string(hide_password=True)
     live_dialect = db.engine.dialect.name
+    from .. import pgmigrate
     return render_template(
         "system/database.html",
         backend=backend_name(),
@@ -676,7 +677,114 @@ def database_status():
         username=url.username or "",
         port=url.port or "",
         driver=url.drivername or "",
+        pg_config=pgmigrate.configured_target(),
+        pg_state=pgmigrate.migration_status(current_app._get_current_object()),
+        pg_target_redacted=pgmigrate.redacted_target(current_app._get_current_object()),
+        sslmodes=pgmigrate.SSLMODES,
     )
+
+
+def _pg_redirect(message, category="info"):
+    flash(message, category)
+    return redirect(url_for("system.database_status"))
+
+
+@system_bp.route("/database/postgresql/save", methods=["POST"])
+@role_required(Role.ADMIN)
+def database_pg_save():
+    from .. import pgmigrate
+    try:
+        pgmigrate.save_target_config(current_app._get_current_object(), request.form)
+        record_audit(current_user.username, "database.postgresql_configured",
+                     pgmigrate.redacted_target(current_app._get_current_object()))
+        return _pg_redirect("PostgreSQL connection configuration saved.", "success")
+    except pgmigrate.MigrationError as exc:
+        return _pg_redirect(str(exc), "error")
+
+
+@system_bp.route("/database/postgresql/test", methods=["POST"])
+@role_required(Role.ADMIN)
+def database_pg_test():
+    from .. import pgmigrate
+    try:
+        result = pgmigrate.test_connection(current_app._get_current_object())
+        record_audit(current_user.username, "database.postgresql_test_passed",
+                     pgmigrate.redacted_target(current_app._get_current_object()))
+        return _pg_redirect(
+            "PostgreSQL connection succeeded as "
+            f"{result['user']} to database {result['database']}.", "success")
+    except pgmigrate.MigrationError as exc:
+        record_audit(current_user.username, "database.postgresql_test_failed",
+                     "target redacted")
+        return _pg_redirect(str(exc), "error")
+
+
+@system_bp.route("/database/postgresql/initialize", methods=["POST"])
+@role_required(Role.ADMIN)
+def database_pg_initialize():
+    from .. import pgmigrate
+    try:
+        result = pgmigrate.initialize_schema(current_app._get_current_object())
+        record_audit(current_user.username, "database.postgresql_initialized",
+                     pgmigrate.redacted_target(current_app._get_current_object()))
+        msg = "PostgreSQL tables are already initialized and empty."             if result.get("already_initialized") else             "PostgreSQL tables initialized through the Alembic migration chain."
+        return _pg_redirect(msg, "success")
+    except pgmigrate.MigrationError as exc:
+        return _pg_redirect(str(exc), "error")
+
+
+@system_bp.route("/database/postgresql/migrate", methods=["POST"])
+@role_required(Role.ADMIN)
+def database_pg_migrate():
+    from .. import pgmigrate
+    if request.form.get("confirm") != "yes":
+        return _pg_redirect(
+            "Migration requires the explicit confirmation checkbox.", "error")
+    try:
+        pgmigrate.start_migration(current_app._get_current_object())
+        record_audit(current_user.username, "database.postgresql_migration_started",
+                     pgmigrate.redacted_target(current_app._get_current_object()))
+        db.session.commit()
+        return _pg_redirect(
+            "Migration started. Application writes, workers, scheduled jobs and "
+            "ingestion are suspended until activation or explicit abandonment.")
+    except pgmigrate.MigrationError as exc:
+        return _pg_redirect(str(exc), "error")
+
+
+@system_bp.route("/database/postgresql/activate", methods=["POST"])
+@role_required(Role.ADMIN)
+def database_pg_activate():
+    from .. import pgmigrate
+    if request.form.get("confirm") != "yes":
+        return _pg_redirect(
+            "Activation requires the explicit confirmation checkbox.", "error")
+    try:
+        pgmigrate.activate(current_app._get_current_object())
+        return _pg_redirect(
+            "PostgreSQL activation staged. Restart the web and worker services; "
+            "the running processes still use SQLite until that restart.", "success")
+    except pgmigrate.MigrationError as exc:
+        return _pg_redirect(str(exc), "error")
+
+
+@system_bp.route("/database/postgresql/abandon", methods=["POST"])
+@role_required(Role.ADMIN)
+def database_pg_abandon():
+    from .. import pgmigrate
+    if request.form.get("confirm") != "yes":
+        return _pg_redirect(
+            "Abandoning the migration requires the explicit confirmation checkbox.", "error")
+    try:
+        pgmigrate.abandon(current_app._get_current_object())
+        record_audit(current_user.username, "database.postgresql_migration_abandoned",
+                     "target preserved")
+        db.session.commit()
+        return _pg_redirect(
+            "Migration abandoned. SQLite remains active; the PostgreSQL target "
+            "was preserved unchanged and is not automatically cleaned.", "success")
+    except pgmigrate.MigrationError as exc:
+        return _pg_redirect(str(exc), "error")
 
 
 @system_bp.route("/logs")

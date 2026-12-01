@@ -307,9 +307,10 @@ def maintenance_active(app) -> bool:
     return _maintenance_flag(app).exists()
 
 
-def _enter_maintenance(app):
+def _enter_maintenance(app, operation="settings-restore"):
     _maintenance_flag(app).write_text(json.dumps(
-        {"since": datetime.now(timezone.utc).isoformat()}))
+        {"since": datetime.now(timezone.utc).isoformat(),
+         "operation": operation}))
 
 
 def _exit_maintenance(app):

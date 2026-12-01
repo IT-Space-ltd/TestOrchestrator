@@ -66,6 +66,80 @@ def cmd_db_upgrade(args) -> int:
     return 0
 
 
+def cmd_migrate_to_pg(args) -> int:
+    """SQLite→PostgreSQL migration using the exact UI implementation.
+
+    The CLI performs connection test + Alembic initialization + verified copy,
+    then leaves the system in maintenance mode awaiting explicit activation.
+    Activation remains a separate operator decision because it is restart-bound.
+    """
+    app = _app()
+    with app.app_context():
+        from sqlalchemy.engine import make_url
+        from . import pgmigrate
+        if not app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite"):
+            print("migration source is not SQLite", file=sys.stderr)
+            return 2
+        try:
+            url = make_url(args.target)
+        except Exception as exc:
+            print(f"invalid target URI: {exc}", file=sys.stderr)
+            return 2
+        if not url.drivername.startswith("postgresql"):
+            print("target must be a postgresql+psycopg URI", file=sys.stderr)
+            return 2
+        query = dict(url.query)
+        form = {
+            "host": url.host or "",
+            "port": str(url.port or 5432),
+            "database": url.database or "",
+            "username": url.username or "",
+            "password": url.password or "",
+            "sslmode": query.get("sslmode", "require"),
+            "sslrootcert": query.get("sslrootcert", ""),
+        }
+        try:
+            pgmigrate.save_target_config(app, form)
+            pgmigrate.test_connection(app)
+            pgmigrate.initialize_schema(app)
+            if not args.yes:
+                print("refusing migration without --yes", file=sys.stderr)
+                return 2
+            from .backup import maintenance_active, _enter_maintenance
+            if maintenance_active(app):
+                print("maintenance mode is already active", file=sys.stderr)
+                return 2
+            _enter_maintenance(app, operation="postgresql-migration")
+            pgmigrate.write_state(app, phase="migrating", error="", progress={})
+
+            def progress(**kw):
+                table = kw.get("table", "")
+                copied = kw.get("rows_copied", 0)
+                total = kw.get("total_rows", 0)
+                print(f"migrating {table}: {copied}/{total} rows", flush=True)
+                pgmigrate.write_state(app, progress=kw)
+
+            verification = pgmigrate._copy_data(
+                app, pgmigrate.target_uri(app), progress)
+            pgmigrate.write_state(
+                app, phase="migrated", verification=verification,
+                progress={"rows_copied": verification["row_count"],
+                          "total_rows": verification["row_count"]}, error="")
+            print("migration verified: "
+                  f"{verification['table_count']} tables, "
+                  f"{verification['row_count']} rows")
+            print("maintenance remains active; activate explicitly in System → "
+                  "Database or with the documented restart-bound activation path")
+            if args.activate:
+                pgmigrate.activate(app)
+                print("activation staged — restart web and worker services")
+            return 0
+        except pgmigrate.MigrationError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+
+
+
 def cmd_evidence_prune(args) -> int:
     app = _app()
     res = app.test_cli_runner().invoke(
@@ -508,6 +582,16 @@ def main(argv=None) -> int:
                    help="dispatch/outbox worker (extra args forwarded)")
     sub.add_parser("db-upgrade")
     p = sub.add_parser(
+        "migrate-to-pg",
+        help="copy SQLite data to an empty PostgreSQL target using the "
+             "same implementation as the administrator UI")
+    p.add_argument("--target", required=True,
+                   help="postgresql+psycopg URI; password is stored in the protected credential store")
+    p.add_argument("--yes", action="store_true",
+                   help="confirm write suspension and data migration")
+    p.add_argument("--activate", action="store_true",
+                   help="stage restart-bound PostgreSQL activation after verification")
+    p = sub.add_parser(
         "evidence-prune",
         help="list (dry-run) or remove orphan evidence dirs under "
              "managed roots")
@@ -540,6 +624,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     args.extra = extra if args.cmd == "worker" else []
     fn = {"web": cmd_web, "worker": cmd_worker, "db-upgrade": cmd_db_upgrade,
+          "migrate-to-pg": cmd_migrate_to_pg,
           "evidence-prune": cmd_evidence_prune,
           "readiness": cmd_readiness, "backup": cmd_backup,
           "recover": cmd_recover, "install-info": cmd_install_info,
