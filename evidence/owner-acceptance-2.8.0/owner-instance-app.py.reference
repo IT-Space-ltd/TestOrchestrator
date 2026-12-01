@@ -1,0 +1,40 @@
+"""Dev/demo instance: scratch instance dir, admin login, seeded via real API."""
+import hashlib, json, sys
+sys.path.insert(0, "/home/szefi/Documents/TestOrchestrator")
+from testorchestrator import create_app
+from testorchestrator.extensions import db
+
+app = create_app()
+with app.app_context():
+    db.create_all()
+    from testorchestrator.models import User, Role
+    from testorchestrator.execution import ApiToken, Project
+    import sqlite3, json as _json, os
+    # network gates: setup completed + external so the UI is fully usable
+    inst = os.environ.get("TO_INSTANCE_DIR", "/tmp/to-demo-instance")
+    dbp = os.path.join(inst, "testorchestrator.db")
+    if User.query.filter_by(username="admin").first() is None:
+        u = User(username="admin", display_name="Demo Admin", role=Role.ADMIN,
+                 must_change_password=False)
+        u.set_password("admin123")
+        db.session.add(u)
+    for name in ["demo-webapp", "demo-api", "demo-mobile"]:
+        if Project.query.filter_by(name=name).first() is None:
+            db.session.add(Project(name=name))
+    db.session.flush()
+    if ApiToken.query.filter_by(name="demo-ingest").first() is None:
+        raw = "to_demoingest01"
+        db.session.add(ApiToken(name="demo-ingest", scope="ingest",
+            allowed_projects="[]",
+            token_hash=hashlib.sha256(raw.encode()).hexdigest()))
+    db.session.commit()
+    # gates in the settings table
+    c = sqlite3.connect(dbp)
+    for k, v in [("setup_completed", True), ("external_enabled", True),
+                 ("allowed_hosts", ["127.0.0.1", "localhost", "10.97.0.1"])]:
+        c.execute("insert or replace into settings (key, value) values (?, ?)",
+                  (k, _json.dumps(v)))
+    c.commit(); c.close()
+    print("seeded:", [p.name for p in Project.query.all()])
+from waitress import serve
+serve(app, host="0.0.0.0", port=8090)
