@@ -376,6 +376,11 @@ def cmd_install(args) -> int:
         "TO_SECURE_COOKIES=1",
         f"TO_SECRET_KEY={args.secret_key or os.urandom(24).hex()}",
         f"TO_INSTALL_ID={install_id}",
+        # Persisted unconditionally like the legacy installer: the env
+        # bridge maps these onto the https_port/http_port settings on
+        # first boot — dropping them silently reverts a custom-port
+        # install to 443, which a non-root service cannot even bind.
+        f"TO_HTTPS_PORT={args.https_port}",
     ]
     if not args.dry_run:
         env_file.write_text("\n".join(env_lines) + "\n")
