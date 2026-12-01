@@ -106,6 +106,10 @@ readability.
 - The vendored font path and sfnt signature are validated before rendering;
   Pillow/fontconfig fallback to host-installed fonts is treated as a packaging
   failure, never as a silent substitute.
+- PDF font resources are validated before document construction; immediate
+  export resource failures return an actionable plaintext 500 and an audit
+  event rather than Flask's generic HTML error page, while scheduled runs
+  retain the same bounded cause in their durable failure row.
 - PNGs are validated as single-frame PNG data, dimension-bounded, decoded and
   re-encoded before embedding in PDF/DOCX/XLSX.
 - Supported trace classes are the product's report forms: vertical and

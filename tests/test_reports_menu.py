@@ -2417,6 +2417,24 @@ def test_immediate_chart_rendering_failure_is_explicit(app, client, login_as, mo
                    for d in details)
 
 
+def test_immediate_export_resource_failure_is_actionable_plaintext(app, client, login_as, monkeypatch, tmp_path):
+    import testorchestrator.reporting.exports as exports
+    monkeypatch.setattr(exports, "_font_path", lambda name: tmp_path / name)
+    login_as("po")
+    resp = client.post("/reports/export/pdf", data={
+        "report_type": "execution-summary", "days": "30",
+    })
+    assert resp.status_code == 500
+    assert resp.mimetype == "text/plain"
+    assert b"Report export generation failed" in resp.data
+    assert b"Cause: packaged PDF font is missing" in resp.data
+    assert b"<html" not in resp.data.lower()
+    with app.app_context():
+        details = [e.detail for e in AuditEvent.query.filter_by(event="report.export").all()]
+        assert any("export resource failure" in d and "packaged PDF font is missing" in d
+                   for d in details)
+
+
 def test_report_pdf_export_ignores_legacy_client_chart_uploads(app, client, login_as):
     with app.app_context():
         p = Project(name="PdfValidation")

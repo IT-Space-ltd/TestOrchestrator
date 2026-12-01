@@ -145,8 +145,34 @@ def validate_chart_pngs(submissions):
     return accepted
 
 
+class ExportResourceError(RuntimeError):
+    """Packaged export resource is missing, corrupt or unloadable."""
+
+
 def _font_path(name):
     return Path(__file__).resolve().parent.parent / "export_assets" / "fonts" / name
+
+
+def _validated_font_path(name):
+    """Return a packaged font path after deployment/resource validation.
+
+    fpdf/fonttools otherwise surface library-specific exceptions (or, worse,
+    host-dependent behaviour) deep inside document construction. Export fonts
+    are part of the shipped payload, so an invalid one is an installation
+    resource failure with an explicit operator-facing cause.
+    """
+    path = _font_path(name)
+    if not path.is_file():
+        raise ExportResourceError(f"packaged PDF font is missing: {path}")
+    try:
+        signature = path.read_bytes()[:4]
+    except OSError as exc:
+        raise ExportResourceError(
+            f"packaged PDF font is unreadable: {path}") from exc
+    if signature not in (b"\x00\x01\x00\x00", b"OTTO", b"true", b"ttcf"):
+        raise ExportResourceError(
+            f"packaged PDF font is not a valid TrueType/OpenType file: {path}")
+    return path
 
 
 def _fit_text(pdf, text, width):
@@ -271,8 +297,14 @@ def build_pdf(report_type, csv_body, report, chart_submissions, viewer_tz,
     pdf = _ReportPDF(orientation="L", unit="mm", format="A4")
     pdf.alias_nb_pages()
     pdf.set_auto_page_break(auto=True, margin=16)
-    pdf.add_font("DejaVu", "", str(_font_path("DejaVuSans.ttf")))
-    pdf.add_font("DejaVu", "B", str(_font_path("DejaVuSans-Bold.ttf")))
+    try:
+        pdf.add_font("DejaVu", "", str(_validated_font_path("DejaVuSans.ttf")))
+        pdf.add_font("DejaVu", "B", str(_validated_font_path("DejaVuSans-Bold.ttf")))
+    except ExportResourceError:
+        raise
+    except Exception as exc:
+        raise ExportResourceError(
+            f"packaged PDF font could not be loaded: {type(exc).__name__}: {exc}") from exc
     pdf.add_page()
     pdf.set_font("DejaVu", "B", 15)
     title = str((report or {}).get("title") or report_type).replace("-", " ")

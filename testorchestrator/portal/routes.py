@@ -430,6 +430,16 @@ def _export_dependency_guard(import_error, fmt):
         "incident was audited."))
 
 
+def _export_resource_failure(report_type, output_format, exc):
+    """Missing/corrupt packaged export resources are operational failures,
+    not generic Flask HTML 500s and not misleading chart-data errors."""
+    record_audit(current_user.username, "report.export",
+                 f"{report_type}-{output_format} export resource failure: {exc}")
+    abort(Response(
+        "Report export generation failed; no partial export was generated. "
+        f"Cause: {exc}\n", status=500, mimetype="text/plain"))
+
+
 def _server_rendered_chart_images(figs, report_type, output_format):
     """Render the report's canonical Plotly figures on the server.
 
@@ -482,7 +492,7 @@ def export_report_pdf():
     chart_note = _chart_no_data_note(figs, expected_charts)
     try:
         try:
-            from ..reporting.exports import build_pdf
+            from ..reporting.exports import ExportResourceError, build_pdf
         except ImportError as _dep_exc:
             _export_dependency_guard(_dep_exc, "pdf")
         from .. import usertz as _utz
@@ -493,6 +503,8 @@ def export_report_pdf():
             list(rendered_charts.values()),
             _utz.user_zone(current_user), expected_charts=expected_charts,
             chart_note=chart_note)
+    except ExportResourceError as exc:
+        _export_resource_failure(report_type, "pdf", exc)
     except ValueError as exc:
         record_audit(current_user.username, "report.export",
                      f"{report_type}-pdf invalid chart data: {exc}")
@@ -534,7 +546,7 @@ def export_report_docx():
     chart_note = _chart_no_data_note(figs, expected_charts)
     try:
         try:
-            from ..reporting.exports import build_docx
+            from ..reporting.exports import ExportResourceError, build_docx
         except ImportError as _dep_exc:
             _export_dependency_guard(_dep_exc, "docx")
         from .. import usertz as _utz
@@ -545,6 +557,8 @@ def export_report_docx():
             list(rendered_charts.values()),
             _utz.user_zone(current_user), expected_charts=expected_charts,
             chart_note=chart_note)
+    except ExportResourceError as exc:
+        _export_resource_failure(report_type, "docx", exc)
     except ValueError as exc:
         record_audit(current_user.username, "report.export",
                      f"{report_type}-docx invalid chart data: {exc}")
@@ -587,7 +601,7 @@ def export_report_xlsx():
             active_definition = candidate
     try:
         try:
-            from ..reporting.exports import build_xlsx
+            from ..reporting.exports import ExportResourceError, build_xlsx
         except ImportError as _dep_exc:
             _export_dependency_guard(_dep_exc, "xlsx")
         from .. import usertz as _utz
@@ -596,6 +610,8 @@ def export_report_xlsx():
         xlsx_bytes, export_meta = build_xlsx(
             report_type, csv_body, report, figs, keyed_charts,
             _utz.user_zone(current_user), expected_charts=expected_charts)
+    except ExportResourceError as exc:
+        _export_resource_failure(report_type, "xlsx", exc)
     except ValueError as exc:
         record_audit(current_user.username, "report.export",
                      f"{report_type}-xlsx invalid chart data: {exc}")
