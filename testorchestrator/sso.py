@@ -59,5 +59,14 @@ class SsoProvider(db.Model):
     secret_ref = db.Column(db.String(128), nullable=False, default="")
     preset = db.Column(db.String(32), nullable=False, default="")  # entra|google|generic
     mapping_json = db.Column(db.Text, nullable=False, default="{}")
+    # Directory/provisioning connection — separate from login connectivity.
+    # "" means no discovery possible; "scim" enables read-only SCIM 2.0
+    # search. directory_subject_attr names the SCIM attribute correlated
+    # with the OIDC login subject (commonly externalId).
+    directory_type = db.Column(db.String(16), nullable=False, default="")
+    directory_url = db.Column(db.String(512), nullable=False, default="")
+    directory_secret_ref = db.Column(db.String(128), nullable=False, default="")
+    directory_subject_attr = db.Column(db.String(64), nullable=False,
+                                       default="externalId")
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow)
 

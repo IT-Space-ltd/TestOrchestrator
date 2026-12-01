@@ -164,6 +164,8 @@ def create_app(config_object=Config) -> Flask:
     csrf.exempt(_ingest_bp_csrf)
     from .sso_admin import sso_admin_bp
     app.register_blueprint(sso_admin_bp)
+    from .directory_routes import directory_bp
+    app.register_blueprint(directory_bp)
     from .system.setup_routes import setup_bp
     app.register_blueprint(setup_bp)
 

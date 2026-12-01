@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Add from connected directory · TestOrchestrator{% endblock %}
+{% block content %}
+<h1>Users &rarr; Add from connected directory</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+<section class="card">
+  <p>Import users from a connected identity provider's <strong>directory/provisioning
+  connection</strong>. Login connectivity alone does not make users searchable —
+  a provider needs a configured directory connection (SCIM 2.0 in this release)
+  before discovery is possible.</p>
+  <table class="audit-table">
+    <thead><tr><th>Provider</th><th>Type</th><th>Login</th><th>Directory</th><th>Action</th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td><strong>{{ row.provider.name }}</strong></td>
+        <td>{{ row.provider.type }}</td>
+        <td>{{ row.status.login }}</td>
+        <td>
+          {% if row.status.directory == 'configured' %}
+            <span class="badge success">directory connected (SCIM)</span>
+          {% else %}
+            <span class="badge warn">no directory connection</span><br>
+            <small class="muted">{{ row.status.message }}</small>
+          {% endif %}
+        </td>
+        <td>
+          {% if row.status.directory == 'configured' and row.provider.enabled %}
+          <a class="button secondary sm" href="{{ url_for('directory.search', provider_id=row.provider.id) }}">Search users</a>
+          {% else %}
+          <span class="muted">configure on the provider page</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5" class="muted">No SSO providers configured yet — create one under
+        Administration → SSO Providers first.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

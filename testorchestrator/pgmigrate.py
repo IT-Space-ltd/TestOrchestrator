@@ -464,6 +464,16 @@ def _copy_data(app, uri: str, progress_cb) -> dict:
                                 text("SELECT setval(:seq, :value, true)"),
                                 {"seq": seq, "value": max_id})
 
+                # Operation binding marker: written inside the same transaction,
+                # so its presence proves THIS copy operation committed. Recovery
+                # uses it to distinguish this migration's target from an
+                # unrelated database that merely coincides in row counts.
+                operation_id = read_state(app).get("operation_id", "")
+                if operation_id and "settings" in dst_meta.tables:
+                    dconn.execute(text(
+                        'INSERT INTO settings ("key", "value") VALUES (:k, :v)'),
+                        {"k": "pg_migration_operation", "v": operation_id})
+
                 mismatches = {
                     name: counts for name, counts in row_counts.items()
                     if counts["source"] != counts["target"]
@@ -547,9 +557,12 @@ def start_migration(app) -> None:
         if maintenance_active(app):
             raise MigrationError("maintenance mode is already active; resolve the existing operation first")
         _enter_maintenance(app, operation="postgresql-migration")
-        write_state(app, phase="migrating", error="", progress={
-            "table": "starting", "table_index": 0,
-            "total_tables": 0, "rows_copied": 0, "total_rows": 0})
+        import uuid as _uuid
+        write_state(app, phase="migrating", error="",
+                    operation_id=_uuid.uuid4().hex,
+                    progress={
+                        "table": "starting", "table_index": 0,
+                        "total_tables": 0, "rows_copied": 0, "total_rows": 0})
         thread = threading.Thread(
             target=_migration_worker, args=(app, target_uri(app)),
             name="postgresql-migration", daemon=True)
@@ -617,6 +630,37 @@ def recover_interrupted_migration(app) -> dict:
     target_total = sum(target_counts.values())
     matches = bool(tables) and all(
         comparison[name]["source"] == comparison[name]["target"] for name in tables)
+    # Count matches alone NEVER suffice: an unrelated database can coincide in
+    # row counts, and identical counts say nothing about row content. The copy
+    # writes a unique operation marker into the target inside the same
+    # transaction, so only a target carrying THIS operation's marker can be
+    # this migration's committed product.
+    marker = ""
+    try:
+        engine = _engine(target_uri(app))
+        with engine.connect() as conn:
+            marker = conn.execute(text(
+                'SELECT "value" FROM settings WHERE "key" = :k'),
+                {"k": "pg_migration_operation"}).scalar() or ""
+        engine.dispose()
+    except Exception:
+        marker = ""
+    operation_id = read_state(app).get("operation_id", "")
+    marker_ok = bool(operation_id) and marker == operation_id
+    if matches and not marker_ok:
+        write_state(
+            app, phase="failed",
+            error="migration interrupted; the target row counts match the source "
+                  "but the target carries no proof of belonging to this migration "
+                  "operation (missing or mismatched operation marker). Identical "
+                  "counts cannot establish same-content or same-operation — the "
+                  "target is preserved untouched and maintenance remains active "
+                  "until explicit review/abandonment.",
+            verification={"tables": comparison,
+                          "mismatches": [],
+                          "operation_marker": "absent-or-mismatched"},
+            progress={}, target_partially_populated=True)
+        return read_state(app)
     if matches:
         write_state(
             app, phase="migrated",
@@ -625,7 +669,8 @@ def recover_interrupted_migration(app) -> dict:
                           "row_count": target_total,
                           "mismatches": [],
                           "foreign_keys": "enforced during dependent-order insert transaction",
-                          "recovered_after_interruption": True},
+                          "recovered_after_interruption": True,
+                          "operation_marker": "matched"},
             progress={}, error="")
     elif target_total == 0:
         from .backup import _exit_maintenance

@@ -92,6 +92,24 @@ def edit(provider_id):
                   "saved here directly", "error")
             return redirect(url_for("sso_admin.edit", provider_id=p.id))
         p.secret_ref = secret_ref
+        dir_type = request.form.get("directory_type", "").strip()
+        if dir_type not in {"", "scim"}:
+            flash(f"unknown directory type {dir_type!r}", "error")
+            return redirect(url_for("sso_admin.edit", provider_id=p.id))
+        p.directory_type = dir_type
+        p.directory_url = request.form.get("directory_url", "").strip()
+        dir_secret = request.form.get("directory_secret_ref", "").strip()
+        if dir_secret and dir_secret not in _secrets_names():
+            flash(f"no credential named {dir_secret!r} — store the SCIM "
+                  "bearer token under System → Credentials first", "error")
+            return redirect(url_for("sso_admin.edit", provider_id=p.id))
+        p.directory_secret_ref = dir_secret
+        p.directory_subject_attr = (
+            request.form.get("directory_subject_attr", "").strip() or "externalId")
+        if dir_type == "scim" and (not p.directory_url or not dir_secret):
+            flash("a SCIM directory connection needs both the base URL and "
+                  "the bearer-token credential — saved as incomplete; user "
+                  "discovery stays unavailable until both are set", "error")
         db.session.commit()
         flash("provider configuration saved", "success")
         return redirect(url_for("sso_admin.edit", provider_id=p.id))

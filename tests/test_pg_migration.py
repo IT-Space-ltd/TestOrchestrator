@@ -135,7 +135,7 @@ def test_copy_failure_rolls_back_and_preserves_retry_path(app, monkeypatch):
             raise RuntimeError(f"copy exploded with password {secret} inside")
         monkeypatch.setattr(pgmigrate, "_copy_data", boom)
         monkeypatch.setattr(pgmigrate, "_target_shape", lambda uri: {
-            "tables": ["users"], "alembic_version": "f3a4b5c6d7e8",
+            "tables": ["users"], "alembic_version": pgmigrate.migration_head(),
             "populated_tables": [], "empty": False})
 
         _enter_maintenance(app, operation="postgresql-migration")
@@ -172,7 +172,7 @@ def test_failed_migration_into_partial_target_keeps_maintenance(app, monkeypatch
             raise RuntimeError("died mid-copy")
         monkeypatch.setattr(pgmigrate, "_copy_data", boom)
         monkeypatch.setattr(pgmigrate, "_target_shape", lambda uri: {
-            "tables": ["users"], "alembic_version": "f3a4b5c6d7e8",
+            "tables": ["users"], "alembic_version": pgmigrate.migration_head(),
             "populated_tables": ["users"], "empty": False})
 
         _enter_maintenance(app, operation="postgresql-migration")
@@ -214,10 +214,61 @@ def test_interrupted_recovery_committed_target_becomes_activation_ready(app, mon
                             lambda app: "postgresql+psycopg://u:p@example/db")
         source_counts = pgmigrate._source_counts()
         monkeypatch.setattr(pgmigrate, "_table_counts", lambda uri: dict(source_counts))
+        # The target carries THIS operation's marker — proving same-operation
+        # and committed-transaction, which row counts alone can never establish.
+        pgmigrate.write_state(app, operation_id="op-test-123")
+        class FakeConn:
+            def execute(self, stmt, params=None):
+                return type("R", (), {"scalar": lambda self: "op-test-123"})()
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        class FakeEngine:
+            def connect(self): return FakeConn()
+            def dispose(self): pass
+        monkeypatch.setattr(pgmigrate, "_engine", lambda uri: FakeEngine())
         st = pgmigrate.recover_interrupted_migration(app)
         assert st["phase"] == "migrated"
         assert st["verification"]["recovered_after_interruption"] is True
+        assert st["verification"]["operation_marker"] == "matched"
         assert st["verification"]["mismatches"] == []
+
+
+def test_interrupted_recovery_unrelated_same_count_target_stays_blocked(app, monkeypatch):
+    """Owner-required negative case: an UNRELATED target database whose row
+    counts coincide with the source must never become activation-ready. The
+    operation marker is absent, so recovery classifies it as failed with
+    maintenance held and activation impossible."""
+    with app.app_context():
+        db.create_all()
+        from testorchestrator.execution import Project
+        db.session.add(Project(name="coincidence-proof"))
+        db.session.commit()
+        _enter_maintenance(app, operation="postgresql-migration")
+        pgmigrate.write_state(app, phase="migrating", error="", progress={},
+                              operation_id="op-real-one")
+        monkeypatch.setattr(pgmigrate, "target_uri",
+                            lambda app: "postgresql+psycopg://u:p@example/db")
+        source_counts = pgmigrate._source_counts()
+        # unrelated target: identical counts, but no marker row at all
+        monkeypatch.setattr(pgmigrate, "_table_counts", lambda uri: dict(source_counts))
+        class FakeConn:
+            def execute(self, stmt, params=None):
+                return type("R", (), {"scalar": lambda self: None})()
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        class FakeEngine:
+            def connect(self): return FakeConn()
+            def dispose(self): pass
+        monkeypatch.setattr(pgmigrate, "_engine", lambda uri: FakeEngine())
+        st = pgmigrate.recover_interrupted_migration(app)
+        assert st["phase"] == "failed"
+        assert st["target_partially_populated"] is True
+        assert "no proof of belonging" in st["error"]
+        with pytest.raises(pgmigrate.MigrationError, match="must complete"):
+            pgmigrate.activate(app)
+        from testorchestrator.backup import maintenance_active, _exit_maintenance
+        assert maintenance_active(app), "ambiguous target must hold maintenance"
+        _exit_maintenance(app)
 
 
 def test_interrupted_recovery_partial_target_refuses_silent_reuse(app, monkeypatch):

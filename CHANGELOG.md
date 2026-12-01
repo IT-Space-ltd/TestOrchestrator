@@ -157,6 +157,33 @@ no such release-specific references remained in the tree.
   available before restart. The toctl CLI migration command uses the same
   pgmigrate implementation as the UI.
 
+- **SSO: Users → Add from connected directory (SCIM 2.0 discovery).**
+  Administrator-only directory import: provider selection distinguishing
+  login connectivity from directory/provisioning connectivity (an
+  unconfigured directory is never rendered as an empty directory),
+  paginated user search, individual/multiple selection, a preview
+  classifying every entry (importable / already-imported / blocked),
+  application-role and project-membership assignment before confirmation,
+  and explicit confirm. Identity binding is the provider subject attribute
+  (configurable, default externalId) — never email; local username
+  collisions block rather than merge; already-linked subjects cannot be
+  re-imported. The confirm step re-verifies every selected subject against
+  the directory server-side — posted attributes are never trusted.
+  Imported users sign in through their linked provider onto the same
+  account (no duplicate provisioning), are editable through Users like any
+  account, and every import writes an audit record. Providers with
+  group-to-role mapping rules display the explicit interaction warning:
+  login-time mapping re-evaluation is IdP-authoritative and overwrites the
+  import-time role for matching users.
+- **PostgreSQL migration safety: operation-bound interruption recovery.**
+  Row-count equality alone can never prove an interrupted migration's
+  target is the same operation's committed product — an unrelated database
+  can coincide in counts. The copy now writes a unique per-operation
+  marker into the target inside the same transaction; crash recovery
+  requires the marker match before a count-matching target can become
+  activation-ready. Markerless/mismatched same-count targets are preserved
+  untouched with maintenance held and activation impossible.
+
 ### Added
 
 - **SSO: OpenID Connect login (S1, feature branch `feature/sso-oidc`).**

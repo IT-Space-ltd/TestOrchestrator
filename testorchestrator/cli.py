@@ -110,7 +110,9 @@ def cmd_migrate_to_pg(args) -> int:
                 print("maintenance mode is already active", file=sys.stderr)
                 return 2
             _enter_maintenance(app, operation="postgresql-migration")
-            pgmigrate.write_state(app, phase="migrating", error="", progress={})
+            import uuid as _uuid
+            pgmigrate.write_state(app, phase="migrating", error="",
+                                  operation_id=_uuid.uuid4().hex, progress={})
 
             def progress(**kw):
                 table = kw.get("table", "")

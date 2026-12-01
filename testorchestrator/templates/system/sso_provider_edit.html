@@ -64,6 +64,51 @@
 </section>
 
 <section class="card">
+<h2>Directory / provisioning connection</h2>
+<p class="muted">Login connectivity does <strong>not</strong> make directory users
+   searchable. Discovery for Users &rarr; Add from connected directory uses this
+   separate read-only SCIM 2.0 connection. Without it the import workflow is
+   unavailable — an unconfigured connection is never shown as an empty directory.
+   The bearer token lives in System &rarr; Credentials, never here.</p>
+<form method="post" action="{{ url_for('sso_admin.edit', provider_id=p.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field">
+    <label for="dir-type">Directory type</label>
+    <select id="dir-type" name="directory_type">
+      <option value="" {% if not p.directory_type %}selected{% endif %}>— none —</option>
+      <option value="scim" {% if p.directory_type == 'scim' %}selected{% endif %}>SCIM 2.0 (read-only search)</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="dir-url">SCIM base URL</label>
+    <input type="text" id="dir-url" name="directory_url" value="{{ p.directory_url }}"
+           placeholder="https://idp.example.com/scim/v2">
+  </div>
+  <div class="field">
+    <label for="dir-secret">Bearer-token credential</label>
+    <select id="dir-secret" name="directory_secret_ref">
+      <option value="">— choose —</option>
+      {% for n in secrets_names %}
+      <option value="{{ n }}" {% if p.directory_secret_ref == n %}selected{% endif %}>{{ n }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="dir-attr">Subject attribute</label>
+    <input type="text" id="dir-attr" name="directory_subject_attr"
+           value="{{ p.directory_subject_attr or 'externalId' }}">
+    <small>The SCIM attribute whose value matches the OIDC <code>sub</code> claim at
+    login — commonly <code>externalId</code>. This correlation is what makes imported
+    users sign in to their imported account rather than provisioning a duplicate;
+    confirm it against your IdP's documentation.</small>
+  </div>
+  <div class="form-actions">
+    <button type="submit" class="button primary">Save directory connection</button>
+  </div>
+</form>
+</section>
+
+<section class="card">
 <h2>Role &amp; project mapping</h2>
 <p class="muted">Mappings re-evaluate at every login and overwrite local
    edits — the IdP is authoritative. Because of that, saving is impossible

@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Directory search · TestOrchestrator{% endblock %}
+{% block content %}
+<h1>Add from directory &rarr; {{ provider.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+<section class="card">
+  {% if provider.directory_type != 'scim' %}
+  <p><span class="badge warn">no directory connection</span>
+     {{ status.message }} Configure the SCIM directory connection on the
+     provider page before searching.</p>
+  {% else %}
+  <form method="post" action="{{ url_for('directory.test', provider_id=provider.id) }}" style="display:inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="button ghost sm">Test directory connection</button>
+  </form>
+  <form method="get" action="{{ url_for('directory.search', provider_id=provider.id) }}" style="display:inline">
+    <input type="search" name="q" value="{{ query }}" placeholder="username or display name" aria-label="Search directory">
+    <button type="submit" class="button secondary sm">Search</button>
+  </form>
+  {% if error %}<p class="flash flash-error" role="alert">{{ error }}</p>{% endif %}
+  {% if result %}
+  <form method="post" action="{{ url_for('directory.preview', provider_id=provider.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <table class="audit-table">
+      <thead><tr><th>Select</th><th>Username</th><th>Display name</th><th>Email</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for e in result.entries %}
+        <tr>
+          <td>{% if e.active %}<input type="checkbox" name="subject" value="{{ e.subject }}">{% else %}<span class="muted">inactive</span>{% endif %}</td>
+          <td><strong>{{ e.username }}</strong></td>
+          <td>{{ e.display_name }}</td>
+          <td>{{ e.email }}</td>
+          <td>{% if e.active %}active{% else %}<span class="badge warn">inactive in directory</span>{% endif %}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="muted">No directory users matched. If the directory connection
+          test passes but searches stay empty, verify the SCIM filter support of your IdP —
+          this is a genuinely empty result, not a missing connection.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if result.entries %}
+    <button type="submit" class="button">Preview import of selected</button>
+    {% endif %}
+  </form>
+  {% if pages > 1 %}
+  <nav class="pagination" aria-label="Directory pages">
+    {% for n in range(1, pages + 1) %}
+      {% if n == page %}<strong>{{ n }}</strong>
+      {% else %}<a href="{{ url_for('directory.search', provider_id=provider.id, q=query, page=n) }}">{{ n }}</a>{% endif %}
+    {% endfor %}
+    <small class="muted">{{ result.total }} total directory users</small>
+  </nav>
+  {% endif %}
+  {% endif %}
+  {% endif %}
+</section>
+{% endblock %}
