@@ -932,6 +932,8 @@ def test_sweep_removes_terminal_leftovers_keeps_live(app, tmp_path):
     with app.app_context():
         sd = buildbot_cfg.staging_dir()
         sd.mkdir(parents=True, exist_ok=True)
+        db.session.add(Project(id="p-x", name="p-x"))
+        db.session.flush()
         done = Execution(project_id="p-x",
                          state=ExecutionState.FAILED)
         live = Execution(project_id="p-x",

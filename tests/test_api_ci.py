@@ -11,6 +11,7 @@ from testorchestrator.execution import (ApiToken, Execution,
                                         Outcome, Project, Suite,
                                         TestResult, CaseStatus,
                                         WebhookEndpoint)
+from testorchestrator.execution import Runner
 from testorchestrator.extensions import db
 
 
@@ -311,6 +312,8 @@ def test_reconciliation_queue_view(app, client):
         ex = dispatch.create_execution("m", s, source_sha="x",
                                        run_config={})
         ex.state = ExecutionState.UNKNOWN
+        db.session.add(Runner(id="r1", name="r1"))
+        db.session.flush()
         ex.runner_id = "r1"
         db.session.add(ResourceReservation(
             execution_id=ex.id, runner_id="r1",

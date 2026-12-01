@@ -114,17 +114,24 @@ def test_schedule_claim_is_single_fire(app):
         assert Execution.query.filter_by(suite_id=s.id).count() == 1
 
 
-def test_schedule_fire_failure_rolls_back_claim(app):
+def test_schedule_fire_failure_rolls_back_claim(app, monkeypatch):
     """A fire failure un-claims — the schedule stays due (retried next
     tick) rather than being silently consumed."""
     with app.app_context():
         p = Project(name="P"); db.session.add(p); db.session.flush()
+        s = Suite(project_id=p.id, name="S"); db.session.add(s)
+        db.session.flush()
         sched = Schedule(
-            project_id=p.id, name="bad", target_type="plan",
-            plan_id="nonexistent", kind="once",
+            project_id=p.id, name="bad", target_type="suite",
+            suite_id=s.id, kind="once",
             next_run_at=utcnow() - timedelta(minutes=1),
             created_by="m")
         db.session.add(sched); db.session.commit()
+
+        def _fail_fire(*args, **kwargs):
+            raise dispatch.DispatchError("fire failed")
+
+        monkeypatch.setattr(dispatch, "create_execution", _fail_fire)
         assert dispatch.fire_due_schedules() == 0   # fire failed
         db.session.refresh(sched)
         assert sched.enabled and sched.next_run_at is not None  # still due

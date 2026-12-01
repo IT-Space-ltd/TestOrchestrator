@@ -319,6 +319,22 @@ no such release-specific references remained in the tree.
   The same migration checks now run dialect-correctly on SQLite and
   PostgreSQL; verified focused batches pass on both backends.
 
+- **Execution-target removal on foreign-key-enforcing backends.** Removing a
+  runner after its active work finished now dissociates the terminal execution
+  rows that reference it before deleting the target, so PostgreSQL enforcement
+  no longer makes completed history an accidental permanent block. Active
+  executions still block removal exactly as before.
+
+- **PostgreSQL verification-fixture portability.** Regression fixtures that
+  previously inserted dangling runner/project/schedule identifiers under
+  SQLite now seed real parent rows; schedule-fire failure injection uses a
+  valid target with an injected dispatch failure; timestamp assertions
+  normalize aware/naive storage representations; operational-log tail requests
+  URL-encode timezone-aware ISO instants; and concurrent creation of the
+  intentionally shared multi-process PostgreSQL schema treats duplicate-schema
+  races as success. The focused 17-test batch covering these cases passes on
+  both SQLite and PostgreSQL 18.
+
 ## [2.7.0] — 2026-11-27
 
 Released on `main` from the merged repository-discovery branch.

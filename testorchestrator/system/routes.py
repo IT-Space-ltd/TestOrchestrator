@@ -1862,6 +1862,8 @@ def remove_runner(runner_id):
               "error")
         return redirect(url_for("system.infrastructure"))
     name = runner.name
+    Execution.query.filter_by(runner_id=runner.id).update(
+        {"runner_id": None}, synchronize_session=False)
     db.session.delete(runner)
     db.session.commit()
     record_audit(current_user.username, "runner.removed", name)

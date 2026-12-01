@@ -68,8 +68,14 @@ def _pg_uri_for(tmp_path, db_name="test.db"):
         stem = re.sub(r"[^a-z0-9]", "_", tmp_path.name.lower())[:44]
         schema = f"t_{digest}_{stem}"
         conn = _pg_connect(uri)
-        conn.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
-        conn.close()
+        try:
+            conn.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
+        except Exception as exc:
+            if (getattr(exc, "sqlstate", "") not in ("42P06", "23505")
+                    and "already exists" not in str(exc)):
+                raise
+        finally:
+            conn.close()
         _pg_schemas[key] = schema
     _pg_schema_keys.add(key)
     sep = "&" if "?" in uri else "?"

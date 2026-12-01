@@ -13,7 +13,7 @@
 import json
 
 from testorchestrator.execution import (Execution, ExecutionState,
-                                        Runner, RuntimeConnection)
+                                        Project, Runner, RuntimeConnection)
 from testorchestrator.extensions import db
 from testorchestrator.secrets_store import read_secret
 
@@ -106,7 +106,9 @@ def test_toggle_and_remove_semantics(app, client):
         db.session.commit()
     # A live execution also blocks removal — nothing is abandoned.
     with app.app_context():
-        ex = Execution(project_id="p", state=ExecutionState.DISPATCHED,
+        prj = Project(name="live-project")
+        db.session.add(prj); db.session.flush()
+        ex = Execution(project_id=prj.id, state=ExecutionState.DISPATCHED,
                        runner_id=rid, created_by="t")
         db.session.add(ex)
         db.session.commit()
