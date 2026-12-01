@@ -252,6 +252,18 @@ no such release-specific references remained in the tree.
   Linux/Windows installer impact, security controls, image-validation policy,
   and an isolated proof of concept. No dependency has been added yet.
 
+### Fixed
+
+- **PostgreSQL verification harness lifecycle.** Per-test PostgreSQL schemas
+  now model the SQLite database-file semantics correctly: restarting an app
+  on the same test database preserves data, using a different test database
+  name isolates it, and independent worker subprocesses can attach to the
+  intended shared test schema instead of dropping it underneath the parent.
+  Test engines are explicitly disposed and per-test schemas are cleaned up
+  after use, preventing the hundreds of idle PostgreSQL backends and schema
+  leakage that OOM-killed the PG18 verification cluster. SQLite behavior is
+  unchanged.
+
 ## [2.7.0] — 2026-11-27
 
 Released on `main` from the merged repository-discovery branch.

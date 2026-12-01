@@ -31,32 +31,85 @@ sqlite_only = _pytest.mark.skipif(
     reason="sqlite-specific migration inspection — PG chain verified separately")
 
 
-def _pg_uri_for(tmp_path):
-    """PostgreSQL test isolation: one schema per test inside the shared
-    test database, selected through the connection search_path. Enabled
+import types as _types
+
+_pg_state = sys.modules.setdefault(
+    "_to_pg_test_state",
+    _types.SimpleNamespace(schemas={}, keys=set(), apps=[]))
+_pg_schemas = _pg_state.schemas
+_pg_schema_keys = _pg_state.keys
+_pg_apps = _pg_state.apps
+
+
+def _pg_connect(uri, autocommit=True):
+    import psycopg
+    from sqlalchemy.engine import make_url
+    url = make_url(uri)
+    return psycopg.connect(host=url.host, port=url.port or 5432,
+                           dbname=url.database, user=url.username,
+                           password=url.password, autocommit=autocommit)
+
+
+def _pg_uri_for(tmp_path, db_name="test.db"):
+    """PostgreSQL test isolation: one schema per test database inside the
+    shared test database, selected through the connection search_path. Enabled
     only when TO_TEST_DATABASE_URI points at PostgreSQL — a test-
     environment facility approved for verification, never product code."""
     import os
     uri = os.environ.get("TO_TEST_DATABASE_URI", "")
     if not uri.startswith("postgresql"):
         return None
-    import re
-    schema = "t_" + re.sub(r"[^a-z0-9]", "_", tmp_path.name.lower())[:48]
-    import psycopg
-    from sqlalchemy.engine import make_url
-    url = make_url(uri)
-    conn = psycopg.connect(host=url.host, port=url.port or 5432,
-                           dbname=url.database, user=url.username,
-                           password=url.password, autocommit=True)
-    conn.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
-    conn.execute(f"CREATE SCHEMA {schema}")
-    conn.close()
+    key = str(tmp_path / db_name)
+    schema = _pg_schemas.get(key)
+    if schema is None:
+        import hashlib
+        import re
+        digest = hashlib.sha256(key.encode()).hexdigest()[:12]
+        stem = re.sub(r"[^a-z0-9]", "_", tmp_path.name.lower())[:44]
+        schema = f"t_{digest}_{stem}"
+        conn = _pg_connect(uri)
+        conn.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
+        conn.close()
+        _pg_schemas[key] = schema
+    _pg_schema_keys.add(key)
     sep = "&" if "?" in uri else "?"
     return f"{uri}{sep}options=-csearch_path%3D{schema}"
 
 
+@pytest.fixture(autouse=True)
+def _pg_test_cleanup():
+    _pg_schema_keys.clear()
+    yield
+    apps = []
+    while _pg_apps:
+        app = _pg_apps.pop()
+        if app not in apps:
+            apps.append(app)
+    for application in apps:
+        with application.app_context():
+            _db.session.remove()
+            engines = list(_db.engines.values())
+        for engine in engines:
+            engine.dispose()
+    import os
+    uri = os.environ.get("TO_TEST_DATABASE_URI", "")
+    if uri.startswith("postgresql") and _pg_schema_keys:
+        try:
+            conn = _pg_connect(uri)
+            conn.execute("SET lock_timeout = '5s'")
+            conn.execute("SET statement_timeout = '15s'")
+            for key in sorted(_pg_schema_keys):
+                schema = _pg_schemas.pop(key, None)
+                if schema:
+                    conn.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
+            conn.close()
+        except Exception as exc:
+            print(f"PG test schema cleanup failed: {exc}")
+    _pg_schema_keys.clear()
+
+
 def make_app(tmp_path, db_name="test.db", **overrides):
-    pg_uri = _pg_uri_for(tmp_path)
+    pg_uri = _pg_uri_for(tmp_path, db_name)
     if pg_uri:
         class Cfg(TestConfig):
             SQLALCHEMY_DATABASE_URI = pg_uri
@@ -66,7 +119,9 @@ def make_app(tmp_path, db_name="test.db", **overrides):
 
     for key, value in overrides.items():
         setattr(Cfg, key, value)
-    return create_app(Cfg)
+    application = create_app(Cfg)
+    _pg_apps.append(application)
+    return application
 
 
 def seed_users(app, setup_complete=True):

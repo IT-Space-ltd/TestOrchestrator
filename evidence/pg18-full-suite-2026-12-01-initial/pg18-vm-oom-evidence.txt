@@ -1,0 +1,130 @@
+# PG18 VM OOM evidence captured after suite completion
+
+## pg_lsclusters/systemd state after client termination and recovery
+Ver Cluster Port Status Owner    Data directory              Log file
+13  main    5433 online postgres /var/lib/postgresql/13/main /var/log/postgresql/postgresql-13-main.log
+18  main    5432 online postgres /var/lib/postgresql/18/main /var/log/postgresql/postgresql-18-main.log
+active
+Result=success
+MemoryCurrent=608559104
+MemoryPeak=759279616
+
+## kernel OOM lines
+[Tue Dec  1 11:32:36 2026] postgres invoked oom-killer: gfp_mask=0x140cca(GFP_HIGHUSER_MOVABLE|__GFP_COMP), order=0, oom_score_adj=0
+[Tue Dec  1 11:32:36 2026] active_anon:355223 inactive_anon:48142 isolated_anon:0
+[Tue Dec  1 11:32:36 2026] Node 0 active_anon:1420892kB inactive_anon:192568kB active_file:2968kB inactive_file:5740kB unevictable:13636kB isolated(anon):0kB isolated(file):0kB mapped:175996kB dirty:0kB writeback:0kB shmem:186044kB shmem_thp:0kB shmem_pmdmapped:0kB anon_thp:0kB kernel_stack:3552kB pagetables:41880kB sec_pagetables:0kB all_unreclaimable? yes Balloon:0kB gpu_active:0kB gpu_reclaim:0kB
+[Tue Dec  1 11:32:36 2026] Node 0 DMA free:8272kB boost:0kB min:512kB low:640kB high:768kB reserved_highatomic:0KB free_highatomic:0KB active_anon:512kB inactive_anon:528kB active_file:80kB inactive_file:20kB unevictable:0kB writepending:0kB zspages:0kB present:15004kB managed:14368kB mlocked:0kB bounce:0kB free_pcp:44kB local_pcp:44kB free_cma:0kB
+[Tue Dec  1 11:32:36 2026] Node 0 DMA32 free:62936kB boost:18432kB min:62972kB low:74104kB high:85236kB reserved_highatomic:0KB free_highatomic:0KB active_anon:1420380kB inactive_anon:192040kB active_file:2904kB inactive_file:5704kB unevictable:13636kB writepending:0kB zspages:0kB present:2075756kB managed:1989364kB mlocked:9636kB bounce:0kB free_pcp:9572kB local_pcp:9572kB free_cma:3156kB
+[Tue Dec  1 11:32:36 2026] Free swap  = 0kB
+[Tue Dec  1 11:32:36 2026] Total swap = 0kB
+[Tue Dec  1 11:32:36 2026] oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=/,mems_allowed=0,global_oom,task_memcg=/user.slice/user-1000.slice/user@1000.service/init.scope,task=systemd,pid=1195,uid=1000
+[Tue Dec  1 11:32:36 2026] Out of memory: Killed process 1195 (systemd) total-vm:22040kB, anon-rss:2452kB, file-rss:3032kB, shmem-rss:0kB, UID:1000 pgtables:80kB oom_score_adj:100
+[Tue Dec  1 11:32:36 2026] systemd invoked oom-killer: gfp_mask=0x140cca(GFP_HIGHUSER_MOVABLE|__GFP_COMP), order=0, oom_score_adj=0
+[Tue Dec  1 11:32:36 2026] active_anon:53715 inactive_anon:349650 isolated_anon:0
+[Tue Dec  1 11:32:36 2026] Node 0 active_anon:214860kB inactive_anon:1398600kB active_file:4240kB inactive_file:4100kB unevictable:13636kB isolated(anon):0kB isolated(file):0kB mapped:175996kB dirty:0kB writeback:0kB shmem:186044kB shmem_thp:0kB shmem_pmdmapped:0kB anon_thp:0kB kernel_stack:3552kB pagetables:41880kB sec_pagetables:0kB all_unreclaimable? yes Balloon:0kB gpu_active:0kB gpu_reclaim:0kB
+[Tue Dec  1 11:32:36 2026] Node 0 DMA free:8272kB boost:0kB min:512kB low:640kB high:768kB reserved_highatomic:0KB free_highatomic:0KB active_anon:528kB inactive_anon:512kB active_file:0kB inactive_file:100kB unevictable:0kB writepending:0kB zspages:0kB present:15004kB managed:14368kB mlocked:0kB bounce:0kB free_pcp:44kB local_pcp:44kB free_cma:0kB
+[Tue Dec  1 11:32:36 2026] Node 0 DMA32 free:62672kB boost:18432kB min:62972kB low:74104kB high:85236kB reserved_highatomic:0KB free_highatomic:0KB active_anon:214332kB inactive_anon:1398088kB active_file:4240kB inactive_file:4000kB unevictable:13636kB writepending:0kB zspages:0kB present:2075756kB managed:1989364kB mlocked:9636kB bounce:0kB free_pcp:9808kB local_pcp:9808kB free_cma:3156kB
+[Tue Dec  1 11:32:36 2026] Free swap  = 0kB
+[Tue Dec  1 11:32:36 2026] Total swap = 0kB
+[Tue Dec  1 11:32:36 2026] oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=/,mems_allowed=0,global_oom,task_memcg=/user.slice/user-1000.slice/user@1000.service/init.scope,task=(sd-pam),pid=1198,uid=1000
+[Tue Dec  1 11:32:36 2026] Out of memory: Killed process 1198 ((sd-pam)) total-vm:23040kB, anon-rss:2020kB, file-rss:984kB, shmem-rss:0kB, UID:1000 pgtables:80kB oom_score_adj:100
+[Tue Dec  1 11:32:36 2026] systemd invoked oom-killer: gfp_mask=0x140cca(GFP_HIGHUSER_MOVABLE|__GFP_COMP), order=0, oom_score_adj=0
+[Tue Dec  1 11:32:36 2026] active_anon:157495 inactive_anon:245870 isolated_anon:0
+[Tue Dec  1 11:32:36 2026] Node 0 active_anon:629980kB inactive_anon:983480kB active_file:2960kB inactive_file:5268kB unevictable:13636kB isolated(anon):0kB isolated(file):0kB mapped:175996kB dirty:0kB writeback:0kB shmem:186044kB shmem_thp:0kB shmem_pmdmapped:0kB anon_thp:0kB kernel_stack:3552kB pagetables:41880kB sec_pagetables:0kB all_unreclaimable? yes Balloon:0kB gpu_active:0kB gpu_reclaim:0kB
+[Tue Dec  1 11:32:36 2026] Node 0 DMA free:8272kB boost:0kB min:512kB low:640kB high:768kB reserved_highatomic:0KB free_highatomic:0KB active_anon:104kB inactive_anon:936kB active_file:0kB inactive_file:20kB unevictable:0kB writepending:0kB zspages:0kB present:15004kB managed:14368kB mlocked:0kB bounce:0kB free_pcp:44kB local_pcp:44kB free_cma:0kB
+[Tue Dec  1 11:32:36 2026] Node 0 DMA32 free:62672kB boost:18432kB min:62972kB low:74104kB high:85236kB reserved_highatomic:0KB free_highatomic:0KB active_anon:629876kB inactive_anon:982544kB active_file:2960kB inactive_file:5248kB unevictable:13636kB writepending:0kB zspages:0kB present:2075756kB managed:1989364kB mlocked:9636kB bounce:0kB free_pcp:9796kB local_pcp:9796kB free_cma:3156kB
+[Tue Dec  1 11:32:36 2026] Free swap  = 0kB
+[Tue Dec  1 11:32:36 2026] Total swap = 0kB
+[Tue Dec  1 11:32:36 2026] oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=/,mems_allowed=0,global_oom,task_memcg=/system.slice/system-postgresql.slice/postgresql@18-main.service,task=postgres,pid=3169,uid=104
+[Tue Dec  1 11:32:36 2026] Out of memory: Killed process 3169 (postgres) total-vm:276296kB, anon-rss:22608kB, file-rss:1960kB, shmem-rss:137484kB, UID:104 pgtables:484kB oom_score_adj:0
+[Tue Dec  1 11:32:37 2026] in:imklog invoked oom-killer: gfp_mask=0x140cca(GFP_HIGHUSER_MOVABLE|__GFP_COMP), order=0, oom_score_adj=0
+[Tue Dec  1 11:32:37 2026] active_anon:349871 inactive_anon:48350 isolated_anon:0
+[Tue Dec  1 11:32:37 2026] Node 0 active_anon:1399484kB inactive_anon:193400kB active_file:1712kB inactive_file:5236kB unevictable:13636kB isolated(anon):0kB isolated(file):0kB mapped:176056kB dirty:0kB writeback:0kB shmem:186044kB shmem_thp:0kB shmem_pmdmapped:0kB anon_thp:0kB kernel_stack:3552kB pagetables:41916kB sec_pagetables:0kB all_unreclaimable? yes Balloon:0kB gpu_active:0kB gpu_reclaim:0kB
+[Tue Dec  1 11:32:37 2026] Node 0 DMA free:8280kB boost:0kB min:512kB low:640kB high:768kB reserved_highatomic:0KB free_highatomic:0KB active_anon:512kB inactive_anon:528kB active_file:12kB inactive_file:36kB unevictable:0kB writepending:0kB zspages:0kB present:15004kB managed:14368kB mlocked:0kB bounce:0kB free_pcp:0kB local_pcp:0kB free_cma:0kB
+[Tue Dec  1 11:32:37 2026] Node 0 DMA32 free:70696kB boost:32768kB min:77308kB low:88440kB high:99572kB reserved_highatomic:0KB free_highatomic:0KB active_anon:1398972kB inactive_anon:192872kB active_file:1704kB inactive_file:5196kB unevictable:13636kB writepending:0kB zspages:0kB present:2075756kB managed:1989364kB mlocked:9636kB bounce:0kB free_pcp:20784kB local_pcp:20784kB free_cma:3156kB
+[Tue Dec  1 11:32:37 2026] Free swap  = 0kB
+[Tue Dec  1 11:32:37 2026] Total swap = 0kB
+[Tue Dec  1 11:32:37 2026] oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=/,mems_allowed=0,global_oom,task_memcg=/system.slice/system-postgresql.slice/postgresql@18-main.service,task=postgres,pid=3181,uid=104
+[Tue Dec  1 11:32:37 2026] Out of memory: Killed process 3181 (postgres) total-vm:276508kB, anon-rss:22812kB, file-rss:1960kB, shmem-rss:136852kB, UID:104 pgtables:484kB oom_score_adj:0
+
+## postgresql-18 shutdown tail
+2026-12-01 11:44:59.033 CET [4105] to_test@to_test STATEMENT:  SELECT users.id AS users_id, users.username AS users_username, users.display_name AS users_display_name, users.password_hash AS users_password_hash, users.role AS users_role, users.is_active AS users_is_active, users.must_change_password AS users_must_change_password, users.session_version AS users_session_version, users.allowed_projects AS users_allowed_projects, users.timezone AS users_timezone, users.created_at AS users_created_at 
+	FROM users 
+	WHERE users.username = $1::VARCHAR 
+	 LIMIT $2::INTEGER
+2026-12-01 11:45:44.798 CET [4113] to_test@to_test ERROR:  relation "log_export_jobs" does not exist at character 605
+2026-12-01 11:45:44.798 CET [4113] to_test@to_test STATEMENT:  SELECT log_export_jobs.id AS log_export_jobs_id, log_export_jobs.created_at AS log_export_jobs_created_at, log_export_jobs.created_by AS log_export_jobs_created_by, log_export_jobs.kind AS log_export_jobs_kind, log_export_jobs.filters_json AS log_export_jobs_filters_json, log_export_jobs.cutoff_utc AS log_export_jobs_cutoff_utc, log_export_jobs.status AS log_export_jobs_status, log_export_jobs.row_count AS log_export_jobs_row_count, log_export_jobs.error AS log_export_jobs_error, log_export_jobs.file_name AS log_export_jobs_file_name, log_export_jobs.expires_at AS log_export_jobs_expires_at 
+	FROM log_export_jobs 
+	WHERE log_export_jobs.expires_at < $1::TIMESTAMP WITH TIME ZONE AND log_export_jobs.status IN ($2::VARCHAR, $3::VARCHAR, $4::VARCHAR)
+2026-12-01 11:45:44.800 CET [4113] to_test@to_test ERROR:  relation "settings" does not exist at character 43
+2026-12-01 11:45:44.800 CET [4113] to_test@to_test STATEMENT:  SELECT settings.key, settings.value 
+	FROM settings 
+	WHERE settings.key = $1::VARCHAR
+2026-12-01 11:45:58.383 CET [4038] LOG:  checkpoint starting: time
+2026-12-01 11:47:53.168 CET [4132] to_test@to_test ERROR:  relation "log_export_jobs" does not exist at character 605
+2026-12-01 11:47:53.168 CET [4132] to_test@to_test STATEMENT:  SELECT log_export_jobs.id AS log_export_jobs_id, log_export_jobs.created_at AS log_export_jobs_created_at, log_export_jobs.created_by AS log_export_jobs_created_by, log_export_jobs.kind AS log_export_jobs_kind, log_export_jobs.filters_json AS log_export_jobs_filters_json, log_export_jobs.cutoff_utc AS log_export_jobs_cutoff_utc, log_export_jobs.status AS log_export_jobs_status, log_export_jobs.row_count AS log_export_jobs_row_count, log_export_jobs.error AS log_export_jobs_error, log_export_jobs.file_name AS log_export_jobs_file_name, log_export_jobs.expires_at AS log_export_jobs_expires_at 
+	FROM log_export_jobs 
+	WHERE log_export_jobs.expires_at < $1::TIMESTAMP WITH TIME ZONE AND log_export_jobs.status IN ($2::VARCHAR, $3::VARCHAR, $4::VARCHAR)
+2026-12-01 11:47:53.169 CET [4132] to_test@to_test ERROR:  relation "settings" does not exist at character 43
+2026-12-01 11:47:53.169 CET [4132] to_test@to_test STATEMENT:  SELECT settings.key, settings.value 
+	FROM settings 
+	WHERE settings.key = $1::VARCHAR
+2026-12-01 11:47:54.034 CET [4136] to_test@to_test ERROR:  relation "log_export_jobs" does not exist at character 605
+2026-12-01 11:47:54.034 CET [4136] to_test@to_test STATEMENT:  SELECT log_export_jobs.id AS log_export_jobs_id, log_export_jobs.created_at AS log_export_jobs_created_at, log_export_jobs.created_by AS log_export_jobs_created_by, log_export_jobs.kind AS log_export_jobs_kind, log_export_jobs.filters_json AS log_export_jobs_filters_json, log_export_jobs.cutoff_utc AS log_export_jobs_cutoff_utc, log_export_jobs.status AS log_export_jobs_status, log_export_jobs.row_count AS log_export_jobs_row_count, log_export_jobs.error AS log_export_jobs_error, log_export_jobs.file_name AS log_export_jobs_file_name, log_export_jobs.expires_at AS log_export_jobs_expires_at 
+	FROM log_export_jobs 
+	WHERE log_export_jobs.expires_at < $1::TIMESTAMP WITH TIME ZONE AND log_export_jobs.status IN ($2::VARCHAR, $3::VARCHAR, $4::VARCHAR)
+2026-12-01 11:47:54.036 CET [4136] to_test@to_test ERROR:  relation "settings" does not exist at character 43
+2026-12-01 11:47:54.036 CET [4136] to_test@to_test STATEMENT:  SELECT settings.key, settings.value 
+	FROM settings 
+	WHERE settings.key = $1::VARCHAR
+2026-12-01 11:48:03.717 CET [4145] to_test@to_test ERROR:  relation "log_export_jobs" does not exist at character 605
+2026-12-01 11:48:03.717 CET [4145] to_test@to_test STATEMENT:  SELECT log_export_jobs.id AS log_export_jobs_id, log_export_jobs.created_at AS log_export_jobs_created_at, log_export_jobs.created_by AS log_export_jobs_created_by, log_export_jobs.kind AS log_export_jobs_kind, log_export_jobs.filters_json AS log_export_jobs_filters_json, log_export_jobs.cutoff_utc AS log_export_jobs_cutoff_utc, log_export_jobs.status AS log_export_jobs_status, log_export_jobs.row_count AS log_export_jobs_row_count, log_export_jobs.error AS log_export_jobs_error, log_export_jobs.file_name AS log_export_jobs_file_name, log_export_jobs.expires_at AS log_export_jobs_expires_at 
+	FROM log_export_jobs 
+	WHERE log_export_jobs.expires_at < $1::TIMESTAMP WITH TIME ZONE AND log_export_jobs.status IN ($2::VARCHAR, $3::VARCHAR, $4::VARCHAR)
+2026-12-01 11:48:03.719 CET [4145] to_test@to_test ERROR:  relation "settings" does not exist at character 43
+2026-12-01 11:48:03.719 CET [4145] to_test@to_test STATEMENT:  SELECT settings.key, settings.value 
+	FROM settings 
+	WHERE settings.key = $1::VARCHAR
+2026-12-01 11:48:04.521 CET [4148] to_test@to_test ERROR:  relation "log_export_jobs" does not exist at character 605
+2026-12-01 11:48:04.521 CET [4148] to_test@to_test STATEMENT:  SELECT log_export_jobs.id AS log_export_jobs_id, log_export_jobs.created_at AS log_export_jobs_created_at, log_export_jobs.created_by AS log_export_jobs_created_by, log_export_jobs.kind AS log_export_jobs_kind, log_export_jobs.filters_json AS log_export_jobs_filters_json, log_export_jobs.cutoff_utc AS log_export_jobs_cutoff_utc, log_export_jobs.status AS log_export_jobs_status, log_export_jobs.row_count AS log_export_jobs_row_count, log_export_jobs.error AS log_export_jobs_error, log_export_jobs.file_name AS log_export_jobs_file_name, log_export_jobs.expires_at AS log_export_jobs_expires_at 
+	FROM log_export_jobs 
+	WHERE log_export_jobs.expires_at < $1::TIMESTAMP WITH TIME ZONE AND log_export_jobs.status IN ($2::VARCHAR, $3::VARCHAR, $4::VARCHAR)
+2026-12-01 11:48:04.522 CET [4148] to_test@to_test ERROR:  relation "settings" does not exist at character 43
+2026-12-01 11:48:04.522 CET [4148] to_test@to_test STATEMENT:  SELECT settings.key, settings.value 
+	FROM settings 
+	WHERE settings.key = $1::VARCHAR
+2026-12-01 11:48:05.564 CET [4157] to_test@to_test ERROR:  relation "log_export_jobs" does not exist at character 605
+2026-12-01 11:48:05.564 CET [4157] to_test@to_test STATEMENT:  SELECT log_export_jobs.id AS log_export_jobs_id, log_export_jobs.created_at AS log_export_jobs_created_at, log_export_jobs.created_by AS log_export_jobs_created_by, log_export_jobs.kind AS log_export_jobs_kind, log_export_jobs.filters_json AS log_export_jobs_filters_json, log_export_jobs.cutoff_utc AS log_export_jobs_cutoff_utc, log_export_jobs.status AS log_export_jobs_status, log_export_jobs.row_count AS log_export_jobs_row_count, log_export_jobs.error AS log_export_jobs_error, log_export_jobs.file_name AS log_export_jobs_file_name, log_export_jobs.expires_at AS log_export_jobs_expires_at 
+	FROM log_export_jobs 
+	WHERE log_export_jobs.expires_at < $1::TIMESTAMP WITH TIME ZONE AND log_export_jobs.status IN ($2::VARCHAR, $3::VARCHAR, $4::VARCHAR)
+2026-12-01 11:48:05.566 CET [4157] to_test@to_test ERROR:  relation "settings" does not exist at character 43
+2026-12-01 11:48:05.566 CET [4157] to_test@to_test STATEMENT:  SELECT settings.key, settings.value 
+	FROM settings 
+	WHERE settings.key = $1::VARCHAR
+2026-12-01 11:48:05.667 CET [4157] to_test@to_test ERROR:  column "enabled" is of type boolean but expression is of type integer at character 163
+2026-12-01 11:48:05.667 CET [4157] to_test@to_test HINT:  You will need to rewrite or cast the expression.
+2026-12-01 11:48:05.667 CET [4157] to_test@to_test STATEMENT:  INSERT INTO schedules (id,project_id,name,target_type,suite_id,kind,description,enabled,created_by,run_config_json) VALUES ('sc1',$1,'w','suite',$2,'interval','',1,'m','{}')
+2026-12-01 11:48:05.903 CET [4160] to_test@to_test ERROR:  relation "log_export_jobs" does not exist at character 605
+2026-12-01 11:48:05.903 CET [4160] to_test@to_test STATEMENT:  SELECT log_export_jobs.id AS log_export_jobs_id, log_export_jobs.created_at AS log_export_jobs_created_at, log_export_jobs.created_by AS log_export_jobs_created_by, log_export_jobs.kind AS log_export_jobs_kind, log_export_jobs.filters_json AS log_export_jobs_filters_json, log_export_jobs.cutoff_utc AS log_export_jobs_cutoff_utc, log_export_jobs.status AS log_export_jobs_status, log_export_jobs.row_count AS log_export_jobs_row_count, log_export_jobs.error AS log_export_jobs_error, log_export_jobs.file_name AS log_export_jobs_file_name, log_export_jobs.expires_at AS log_export_jobs_expires_at 
+	FROM log_export_jobs 
+	WHERE log_export_jobs.expires_at < $1::TIMESTAMP WITH TIME ZONE AND log_export_jobs.status IN ($2::VARCHAR, $3::VARCHAR, $4::VARCHAR)
+2026-12-01 11:48:05.904 CET [4160] to_test@to_test ERROR:  relation "settings" does not exist at character 43
+2026-12-01 11:48:05.904 CET [4160] to_test@to_test STATEMENT:  SELECT settings.key, settings.value 
+	FROM settings 
+	WHERE settings.key = $1::VARCHAR
+2026-12-01 11:48:07.157 CET [4176] to_test@to_test ERROR:  relation "log_export_jobs" does not exist at character 605
+2026-12-01 11:48:07.157 CET [4176] to_test@to_test STATEMENT:  SELECT log_export_jobs.id AS log_export_jobs_id, log_export_jobs.created_at AS log_export_jobs_created_at, log_export_jobs.created_by AS log_export_jobs_created_by, log_export_jobs.kind AS log_export_jobs_kind, log_export_jobs.filters_json AS log_export_jobs_filters_json, log_export_jobs.cutoff_utc AS log_export_jobs_cutoff_utc, log_export_jobs.status AS log_export_jobs_status, log_export_jobs.row_count AS log_export_jobs_row_count, log_export_jobs.error AS log_export_jobs_error, log_export_jobs.file_name AS log_export_jobs_file_name, log_export_jobs.expires_at AS log_export_jobs_expires_at 
+	FROM log_export_jobs 
+	WHERE log_export_jobs.expires_at < $1::TIMESTAMP WITH TIME ZONE AND log_export_jobs.status IN ($2::VARCHAR, $3::VARCHAR, $4::VARCHAR)
+2026-12-01 11:48:07.158 CET [4176] to_test@to_test ERROR:  relation "settings" does not exist at character 43
+2026-12-01 11:48:07.158 CET [4176] to_test@to_test STATEMENT:  SELECT settings.key, settings.value 
+	FROM settings 
+	WHERE settings.key = $1::VARCHAR
+2026-12-01 11:48:07.825 CET [4179] to_test@to_test ERROR:  relation "log_export_jobs" does not exist at character 605
+2026-12-01 11:48:07.825 CET [4179] to_test@to_test STATEMENT:  SELECT log_export_jobs.id AS log_export_jobs_id, log_export_jobs.created_at AS log_export_jobs_created_at, log_export_jobs.created_by AS log_export_jobs_created_by, log_export_jobs.kind AS log_export_jobs_kind, log_export_jobs.filters_json AS log_export_jobs_filters_json, log_export_jobs.cutoff_utc AS log_export_jobs_cutoff_utc, log_export_jobs.status AS log_export_jobs_status, log_export_jobs.row_count AS log_export_jobs_row_count, log_export_jobs.error AS log_export_jobs_error, log_export_jobs.file_name AS log_export_jobs_file_name, log_export_jobs.expires_at AS log_export_jobs_expires_at 
+	FROM log_export_jobs 
+	WHERE log_export_jobs.expires_at < $1::TIMESTAMP WITH TIME ZONE AND log_export_jobs.status IN ($2::VARCHAR, $3::VARCHAR, $4::VARCHAR)
+2026-12-01 11:48:07.827 CET [4179] to_test@to_test ERROR:  relation "settings" does not exist at character 43
+2026-12-01 11:48:07.827 CET [4179] to_test@to_test STATEMENT:  SELECT settings.key, settings.value 
+	FROM settings 
+	WHERE settings.key = $1::VARCHAR

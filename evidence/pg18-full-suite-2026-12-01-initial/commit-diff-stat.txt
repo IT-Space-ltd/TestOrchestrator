@@ -1,0 +1,3 @@
+ docs/postgresql-support-policy.md              | 31 ++++++++++++++++++++++++++
+ docs/release-plan-2.8.0-sso-collections-utt.md | 25 +++++++++++++++++++++
+ 2 files changed, 56 insertions(+)
