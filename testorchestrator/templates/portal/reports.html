@@ -41,65 +41,79 @@
       {% for value,label in frameworks %}<option value="{{ value }}" {% if filters.get('framework')==value %}selected{% endif %}>{{ label }}</option>{% endfor %}
       <option value="unknown" {% if filters.get('framework')=='unknown' %}selected{% endif %}>Unknown / unattributed</option>
     </select></div>
-  <div class="field"><label for="framework_project_id">Framework project</label>
+  <div class="field"><label for="outcome">Outcome</label>
+    <select name="outcome" id="outcome"><option value="">All</option>
+      {% for o in outcomes %}<option value="{{ o }}" {% if filters.get('outcome')==o %}selected{% endif %}>{{ o }}</option>{% endfor %}
+    </select></div>
+  {% set adv_keys = ("framework_project_id","suite_id","plan_id","collection_key","tags","state","runner_id","runtime_id","schedule_id","trigger","environment","release_id","user","source_ref","source_sha") %}
+  {% set advns = namespace(count=0) %}
+  {% for k in adv_keys %}{% if filters.get(k) %}{% set advns.count = advns.count + 1 %}{% endif %}{% endfor %}
+  <details class="advanced-filters"{% if advns.count %} open{% endif %}>
+    <summary>More filters{% if advns.count %} — {{ advns.count }} active{% endif %}</summary>
+    <div class="adv-groups">
+      <div class="adv-group"><span class="adv-caption">Test selection</span><div class="adv-fields">
+        <div class="field"><label for="framework_project_id">Framework project</label>
     <select name="framework_project_id" id="framework_project_id"><option value="">All framework projects</option>
       {% for fp in framework_projects %}<option value="{{ fp.id }}" {% if filters.get('framework_project_id')==fp.id %}selected{% endif %}>{{ fp.name }} ({{ fp.framework }})</option>{% endfor %}
     </select></div>
-  <div class="field"><label for="trigger">Trigger origin</label>
+        <div class="field"><label for="suite_id">Suite</label>
+    <select name="suite_id" id="suite_id"><option value="">All visible suites</option>
+      {% for s in suites %}<option value="{{ s.id }}" {% if filters.get('suite_id')==s.id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+    </select></div>
+        <div class="field"><label for="plan_id">Plan</label>
+    <select name="plan_id" id="plan_id"><option value="">All visible plans</option>
+      {% for p in plans %}<option value="{{ p.id }}" {% if filters.get('plan_id')==p.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+    </select></div>
+        <div class="field"><label for="collection_key">Collection</label>
+    <select name="collection_key" id="collection_key"><option value="">All repository collections</option>
+      {% for c in collections %}<option value="{{ c.value }}" {% if filters.get('collection_key')==c.value %}selected{% endif %}>{{ c.name }} · {{ c.path }} · {{ c.framework }}</option>{% endfor %}
+    </select></div>
+        <div class="field"><label for="tags">Tags</label>
+    <input type="text" name="tags" id="tags" maxlength="256"
+           value="{{ filters.get('tags','') }}"
+           placeholder="comma-separated; all must match"
+           title="Matches immutable tags captured in repository-target execution snapshots. Legacy rows without snapshot tags do not match."></div>
+      </div></div>
+      <div class="adv-group"><span class="adv-caption">Execution context</span><div class="adv-fields">
+        <div class="field"><label for="state">State</label>
+    <select name="state" id="state"><option value="">All</option>
+      {% for s in states %}<option value="{{ s }}" {% if filters.get('state')==s %}selected{% endif %}>{{ s }}</option>{% endfor %}
+    </select></div>
+        <div class="field"><label for="runner_id">Runner</label>
+    <select name="runner_id" id="runner_id"><option value="">All visible runners</option>
+      {% for r in runners %}<option value="{{ r.id }}" {% if filters.get('runner_id')==r.id %}selected{% endif %}>{{ r.name }}</option>{% endfor %}
+    </select></div>
+        <div class="field"><label for="runtime_id">Runtime</label>
+    <select name="runtime_id" id="runtime_id"><option value="">All visible runtimes</option>
+      {% for r in runtimes %}<option value="{{ r.id }}" {% if filters.get('runtime_id')==r.id %}selected{% endif %}>{{ r.name }} ({{ r.runtime_kind }})</option>{% endfor %}
+    </select></div>
+        <div class="field"><label for="schedule_id">Schedule</label>
+    <select name="schedule_id" id="schedule_id"><option value="">All visible schedules</option>
+      {% for s in schedules %}<option value="{{ s.id }}" {% if filters.get('schedule_id')==s.id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+    </select></div>
+        <div class="field"><label for="trigger">Trigger origin</label>
     <select name="trigger" id="trigger"><option value="">All origins</option>
       {% for trig in ("manual", "schedule", "api", "unknown") %}
       <option value="{{ trig }}" {% if filters.get('trigger')==trig %}selected{% endif %}>{% if trig == 'unknown' %}Unknown / legacy{% else %}{{ trig|capitalize }}{% endif %}</option>
       {% endfor %}
     </select></div>
-  <div class="field"><label for="tags">Tags</label>
-    <input type="text" name="tags" id="tags" maxlength="256"
-           value="{{ filters.get('tags','') }}"
-           placeholder="comma-separated; all must match"
-           title="Matches immutable tags captured in repository-target execution snapshots. Legacy rows without snapshot tags do not match."></div>
-  <div class="field"><label for="state">State</label>
-    <select name="state" id="state"><option value="">All</option>
-      {% for s in states %}<option value="{{ s }}" {% if filters.get('state')==s %}selected{% endif %}>{{ s }}</option>{% endfor %}
-    </select></div>
-  <div class="field"><label for="outcome">Outcome</label>
-    <select name="outcome" id="outcome"><option value="">All</option>
-      {% for o in outcomes %}<option value="{{ o }}" {% if filters.get('outcome')==o %}selected{% endif %}>{{ o }}</option>{% endfor %}
-    </select></div>
-  <div class="field"><label for="suite_id">Suite</label>
-    <select name="suite_id" id="suite_id"><option value="">All visible suites</option>
-      {% for s in suites %}<option value="{{ s.id }}" {% if filters.get('suite_id')==s.id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
-    </select></div>
-  <div class="field"><label for="plan_id">Plan</label>
-    <select name="plan_id" id="plan_id"><option value="">All visible plans</option>
-      {% for p in plans %}<option value="{{ p.id }}" {% if filters.get('plan_id')==p.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
-    </select></div>
-  <div class="field"><label for="collection_key">Collection</label>
-    <select name="collection_key" id="collection_key"><option value="">All repository collections</option>
-      {% for c in collections %}<option value="{{ c.value }}" {% if filters.get('collection_key')==c.value %}selected{% endif %}>{{ c.name }} · {{ c.path }} · {{ c.framework }}</option>{% endfor %}
-    </select></div>
-  <div class="field"><label for="runner_id">Runner</label>
-    <select name="runner_id" id="runner_id"><option value="">All visible runners</option>
-      {% for r in runners %}<option value="{{ r.id }}" {% if filters.get('runner_id')==r.id %}selected{% endif %}>{{ r.name }}</option>{% endfor %}
-    </select></div>
-  <div class="field"><label for="runtime_id">Runtime</label>
-    <select name="runtime_id" id="runtime_id"><option value="">All visible runtimes</option>
-      {% for r in runtimes %}<option value="{{ r.id }}" {% if filters.get('runtime_id')==r.id %}selected{% endif %}>{{ r.name }} ({{ r.runtime_kind }})</option>{% endfor %}
-    </select></div>
-  <div class="field"><label for="schedule_id">Schedule</label>
-    <select name="schedule_id" id="schedule_id"><option value="">All visible schedules</option>
-      {% for s in schedules %}<option value="{{ s.id }}" {% if filters.get('schedule_id')==s.id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
-    </select></div>
-  <div class="field"><label for="environment">Environment</label>
+        <div class="field"><label for="environment">Environment</label>
     <input type="text" name="environment" id="environment" value="{{ filters.get('environment','') }}"></div>
-  <div class="field"><label for="release_id">Release</label>
+      </div></div>
+      <div class="adv-group"><span class="adv-caption">Provenance</span><div class="adv-fields">
+        <div class="field"><label for="release_id">Release</label>
     <select name="release_id" id="release_id"><option value="">All visible releases</option>
       {% for r in releases %}<option value="{{ r.id }}" {% if filters.get('release_id')==r.id %}selected{% endif %}>{{ r.name }}</option>{% endfor %}
     </select></div>
-  <div class="field"><label for="user">User</label>
+        <div class="field"><label for="user">User</label>
     <input type="text" name="user" id="user" value="{{ filters.get('user','') }}" placeholder="created-by username"></div>
-  <div class="field"><label for="source_ref">Source ref</label>
+        <div class="field"><label for="source_ref">Source ref</label>
     <input type="text" name="source_ref" id="source_ref" value="{{ filters.get('source_ref','') }}"></div>
-  <div class="field"><label for="source_sha">Commit SHA</label>
+        <div class="field"><label for="source_sha">Commit SHA</label>
     <input type="text" name="source_sha" id="source_sha" value="{{ filters.get('source_sha','') }}"></div>
+      </div></div>
+    </div>
+  </details>
   {% if report_type == 'custom' %}
   <div class="field wide report-builder">
     <h2>Custom report builder</h2>
@@ -149,7 +163,9 @@
     <datalist id="cmp-values-framework">{% for value,label in frameworks %}<option value="{{ value }}" label="{{ label }}">{% endfor %}<option value="unknown" label="Unknown / unattributed"></datalist>
   </div>
   {% endif %}
-  <div class="field wide"><span class="muted"><small>Custom range uses local calendar days in your display timezone and overrides Period days when both dates are valid; maximum span 366 days. Framework attribution uses the immutable execution snapshot; framework-project filtering matches only executions created after that identity was snapshotted and never guesses overlapping historical roots. <strong>unknown</strong> trigger origin is an explicit legacy/unattributed bucket, not manual. Tag filters match only immutable snapshot tags; legacy repository-target rows without tag snapshots are disclosed and excluded from tag matches. Collection filtering uses the immutable binding/kind/path snapshot identity encoded in the selection value, not mutable inventory rows.</small></span></div>
+  <details class="filter-notes"><summary>How filtering works</summary>
+    <p class="muted"><small>Custom range uses local calendar days in your display timezone and overrides Period days when both dates are valid; maximum span 366 days. Framework attribution uses the immutable execution snapshot; framework-project filtering matches only executions created after that identity was snapshotted and never guesses overlapping historical roots. <strong>unknown</strong> trigger origin is an explicit legacy/unattributed bucket, not manual. Tag filters match only immutable snapshot tags; legacy repository-target rows without tag snapshots are disclosed and excluded from tag matches. Collection filtering uses the immutable binding/kind/path snapshot identity encoded in the selection value, not mutable inventory rows.</small></p>
+  </details>
   <div class="form-actions"><button class="button" type="submit">Preview</button>
     <button class="button secondary" type="submit" name="format" value="csv">Export CSV</button>
     <button class="button secondary" type="button" data-export-pdf

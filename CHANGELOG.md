@@ -109,6 +109,14 @@ no such release-specific references remained in the tree.
   light/dark/narrow). (0166f67f, ad54ba61)
 - **About page shows running commit and dev-mode/dirty badges** for
   truthful deployed identity. (8d6acf43)
+- **SSO administration pages aligned with the design system** — standard
+  field/button/card/table structure replaces the inconsistent raw layout.
+- **Reports filter UI modernization** — the 15 lower-frequency filters move
+  into a grouped, collapsible More filters panel (auto-opened with an active
+  count when any are applied), explanatory filtering semantics collapse into
+  a help disclosure, report metric cards render as a compact strip, and wide
+  report content owns horizontal scrolling on narrow screens instead of
+  pushing the whole document sideways.
 
 ### Added
 

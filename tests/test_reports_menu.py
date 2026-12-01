@@ -1390,6 +1390,8 @@ def test_reports_framework_filter_inputs_render(app, client, login_as):
     assert 'value="playwright" selected' in body
     assert "UI tests (playwright)" in body
     assert "never guesses overlapping historical roots" in body
+    assert '<details class="advanced-filters" open>' in body
+    assert "More filters — 1 active" in body
 
 
 def test_trigger_origin_filters_compose_raw_and_logical(app, client, login_as):
