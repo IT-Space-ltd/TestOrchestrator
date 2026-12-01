@@ -13,6 +13,8 @@ from pathlib import Path
 
 import sqlalchemy as sa
 
+from conftest import sqlite_only
+
 MIGRATIONS = str(Path(__file__).resolve().parent.parent / "migrations")
 
 
@@ -22,6 +24,7 @@ def _upgrade(app, rev="head"):
         upgrade(directory=MIGRATIONS, revision=rev)
 
 
+@sqlite_only
 def test_upgrade_from_populated_preremoval_db(tmp_path):
     # Fresh DB through the pre-removal revision — do NOT create_all, the
     # schema must come from the migrations themselves.

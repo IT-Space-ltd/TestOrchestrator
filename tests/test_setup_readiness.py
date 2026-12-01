@@ -191,6 +191,10 @@ def test_source_detail_distinguishes_remote_capability(app):
         db.session.add(rt); db.session.flush()
         readiness.record_verified(f"engine_{rt.id}",
                                   readiness._engine_fp(rt))
+        # PG enforces git_bindings_project_id_fkey — seed the project
+        # the fixture bindings reference.
+        from testorchestrator.execution import Project as _P
+        db.session.add(_P(id="p", name="rc-proj")); db.session.flush()
         b1 = GitBinding(project_id="p", name="b1", url="ssh://git@h/r.git",
                         ref="main")
         b2 = GitBinding(project_id="p", name="b2", url="https://h/r.git",

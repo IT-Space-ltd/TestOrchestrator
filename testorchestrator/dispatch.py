@@ -1426,6 +1426,18 @@ def _assign_runner(ex: Execution, runner: Runner,
     runner's slots. Both the local path (then claims PREPARING) and
     the remote/agent path (agent picks up DISPATCHED) consume the slot
     here — capacity is reserved from assignment, not launch."""
+    # Serialize capacity admission per runner: the conditional UPDATE
+    # below evaluates its active-count subquery against a statement-
+    # start snapshot under READ COMMITTED, so two dispatchers assigning
+    # different executions concurrently both count zero active and
+    # over-subscribe the runner (PostgreSQL failure mode; sqlite's
+    # single-writer lock serialized the statements and masked this).
+    # Locking the runner row FOR UPDATE makes the loser wait for the
+    # winner's commit, then evaluate against committed state.
+    (db.session.query(Runner)
+     .filter(Runner.id == runner.id)
+     .with_for_update()
+     .first())
     conds = [
         Execution.id == ex.id,
         Execution.state == ExecutionState.QUEUED,
@@ -1534,6 +1546,18 @@ def _claim_for_start(ex: Execution,
         Execution.state.in_([ExecutionState.QUEUED,
                              ExecutionState.DISPATCHED]))
     if runner is not None:
+        # Serialize capacity claims per runner: two dispatchers racing
+        # one remaining slot both evaluate the active-count subquery
+        # against pre-commit state under READ COMMITTED and could both
+        # win (sqlite never exposed this — its write lock serializes
+        # whole transactions). Locking the runner row FOR UPDATE makes
+        # the loser wait for the winner's commit and re-evaluate
+        # against committed state. No-op on sqlite (no row locking),
+        # where the file lock already provides the serialization.
+        (db.session.query(Runner)
+         .filter(Runner.id == runner.id)
+         .with_for_update()
+         .first())
         q = q.filter(_active_count_subquery(runner, ex.id)
                      < _runner_cap(runner))
         rt = (db.session.get(RuntimeConnection, ex.runtime_id)

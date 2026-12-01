@@ -15,6 +15,7 @@ import pytest
 from testorchestrator import dispatch
 from testorchestrator.extensions import db
 from testorchestrator.settings import Setting
+from conftest import sqlite_only
 
 
 class _StopLoop(Exception):
@@ -85,6 +86,7 @@ def _db_path(app):
     return app.config["SQLALCHEMY_DATABASE_URI"].replace("sqlite:///", "")
 
 
+@sqlite_only
 def test_uncommitted_worker_write_does_not_starve_other_writers(app):
     """A left-open write txn blocks other connections; releasing the
     session (as the loop's finally does) frees the lock immediately."""
@@ -112,6 +114,7 @@ def test_uncommitted_worker_write_does_not_starve_other_writers(app):
         free.close()
 
 
+@sqlite_only
 def test_committed_work_survives_session_release(app):
     """Cleanup must not undo intended commits: durable state written by
     a cycle stays written after remove()."""
@@ -127,6 +130,7 @@ def test_committed_work_survives_session_release(app):
         conn.close()
 
 
+@sqlite_only
 def test_real_worker_once_leaves_no_blocker_after_release(app):
     """Run the real worker_once (licence-bypassed), then the
     loop's release — another connection must write without contention."""

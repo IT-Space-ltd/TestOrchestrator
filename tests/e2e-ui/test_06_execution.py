@@ -145,7 +145,18 @@ def _seed_items():
     install. User actions remain browser-driven; this seeds test data
     only (documented in the suite README).
     """
-    if APP_HOST:
+    if os.environ.get("TO_SEED_LOCAL"):
+        # frozen-artifact arrangement: the install is a PyInstaller
+        # binary on THIS host (no importable application tree), so the
+        # seed runs as a pure-sqlite3 script against the instance
+        # database — no application imports anywhere in the path.
+        env = dict(os.environ)
+        env.setdefault("TO_SEED_ENV_FILE", APP_ENV_FILE)
+        r = subprocess.run(
+            ["python3", str(Path(__file__).with_name(
+                "host_seed_frozen.py"))],
+            capture_output=True, text=True, timeout=60, env=env)
+    elif APP_HOST:
         cp = subprocess.run(
             ["scp", "-i", APP_KEY, "-o", "BatchMode=yes",
              "-o", "StrictHostKeyChecking=accept-new",

@@ -549,6 +549,8 @@ class TestLogExportZone:
 
 
 class TestMigration:
+    @sqlite_only
+
     def test_upgrade_populates_utc_default(self, tmp_path):
         """Alembic path: a pre-column DB gains users.timezone='UTC'."""
         import sqlalchemy as sa

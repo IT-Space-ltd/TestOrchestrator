@@ -134,10 +134,17 @@ def _row_dict(row):
 
 
 def _db_revision() -> str:
+    # The revision probe runs inside a SAVEPOINT: when alembic_version
+    # is absent (create_all harnesses, pre-migration installs) the error
+    # rolls back only the savepoint. Without it PostgreSQL aborts the
+    # whole outer transaction and every subsequent statement in the
+    # backup request fails with InFailedSqlTransaction — sqlite never
+    # exposed this because it has no abort-on-error transaction state.
+    from sqlalchemy import text
     try:
-        from sqlalchemy import text
-        row = db.session.execute(
-            text("SELECT version_num FROM alembic_version")).first()
+        with db.session.begin_nested():
+            row = db.session.execute(
+                text("SELECT version_num FROM alembic_version")).first()
         return row[0] if row else "unknown"
     except Exception:
         return "unknown"

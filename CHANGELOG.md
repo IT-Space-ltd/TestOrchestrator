@@ -44,6 +44,43 @@ no such release-specific references remained in the tree.
   but never written to web.env, silently reverting custom-port installs
   to 443. Now persisted like the legacy installer. (0b9a81da)
 
+- **Backup creation poisoned its own transaction on PostgreSQL.** The
+  alembic-revision probe inside the backup payload builder swallowed
+  errors with a bare except — harmless on SQLite, but on PostgreSQL any
+  probe failure aborts the whole transaction, so every subsequent
+  statement in the backup request failed with InFailedSqlTransaction
+  and no .tobackup could be created. The probe now runs inside a
+  savepoint so failure rolls back only itself.
+- **Runner capacity could be over-subscribed on PostgreSQL (critical
+  concurrency).** The atomic assignment/claim conditional UPDATEs
+  evaluate their active-count subquery against a statement-start
+  snapshot under READ COMMITTED: two dispatchers racing one remaining
+  slot on different executions both counted zero active and both won,
+  then deadlocked each other's launch claims. SQLite's single-writer
+  lock had serialized the statements and masked this entirely. Capacity
+  admission now locks the runner row FOR UPDATE first, so the loser
+  waits for the winner's commit and re-evaluates against committed
+  state; verified by the multi-process contention suite passing on
+  PostgreSQL 18.
+- **Frozen installer never shipped the worker-download assets.**
+  `toctl install` copied only app/, 3rdparty/ and deploy/ — packaging/
+  (Windows worker installer, Linux worker tarball, corresponding
+  sources) never reached installed payloads, so the Admin-UI worker
+  download rendered the not-bundled state on every frozen install.
+- **Packaging asset resolution was not layout-aware.** The download
+  routes looked for packaging/ only beside the application package —
+  correct for source-tree installs, never correct for the frozen
+  onedir layout (app/_internal/testorchestrator). Resolution now
+  searches upward through the install-layout candidates.
+- **PostgreSQL verification-fixture portability, batch 2.** Report
+  serving, secret-scope acceptance, reporting-labs and setup-readiness
+  fixtures seed real parent project/runner rows instead of dangling
+  identifiers PostgreSQL rightfully rejects; inherently sqlite-scoped
+  tests (raw sqlite3 driver concurrency semantics, sqlite-file update
+  backup requirements, sqlite-file migration inspection) are honestly
+  classified sqlite_only and skip in PG verification mode rather than
+  being rewritten to fake portability.
+
 ### Added (verification batch)
 - **SSO & authentication admin UI** — full provider management surface
   with honest working/unfinished provider badges, session-aware preview.

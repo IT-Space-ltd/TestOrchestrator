@@ -422,7 +422,11 @@ def test_rlabs_project_scope_denial(client, login_as, app, tmp_path):
     with app.app_context():
         ex = db.session.get(Execution, ex_id)
         rl.generate_for(ex)
-        ex.project_id = "denied-project"
+        # PG enforces executions_project_id_fkey — the denial target
+        # must be a real project row (denial scope math is unchanged).
+        denied = Project(name="denied-project")
+        db.session.add(denied); db.session.flush()
+        ex.project_id = denied.id
         u = User.query.filter_by(username="tester").first()
         u.allowed_projects = _j.dumps(["other-project"])
         db.session.commit()

@@ -1,0 +1,31 @@
+PASS frozen-https-login — HTTP 200
+PASS frozen-dispatch-worker — 3011978
+3011984
+3018666
+PASS frozen-web-process — 2998089
+2998095
+3018668
+PASS bb-master-rest — 4 workers known
+PASS bb-worker-to-local — connected
+PASS bb-worker-to-ssh-dispatcher — connected
+PASS bb-pb-port-9989
+PASS vm-ssh-reachable — to-worker
+PASS vm-kre — /opt/fake-kre/katalonc
+PASS vm-fake-node — /opt/fake-node/npx
+PASS vm-robot-python — /opt/robot-venv/bin/python
+PASS vm-fixture-copy — /var/lib/testorchestrator/fixture/Fixture.prj
+PASS vm-reaches-host-pb
+PASS fixture-dir — /tmp/to-fixture-repo
+PASS fixture-master-ref — ccd3ff99a195
+PASS fixture-file:Fixture.prj
+PASS fixture-file:Test Cases/TC1.tc
+PASS fixture-file:Test Suites/TS1.ts
+PASS fixture-file:Test Suites/TSC1.tsc
+PASS fixture-file:pytest/test_smoke.py
+PASS fixture-file:robot_tests/smoke.robot
+PASS fixture-file:specs/smoke.spec.js
+PASS fixture-file:e2e/cy.cy.js
+PASS db-schema-migrated — 43 tables
+PASS db-alembic-head — f3a4b5c6d7e8
+
+PREFLIGHT-ALL-PASS

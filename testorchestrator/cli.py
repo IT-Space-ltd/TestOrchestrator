@@ -345,7 +345,11 @@ def cmd_install(args) -> int:
         # 1) payload copy — rerun-safe (files overwrite, symlinks kept)
         if app_src.is_dir():          # the onedir -> payload/app
             _copy_tree(app_src, payload / "app")
-        for item in ("3rdparty", "deploy"):
+        # packaging/ carries the downloadable worker assets (Windows
+        # .exe, Linux worker tarball, corresponding sources) — without
+        # it every frozen install rendered the not-bundled state and
+        # the Admin-UI worker download 404'd.
+        for item in ("3rdparty", "deploy", "packaging"):
             src = pkg / item
             if src.is_dir():
                 _copy_tree(src, payload / item)

@@ -1127,7 +1127,7 @@ def _bb_worker_installer_asset() -> dict | None:
     link (§3 of the replacement contract)."""
     import hashlib
     from pathlib import Path
-    d = (Path(current_app.root_path).parent / "packaging" / "windows")
+    d = (_packaging_root() / "windows")
     for p in sorted(d.glob("TestOrchestrator-Buildbot-Worker-Setup-"
                            "*.exe")):
         h = hashlib.sha256()
@@ -1140,6 +1140,24 @@ def _bb_worker_installer_asset() -> dict | None:
                 "version": ver.group(1) if ver else "?",
                 "sha256": h.hexdigest()}
     return None
+
+
+def _packaging_root():
+    """Locate the packaging/ asset dir across install layouts.
+
+    Source-tree/non-frozen: <payload>/packaging (root_path is
+    <payload>/testorchestrator). Frozen onedir: root_path is
+    <payload>/app/_internal/testorchestrator, so packaging sits two
+    levels further up at <payload>/packaging. Without the upward
+    search frozen installs never render the worker download assets —
+    the portal looked only beside the package directory."""
+    from pathlib import Path as _P
+    base = _P(current_app.root_path).parent
+    candidates = [base, base.parent, base.parent.parent]
+    for cand in candidates:
+        if (cand / "packaging").is_dir():
+            return cand / "packaging"
+    return base / "packaging"
 
 
 @system_bp.route("/infrastructure/buildbot-worker-installer/"
@@ -1155,8 +1173,7 @@ def buildbot_worker_installer_download(filename):
             r"TestOrchestrator-Buildbot-Worker-Setup-"
             r"\d+\.\d+\.\d+(-UNSIGNED)?\.exe", filename):
         abort(404)
-    path = (Path(current_app.root_path).parent
-            / "packaging" / "windows" / filename)
+    path = (_packaging_root() / "windows" / filename)
     if not path.exists():
         abort(404)
     return send_file(path, as_attachment=True,
@@ -1168,7 +1185,7 @@ def _bb_linux_worker_asset() -> dict | None:
     offline wheel closure (py3.10-3.12) in one tarball."""
     import hashlib
     from pathlib import Path
-    d = (Path(current_app.root_path).parent / "packaging" / "windows")
+    d = (_packaging_root() / "windows")
     for p in sorted(d.glob("TestOrchestrator-Buildbot-Worker-*"
                            "-linux-x86_64.tar.gz")):
         h = hashlib.sha256()
@@ -1193,8 +1210,7 @@ def buildbot_worker_linux_download(filename):
             r"TestOrchestrator-Buildbot-Worker-\d+\.\d+\.\d+"
             r"-linux-x86_64\.tar\.gz", filename):
         abort(404)
-    path = (Path(current_app.root_path).parent
-            / "packaging" / "windows" / filename)
+    path = (_packaging_root() / "windows" / filename)
     if not path.exists():
         abort(404)
     return send_file(path, as_attachment=True,
@@ -1206,7 +1222,7 @@ def _bb_sources_asset() -> dict | None:
     GPLv2 §3(a) delivery: source accompanies the binary download."""
     import hashlib
     from pathlib import Path
-    d = (Path(current_app.root_path).parent / "packaging" / "windows")
+    d = (_packaging_root() / "windows")
     for p in sorted(d.glob("TestOrchestrator-Buildbot-Sources-*"
                            ".tar.gz")):
         h = hashlib.sha256(p.read_bytes()).hexdigest()
@@ -1226,8 +1242,7 @@ def buildbot_sources_download(filename):
     if not re.fullmatch(r"TestOrchestrator-Buildbot-Sources-"
                         r"\d+\.\d+\.\d+\.tar\.gz", filename):
         abort(404)
-    path = (Path(current_app.root_path).parent
-            / "packaging" / "windows" / filename)
+    path = (_packaging_root() / "windows" / filename)
     if not path.exists():
         abort(404)
     return send_file(path, as_attachment=True,

@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from testorchestrator import updater
+from conftest import sqlite_only
 
 
 @pytest.fixture()
@@ -95,6 +96,7 @@ def test_recover_missing_backup_is_actionable(tmp_path):
         updater.recover(tmp_path / "none.tar", tmp_path)
 
 
+@sqlite_only
 def test_checkpoint_resume_reports_prior_stage(app, tmp_path, keypair):
     key, pub = keypair
     b = _bundle(tmp_path, key, {"payload/app.py": b"v2"},
@@ -121,6 +123,7 @@ def test_drain_and_health(app, monkeypatch):
         assert updater.health_check(app) in (True, False)
 
 
+@sqlite_only
 def test_interrupted_update_recovery_decision(app, tmp_path, keypair):
     """Crash-after-stage scenario: checkpoint says 'staged' and recovery
     restores the backed-up STATE (DB + instance + certs) — payload

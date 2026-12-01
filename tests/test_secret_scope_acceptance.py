@@ -29,6 +29,12 @@ from conftest import login
 
 
 def _runtime(rt_id="rt1", runner_id="rn1", ref="k", allowed="[]"):
+    # PG enforces runtime_connections_runner_id_fkey — seed the runner
+    # rows the fixture references (sqlite tolerated the dangling ids).
+    for rid in (runner_id,):
+        if db.session.get(Runner, rid) is None:
+            db.session.add(Runner(id=rid, name=rid))
+            db.session.flush()
     return RuntimeConnection(
         id=rt_id, name="t", runner_id=runner_id, transport="local",
         executable_path="/x", credential_ref=ref, runtime_kind="kre",

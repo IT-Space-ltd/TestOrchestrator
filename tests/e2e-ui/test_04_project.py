@@ -1,4 +1,5 @@
 """Flow 4 — project, git source, credential, secret masking."""
+import os
 import re
 from playwright.sync_api import expect
 
@@ -78,7 +79,8 @@ def test_vm_e2e_project_binding_and_real_sync(admin_page):
         bform = page.locator("#panel-bindings form.add-form").last
         bform.locator("input[name=name]").fill("vm-bind")
         bform.locator("input[name=url]").fill(
-            "file:///var/lib/testorchestrator/fixture")
+            os.environ.get("TO_E2E_FIXTURE_URL",
+                        "file:///var/lib/testorchestrator/fixture"))
         bform.locator("input[name=ref]").fill("master")
         bform.locator("button[type=submit]").click()
         page.wait_for_load_state("load")
