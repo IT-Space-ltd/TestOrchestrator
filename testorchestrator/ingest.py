@@ -237,6 +237,11 @@ def ingest_results():
     )
     db.session.add(ex)
     db.session.flush()  # id before evidence write
+    # Backfill guard: junit timestamps are build-time, not arrival-time —
+    # a delayed push may finish earlier than the rollup watermark, which
+    # must rewind or reports would silently never count this run.
+    from .reporting.rollup import rewind_watermark_for
+    rewind_watermark_for(ex.finished_at)
 
     # evidence: the pushed xml IS the evidence — write it into durable
     # storage and manifest it exactly like copied import evidence.

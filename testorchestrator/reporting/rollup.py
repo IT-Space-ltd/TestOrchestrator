@@ -131,6 +131,38 @@ def _recompute_chain(root, members) -> int:
     return 1
 
 
+def rewind_watermark_for(finished_at):
+    """Rewind the rollup watermark when a terminal execution is written
+    with a finish time EARLIER than the current watermark.
+
+    CI ingestion and imports are backfill-capable: junit timestamps are
+    build-time, not arrival-time, so a delayed push can carry a finish
+    time the watermark already advanced past. Without the rewind such a
+    row would never match the watermark filter — reports would silently
+    drop it forever, not just delay it. The rewind is inclusive (empty id
+    sorts before every hex id) and safe: boundary rows are recomputed
+    idempotently, so reprocessing never corrupts, only redoes work."""
+    if finished_at is None:
+        return
+    from .. import settings as settings_mod
+    wm = settings_mod.get(WATERMARK_KEY, "")
+    if not wm:
+        return
+    try:
+        wm_dt = datetime.fromisoformat(wm)
+    except ValueError:
+        return  # corrupt watermark already triggers a full rebuild
+    fin = finished_at
+    # compare like-for-like: sqlite strips tzinfo, postgres keeps it
+    if (fin.tzinfo is None) != (wm_dt.tzinfo is None):
+        fin = fin.replace(tzinfo=None) if fin.tzinfo else fin
+        wm_dt = wm_dt.replace(tzinfo=None) if wm_dt.tzinfo else wm_dt
+    if fin < wm_dt:
+        settings_mod.set(WATERMARK_KEY, fin.isoformat())
+        settings_mod.set(WATERMARK_ID_KEY, "")
+        db.session.commit()
+
+
 def refresh_report_rollups(batch_size: int = BATCH_SIZE) -> int:
     """Process one bounded batch; safe to call every worker tick.
 

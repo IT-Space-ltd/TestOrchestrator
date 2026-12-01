@@ -230,3 +230,48 @@ def test_rollup_migration_upgrade_downgrade(tmp_path):
             "SELECT name FROM sqlite_master WHERE type='table'"))}
         assert "report_run_rollups" not in tables
         assert "report_schedules" in tables   # prior slice survives
+
+
+def test_out_of_order_backfill_not_lost(app, client=None):
+    """Regression: a terminal execution written with finished_at EARLIER than
+    the rollup watermark (backfilled CI ingestion) must still be rolled up.
+    Before the fix the watermark had already advanced past it, so reports
+    silently never counted the run — permanent loss, not delay."""
+    with app.app_context():
+        from testorchestrator.reporting.rollup import rewind_watermark_for
+        p = _project()
+        now = datetime.now(timezone.utc)
+        admin = User.query.filter_by(username="admin").one()
+        late = _exec(p, now - timedelta(hours=1), outcome=Outcome.PASSED)
+        db.session.commit()
+        refresh_report_rollups()
+        # watermark now past any earlier finish time — then a backfilled
+        # execution arrives out of order through a write path that notifies
+        early = _exec(p, now - timedelta(hours=5), outcome=Outcome.FAILED)
+        db.session.flush()
+        rewind_watermark_for(early.finished_at)
+        db.session.commit()
+        refresh_report_rollups()
+        rolled = _trend(admin, {"days": "30"}, rollup_allowed=True)
+        live = _trend(admin, {"days": "30"}, rollup_allowed=False)
+        assert rolled["total"] == 2
+        assert rolled["rows"] == live["rows"]
+
+
+def test_rewind_watermark_for_noop_when_newer_or_unset(app):
+    with app.app_context():
+        from testorchestrator import settings as settings_mod
+        from testorchestrator.reporting.rollup import (WATERMARK_KEY,
+                                                       rewind_watermark_for)
+        now = datetime.now(timezone.utc)
+        # no watermark yet: nothing to rewind
+        rewind_watermark_for(now)
+        assert not settings_mod.get(WATERMARK_KEY, "")
+        # newer finish: watermark untouched
+        settings_mod.set(WATERMARK_KEY, now.isoformat())
+        db.session.commit()
+        rewind_watermark_for(now + timedelta(hours=1))
+        assert settings_mod.get(WATERMARK_KEY, "") == now.isoformat()
+        # older finish: rewound inclusively (empty id sorts before all)
+        rewind_watermark_for(now - timedelta(hours=2))
+        assert settings_mod.get(WATERMARK_KEY, "") < now.isoformat()

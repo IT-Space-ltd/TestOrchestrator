@@ -675,6 +675,10 @@ def _create_execution(project, session, cand, pi, user) -> Execution:
         }))
     db.session.add(ex)
     db.session.flush()                    # id before evidence copy
+    # Backfill guard — see ingest.py: junit timestamps are build-time, so
+    # an imported run can finish before the rollup watermark.
+    from .reporting.rollup import rewind_watermark_for
+    rewind_watermark_for(ex.finished_at)
     report_dir = _copy_evidence(pi, ex.id)
     ex.report_dir = str(report_dir)
     ex.workspace_path = str(report_dir.parent)
