@@ -117,6 +117,10 @@ no such release-specific references remained in the tree.
   a help disclosure, report metric cards render as a compact strip, and wide
   report content owns horizontal scrolling on narrow screens instead of
   pushing the whole document sideways.
+- **Administration navigation is a persistent accordion** — the former Admin
+  section is renamed Administration, closed by default instead of forced open
+  on every page load, carries a visible expand/collapse indicator, and remembers
+  the user's open/closed choice across navigation.
 
 ### Added
 

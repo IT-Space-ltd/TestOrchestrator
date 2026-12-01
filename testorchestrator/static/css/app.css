@@ -483,10 +483,19 @@ pre.example {
 
 /* Admin submenu in sidebar */
 .nav-sub summary {
-  display: block; padding: 0.4rem 1.2rem; cursor: pointer;
+  display: flex; align-items: center; gap: 0.35rem;
+  padding: 0.4rem 1.2rem; cursor: pointer;
   color: var(--sidebar-fg); font-weight: 600;
-  list-style-position: inside;
+  list-style: none;
 }
+.nav-sub summary::-webkit-details-marker { display: none; }
+.nav-sub summary::after {
+  content: "▸";
+  display: inline-block;
+  margin-left: auto;
+  transition: transform 0.12s ease-out;
+}
+.nav-sub[open] summary::after { transform: rotate(90deg); }
 .nav-sub summary:hover, .nav-sub summary:focus-visible {
   background: rgba(255,255,255,0.08);
 }

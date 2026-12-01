@@ -182,7 +182,21 @@ class TestNavPlacement:
         assert "Third-party notices &amp; licences" in body
         assert body.index("Audit") < body.index("Third-party notices")
         # top-level duplicate gone: entry no longer before Projects link
-        assert body.index("Executions</a>") < body.index("Admin")
+        assert body.index("Executions</a>") < body.index("Administration")
+
+    def test_administration_menu_is_collapsible_and_not_forced_open(self, client, login_as):
+        login_as("admin")
+        body = client.get("/").data.decode()
+        assert '<details class="nav-sub" data-nav-admin>' in body
+        assert '<details class="nav-sub" data-nav-admin open' not in body
+        assert "<summary>Administration</summary>" in body
+
+    def test_administration_menu_open_state_renders_from_preference_cookie(self, client, login_as):
+        login_as("admin")
+        client.set_cookie("to_admin_nav_open", "1")
+        body = client.get("/").data.decode()
+        assert '<details class="nav-sub" data-nav-admin open>' in body
+        client.set_cookie("to_admin_nav_open", "", expires=0)
 
     def test_notices_still_accessible_to_non_admin(self, client, login_as):
         login_as("tester")

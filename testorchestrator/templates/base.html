@@ -25,8 +25,8 @@
         <li><a href="{{ url_for('portal.reports') }}">Reports</a></li>
         {% if current_user.is_admin %}
         <li>
-          <details class="nav-sub" open>
-            <summary>Admin</summary>
+          <details class="nav-sub" data-nav-admin{% if request.cookies.get('to_admin_nav_open') == '1' %} open{% endif %}>
+            <summary>Administration</summary>
             <ul class="nav-sub-list">
               <li><a href="{{ url_for('system.settings_home') }}">Settings</a></li>
               <li><a href="{{ url_for('system.system_health') }}">Health &amp; services</a></li>
