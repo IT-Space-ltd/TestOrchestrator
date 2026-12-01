@@ -67,3 +67,23 @@ Host disk free: see session reports (~74 GiB before provisioning).
   failure details were never emitted (pytest -q prints at end). The
   daemon cannot be restarted without sudo; PG lane evidence is BLOCKED
   on `sudo snap restart multipass.multipassd` (or systemctl equivalent).
+
+## Installed-package verification arrangement (checkpoint 0b9a81da)
+Frozen payload testorchestrator-2.8.0rc1-linux-x86_64-frozen-0b9a81da
+built from exact commit 0b9a81da, installed unprivileged to /tmp/to-inst
+(payload/data/config separated), migrations ran to head inside the
+frozen install. TWO real frozen-path defects found and fixed by this
+arrangement: (1) toctl web never started the Cheroot public HTTPS tier
+(b3a391ea); (2) --https-port never persisted to web.env (501e2496/head
+region). Post-fix verification: production topology live — public HTTPS
+:8443 returns 200, loopback waitress :18080, redirect :8080 — all from
+the frozen artifact, non-root.
+First e2e-ui chromium leg against https://localhost:8443: 25 passed,
+21 failed in 13min. Failure attribution: the failures cluster in
+execution/framework/discovery/worker legs (test_06_execution,
+framework_cell matrix, probe_runtimes, katalon sync) — the arrangement
+ran ONLY toctl web: no dispatch worker, no buildbot, no ssh/local
+workers, no framework inventory seeding. These are arrangement-gaps,
+not established product defects; login/users/settings/project/reports
+legs pass. Re-run with toctl worker + seeded infra is outstanding.
+Firefox leg not yet run.
