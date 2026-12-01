@@ -113,3 +113,22 @@ filters-narrow, filters-dark, filters-dark-focus PNGs.
 5. The demo instance runs SQLite via create_all rather than the migration
    path — a dev-harness artifact documented in the ledger; production
    installs migrate.
+
+## Follow-up findings (2026-12-01, verification batch)
+
+### New defect found and fixed: rollup watermark loses backfilled ingestions
+During known-input validation a real data-correctness defect surfaced: the
+report rollup watermark advances by finished_at, but junit timestamps are
+build-time, so a delayed/backfilled CI push finishing earlier than the
+watermark was silently never counted in reports — permanent loss. An earlier
+"pass-rate matches" observation was invalidated as evidence: seeds and the
+known-input fixture both happened to be 66.7%; case_skipped=0 exposed the
+fixture's absence. Fixed in `d1b438a7` (rewind on out-of-order writes, wired
+into ingestion + import paths). Owner-instance proof: manual rewind repaired
+the lost fixture (10 rows, skipped=1); a fresh backfilled push finished 07:00
+was then counted automatically (11 rows, 21p/10f/1s exact arithmetic).
+
+### Test-order pollution fixed
+`c82c2621`: P-a backend config tests poisoned process-global Config via
+importlib.reload — three serial-only failures (database status x2, installer
+sigint) shared this single root cause. No test was loosened; hygiene fixed.
