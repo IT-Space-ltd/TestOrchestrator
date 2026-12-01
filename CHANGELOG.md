@@ -80,6 +80,22 @@ no such release-specific references remained in the tree.
   backup requirements, sqlite-file migration inspection) are honestly
   classified sqlite_only and skip in PG verification mode rather than
   being rewritten to fake portability.
+- **Agentless SSH execution impossible on frozen installs (critical
+  frozen defect, three compounding causes).** (1) The buildbot ssh
+  factory invokes the dispatcher as `<python> to_ssh_exec.py <spec>`
+  with sys.executable as the python — in the frozen build sys.executable
+  IS the toctl binary, whose argparse rejected the script path with a
+  usage error (rc=2) on every ssh dispatch and probe. toctl now honours
+  the python-interpreter surrogate convention: a first argument that is
+  an existing .py file executes as a script with the remaining argv.
+  (2) scripts/to_ssh_exec.py was never shipped into the frozen onedir
+  layout, so the dispatcher path the portal computes did not exist
+  inside _internal. (3) paramiko — a declared requirements.txt
+  dependency and the ssh dispatcher's transport — was missing from the
+  PyInstaller spec's collected packages, so the frozen bundle could not
+  import it. Found by the installed-package e2e arrangement: ssh
+  probes finished with no markers and every agentless execution failed
+  at launch.
 
 ### Added (verification batch)
 - **SSO & authentication admin UI** — full provider management surface

@@ -14,6 +14,7 @@ flask CLI, no venv. install.sh and systemd units call `toctl`.
 """
 
 import argparse
+import os
 import sys
 
 
@@ -484,6 +485,17 @@ def _copy_tree(src, dst) -> None:
 
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    # Python-interpreter surrogate: dispatch passes sys.executable as
+    # the "python" for helper scripts (to_ssh_exec.py et al.) — in the
+    # frozen build sys.executable IS this binary, so `toctl script.py
+    # args...` must behave like `python script.py args...` or every
+    # agentless-SSH execution fails with an argparse usage error.
+    if argv and argv[0].endswith(".py") and os.path.isfile(argv[0]):
+        import runpy
+        script = argv[0]
+        sys.argv = [script] + argv[1:]
+        runpy.run_path(script, run_name="__main__")
+        return 0
     extra = []
     if argv and argv[0] == "worker":
         # forwarded verbatim to the flask worker command — argparse

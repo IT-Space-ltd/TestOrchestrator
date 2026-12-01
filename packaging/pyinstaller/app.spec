@@ -15,13 +15,18 @@ for pkg in ("testorchestrator", "flask", "flask_wtf", "wtforms",
             "cryptography", "cffi", "argon2", "mako.template",
             "itsdangerous", "blinker", "markupsafe", "pycparser",
             "typing_extensions", "fpdf", "PIL", "fontTools",
-            "docx", "lxml", "openpyxl", "et_xmlfile"):
+            "docx", "lxml", "openpyxl", "et_xmlfile",
+            "paramiko", "bcrypt", "nacl"):
     try:
         d, b, h = collect_all(pkg)
         datas += d; binaries += b; hiddenimports += h
     except Exception:
         pass
 # Source-tree package: hook collection skips it — ship data explicitly.
+# scripts/to_ssh_exec.py is invoked BY PATH as the agentless-SSH
+# dispatcher (sys.executable surrogate) — it must exist as a real file
+# under _internal/scripts in the frozen layout.
+datas.append((os.path.join(ROOT, "scripts", "to_ssh_exec.py"), "scripts"))
 for src, dest in (("testorchestrator/templates","testorchestrator/templates"),
                   ("testorchestrator/static","testorchestrator/static"),
                   ("testorchestrator/export_assets","testorchestrator/export_assets"),
