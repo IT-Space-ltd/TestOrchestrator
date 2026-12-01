@@ -28,8 +28,9 @@
 
 ## Honest limits
 - sqlite remains the default/single-instance backend; PostgreSQL is the
-  supported multi-user backend. There is no runtime backend switcher —
-  backend selection is deployment-time configuration.
+  supported multi-user backend. Existing SQLite installations migrate
+  through the administrator-controlled migration workflow and an explicit,
+  restart-bound activation step. There is no silent live backend flip.
 - Test-suite PG execution uses per-test schemas in a shared test database
   (test-environment facility, never product code).
 

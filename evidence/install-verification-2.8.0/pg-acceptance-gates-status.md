@@ -1,11 +1,12 @@
 # PostgreSQL acceptance gates — status (2026-12-01)
 
-## Owner scope decision (docs/release-plan-2.8.0-sso-collections-utt.md, 2026-11-30)
-Option (a) CONFIRMED: PG is experimental-but-installable in 2.8.0 —
-slices P-a (driver/pool), P-b (migration chain), P-d (pg_dump backup/restore)
-only. P-e (SQLite→PG migration tool) is explicitly deferred to 2.8.x.
-The in-product labeling stays "experimental" until backup, restore AND the
-migration tool are all proven.
+## Current owner scope decision (consolidated instructions, superseding 2026-11-30)
+Full PostgreSQL support is required in 2.8.0, including the
+SQLite→PostgreSQL migration implementation, administrator UI workflow,
+explicit activation and end-to-end verification. The earlier
+experimental-but-installable/deferred-to-2.8.x decision is withdrawn and
+must not be used as acceptance scope. PostgreSQL is not release-accepted
+until the migration workflow and all required evidence exist.
 
 ## Gate outcomes
 - PG13 lane: full alembic migration chain to head (43 tables) — VERIFIED,
@@ -21,7 +22,8 @@ migration tool are all proven.
 - Backup/restore: product CLI backup+recover roundtrip on the frozen artifact
   (backup-restore-checks.log); pg_dump 13->18 cross-version chain verified
   (policy doc); offline-updater backup deliberately sqlite-scoped.
-- SQLite→PG migration tool: DOES NOT EXIST in 2.8.0 scope per the owner
-  decision — no proof can be produced; this is exactly why the in-product
-  labeling must remain "experimental". Full PG support is NOT established
-  and not claimed.
+- SQLite→PG migration tool and UI workflow: REQUIRED for 2.8.0 but NOT
+  yet implemented/proven at the time of this evidence snapshot. This is
+  an open release blocker, not an accepted deferral. Full PG support is
+  NOT established and must not be claimed until the shared CLI/UI migration
+  implementation, explicit activation and post-cutover verification pass.

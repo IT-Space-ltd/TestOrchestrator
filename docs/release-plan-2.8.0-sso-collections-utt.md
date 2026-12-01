@@ -271,27 +271,27 @@ has no downgrade path here either, documented identically.
 - **P-f: log-export high-water redesign** (small-medium).
 - **P-g: evidence: e2e-ui PG leg + concurrency proofs** (medium).
 
-### P9. Risk assessment for the mid-December 2026 target
+### P9. Current owner scope and schedule risk
 
 Reading "2019-12" as the 2026-12-19 window. Honest assessment: **full
 item P inside 2.8.0 by that date is high-risk.** P-c is the classic
-long-tail item — the PG experimental runs already showed 62+8 failures
-needing categorization, and the long tail of dialect behavior (JSONB
-query planning, tz edge cases, lock semantics under real concurrency)
-does not compress. Recommended posture options for the owner:
-(a) scope item P for 2.8.0 as P-a + P-b + P-d only — installation and
-backup/restore supported, migration tool and full suite evidence slip
-to 2.8.x — labelled "experimental" in-product exactly as today;
-(b) full P in 2.8.0 with the release date slipping as required;
-(c) full P with scope cut elsewhere (I4–I9 stand-ins are the
-pre-identified slack). Recommendation: (a) — PG experimental-but-
-installable in 2.8.0, supported in 2.8.x — because the four other items
-are user-visible commitments already in motion.
+long-tail item — earlier PG verification runs exposed dialect,
+concurrency and migration-chain failures whose long tail does not
+compress.
 
-**OWNER DECISION 2026-11-30: option (a) confirmed** — PG is experimental
-but installable in 2.8.0 (slices P-a, P-b, P-d only). Full support in
-2.8.x. It must not be labeled supported until backup, restore AND the
-migration tool are proven — in-product labeling stays "experimental".
+**SUPERSEDED OWNER DECISION:** the 2026-11-30 option-(a) decision quoted
+in earlier revisions of this plan — experimental-but-installable PG in
+2.8.0 with the migration tool deferred to 2.8.x — was explicitly
+withdrawn by the consolidated owner instructions. It is retained here
+only as decision history and no longer governs scope.
+
+**CURRENT OWNER DECISION:** full PostgreSQL support is in 2.8.0,
+including the administrator UI workflow for connection/schema
+preparation, SQLite-to-PostgreSQL migration using the shared migration
+implementation, explicit activation, verification and restart handling.
+No part of PostgreSQL support or its migration tool may be deferred to
+2.8.x. The schedule risk remains and must be reported honestly; it is
+not a reason to narrow the agreed scope.
 
 ## 5. Tool-based layered security review (owner-defined 2026-11-30)
 

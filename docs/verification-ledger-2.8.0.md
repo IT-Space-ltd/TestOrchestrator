@@ -1,5 +1,10 @@
 # 2.8.0 verification ledger
 
+**PostgreSQL scope supersession note:** historical entries below may
+reference the withdrawn 2026-11-30 experimental/deferred-to-2.8.x scope.
+They remain accurate as historical evidence, but current acceptance scope
+is full PostgreSQL support in 2.8.0, including migration and activation.
+
 Environment actions on disposable VMs during 2.8.0 verification. Rule: ask
 the owner before deleting anything, even with a snapshot.
 

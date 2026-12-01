@@ -1,5 +1,10 @@
 # PostgreSQL verification — fresh-VM full suite, head 3e9b4c0e
 
+> Scope note: this is historical verification evidence. References to
+> PostgreSQL as experimental reflect the owner decision in force at that
+> time; that decision was later withdrawn. Current 2.8.0 acceptance scope
+> is full PostgreSQL support including migration and activation.
+
 Date: 2026-11-30. Environment: `to-verify-linux` (multipass, Ubuntu 26.04.1,
 PostgreSQL 18.6, psycopg 3.2.9 test-only, Python 3.12.16 venv owned by the
 test user). Invocation per owner pattern: `pytest tests/ -p no:cacheprovider
