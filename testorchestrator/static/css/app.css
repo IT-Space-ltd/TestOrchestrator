@@ -1360,3 +1360,71 @@ details.adv-card ul { margin-top: .6rem; }
   border-radius: 4px;
   font-size: 0.9em;
 }
+
+
+/* ---- Reports filter bar readability overhaul (owner-reported) ----
+   The previous flex/end-aligned layout squashed fields together:
+   inputs and selects sized inconsistently (width:100% on inputs only),
+   labels crowded, placeholders clipped, no visible focus ring. Now a
+   consistent grid with uniform control sizing and clear focus states. */
+.filter-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: 0.75rem 1rem;
+  align-items: start;
+  margin: 0.75rem 0;
+}
+.filter-bar .field { margin-bottom: 0; min-width: 0; }
+.filter-bar .field label {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-weight: 600;
+  font-size: 0.85rem;
+  color: var(--text);
+}
+.filter-bar input:not([type=radio]):not([type=checkbox]):not([type=file]),
+.filter-bar select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  line-height: 1.35;
+  min-height: 2.2rem;
+}
+.filter-bar select {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.filter-bar input::placeholder {
+  color: var(--muted);
+  opacity: 1;  /* firefox otherwise fades placeholders below contrast */
+}
+.filter-bar input:focus-visible,
+.filter-bar select:focus-visible {
+  outline: 2px solid #2f6df0;
+  outline-offset: 1px;
+  border-color: #2f6df0;
+}
+.filter-bar input[type="date"] {
+  min-width: 0;  /* keep date inputs inside their grid cell */
+}
+/* the action row (Preview/exports/Clear) spans the grid width */
+.filter-bar .form-actions,
+.filter-bar .filter-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+@media (max-width: 900px) {
+  .filter-bar { grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
+}
+@media (max-width: 700px) {
+  .filter-bar { grid-template-columns: 1fr; }
+}

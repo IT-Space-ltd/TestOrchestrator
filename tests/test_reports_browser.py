@@ -180,3 +180,57 @@ def test_export_buttons_render_and_post_with_csrf(page):
     assert resp.status == 200, resp.status
     body = resp.body()
     assert body[:5] == b"%PDF-", body[:20]
+
+
+def test_filter_bar_uniform_readable_layout(page):
+    """Regression for the owner-reported filter readability defect: the
+    old flex layout squashed fields unevenly (inputs width:100% but not
+    selects, no min field width, no focus ring). The grid overhaul makes
+    control widths uniform and focus visible."""
+    url, pg = page
+    _login(pg, url)
+    pg.goto(f"{url}/reports?report_type=trends")
+    pg.wait_for_selector(".filter-bar select", timeout=15000)
+    widths = pg.evaluate("""(() => {
+        const els = Array.from(document.querySelectorAll(
+            '.filter-bar input, .filter-bar select'));
+        return els.map(e => Math.round(e.getBoundingClientRect().width));
+    })()""")
+    assert widths and len(widths) >= 8, "filter controls must exist"
+    spread = max(widths) - min(widths)
+    assert spread <= 2, \
+        f"filter controls must share the grid's uniform width (spread {spread}px: {widths[:6]})"
+    # labels exist and sit above their controls
+    labels = pg.evaluate("""(() => {
+        const fields = Array.from(document.querySelectorAll('.filter-bar .field'));
+        return fields.filter(f => f.querySelector('label')).length;
+    })()""")
+    assert labels >= 10, f"every filter group must be labeled (got {labels})"
+    # focus ring: focusing an input produces a visible outline
+    pg.focus("#tags")
+    outline = pg.evaluate("""(() => {
+        const cs = getComputedStyle(document.querySelector('#tags'));
+        return cs.outlineWidth + ' ' + cs.outlineStyle;
+    })()""")
+    assert "0px" not in outline and "none" not in outline, \
+        f"focus must be visible (got {outline})"
+
+
+def test_filter_bar_narrow_layout_single_column(page):
+    """Narrow layouts collapse to one readable column, controls full width."""
+    url, pg = page
+    _login(pg, url)
+    pg.set_viewport_size({"width": 620, "height": 1000})
+    pg.goto(f"{url}/reports?report_type=trends")
+    pg.wait_for_selector(".filter-bar select", timeout=15000)
+    widths = pg.evaluate("""(() => {
+        const els = Array.from(document.querySelectorAll(
+            '.filter-bar input, .filter-bar select'));
+        return els.map(e => Math.round(e.getBoundingClientRect().width));
+    })()""")
+    spread = max(widths) - min(widths)
+    assert spread <= 2, \
+        f"narrow layout must keep uniform full-width controls (spread {spread}px)"
+    vw = pg.evaluate("document.documentElement.clientWidth")
+    assert min(widths) >= vw * 0.5, \
+        "controls must actually use the narrow width, not crush"
