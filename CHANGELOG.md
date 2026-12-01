@@ -234,6 +234,19 @@ no such release-specific references remained in the tree.
   unmigrated instances (the provider query tolerates the missing table —
   login is the recovery path and must always render).
 
+- **Project → Settings → CI Integrations.** Named, project-bound ingestion
+  connections for all eight CI systems (Jenkins, Azure DevOps, GitHub
+  Actions, GitLab CI, CircleCI, TeamCity, Bitbucket Pipelines, Harness).
+  Management is restricted to Administrators and project-assigned Test
+  Managers, enforced server-side on every route. Each connection owns
+  exactly one ingest-scope credential locked to the project: cross-project
+  submission is denied and audited, wrong-system metadata is rejected,
+  rotation revokes the old credential instantly, deletion revokes the
+  credential. Copyable pipeline snippets per system demonstrate pushing
+  results even when the test step fails. Ingestion status (last verdict,
+  job, build) is visible per connection. New migration i6c7d8e9f0a1
+  (single head verified).
+
 ### Added
 
 - **SSO: OpenID Connect login (S1, feature branch `feature/sso-oidc`).**

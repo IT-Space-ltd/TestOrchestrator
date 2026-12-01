@@ -36,6 +36,8 @@
     {% if current_user.role.value == "admin" %}
     <label for="tab-access">Access</label>
     {% endif %}
+    <a class="tsub"
+       href="{{ url_for('portal.ci_integrations', project_id=project.id) }}">CI Integrations</a>
   </nav>
 
 <!-- ============ PLANS ============ -->

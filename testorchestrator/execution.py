@@ -892,6 +892,34 @@ class ApiToken(db.Model):
         return not allowed or project_id in allowed
 
 
+class CiIntegration(db.Model):
+    """Project-bound CI ingestion connection (§integrations). Exactly one
+    ingest-scope ApiToken per integration, locked to the integration's
+    project — the credential cannot submit into any other project, and
+    deleting/rotating the integration revokes it. `system` is one of the
+    eight supported CI systems; ingestion metadata declaring a different
+    system than the integration's is rejected. The token VALUE is never
+    stored or shown again after creation/rotation."""
+    __tablename__ = "ci_integrations"
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    project_id = db.Column(db.String(32), nullable=False, index=True)
+    system = db.Column(db.String(32), nullable=False)
+    name = db.Column(db.String(128), nullable=False)
+    token_id = db.Column(db.String(32), nullable=False)
+    # Optional routing: results pushed through this connection are
+    # associated with this suite in the ingestion record. Empty means
+    # project-level unrouted ingestion.
+    target_suite_id = db.Column(db.String(32), nullable=False, default="")
+    created_by = db.Column(db.String(64), nullable=False, default="")
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow)
+    # Ingestion status — updated by the ingest endpoint on every accepted
+    # or rejected push through this connection's credential.
+    last_receipt_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    last_job = db.Column(db.String(256), nullable=False, default="")
+    last_build = db.Column(db.String(128), nullable=False, default="")
+    last_verdict = db.Column(db.String(32), nullable=False, default="")
+
+
 class WebhookEndpoint(db.Model):
     """Outbound notification subscription (§integrations). Matching
     executions are delivered via the durable outbox — a subscriber

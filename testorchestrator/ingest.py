@@ -18,7 +18,7 @@ from collections import deque
 
 from flask import Blueprint, abort, jsonify, request
 
-from .execution import (ApiToken, Artifact, Execution, ExecutionState, Outcome, TestResult, utcnow)
+from .execution import (ApiToken, Artifact, CiIntegration, Execution, ExecutionState, Outcome, TestResult, utcnow)
 from .extensions import db
 from .models import record_audit
 from .results import JunitParseError, parse_junit
@@ -112,6 +112,21 @@ def _same_envelope(a: dict, b: dict) -> bool:
             else str(a.get(k) or "") == str(b.get(k) or "") for k in keys)
 
 
+def _record_receipt(binding, meta, verdict):
+    """Best-effort ingestion status on the owning integration row —
+    never lets status bookkeeping break the ingestion itself."""
+    if binding is None:
+        return
+    try:
+        binding.last_receipt_at = utcnow()
+        binding.last_job = str(meta.get("job") or "")[:256]
+        binding.last_build = str(meta.get("build_number") or "")[:128]
+        binding.last_verdict = verdict
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+
+
 @ingest_bp.route("/results", methods=["POST"])
 def ingest_results():
     row, err = _auth()
@@ -143,6 +158,30 @@ def ingest_results():
     if verr:
         record_audit("api", "ingest.rejected", verr)
         return _error(400, "shape", verr)
+
+    # Integration binding: a token minted through Project → Settings → CI
+    # Integrations is bound to exactly one connection. Pushes through it
+    # must target the connection's project and declare the connection's
+    # CI system — a credential must never route results into a different
+    # project or misattribute the system. Tokens without an integration
+    # (legacy mints) keep the project-scope check above only.
+    binding = CiIntegration.query.filter_by(token_id=row.id).first()
+    if binding is not None:
+        if binding.project_id != project_id:
+            record_audit("api", "ingest.denied",
+                         f"token {row.name!r} bound to project "
+                         f"{binding.project_id}, push attempted into "
+                         f"{project_id}")
+            return _error(403, "scope",
+                          "credential is bound to a different project")
+        if meta["system"] != binding.system:
+            record_audit("api", "ingest.rejected",
+                         f"system mismatch: token bound to "
+                         f"{binding.system}, push declared "
+                         f"{meta['system']}")
+            return _error(403, "scope",
+                          f"credential is bound to {binding.system}; "
+                          f"declared system {meta['system']!r} rejected")
 
     results_file = request.files.get("results")
     if results_file is None:
@@ -177,6 +216,7 @@ def ingest_results():
         if prior.content_hash == content_hash:
             record_audit("api", "ingest.duplicate",
                          f"{meta['system']}/{meta['job']}#{meta['build_number']}")
+            _record_receipt(binding, meta, "duplicate")
             return jsonify(verdict="duplicate", execution_id=prior.id)
         return _error(409, "ambiguous",
                       "same identity with different content — ambiguous, "
@@ -281,6 +321,7 @@ def ingest_results():
     record_audit("api", "ingest.accepted",
                  f"{meta['system']}/{meta['job']}#{meta['build_number']} "
                  f"attempt {envelope['attempt']} -> {ex.id}")
+    _record_receipt(binding, meta, "accepted")
     return jsonify(verdict="new", execution_id=ex.id)
 
 
