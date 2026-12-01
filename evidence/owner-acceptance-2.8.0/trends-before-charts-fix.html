@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reports · TestOrchestrator</title>
+  <script src="/static/js/theme.js"></script>
+  <link rel="stylesheet" href="/static/css/app.css?v=1795806715">
+  <link rel="icon" type="image/png"
+        href="/static/branding/iT-space-logo.png">
+</head>
+<body>
+<div class="layout">
+  
+  <aside class="sidebar">
+    <a class="sidebar-brand" href="/">
+      <img src="/static/branding/iT-space-logo.png"
+           alt="IT-Space Kft. logo" class="brand-logo">
+      <span>TestOrchestrator</span></a>
+    <nav aria-label="Main navigation">
+      <ul class="nav-list">
+        <li><a href="/">Dashboard</a></li>
+        <li><a href="/projects">Projects</a></li>
+        <li><a href="/executions">Executions</a></li>
+        <li><a href="/reports">Reports</a></li>
+        
+        <li>
+          <details class="nav-sub" open>
+            <summary>Admin</summary>
+            <ul class="nav-sub-list">
+              <li><a href="/system/settings">Settings</a></li>
+              <li><a href="/system/health">Health &amp; services</a></li>
+              <li><a href="/system/network">Network &amp; certificates</a></li>
+              <li><a href="/system/database">Database</a></li>
+              <li><a href="/system/users">Users</a></li>
+              <li><a href="/system/sso/">SSO &amp; authentication</a></li>
+              <li><a href="/system/infrastructure">Workers &amp; runtimes</a></li>
+              <li><a href="/system/integrations">Infrastructure</a></li>
+              <li><a href="/system/secrets">Credentials</a></li>
+              <li><a href="/reconciliation">Reconciliation</a></li>
+              <li><a href="/system/audit">Audit</a></li>
+              <li><a href="/system/logs">Operational Logs</a></li>
+              <li><a href="/system/backup">Backup &amp; restore</a></li>
+              <li><a href="/about/notices">Third-party notices &amp; licences</a></li>
+              <li><a href="/system/changelog">Changelog</a></li>
+              <li><a href="/system/licence">Licence</a></li>
+            </ul>
+          </details>
+        </li>
+        
+      </ul>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="user-menu">
+        <button type="button" id="user-menu-button" aria-haspopup="menu"
+                aria-expanded="false" aria-controls="user-menu-list">
+          <span class="user-name">Demo Admin</span>
+          <span class="user-role">Admin</span>
+        </button>
+        <ul id="user-menu-list" role="menu" aria-labelledby="user-menu-button" hidden>
+          <li role="none">
+            <li role="none" class="theme-menu-item">
+              <label for="theme-select" class="menu-label">Theme</label>
+              <select id="theme-select" class="theme-select">
+                <option value="system">System</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </li>
+            <a role="menuitem" href="/account" id="account-menu-item">My account</a>
+            <a role="menuitem" href="/about" id="about-menu-item">About</a>
+          </li>
+          <li role="none">
+            <form method="post" action="/logout">
+              <input type="hidden" name="csrf_token" value="ImI2ZTliODRmOGU4ODc5ZWJiZjE0YWEyZmUyYzRlMDk3YjAzNzZkYTAi.aw50fQ.o_BR43SlMv18NDZ0jDC2JPOP06Y">
+              <button type="submit" role="menuitem" class="menu-button">Sign out</button>
+            </form>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </aside>
+  
+  <main class="content content-wide" id="main-content">
+    
+<h1>Reports</h1>
+
+  
+
+<p class="muted">Build and export report previews. PDF, DOCX and XLSX exports are available.</p>
+<form method="get" class="filter-bar card">
+  
+  <div class="field"><label for="report_type">Report type</label>
+    <select name="report_type" id="report_type">
+      <option value="execution-summary" >Execution summary</option>
+      <option value="trends" selected>Pass-rate and duration trends</option>
+      <option value="failures" >Top failing and flaky tests</option>
+      <option value="failure-analysis" >Failure analysis by error kind</option>
+      <option value="schedule-reliability" >Schedule reliability</option>
+      <option value="utilization" >Runner/runtime utilization</option>
+      <option value="target-results" >Plan/suite/collection results</option>
+      <option value="framework-comparison" >Framework comparison</option>
+      <option value="traceability" >Release traceability</option>
+      <option value="comparison" >Side-by-side filter comparison</option>
+      <option value="custom" >Custom report builder</option>
+      <option value="audit-compliance" >Admin audit and compliance</option>
+    </select></div>
+  <div class="field"><label for="project_id">Project</label>
+    <select name="project_id" id="project_id"><option value="">All visible projects</option>
+      <option value="b406eb7e81144793813f4290adda182d" >demo-api</option><option value="8e834604b9c44628a4e17e6a05b18a92" >demo-mobile</option><option value="7d3ec2e7e7034866abfec59944b5306c" >demo-webapp</option>
+    </select></div>
+  <div class="field"><label for="days">Period days</label>
+    <input type="number" min="1" max="365" name="days" id="days" value="30"></div>
+  <div class="field"><label for="from_date">Custom from</label>
+    <input type="date" name="from_date" id="from_date" value=""></div>
+  <div class="field"><label for="to_date">Custom to</label>
+    <input type="date" name="to_date" id="to_date" value=""></div>
+  <div class="field"><label for="framework">Framework</label>
+    <select name="framework" id="framework"><option value="">All frameworks</option>
+      <option value="katalon" >Katalon Studio</option><option value="pytest" >pytest</option><option value="pytest-bdd" >pytest-bdd</option><option value="behave" >Behave</option><option value="robot" >Robot Framework</option><option value="cypress" >Cypress</option><option value="playwright" >Playwright Test (JS/TS)</option><option value="playwright-pytest" >Playwright via pytest</option><option value="gtest" >GoogleTest (C/C++)</option><option value="jest" >Jest (Node.js)</option><option value="postman" >Postman collections (Newman / Postman CLI)</option><option value="bruno" >Bruno collections (bru CLI)</option>
+      <option value="unknown" >Unknown / unattributed</option>
+    </select></div>
+  <div class="field"><label for="framework_project_id">Framework project</label>
+    <select name="framework_project_id" id="framework_project_id"><option value="">All framework projects</option>
+      
+    </select></div>
+  <div class="field"><label for="trigger">Trigger origin</label>
+    <select name="trigger" id="trigger"><option value="">All origins</option>
+      
+      <option value="manual" >Manual</option>
+      
+      <option value="schedule" >Schedule</option>
+      
+      <option value="api" >Api</option>
+      
+      <option value="unknown" >Unknown / legacy</option>
+      
+    </select></div>
+  <div class="field"><label for="tags">Tags</label>
+    <input type="text" name="tags" id="tags" maxlength="256"
+           value=""
+           placeholder="comma-separated; all must match"
+           title="Matches immutable tags captured in repository-target execution snapshots. Legacy rows without snapshot tags do not match."></div>
+  <div class="field"><label for="state">State</label>
+    <select name="state" id="state"><option value="">All</option>
+      <option value="queued" >queued</option><option value="dispatched" >dispatched</option><option value="preparing" >preparing</option><option value="running" >running</option><option value="collecting" >collecting</option><option value="normalizing" >normalizing</option><option value="publishing" >publishing</option><option value="finalizing" >finalizing</option><option value="completed" >completed</option><option value="failed" >failed</option><option value="cancel_requested" >cancel_requested</option><option value="canceled" >canceled</option><option value="unknown" >unknown</option>
+    </select></div>
+  <div class="field"><label for="outcome">Outcome</label>
+    <select name="outcome" id="outcome"><option value="">All</option>
+      <option value="none" >none</option><option value="passed" >passed</option><option value="failed" >failed</option><option value="incomplete" >incomplete</option>
+    </select></div>
+  <div class="field"><label for="suite_id">Suite</label>
+    <select name="suite_id" id="suite_id"><option value="">All visible suites</option>
+      
+    </select></div>
+  <div class="field"><label for="plan_id">Plan</label>
+    <select name="plan_id" id="plan_id"><option value="">All visible plans</option>
+      
+    </select></div>
+  <div class="field"><label for="collection_key">Collection</label>
+    <select name="collection_key" id="collection_key"><option value="">All repository collections</option>
+      
+    </select></div>
+  <div class="field"><label for="runner_id">Runner</label>
+    <select name="runner_id" id="runner_id"><option value="">All visible runners</option>
+      
+    </select></div>
+  <div class="field"><label for="runtime_id">Runtime</label>
+    <select name="runtime_id" id="runtime_id"><option value="">All visible runtimes</option>
+      
+    </select></div>
+  <div class="field"><label for="schedule_id">Schedule</label>
+    <select name="schedule_id" id="schedule_id"><option value="">All visible schedules</option>
+      
+    </select></div>
+  <div class="field"><label for="environment">Environment</label>
+    <input type="text" name="environment" id="environment" value=""></div>
+  <div class="field"><label for="release_id">Release</label>
+    <select name="release_id" id="release_id"><option value="">All visible releases</option>
+      
+    </select></div>
+  <div class="field"><label for="user">User</label>
+    <input type="text" name="user" id="user" value="" placeholder="created-by username"></div>
+  <div class="field"><label for="source_ref">Source ref</label>
+    <input type="text" name="source_ref" id="source_ref" value=""></div>
+  <div class="field"><label for="source_sha">Commit SHA</label>
+    <input type="text" name="source_sha" id="source_sha" value=""></div>
+  
+  
+  <div class="field wide"><span class="muted"><small>Custom range uses local calendar days in your display timezone and overrides Period days when both dates are valid; maximum span 366 days. Framework attribution uses the immutable execution snapshot; framework-project filtering matches only executions created after that identity was snapshotted and never guesses overlapping historical roots. <strong>unknown</strong> trigger origin is an explicit legacy/unattributed bucket, not manual. Tag filters match only immutable snapshot tags; legacy repository-target rows without tag snapshots are disclosed and excluded from tag matches. Collection filtering uses the immutable binding/kind/path snapshot identity encoded in the selection value, not mutable inventory rows.</small></span></div>
+  <div class="form-actions"><button class="button" type="submit">Preview</button>
+    <button class="button secondary" type="submit" name="format" value="csv">Export CSV</button>
+    <button class="button secondary" type="button" data-export-pdf
+            data-export-url="/reports/export/pdf"
+            data-csrf="ImI2ZTliODRmOGU4ODc5ZWJiZjE0YWEyZmUyYzRlMDk3YjAzNzZkYTAi.aw50fQ.o_BR43SlMv18NDZ0jDC2JPOP06Y">Export PDF</button>
+    <button class="button secondary" type="button" data-export-docx
+            data-export-url="/reports/export/docx"
+            data-csrf="ImI2ZTliODRmOGU4ODc5ZWJiZjE0YWEyZmUyYzRlMDk3YjAzNzZkYTAi.aw50fQ.o_BR43SlMv18NDZ0jDC2JPOP06Y">Export DOCX</button>
+    <button class="button secondary" type="button" data-export-xlsx
+            data-export-url="/reports/export/xlsx"
+            data-csrf="ImI2ZTliODRmOGU4ODc5ZWJiZjE0YWEyZmUyYzRlMDk3YjAzNzZkYTAi.aw50fQ.o_BR43SlMv18NDZ0jDC2JPOP06Y">Export XLSX</button>
+    <a class="button ghost" href="/reports">Clear</a></div>
+</form>
+<script src="/static/js/report-export.js" defer></script>
+
+<details class="card report-definitions">
+  <summary class="button secondary sm">Saved reports</summary>
+  <div class="saved-filter-grid">
+    
+    <form method="post" action="/reports/definitions/save" class="inline-form">
+      <input id="csrf_token" name="csrf_token" type="hidden" value="ImI2ZTliODRmOGU4ODc5ZWJiZjE0YWEyZmUyYzRlMDk3YjAzNzZkYTAi.aw50fQ.o_BR43SlMv18NDZ0jDC2JPOP06Y">
+      <input type="hidden" name="config_json" value="{&#34;filters&#34;: {&#34;collection_key&#34;: &#34;&#34;, &#34;days&#34;: &#34;30&#34;, &#34;environment&#34;: &#34;&#34;, &#34;framework&#34;: &#34;&#34;, &#34;framework_project_id&#34;: &#34;&#34;, &#34;from_date&#34;: &#34;&#34;, &#34;outcome&#34;: &#34;&#34;, &#34;plan_id&#34;: &#34;&#34;, &#34;project_id&#34;: &#34;&#34;, &#34;release_id&#34;: &#34;&#34;, &#34;runner_id&#34;: &#34;&#34;, &#34;runtime_id&#34;: &#34;&#34;, &#34;schedule_id&#34;: &#34;&#34;, &#34;source_ref&#34;: &#34;&#34;, &#34;source_sha&#34;: &#34;&#34;, &#34;state&#34;: &#34;&#34;, &#34;suite_id&#34;: &#34;&#34;, &#34;tags&#34;: &#34;&#34;, &#34;to_date&#34;: &#34;&#34;, &#34;trigger&#34;: &#34;&#34;, &#34;user&#34;: &#34;&#34;}, &#34;report_type&#34;: &#34;trends&#34;}">
+      <label for="definition_name">Save current report as</label>
+      <input type="text" id="definition_name" name="definition_name" maxlength="128" required>
+      <input type="text" name="description" maxlength="1000" placeholder="description (optional)">
+      <label for="definition_scope">Visibility</label>
+      <select id="definition_scope" name="scope">
+        <option value="private">Private to me (default)</option>
+        <option value="shared">Shared with all signed-in users</option>
+      </select>
+      <button class="button secondary sm" type="submit">Save report</button>
+    </form>
+    <p class="muted"><small>Shared means authenticated signed-in users only — never anonymous access. The viewer's project scope is evaluated when the report is opened; hidden projects remain hidden.</small></p>
+
+    <h2>My reports</h2>
+    <p class="muted">No private or shared reports owned by you yet.</p>
+
+    <h2>Shared reports</h2>
+    <p class="muted">No reports shared by other signed-in users.</p>
+  </div>
+</details>
+
+
+
+
+<p class="muted"><small>Counting: terminal logical runs resolved to their final attempt; case pass-rate is passed / (passed + failed + error), skipped excluded. Windowed by final finish date in the viewer's display timezone (UTC).</small></p>
+<div class="dash-2col">
+  <section class="card"><h2>Outcome trend — logical runs/day</h2>
+    <p class="muted">No outcome data.</p></section>
+  <section class="card"><h2>Pass rate % — test cases/day</h2>
+    <p class="muted">No parsed case results.</p></section>
+  <section class="card"><h2>Duration (s) — logical runs</h2>
+    <p class="muted">No duration data.</p></section>
+  <section class="card"><h2>Applied scope</h2>
+    <div class="metric"><strong>0</strong><span>matching terminal logical runs</span></div>
+    <p class="muted">logical runs; final resolved attempt; case pass-rate excludes skipped</p></section>
+</div>
+<details class="card" open><summary class="button secondary sm">Data table</summary>
+<table class="data-table"><thead><tr><th>Day</th><th>Logical runs</th><th>Passed runs</th><th>Failed runs</th><th>Incomplete</th><th>No outcome</th><th>Case pass %</th><th>Avg duration s</th></tr></thead><tbody>
+<tr><td colspan="8" class="muted">No trend data matches the selected filters.</td></tr>
+</tbody></table></details>
+<script src="/static/vendor/plotly.min.js" defer></script>
+<script src="/static/vendor/plot-init.js" defer></script>
+
+
+  </main>
+</div>
+
+
+<div class="dialog-backdrop" id="about-dialog" role="dialog" aria-modal="true"
+     aria-labelledby="about-title" hidden>
+  <div class="dialog-panel">
+    
+    <section class="about-content" aria-labelledby="about-title">
+  <div class="about-logo-wrap">
+    <img src="/static/branding/iT-space-logo.png"
+         alt="IT-Space Kft. logo" class="about-logo" width="192" height="64">
+    
+  </div>
+  <h2 id="about-title">About TestOrchestrator</h2>
+  <dl class="about-facts">
+    <dt>Application</dt>
+    <dd>TestOrchestrator</dd>
+    <dt>Company</dt>
+    <dd>IT-Space Kft.</dd>
+    <dt>Homepage</dt>
+    <dd>
+      <a href="https://it-space.info" target="_blank"
+         rel="noopener noreferrer">https://it-space.info<span
+          class="visually-hidden"> (opens in a new tab)</span></a>
+    </dd>
+    <dt>Version</dt>
+    <dd>2.8.0rc1</dd>
+    <dt>Build</dt>
+    <dd>71e0f325</dd>
+  </dl>
+  <nav class="about-links" aria-label="About links">
+    <a href="/about/notices">Third-party notices and licences</a>
+    
+    <a href="/system/changelog">System &rarr; Changelog</a>
+    
+  </nav>
+  
+  <div class="dialog-actions">
+    <button type="button" id="about-close" class="button">Close</button>
+  </div>
+  
+</section>
+  </div>
+</div>
+<script src="/static/js/user-menu.js" defer></script>
+<script src="/static/js/about.js" defer></script>
+<script src="/static/js/ui-inline.js" defer></script>
+
+</body>
+</html>

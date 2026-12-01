@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TestOrchestrator</title>
+  <script src="/static/js/theme.js"></script>
+  <link rel="stylesheet" href="/static/css/app.css?v=1795806715">
+  <link rel="icon" type="image/png"
+        href="/static/branding/iT-space-logo.png">
+</head>
+<body>
+<div class="layout">
+  
+  <aside class="sidebar">
+    <a class="sidebar-brand" href="/">
+      <img src="/static/branding/iT-space-logo.png"
+           alt="IT-Space Kft. logo" class="brand-logo">
+      <span>TestOrchestrator</span></a>
+    <nav aria-label="Main navigation">
+      <ul class="nav-list">
+        <li><a href="/">Dashboard</a></li>
+        <li><a href="/projects">Projects</a></li>
+        <li><a href="/executions">Executions</a></li>
+        <li><a href="/reports">Reports</a></li>
+        
+        <li>
+          <details class="nav-sub" open>
+            <summary>Admin</summary>
+            <ul class="nav-sub-list">
+              <li><a href="/system/settings">Settings</a></li>
+              <li><a href="/system/health">Health &amp; services</a></li>
+              <li><a href="/system/network">Network &amp; certificates</a></li>
+              <li><a href="/system/users">Users</a></li>
+              <li><a href="/system/infrastructure">Workers &amp; runtimes</a></li>
+              <li><a href="/system/integrations">Infrastructure</a></li>
+              <li><a href="/system/secrets">Credentials</a></li>
+              <li><a href="/reconciliation">Reconciliation</a></li>
+              <li><a href="/system/audit">Audit</a></li>
+              <li><a href="/system/logs">Operational Logs</a></li>
+              <li><a href="/system/backup">Backup &amp; restore</a></li>
+              <li><a href="/about/notices">Third-party notices &amp; licences</a></li>
+              <li><a href="/system/changelog">Changelog</a></li>
+              <li><a href="/system/licence">Licence</a></li>
+            </ul>
+          </details>
+        </li>
+        
+      </ul>
+    </nav>
+    <div class="sidebar-footer">
+      <div class="user-menu">
+        <button type="button" id="user-menu-button" aria-haspopup="menu"
+                aria-expanded="false" aria-controls="user-menu-list">
+          <span class="user-name">Demo Admin</span>
+          <span class="user-role">Admin</span>
+        </button>
+        <ul id="user-menu-list" role="menu" aria-labelledby="user-menu-button" hidden>
+          <li role="none">
+            <li role="none" class="theme-menu-item">
+              <label for="theme-select" class="menu-label">Theme</label>
+              <select id="theme-select" class="theme-select">
+                <option value="system">System</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </li>
+            <a role="menuitem" href="/account" id="account-menu-item">My account</a>
+            <a role="menuitem" href="/about" id="about-menu-item">About</a>
+          </li>
+          <li role="none">
+            <form method="post" action="/logout">
+              <input type="hidden" name="csrf_token" value="IjMzZTg5ZWNiMzUwMGY0MzJiODEwM2I4ZmRiYmJkOWU2ZGIzZmY1NTUi.aw5xqg.UpVRMU2HISiK1rN5Wz35l7_otHk">
+              <button type="submit" role="menuitem" class="menu-button">Sign out</button>
+            </form>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </aside>
+  
+  <main class="content wide" id="main-content">
+    
+
+  
+
+<div class="card">
+  <h1>Operational Logs</h1>
+  <p class="muted"><small>Component events — separate from the
+  <a href="/system/audit">Audit trail</a>.
+  Remote worker logs are not collected and appear unavailable.</small></p>
+
+  <form method="get" class="filter-bar log-filter-bar" id="log-filters">
+    <div class="filter-group">
+      <label for="f-sev">Severity</label>
+      <select name="severity" id="f-sev">
+        <option value="">all</option>
+        <option value="debug"
+          >debug</option>
+        <option value="info"
+          >info</option>
+        <option value="warning"
+          >warning</option>
+        <option value="error"
+          >error</option>
+        <option value="critical"
+          >critical</option>
+        </select>
+    </div>
+    <div class="filter-group">
+      <label for="f-comp">Component</label>
+      <select name="component" id="f-comp">
+        <option value="">all</option>
+        </select>
+    </div>
+    <div class="filter-group">
+      <label for="f-cat">Category</label>
+      <select name="category" id="f-cat">
+        <option value="">all</option>
+        <option value="system"
+          >system</option>
+        <option value="dispatch"
+          >dispatch</option>
+        <option value="execution"
+          >execution</option>
+        <option value="report"
+          >report</option>
+        <option value="worker"
+          >worker</option>
+        <option value="auth"
+          >auth</option>
+        <option value="config"
+          >config</option>
+        <option value="storage"
+          >storage</option>
+        </select>
+    </div>
+    <div class="filter-group grow">
+      <label for="f-q">Search</label>
+      <input name="q" id="f-q" value=""
+             placeholder="message contains…">
+    </div>
+    <div class="filter-group">
+      <label for="f-since">From</label>
+      <input type="date" name="since" id="f-since"
+             value="">
+    </div>
+    <div class="filter-group">
+      <label for="f-until">To</label>
+      <input type="date" name="until" id="f-until"
+             value="">
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="button primary">Apply</button>
+      <a class="button" href="/system/logs">Reset</a>
+    </div>
+    <div class="filter-actions exports">
+      <span class="muted"><small>Export all
+        0 matching</small></span>
+      <a class="button secondary"
+         href="/system/logs/export?format=csv&">CSV</a>
+      <a class="button secondary"
+         href="/system/logs/export?format=jsonl&">JSONL</a>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <div class="log-toolbar">
+    <label class="check-label tail-pill">
+      <input type="checkbox" id="live-tail"><span>Live tail</span></label>
+    <span id="tail-status" class="tail-status paused"><small>paused</small></span>
+    <span class="muted toolbar-right"><small>0 rows</small></span>
+  </div>
+  <table class="data-table" id="log-table">
+    <colgroup>
+      <col class="col-time"><col class="col-sev"><col class="col-comp">
+      <col class="col-cat"><col class="col-msg"><col class="col-ctx">
+    </colgroup>
+    <thead><tr>
+      <th>Time</th><th>Severity</th><th>Component</th><th>Category</th>
+      <th>Message</th><th>Context</th>
+    </tr></thead>
+    <tbody id="log-rows">
+      
+      <tr><td colspan="6" class="muted empty-cell">No log events —
+      sources emit on activity; filters may exclude everything.</td></tr>
+      
+    </tbody>
+  </table>
+  
+</div>
+
+
+
+<script src="/static/js/operational_logs.js" defer
+        data-url="/system/logs/tail"></script>
+
+  </main>
+</div>
+
+
+<div class="dialog-backdrop" id="about-dialog" role="dialog" aria-modal="true"
+     aria-labelledby="about-title" hidden>
+  <div class="dialog-panel">
+    
+    <section class="about-content" aria-labelledby="about-title">
+  <div class="about-logo-wrap">
+    <img src="/static/branding/iT-space-logo.png"
+         alt="IT-Space Kft. logo" class="about-logo" width="192" height="64">
+    
+  </div>
+  <h2 id="about-title">About TestOrchestrator</h2>
+  <dl class="about-facts">
+    <dt>Application</dt>
+    <dd>TestOrchestrator</dd>
+    <dt>Company</dt>
+    <dd>IT-Space Kft.</dd>
+    <dt>Homepage</dt>
+    <dd>
+      <a href="https://it-space.info" target="_blank"
+         rel="noopener noreferrer">https://it-space.info<span
+          class="visually-hidden"> (opens in a new tab)</span></a>
+    </dd>
+    <dt>Version</dt>
+    <dd>2.8.0rc1</dd>
+    <dt>Build</dt>
+    <dd>71e0f325</dd>
+  </dl>
+  <nav class="about-links" aria-label="About links">
+    <a href="/about/notices">Third-party notices and licences</a>
+    
+    <a href="/system/changelog">System &rarr; Changelog</a>
+    
+  </nav>
+  
+  <div class="dialog-actions">
+    <button type="button" id="about-close" class="button">Close</button>
+  </div>
+  
+</section>
+  </div>
+</div>
+<script src="/static/js/user-menu.js" defer></script>
+<script src="/static/js/about.js" defer></script>
+<script src="/static/js/ui-inline.js" defer></script>
+
+</body>
+</html>

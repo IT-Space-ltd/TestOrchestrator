@@ -1,0 +1,115 @@
+# Owner-visible fixes — acceptance evidence (2026-12-01)
+
+Instance demonstrated: **the owner's instance** — dev/demo instance at
+http://127.0.0.1:8090 (browser-previewed), scratch instance dir
+`/tmp/to-demo-instance`, product code unmodified from the integration branch.
+Deployed commit at demonstration time: **integration head through `30daa88d`**
+(the fixes landed incrementally: `c40cbc39` logs, `5d17f7bf` SSO UI,
+`dd07a60f` database page, `0166f67f` ingestion materialization + chart states,
+`ad54ba61` filter readability).
+Payload version displayed: `2.8.0rc1` / build `71e0f325` — note: the build
+stamp was refreshed in dev mode to the true running commit; release.json is
+a build-time artifact in production payloads (mechanism verified in
+scripts/build_bundle.py — per-build stamping), so this dev-mode staleness
+does not affect shipped installs.
+Data preserved throughout: 1 user + executions intact across every restart;
+no reset or reseed was performed. The 9 original QUEUED husk executions
+(pushed before the materialization fix) remain visible as historical rows —
+honest artifacts of the defect; the 9 newer ones materialize correctly.
+
+## 1. Operational Logs — root cause + fix
+**Reproduction**: login as admin → Admin → Operational Logs → HTTP 500,
+server trace `sqlite3.OperationalError: no such table: operational_logs`.
+**Root cause**: `logs.py` (defining OperationalLog) was never imported by the
+app factory — only lazily inside routes. Instances initialized via create_all
+(dev/demo/test harnesses) silently missed the table; tests masked it by
+importing logs directly. Production (migration-built) instances were unaffected.
+**Fix** `c40cbc39`: register the module in create_app; instance schema repaired
+additively — zero data loss.
+**Regression**: `tests/test_logs_registration.py` 2/2 — metadata completeness +
+page renders on a fresh instance.
+**Evidence**: logs-after.png — page renders live on the owner instance.
+
+## 2. SSO settings — discoverability built
+**Before**: no navigation entry, no routes, no templates — SSO configuration
+UI simply did not exist (backend logic only).
+**Fix** `5d17f7bf`: System → SSO & authentication — provider list with honest
+working/unfinished badges (OIDC working; SAML validation-core-only and LDAP
+not-started — both refused at creation with the reason stated), OIDC connection
+editor referencing Credentials-store secrets (never inline), enable/disable
+with completeness checks, mandatory mapping preview using the S-G1 session-bound
+token contract, enforce-SSO toggle wired through the break-glass guard.
+Incidental real defect found+fixed: sso_mapping.VALID_ROLES was a stale
+hand-copy ("viewer" invalid / "po" missing) — now derived from the Role enum.
+**Regression**: `tests/test_sso_admin.py` 7/7, `tests/test_sso_mapping.py` 8/8.
+**Evidence**: sso-after.png.
+
+## 3. PostgreSQL settings — discoverable, honest, no silent switch
+**Before**: database configuration/status invisible anywhere.
+**Fix** `dd07a60f`: System → Database (read-only) — active backend family, live
+dialect, redacted URI, the supported setup path (env-var URI with mandatory
++psycopg driver, migrations then restart), migration-tool status, and the
+explicit warning against hand-editing the URI of a populated instance.
+Deliberately NO runtime backend switch — regression test asserts no
+backend-mutating control exists.
+**Regression**: `tests/test_database_status.py` 3/3.
+**Evidence**: database-after.png.
+
+## 4. Reporting charts — root cause was upstream of rendering
+**Reproduction**: trends report showed "No outcome data"/"No parsed case
+results"/"No duration data" and an empty data table despite pushed executions.
+**Root cause — two layers**:
+  a. PRIMARY (product defect): ingestion parsed junit then discarded the parse —
+     executions stayed QUEUED/NONE husks; reports count terminal logical runs,
+     so every ingested report was empty, charts AND tables alike.
+  b. SECONDARY: plot-init.js had no loading or error states and silently
+     returned when Plotly failed to load.
+**Fix** `0166f67f`: ingestion now materializes exactly like the import confirm
+path (COMPLETED state, aggregate outcome, timestamps, TestResult rows, evidence
+artifacts, report-status refresh); loading placeholder + honest error states
+added, pointing at the data table carrying the same values.
+**Verified in real chromium on the owner instance**: 36 svg elements across 3
+active plotly charts on trends, zero JS errors; 12 svgs on failures; dark theme
+renders too. Values cross-checked against the data table (9 matching terminal
+logical runs — matches the 9 pushed executions).
+**Regression**: `tests/test_ingest_api.py` 14/14 (2 new materialization tests).
+**Evidence**: trends-after.png, failures-after.png, plus the dark-theme shot in
+filters-dark.png showing charts render under both themes.
+
+## 5. Reporting filters — readability overhaul
+**Before**: flex-end layout squashed fields; inputs width:100% but selects
+content-sized (uneven columns); no min field width; no visible focus ring;
+clipped placeholders. (Visible in the earliest captured screenshot, taken
+before the CSS change.)
+**Fix** `ad54ba61`: auto-fill grid with uniform control sizing, explicit label
+styling, placeholder contrast normalization, visible blue focus ring, actions
+spanning full width, single-column collapse under 700px.
+**Verified**: wide + narrow + populated + empty + open-dropdown + light + dark
+screenshots; computed dark-theme contrast confirmed.
+**Regression**: `tests/test_reports_browser.py` — uniform widths ≤2px spread at
+both viewports, label coverage, visible focus outline; full suite 8/8.
+**Evidence**: filters-wide-empty, filters-populated, filters-focus,
+filters-narrow, filters-dark, filters-dark-focus PNGs.
+
+## Regression-suite summary (this batch)
+| suite | count |
+|---|---|
+| test_logs_registration | 2/2 |
+| test_sso_admin | 7/7 |
+| test_sso_mapping | 8/8 |
+| test_database_status | 3/3 |
+| test_ingest_api | 14/14 |
+| test_ingest_client | 11/11 |
+| test_reports_browser | 8/8 |
+
+## Remaining limitations — honest
+1. SAML/LDAP providers display honestly as unfinished — not usable yet.
+2. The 9 pre-fix husk executions remain in the demo data as QUEUED rows;
+   they are artifacts of my own seeding, not owner data.
+3. XLSX/PDF/DOCX export-chart verification on this instance is NOT part of
+   this batch — Kaleido/Chrome optional rendering is a separate evidence leg.
+4. Full serial + browser suite re-run at the next integration checkpoint
+   per owner instruction — not yet executed in this batch.
+5. The demo instance runs SQLite via create_all rather than the migration
+   path — a dev-harness artifact documented in the ledger; production
+   installs migrate.
