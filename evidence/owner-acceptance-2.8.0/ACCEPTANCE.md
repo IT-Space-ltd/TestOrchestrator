@@ -185,3 +185,30 @@ VM provisioning during the suite — not a product or test defect. The same
 test passed 3/3 isolated, passed in this clean run, and has passed in every
 historical serial run that was not polluted or load-contaminated. Known
 characteristic ledgered, no test loosened.
+
+## Follow-up corrections (2026-12-01, second verification round)
+
+### Tested-commit reporting corrected (owner item 2)
+b9c94ac0→446f3c2d is exactly two commits, verified documentation-only by
+diff: docs/pg-test-environment-actuals.md (+46) and this ledger (+11) —
+ZERO product or test code changes. The clean serial run at b9c94ac0
+therefore tested code byte-identical to head 446f3c2d. Owner-instance
+About page captured live: running commit displayed matches repo head,
+dev-mode badge present, dirty badge accurate.
+
+### Browser reconciliation (owner item 1)
+BROWSER-RECONCILIATION.md: all 16 serial errors reconcile by test ID to
+pw-venv PASS, zero unexplained discrepancies. Five skips all share one
+conditional reason (disposable preview :39995 not running — skipif-gated,
+honest skip not vacuous pass). scripts/run-checkpoint-suites.sh now
+produces the unambiguous two-leg combined verdict.
+
+### S-G1 closure confirmed — with a count correction (owner item 6)
+e9d148da IS an ancestor of HEAD (integrated). Threat model marks S-G1
+CLOSED. Verification at head: test_preview_token_expiry 5/5 +
+test_sso_mapping 8/8 = 13/13. Correction: the "19/19" figure in the
+earlier session report is not reproducible from the dedicated files —
+the canonical evidence per the threat model is 5/5 dedicated
+expiry/session-binding tests plus 8/8 sso_mapping regression; the larger
+figure likely aggregated the commit's unrelated ingestion tests. Record
+corrected rather than propagated.
