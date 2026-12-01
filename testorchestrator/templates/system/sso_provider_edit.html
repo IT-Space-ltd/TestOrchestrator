@@ -18,33 +18,48 @@
    credential stored under System &rarr; Credentials by name.</p>
 <form method="post" action="{{ url_for('sso_admin.edit', provider_id=p.id) }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label>Preset
-    <select name="preset">
+  <div class="field">
+    <label for="sso-preset">Preset</label>
+    <select id="sso-preset" name="preset">
       {% for pr in ['generic', 'entra', 'google'] %}
       <option value="{{ pr }}" {% if p.preset == pr %}selected{% endif %}>{{ pr }}</option>
       {% endfor %}
     </select>
-  </label>
-  <label>Issuer URL <input type="text" name="issuer" value="{{ p.issuer }}" placeholder="https://login.example.com/…" size="50"></label>
-  <label>Client id <input type="text" name="client_id" value="{{ p.client_id }}" size="40"></label>
-  <label>Client-secret credential
-    <select name="secret_ref">
+  </div>
+  <div class="field">
+    <label for="sso-issuer">Issuer URL</label>
+    <input type="text" id="sso-issuer" name="issuer" value="{{ p.issuer }}"
+           placeholder="https://login.example.com/…">
+  </div>
+  <div class="field">
+    <label for="sso-client-id">Client id</label>
+    <input type="text" id="sso-client-id" name="client_id" value="{{ p.client_id }}">
+  </div>
+  <div class="field">
+    <label for="sso-secret-ref">Client-secret credential</label>
+    <select id="sso-secret-ref" name="secret_ref">
       <option value="">— choose —</option>
       {% for n in secrets_names %}
       <option value="{{ n }}" {% if p.secret_ref == n %}selected{% endif %}>{{ n }}</option>
       {% endfor %}
     </select>
-  </label>
-  <button type="submit" class="primary">Save connection</button>
+    <small>Name of a credential under System &rarr; Credentials holding
+    the client secret — the value itself is never shown here.</small>
+  </div>
+  <div class="form-actions">
+    <button type="submit" class="button primary">Save connection</button>
+  </div>
 </form>
-<form method="post" action="{{ url_for('sso_admin.toggle', provider_id=p.id) }}" style="margin-top:0.8em">
+<form method="post" action="{{ url_for('sso_admin.toggle', provider_id=p.id) }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="btn-row">
   {% if p.enabled %}
-  <button type="submit">Disable provider</button>
+    <button type="submit" class="button secondary sm">Disable provider</button>
   {% else %}
-  <button type="submit">Enable provider</button>
-  <small class="muted"> — refused while issuer, client id or the secret reference are missing.</small>
+    <button type="submit" class="button secondary sm">Enable provider</button>
+    <small class="muted">refused while issuer, client id or the secret reference are missing</small>
   {% endif %}
+  </div>
 </form>
 </section>
 
@@ -57,18 +72,27 @@
    expires after 10 minutes and is bound to your admin session.</p>
 <form method="post" action="{{ url_for('sso_admin.preview', provider_id=p.id) }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label>Mapping JSON<br>
-    <textarea name="mapping_json" rows="10" cols="80" placeholder='{"rules": [{"match": "grp-*", "role": "tester"}], "default_role": "viewer", "groups_claim": "groups"}'>{{ request.form.get('mapping_json', mapping_text) }}</textarea>
-  </label><br>
-  <label>Sample claims JSON (what the IdP would send)<br>
-    <textarea name="claims_json" rows="5" cols="80" placeholder='{"sub": "user-123", "groups": ["grp-testers"]}'>{{ request.form.get('claims_json', '') }}</textarea>
-  </label><br>
-  <button type="submit">Preview mapping</button>
+  <div class="field">
+    <label for="sso-mapping-json">Mapping JSON</label>
+    <textarea id="sso-mapping-json" name="mapping_json" rows="10"
+      placeholder='{"rules": [{"match": "grp-*", "role": "tester"}], "default_role": "viewer", "groups_claim": "groups"}'>{{ request.form.get('mapping_json', mapping_text) }}</textarea>
+  </div>
+  <div class="field">
+    <label for="sso-claims-json">Sample claims JSON <span class="muted">(what the IdP would send)</span></label>
+    <textarea id="sso-claims-json" name="claims_json" rows="5"
+      placeholder='{"sub": "user-123", "groups": ["grp-testers"]}'>{{ request.form.get('claims_json', '') }}</textarea>
+  </div>
+  <div class="form-actions">
+    <button type="submit" class="button secondary">Preview mapping</button>
+  </div>
 </form>
-<form method="post" action="{{ url_for('sso_admin.save_mapping', provider_id=p.id) }}" style="margin-top:0.6em">
+<form method="post" action="{{ url_for('sso_admin.save_mapping', provider_id=p.id) }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="mapping_json" value="{{ request.form.get('mapping_json', mapping_text) }}">
-  <button type="submit">Save mapping (requires a fresh preview of the exact same JSON)</button>
+  <div class="form-actions">
+    <button type="submit" class="button primary">Save mapping</button>
+    <small class="muted">requires a fresh preview of the exact same JSON</small>
+  </div>
 </form>
 </section>
 {% endblock %}

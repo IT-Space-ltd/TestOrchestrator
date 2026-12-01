@@ -21,13 +21,13 @@
   <tbody>
   {% for p in providers %}
     <tr>
-      <td>{{ p.name }}</td>
+      <td><strong>{{ p.name }}</strong></td>
       <td>{{ kinds[p.type][0] if p.type in kinds else p.type }}</td>
       <td>{% if p.enabled %}<span class="badge accent">enabled</span>{% else %}<span class="badge">disabled</span>{% endif %}</td>
       <td>{% if p.type == 'oidc' %}<span class="badge accent">working</span>
           {% else %}<span class="badge warn" title="{{ kinds[p.type][2] if p.type in kinds else '' }}">unfinished</span>
           <br><small class="muted">{{ kinds[p.type][2] if p.type in kinds else '' }}</small>{% endif %}</td>
-      <td><a href="{{ url_for('sso_admin.edit', provider_id=p.id) }}">Configure</a></td>
+      <td><a class="button secondary sm" href="{{ url_for('sso_admin.edit', provider_id=p.id) }}">Configure</a></td>
     </tr>
   {% endfor %}
   </tbody>
@@ -41,15 +41,24 @@
 <h2>Add a provider</h2>
 <form method="post" action="{{ url_for('sso_admin.create') }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label>Name <input type="text" name="name" required placeholder="e.g. Corporate Entra"></label>
-  <label>Type
-    <select name="type">
-      <option value="oidc">OpenID Connect — {{ kinds['oidc'][2] }}</option>
-      <option value="saml" disabled>SAML 2.0 — {{ kinds['saml'][2] }}</option>
-      <option value="ldap" disabled>LDAP — {{ kinds['ldap'][2] }}</option>
+  <div class="field">
+    <label for="provider-name">Name</label>
+    <input type="text" id="provider-name" name="name" required
+           placeholder="e.g. Corporate Entra">
+    <small>Display name — shown on the login page button.</small>
+  </div>
+  <div class="field">
+    <label for="provider-type">Type</label>
+    <select id="provider-type" name="type">
+      <option value="oidc">OpenID Connect</option>
+      <option value="saml" disabled>SAML 2.0 — not yet implemented</option>
+      <option value="ldap" disabled>LDAP — not yet implemented</option>
     </select>
-  </label>
-  <button type="submit" class="primary">Create</button>
+    <small>{{ kinds['oidc'][2] }}</small>
+  </div>
+  <div class="form-actions">
+    <button type="submit" class="button primary">Create</button>
+  </div>
 </form>
 </section>
 
@@ -61,13 +70,17 @@
 <form method="post" action="{{ url_for('sso_admin.enforce') }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   {% if enforce %}
-  <p><span class="badge warn">enforce-SSO is ON</span></p>
   <input type="hidden" name="enforce" value="0">
-  <button type="submit">Disable enforce-SSO</button>
+  <div class="btn-row">
+    <span class="badge warn">enforce-SSO is ON</span>
+    <button type="submit" class="button secondary sm">Disable enforce-SSO</button>
+  </div>
   {% else %}
-  <p><span class="badge">enforce-SSO is OFF</span></p>
   <input type="hidden" name="enforce" value="1">
-  <button type="submit">Enable enforce-SSO</button>
+  <div class="btn-row">
+    <span class="badge">enforce-SSO is OFF</span>
+    <button type="submit" class="button secondary sm">Enable enforce-SSO</button>
+  </div>
   {% endif %}
 </form>
 </section>
