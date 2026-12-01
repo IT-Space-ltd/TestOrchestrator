@@ -19,8 +19,14 @@ class MappingError(ValueError):
     pass
 
 
-# Role values are the models.Role enum values (lowercase strings)
-VALID_ROLES = {"admin", "test_manager", "tester", "viewer"}
+# Role values derive from the models.Role enum itself — never a
+# hand-maintained copy. (A stale copy once carried "viewer", which the
+# product does not have, while refusing the real "po" role.)
+def _roles():
+    from .models import Role
+    return {r.value for r in Role}
+
+VALID_ROLES = _roles()
 
 
 @dataclass

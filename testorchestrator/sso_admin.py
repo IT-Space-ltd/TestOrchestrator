@@ -1,0 +1,230 @@
+"""Admin UI for SSO/authentication configuration (owner-visible gap fix).
+
+Honesty contract: only providers whose login flow actually works end to
+end may be created/enabled here. OIDC is the working provider in this
+build (initiation + callback live in sso_routes). SAML carries only the
+assertion-validation core — no wired login flow — and LDAP is not
+started; the UI says so plainly instead of offering dead configuration.
+"""
+import json
+
+from flask import (Blueprint, flash, redirect, render_template, request,
+                   session, url_for)
+
+from .extensions import db
+from .models import Role
+from .sso import SsoProvider
+from .sso_guard import get_enforce_sso, set_enforce_sso, BreakGlassError
+from .security import role_required
+
+sso_admin_bp = Blueprint("sso_admin", __name__, url_prefix="/system/sso")
+
+# type -> (label, creatable, honest status note)
+PROVIDER_KINDS = {
+    "oidc": ("OpenID Connect", True,
+             "working — initiation, callback and mapping are live"),
+    "saml": ("SAML 2.0", False,
+             "assertion-validation core exists, but the login flow is "
+             "not wired in this build — not usable yet"),
+    "ldap": ("LDAP / Active Directory", False,
+             "not started — scheduled in the 2.8.0 SSO slice"),
+}
+
+
+def _secrets_names():
+    from .secrets_store import list_secret_meta
+    try:
+        return sorted(m["name"] for m in list_secret_meta())
+    except Exception:
+        return []
+
+
+@sso_admin_bp.route("/")
+@role_required(Role.ADMIN)
+def providers():
+    rows = SsoProvider.query.order_by(SsoProvider.created_at).all()
+    return render_template(
+        "system/sso_providers.html", providers=rows,
+        kinds=PROVIDER_KINDS, enforce=get_enforce_sso())
+
+
+@sso_admin_bp.route("/new", methods=["POST"])
+@role_required(Role.ADMIN)
+def create():
+    ptype = request.form.get("type", "")
+    kind = PROVIDER_KINDS.get(ptype)
+    if kind is None:
+        flash("unknown provider type", "error")
+        return redirect(url_for("sso_admin.providers"))
+    if not kind[1]:
+        flash(f"{kind[0]} cannot be configured yet: {kind[2]}", "error")
+        return redirect(url_for("sso_admin.providers"))
+    name = request.form.get("name", "").strip()
+    if not name:
+        flash("provider name is required", "error")
+        return redirect(url_for("sso_admin.providers"))
+    if SsoProvider.query.filter_by(name=name).first():
+        flash(f"a provider named {name!r} already exists", "error")
+        return redirect(url_for("sso_admin.providers"))
+    p = SsoProvider(type=ptype, name=name, enabled=False)
+    db.session.add(p)
+    db.session.commit()
+    flash(f"provider {name!r} created — finish its configuration below; "
+          "it stays disabled until you enable it", "success")
+    return redirect(url_for("sso_admin.edit", provider_id=p.id))
+
+
+@sso_admin_bp.route("/<provider_id>", methods=["GET", "POST"])
+@role_required(Role.ADMIN)
+def edit(provider_id):
+    p = db.session.get(SsoProvider, provider_id)
+    if p is None:
+        flash("unknown provider", "error")
+        return redirect(url_for("sso_admin.providers"))
+    if request.method == "POST":
+        p.issuer = request.form.get("issuer", "").strip()
+        p.client_id = request.form.get("client_id", "").strip()
+        p.preset = request.form.get("preset", "generic").strip()
+        secret_ref = request.form.get("secret_ref", "").strip()
+        if secret_ref and secret_ref not in _secrets_names():
+            flash(f"no credential named {secret_ref!r} — store it under "
+                  "System → Credentials first; the client secret is never "
+                  "saved here directly", "error")
+            return redirect(url_for("sso_admin.edit", provider_id=p.id))
+        p.secret_ref = secret_ref
+        db.session.commit()
+        flash("provider configuration saved", "success")
+        return redirect(url_for("sso_admin.edit", provider_id=p.id))
+    try:
+        mapping = json.loads(p.mapping_json or "{}")
+    except json.JSONDecodeError:
+        mapping = {}
+    return render_template(
+        "system/sso_provider_edit.html", p=p, kinds=PROVIDER_KINDS,
+        secrets_names=_secrets_names(), mapping=mapping,
+        mapping_text=json.dumps(mapping, indent=2) if mapping else "",
+        enforce=get_enforce_sso())
+
+
+@sso_admin_bp.route("/<provider_id>/toggle", methods=["POST"])
+@role_required(Role.ADMIN)
+def toggle(provider_id):
+    p = db.session.get(SsoProvider, provider_id)
+    if p is None:
+        flash("unknown provider", "error")
+        return redirect(url_for("sso_admin.providers"))
+    if not p.enabled:
+        missing = []
+        if not p.issuer:
+            missing.append("issuer URL")
+        if not p.client_id:
+            missing.append("client id")
+        if not p.secret_ref:
+            missing.append("client-secret credential reference")
+        if missing:
+            flash("cannot enable — missing: " + ", ".join(missing), "error")
+            return redirect(url_for("sso_admin.edit", provider_id=p.id))
+    p.enabled = not p.enabled
+    db.session.commit()
+    flash(f"provider {p.name!r} "
+          f"{'enabled — it now appears on the login page' if p.enabled else 'disabled'}",
+          "success")
+    return redirect(url_for("sso_admin.edit", provider_id=p.id))
+
+
+@sso_admin_bp.route("/<provider_id>/preview", methods=["POST"])
+@role_required(Role.ADMIN)
+def preview(provider_id):
+    """Mandatory mapping preview: evaluate the draft mapping against the
+    admin's sample claims, show the outcome, and issue the session-bound
+    token without which saving is impossible (S-G1 contract)."""
+    from . import sso_mapping as sm
+    p = db.session.get(SsoProvider, provider_id)
+    if p is None:
+        flash("unknown provider", "error")
+        return redirect(url_for("sso_admin.providers"))
+    try:
+        mapping = json.loads(request.form.get("mapping_json", "") or "{}")
+    except json.JSONDecodeError as exc:
+        flash(f"mapping JSON invalid: {exc}", "error")
+        return redirect(url_for("sso_admin.edit", provider_id=p.id))
+    try:
+        claims = json.loads(request.form.get("claims_json", "") or "{}")
+    except json.JSONDecodeError as exc:
+        flash(f"sample-claims JSON invalid: {exc}", "error")
+        return redirect(url_for("sso_admin.edit", provider_id=p.id))
+    try:
+        result = sm.evaluate_mapping(mapping, claims)
+    except sm.MappingError as exc:
+        flash(f"mapping invalid: {exc}", "error")
+        return redirect(url_for("sso_admin.edit", provider_id=p.id))
+    sid = session.get("_id", "") or session.setdefault("_id", __import__("os").urandom(8).hex())
+    token = sm.issue_preview_token(mapping, claims, session_id=sid)
+    # carry the exact payload in the session — saving re-validates both
+    session["sso_preview"] = {
+        "provider_id": p.id, "mapping": mapping, "claims": claims,
+        "token": token,
+    }
+    outcome = ("DENIED" if result.denied else
+               f"role {result.role!r}" +
+               (f" via rule {result.matched_rule!r}" if result.matched_rule
+                else " (default)"))
+    flash(f"preview outcome for the sample claims: {outcome}"
+          + (f" — {result.note}" if result.note else "")
+          + ". Review it; only this exact mapping can now be saved.",
+          "success" if not result.denied else "warning")
+    return redirect(url_for("sso_admin.edit", provider_id=p.id))
+
+
+@sso_admin_bp.route("/<provider_id>/mapping", methods=["POST"])
+@role_required(Role.ADMIN)
+def save_mapping(provider_id):
+    from . import sso_mapping as sm
+    p = db.session.get(SsoProvider, provider_id)
+    if p is None:
+        flash("unknown provider", "error")
+        return redirect(url_for("sso_admin.providers"))
+    staged = session.get("sso_preview") or {}
+    if staged.get("provider_id") != p.id:
+        flash("no preview in this session — evaluate the mapping with "
+              "sample claims first; saving without a preview is refused "
+              "by design", "error")
+        return redirect(url_for("sso_admin.edit", provider_id=p.id))
+    try:
+        mapping = json.loads(request.form.get("mapping_json", "") or "{}")
+    except json.JSONDecodeError as exc:
+        flash(f"mapping JSON invalid: {exc}", "error")
+        return redirect(url_for("sso_admin.edit", provider_id=p.id))
+    try:
+        sm.verify_preview_token(
+            staged["token"], mapping, staged["claims"],
+            session_id=session.get("_id", ""))
+    except sm.MappingError as exc:
+        flash(f"save refused: {exc}", "error")
+        return redirect(url_for("sso_admin.edit", provider_id=p.id))
+    if mapping != staged["mapping"]:
+        flash("save refused: the submitted mapping differs from what was "
+              "previewed — preview exactly what you intend to save", "error")
+        return redirect(url_for("sso_admin.edit", provider_id=p.id))
+    p.mapping_json = json.dumps(mapping, sort_keys=True)
+    db.session.commit()
+    session.pop("sso_preview", None)
+    flash("mapping saved — it re-evaluates at every SSO login and "
+          "overwrites local role/project edits (IdP is authoritative)",
+          "success")
+    return redirect(url_for("sso_admin.edit", provider_id=p.id))
+
+
+@sso_admin_bp.route("/enforce", methods=["POST"])
+@role_required(Role.ADMIN)
+def enforce():
+    want = request.form.get("enforce") == "1"
+    try:
+        set_enforce_sso(want)
+    except BreakGlassError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("sso_admin.providers"))
+    flash("enforce-SSO " + ("enabled — local logins other than the "
+                            "break-glass admin are refused"
+                            if want else "disabled"), "success")
+    return redirect(url_for("sso_admin.providers"))

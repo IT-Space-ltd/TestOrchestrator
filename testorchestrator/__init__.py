@@ -139,6 +139,8 @@ def create_app(config_object=Config) -> Flask:
     csrf.exempt(api_bp)
     from .ingest import ingest_bp as _ingest_bp_csrf
     csrf.exempt(_ingest_bp_csrf)
+    from .sso_admin import sso_admin_bp
+    app.register_blueprint(sso_admin_bp)
     from .system.setup_routes import setup_bp
     app.register_blueprint(setup_bp)
 

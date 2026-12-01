@@ -1,0 +1,137 @@
+"""SSO admin UI — the owner-visible gap was that NO configuration UI
+existed at all. These tests pin the discoverability (nav + page), the
+honesty contract (unfinished providers can't be created), and the
+mandatory-preview mapping save flow with its session binding."""
+import json
+
+import pytest
+
+from testorchestrator.extensions import db as _db
+from testorchestrator.models import Role, User
+from testorchestrator.sso import SsoProvider
+
+
+@pytest.fixture()
+def admin_client(tmp_path):
+    from tests.conftest import make_app
+    app = make_app(tmp_path)
+    with app.app_context():
+        _db.create_all()
+        u = User(username="admin", display_name="a", role=Role.ADMIN,
+                 must_change_password=False)
+        u.set_password("x" * 12)
+        _db.session.add(u)
+        _db.session.commit()
+    c = app.test_client()
+    c.post("/login", data={"username": "admin", "password": "x" * 12},
+           follow_redirects=True)
+    return c
+
+
+def _create_oidc(c, name="corp-idp"):
+    return c.post("/system/sso/new",
+                  data={"type": "oidc", "name": name},
+                  follow_redirects=True)
+
+
+def test_nav_links_to_sso_admin(admin_client):
+    r = admin_client.get("/")
+    assert "sso_admin.providers" not in r.get_data(as_text=True)  # url, not endpoint name
+    assert "/system/sso/" in r.get_data(as_text=True), \
+        "the admin navigation must carry a discoverable SSO entry"
+
+
+def test_providers_page_renders(admin_client):
+    r = admin_client.get("/system/sso/")
+    assert r.status_code == 200
+    body = r.get_data(as_text=True)
+    assert "OpenID Connect" in body and "working" in body
+    assert "SAML" in body and "not usable yet" in body
+    assert "LDAP" in body
+
+
+def test_non_admin_cannot_open(tmp_path):
+    from tests.conftest import make_app
+    app = make_app(tmp_path)
+    with app.app_context():
+        _db.create_all()
+        u = User(username="tester", display_name="v", role=Role.PO,
+                 must_change_password=False)
+        u.set_password("x" * 12)
+        _db.session.add(u)
+        _db.session.commit()
+    c = app.test_client()
+    c.post("/login", data={"username": "tester", "password": "x" * 12},
+           follow_redirects=True)
+    r = c.get("/system/sso/")
+    assert r.status_code in (302, 403)
+
+
+def test_unfinished_provider_types_refused(admin_client):
+    for ptype in ("saml", "ldap"):
+        r = admin_client.post("/system/sso/new",
+                              data={"type": ptype, "name": f"x-{ptype}"},
+                              follow_redirects=True)
+        assert "cannot be configured yet" in r.get_data(as_text=True)
+        with admin_client.application.app_context():
+            assert SsoProvider.query.filter_by(name=f"x-{ptype}").first() is None
+
+
+def test_oidc_create_edit_enable_flow(admin_client):
+    assert _create_oidc(admin_client).status_code == 200
+    with admin_client.application.app_context():
+        p = SsoProvider.query.filter_by(name="corp-idp").first()
+        assert p is not None and not p.enabled
+        pid = p.id
+    # enabling with empty connection fields is refused honestly
+    r = admin_client.post(f"/system/sso/{pid}/toggle", follow_redirects=True)
+    assert "cannot enable" in r.get_data(as_text=True)
+    # secret_ref must exist in the credential store
+    r = admin_client.post(f"/system/sso/{pid}", data={
+        "issuer": "https://idp.example", "client_id": "abc",
+        "preset": "generic", "secret_ref": "no-such-secret"},
+        follow_redirects=True)
+    assert "no credential named" in r.get_data(as_text=True)
+
+
+def test_mapping_save_requires_session_preview(admin_client):
+    _create_oidc(admin_client)
+    with admin_client.application.app_context():
+        pid = SsoProvider.query.filter_by(name="corp-idp").first().id
+    mapping = json.dumps({"rules": [], "default_role": "tester",
+                          "groups_claim": "groups"})
+    # saving without any preview is refused
+    r = admin_client.post(f"/system/sso/{pid}/mapping",
+                          data={"mapping_json": mapping},
+                          follow_redirects=True)
+    assert "no preview in this session" in r.get_data(as_text=True)
+    # preview then save the exact same mapping works
+    admin_client.post(f"/system/sso/{pid}/preview", data={
+        "mapping_json": mapping,
+        "claims_json": json.dumps({"sub": "u1", "groups": []})},
+        follow_redirects=True)
+    r = admin_client.post(f"/system/sso/{pid}/mapping",
+                          data={"mapping_json": mapping},
+                          follow_redirects=True)
+    assert "mapping saved" in r.get_data(as_text=True)
+    with admin_client.application.app_context():
+        p = _db.session.get(SsoProvider, pid)
+        assert json.loads(p.mapping_json)["default_role"] == "tester"
+
+
+def test_altered_mapping_after_preview_refused(admin_client):
+    _create_oidc(admin_client)
+    with admin_client.application.app_context():
+        pid = SsoProvider.query.filter_by(name="corp-idp").first().id
+    original = json.dumps({"rules": [], "default_role": "tester"})
+    admin_client.post(f"/system/sso/{pid}/preview", data={
+        "mapping_json": original, "claims_json": "{}"},
+        follow_redirects=True)
+    evil = json.dumps({"rules": [], "default_role": "admin"})
+    r = admin_client.post(f"/system/sso/{pid}/mapping",
+                          data={"mapping_json": evil},
+                          follow_redirects=True)
+    assert "refused" in r.get_data(as_text=True)
+    with admin_client.application.app_context():
+        p = _db.session.get(SsoProvider, pid)
+        assert "admin" not in (p.mapping_json or "")
