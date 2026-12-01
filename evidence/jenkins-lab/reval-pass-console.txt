@@ -1,0 +1,8 @@
+Started from command line by ha:////4HkWzR+jj3UGAp7AK/7RWq/QUAGt+27zi3ELt9uLHaQcAAAAlx+LCAAAAAAAAP9b85aBtbiIQTGjNKU4P08vOT+vOD8nVc83PyU1x6OyILUoJzMv2y+/JJUBAhiZGBgqihhk0NSjKDWzXb3RdlLBUSYGJk8GtpzUvPSSDB8G5tKinBIGIZ+sxLJE/ZzEvHT94JKizLx0a6BxUmjGOUNodHsLgAzWEgZu/dLi1CL9xJTczDwAj6GcLcAAAAA=admin
+Running on ha:////4GxKV7Ba0lOszRe70LMupSOil6UUwXwDPoY6JV7RhJIzAAAAoR+LCAAAAAAAAP9b85aBtbiIQTGjNKU4P08vOT+vOD8nVc83PyU1x6OyILUoJzMv2y+/JJUBAhiZGBgqihhk0NSjKDWzXb3RdlLBUSYGJk8GtpzUvPSSDB8G5tKinBIGIZ+sxLJE/ZzEvHT94JKizLx0a6BxUmjGOUNodHsLgAz2EgZR/eT83ILSktQifY2k0sycEt3MPE19AHHxbH3KAAAAJenkins in /opt/jenkins/home/workspace/evidence-pass
++ mkdir -p results
++ cat
++ python3 /tmp/to-ingest.pyz --server http://10.97.0.1:8090 --token-file /tmp/to-token --project 7d3ec2e7e7034866abfec59944b5306c results/junit.xml
+{"execution_id":"11d6c8a48cfb4d75b9ce5548ee9954f4","verdict":"new"}
+
+Finished: SUCCESS
