@@ -44,3 +44,26 @@ Host disk free: see session reports (~74 GiB before provisioning).
 - credentials/TLS test matrix (sslmode require/verify-ca/verify-full)
 - schema-leak check implementation
 - product instance on PG for RC evidence + e2e-ui (three-VM leg, flagged)
+
+## Migration-chain defect found and fixed (checkpoint 73178084)
+- external_identities.user_id was String(32) FK to Integer users.id —
+  sqlite-tolerated, fatal on BOTH PG lanes (chain halted mid-way).
+  Fixed to Integer in migration + model. Chain now completes on PG 18.6
+  AND PG 13.23: 43 tables, head f3a4b5c6d7e8, correct integer type.
+  Live-PG regression test added (honest skip without TO_TEST_DATABASE_URI).
+- Correction to earlier record: the first PG18 run counted log lines
+  without reading the failure tail — both lanes had failed identically.
+## TLS matrix (both lanes)
+- sslmode=require: TLSv1.3 on 18 and 13. verify-ca: works with server
+  cert as rootcert; wrong-CA negative control correctly rejected.
+  verify-full additionally needs connection hostname in the cert SAN.
+## Backup/restore
+- pg_dump (PG13 lane) -> pg_restore into PG18: clean, head stamp, 43
+  tables — upgrade-direction path proven.
+## INCIDENT: multipassd crash
+- During the first full-suite-on-PG run, the multipass daemon crashed
+  (OOM-pressure host), orphaning the to-pg qemu and killing the bridge
+  network. PG unreachable; the partial run (~35%) was discarded — its
+  failure details were never emitted (pytest -q prints at end). The
+  daemon cannot be restarted without sudo; PG lane evidence is BLOCKED
+  on `sudo snap restart multipass.multipassd` (or systemctl equivalent).
