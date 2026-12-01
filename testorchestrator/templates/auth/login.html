@@ -26,6 +26,17 @@
     {% endfor %}
     <button type="submit" class="button">Sign in</button>
   </form>
+  {% if sso_providers %}
+  <div class="sso-options">
+    {% for sp in sso_providers %}
+      {% if sp.type == 'oidc' %}
+      <p><a class="button secondary" href="{{ url_for('sso.initiate', provider_id=sp.id) }}">Sign in with {{ sp.name }}</a></p>
+      {% elif sp.type == 'ldap' %}
+      <p><a class="button secondary" href="{{ url_for('sso.ldap_login', provider_id=sp.id) }}">Sign in with {{ sp.name }} (directory)</a></p>
+      {% endif %}
+    {% endfor %}
+  </div>
+  {% endif %}
 {% if licence_unsupported %}
 <p role="note">This version is not supported</p>
 {% endif %}

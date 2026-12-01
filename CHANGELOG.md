@@ -198,6 +198,28 @@ no such release-specific references remained in the tree.
   against a fake connection layer; live-server and login-UI verification
   remain open.
 
+- **LDAP / Active Directory login workflow and identity proofs.** Providers
+  of type ldap are now creatable and configurable: server URL, base DN,
+  service bind DN, username attribute, StartTLS preference — bind password
+  only in the secret store. The real login route /login/sso/ldap/<id>
+  performs service-account lookup then user bind over TLS, enforces
+  exactly-one-user, empty-password rejection and stable-subject presence,
+  and resolves identity through the same (issuer, subject) binding as
+  directory import — imported users land on their imported account with no
+  duplicate provisioning. objectGUID normalization (bytes / brace-string /
+  plain) is shared identically by import and login. Correlation-change
+  protection: when a directory username already carries a binding for the
+  same issuer with a different subject, login is refused with an
+  actionable error rather than duplicating the person; the admin edit form
+  likewise refuses subject-attribute changes while bindings exist without
+  explicit acknowledgment. Group-to-role mapping rules evaluate at login
+  from memberOf with documented IdP-authoritative overwrite and deny
+  support. Login-route proofs cover first-login provisioning, repeat-login
+  stability, directory renames with stable subject, wrong/empty-password
+  refusal, unknown-user refusal, assigned project access after login, and
+  mapping overwrite/deny — fake-directory contract evidence, not
+  live-provider acceptance.
+
 ### Added
 
 - **SSO: OpenID Connect login (S1, feature branch `feature/sso-oidc`).**

@@ -26,8 +26,9 @@ PROVIDER_KINDS = {
     "saml": ("SAML 2.0", False,
              "assertion-validation core exists, but the login flow is "
              "not wired in this build — not usable yet"),
-    "ldap": ("LDAP / Active Directory", False,
-             "not started — scheduled in the 2.8.0 SSO slice"),
+    "ldap": ("LDAP / Active Directory", True,
+             "working — bind authentication and directory import are live; "
+             "live-server verification pending"),
 }
 
 
@@ -110,6 +111,34 @@ def edit(provider_id):
             flash("a SCIM directory connection needs both the base URL and "
                   "the bearer-token credential — saved as incomplete; user "
                   "discovery stays unavailable until both are set", "error")
+        if p.type == "ldap":
+            new_subject_attr = (
+                request.form.get("directory_subject_attr", "").strip() or "objectGUID")
+            new_issuer = p.issuer or request.form.get("ldap_server_url", "").strip()
+            correlation_changed = (
+                (p.directory_subject_attr or "") != new_subject_attr)
+            if correlation_changed:
+                from .sso import ExternalIdentity
+                issuer = p.issuer or p.ldap_server_url
+                bound = ExternalIdentity.query.filter_by(issuer=issuer).count()
+                if bound and request.form.get("acknowledge_correlation_change") != "yes":
+                    flash(
+                        f"refusing to change the subject attribute: {bound} "
+                        "identity binding(s) exist for this provider. Changing "
+                        "correlation would strand them and duplicate accounts "
+                        "at next login. Tick the acknowledgment checkbox only "
+                        "after reviewing every binding.", "error")
+                    return redirect(url_for("sso_admin.edit", provider_id=p.id))
+            p.ldap_server_url = request.form.get("ldap_server_url", "").strip()
+            p.ldap_base_dn = request.form.get("ldap_base_dn", "").strip()
+            p.ldap_bind_dn = request.form.get("ldap_bind_dn", "").strip()
+            p.ldap_user_attr = (request.form.get("ldap_user_attr", "").strip()
+                                or "sAMAccountName")
+            p.ldap_starttls = request.form.get("ldap_starttls") == "yes"
+            # the issuer defaults to the server URL — the stable identity
+            # namespace shared by import and login.
+            if not p.issuer:
+                p.issuer = p.ldap_server_url
         db.session.commit()
         flash("provider configuration saved", "success")
         return redirect(url_for("sso_admin.edit", provider_id=p.id))
@@ -133,12 +162,20 @@ def toggle(provider_id):
         return redirect(url_for("sso_admin.providers"))
     if not p.enabled:
         missing = []
-        if not p.issuer:
-            missing.append("issuer URL")
-        if not p.client_id:
-            missing.append("client id")
-        if not p.secret_ref:
-            missing.append("client-secret credential reference")
+        if p.type == "ldap":
+            if not p.ldap_server_url:
+                missing.append("LDAP server URL")
+            if not p.ldap_base_dn:
+                missing.append("base DN")
+            if not p.secret_ref:
+                missing.append("service-account credential reference")
+        else:
+            if not p.issuer:
+                missing.append("issuer URL")
+            if not p.client_id:
+                missing.append("client id")
+            if not p.secret_ref:
+                missing.append("client-secret credential reference")
         if missing:
             flash("cannot enable — missing: " + ", ".join(missing), "error")
             return redirect(url_for("sso_admin.edit", provider_id=p.id))

@@ -16,6 +16,29 @@ class LdapError(Exception):
     pass
 
 
+
+def normalize_subject(value) -> str:
+    """Canonical stable-subject form used by BOTH directory import and login.
+
+    AD objectGUID is binary on the wire; ldap3 may deliver bytes or a
+    brace-formatted string depending on schema awareness. Import and login
+    MUST produce identical strings for the same directory object — that is
+    what makes an imported user land on the same account. Bytes are decoded
+    as an AD little-endian GUID; brace/wrapping differences are normalized
+    to lowercase unbraced UUID text."""
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        import uuid
+        try:
+            return str(uuid.UUID(bytes_le=value)).lower()
+        except (ValueError, AttributeError):
+            return value.hex().lower()
+    text = str(value).strip()
+    if text.startswith("{") and text.endswith("}"):
+        text = text[1:-1]
+    return text.lower()
+
 def _connect(server_url: str, bind_dn: str, password: str, starttls: bool,
              timeout: int = 10):
     try:
@@ -87,7 +110,7 @@ def search_users(server_url: str, bind_dn: str, password: str, base_dn: str,
         entries = []
         for e in conn.entries:
             try:
-                subject = str(getattr(e, subject_attr, "") or "")
+                subject = normalize_subject(getattr(e, subject_attr, "") or "")
                 username = str(getattr(e, username_attr, "") or "")
                 display = str(getattr(e, "displayName", "") or getattr(e, "cn", "") or "")
                 mail = str(getattr(e, "mail", "") or "")
@@ -129,16 +152,26 @@ def authenticate(server_url: str, bind_dn: str, password: str, base_dn: str,
         filt = f"({username_attr}={escaped})"
         try:
             conn.search(base_dn, filt, attributes=[subject_attr, username_attr,
-                                                   "displayName", "cn", "mail"])
+                                                   "displayName", "cn", "mail",
+                                                   "memberOf"])
         except Exception as exc:
             raise LdapError(f"user lookup failed: {exc}") from exc
         if len(conn.entries) != 1:
             raise LdapError("username is unknown or ambiguous in the directory")
         entry = conn.entries[0]
         user_dn = entry.entry_dn
-        subject = str(getattr(entry, subject_attr, "") or "")
+        subject = normalize_subject(getattr(entry, subject_attr, "") or "")
         display = str(getattr(entry, "displayName", "") or getattr(entry, "cn", "") or "")
         mail = str(getattr(entry, "mail", "") or "")
+        groups = []
+        try:
+            mo = getattr(entry, "memberOf", None)
+            if mo is not None:
+                raw = mo.values if hasattr(mo, "values") else (
+                    mo if isinstance(mo, (list, tuple)) else [mo])
+                groups = [str(g) for g in raw if g]
+        except Exception:
+            groups = []
     finally:
         try:
             conn.unbind()
@@ -157,4 +190,4 @@ def authenticate(server_url: str, bind_dn: str, password: str, base_dn: str,
         except Exception:
             pass
     return {"dn": user_dn, "subject": subject, "username": username,
-            "display_name": display, "email": mail}
+            "display_name": display, "email": mail, "groups": groups}

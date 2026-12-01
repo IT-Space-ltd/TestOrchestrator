@@ -16,7 +16,7 @@
 <h2>Connection</h2>
 <p class="muted">The client secret is never stored here — reference a
    credential stored under System &rarr; Credentials by name.</p>
-<form method="post" action="{{ url_for('sso_admin.edit', provider_id=p.id) }}">
+<form method="post" id="ldap-config-form" action="{{ url_for('sso_admin.edit', provider_id=p.id) }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="field">
     <label for="sso-preset">Preset</label>
@@ -63,6 +63,41 @@
 </form>
 </section>
 
+{% if p.type == 'ldap' %}
+<section class="card">
+<h2>LDAP connection</h2>
+<p class="muted">The service-account bind password is the client-secret credential
+   selected above — it lives in System &rarr; Credentials and is never shown or
+   stored here. All traffic is TLS-protected: use <code>ldaps://</code> or enable
+   StartTLS.</p>
+<div class="field">
+  <label for="ldap-url">Server URL</label>
+  <input type="text" id="ldap-url" name="ldap_server_url" form="ldap-config-form"
+         value="{{ p.ldap_server_url }}" placeholder="ldaps://ad.example.com:636">
+</div>
+<div class="field">
+  <label for="ldap-base">Base DN</label>
+  <input type="text" id="ldap-base" name="ldap_base_dn" form="ldap-config-form"
+         value="{{ p.ldap_base_dn }}" placeholder="dc=example,dc=com">
+</div>
+<div class="field">
+  <label for="ldap-bind">Service-account bind DN</label>
+  <input type="text" id="ldap-bind" name="ldap_bind_dn" form="ldap-config-form"
+         value="{{ p.ldap_bind_dn }}" placeholder="cn=svc-testorchestrator,ou=services,dc=example,dc=com">
+</div>
+<div class="field">
+  <label for="ldap-userattr">Username attribute</label>
+  <input type="text" id="ldap-userattr" name="ldap_user_attr" form="ldap-config-form"
+         value="{{ p.ldap_user_attr or 'sAMAccountName' }}">
+  <small>sAMAccountName for AD, uid for most OpenLDAP — this is the login
+  username, never the identity key.</small>
+</div>
+<div class="field">
+  <label><input type="checkbox" name="ldap_starttls" value="yes" form="ldap-config-form"
+    {% if p.ldap_starttls %}checked{% endif %}> Use StartTLS (ldap:// only)</label>
+</div>
+</section>
+{% endif %}
 <section class="card">
 <h2>Directory / provisioning connection</h2>
 <p class="muted">Login connectivity does <strong>not</strong> make directory users
@@ -77,6 +112,7 @@
     <select id="dir-type" name="directory_type">
       <option value="" {% if not p.directory_type %}selected{% endif %}>— none —</option>
       <option value="scim" {% if p.directory_type == 'scim' %}selected{% endif %}>SCIM 2.0 (read-only search)</option>
+      {% if p.type == 'ldap' %}<option value="ldap" {% if p.directory_type == 'ldap' %}selected{% endif %}>LDAP (same connection as login)</option>{% endif %}
     </select>
   </div>
   <div class="field">
@@ -102,6 +138,13 @@
     users sign in to their imported account rather than provisioning a duplicate;
     confirm it against your IdP's documentation.</small>
   </div>
+  {% if p.type == 'ldap' %}
+  <div class="field">
+    <label><input type="checkbox" name="acknowledge_correlation_change" value="yes">
+      I understand changing the subject attribute strands existing identity
+      bindings — required only when changing it after users were imported</label>
+  </div>
+  {% endif %}
   <div class="form-actions">
     <button type="submit" class="button primary">Save directory connection</button>
   </div>

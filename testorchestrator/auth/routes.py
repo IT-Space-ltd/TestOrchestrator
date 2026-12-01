@@ -33,9 +33,11 @@ def login():
                 *form.password.errors,
                 "Too many attempts. Try again shortly.",
             )
+            from ..sso import SsoProvider
             return render_template(
                 "auth/login.html", form=form,
-                licence_unsupported=_licence_unsupported()), 429
+                licence_unsupported=_licence_unsupported(),
+                sso_providers=SsoProvider.query.filter_by(enabled=True).all()), 429
 
         user = User.query.filter_by(username=username).first()
         if user and user.is_active and user.check_password(form.password.data):
@@ -54,9 +56,12 @@ def login():
         record_audit(username or "<empty>", "login.failure")
         form.password.errors = (*form.password.errors, "Invalid username or password.")
 
+    from ..sso import SsoProvider
+    providers = SsoProvider.query.filter_by(enabled=True).all()
     return render_template(
         "auth/login.html", form=form,
-        licence_unsupported=_licence_unsupported())
+        licence_unsupported=_licence_unsupported(),
+        sso_providers=providers)
 
 
 @auth_bp.route("/logout", methods=["POST"])

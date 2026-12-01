@@ -68,5 +68,13 @@ class SsoProvider(db.Model):
     directory_secret_ref = db.Column(db.String(128), nullable=False, default="")
     directory_subject_attr = db.Column(db.String(64), nullable=False,
                                        default="externalId")
+    # LDAP connection configuration (login + directory). The service-account
+    # bind password is the provider secret_ref — never inline here.
+    ldap_server_url = db.Column(db.String(512), nullable=False, default="")
+    ldap_base_dn = db.Column(db.String(512), nullable=False, default="")
+    ldap_bind_dn = db.Column(db.String(512), nullable=False, default="")
+    ldap_user_attr = db.Column(db.String(64), nullable=False,
+                               default="sAMAccountName")
+    ldap_starttls = db.Column(db.Boolean, nullable=False, default=False)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow)
 

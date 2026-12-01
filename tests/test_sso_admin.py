@@ -68,13 +68,22 @@ def test_non_admin_cannot_open(tmp_path):
 
 
 def test_unfinished_provider_types_refused(admin_client):
-    for ptype in ("saml", "ldap"):
+    # LDAP is implemented and creatable since the 2.8.0 LDAP slice; SAML
+    # remains the only provider type without a wired login flow.
+    for ptype in ("saml",):
         r = admin_client.post("/system/sso/new",
                               data={"type": ptype, "name": f"x-{ptype}"},
                               follow_redirects=True)
         assert "cannot be configured yet" in r.get_data(as_text=True)
         with admin_client.application.app_context():
             assert SsoProvider.query.filter_by(name=f"x-{ptype}").first() is None
+
+
+def test_ldap_provider_creatable(admin_client):
+    r = admin_client.post("/system/sso/new",
+                          data={"type": "ldap", "name": "x-ldap"},
+                          follow_redirects=True)
+    assert "cannot be configured yet" not in r.get_data(as_text=True)
 
 
 def test_oidc_create_edit_enable_flow(admin_client):
