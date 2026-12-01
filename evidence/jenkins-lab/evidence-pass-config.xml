@@ -1,0 +1,41 @@
+<?xml version='1.1' encoding='UTF-8'?>
+<flow-definition plugin="workflow-job@1571.1585.v21fce07cd04d">
+  <actions>
+    <org.jenkinsci.plugins.pipeline.modeldefinition.actions.DeclarativeJobAction plugin="pipeline-model-definition@2.2293.v6e7193cec599"/>
+    <org.jenkinsci.plugins.pipeline.modeldefinition.actions.DeclarativeJobPropertyTrackerAction plugin="pipeline-model-definition@2.2293.v6e7193cec599">
+      <jobProperties/>
+      <triggers/>
+      <parameters/>
+      <options/>
+    </org.jenkinsci.plugins.pipeline.modeldefinition.actions.DeclarativeJobPropertyTrackerAction>
+  </actions>
+  <description>real-pipeline evidence: passing build pushes results</description>
+  <keepDependencies>false</keepDependencies>
+  <properties/>
+  <definition class="org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition" plugin="workflow-cps@4400.v300cf4f6cef5">
+    <script>pipeline {
+    agent any
+    stages {
+        stage(&apos;test&apos;) {
+            steps {
+                sh &apos;&apos;&apos;mkdir -p results
+cat &gt; results/junit.xml &lt;&lt;&apos;XEOF&apos;
+&lt;?xml version=&quot;1.0&quot;?&gt;
+&lt;testsuite name=&quot;jenkins-real&quot; tests=&quot;2&quot; failures=&quot;0&quot; timestamp=&quot;2026-12-01T10:00:00&quot;&gt;
+  &lt;testcase classname=&quot;real&quot; name=&quot;pipeline_pass_1&quot; time=&quot;0.1&quot;/&gt;
+  &lt;testcase classname=&quot;real&quot; name=&quot;pipeline_pass_2&quot; time=&quot;0.2&quot;/&gt;
+&lt;/testsuite&gt;
+XEOF&apos;&apos;&apos;
+            }
+        }
+    }
+    post {
+        always {
+            sh &apos;&apos;&apos;python3 /tmp/to-ingest.pyz --server http://10.97.0.1:8088 --token-file /tmp/to-token --project 0ad779cd9ac04b429ba9256d4bda0a49 results/junit.xml&apos;&apos;&apos;
+        }
+    }
+}</script>
+    <sandbox>true</sandbox>
+  </definition>
+  <disabled>false</disabled>
+</flow-definition>

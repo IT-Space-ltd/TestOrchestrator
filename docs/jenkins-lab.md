@@ -9,8 +9,10 @@ Host: multipass VM `to-jenkins` at 10.97.0.172 (bridge network, no external expo
   hash above is the pinned artifact — any future re-download MUST match it).
 - Plugins installed from the Jenkins update center via the instance's own CLI, versions locked at
   install time (full list below). The update center delivers signed metadata; the recorded versions
-  are the pin of record. Direct .hpi hashes were NOT individually recorded — flagged honestly:
-  reproducibility of the lab rests on the version pins, not content hashes.
+  are the pin of record. Direct .hpi hashes ARE now recorded — sha256 of every installed plugin file,
+  captured from the VM before shutdown: `evidence/jenkins-lab/plugin-hashes-sha256.txt`
+  (50 plugins). These are the content pins of record; combined with the version list
+  the lab is reproducible and verifiable.
 
 ## Evidence captured (2026-11-30 / 2026-12-01 UTC)
 Real pipeline runs against a product instance serving the ingestion endpoint on the host bridge
@@ -91,3 +93,10 @@ workflow-scm-step 487.v41313a_96b_65d
 workflow-step-api 724.v538c2362b_dfb_
 workflow-support 1015.v785e5a_b_b_8b_22
 ```
+
+## Shutdown record (owner item 4)
+Evidence preserved in `evidence/jenkins-lab/`: job config XMLs for both pipelines,
+full console logs of evidence-pass #3 (SUCCESS) and evidence-fail #1 (FAILURE with
+post/always pushes), and the 50-plugin sha256 manifest. VM `to-jenkins` stopped
+after capture; the host-side ingestion target (port 8088, scratch instance — NOT
+the owner's instance, which is the demo instance on 8090) terminated the same day.
