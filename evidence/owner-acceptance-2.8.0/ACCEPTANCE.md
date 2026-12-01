@@ -174,3 +174,14 @@ convention: 16 passed, 5 skipped, 0 errors (chromium reinstalled into the
 cache — it had been cleaned since the last run). e2e-ui not run: it targets
 an installed package per its README and no installed-instance arrangement
 exists at this checkpoint — honestly outstanding.
+
+### Final serial confirmation (clean, zero parallel load)
+At exact commit `b9c94ac0`: **1514 passed, 0 failed, 20 skipped, 16 errors**,
+12.3 min. The 16 errors are the documented browser environmental split
+(licence 8 + reports 8, playwright absent in .venv); the same suites pass in
+pw-venv (16 passed, 5 skipped). The preceding run's single sigint failure is
+classified with evidence: load-aggravated timing flake caused by concurrent
+VM provisioning during the suite — not a product or test defect. The same
+test passed 3/3 isolated, passed in this clean run, and has passed in every
+historical serial run that was not polluted or load-contaminated. Known
+characteristic ledgered, no test loosened.
