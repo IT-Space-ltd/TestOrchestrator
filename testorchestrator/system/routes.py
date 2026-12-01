@@ -653,6 +653,32 @@ def _op_filter_qs(filters: dict) -> str:
     return urlencode(pairs)
 
 
+@system_bp.route("/database")
+@role_required(Role.ADMIN)
+def database_status():
+    """Admin → Database — read-only backend status and the supported
+    PostgreSQL setup path. Deliberately NO runtime backend switcher:
+    changing databases without proven migration is data loss, so the
+    honest surface explains the procedure instead of offering a button
+    that would silently bypass migration checks."""
+    from ..config import Config, backend_name
+    from sqlalchemy.engine import make_url
+    url = make_url(Config.SQLALCHEMY_DATABASE_URI)
+    redacted = url.render_as_string(hide_password=True)
+    live_dialect = db.engine.dialect.name
+    return render_template(
+        "system/database.html",
+        backend=backend_name(),
+        live_dialect=live_dialect,
+        uri_redacted=redacted,
+        host=url.host or "",
+        database=url.database or "",
+        username=url.username or "",
+        port=url.port or "",
+        driver=url.drivername or "",
+    )
+
+
 @system_bp.route("/logs")
 @role_required(Role.ADMIN)
 def operational_logs():

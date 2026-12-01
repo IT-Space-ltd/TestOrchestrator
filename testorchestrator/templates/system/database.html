@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Database · TestOrchestrator{% endblock %}
+{% block content %}
+<h1>System &rarr; Database</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+
+<section class="card">
+<h2>Active backend</h2>
+<table class="audit-table">
+  <tr><th>Backend family</th><td><strong>{{ backend }}</strong>
+    {% if backend == 'sqlite' %}<span class="badge accent">default</span>
+    {% else %}<span class="badge accent">supported in 2.8.0</span>{% endif %}</td></tr>
+  <tr><th>Live engine dialect</th><td><code>{{ live_dialect }}</code></td></tr>
+  <tr><th>Configured URI</th><td><code>{{ uri_redacted }}</code><br>
+    <small class="muted">password redacted — the secret never leaves the
+    service environment</small></td></tr>
+  {% if backend == 'postgresql' %}
+  <tr><th>Server</th><td><code>{{ host }}{% if port %}:{{ port }}{% endif %}</code></td></tr>
+  <tr><th>Database</th><td><code>{{ database }}</code></td></tr>
+  <tr><th>User</th><td><code>{{ username }}</code></td></tr>
+  <tr><th>Driver</th><td><code>{{ driver }}</code></td></tr>
+  {% endif %}
+</table>
+</section>
+
+<section class="card">
+<h2>PostgreSQL configuration path</h2>
+<p>The backend is chosen at deploy time through the service environment —
+   <strong>not</strong> through this UI. There is deliberately no
+   runtime switcher here: flipping a database pointer without proven
+   migration would orphan or corrupt existing data, so the supported
+   path is procedural and restart-bound.</p>
+<ol>
+  <li><strong>Provision PostgreSQL</strong> (supported versions are being
+    pinned in the 2.8.0 PostgreSQL slice — the test environment record in
+    the repository lists exact server and client-tool versions, the
+    credentials/TLS setup and the schema-cleanup checks).</li>
+  <li><strong>Create the database and a dedicated login</strong> with a
+    strong password; prefer TLS (<code>sslmode=require</code> or stricter)
+    for any non-loopback server.</li>
+  <li><strong>Set the URI in the service environment</strong>, not in the
+    database or any settings page:
+    <pre class="example">TO_DATABASE_URI=postgresql+psycopg://USER:PASSWORD@HOST:5432/DBNAME</pre>
+    The explicit <code>+psycopg</code> driver is mandatory — a bare
+    <code>postgresql://</code> URI is refused loudly at startup rather
+    than silently falling back.</li>
+  <li><strong>Run the schema migrations</strong> for the target backend,
+    then <strong>restart the service</strong>. The backend cannot change
+    without a restart — a running process keeps its original database.</li>
+</ol>
+</section>
+
+<section class="card">
+<h2>Moving existing data (SQLite &rarr; PostgreSQL)</h2>
+<p class="muted"><strong>Status in this build:</strong> the SQLite-to-PostgreSQL
+   migration tool is part of the 2.8.0 PostgreSQL scope and is still under
+   construction. Full support is only claimed once backup, restore, the
+   migration tool and the complete test suite are proven on a real
+   PostgreSQL instance. Until then:</p>
+<ul>
+  <li>New installations may deploy directly onto PostgreSQL via the
+    procedure above.</li>
+  <li>Existing SQLite installations keep full functionality on SQLite.</li>
+  <li>Do <em>not</em> hand-edit the URI of an instance with existing data
+    and restart — the empty target database would migrate forward with no
+    data in it, and the original data would be stranded. Wait for the
+    proven migration tool.</li>
+</ul>
+</section>
+{% endblock %}
