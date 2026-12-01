@@ -5,6 +5,51 @@ reference the withdrawn 2026-11-30 experimental/deferred-to-2.8.x scope.
 They remain accurate as historical evidence, but current acceptance scope
 is full PostgreSQL support in 2.8.0, including migration and activation.
 
+## 2026-12-01 — report-chart export slice provenance locked
+
+Report-chart export slice status: **implemented, pushed and installed-build
+verified for its own slice only**.
+
+Exact provenance:
+
+- Integration head: `4555819d5006a38e78b9e9036d29b8f577ceb07a`
+- Verified product-artifact source: `bd110d89932e8efdc997d8a6f84cc724ae4595ab`
+- Artifact: `testorchestrator-2.8.0rc1-linux-x86_64-frozen-bd110d89.tar.gz`
+- SHA-256: `e0bd08d2cd397d76244705642d7d14dba5bba3a39f62b4a4032547e8fc718817`
+- Evidence: `evidence/report-chart-bd110d89/METADATA.md`
+
+The distinction is deliberate. `4555819d` is **not** artifact-verified by
+this run. The only commit in `bd110d89..4555819d` is the evidence/documentation
+commit itself. It changes no product runtime code, no packaging logic or
+configuration, and no automated product tests; it does add documentation and
+verification evidence. Because those documentation files can become bundled
+content in a later build, exact artifact provenance remains tied to
+`bd110d89` until a new artifact is built and tested.
+
+Retained regression evidence for the slice:
+
+- development tests: 125 passed across chart-rendering/report/packaging
+  tests, plus 13 retention tests passed;
+- clean installed artifact: immediate PDF/DOCX/XLSX exports for seven
+  populated report types;
+- scheduled real-worker PDF/DOCX/XLSX exports with correct chart-slot
+  coverage and byte-identical downloads;
+- distinct empty-scope/no-data chart output;
+- packaged-font enforcement with explicit immediate/scheduled failure
+  behavior and no partial outputs;
+- obsolete Scheduled report chart rendering settings section absent;
+- frozen controller excludes the Playwright automation runtime/browser
+  cache and does not use Kaleido, Chrome, Chromium or runtime browser
+  downloads for export rendering.
+
+This evidence does not close the full Reporting track. The report-filter
+mismatch, Playwright/Cypress collection failures, independent
+`test_vm_exec_evidence` investigation, required Chromium/Firefox verification,
+and final exact-integration artifact acceptance remain open.
+
+The current five-track implementation/test/installed-build matrix is in
+`evidence/owner-acceptance-2.8.0/FIVE-TRACK-MATRIX.md`.
+
 ## 2026-12-01 — built-in server-side Plotly export rasterizer
 
 **Implementation evidence.** Immediate and scheduled PDF/DOCX/XLSX exports now

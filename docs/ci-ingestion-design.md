@@ -1,6 +1,7 @@
 # CI ingestion — eight systems: design for owner review
 
-Status: **design — nothing built.** Owner decisions of 2026-11-30
+Status: **partially implemented — initial Jenkins-oriented endpoint/client slice only.**
+Owner decisions of 2026-11-30
 incorporated (D1 additive provenance column, D2 push, D3 identity keyed on
 (system, job, build number, attempt), D4 dedicated `ingest` scope + 14-day
 expiry warning, D5 JUnit-first with matrix configurations as separate
@@ -9,6 +10,13 @@ archive-bomb limits, member and nesting caps, per-token rate limit).
 Scope owner-expanded to eight systems: Jenkins, Azure DevOps, GitHub
 Actions, GitLab CI, CircleCI, TeamCity, Bitbucket Pipelines, Harness.
 Order: Jenkins first, then Azure DevOps, then the other six.
+
+Implementation-status correction (2026-12-01): the endpoint, ingestion client,
+zipapp and Jenkins snippet are no longer merely design, but the owner-required
+Project → Settings → CI Integrations workflow, Admin/Test Manager management
+restrictions, all-eight-system integration snippets/validation and final
+installed-build acceptance remain incomplete. See
+`evidence/owner-acceptance-2.8.0/FIVE-TRACK-MATRIX.md` for current status.
 
 ## 1. Architecture — one endpoint, one client
 

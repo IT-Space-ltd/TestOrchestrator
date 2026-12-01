@@ -17,6 +17,14 @@ no reset or reseed was performed. The 9 original QUEUED husk executions
 (pushed before the materialization fix) remain visible as historical rows —
 honest artifacts of the defect; the 9 newer ones materialize correctly.
 
+## Five-track acceptance matrix
+
+The current implementation/test/installed-build status matrix for CI ingestion,
+SSO/authentication, Test Reporting, Unified Test Tab/collections and PostgreSQL
+is maintained in `FIVE-TRACK-MATRIX.md` in this directory. It records exact
+report-chart artifact provenance and keeps unresolved gates, failures and skip
+reasons visible rather than treating partial slices as release acceptance.
+
 ## 1. Operational Logs — root cause + fix
 **Reproduction**: login as admin → Admin → Operational Logs → HTTP 500,
 server trace `sqlite3.OperationalError: no such table: operational_logs`.

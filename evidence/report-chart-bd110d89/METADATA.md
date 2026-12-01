@@ -13,6 +13,20 @@
 - HTTPS port: 8445; loopback Waitress port: 18080
 - Demo dataset: 221 executions, 1,224 test results, 4 users
 
+## Integration provenance boundary
+
+- Pushed integration head recording this evidence: `4555819d5006a38e78b9e9036d29b8f577ceb07a`
+- Verified product-artifact source remains `bd110d89932e8efdc997d8a6f84cc724ae4595ab`.
+- These commits are intentionally distinct. No frozen artifact was built from or installed-tested at `4555819d5006a38e78b9e9036d29b8f577ceb07a`; that commit must not be described as artifact-verified by this run.
+
+Commits between the artifact source and the integration head:
+
+| commit | product runtime code | packaging logic/configuration | automated product tests | documentation/evidence | classification |
+|---|---:|---:|---:|---:|---|
+| `4555819d5006a38e78b9e9036d29b8f577ceb07a` — Document verified report chart export artifact | no | no packaging logic/configuration change; documentation files that would be bundled by a later build did change | no | yes — this metadata, rendering contract, verification ledger, verification scripts/logs/output files | documentation/evidence-only integration commit |
+
+Because packaged documentation content can differ in a future build even when runtime code does not, exact-artifact provenance remains tied to `bd110d89932e8efdc997d8a6f84cc724ae4595ab` and its recorded SHA-256. Final release acceptance still requires rebuilding from the exact final integration commit.
+
 ## Dependency/runtime boundary
 
 The artifact inventory contains no Kaleido, no Playwright browser-automation driver, no Playwright browser cache, no Chrome/Chromium browser binary, and no runtime browser download requirement for report export rendering. The only remaining paths with the word `playwright` are product framework/discovery support and the vendored reporting-labs integration module, not export-rendering dependencies.
