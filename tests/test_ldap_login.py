@@ -331,3 +331,14 @@ def test_ldap_login_page_offered_on_login(client, provider):
     r = client.get("/login")
     assert r.status_code == 200
     assert "AD Test" in r.get_data(as_text=True)
+
+
+def test_login_page_renders_on_unmigrated_instance(tmp_path):
+    """Regression: fresh instances have no sso_providers table yet — /login
+    must still render (it is the recovery path). Frozen-build smoke caught this."""
+    from tests.conftest import make_app
+    app = make_app(tmp_path / "fresh")
+    # deliberately NO create_all / migrations — the pre-bootstrap state
+    client = app.test_client()
+    r = client.get("/login")
+    assert r.status_code == 200

@@ -8,6 +8,18 @@ from . import auth_bp
 from .forms import AccountForm, ChangePasswordForm, LoginForm
 
 
+
+def _enabled_sso_providers():
+    """Enabled SSO providers for the login page. On fresh/pre-migration
+    instances the table does not exist yet — no provider can be configured
+    then either, so an empty list is the honest answer and /login must
+    still render (it is the recovery path for everything else)."""
+    try:
+        from ..sso import SsoProvider
+        return SsoProvider.query.filter_by(enabled=True).all()
+    except Exception:
+        return []
+
 def _licence_unsupported() -> bool:
     """Informational flag for the login notice. Never fails closed on
     access — a status error shows the notice and keeps login usable."""
@@ -33,11 +45,10 @@ def login():
                 *form.password.errors,
                 "Too many attempts. Try again shortly.",
             )
-            from ..sso import SsoProvider
             return render_template(
                 "auth/login.html", form=form,
                 licence_unsupported=_licence_unsupported(),
-                sso_providers=SsoProvider.query.filter_by(enabled=True).all()), 429
+                sso_providers=_enabled_sso_providers()), 429
 
         user = User.query.filter_by(username=username).first()
         if user and user.is_active and user.check_password(form.password.data):
@@ -56,12 +67,10 @@ def login():
         record_audit(username or "<empty>", "login.failure")
         form.password.errors = (*form.password.errors, "Invalid username or password.")
 
-    from ..sso import SsoProvider
-    providers = SsoProvider.query.filter_by(enabled=True).all()
     return render_template(
         "auth/login.html", form=form,
         licence_unsupported=_licence_unsupported(),
-        sso_providers=providers)
+        sso_providers=_enabled_sso_providers())
 
 
 @auth_bp.route("/logout", methods=["POST"])

@@ -220,6 +220,20 @@ no such release-specific references remained in the tree.
   mapping overwrite/deny — fake-directory contract evidence, not
   live-provider acceptance.
 
+- **OIDC S2: Entra ID and Google presets.** Preset selection now validates
+  the issuer shape at save time — google accepts only
+  https://accounts.google.com, entra requires the tenant-GUID v2.0 issuer
+  form — with configuration guidance (redirect URI registration) shown in
+  the provider form. Mis-typed issuers are caught at configuration time
+  rather than at first login.
+- **Frozen build: SSO dependencies included + fresh-instance login fix.**
+  The PyInstaller spec previously shipped no SSO dependencies at all —
+  ldap3, pyasn1, authlib, joserfc and signxml are now collected. Frozen
+  verification: ldap3 executes inside the frozen installation (real socket
+  proof), the LDAP login page renders, and /login no longer 500s on
+  unmigrated instances (the provider query tolerates the missing table —
+  login is the recovery path and must always render).
+
 ### Added
 
 - **SSO: OpenID Connect login (S1, feature branch `feature/sso-oidc`).**

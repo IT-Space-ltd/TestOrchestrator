@@ -16,7 +16,8 @@ for pkg in ("testorchestrator", "flask", "flask_wtf", "wtforms",
             "itsdangerous", "blinker", "markupsafe", "pycparser",
             "typing_extensions", "fpdf", "PIL", "fontTools",
             "docx", "lxml", "openpyxl", "et_xmlfile",
-            "paramiko", "bcrypt", "nacl"):
+            "paramiko", "bcrypt", "nacl",
+            "ldap3", "pyasn1", "authlib", "joserfc", "signxml"):
     try:
         d, b, h = collect_all(pkg)
         datas += d; binaries += b; hiddenimports += h

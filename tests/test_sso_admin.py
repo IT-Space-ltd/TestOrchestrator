@@ -144,3 +144,39 @@ def test_altered_mapping_after_preview_refused(admin_client):
     with admin_client.application.app_context():
         p = _db.session.get(SsoProvider, pid)
         assert "admin" not in (p.mapping_json or "")
+
+
+def test_google_preset_validates_issuer_shape(admin_client):
+    """S2: google preset accepts only the real Google issuer."""
+    admin_client.post("/system/sso/new", data={"type": "oidc", "name": "g-test"},
+                      follow_redirects=True)
+    with admin_client.application.app_context():
+        pid = SsoProvider.query.filter_by(name="g-test").first().id
+    r = admin_client.post(f"/system/sso/{pid}",
+                          data={"issuer": "https://evil.example.com",
+                                "client_id": "x", "preset": "google",
+                                "secret_ref": ""}, follow_redirects=True)
+    assert "does not match the google preset" in r.get_data(as_text=True)
+    r = admin_client.post(f"/system/sso/{pid}",
+                          data={"issuer": "https://accounts.google.com",
+                                "client_id": "x", "preset": "google",
+                                "secret_ref": ""}, follow_redirects=True)
+    assert "does not match" not in r.get_data(as_text=True)
+
+
+def test_entra_preset_requires_tenant_guid(admin_client):
+    admin_client.post("/system/sso/new", data={"type": "oidc", "name": "e-test"},
+                      follow_redirects=True)
+    with admin_client.application.app_context():
+        pid = SsoProvider.query.filter_by(name="e-test").first().id
+    # domain-name form is NOT the v2.0 tenant-GUID issuer shape
+    r = admin_client.post(f"/system/sso/{pid}",
+                          data={"issuer": "https://login.microsoftonline.com/contoso/v2.0",
+                                "client_id": "x", "preset": "entra",
+                                "secret_ref": ""}, follow_redirects=True)
+    assert "does not match the entra preset" in r.get_data(as_text=True)
+    r = admin_client.post(f"/system/sso/{pid}",
+                          data={"issuer": "https://login.microsoftonline.com/12345678-1234-1234-1234-123456789abc/v2.0",
+                                "client_id": "x", "preset": "entra",
+                                "secret_ref": ""}, follow_redirects=True)
+    assert "does not match" not in r.get_data(as_text=True)

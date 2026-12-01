@@ -32,6 +32,23 @@ PROVIDER_KINDS = {
 }
 
 
+# S2 presets — configuration validation, not code. A preset constrains the
+# issuer to the real provider's shape so a mis-typed issuer is caught at
+# save time rather than at first login.
+PRESETS = {
+    "generic": {"pattern": None,
+                "hint": "any OIDC-compliant issuer URL"},
+    "entra": {"pattern": r"^https://login\.microsoftonline\.com/[0-9a-fA-F-]{36}/v2\.0$",
+              "hint": "https://login.microsoftonline.com/<tenant-id>/v2.0 — "
+                      "the tenant GUID, not the domain name; register the "
+                      "redirect URI <app>/login/sso/callback in Entra"},
+    "google": {"pattern": r"^https://accounts\.google\.com$",
+               "hint": "https://accounts.google.com — Google issues exactly "
+                       "this issuer; configure the redirect URI in the Google "
+                       "Cloud console OAuth client"},
+}
+
+
 def _secrets_names():
     from .secrets_store import list_secret_meta
     try:
@@ -86,6 +103,15 @@ def edit(provider_id):
         p.issuer = request.form.get("issuer", "").strip()
         p.client_id = request.form.get("client_id", "").strip()
         p.preset = request.form.get("preset", "generic").strip()
+        if p.preset not in PRESETS:
+            p.preset = "generic"
+        issuer = request.form.get("issuer", "").strip()
+        import re as _re
+        pat = PRESETS[p.preset]["pattern"]
+        if pat and issuer and not _re.match(pat, issuer):
+            flash(f"issuer does not match the {p.preset} preset shape — "
+                  f"expected: {PRESETS[p.preset]['hint']}", "error")
+            return redirect(url_for("sso_admin.edit", provider_id=p.id))
         secret_ref = request.form.get("secret_ref", "").strip()
         if secret_ref and secret_ref not in _secrets_names():
             flash(f"no credential named {secret_ref!r} — store it under "
@@ -148,6 +174,7 @@ def edit(provider_id):
         mapping = {}
     return render_template(
         "system/sso_provider_edit.html", p=p, kinds=PROVIDER_KINDS,
+        preset_hints={k: v["hint"] for k, v in PRESETS.items()},
         secrets_names=_secrets_names(), mapping=mapping,
         mapping_text=json.dumps(mapping, indent=2) if mapping else "",
         enforce=get_enforce_sso())
