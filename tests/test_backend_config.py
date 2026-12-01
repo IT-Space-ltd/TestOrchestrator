@@ -5,6 +5,24 @@ import os
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _restore_config_module():
+    """importlib.reload mutates the process-global config module — reload
+    again at teardown so later tests see the real environment. Autouse
+    fixtures tear down after monkeypatch reverts the env, so this picks
+    up the unmodified process env."""
+    original = os.environ.get("TO_DATABASE_URI")
+    yield
+    # deterministic regardless of fixture teardown ordering: restore the
+    # pre-test env value first, then reload so the module reflects reality
+    if original is None:
+        os.environ.pop("TO_DATABASE_URI", None)
+    else:
+        os.environ["TO_DATABASE_URI"] = original
+    import testorchestrator.config as cfg
+    importlib.reload(cfg)
+
+
 def _reload_config(monkeypatch, uri=None):
     if uri is None:
         monkeypatch.delenv("TO_DATABASE_URI", raising=False)
