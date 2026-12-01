@@ -137,11 +137,14 @@ def rewind_watermark_for(finished_at):
 
     CI ingestion and imports are backfill-capable: junit timestamps are
     build-time, not arrival-time, so a delayed push can carry a finish
-    time the watermark already advanced past. Without the rewind such a
-    row would never match the watermark filter — reports would silently
-    drop it forever, not just delay it. The rewind is inclusive (empty id
-    sorts before every hex id) and safe: boundary rows are recomputed
-    idempotently, so reprocessing never corrupts, only redoes work."""
+    time the watermark already advanced past. Equality is hazardous too:
+    execution ids are random hex, not insertion-ordered, so a row at the
+    exact watermark timestamp can sort before the watermark id and be
+    skipped. Without the rewind such rows would never match the watermark
+    filter — reports would silently drop them forever, not just delay
+    them. The rewind is therefore inclusive (<=, empty id sorts before
+    every hex id) and safe: boundary rows are recomputed idempotently, so
+    reprocessing never corrupts, only redoes work."""
     if finished_at is None:
         return
     from .. import settings as settings_mod
@@ -157,7 +160,7 @@ def rewind_watermark_for(finished_at):
     if (fin.tzinfo is None) != (wm_dt.tzinfo is None):
         fin = fin.replace(tzinfo=None) if fin.tzinfo else fin
         wm_dt = wm_dt.replace(tzinfo=None) if wm_dt.tzinfo else wm_dt
-    if fin < wm_dt:
+    if fin <= wm_dt:
         settings_mod.set(WATERMARK_KEY, fin.isoformat())
         settings_mod.set(WATERMARK_ID_KEY, "")
         db.session.commit()

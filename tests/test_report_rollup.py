@@ -275,3 +275,89 @@ def test_rewind_watermark_for_noop_when_newer_or_unset(app):
         # older finish: rewound inclusively (empty id sorts before all)
         rewind_watermark_for(now - timedelta(hours=2))
         assert settings_mod.get(WATERMARK_KEY, "") < now.isoformat()
+
+
+def test_same_timestamp_arrival_not_lost(app):
+    """Boundary regression: a terminal execution written with finished_at
+    EXACTLY equal to the watermark must still be rolled up even when its
+    random id sorts before the watermark id. Execution ids are random hex,
+    not insertion-ordered, so same-timestamp arrivals lose a coin flip
+    without an inclusive rewind."""
+    with app.app_context():
+        p = _project()
+        now = datetime.now(timezone.utc)
+        admin = User.query.filter_by(username="admin").one()
+        first = _exec(p, now - timedelta(hours=1), outcome=Outcome.PASSED)
+        db.session.commit()
+        refresh_report_rollups()
+        # force the losing coin flip: watermark id high, arrival id low
+        from testorchestrator import settings as settings_mod
+        from testorchestrator.reporting.rollup import (WATERMARK_ID_KEY,
+                                                       rewind_watermark_for)
+        settings_mod.set(WATERMARK_ID_KEY, "ffffffffffffffffffffffffffffffff")
+        db.session.commit()
+        same_ts = _exec(p, now - timedelta(hours=1), outcome=Outcome.FAILED)
+        db.session.flush()
+        rewind_watermark_for(same_ts.finished_at)
+        db.session.commit()
+        refresh_report_rollups()
+        rolled = _trend(admin, {"days": "30"}, rollup_allowed=True)
+        live = _trend(admin, {"days": "30"}, rollup_allowed=False)
+        assert rolled["total"] == 2
+        assert rolled["rows"] == live["rows"]
+
+
+def test_duplicate_processing_is_idempotent(app):
+    """Processing the same chains repeatedly must yield exactly one rollup
+    row per chain, with identical content — rollup is derived data."""
+    with app.app_context():
+        p = _project()
+        now = datetime.now(timezone.utc)
+        _exec(p, now - timedelta(hours=3), outcome=Outcome.PASSED)
+        _exec(p, now - timedelta(hours=2), outcome=Outcome.FAILED)
+        db.session.commit()
+        refresh_report_rollups()
+        first_pass = [
+            tuple(r) for r in db.session.execute(
+                db.text("select head_id, final_execution_id, outcome,"
+                        " duration_s from report_run_rollups order by head_id"))]
+        count1 = ReportRunRollup.query.count()
+        # duplicate processing: rewind far back and reprocess everything
+        from testorchestrator.reporting.rollup import rewind_watermark_for
+        rewind_watermark_for(now - timedelta(days=10))
+        while refresh_report_rollups():
+            pass
+        second_pass = [
+            tuple(r) for r in db.session.execute(
+                db.text("select head_id, final_execution_id, outcome,"
+                        " duration_s from report_run_rollups order by head_id"))]
+        assert ReportRunRollup.query.count() == count1 == 2
+        assert first_pass == second_pass
+
+
+def test_interleaved_backfill_both_orders_counted(app):
+    """Concurrent-backfill functional equivalent: two ingestions arriving
+    in either finish-time order must both end up counted. True thread
+    concurrency is not meaningfully testable under sqlite; the ordering
+    interleave is the failure mode that loses rows."""
+    with app.app_context():
+        p = _project()
+        now = datetime.now(timezone.utc)
+        admin = User.query.filter_by(username="admin").one()
+        from testorchestrator.reporting.rollup import rewind_watermark_for
+        # newer first, then older (the ingestion disorder that motivated
+        # the rewind), then a middle one — every interleave must count
+        t_old = now - timedelta(hours=5)
+        t_mid = now - timedelta(hours=3)
+        t_new = now - timedelta(hours=1)
+        for t in (t_new, t_old, t_mid):
+            e = _exec(p, t, outcome=Outcome.PASSED)
+            db.session.flush()
+            rewind_watermark_for(e.finished_at)
+            db.session.commit()
+        while refresh_report_rollups():
+            pass
+        rolled = _trend(admin, {"days": "30"}, rollup_allowed=True)
+        live = _trend(admin, {"days": "30"}, rollup_allowed=False)
+        assert rolled["total"] == 3
+        assert rolled["rows"] == live["rows"]

@@ -597,3 +597,32 @@ def test_katalon_markers_give_katalon(tmp_path, app):
         ex = db.session.get(Execution, out["imported"][0][1])
         assert ex.framework == "katalon"
         assert ex.result_format == "junit"
+
+
+def test_import_confirm_rewinds_rollup_watermark(tmp_path, app):
+    """End-to-end wiring proof for the import-confirm write path: an
+    imported run whose junit timestamps are EARLIER than the rollup
+    watermark must still be counted — the rewind must fire inside
+    confirm_import, not just in unit tests of the helper."""
+    from datetime import datetime, timedelta, timezone
+    from testorchestrator.reporting.rollup import (refresh_report_rollups,
+                                                   WATERMARK_KEY)
+    from testorchestrator import settings as settings_mod
+    from testorchestrator.reporting.queries import trend_report
+    run = kre_run(ts="2026-11-10T09:30:00")
+    files = {f"Reports/20261110_093000/{k}": v for k, v in run.items()}
+    with app.app_context():
+        pid, bid = make_binding(tmp_path, app, files)
+        session = preview(app, pid, bid)
+        # watermark primed far beyond the junit's 2026-11-10 finish
+        settings_mod.set(WATERMARK_KEY, "2027-06-01T00:00:00")
+        db.session.commit()
+        confirm(app, session)
+        while refresh_report_rollups():
+            pass
+        admin = User.query.filter_by(username="admin").one()
+        rep = trend_report(admin, {"days": "3650"}, tz=timezone.utc)
+        assert rep["total"] == 1
+        rows = rep["rows"]
+        assert sum(r["logical_runs"] for r in rows) == 1
+        assert any(r["day"] == "2026-11-10" for r in rows)

@@ -262,3 +262,37 @@ def test_ingested_execution_visible_in_trends_counting(app):
             project_id=pid, state=ExecutionState.COMPLETED).count()
         assert terminal == 1, \
             "trends count terminal logical runs — ingestion must produce one"
+
+
+def test_ingest_rewinds_rollup_watermark(app):
+    """End-to-end wiring proof for the ingestion write path: a backfilled
+    push whose junit timestamps precede the rollup watermark must still be
+    counted in trend reports — permanently, not just after manual repair."""
+    client = app.test_client()
+    with app.app_context():
+        pid = _project(app)
+        token = _token(app)
+    from testorchestrator.reporting.rollup import (refresh_report_rollups,
+                                                   WATERMARK_KEY)
+    from testorchestrator import settings as settings_mod
+    from testorchestrator.reporting.queries import trend_report
+    from testorchestrator.models import User
+    from datetime import timezone
+    with app.app_context():
+        settings_mod.set(WATERMARK_KEY, "2027-06-01T00:00:00")
+        _db.session.commit()
+    meta = dict(META, build_number="100")
+    r = _post(client, token, meta=meta, project_id=pid)
+    assert r.status_code in (200, 201), r.get_data(as_text=True)
+    with app.app_context():
+        while refresh_report_rollups():
+            pass
+        from testorchestrator.models import Role
+        admin = User(username="adm", display_name="a", role=Role.ADMIN,
+                     must_change_password=False)
+        admin.set_password("x" * 12)
+        _db.session.add(admin)
+        _db.session.commit()
+        rep = trend_report(admin, {"days": "3650"}, tz=timezone.utc)
+        assert rep["total"] == 1
+        assert any(row["day"] == "2026-12-01" for row in rep["rows"])
