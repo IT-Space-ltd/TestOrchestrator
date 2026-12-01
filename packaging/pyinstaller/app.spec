@@ -57,7 +57,7 @@ a = Analysis([os.path.join(ROOT, "toctl.py")],
               "testorchestrator.adapters.kre",
               "testorchestrator.adapters.buildbot",
               "logging.config","logging.handlers","sqlite3"],
-             excludes=["tkinter","matplotlib","numpy","pandas","PyQt5","PyQt6","PySide2","PySide6","IPython","notebook","pytest"])
+             excludes=["tkinter","matplotlib","numpy","pandas","PyQt5","PyQt6","PySide2","PySide6","IPython","notebook","pytest","playwright"])
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="toctl",
           console=True)

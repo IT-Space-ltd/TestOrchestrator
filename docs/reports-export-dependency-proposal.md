@@ -48,7 +48,10 @@ Plotly remains an existing approved product dependency (`plotly==7.1.0`) and
 the browser bundle remains vendored. Kaleido is **not** a required or optional
 production dependency. The optional Kaleido wheel payload, installer helper,
 and installation guidance were removed because the browser-based rendering
-path is no longer part of the supported design.
+path is no longer part of the supported design. The frozen controller also
+explicitly excludes the optional Python Playwright automation driver that may
+exist in the build environment for separate UI verification; report export
+rendering never imports or uses it.
 
 ## Correctness contract
 

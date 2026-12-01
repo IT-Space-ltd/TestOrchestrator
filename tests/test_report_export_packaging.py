@@ -130,6 +130,12 @@ def test_linux_and_windows_builds_include_export_compliance_assets():
     assert '"openpyxl"' in spec and '"et_xmlfile"' in spec
 
 
+def test_frozen_controller_excludes_server_browser_automation_driver():
+    spec = (REPO / "packaging" / "pyinstaller" / "app.spec").read_text()
+    assert '"playwright"' in spec
+    assert "excludes=" in spec
+
+
 def test_kaleido_is_not_shipped_or_required_for_report_exports():
     assert not (REPO / "3rdparty" / "optional-wheels" / "kaleido").exists()
     assert not (REPO / "scripts" / "install_optional_kaleido.py").exists()
