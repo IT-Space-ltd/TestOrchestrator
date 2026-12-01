@@ -103,6 +103,9 @@ readability.
 - Text is drawn as pixels, never interpreted as HTML. The figure-sanitization
   helpers remain defense-in-depth for the browser-side Plotly path.
 - Output is deterministic for identical figure JSON and bounded in size.
+- The vendored font path and sfnt signature are validated before rendering;
+  Pillow/fontconfig fallback to host-installed fonts is treated as a packaging
+  failure, never as a silent substitute.
 - PNGs are validated as single-frame PNG data, dimension-bounded, decoded and
   re-encoded before embedding in PDF/DOCX/XLSX.
 - Supported trace classes are the product's report forms: vertical and

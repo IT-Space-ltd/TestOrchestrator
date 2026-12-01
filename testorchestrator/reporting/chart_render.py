@@ -70,7 +70,25 @@ def _font(size, bold=False):
     key = (int(size), bool(bold))
     if key not in _FONT_CACHE:
         name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
-        _FONT_CACHE[key] = ImageFont.truetype(str(_FONT_DIR / name), key[0])
+        path = (_FONT_DIR / name).resolve()
+        if not path.is_file():
+            raise RuntimeError(f"packaged report font is missing: {path}")
+        # Pillow may silently fall back through fontconfig when a path is
+        # unreadable or malformed. That would make the export depend on
+        # host-installed fonts, contrary to the frozen-artifact contract.
+        # Validate the sfnt signature and the resolved path actually used.
+        try:
+            signature = path.read_bytes()[:4]
+        except OSError as exc:
+            raise RuntimeError(f"packaged report font is unreadable: {path}") from exc
+        if signature not in (b"\x00\x01\x00\x00", b"OTTO", b"true", b"ttcf"):
+            raise RuntimeError(f"packaged report font is not a valid TrueType/OpenType file: {path}")
+        font = ImageFont.truetype(str(path), key[0])
+        used = Path(getattr(font, "path", "") or "").resolve()
+        if used != path:
+            raise RuntimeError(
+                f"packaged report font fallback is not allowed: expected {path}, got {used}")
+        _FONT_CACHE[key] = font
     return _FONT_CACHE[key]
 
 

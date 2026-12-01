@@ -230,3 +230,15 @@ def test_box_outliers_are_points_not_whisker_endpoints():
     img = Image.open(io.BytesIO(render_figure_png(fig, key="box"))).convert("RGB")
     blue = (21, 101, 192)
     assert blue in {p[:3] for p in img.getdata()}
+
+
+def test_packaged_font_missing_or_invalid_never_falls_back_to_host(monkeypatch, tmp_path):
+    import testorchestrator.reporting.chart_render as chart_render
+    monkeypatch.setattr(chart_render, "_FONT_DIR", tmp_path)
+    chart_render._FONT_CACHE.clear()
+    with pytest.raises(RuntimeError, match="packaged report font is missing"):
+        chart_render._font(13)
+    (tmp_path / "DejaVuSans.ttf").write_bytes(b"not-a-font")
+    with pytest.raises(RuntimeError, match="not a valid TrueType/OpenType"):
+        chart_render._font(13)
+    chart_render._FONT_CACHE.clear()
