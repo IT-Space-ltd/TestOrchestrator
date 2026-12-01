@@ -1,17 +1,33 @@
 // Plotly init loader — CSP-safe (no inline JS).
+// States: the server renders a loading placeholder inside each figure
+// div; this script replaces it with the chart, an honest error, or —
+// when Plotly itself failed to load — a visible unavailable message.
 function initPlots() {
-  if (typeof Plotly === 'undefined') { return; }
   document.querySelectorAll('[data-plotly-fig]').forEach(function (el) {
+    if (typeof Plotly === 'undefined') {
+      el.textContent = 'Chart unavailable: the plotting library did not ' +
+        'load — the data table below carries the same values.';
+      el.classList.add('chart-error');
+      return;
+    }
     try {
       var fig = JSON.parse(el.getAttribute('data-plotly-fig'));
+      if (!fig.layout) { fig.layout = {}; }
       if (!fig.layout.autosize && !fig.layout.width && el.clientWidth) {
         fig.layout.width = el.clientWidth;
       }
       el.style.minHeight = '300px';
+      el.textContent = '';  // clear the loading placeholder
       Plotly.newPlot(el, fig.data, fig.layout,
-        {responsive: true, displaylogo: false});
+        {responsive: true, displaylogo: false}).catch(function (err) {
+        el.textContent = 'Chart failed to render: ' + err.message +
+          ' — the data table below carries the same values.';
+        el.classList.add('chart-error');
+      });
     } catch (e) {
-      el.textContent = 'Chart unavailable: ' + e.message;
+      el.textContent = 'Chart unavailable: ' + e.message +
+        ' — the data table below carries the same values.';
+      el.classList.add('chart-error');
     }
   });
 }

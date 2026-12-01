@@ -216,3 +216,49 @@ def test_csrf_enabled_bearer_still_works(tmp_path):
     c = app.test_client()
     r = _post(c, raw, project_id=pid)
     assert r.status_code == 200,         f"bearer-only ingest must not require CSRF (got {r.status_code})"
+
+
+
+def test_pushed_results_materialize_as_terminal_execution(app):
+    """Owner-visible defect: ingested executions stayed QUEUED/NONE husks
+    — parse results were discarded — so reports counted nothing. A pushed
+    junit must land exactly like an imported one: terminal state,
+    aggregate outcome, timestamps, per-case rows, evidence artifacts."""
+    with app.app_context():
+        pid = _project(app)
+        token = _token(app)
+    c = app.test_client()
+    r = _post(c, token, project_id=pid)
+    assert r.status_code == 200
+    exid = r.get_json()["execution_id"]
+    with app.app_context():
+        from testorchestrator.execution import (Artifact, Execution,
+                                                TestResult)
+        ex = _db.session.get(Execution, exid)
+        assert ex.state.name == "COMPLETED", \
+            f"ingested execution must be terminal, got {ex.state}"
+        assert ex.outcome.name in ("PASSED", "FAILED", "ERROR"), \
+            f"outcome must reflect the results, got {ex.outcome}"
+        assert ex.finished_at is not None, \
+            "terminal executions carry finish timestamps — trends count on them"
+        cases = TestResult.query.filter_by(execution_id=exid).all()
+        assert len(cases) >= 2, \
+            f"per-case rows must materialize, got {len(cases)}"
+        artifacts = Artifact.query.filter_by(execution_id=exid).all()
+        assert artifacts, "evidence artifacts must exist for the pushed xml"
+
+
+def test_ingested_execution_visible_in_trends_counting(app):
+    """The report layer must count ingested runs — the owner's empty
+    charts/tables were the visible symptom of the husk defect."""
+    with app.app_context():
+        pid = _project(app)
+        token = _token(app)
+    c = app.test_client()
+    assert _post(c, token, project_id=pid).status_code == 200
+    with app.app_context():
+        from testorchestrator.execution import Execution, ExecutionState
+        terminal = Execution.query.filter_by(
+            project_id=pid, state=ExecutionState.COMPLETED).count()
+        assert terminal == 1, \
+            "trends count terminal logical runs — ingestion must produce one"

@@ -18,7 +18,7 @@ from collections import deque
 
 from flask import Blueprint, abort, jsonify, request
 
-from .execution import ApiToken, Execution, Outcome, utcnow
+from .execution import (ApiToken, Artifact, Execution, ExecutionState, Outcome, TestResult, utcnow)
 from .extensions import db
 from .models import record_audit
 from .results import JunitParseError, parse_junit
@@ -200,13 +200,78 @@ def ingest_results():
         record_audit("api", "ingest.rejected", f"junit error: {exc}")
         return _error(400, "shape", "results could not be parsed")
 
+    # Materialize EXACTLY like the import pipeline's confirm path: an
+    # ingested junit is a finished run, not a queued husk. The earlier
+    # shape dropped the parse on the floor — executions stayed
+    # QUEUED/NONE with no cases and reports counted nothing (the
+    # owner-visible empty-charts defect).
+    from .results import aggregate_outcome, build_evidence_manifest
+    timestamps = []
+    for suite in parsed.suites:
+        ts = (suite or {}).get("timestamp", "")
+        if ts:
+            from .importer import _parse_ts
+            parsed_ts = _parse_ts(ts)
+            if parsed_ts is not None:
+                timestamps.append(parsed_ts)
+    now = utcnow()
     ex = Execution(
         project_id=project_id, origin="imported", framework="ci-push",
         result_format="junit", content_hash=content_hash,
         provenance_json=json.dumps(envelope),
         imported_by=f"token:{row.name}", imported_at=utcnow(),
+        state=ExecutionState.COMPLETED,
+        outcome=Outcome(aggregate_outcome(parsed.cases, completed=True)),
+        started_at=min(timestamps) if timestamps else now,
+        finished_at=max(timestamps) if timestamps else now,
+        exit_status=0,
+        snapshot_json=json.dumps({
+            "ingest": {
+                "system": envelope["system"], "job": envelope["job"],
+                "build_number": envelope["build_number"],
+                "attempt": envelope["attempt"],
+                "suite_names": sorted(
+                    {(s or {}).get("name", "") for s in parsed.suites
+                     if (s or {}).get("name")}),
+            }}),
     )
     db.session.add(ex)
+    db.session.flush()  # id before evidence write
+
+    # evidence: the pushed xml IS the evidence — write it into durable
+    # storage and manifest it exactly like copied import evidence.
+    from .importer import _evidence_dir_for
+    report_dir = _evidence_dir_for(ex.id)
+    report_dir.mkdir(parents=True, exist_ok=True)
+    xml_dest = report_dir / "results.xml"
+    xml_dest.write_bytes(xml_bytes)
+    ex.report_dir = str(report_dir)
+    ex.workspace_path = str(report_dir.parent)
+    for item in build_evidence_manifest(report_dir, {xml_dest}):
+        db.session.add(Artifact(
+            execution_id=ex.id, kind=item["kind"],
+            rel_path=item["rel_path"], sha256=item["sha256"],
+            size=item["size"], mime=item["mime"],
+            mapped=item["kind"] == "junit"))
+
+    # per-case rows — the report rankings read these
+    seen = {}
+    for case in parsed.cases:
+        key = (case.classname, case.name)
+        seen[key] = seen.get(key, 0) + 1
+        db.session.add(TestResult(
+            execution_id=ex.id, case_ref=case.classname or case.name,
+            case_name=case.name, classname=case.classname,
+            iteration=case.iteration, attempt=seen[key],
+            status=case.status, duration_s=case.duration_s,
+            message=(case.message or "")[:4000],
+            unresolved=parsed.discrepant))
+    db.session.flush()
+    try:
+        from . import reporting
+        reporting.refresh_report_status(ex)
+    except Exception:
+        pass
     db.session.commit()
     record_audit("api", "ingest.accepted",
                  f"{meta['system']}/{meta['job']}#{meta['build_number']} "

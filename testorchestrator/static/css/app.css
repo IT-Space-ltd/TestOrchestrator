@@ -1346,3 +1346,17 @@ details.adv-card ul { margin-top: .6rem; }
 [role="treeitem"] { line-height: 1.7; }
 .tree-toggle:focus-visible, .tree-leaf:focus-visible {
   outline: 2px solid var(--accent, #58a6ff); border-radius: 3px; }
+
+/* Chart states — loading placeholder and honest error fallback sit in
+   the figure container; the error must be visible in both themes. */
+.chart-loading {
+  display: inline-block;
+  padding: 2em 0;
+  font-size: 0.9em;
+}
+.chart-error {
+  padding: 1em;
+  border: 1px solid var(--warn, #b26a00);
+  border-radius: 4px;
+  font-size: 0.9em;
+}
