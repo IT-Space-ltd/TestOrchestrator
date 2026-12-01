@@ -443,9 +443,9 @@ def _server_rendered_chart_images(figs, report_type, output_format):
     except RuntimeError as exc:
         record_audit(current_user.username, "report.export",
                      f"{report_type}-{output_format} chart rendering failed: {exc}")
-        abort(500, description=(
+        abort(Response(
             "Report chart rendering failed; no chartless export was generated. "
-            f"Cause: {exc}"))
+            f"Cause: {exc}\n", status=500, mimetype="text/plain"))
 
 
 def _chart_no_data_note(figs, expected_charts):

@@ -854,17 +854,18 @@ def render_plotly_pngs(figures):
     """
     rendered = {}
     for key, fig_json in (figures or {}).items():
-        if not fig_json or fig_json == "null":
-            out = io.BytesIO()
-            _render_no_data(RENDER_WIDTH, RENDER_HEIGHT).save(
-                out, format="PNG", optimize=True)
-            png = out.getvalue()
-        else:
-            try:
+        try:
+            if not fig_json or fig_json == "null":
+                out = io.BytesIO()
+                _render_no_data(RENDER_WIDTH, RENDER_HEIGHT).save(
+                    out, format="PNG", optimize=True)
+                png = out.getvalue()
+            else:
                 png = render_figure_png(fig_json, key=key)
-            except RuntimeError:
-                raise
-            except Exception as exc:
-                raise RuntimeError(f"{key}: chart rendering failed") from exc
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            detail = " ".join(str(exc).split())[:500]
+            raise RuntimeError(f"{key}: chart rendering failed: {detail}") from exc
         rendered[key] = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
     return rendered
