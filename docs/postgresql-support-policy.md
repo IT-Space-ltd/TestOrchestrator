@@ -32,3 +32,18 @@
   backend selection is deployment-time configuration.
 - Test-suite PG execution uses per-test schemas in a shared test database
   (test-environment facility, never product code).
+
+## In-place migration edit substantiation (external_identities, 73178084)
+Distribution history: the defective revision never shipped in any release
+— introduced during 2.8.0 development, no release tag contains it; the
+only databases carrying it are dev/test instances. Populated pre-fix
+sqlite upgrade test (built by the actual pre-fix commit, seeded, upgraded
+with post-fix code): rows survive intact at head stamp; SQL comparisons
+(user_id = <int>) still match through sqlite type affinity. INTENTIONAL
+DIVERGENCE RECORDED: pre-fix sqlite files keep the VARCHAR declaration
+AND text-affinity storage — Python-side readback yields str not int for
+any rows written before the fix. Accepted because: the table is empty on
+every known instance (verified), SSO linking is not in production use in
+any released version, and sqlite affinity keeps SQL behavior correct.
+New rows in post-fix code write through the Integer model, which sqlite
+stores as integer regardless of the legacy declaration.
