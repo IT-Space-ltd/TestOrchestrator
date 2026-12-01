@@ -98,6 +98,56 @@ def _fit(draw, text, width, font):
     return (text[:lo] + ellipsis) if lo else ""
 
 
+def _wrap_label(draw, text, width, font, max_lines=2):
+    """Wrap a category label, ellipsizing only when the line budget is exhausted."""
+    words = " ".join(str(text or "").split()).split()
+    if not words:
+        return []
+    lines = []
+    current = ""
+    remaining = list(words)
+    while remaining and len(lines) < max_lines:
+        word = remaining.pop(0)
+        candidate = word if not current else current + " " + word
+        if _text_width(draw, candidate, font) <= width:
+            current = candidate
+            continue
+        if current:
+            lines.append(current)
+            remaining.insert(0, word)
+            current = ""
+            continue
+        # Split a single over-wide token at character boundaries.
+        part = ""
+        while word and _text_width(draw, part + word[0], font) <= width:
+            part += word[0]
+            word = word[1:]
+        if part:
+            lines.append(part)
+            if word:
+                remaining.insert(0, word)
+        else:
+            lines.append("")
+            break
+    if current and len(lines) < max_lines:
+        lines.append(current)
+    if remaining and lines:
+        lines[-1] = _fit(draw, lines[-1] + " " + " ".join(remaining), width, font)
+    return lines[:max_lines]
+
+
+def _draw_right_aligned_wrapped_label(draw, text, right_x, center_y, width, font,
+                                      fill="#4b5563", max_lines=2):
+    lines = _wrap_label(draw, text, width, font, max_lines=max_lines)
+    if not lines:
+        return
+    line_height = 15
+    start_y = center_y - (len(lines) * line_height) / 2 + 1
+    for index, line in enumerate(lines):
+        draw.text((right_x - _text_width(draw, line, font), start_y + index * line_height),
+                  line, fill=fill, font=font)
+
+
 def _draw_centered_label(draw, text, center, y, font, fill="#4b5563"):
     width = _text_width(draw, text, font)
     x = max(6, min(RENDER_WIDTH - width - 6, center - width / 2))
@@ -365,9 +415,8 @@ def _render_bars(img, draw, traces, layout, plot):
         band = (bottom - top) / max(1, len(cats))
         for ci, cat in enumerate(cats):
             center = top + (ci + 0.5) * band
-            label = _fit(draw, cat, left - 16, font)
-            draw.text((left - 9 - _text_width(draw, label, font), center - 7),
-                      label, fill="#4b5563", font=font)
+            _draw_right_aligned_wrapped_label(
+                draw, cat, left - 9, center, left - 16, font)
             if stacked:
                 pos_acc = neg_acc = 0.0
                 for tr in series:
@@ -615,9 +664,8 @@ def _render_heatmap(img, draw, trace, layout, plot):
     for visual_ri, source_ri in enumerate(row_order):
         label = ylabels[source_ri] if source_ri < len(ylabels) else str(source_ri)
         y = top + (visual_ri + 0.5) * ch
-        label = _fit(draw, label, left - 16, font)
-        draw.text((left - 8 - _text_width(draw, label, font), y - 6),
-                  label, fill="#4b5563", font=font)
+        _draw_right_aligned_wrapped_label(
+            draw, label, left - 8, y, left - 16, font)
     draw.rectangle((left, top, right, bottom), outline="#9ca3af")
     if showscale:
         bar_x = right + 22

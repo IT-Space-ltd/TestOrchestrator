@@ -91,8 +91,9 @@ subplots, secondary axes, images, shapes/annotations, and arbitrary plotly.js
 layout features are not implemented and fail explicitly rather than being
 simplified. Browser interactivity, hover data, drill-through links, and exact
 plotly.js pixel layout are not part of the export contract. Text rotation is
-not implemented; long category labels are fitted/truncated and dense tick
-labels are thinned for readability.
+not implemented; long category labels are wrapped to the available margin and ellipsized only
+when the bounded label space is exhausted; dense tick labels are thinned for
+readability.
 
 ## Renderer security and robustness properties
 
