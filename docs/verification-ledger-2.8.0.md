@@ -29,6 +29,27 @@ per-point-color support, packaging absence of Kaleido, and removal of the
 health section. Renderer output was also visually inspected as PNG samples.
 This is development-tree evidence, not final exact-frozen-artifact acceptance.
 
+**Installed-build verification update, commit `bd110d89932e8efdc997d8a6f84cc724ae4595ab`:**
+the exact frozen artifact `testorchestrator-2.8.0rc1-linux-x86_64-frozen-bd110d89.tar.gz`
+(SHA-256 `e0bd08d2cd397d76244705642d7d14dba5bba3a39f62b4a4032547e8fc718817`)
+was installed separately under `/home/szefi/to-chart-verify-bd1` and exercised
+through the real frozen web and worker processes. Focused development tests at
+the same commit: 125 passed across `test_chart_render_hardening.py`,
+`test_reports_menu.py`, and `test_report_export_packaging.py`, plus 13 passed
+in `test_report_retention.py`. Installed results: seven populated immediate
+report types passed in PDF/DOCX/XLSX; empty-scope XLSX produced three distinct
+1200×675 no-data images; UI-created scheduled PDF/DOCX/XLSX runs completed with
+8/8 expected chart representations and byte-identical downloads; visual contact
+sheet inspection passed; the obsolete System-health chart-rendering section and
+Kaleido text were absent. Font sabotage produced actionable plaintext immediate
+500s for both chart-rendering and document-resource failure paths, three durable
+worker-side failed rows, and no partial scheduled files; after exact font
+restoration immediate exports passed again. The artifact contains no Kaleido,
+Playwright automation driver/browser cache, Chrome/Chromium binary, or runtime
+browser download requirement for export rendering. Full evidence:
+`evidence/report-chart-bd110d89/METADATA.md`. This closes the chart-export
+installed-build slice only; it is not whole-Reporting or 2.8.0 release acceptance.
+
 Environment actions on disposable VMs during 2.8.0 verification. Rule: ask
 the owner before deleting anything, even with a snapshot.
 

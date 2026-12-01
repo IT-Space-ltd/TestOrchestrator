@@ -1,0 +1,552 @@
+{
+  "base": "https://127.0.0.1:8445",
+  "reports": {
+    "trends": {
+      "ui_status": 200,
+      "ui_plotly_slots": 3,
+      "expected_slots": 3,
+      "exports": {
+        "pdf": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/trends.pdf",
+          "bytes": 113447,
+          "sha256": "ee7cca072f4f3dad8952a57b117aa89296a076990b331f30892f571027c12f34",
+          "signature_pdf": true,
+          "image_count_raw": 3,
+          "images": [
+            {
+              "width": 1200,
+              "height": 675,
+              "decode": "ok",
+              "colors": {
+                "passed_green": true,
+                "failed_red": true,
+                "duration_blue": false
+              }
+            },
+            {
+              "width": 1200,
+              "height": 675,
+              "decode": "ok",
+              "colors": {
+                "passed_green": true,
+                "failed_red": false,
+                "duration_blue": false
+              }
+            },
+            {
+              "width": 1200,
+              "height": 675,
+              "decode": "ok",
+              "colors": {
+                "passed_green": false,
+                "failed_red": false,
+                "duration_blue": true
+              }
+            }
+          ]
+        },
+        "docx": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/trends.docx",
+          "bytes": 76383,
+          "sha256": "e6f83eb6508c76cb3a6b7b12b6c025811ac05d41fd6740ec9ad4980ada72bace",
+          "signature_zip": true,
+          "media_count": 3,
+          "media": [
+            {
+              "name": "word/media/image1.png",
+              "bytes": 10656,
+              "png": true,
+              "size": [
+                1200,
+                675
+              ]
+            },
+            {
+              "name": "word/media/image2.png",
+              "bytes": 13431,
+              "png": true,
+              "size": [
+                1200,
+                675
+              ]
+            },
+            {
+              "name": "word/media/image3.png",
+              "bytes": 19625,
+              "png": true,
+              "size": [
+                1200,
+                675
+              ]
+            }
+          ]
+        },
+        "xlsx": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/trends.xlsx",
+          "bytes": 15384,
+          "sha256": "e5e4a18cb5021a73240d249778b96e96097f73c7a781d9874ba5b98ed707560c",
+          "signature_zip": true,
+          "sheets": [
+            "Metadata",
+            "Report data",
+            "Chart data",
+            "Charts"
+          ],
+          "native_chart_count": 3,
+          "native_chart_types": [
+            "BarChart",
+            "LineChart",
+            "LineChart"
+          ],
+          "native_series_counts": [
+            3,
+            1,
+            1
+          ],
+          "embedded_image_count": 0,
+          "metadata_chart_lines": [
+            "Chart slots in report definition: 3",
+            "Native Excel charts: 3",
+            "Server-rendered PNG fallback charts: 0"
+          ]
+        }
+      }
+    },
+    "failure-analysis": {
+      "ui_status": 200,
+      "ui_plotly_slots": 1,
+      "expected_slots": 1,
+      "exports": {
+        "pdf": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/failure-analysis.pdf",
+          "bytes": 38004,
+          "sha256": "5ec296563db03e7fb640be902d617e2a951d862becfec397918c382f11659b5e",
+          "signature_pdf": true,
+          "image_count_raw": 1,
+          "images": [
+            {
+              "width": 1200,
+              "height": 675,
+              "decode": "ok",
+              "colors": {
+                "passed_green": false,
+                "failed_red": true,
+                "duration_blue": false
+              }
+            }
+          ]
+        },
+        "docx": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/failure-analysis.docx",
+          "bytes": 44394,
+          "sha256": "c0a9674ce84285d4e3028e15e7c5069cb8a8233b2201606a925021ef6059e679",
+          "signature_zip": true,
+          "media_count": 1,
+          "media": [
+            {
+              "name": "word/media/image1.png",
+              "bytes": 9614,
+              "png": true,
+              "size": [
+                1200,
+                675
+              ]
+            }
+          ]
+        },
+        "xlsx": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/failure-analysis.xlsx",
+          "bytes": 8831,
+          "sha256": "6ea1bf8885cacdf592f565ab187ccfe79e8dc6e456f8370caef4db34a576850f",
+          "signature_zip": true,
+          "sheets": [
+            "Metadata",
+            "Report data",
+            "Chart data",
+            "Charts"
+          ],
+          "native_chart_count": 1,
+          "native_chart_types": [
+            "BarChart"
+          ],
+          "native_series_counts": [
+            1
+          ],
+          "embedded_image_count": 0,
+          "metadata_chart_lines": [
+            "Chart slots in report definition: 1",
+            "Native Excel charts: 1",
+            "Server-rendered PNG fallback charts: 0"
+          ]
+        }
+      }
+    },
+    "framework-comparison": {
+      "ui_status": 200,
+      "ui_plotly_slots": 1,
+      "expected_slots": 1,
+      "exports": {
+        "pdf": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/framework-comparison.pdf",
+          "bytes": 47876,
+          "sha256": "9c359b652db8f6676fe55f9407ca945e7be9c4ba7b0dc762ca9e7ae0c7902744",
+          "signature_pdf": true,
+          "image_count_raw": 1,
+          "images": [
+            {
+              "width": 1200,
+              "height": 675,
+              "decode": "ok",
+              "colors": {
+                "passed_green": true,
+                "failed_red": true,
+                "duration_blue": false
+              }
+            }
+          ]
+        },
+        "docx": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/framework-comparison.docx",
+          "bytes": 46050,
+          "sha256": "9c6ff83ee906bc9887ca68fad20e09ec0c04a627dcb0e6c08b97c7c00112efae",
+          "signature_zip": true,
+          "media_count": 1,
+          "media": [
+            {
+              "name": "word/media/image1.png",
+              "bytes": 10922,
+              "png": true,
+              "size": [
+                1200,
+                675
+              ]
+            }
+          ]
+        },
+        "xlsx": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/framework-comparison.xlsx",
+          "bytes": 9313,
+          "sha256": "b86ea6e93f7daf1d6c5e3f3a6eaf093e3af117c2e874ebf0d73b3b8c76848daa",
+          "signature_zip": true,
+          "sheets": [
+            "Metadata",
+            "Report data",
+            "Chart data",
+            "Charts"
+          ],
+          "native_chart_count": 1,
+          "native_chart_types": [
+            "BarChart"
+          ],
+          "native_series_counts": [
+            3
+          ],
+          "embedded_image_count": 0,
+          "metadata_chart_lines": [
+            "Chart slots in report definition: 1",
+            "Native Excel charts: 1",
+            "Server-rendered PNG fallback charts: 0"
+          ]
+        }
+      }
+    },
+    "utilization": {
+      "ui_status": 200,
+      "ui_plotly_slots": 1,
+      "expected_slots": 1,
+      "exports": {
+        "pdf": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/utilization.pdf",
+          "bytes": 39953,
+          "sha256": "13986276be9d6689832f30f56030c1f852f990098916dc1ed4f1d162128dd7ee",
+          "signature_pdf": true,
+          "image_count_raw": 1,
+          "images": [
+            {
+              "width": 1200,
+              "height": 675,
+              "decode": "ok",
+              "colors": {
+                "passed_green": false,
+                "failed_red": false,
+                "duration_blue": true
+              }
+            }
+          ]
+        },
+        "docx": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/utilization.docx",
+          "bytes": 45202,
+          "sha256": "3409e22b9f7f84a76ad1e17ed0409d2e83462c1054376218ceb5f30bf34a4d43",
+          "signature_zip": true,
+          "media_count": 1,
+          "media": [
+            {
+              "name": "word/media/image1.png",
+              "bytes": 9967,
+              "png": true,
+              "size": [
+                1200,
+                675
+              ]
+            }
+          ]
+        },
+        "xlsx": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/utilization.xlsx",
+          "bytes": 9556,
+          "sha256": "8d31deed649d8fe8fa3fb758655218a1fd38c66d9c199985b2227940179d18de",
+          "signature_zip": true,
+          "sheets": [
+            "Metadata",
+            "Report data",
+            "Chart data",
+            "Charts"
+          ],
+          "native_chart_count": 1,
+          "native_chart_types": [
+            "BarChart"
+          ],
+          "native_series_counts": [
+            1
+          ],
+          "embedded_image_count": 0,
+          "metadata_chart_lines": [
+            "Chart slots in report definition: 1",
+            "Native Excel charts: 1",
+            "Server-rendered PNG fallback charts: 0"
+          ]
+        }
+      }
+    },
+    "schedule-reliability": {
+      "ui_status": 200,
+      "ui_plotly_slots": 1,
+      "expected_slots": 1,
+      "exports": {
+        "pdf": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/schedule-reliability.pdf",
+          "bytes": 43288,
+          "sha256": "2326a7c5773ad8ed8e2d28bc12b73c8980cf1a28d61037d33bb16cad95d14f32",
+          "signature_pdf": true,
+          "image_count_raw": 1,
+          "images": [
+            {
+              "width": 1200,
+              "height": 675,
+              "decode": "ok",
+              "colors": {
+                "passed_green": true,
+                "failed_red": false,
+                "duration_blue": false
+              }
+            }
+          ]
+        },
+        "docx": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/schedule-reliability.docx",
+          "bytes": 47089,
+          "sha256": "85b3d1c77d48bd9329d7e88dd8a83a4c0f19e1e6eebfa5040b3a000897032ea0",
+          "signature_zip": true,
+          "media_count": 1,
+          "media": [
+            {
+              "name": "word/media/image1.png",
+              "bytes": 13549,
+              "png": true,
+              "size": [
+                1200,
+                675
+              ]
+            }
+          ]
+        },
+        "xlsx": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/schedule-reliability.xlsx",
+          "bytes": 9231,
+          "sha256": "7c0a6c612271348dfa50ae37737e8d44d8b37d740f6f00f65fc4148247d03f81",
+          "signature_zip": true,
+          "sheets": [
+            "Metadata",
+            "Report data",
+            "Chart data",
+            "Charts"
+          ],
+          "native_chart_count": 1,
+          "native_chart_types": [
+            "BarChart"
+          ],
+          "native_series_counts": [
+            1
+          ],
+          "embedded_image_count": 0,
+          "metadata_chart_lines": [
+            "Chart slots in report definition: 1",
+            "Native Excel charts: 1",
+            "Server-rendered PNG fallback charts: 0"
+          ]
+        }
+      }
+    },
+    "failures": {
+      "ui_status": 200,
+      "ui_plotly_slots": 1,
+      "expected_slots": 1,
+      "exports": {
+        "pdf": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/failures.pdf",
+          "bytes": 60623,
+          "sha256": "5f51bcdc5673f8302387288e7e48e30966c28a044a75ea9fb7a132c9bedea19d",
+          "signature_pdf": true,
+          "image_count_raw": 1,
+          "images": [
+            {
+              "width": 1200,
+              "height": 675,
+              "decode": "ok",
+              "colors": {
+                "passed_green": false,
+                "failed_red": true,
+                "duration_blue": false
+              }
+            }
+          ]
+        },
+        "docx": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/failures.docx",
+          "bytes": 63193,
+          "sha256": "2713abba9c8eb3035c2e45b6990420fea47527dfdeccba756369ab5fd4b78b2d",
+          "signature_zip": true,
+          "media_count": 1,
+          "media": [
+            {
+              "name": "word/media/image1.png",
+              "bytes": 33160,
+              "png": true,
+              "size": [
+                1200,
+                675
+              ]
+            }
+          ]
+        },
+        "xlsx": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/failures.xlsx",
+          "bytes": 10784,
+          "sha256": "d39f9464db652c1b576ff7907df1c7beb91a8d8d67a4efc03ef2cf634c7380af",
+          "signature_zip": true,
+          "sheets": [
+            "Metadata",
+            "Report data",
+            "Chart data",
+            "Charts"
+          ],
+          "native_chart_count": 1,
+          "native_chart_types": [
+            "BarChart"
+          ],
+          "native_series_counts": [
+            1
+          ],
+          "embedded_image_count": 0,
+          "metadata_chart_lines": [
+            "Chart slots in report definition: 1",
+            "Native Excel charts: 1",
+            "Server-rendered PNG fallback charts: 0"
+          ]
+        }
+      }
+    },
+    "audit-compliance": {
+      "ui_status": 200,
+      "ui_plotly_slots": 1,
+      "expected_slots": 1,
+      "exports": {
+        "pdf": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/audit-compliance.pdf",
+          "bytes": 52687,
+          "sha256": "79ba3c8e9db891bc6e1124c09831935365518eed04dd1acb35843c9797b8bc7d",
+          "signature_pdf": true,
+          "image_count_raw": 1,
+          "images": [
+            {
+              "width": 1200,
+              "height": 675,
+              "decode": "ok",
+              "colors": {
+                "passed_green": false,
+                "failed_red": false,
+                "duration_blue": true
+              }
+            }
+          ]
+        },
+        "docx": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/audit-compliance.docx",
+          "bytes": 55190,
+          "sha256": "a8efe50a4bbc30c6cbde57ef4c29c71decf0ac4f16642e15a6ebd807cbd60b17",
+          "signature_zip": true,
+          "media_count": 1,
+          "media": [
+            {
+              "name": "word/media/image1.png",
+              "bytes": 21577,
+              "png": true,
+              "size": [
+                1200,
+                675
+              ]
+            }
+          ]
+        },
+        "xlsx": {
+          "status": 200,
+          "file": "/home/szefi/Documents/TestOrchestrator/evidence/report-chart-bd110d89/immediate/audit-compliance.xlsx",
+          "bytes": 11604,
+          "sha256": "3af3c01a6f5e9a27b8aa10abe21ae38cb6dc3d2ee88888b9cd92db1389030f65",
+          "signature_zip": true,
+          "sheets": [
+            "Metadata",
+            "Report data",
+            "Chart data",
+            "Charts"
+          ],
+          "native_chart_count": 1,
+          "native_chart_types": [
+            "BarChart"
+          ],
+          "native_series_counts": [
+            1
+          ],
+          "embedded_image_count": 0,
+          "metadata_chart_lines": [
+            "Chart slots in report definition: 1",
+            "Native Excel charts: 1",
+            "Server-rendered PNG fallback charts: 0"
+          ]
+        }
+      }
+    }
+  },
+  "failures": []
+}

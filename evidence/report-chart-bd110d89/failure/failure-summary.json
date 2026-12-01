@@ -1,0 +1,40 @@
+{
+  "immediate_charted": {
+    "status": 500,
+    "content_type": "text/plain; charset=utf-8",
+    "bytes": 212,
+    "is_pdf": false,
+    "body_prefix": "Report chart rendering failed; no chartless export was generated. Cause: packaged report font is missing: /home/szefi/to-chart-verify-bd1/payload/app/_internal/testorchestrator/export_assets/fonts/DejaVuSans.ttf\n"
+  },
+  "immediate_chartless_resource": {
+    "status": 500,
+    "content_type": "text/plain; charset=utf-8",
+    "bytes": 209,
+    "is_pdf": false,
+    "body_prefix": "Report export generation failed; no partial export was generated. Cause: packaged PDF font is missing: /home/szefi/to-chart-verify-bd1/payload/app/_internal/testorchestrator/export_assets/fonts/DejaVuSans.ttf\n"
+  },
+  "scheduled_failures": [
+    {
+      "id": "66959e9d9e5e42d089afcc6faae5dbf8",
+      "status": "failed",
+      "file_path": "",
+      "file_exists": false,
+      "error_text": "packaged report font is missing: /home/szefi/to-chart-verify-bd1/payload/app/_internal/testorchestrator/export_assets/fonts/DejaVuSans.ttf"
+    },
+    {
+      "id": "9088fcaeb8a140958f17309d846f0beb",
+      "status": "failed",
+      "file_path": "",
+      "file_exists": false,
+      "error_text": "packaged report font is missing: /home/szefi/to-chart-verify-bd1/payload/app/_internal/testorchestrator/export_assets/fonts/DejaVuSans.ttf"
+    },
+    {
+      "id": "564645a06b844f9e8b99e8d963d19dc0",
+      "status": "failed",
+      "file_path": "",
+      "file_exists": false,
+      "error_text": "packaged report font is missing: /home/szefi/to-chart-verify-bd1/payload/app/_internal/testorchestrator/export_assets/fonts/DejaVuSans.ttf"
+    }
+  ],
+  "failures": []
+}

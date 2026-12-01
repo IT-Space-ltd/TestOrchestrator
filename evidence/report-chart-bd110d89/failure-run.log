@@ -1,0 +1,10 @@
+{
+  "failures": [],
+  "charted_status": 500,
+  "chartless_status": 500,
+  "scheduled_statuses": [
+    "failed",
+    "failed",
+    "failed"
+  ]
+}
