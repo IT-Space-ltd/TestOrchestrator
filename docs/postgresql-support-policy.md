@@ -47,3 +47,19 @@ every known instance (verified), SSO linking is not in production use in
 any released version, and sqlite affinity keeps SQL behavior correct.
 New rows in post-fix code write through the Integer model, which sqlite
 stores as integer regardless of the legacy declaration.
+
+## Identity-linking lifecycle verification on pre-fix sqlite (owner item 2)
+Focused lifecycle test on a populated pre-fix database (VARCHAR-declared
+external_identities.user_id, text-affinity storage) driven through the
+real ORM service path — not row preservation alone:
+1. pre-fix-written identity resolves correctly via find_user_by_identity
+   (db.session.get(User, ei.user_id) round-trips through SQL affinity);
+2. post-fix provisioning writes + resolves correctly (id match true);
+3. storage inspection: BOTH pre-fix and post-fix rows store as TEXT in a
+   VARCHAR-declared file — affinity converts integers on write and
+   comparisons on read, keeping SQL behavior correct in both directions.
+Conclusion: the affinity claim is substantiated at the lifecycle level —
+the declared-type divergence is real and permanent for pre-fix sqlite
+files, but operationally benign for all application access paths, which
+go through SQLAlchemy/SQL. Python-side raw sqlite3 readback remains the
+documented exception (no product code path does this).
