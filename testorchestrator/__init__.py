@@ -50,7 +50,13 @@ from .security import TrustedProxyFix, security_headers
 
 
 def create_app(config_object=Config) -> Flask:
-    app = Flask(__name__, instance_path=str(INSTANCE_DIR))
+    # Instance dir resolves per-call: tests must be able to isolate each
+    # scratch app into its own directory instead of writing migration
+    # state, activation markers or certificates into a shared (or worse,
+    # the owner) instance. Production behavior is unchanged — the env var
+    # is the already-documented override and INSTANCE_DIR the default.
+    app = Flask(__name__, instance_path=os.environ.get(
+        "TO_INSTANCE_DIR", str(INSTANCE_DIR)))
     app.config.from_object(config_object)
 
     if not app.config["SECRET_KEY"]:
@@ -166,6 +172,8 @@ def create_app(config_object=Config) -> Flask:
     csrf.exempt(_ingest_bp_csrf)
     from .sso_admin import sso_admin_bp
     app.register_blueprint(sso_admin_bp)
+    from .directory_routes import directory_bp
+    app.register_blueprint(directory_bp)
     from .system.setup_routes import setup_bp
     app.register_blueprint(setup_bp)
 

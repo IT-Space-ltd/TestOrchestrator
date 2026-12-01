@@ -125,7 +125,22 @@ def make_app(tmp_path, db_name="test.db", **overrides):
 
     for key, value in overrides.items():
         setattr(Cfg, key, value)
-    application = create_app(Cfg)
+    # Per-test instance isolation: without this, every scratch app shares
+    # the repository instance dir — migration activation tests have already
+    # written database.uri/activation markers into it once. Instance state
+    # must never leak across tests or into the owner instance.
+    import os as _os
+    instance_dir = tmp_path / "instance"
+    instance_dir.mkdir(exist_ok=True)
+    prev = _os.environ.get("TO_INSTANCE_DIR")
+    _os.environ["TO_INSTANCE_DIR"] = str(instance_dir)
+    try:
+        application = create_app(Cfg)
+    finally:
+        if prev is None:
+            _os.environ.pop("TO_INSTANCE_DIR", None)
+        else:
+            _os.environ["TO_INSTANCE_DIR"] = prev
     _pg_apps.append(application)
     return application
 

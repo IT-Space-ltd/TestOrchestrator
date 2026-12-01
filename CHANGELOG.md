@@ -264,6 +264,33 @@ no such release-specific references remained in the tree.
   ONLY for the missing-table shape of unmigrated instances; live database
   failures surface loudly instead of hiding every SSO user's login path.
 
+- **PostgreSQL migration safety — live interruption proofs + content
+  integrity.** Content-level integrity verification added beyond row
+  counts: per-table content hashes with type-aware canonicalization,
+  verified after copy and RE-verified during interrupted-migration
+  recovery. Live proofs against real PostgreSQL 18.6: backend killed
+  mid-transaction rolls back completely (zero rows, no marker, retryable,
+  maintenance lifted); commit-then-crash recovers through the operation
+  marker plus fresh content verification into activation-readiness;
+  marker-matched but post-commit-tampered content is detected despite
+  identical row counts — recovery fails, activation refused, maintenance
+  held, target preserved. Representative related-data migration proven
+  with populated-table evidence (no 0=0 count padding) and target-side
+  relationship/application checks (joins, membership JSON, argon2 hash
+  survival). Write coordination proven: worker tick is inert during
+  migration maintenance, due schedules do not fire, in-flight SQLite
+  write transactions block migration start, and the BEGIN IMMEDIATE
+  freeze blocks even out-of-band writers at database level.
+  Defects found and fixed by the live proofs: the partial unique index
+  uq_exec_project_run_uuid lacked postgresql_where (repeated CI ingestion
+  would violate it on PG); content hashing was column-order sensitive
+  (alembic-appended vs create_all ordering); the operation marker row
+  polluted count/content comparison of the settings table. Also fixed:
+  test-instance isolation — scratch apps no longer share the repository
+  instance directory (activation artifacts had landed in the owner
+  instance; removed), and the directory-import blueprint registration
+  accidentally dropped during CI integration reordering.
+
 ### Added
 
 - **SSO: OpenID Connect login (S1, feature branch `feature/sso-oidc`).**

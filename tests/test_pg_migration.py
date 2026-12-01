@@ -226,6 +226,13 @@ def test_interrupted_recovery_committed_target_becomes_activation_ready(app, mon
             def connect(self): return FakeConn()
             def dispose(self): pass
         monkeypatch.setattr(pgmigrate, "_engine", lambda uri: FakeEngine())
+        # Recovery re-verifies content against the frozen source; this test
+        # exercises classification, so the content check itself is stubbed —
+        # content integrity has its own live proofs in test_pg_live_interruption.
+        monkeypatch.setattr(pgmigrate, "content_integrity_check",
+                            lambda app, uri, tables=None: {
+                                "checked": len(source_counts), "mismatches": [],
+                                "error": ""})
         st = pgmigrate.recover_interrupted_migration(app)
         assert st["phase"] == "migrated"
         assert st["verification"]["recovered_after_interruption"] is True
@@ -295,3 +302,68 @@ def test_interrupted_recovery_partial_target_refuses_silent_reuse(app, monkeypat
         from testorchestrator.backup import _exit_maintenance, maintenance_active
         assert maintenance_active(app)
         _exit_maintenance(app)
+
+
+def test_activate_refuses_when_integrity_failed_but_marker_matched(app, monkeypatch):
+    """Activation must stay impossible when verification carries failed or
+    absent content integrity — even with a matched operation marker and
+    matching row counts."""
+    with app.app_context():
+        pgmigrate.write_state(
+            app, phase="migrated", error="",
+            verification={"tables": {}, "mismatches": [],
+                          "operation_marker": "matched",
+                          "content_integrity": {"checked": 5,
+                                                "mismatches": ["users"],
+                                                "error": ""}})
+        monkeypatch.setattr(pgmigrate, "target_uri",
+                            lambda a: "postgresql+psycopg://u:p@example/db")
+        monkeypatch.setattr(pgmigrate, "target_fingerprint", lambda a: "fp")
+        monkeypatch.setattr(pgmigrate, "redacted_target", lambda a: "redacted")
+        import pytest
+        with pytest.raises(pgmigrate.MigrationError):
+            pgmigrate.activate(app)
+
+
+def test_recovery_matched_marker_with_content_tampering_stays_blocked(app, monkeypatch):
+    """The exact owner scenario: marker matches (same operation, committed)
+    but content was altered post-commit — recovery must classify failed,
+    activation blocked, target preserved, maintenance held."""
+    with app.app_context():
+        db.create_all()
+        from testorchestrator.execution import Project
+        db.session.add(Project(name="tamper-proof"))
+        db.session.commit()
+        pgmigrate.write_state(app, phase="migrating", error="", progress={})
+        monkeypatch.setattr(pgmigrate, "target_uri",
+                            lambda app: "postgresql+psycopg://u:p@example/db")
+        source_counts = pgmigrate._source_counts()
+        monkeypatch.setattr(pgmigrate, "_table_counts", lambda uri: dict(source_counts))
+        pgmigrate.write_state(app, operation_id="op-tamper")
+        class FakeConn:
+            def execute(self, stmt, params=None):
+                return type("R", (), {"scalar": lambda self: "op-tamper"})()
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        class FakeEngine:
+            def connect(self): return FakeConn()
+            def dispose(self): pass
+        monkeypatch.setattr(pgmigrate, "_engine", lambda uri: FakeEngine())
+        # content integrity detects tampering despite matching counts+marker
+        monkeypatch.setattr(pgmigrate, "content_integrity_check",
+                            lambda app, uri, tables=None: {
+                                "checked": len(source_counts),
+                                "mismatches": ["projects"], "error": ""})
+        from testorchestrator.backup import _enter_maintenance, maintenance_active
+        _enter_maintenance(app, operation="postgresql-migration")
+        st = pgmigrate.recover_interrupted_migration(app)
+        assert st["phase"] == "failed"
+        assert "integrity" in st["error"]
+        assert st["target_partially_populated"] is True
+        assert maintenance_active(app), "maintenance must be held for review"
+        # and activation is impossible from this state
+        import pytest
+        monkeypatch.setattr(pgmigrate, "target_fingerprint", lambda a: "fp")
+        monkeypatch.setattr(pgmigrate, "redacted_target", lambda a: "redacted")
+        with pytest.raises(pgmigrate.MigrationError):
+            pgmigrate.activate(app)

@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from flask import current_app
-from sqlalchemy import Boolean, DateTime, Integer, MetaData, create_engine, inspect, text
+from sqlalchemy import Boolean, DateTime, Integer, LargeBinary, MetaData, create_engine, inspect, text
 from sqlalchemy.engine import URL, make_url
 
 from . import settings as settings_mod
@@ -368,6 +368,118 @@ def _adapt_value(value, target_column):
     return value
 
 
+def _canonical_value(value, column_type) -> str:
+    """Type-aware canonical serialization for cross-database content
+    comparison. SQLite and PostgreSQL return different Python types for
+    the same logical value (bool/int, datetime str/object, bytes); both
+    sides are normalized through the TARGET column type so identical
+    content hashes prove identical data, not identical driver behavior."""
+    if value is None:
+        return "\x00null"
+    if isinstance(column_type, Boolean):
+        if isinstance(value, str):
+            value = value.strip().lower() in ("1", "true", "t", "yes")
+        return "bool:" + ("1" if value else "0")
+    if isinstance(column_type, DateTime):
+        if isinstance(value, str):
+            raw = value.strip()
+            if raw.endswith("Z"):
+                raw = raw[:-1] + "+00:00"
+            try:
+                value = datetime.fromisoformat(raw)
+            except ValueError:
+                for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
+                    try:
+                        value = datetime.strptime(raw, fmt)
+                        break
+                    except ValueError:
+                        continue
+        if isinstance(value, datetime):
+            if value.tzinfo is None:
+                value = value.replace(tzinfo=timezone.utc)
+            return "ts:" + value.astimezone(timezone.utc).isoformat()
+        return "ts-raw:" + str(value)
+    if isinstance(value, bytes):
+        return "bin:" + value.hex()
+    if isinstance(value, str) and isinstance(column_type, LargeBinary):
+        return "bin:" + value.encode().hex()
+    return "val:" + str(value)
+
+
+def _table_content_hash(conn, table, dialect: str) -> str:
+    """Order-independent-of-insert-order, deterministic content hash of one
+    table: rows sorted by primary key, values canonically serialized by
+    target column type. Any single-cell difference changes the hash."""
+    import hashlib as _hl
+    pk_cols = sorted(table.primary_key.columns, key=lambda c: c.name)
+    # Columns are hashed in NAME order, not reflected order: alembic-built
+    # PostgreSQL tables append later migration columns at the end while
+    # create_all-built SQLite tables follow model order — identical content
+    # must not hash differently because of DDL construction order.
+    cols = sorted(table.columns, key=lambda c: c.name)
+    order = ""
+    if pk_cols:
+        order = " ORDER BY " + ", ".join(
+            '"' + c.name.replace('"', '""') + '"' for c in pk_cols)
+    col_names = ", ".join('"' + c.name.replace('"', '""') + '"' for c in cols)
+    qname = '"' + table.name.replace('"', '""') + '"'
+    # The migration operation marker is target-only metadata, not source
+    # content — it is verified separately (exact-match) during recovery and
+    # must not break content equality of the settings table.
+    where = ""
+    if table.name == "settings":
+        where = ' WHERE "key" != \'pg_migration_operation\''
+    rows = conn.execute(text(f"SELECT {col_names} FROM {qname}{where}{order}"))
+    h = _hl.sha256()
+    for row in rows:
+        mapping = row._mapping if hasattr(row, "_mapping") else row
+        parts = []
+        for c in cols:
+            try:
+                v = mapping[c.name]
+            except (KeyError, TypeError):
+                v = row[cols.index(c)]
+            parts.append(_canonical_value(v, c.type))
+        h.update("\x1f".join(parts).encode("utf-8", "surrogatepass"))
+        h.update(b"\x1e")
+    return h.hexdigest()
+
+
+def content_integrity_check(app, uri: str, tables: list | None = None) -> dict:
+    """Compare per-table content hashes between the frozen SQLite source
+    and the PostgreSQL target. This is the content-level integrity proof
+    row counts cannot provide: identical counts say nothing about cell
+    values. Returns {"checked": N, "mismatches": [...], "error": ""}."""
+    source_uri = current_app.config["SQLALCHEMY_DATABASE_URI"]
+    src_engine = db.engine
+    dst_engine = _engine(uri)
+    src_meta = MetaData()
+    dst_meta = MetaData()
+    src_meta.reflect(bind=src_engine)
+    dst_meta.reflect(bind=dst_engine)
+    names = tables or [t.name for t in dst_meta.sorted_tables
+                       if t.name != "alembic_version"]
+    mismatches = []
+    checked = 0
+    error = ""
+    try:
+        with src_engine.connect() as sconn, dst_engine.connect() as dconn:
+            for name in names:
+                if name not in src_meta.tables or name not in dst_meta.tables:
+                    continue
+                dst_table = dst_meta.tables[name]
+                src_hash = _table_content_hash(sconn, src_meta.tables[name], "sqlite")
+                dst_hash = _table_content_hash(dconn, dst_table, "postgresql")
+                checked += 1
+                if src_hash != dst_hash:
+                    mismatches.append(name)
+    except Exception as exc:
+        error = _sanitize_error(exc)
+    finally:
+        dst_engine.dispose()
+    return {"checked": checked, "mismatches": sorted(mismatches), "error": error}
+
+
 def _quote_sqlite_ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
@@ -481,13 +593,24 @@ def _copy_data(app, uri: str, progress_cb) -> dict:
                 if mismatches:
                     raise MigrationError(
                         "row-count mismatch before commit: " + ", ".join(mismatches))
+        # Content-level integrity: row counts alone cannot detect wrong
+        # cell content. Compare per-table content hashes while the SQLite
+        # write lock still freezes the source — the canonicalization is
+        # target-type-aware, so a match means identical logical content.
+        integrity = content_integrity_check(app, uri)
         verification = {
             "tables": row_counts,
             "table_count": len(dst_tables),
             "row_count": rows_copied,
             "mismatches": [],
             "foreign_keys": "enforced during dependent-order insert transaction",
+            "content_integrity": integrity,
         }
+        if integrity["mismatches"] or integrity["error"]:
+            raise MigrationError(
+                "content integrity verification failed: mismatched tables "
+                + ", ".join(integrity["mismatches"])
+                + ("; " + integrity["error"] if integrity["error"] else ""))
         lock_conn.commit()
         return verification
     except Exception:
@@ -581,8 +704,16 @@ def _table_counts(uri: str) -> dict:
                 if table == "alembic_version":
                     continue
                 quoted = '"' + table.replace('"', '""') + '"'
-                counts[table] = conn.execute(
-                    text("SELECT COUNT(*) FROM " + quoted)).scalar_one()
+                # The migration operation marker is target-only metadata
+                # written by the copy itself — never source content — so it
+                # must not participate in row-count comparison either.
+                if table == "settings":
+                    counts[table] = conn.execute(text(
+                        "SELECT COUNT(*) FROM " + quoted +
+                        " WHERE \"key\" != 'pg_migration_operation'")).scalar_one()
+                else:
+                    counts[table] = conn.execute(
+                        text("SELECT COUNT(*) FROM " + quoted)).scalar_one()
         return counts
     finally:
         engine.dispose()
@@ -661,7 +792,25 @@ def recover_interrupted_migration(app) -> dict:
                           "operation_marker": "absent-or-mismatched"},
             progress={}, target_partially_populated=True)
         return read_state(app)
-    if matches:
+    if matches and marker_ok:
+        # Marker match proves same-operation commit, NOT correct content —
+        # rows may have been altered after the commit. Re-verify content
+        # against the still-frozen source before activation becomes available.
+        integrity = content_integrity_check(app, target_uri(app))
+        if integrity["mismatches"] or integrity["error"]:
+            write_state(
+                app, phase="failed",
+                error="migration recovery: operation marker matches but "
+                      "content integrity verification failed"
+                      + ((": " + integrity["error"]) if integrity["error"] else "")
+                      + " — activation is refused; the target is preserved "
+                        "untouched and maintenance remains active",
+                verification={"tables": comparison,
+                              "mismatches": [],
+                              "content_integrity": integrity,
+                              "operation_marker": "matched-but-integrity-failed"},
+                progress={}, target_partially_populated=True)
+            return read_state(app)
         write_state(
             app, phase="migrated",
             verification={"tables": comparison,
@@ -669,6 +818,7 @@ def recover_interrupted_migration(app) -> dict:
                           "row_count": target_total,
                           "mismatches": [],
                           "foreign_keys": "enforced during dependent-order insert transaction",
+                          "content_integrity": integrity,
                           "recovered_after_interruption": True,
                           "operation_marker": "matched"},
             progress={}, error="")
@@ -713,6 +863,11 @@ def activate(app) -> None:
     verification = state.get("verification") or {}
     if verification.get("mismatches"):
         raise MigrationError("verification mismatches prevent activation")
+    integrity = verification.get("content_integrity") or {}
+    if integrity.get("mismatches") or (
+            not integrity and verification.get("operation_marker")):
+        raise MigrationError(
+            "content integrity verification absent or failed — activation refused")
     uri = target_uri(app)
     fingerprint = target_fingerprint(app)
     path = database_uri_path(app)
