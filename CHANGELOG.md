@@ -184,6 +184,20 @@ no such release-specific references remained in the tree.
   activation-ready. Markerless/mismatched same-count targets are preserved
   untouched with maintenance held and activation impossible.
 
+- **LDAP / Active Directory client and directory import integration.**
+  ldap3/pyasn1 dependencies consolidated from feature/sso-ldap commits
+  0b77bc53 + 66e726b3 (exact pins, license texts, notices, LGPL
+  corresponding source). New read-only LDAP client: TLS-protected
+  service-account search normalizing entries into the same shape the SCIM
+  import workflow consumes — directory_type "ldap" now flows through the
+  same Users → Add from connected directory search/preview/assignment/
+  confirmation/audit path rather than a second import experience.
+  Authentication performs service-account lookup then a user bind;
+  ambiguous/unknown users, empty passwords and entries without the stable
+  subject attribute (objectGUID/entryUUID) are refused. Contract-tested
+  against a fake connection layer; live-server and login-UI verification
+  remain open.
+
 ### Added
 
 - **SSO: OpenID Connect login (S1, feature branch `feature/sso-oidc`).**

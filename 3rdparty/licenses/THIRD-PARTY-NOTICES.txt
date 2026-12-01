@@ -56,3 +56,7 @@ Report export components (2.8.0):
     et-xmlfile-2.0.0-LICENSE*.txt)
   DejaVu Sans / DejaVu Sans Bold 2.37 — Bitstream Vera licence
     (see dejavu-fonts-2.37-LICENSE.txt)
+  ldap3 2.9.1 — LGPL-3.0-or-later, distributed unmodified (see
+    ldap3-LICENSE.txt and 3rdparty/corresponding-sources/)
+  pyasn1 0.6.5 — BSD-2-Clause (see pyasn1-LICENSE.txt)
+

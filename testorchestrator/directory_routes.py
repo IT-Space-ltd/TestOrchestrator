@@ -43,7 +43,27 @@ def _token_for(p: SsoProvider) -> str:
     return read_secret(current_app._get_current_object(), p.directory_secret_ref)
 
 
+def _is_scim(p: SsoProvider) -> bool:
+    return p.directory_type == "scim"
+
+
+def _directory_usable(p: SsoProvider) -> bool:
+    return p.directory_type in {"scim", "ldap"}
+
+
 def _search(p: SsoProvider, query: str, start: int):
+    if p.directory_type == "ldap":
+        import json as _json
+        from .ldap_client import search_users as ldap_search
+        try:
+            cfg = _json.loads(p.mapping_json or "{}").get("ldap", {})
+        except ValueError:
+            cfg = {}
+        return ldap_search(
+            p.directory_url, cfg.get("bind_dn", ""), _token_for(p),
+            cfg.get("base_dn", ""), query=query, start_index=start,
+            count=PAGE_SIZE,
+            subject_attr=p.directory_subject_attr or "objectGUID")
     return search_users(p.directory_url, _token_for(p), query,
                         start_index=start, count=PAGE_SIZE,
                         subject_attr=p.directory_subject_attr or "externalId")
@@ -63,6 +83,26 @@ def _refetch_entries(p: SsoProvider, subjects: list) -> list:
     """Re-verify every selected subject against the directory server-side.
     Posted attributes are never trusted: exactly one SCIM read per subject,
     and each must resolve to exactly one entry."""
+    if p.directory_type == "ldap":
+        import json as _json
+        from .ldap_client import search_users as ldap_search
+        try:
+            cfg = _json.loads(p.mapping_json or "{}").get("ldap", {})
+        except ValueError:
+            cfg = {}
+        entries = []
+        for subject in subjects[:100]:
+            res = ldap_search(
+                p.directory_url, cfg.get("bind_dn", ""), _token_for(p),
+                cfg.get("base_dn", ""), query="", start_index=1, count=500,
+                subject_attr=p.directory_subject_attr or "objectGUID")
+            matches = [e for e in res["entries"] if e["subject"] == subject]
+            if len(matches) != 1:
+                raise ScimError(
+                    f"subject {subject!r} no longer resolves to exactly one "
+                    "directory entry — re-run the search")
+            entries.append(matches[0])
+        return entries
     from .scim_client import _http_get_json_bearer
     import urllib.parse
     token = _token_for(p)
@@ -98,7 +138,7 @@ def _refetch_entries(p: SsoProvider, subjects: list) -> list:
 @role_required(Role.ADMIN)
 def test(provider_id):
     p = _provider(provider_id)
-    if p is None or p.directory_type != "scim":
+    if p is None or not _directory_usable(p):
         flash("provider unknown or has no SCIM directory connection", "error")
         return redirect(url_for("directory.pick"))
     try:
@@ -118,7 +158,7 @@ def search(provider_id):
         flash("provider unknown or disabled", "error")
         return redirect(url_for("directory.pick"))
     status = directory_status(p)
-    if p.directory_type != "scim":
+    if not _directory_usable(p):
         return render_template("system/directory_search.html", provider=p,
                                status=status, result=None, query="",
                                page=1, pages=0)
@@ -141,7 +181,7 @@ def search(provider_id):
 @role_required(Role.ADMIN)
 def preview(provider_id):
     p = _provider(provider_id)
-    if p is None or p.directory_type != "scim":
+    if p is None or not _directory_usable(p):
         flash("provider has no usable directory connection", "error")
         return redirect(url_for("directory.pick"))
     subjects = request.form.getlist("subject")
@@ -174,7 +214,7 @@ def preview(provider_id):
 @role_required(Role.ADMIN)
 def confirm(provider_id):
     p = _provider(provider_id)
-    if p is None or p.directory_type != "scim":
+    if p is None or not _directory_usable(p):
         flash("provider has no usable directory connection", "error")
         return redirect(url_for("directory.pick"))
     if request.form.get("confirm") != "yes":
