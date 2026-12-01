@@ -32,7 +32,7 @@ class ExternalIdentity(db.Model):
                             name="uq_external_identities_issuer_subject"),
     )
     id = db.Column(db.String(32), primary_key=True, default=new_id)
-    user_id = db.Column(db.String(32), db.ForeignKey("users.id"),
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"),
                         nullable=False)
     issuer = db.Column(db.String(512), nullable=False)
     subject = db.Column(db.String(512), nullable=False)

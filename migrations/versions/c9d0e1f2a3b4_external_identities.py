@@ -21,7 +21,7 @@ def upgrade():
     op.create_table(
         "external_identities",
         sa.Column("id", sa.String(32), primary_key=True),
-        sa.Column("user_id", sa.String(32), sa.ForeignKey("users.id"),
+        sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id"),
                   nullable=False),
         sa.Column("issuer", sa.String(512), nullable=False),
         sa.Column("subject", sa.String(512), nullable=False),

@@ -119,3 +119,59 @@ def test_json_text_sqlite_behavior_remains_unchanged(app):
             Execution.snapshot_json, "source_target", "framework")).filter_by(
                 id=execution.id).scalar()
         assert value == "pytest"
+
+
+def _pg_live_uri():
+    import os
+    uri = os.environ.get("TO_TEST_DATABASE_URI", "")
+    return uri if uri.startswith("postgresql") else None
+
+
+@pytest.mark.skipif(not _pg_live_uri(),
+                    reason="TO_TEST_DATABASE_URI does not point at PostgreSQL")
+def test_migration_chain_completes_on_live_postgresql(tmp_path):
+    """Live-PG regression for the external_identities defect class: alembic
+    upgrade head must complete on a real PostgreSQL — sqlite tolerates FK
+    type mismatches (users.id Integer vs user_id String) that PG rejects.
+    Uses a scratch database per run; never the shared test database."""
+    import os
+    import psycopg
+    from sqlalchemy.engine import make_url
+    url = make_url(_pg_live_uri())
+    scratch = f"to_migrcheck_{os.getpid()}"
+    conn = psycopg.connect(host=url.host, port=url.port or 5432,
+                           dbname=url.database, user=url.username,
+                           password=url.password, autocommit=True)
+    conn.execute(f"DROP DATABASE IF EXISTS {scratch}")
+    conn.execute(f"CREATE DATABASE {scratch}")
+    conn.close()
+    try:
+        uri = (f"postgresql+psycopg://{url.username}:{url.password}"
+               f"@{url.host}:{url.port or 5432}/{scratch}")
+        env = dict(os.environ, TO_DATABASE_URI=uri,
+                   TO_INSTANCE_DIR=str(tmp_path / "inst"),
+                   PYTHONPATH=os.getcwd())
+        import subprocess, sys
+        r = subprocess.run([sys.executable, "-m", "testorchestrator",
+                            "db-upgrade"], env=env, capture_output=True,
+                           text=True, timeout=600)
+        assert r.returncode == 0, (r.stdout[-400:] + r.stderr[-400:])
+        conn = psycopg.connect(host=url.host, port=url.port or 5432,
+                               dbname=scratch, user=url.username,
+                               password=url.password)
+        stamp = conn.execute("select version_num from alembic_version").fetchone()[0]
+        n_tables = conn.execute(
+            "select count(*) from pg_tables where schemaname='public'").fetchone()[0]
+        ei = conn.execute(
+            "select data_type from information_schema.columns where"
+            " table_name='external_identities' and column_name='user_id'").fetchone()
+        conn.close()
+        assert stamp  # at head — exact head verified by chain-integrity tests
+        assert n_tables > 30
+        assert ei and ei[0] == "integer"
+    finally:
+        conn = psycopg.connect(host=url.host, port=url.port or 5432,
+                               dbname=url.database, user=url.username,
+                               password=url.password, autocommit=True)
+        conn.execute(f"DROP DATABASE IF EXISTS {scratch}")
+        conn.close()
