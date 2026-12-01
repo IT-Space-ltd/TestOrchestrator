@@ -430,10 +430,36 @@ def _export_dependency_guard(import_error, fmt):
         "incident was audited."))
 
 
+def _server_rendered_chart_images(figs, report_type, output_format):
+    """Render the report's canonical Plotly figures on the server.
+
+    Export output must either contain the charts the report definition
+    produces or fail explicitly.  Browser-submitted images are no longer part
+    of the trust or correctness path.
+    """
+    try:
+        from ..reporting.chart_render import render_plotly_pngs
+        return render_plotly_pngs(figs)
+    except RuntimeError as exc:
+        record_audit(current_user.username, "report.export",
+                     f"{report_type}-{output_format} chart rendering failed: {exc}")
+        abort(500, description=(
+            "Report chart rendering failed; no chartless export was generated. "
+            f"Cause: {exc}"))
+
+
+def _chart_no_data_note(figs, expected_charts):
+    del expected_charts  # every figure slot is represented, including no-data
+    if figs and not any(fig and fig != "null" for fig in figs.values()):
+        return ("No chart data matches the selected report filters. "
+                "The data table remains authoritative.")
+    return None
+
+
 @portal_bp.route("/reports/export/pdf", methods=["POST"])
 @login_required
 def export_report_pdf():
-    """On-demand PDF export using browser-rendered, validated PNG charts."""
+    """On-demand PDF export with server-rendered Plotly charts."""
     if not PlainForm().validate_on_submit():
         abort(400)
     report_type = request.form.get("report_type") or "execution-summary"
@@ -445,7 +471,7 @@ def export_report_pdf():
     report, csv_body, _csv_name, figs, _fa, _fb = _compute_report(
         report_type, filters, request.form)
     report["title"] = _REPORT_TITLES.get(report_type, report_type)
-    expected_charts = sum(1 for fig in figs.values() if fig and fig != "null")
+    expected_charts = len(figs or {})
     active_definition = None
     active_definition_id = (request.form.get("definition_id") or "").strip()
     if active_definition_id:
@@ -453,23 +479,24 @@ def export_report_pdf():
         if candidate is not None and _report_definition_visible(
                 candidate, current_user):
             active_definition = candidate
+    chart_note = _chart_no_data_note(figs, expected_charts)
     try:
         try:
             from ..reporting.exports import build_pdf
         except ImportError as _dep_exc:
             _export_dependency_guard(_dep_exc, "pdf")
         from .. import usertz as _utz
-        submitted_uploads = _submitted_chart_images(request.form)
-        if len(submitted_uploads) > expected_charts:
-            raise ValueError("more chart images than this report renders")
+        rendered_charts = _server_rendered_chart_images(
+            figs, report_type, "pdf")
         pdf_bytes, export_meta = build_pdf(
             report_type, csv_body, report,
-            [item["data"] for item in submitted_uploads],
-            _utz.user_zone(current_user), expected_charts=expected_charts)
+            list(rendered_charts.values()),
+            _utz.user_zone(current_user), expected_charts=expected_charts,
+            chart_note=chart_note)
     except ValueError as exc:
         record_audit(current_user.username, "report.export",
-                     f"{report_type}-pdf rejected images: {exc}")
-        abort(400, description="Invalid chart image upload")
+                     f"{report_type}-pdf invalid chart data: {exc}")
+        abort(400, description="Invalid report chart data")
     record_audit(current_user.username, "report.export",
                  f"{report_type}-pdf rows={len(report['rows'])} "
                  f"total={report['total']} charts={len(export_meta['charts'])}")
@@ -484,7 +511,7 @@ def export_report_pdf():
 @portal_bp.route("/reports/export/docx", methods=["POST"])
 @login_required
 def export_report_docx():
-    """On-demand DOCX export using the canonical report CSV table."""
+    """On-demand DOCX export with server-rendered Plotly charts."""
     if not PlainForm().validate_on_submit():
         abort(400)
     report_type = request.form.get("report_type") or "execution-summary"
@@ -496,7 +523,7 @@ def export_report_docx():
     report, csv_body, _csv_name, figs, _fa, _fb = _compute_report(
         report_type, filters, request.form)
     report["title"] = _REPORT_TITLES.get(report_type, report_type)
-    expected_charts = sum(1 for fig in figs.values() if fig and fig != "null")
+    expected_charts = len(figs or {})
     active_definition = None
     active_definition_id = (request.form.get("definition_id") or "").strip()
     if active_definition_id:
@@ -504,23 +531,24 @@ def export_report_docx():
         if candidate is not None and _report_definition_visible(
                 candidate, current_user):
             active_definition = candidate
+    chart_note = _chart_no_data_note(figs, expected_charts)
     try:
         try:
             from ..reporting.exports import build_docx
         except ImportError as _dep_exc:
             _export_dependency_guard(_dep_exc, "docx")
         from .. import usertz as _utz
-        submitted_uploads = _submitted_chart_images(request.form)
-        if len(submitted_uploads) > expected_charts:
-            raise ValueError("more chart images than this report renders")
+        rendered_charts = _server_rendered_chart_images(
+            figs, report_type, "docx")
         docx_bytes, export_meta = build_docx(
             report_type, csv_body, report,
-            [item["data"] for item in submitted_uploads],
-            _utz.user_zone(current_user), expected_charts=expected_charts)
+            list(rendered_charts.values()),
+            _utz.user_zone(current_user), expected_charts=expected_charts,
+            chart_note=chart_note)
     except ValueError as exc:
         record_audit(current_user.username, "report.export",
-                     f"{report_type}-docx rejected images: {exc}")
-        abort(400, description="Invalid chart image upload")
+                     f"{report_type}-docx invalid chart data: {exc}")
+        abort(400, description="Invalid report chart data")
     record_audit(current_user.username, "report.export",
                  f"{report_type}-docx rows={len(report['rows'])} "
                  f"total={report['total']} charts={len(export_meta['charts'])}")
@@ -549,7 +577,7 @@ def export_report_xlsx():
     report, csv_body, _csv_name, figs, _fa, _fb = _compute_report(
         report_type, filters, request.form)
     report["title"] = _REPORT_TITLES.get(report_type, report_type)
-    expected_charts = sum(1 for fig in figs.values() if fig and fig != "null")
+    expected_charts = len(figs or {})
     active_definition = None
     active_definition_id = (request.form.get("definition_id") or "").strip()
     if active_definition_id:
@@ -563,18 +591,15 @@ def export_report_xlsx():
         except ImportError as _dep_exc:
             _export_dependency_guard(_dep_exc, "xlsx")
         from .. import usertz as _utz
-        submitted_uploads = _submitted_chart_images(request.form)
-        if len(submitted_uploads) > expected_charts:
-            raise ValueError("more chart images than this report renders")
-        keyed_charts = {item["key"]: item["data"]
-                        for item in submitted_uploads if item.get("key")}
+        keyed_charts = _server_rendered_chart_images(
+            figs, report_type, "xlsx")
         xlsx_bytes, export_meta = build_xlsx(
             report_type, csv_body, report, figs, keyed_charts,
             _utz.user_zone(current_user), expected_charts=expected_charts)
     except ValueError as exc:
         record_audit(current_user.username, "report.export",
-                     f"{report_type}-xlsx rejected images: {exc}")
-        abort(400, description="Invalid chart image upload")
+                     f"{report_type}-xlsx invalid chart data: {exc}")
+        abort(400, description="Invalid report chart data")
     record_audit(current_user.username, "report.export",
                  f"{report_type}-xlsx rows={len(report['rows'])} "
                  f"total={report['total']} native_charts={export_meta['native_charts']} "
@@ -587,23 +612,6 @@ def export_report_xlsx():
         io.BytesIO(xlsx_bytes),
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         as_attachment=True, download_name=filename)
-
-
-def _submitted_chart_images(form):
-    """Return chart uploads with optional report-figure keys.
-
-    Keyed browser uploads use independent chart_png__<key> fields because
-    multipart parsing does not preserve interleaving of same-named fields.
-    Legacy unkeyed chart_png posts remain accepted for PDF/DOCX compatibility.
-    """
-    uploads = []
-    for name, value in form.items(multi=True):
-        if name.startswith("chart_png__"):
-            uploads.append({"key": name[len("chart_png__"):] or None,
-                            "data": value})
-        elif name == "chart_png":
-            uploads.append({"key": None, "data": value})
-    return uploads
 
 
 

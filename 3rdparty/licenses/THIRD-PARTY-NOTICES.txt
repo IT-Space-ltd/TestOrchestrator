@@ -39,12 +39,9 @@ corresponding-source offer and archive):
 
 SSO / external authentication (2.8.0):
   authlib 1.9.10 — BSD-3-Clause (see authlib-1.9.10-LICENSE.txt)
-<<<<<<< HEAD
   signxml 5.3.1 — Apache-2.0 (see signxml-5.3.1-LICENSE.txt and
     signxml-5.3.1-NOTICE.txt)
-=======
   joserfc 1.8.0 — BSD-3-Clause (see joserfc-1.8.0-LICENSE.txt)
->>>>>>> feature/sso-oidc
 
 Report export components (2.8.0):
   fpdf2 2.9.0 — LGPL-3.0-only, distributed unmodified (see
@@ -57,10 +54,5 @@ Report export components (2.8.0):
   openpyxl 3.1.5 — MIT (see openpyxl-3.1.5-LICENSE.txt)
   et-xmlfile 2.0.0 — MIT with Python-standard-library notice (see
     et-xmlfile-2.0.0-LICENSE*.txt)
-Optional scheduled-report rendering wheels (not installed by default):
-  kaleido 1.5.2, choreographer 1.4.0, logistro 2.0.1,
-  platformdirs 4.14.5 — MIT
-  simplejson 4.3.0 — MIT or AFL-2.1
-  packaging 26.3 — Apache-2.0 or BSD-2-Clause
   DejaVu Sans / DejaVu Sans Bold 2.37 — Bitstream Vera licence
     (see dejavu-fonts-2.37-LICENSE.txt)

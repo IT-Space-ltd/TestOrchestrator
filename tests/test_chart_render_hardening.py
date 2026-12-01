@@ -1,10 +1,17 @@
-"""Hardening tests for optional Kaleido/Chrome server-side chart rendering."""
+"""Tests for the built-in no-browser Plotly report chart rasterizer."""
+
+import base64
+import io
+import json
 
 import pytest
+from PIL import Image
 
-import testorchestrator.reporting.chart_render as chart_render
 from testorchestrator.reporting.chart_render import (
-    BLACKHOLE_PROXY,
+    RENDER_HEIGHT,
+    RENDER_WIDTH,
+    render_figure_png,
+    render_plotly_pngs,
     sanitize_figure,
     sanitize_figure_text,
 )
@@ -42,87 +49,160 @@ class TestFigureSanitization:
         assert out["layout"]["showlegend"] is True
 
 
-class TestRenderKopts:
-    def _capture(self, monkeypatch, tmp_path):
-        captured = {}
+def _png_bytes(data_url):
+    return base64.b64decode(data_url.split(",", 1)[1])
 
-        class FakeKaleido:
-            @staticmethod
-            def calc_fig_sync(figure, opts=None, kopts=None):
-                captured["figure"] = figure
-                captured["kopts"] = dict(kopts or {})
-                return b"\x89PNG\r\n\x1a\nfakepng"
 
-        monkeypatch.setitem(__import__("sys").modules, "kaleido", FakeKaleido)
-        monkeypatch.setattr(chart_render, "rendering_status", lambda: {
-            "kaleido_installed": True,
-            "chrome": {"found": True, "path": "/opt/chrome/chrome", "version": "x"}})
-        import json
-        figures = {"outcomes": json.dumps({"data": [{"type": "bar", "x": ["a"], "y": [1]}]})}
-        return captured, figures
+def _bar_figure():
+    return json.dumps({
+        "data": [
+            {"type": "bar", "name": "passed", "x": ["2026-11-30", "2026-12-01"],
+             "y": [7, 9], "marker": {"color": "#2e7d32"}},
+            {"type": "bar", "name": "failed", "x": ["2026-11-30", "2026-12-01"],
+             "y": [2, 1], "marker": {"color": "#c62828"}},
+        ],
+        "layout": {"barmode": "stack", "yaxis": {"title": "Test cases"}},
+    })
 
-    def test_blackhole_proxy_extensions_disabled_and_mathjax_off(self, monkeypatch, tmp_path):
-        monkeypatch.delenv("TO_REPORT_CHROME_ALLOW_ROOT", raising=False)
-        monkeypatch.setenv("TO_REPORT_CHROME_ALLOW_ROOT", "1")
-        captured, figures = self._capture(monkeypatch, tmp_path)
-        chart_render.render_plotly_pngs(figures)
-        kopts = captured["kopts"]
-        assert kopts["proxy_server"] == BLACKHOLE_PROXY
-        assert kopts["enable_extensions"] is False
-        assert kopts["mathjax"] is False
-        assert kopts["timeout"] == chart_render.RENDER_TIMEOUT_SECONDS
 
-    def test_figure_is_sanitized_before_render(self, monkeypatch):
-        monkeypatch.setenv("TO_REPORT_CHROME_ALLOW_ROOT", "1")
-        captured, _ = self._capture(monkeypatch, None)
-        import json
-        evil = {"data": [{"type": "bar", "name": "<script>alert(1)</script>"}]}
-        chart_render.render_plotly_pngs({"c": json.dumps(evil)})
-        assert captured["figure"]["data"][0]["name"].startswith("&lt;script&gt;")
+def test_stacked_bar_plotly_json_renders_valid_png():
+    rendered = render_plotly_pngs({"outcomes": _bar_figure()})
+    raw = _png_bytes(rendered["outcomes"])
+    assert raw.startswith(b"\x89PNG\r\n\x1a\n")
+    image = Image.open(io.BytesIO(raw))
+    image.verify()
+    image = Image.open(io.BytesIO(raw))
+    assert image.size == (RENDER_WIDTH, RENDER_HEIGHT)
+    assert image.mode == "RGB"
+    # Both semantic series colors are present in the rendered raster.
+    colors = {pixel[:3] for pixel in image.convert("RGB").getdata()}
+    assert (46, 125, 50) in colors
+    assert (198, 40, 40) in colors
 
-    def test_render_temp_dir_is_private_and_removed(self, monkeypatch):
-        monkeypatch.setenv("TO_REPORT_CHROME_ALLOW_ROOT", "1")
-        seen = {}
 
-        class FakeKaleido:
-            @staticmethod
-            def calc_fig_sync(figure, opts=None, kopts=None):
-                import os
-                seen["tmp"] = kopts["tmp_dir"]
-                seen["mode"] = oct(os.stat(kopts["tmp_dir"]).st_mode & 0o777)
-                seen["existed"] = os.path.isdir(kopts["tmp_dir"])
-                return b"\x89PNG\r\n\x1a\nfakepng"
+def test_bar_heights_preserve_source_value_ratios():
+    fig = json.dumps({
+        "data": [{"type": "bar", "name": "values", "x": ["one", "three"],
+                  "y": [1, 3], "marker": {"color": "#c62828"}}],
+        "layout": {"showlegend": False},
+    })
+    image = Image.open(io.BytesIO(render_figure_png(fig, key="values"))).convert("RGB")
+    heights = []
+    for x in (357, 896):  # category centers in the deterministic 1200px layout
+        ys = [y for y in range(image.height)
+              if image.getpixel((x, y)) == (198, 40, 40)]
+        assert ys
+        heights.append(max(ys) - min(ys) + 1)
+    ratio = heights[1] / heights[0]
+    assert 2.8 < ratio < 3.2
 
-        monkeypatch.setitem(__import__("sys").modules, "kaleido", FakeKaleido)
-        monkeypatch.setattr(chart_render, "rendering_status", lambda: {
-            "kaleido_installed": True,
-            "chrome": {"found": True, "path": "/opt/chrome/chrome", "version": "x"}})
-        import json, os
-        chart_render.render_plotly_pngs({"c": json.dumps({"data": []})})
-        assert seen["existed"] is True
-        assert seen["mode"] == "0o700"
-        assert not os.path.exists(seen["tmp"]), "render temp dir must be removed afterwards"
 
-    @pytest.mark.skipif(not hasattr(__import__("os"), "geteuid"), reason="posix-only check")
-    def test_root_rendering_refused_without_override(self, monkeypatch):
-        import os
-        if os.geteuid() != 0:
-            monkeypatch.setattr(os, "geteuid", lambda: 0)
-        monkeypatch.delenv("TO_REPORT_CHROME_ALLOW_ROOT", raising=False)
-        monkeypatch.setattr(chart_render, "rendering_status", lambda: {
-            "kaleido_installed": True,
-            "chrome": {"found": True, "path": "/opt/chrome/chrome", "version": "x"}})
-        monkeypatch.setitem(__import__("sys").modules, "kaleido", object())
-        import json
-        with pytest.raises(RuntimeError, match="root"):
-            chart_render.render_plotly_pngs({"c": json.dumps({"data": []})})
+def test_per_point_bar_colors_are_preserved():
+    fig = json.dumps({
+        "data": [{"type": "bar", "orientation": "h", "name": "Logical runs",
+                  "x": [3, 2], "y": ["test failure", "license"],
+                  "marker": {"color": ["#c62828", "#6a1b9a"]}}],
+        "layout": {},
+    })
+    raw = render_figure_png(fig, key="failure_kinds")
+    image = Image.open(io.BytesIO(raw))
+    colors = {p[:3] for p in image.convert("RGB").getdata()}
+    assert (198, 40, 40) in colors
+    assert (106, 27, 154) in colors
 
-    def test_sandbox_opt_in_only(self, monkeypatch):
-        monkeypatch.setenv("TO_REPORT_CHROME_ALLOW_ROOT", "1")
-        monkeypatch.delenv("TO_REPORT_CHROME_SANDBOX", raising=False)
-        captured, figures = self._capture(monkeypatch, None)
-        chart_render.render_plotly_pngs(figures)
-        assert "enable_sandbox" not in captured["kopts"]
-        monkeypatch.setenv("TO_REPORT_CHROME_SANDBOX", "1")
-        chart_render.render_plotly_pngs(figures)
-        assert captured["kopts"]["enable_sandbox"] is True
+
+def test_scatter_plotly_json_renders_valid_png_with_gap():
+    fig = json.dumps({
+        "data": [{"type": "scatter", "mode": "lines+markers",
+                  "name": "Pass rate %", "x": ["d1", "d2", "d3"],
+                  "y": [50, None, 80], "line": {"color": "#2e7d32"}}],
+        "layout": {"yaxis": {"title": "Pass rate %", "range": [0, 105]}},
+    })
+    raw = render_figure_png(fig, key="pass_rate")
+    image = Image.open(io.BytesIO(raw))
+    assert image.size == (RENDER_WIDTH, RENDER_HEIGHT)
+    assert (46, 125, 50) in {p[:3] for p in image.convert("RGB").getdata()}
+
+
+def test_horizontal_bar_plotly_json_renders_valid_png():
+    fig = json.dumps({
+        "data": [{"type": "bar", "orientation": "h", "name": "Failures",
+                  "x": [4, 2], "y": ["long suite name", "other"],
+                  "marker": {"color": "#c62828"}}],
+        "layout": {"xaxis": {"title": "Occurrences"}},
+    })
+    raw = render_figure_png(fig, key="failures")
+    image = Image.open(io.BytesIO(raw))
+    assert image.size == (RENDER_WIDTH, RENDER_HEIGHT)
+    assert (198, 40, 40) in {p[:3] for p in image.convert("RGB").getdata()}
+
+
+def test_empty_figure_gets_distinct_no_data_image():
+    raw = render_figure_png(json.dumps({"data": [], "layout": {}}), key="empty")
+    image = Image.open(io.BytesIO(raw))
+    assert image.size == (RENDER_WIDTH, RENDER_HEIGHT)
+    # Mostly white image with centered text; it is still an explicit image,
+    # not a silently missing chart.
+    pixels = list(image.convert("RGB").getdata())
+    assert len(set(pixels)) > 2
+
+
+def test_heatmap_and_box_plotly_json_render_valid_pngs():
+    heat = json.dumps({"data": [{"type": "heatmap", "z": [[1, 2], [3, 4]],
+                                 "x": ["a", "b"], "y": ["r1", "r2"],
+                                 "text": [["1", "2"], ["3", "4"]],
+                                 "colorscale": [[0, "#eef3ff"], [1, "#1a56db"]],
+                                 "showscale": True}], "layout": {}})
+    box = json.dumps({"data": [{"type": "box", "name": "duration",
+                                "y": [1, 2, 3, 4, 10]}], "layout": {}})
+    for fig in (heat, box):
+        raw = render_figure_png(fig, key="advanced")
+        image = Image.open(io.BytesIO(raw))
+        assert image.size == (RENDER_WIDTH, RENDER_HEIGHT)
+
+
+def test_unsupported_trace_type_fails_explicitly():
+    fig = json.dumps({"data": [{"type": "pie", "values": [1], "labels": ["a"]}],
+                      "layout": {}})
+    with pytest.raises(RuntimeError, match="unsupported Plotly trace type"):
+        render_figure_png(fig, key="pie")
+
+
+def test_mixed_trace_types_fail_explicitly():
+    fig = json.dumps({"data": [
+        {"type": "bar", "x": ["a"], "y": [1]},
+        {"type": "scatter", "x": ["a"], "y": [1]}]})
+    with pytest.raises(RuntimeError, match="mixed Plotly trace types"):
+        render_figure_png(fig, key="mixed")
+
+
+def test_malformed_figure_fails_explicitly():
+    with pytest.raises(RuntimeError, match="invalid Plotly figure JSON"):
+        render_figure_png("not-json", key="bad")
+
+
+def test_renderer_output_is_bounded_and_deterministic():
+    first = render_figure_png(_bar_figure(), key="outcomes")
+    second = render_figure_png(_bar_figure(), key="outcomes")
+    assert first == second
+    assert len(first) < 2 * 1024 * 1024
+
+
+def test_oversized_series_fail_before_rendering():
+    fig = json.dumps({"data": [{"type": "scatter", "x": list(range(5001)),
+                                "y": [1] * 5001}]})
+    with pytest.raises(RuntimeError, match="too many points"):
+        render_figure_png(fig, key="oversized")
+
+
+def test_oversized_heatmap_fails_before_rendering():
+    fig = json.dumps({"data": [{"type": "heatmap",
+                                "z": [[1] * 71 for _ in range(71)]}]})
+    with pytest.raises(RuntimeError, match="too many points"):
+        render_figure_png(fig, key="oversized-heatmap")
+
+
+def test_non_object_trace_fails_explicitly():
+    fig = json.dumps({"data": ["not-a-trace"], "layout": {}})
+    with pytest.raises(RuntimeError, match="malformed Plotly trace"):
+        render_figure_png(fig, key="bad-trace")

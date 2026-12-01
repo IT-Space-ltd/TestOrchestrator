@@ -109,36 +109,30 @@ def _generate_output(definition, owner, run, output_format):
     rtype, report, csv_body, tz = _report_and_csv(definition, owner)
     suffix = output_format
     figures = _figure_json(rtype, report)
-    expected = sum(1 for fig in figures.values() if fig and fig != "null")
+    expected = len(figures or {})
     report["title"] = rtype.replace("-", " ")
+    has_chart_data = any(fig and fig != "null" for fig in (figures or {}).values())
+    chart_note = ("No chart data matches the selected report filters. "
+                  "The data table remains authoritative.") if figures and not has_chart_data else None
     if output_format == "csv":
         payload = csv_body.encode("utf-8")
     elif output_format == "xlsx":
+        from .chart_render import render_plotly_pngs
         from .exports import build_xlsx
-        payload, _meta = build_xlsx(rtype, csv_body, report, figures, [], tz,
+        rendered = render_plotly_pngs(figures) if figures else {}
+        payload, _meta = build_xlsx(rtype, csv_body, report, figures, rendered, tz,
                                     expected_charts=expected)
     elif output_format in {"pdf", "docx"}:
         from .chart_render import render_plotly_pngs
         from .exports import build_docx, build_pdf
-        rendered = {}
-        chart_note = None
-        if expected:
-            try:
-                rendered = render_plotly_pngs(figures)
-            except RuntimeError as exc:
-                chart_note = ("Charts not available for scheduled output: "
-                              f"{exc}. Data tables are authoritative.")
+        rendered = render_plotly_pngs(figures) if figures else {}
         submissions = list(rendered.values())
         if output_format == "pdf":
             payload, _meta = build_pdf(rtype, csv_body, report, submissions, tz,
-                                       expected_charts=expected,
-                                       chart_note=chart_note)
+                                       expected_charts=expected, chart_note=chart_note)
         else:
             payload, _meta = build_docx(rtype, csv_body, report, submissions, tz,
-                                        expected_charts=expected,
-                                        chart_note=chart_note)
-        if chart_note:
-            run.error_text = chart_note[:1000]
+                                        expected_charts=expected, chart_note=chart_note)
     else:
         raise ValueError("unsupported scheduled report format")
     rel = Path("generated-reports") / f"{run.id}.{suffix}"

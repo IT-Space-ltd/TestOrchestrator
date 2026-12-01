@@ -121,6 +121,17 @@ no such release-specific references remained in the tree.
   section is renamed Administration, closed by default instead of forced open
   on every page load, carries a visible expand/collapse indicator, and remembers
   the user's open/closed choice across navigation.
+- **Reports export charts are included out of the box** — immediate and
+  scheduled PDF/DOCX now embed charts rasterized server-side from the same
+  Plotly figure definitions shown in the Reports UI, using the already-approved
+  Pillow/DejaVu export assets rather than Kaleido, Chrome, Chromium, a runtime
+  browser download, or browser-submitted images. XLSX retains native workbook
+  charts where representable and uses keyed server-rendered PNGs for other
+  figure types; CSV remains data-only. Every chart slot is represented, empty
+  scopes receive a distinct no-data state, and rendering failure aborts the
+  immediate export or marks the scheduled run failed rather than silently
+  producing a chartless report. The optional Kaleido wheel payload/installer
+  and the System health “Scheduled report chart rendering” section were removed.
 
 ### Added
 
@@ -170,17 +181,6 @@ no such release-specific references remained in the tree.
   use-versus-cap and the capped warning. Downloading a pruned file now
   returns a clear explanation pointing back to the schedule instead of a
   bare 404.
-
-- **Render-browser hardening for scheduled PDF/DOCX charts.** Server-side
-  Kaleido/Chrome rendering now blackholes all network access through a
-  discard-port proxy, disables browser extensions, uses a private 0700
-  per-render temporary directory, HTML-escapes any tag-like figure string
-  and textually breaks `javascript:`/`data:` schemes before rendering,
-  refuses to run as root without an explicit override, and documents the
-  `--no-sandbox` residual risk with an opt-in `TO_REPORT_CHROME_SANDBOX=1`
-  for distributions where Chrome's sandbox is reliable. Defaults are
-  unchanged: rendering remains optional and chartless fallback output is
-  unaffected.
 
 - **Reports main menu — starter report slices.** A new
   top-level Reports page provides a project-scoped execution-summary preview
@@ -282,10 +282,10 @@ no such release-specific references remained in the tree.
   Filter keys and value sizes are
   server-side whitelisted, ownership is enforced on apply/delete, and save /
   delete actions are audited. Scheduled reports generate CSV, XLSX, PDF, or
-  DOCX files. Scheduled XLSX uses native Excel charts without a browser;
-  scheduled PDF/DOCX use optional admin-enabled Kaleido plus separately
-  installed Chrome/Chromium when available and otherwise produce data tables
-  with a disclosed chartless note.
+  DOCX files. Scheduled XLSX uses native Excel charts where representable
+  plus server-rendered PNG fallback otherwise; scheduled PDF/DOCX embed charts
+  rendered server-side from the same Plotly definitions. Rendering failure is
+  explicit rather than a chartless fallback.
 
 - **Report run rollups for trend performance (backlog item 47).** A derived
   `report_run_rollups` table now stores one row per resolved logical run —
@@ -326,19 +326,21 @@ no such release-specific references remained in the tree.
 - **Reports PDF/DOCX/XLSX export.** On-demand report PDFs, Word documents and Excel workbooks use the same canonical CSV
   table as CSV export, include generated-at UTC, viewer time zone, filter
   snapshot, row-limit/truncation disclosure, report name, and audited export
-  metadata. Browser-rendered Plotly charts are posted as PNG data for the
-  same authenticated report request; the server accepts PNG only, enforces
-  count/byte/dimension caps, rejects SVG/HTML/corrupt/animated input, re-encodes
-  images without metadata before embedding, and never stores uploaded chart
-  images in a shared location. PDF output uses pinned fpdf2/Pillow/fonttools
-  and vendored DejaVu fonts. DOCX output uses pinned python-docx/lxml, contains
-  no macros or external relationships, and embeds chart images as package-local
-  media. XLSX output uses pinned openpyxl/et-xmlfile, always includes the
-  canonical data sheet, recreates Plotly bar/line figures as native Excel
-  charts from worksheet data where representable, uses validated browser PNGs
-  only for chart types without a native equivalent, and escapes spreadsheet
-  formula control characters in text cells. fpdf2 LGPL-3.0 text and
-  corresponding source are shipped in installer documentation assets.
+  metadata. Charts are rasterized server-side from the same Plotly figure
+  definitions shown in the browser; browser-submitted chart images are not
+  part of the production export path. The server accepts PNG only from the
+  internal renderer, enforces count/byte/dimension caps, rejects
+  SVG/HTML/corrupt/animated input, re-encodes images without metadata before
+  embedding, and never stores chart images in a shared location. PDF output
+  uses pinned fpdf2/Pillow/fonttools and vendored DejaVu fonts. DOCX output
+  uses pinned python-docx/lxml, contains no macros or external relationships,
+  and embeds chart images as package-local media. XLSX output uses pinned
+  openpyxl/et-xmlfile, always includes the canonical data sheet, recreates
+  Plotly bar/line figures as native Excel charts from worksheet data where
+  representable, uses keyed server-rendered PNGs for chart types without a
+  native equivalent, and escapes spreadsheet formula control characters in
+  text cells. fpdf2 LGPL-3.0 text and corresponding source are shipped in
+  installer documentation assets.
 
 ### Documentation
 
@@ -360,11 +362,13 @@ no such release-specific references remained in the tree.
   PostgreSQL server was available, and live verification remains required
   before PostgreSQL can be claimed as supported.
 
-- **Reports export dependency proposal.** Added an approval document covering
-  fpdf2/python-docx/openpyxl, optional Kaleido+Chrome, existing Plotly usage,
-  pinned versions and hashes, licenses including fpdf2 LGPL-3.0 obligations,
-  Linux/Windows installer impact, security controls, image-validation policy,
-  and an isolated proof of concept. No dependency has been added yet.
+- **Reports export dependency decision record.** The export dependency
+  document now records the final implementation: fpdf2/python-docx/openpyxl,
+  existing Plotly figure definitions, pinned versions and hashes, licenses
+  including fpdf2 LGPL-3.0 obligations, Linux/Windows installer impact,
+  security controls, image-validation policy, and the built-in Pillow/DejaVu
+  server-side chart rasterizer. Kaleido/Chrome/Chromium is not a production
+  export dependency.
 
 ### Fixed
 

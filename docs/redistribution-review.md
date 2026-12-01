@@ -185,10 +185,10 @@ distribution obligations are handled directly:
 - `openpyxl==3.1.5` and `et-xmlfile==2.0.0` are MIT-licensed pure-Python
   wheels. Their license texts (including et-xmlfile's Python standard-library
   notice) ship in `3rdparty/licenses/` for both installer payloads.
-- Optional Kaleido scheduled-rendering wheels are distributed unmodified in
-  `3rdparty/optional-wheels/kaleido/` but are not installed into the required
-  application environment by default. Their MIT/AFL/Apache/BSD license texts
-  ship in `3rdparty/licenses/`; Chrome/Chromium is never bundled or downloaded.
+- Report chart rasterization uses the built-in Pillow-based renderer and the
+  vendored DejaVu fonts. Kaleido, Chrome, and Chromium are not distributed or
+  required for production report exports; browser automation remains only a
+  separate verification-environment concern.
 
 This addendum does not change the Buildbot process boundary or the existing
 GPL-2.0 corresponding-source archive.

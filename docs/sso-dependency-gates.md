@@ -44,7 +44,7 @@ gray area — byte-compiled modules sit inside the bundle or the payload
 loose, replaceable files in the payload `site-packages` directory
 (never compiled into the single binary), document replacement in the
 manual, and the obligation is met — the user can drop in a modified
-ldap3. This mirrors how the kaleido optional-dependency chain was
+ldap3. This mirrors how optional dependency chains were
 handled (loose wheels, not baked in). It is a packaging-conformance
 cost, not a blocker, but it is real work and needs a legal-signoff
 judgment I cannot make for you.

@@ -2278,6 +2278,57 @@ def _png_data_url(width=32, height=20, metadata=False):
     return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
 
 
+def _pdf_rgb_images(pdf_bytes):
+    """Decode fpdf image XObjects for content assertions in export tests."""
+    import re
+    import zlib
+    images = []
+    for match in re.finditer(rb"<<(?P<dict>.*?)>>\s*stream\r?\n", pdf_bytes, re.S):
+        dictionary = match.group("dict")
+        if b"/Subtype /Image" not in dictionary:
+            continue
+        width = int(re.search(rb"/Width (\d+)", dictionary).group(1))
+        height = int(re.search(rb"/Height (\d+)", dictionary).group(1))
+        start = match.end()
+        end = pdf_bytes.index(b"endstream", start)
+        compressed = pdf_bytes[start:end].rstrip(b"\r\n")
+        raw = zlib.decompress(compressed)
+        bpp = 3
+        stride = width * bpp
+        assert len(raw) == height * (stride + 1)
+        pos = 0
+        prev = bytearray(stride)
+        pixels = bytearray()
+        for _row in range(height):
+            filter_type = raw[pos]; pos += 1
+            row = bytearray(raw[pos:pos + stride]); pos += stride
+            if filter_type == 1:      # Sub
+                for i in range(bpp, stride):
+                    row[i] = (row[i] + row[i - bpp]) & 0xff
+            elif filter_type == 2:    # Up
+                for i in range(stride):
+                    row[i] = (row[i] + prev[i]) & 0xff
+            elif filter_type == 3:    # Average
+                for i in range(stride):
+                    left = row[i - bpp] if i >= bpp else 0
+                    row[i] = (row[i] + ((left + prev[i]) // 2)) & 0xff
+            elif filter_type == 4:    # Paeth
+                for i in range(stride):
+                    left = row[i - bpp] if i >= bpp else 0
+                    up = prev[i]
+                    upper_left = prev[i - bpp] if i >= bpp else 0
+                    pval = left + up - upper_left
+                    pa, pb, pc = abs(pval - left), abs(pval - up), abs(pval - upper_left)
+                    predictor = left if pa <= pb and pa <= pc else (up if pb <= pc else upper_left)
+                    row[i] = (row[i] + predictor) & 0xff
+            else:
+                assert filter_type == 0
+            pixels.extend(row)
+            prev = row
+        images.append((width, height, bytes(pixels)))
+    return images
+
+
 def _completed_execution_with_results(project, outcome=Outcome.PASSED):
     now = datetime.now(timezone.utc)
     execution = Execution(project_id=project.id, outcome=outcome,
@@ -2296,28 +2347,41 @@ def _completed_execution_with_results(project, outcome=Outcome.PASSED):
     return execution
 
 
-def test_report_pdf_export_validates_png_and_audits_same_csv_numbers(app, client, login_as):
+def test_report_pdf_export_server_renders_charts_and_audits_same_csv_numbers(app, client, login_as):
     with app.app_context():
         p1 = Project(name="PdfVisible")
         p2 = Project(name="PdfHidden")
         db.session.add_all([p1, p2]); db.session.commit()
         visible = _completed_execution_with_results(p1, Outcome.PASSED).id
+        _completed_execution_with_results(p1, Outcome.FAILED)
         hidden = _completed_execution_with_results(p2, Outcome.FAILED).id
         po = User.query.filter_by(username="po").one()
         po.set_assigned_projects([p1.id]); db.session.commit()
     login_as("po")
-    png = _png_data_url()
     resp = client.post("/reports/export/pdf", data={
-        "report_type": "trends", "days": "30", "chart_png": [png],
+        "report_type": "trends", "days": "30",
     })
     assert resp.status_code == 200
     assert resp.mimetype == "application/pdf"
     assert resp.data.startswith(b"%PDF-")
     assert len(resp.data) > 1000
+    # The trends report has three canonical Plotly figures; all three are
+    # embedded by the server-side renderer, independent of any browser.
+    assert resp.data.count(b"/Subtype /Image") == 3
+    images = _pdf_rgb_images(resp.data)
+    assert len(images) == 3
+    assert all((width, height) == (1200, 675) for width, height, _px in images)
+    green, red, blue = bytes((46, 125, 50)), bytes((198, 40, 40)), bytes((21, 101, 192))
+    # Outcome bars carry the semantic pass/fail colors; the pass-rate and
+    # duration exports contain their respective line colors. These assertions
+    # decode the actual PDF image streams rather than trusting file signatures.
+    assert green in images[0][2] and red in images[0][2]
+    assert green in images[1][2]
+    assert blue in images[2][2]
     with app.app_context():
         events = [e.detail for e in AuditEvent.query.filter_by(
             event="report.export").all() if "trends-pdf" in e.detail]
-        assert events and "rows=1" in events[-1] and "charts=1" in events[-1]
+        assert events and "rows=1" in events[-1] and "charts=3" in events[-1]
     # Compare the canonical CSV rows for the same scoped request: exactly one
     # logical run is visible even though a hidden project also has one.
     csv_resp = client.get("/reports?report_type=trends&days=30&format=csv")
@@ -2327,29 +2391,49 @@ def test_report_pdf_export_validates_png_and_audits_same_csv_numbers(app, client
     from testorchestrator.reporting.exports import csv_table
     table = csv_table(csv_text)
     assert table["row_count"] == 1
-    assert table["rows"][0]["logical_runs"] == "1"
-    assert table["rows"][0]["case_passed"] == "1"
+    assert table["rows"][0]["logical_runs"] == "2"
+    assert table["rows"][0]["case_passed"] == "2"
 
 
-def test_report_pdf_export_rejects_non_png_oversized_and_excess_images(app, client, login_as):
+def test_immediate_chart_rendering_failure_is_explicit(app, client, login_as, monkeypatch):
+    import testorchestrator.reporting.chart_render as chart_render
+    def _broken(figures):
+        raise RuntimeError("synthetic immediate renderer failure")
+    monkeypatch.setattr(chart_render, "render_plotly_pngs", _broken)
+    with app.app_context():
+        p = Project(name="ImmediateRenderFailure")
+        db.session.add(p); db.session.commit()
+        _completed_execution_with_results(p)
+    login_as("po")
+    resp = client.post("/reports/export/pdf", data={
+        "report_type": "trends", "days": "30",
+    })
+    assert resp.status_code == 500
+    assert b"Report chart rendering failed" in resp.data
+    assert b"no chartless export was generated" in resp.data
+    with app.app_context():
+        details = [e.detail for e in AuditEvent.query.filter_by(event="report.export").all()]
+        assert any("chart rendering failed" in d and "synthetic immediate" in d
+                   for d in details)
+
+
+def test_report_pdf_export_ignores_legacy_client_chart_uploads(app, client, login_as):
     with app.app_context():
         p = Project(name="PdfValidation")
         db.session.add(p); db.session.commit()
         _completed_execution_with_results(p)
     login_as("admin")
-    base = {"report_type": "trends", "days": "30"}
-    svg = "data:image/svg+xml;base64,PHN2Zy8+"
-    resp = client.post("/reports/export/pdf", data={**base, "chart_png": [svg]})
-    assert resp.status_code == 400
-    oversized = _png_data_url(width=4001, height=10)
-    resp = client.post("/reports/export/pdf", data={**base, "chart_png": [oversized]})
-    assert resp.status_code == 400
-    many = [_png_data_url(width=2, height=2) for _ in range(9)]
-    resp = client.post("/reports/export/pdf", data={**base, "chart_png": many})
-    assert resp.status_code == 400
+    resp = client.post("/reports/export/pdf", data={
+        "report_type": "trends", "days": "30",
+        "chart_png": ["data:image/svg+xml;base64,PHN2Zy8+"],
+    })
+    assert resp.status_code == 200
+    # The SVG is not embedded or trusted; the three canonical figures are
+    # rendered server-side instead.
+    assert resp.data.count(b"/Subtype /Image") == 3
     with app.app_context():
         details = [e.detail for e in AuditEvent.query.filter_by(event="report.export").all()]
-        assert any("rejected images" in d for d in details)
+        assert any("trends-pdf" in d and "charts=3" in d for d in details)
 
 
 def test_pdf_builder_unicode_chart_reencoding_and_csv_formula_preservation():
@@ -2434,7 +2518,7 @@ def test_docx_builder_same_csv_numbers_and_rejected_images():
         raise AssertionError("SVG chart input accepted")
 
 
-def test_export_rejects_more_chart_images_than_report_renders(app, client, login_as):
+def test_export_ignores_client_supplied_chart_images(app, client, login_as):
     login_as("po")
     for endpoint in ("/reports/export/pdf", "/reports/export/docx",
                      "/reports/export/xlsx"):
@@ -2442,7 +2526,33 @@ def test_export_rejects_more_chart_images_than_report_renders(app, client, login
             "report_type": "execution-summary", "days": "30",
             "chart_png": [_png_data_url()],
         })
-        assert resp.status_code == 400, endpoint
+        assert resp.status_code == 200, endpoint
+        assert resp.data[:4] in (b"%PDF", b"PK")
+
+
+def test_empty_report_scope_has_distinct_no_data_export_state(app, client, login_as):
+    login_as("po")
+    resp = client.post("/reports/export/docx", data={
+        "report_type": "trends", "days": "1",
+    })
+    assert resp.status_code == 200
+    import io
+    from docx import Document
+    doc = Document(io.BytesIO(resp.data))
+    text = "\n".join(p.text for p in doc.paragraphs)
+    assert "No chart data matches the selected report filters" in text
+    assert "data table remains authoritative" in text
+    # Each of the three trends chart slots is represented by a distinct
+    # no-data image rather than being silently omitted.
+    assert len(doc.inline_shapes) == 3
+    xlsx_resp = client.post("/reports/export/xlsx", data={
+        "report_type": "trends", "days": "1",
+    })
+    assert xlsx_resp.status_code == 200
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(xlsx_resp.data))
+    assert len(wb["Charts"]._images) == 3
+    assert not wb["Charts"]._charts
 
 
 def test_report_xlsx_export_native_charts_audit_scope_and_csv_numbers(app, client, login_as):
@@ -2527,10 +2637,9 @@ def test_xlsx_builder_formula_escaping_same_numbers_and_png_fallback():
     assert any("=bad" in str(v) for v in metadata_values)
 
 
-def test_xlsx_unsupported_chart_without_png_discloses_omission():
-    import io
+def test_xlsx_unsupported_chart_without_server_png_fails_explicitly():
     import json
-    from openpyxl import load_workbook
+    import pytest
     from testorchestrator.reporting.exports import build_xlsx
     csv_body = (
         "case,generated_at_utc,tz,report_type,truncated,max_rows,filters_json\n"
@@ -2538,14 +2647,32 @@ def test_xlsx_unsupported_chart_without_png_discloses_omission():
     )
     figures = {"heat": json.dumps({"data": [{"type": "heatmap", "z": [[1]]}],
                                    "layout": {}})}
+    with pytest.raises(ValueError, match="chart representation mismatch"):
+        build_xlsx("execution-summary", csv_body,
+                   {"title": "No image", "filters": {}},
+                   figures, [], "UTC", expected_charts=1)
+
+
+def test_xlsx_heatmap_uses_server_rendered_png_fallback():
+    import io
+    import json
+    from openpyxl import load_workbook
+    from testorchestrator.reporting.chart_render import render_plotly_pngs
+    from testorchestrator.reporting.exports import build_xlsx
+    csv_body = (
+        "case,generated_at_utc,tz,report_type,truncated,max_rows,filters_json\n"
+        "ok,2026-01-01T00:00:00+00:00,UTC,execution-summary,false,5000,{}\n"
+    )
+    figures = {"heat": json.dumps({"data": [{"type": "heatmap", "z": [[1]]}],
+                                   "layout": {}})}
+    rendered = render_plotly_pngs(figures)
     data, meta = build_xlsx("execution-summary", csv_body,
-                            {"title": "No image", "filters": {}},
-                            figures, [], "UTC", expected_charts=1)
-    assert meta["omitted_chart_images"] == 1
+                            {"title": "Heatmap", "filters": {}},
+                            figures, rendered, "UTC", expected_charts=1)
+    assert meta["embedded_chart_images"] == 1
+    assert meta["omitted_chart_images"] == 0
     wb = load_workbook(io.BytesIO(data))
-    values = [cell.value for row in wb["Charts"].iter_rows() for cell in row
-              if cell.value]
-    assert any("no native Excel equivalent" in str(v) for v in values)
+    assert len(wb["Charts"]._images) == 1
 
 
 def test_pdf_docx_xlsx_exports_use_same_canonical_csv_numbers():
@@ -2564,10 +2691,13 @@ def test_pdf_docx_xlsx_exports_use_same_canonical_csv_numbers():
          "incomplete": 0, "none": 0}])}
     report = {"title": "Cross format", "filters": {"days": "30"}}
     canonical = csv_table(csv_body)["rows"]
-    _pdf, pdf_meta = build_pdf("trends", csv_body, report, [], "UTC", 1)
-    docx_bytes, docx_meta = build_docx("trends", csv_body, report, [], "UTC", 1)
+    from testorchestrator.reporting.chart_render import render_plotly_pngs
+    rendered = render_plotly_pngs(figures)
+    submissions = list(rendered.values())
+    _pdf, pdf_meta = build_pdf("trends", csv_body, report, submissions, "UTC", 1)
+    docx_bytes, docx_meta = build_docx("trends", csv_body, report, submissions, "UTC", 1)
     xlsx_bytes, xlsx_meta = build_xlsx("trends", csv_body, report, figures,
-                                       [], "UTC", 1)
+                                       rendered, "UTC", 1)
     assert pdf_meta["table"]["rows"] == canonical
     assert docx_meta["table"]["rows"] == canonical
     assert xlsx_meta["table"]["rows"] == canonical
@@ -2628,27 +2758,7 @@ def test_scheduled_xlsx_generation_native_charts_download_and_ui(app, client, lo
     assert resp.headers["Content-Disposition"].endswith(".xlsx")
 
 
-def test_export_chart_upload_keys_remain_paired_in_order(app):
-    from flask import request
-    from testorchestrator.portal.routes import _submitted_chart_images
-    from werkzeug.datastructures import MultiDict
-    form = MultiDict([
-        ("report_type", "trends"),
-        ("chart_png__outcomes", "png-one"),
-        ("chart_png__duration", "png-two")])
-    with app.test_request_context("/reports/export/xlsx", method="POST", data=form):
-        uploads = _submitted_chart_images(request.form)
-    assert uploads == [
-        {"key": "outcomes", "data": "png-one"},
-        {"key": "duration", "data": "png-two"},
-    ]
-
-
-def test_scheduled_pdf_docx_chartless_fallback_when_chrome_unavailable(app, client, login_as, monkeypatch):
-    import testorchestrator.reporting.chart_render as chart_render
-    def _missing(figures):
-        raise RuntimeError("admin-installed Chrome/Chromium was not found")
-    monkeypatch.setattr(chart_render, "render_plotly_pngs", _missing)
+def test_scheduled_pdf_docx_include_server_rendered_charts(app, client, login_as):
     with app.app_context():
         project = Project(name="ScheduledPdfDocx")
         db.session.add(project); db.session.commit()
@@ -2677,8 +2787,7 @@ def test_scheduled_pdf_docx_chartless_fallback_when_chrome_unavailable(app, clie
         payloads = {}
         for run in runs:
             assert run.status == "complete"
-            assert "Charts not available for scheduled output" in run.error_text
-            assert "Data tables are authoritative" in run.error_text
+            assert not run.error_text
             from flask import current_app
             from pathlib import Path
             payloads[Path(run.file_path).suffix] = (
@@ -2686,26 +2795,60 @@ def test_scheduled_pdf_docx_chartless_fallback_when_chrome_unavailable(app, clie
     pdf_payload, pdf_run = payloads[".pdf"]
     docx_payload, docx_run = payloads[".docx"]
     assert pdf_payload.startswith(b"%PDF-")
+    assert pdf_payload.count(b"/Subtype /Image") == 3
     import io
+    import zipfile
     from docx import Document
     doc = Document(io.BytesIO(docx_payload))
-    text = "\n".join(p.text for p in doc.paragraphs)
-    assert "Charts not available for scheduled output" in text
-    assert "Data tables are authoritative" in text
+    assert len(doc.inline_shapes) == 3
+    with zipfile.ZipFile(io.BytesIO(docx_payload)) as zf:
+        media = [name for name in zf.namelist() if name.startswith("word/media/")]
+        assert len(media) == 3
     resp = client.get(f"/reports/runs/{pdf_run}/download")
     assert resp.status_code == 200 and resp.mimetype == "application/pdf"
     resp = client.get(f"/reports/runs/{docx_run}/download")
     assert resp.status_code == 200 and "wordprocessingml.document" in resp.mimetype
 
 
-def test_admin_health_shows_optional_chart_rendering_status(app, client, login_as):
+def test_scheduled_chart_rendering_failure_is_explicit(app, client, login_as, monkeypatch):
+    import testorchestrator.reporting.chart_render as chart_render
+    def _missing(figures):
+        raise RuntimeError("synthetic renderer failure")
+    monkeypatch.setattr(chart_render, "render_plotly_pngs", _missing)
+    with app.app_context():
+        project = Project(name="ScheduledRenderFailure")
+        db.session.add(project); db.session.commit()
+        _completed_execution_with_results(project, Outcome.PASSED)
+        po = User.query.filter_by(username="po").one()
+        po.set_assigned_projects([project.id]); db.session.commit()
+    login_as("po")
+    assert client.post("/reports/definitions/save", data={
+        "definition_name": "render failure sched", "scope": "private",
+        "config_json": _definition_payload("trends", {"days": "30"})}).status_code == 302
+    with app.app_context():
+        rd = ReportDefinition.query.filter_by(name="render failure sched").one(); rid = rd.id
+    assert client.post(f"/reports/definitions/{rid}/schedules/create", data={
+        "interval_minutes": "15", "format": "pdf"}).status_code == 302
+    with app.app_context():
+        from testorchestrator.reporting.scheduled import fire_due_report_schedules
+        sched = ReportSchedule.query.filter_by(definition_id=rid).one()
+        sched.next_run_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.session.commit(); sid = sched.id
+        assert fire_due_report_schedules() == 1
+        run = ReportRun.query.filter_by(schedule_id=sid).one()
+        assert run.status == "failed"
+        assert "synthetic renderer failure" in run.error_text
+        assert not run.file_path
+
+
+def test_admin_health_has_no_optional_chart_rendering_section(app, client, login_as):
     login_as("admin")
     resp = client.get("/system/health")
     assert resp.status_code == 200
-    assert b"Scheduled report chart rendering" in resp.data
-    assert b"Optional Kaleido package" in resp.data
-    assert b"Admin-installed Chrome/Chromium" in resp.data
-    assert b"chartless fallback" in resp.data
+    assert b"Scheduled report chart rendering" not in resp.data
+    assert b"Optional Kaleido package" not in resp.data
+    assert b"Admin-installed Chrome/Chromium" not in resp.data
+    assert b"chartless fallback" not in resp.data
 
 
 def _custom_definition_payload(sections, filters=None):

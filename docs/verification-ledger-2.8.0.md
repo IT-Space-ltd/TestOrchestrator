@@ -5,6 +5,30 @@ reference the withdrawn 2026-11-30 experimental/deferred-to-2.8.x scope.
 They remain accurate as historical evidence, but current acceptance scope
 is full PostgreSQL support in 2.8.0, including migration and activation.
 
+## 2026-12-01 — built-in server-side Plotly export rasterizer
+
+**Implementation evidence.** Immediate and scheduled PDF/DOCX/XLSX exports now
+use `testorchestrator/reporting/chart_render.py`, a bounded Pillow/DejaVu
+rasterizer for the same canonical Plotly figure JSON shown in the Reports UI.
+Browser-submitted PNGs are ignored; no Kaleido, Chrome, Chromium, Playwright
+browser, or runtime browser download is a production export dependency. The
+optional Kaleido wheel payload/installer and the System-health chart-rendering
+section were removed. XLSX keeps native workbook charts where representable and
+uses keyed server-rendered PNG fallback otherwise. Empty scopes render distinct
+no-data chart images; malformed/unsupported figures fail the immediate export
+or mark the scheduled run failed rather than producing chartless output.
+
+**Focused verification on the working tree:** 113 passed in
+`tests/test_reports_menu.py` + `tests/test_chart_render_hardening.py` and 20
+passed in `tests/test_report_retention.py` +
+`tests/test_report_export_packaging.py` — 133 focused tests total. Coverage
+includes decoded PDF image streams, DOCX embedded media, XLSX native/PNG chart
+representation, explicit immediate/scheduled renderer failure, empty-scope
+no-data output, deterministic bounded rendering, heatmap/box/horizontal-bar/
+per-point-color support, packaging absence of Kaleido, and removal of the
+health section. Renderer output was also visually inspected as PNG samples.
+This is development-tree evidence, not final exact-frozen-artifact acceptance.
+
 Environment actions on disposable VMs during 2.8.0 verification. Rule: ask
 the owner before deleting anything, even with a snapshot.
 
@@ -80,9 +104,9 @@ blame to pre-2.8.0 November code.
 **Pin consistency check.** fpdf2 2.9.0, Pillow 13.0.0, fonttools 4.68.0,
 python-docx 1.2.0, lxml 6.1.3, openpyxl 3.1.5, et-xmlfile 2.0.0 identical
 across requirements.txt, root and Windows-payload THIRD-PARTY-NOTICES.txt
-(diff empty); optional-wheel hashes in install_optional_kaleido.py match
-the six shipped wheel files byte-for-byte; manuals state no contradictory
-versions.
+(diff empty); manuals state no contradictory versions. The formerly shipped
+optional Kaleido wheel chain referenced here has since been removed and is not
+part of the current 2.8.0 artifact contract.
 
 **VM deletion (owner-approved, this VM only).** Deleted:
 `to-accept-linux` (multipass, Ubuntu 26.04) including snapshot

@@ -2,8 +2,8 @@
 
 CSV remains the canonical row serialization. PDF/DOCX/XLSX builders consume
 that same CSV table so the visible/downloadable numbers cannot diverge by
-format. Browser-rendered chart PNGs are untrusted input and are validated and
-re-encoded before embedding.
+format. Server-rendered chart PNGs are validated and re-encoded before
+embedding so every export format shares the same bounded image pipeline.
 """
 import base64
 import binascii
@@ -101,7 +101,7 @@ def _png_bytes(submission):
 
 
 def validate_chart_pngs(submissions):
-    """Validate/re-encode browser PNG submissions.
+    """Validate/re-encode chart PNG input.
 
     Only single-frame PNG is accepted. Metadata is stripped by re-encoding;
     the original byte stream is never embedded. Rejections raise ValueError
@@ -193,8 +193,9 @@ def _metadata_lines(report_type, table, report, viewer_tz, expected_charts,
         f"Viewer time zone: {zone}",
         f"Rows in export table: {table['row_count']}",
         f"Truncated: {truncated or 'false'}",
-        f"Chart images embedded: {supplied_charts} of {expected_charts}",
     ]
+    if supplied_charts is not None:
+        lines.append(f"Chart images embedded: {supplied_charts} of {expected_charts}")
     max_rows = metadata.get("max_rows") or metadata.get("max_case_rows")
     if max_rows:
         lines.append(f"Row limit: {max_rows}")
@@ -263,6 +264,9 @@ def build_pdf(report_type, csv_body, report, chart_submissions, viewer_tz,
               expected_charts=0, chart_note=None):
     """Build a bounded landscape PDF from the canonical CSV table."""
     charts = validate_chart_pngs(chart_submissions)
+    if expected_charts and len(charts) != expected_charts:
+        raise ValueError(
+            f"chart count mismatch: expected {expected_charts}, got {len(charts)}")
     table = csv_table(csv_body)
     pdf = _ReportPDF(orientation="L", unit="mm", format="A4")
     pdf.alias_nb_pages()
@@ -286,9 +290,12 @@ def build_pdf(report_type, csv_body, report, chart_submissions, viewer_tz,
         pdf.set_font("DejaVu", "B", 10)
         pdf.cell(0, 6, "Charts")
         pdf.ln()
+        if chart_note:
+            pdf.set_font("DejaVu", "", 8)
+            _multi_cell(pdf, 0, 5, chart_note)
         if not charts:
             pdf.set_font("DejaVu", "", 8)
-            _multi_cell(pdf, 0, 5, "No browser chart image was supplied; data tables are authoritative.")
+            _multi_cell(pdf, 0, 5, "Chart rendering failed; the export must be regenerated after the rendering error is resolved.")
         for index, chart in enumerate(charts, 1):
             if pdf.get_y() > pdf.page_break_trigger - 70:
                 pdf.add_page()
@@ -323,6 +330,9 @@ def build_docx(report_type, csv_body, report, chart_submissions, viewer_tz,
     from docx.shared import Inches, Pt
 
     charts = validate_chart_pngs(chart_submissions)
+    if expected_charts and len(charts) != expected_charts:
+        raise ValueError(
+            f"chart count mismatch: expected {expected_charts}, got {len(charts)}")
     table = csv_table(csv_body)
     doc = Document()
     section = doc.sections[0]
@@ -348,10 +358,12 @@ def build_docx(report_type, csv_body, report, chart_submissions, viewer_tz,
 
     if expected_charts:
         doc.add_heading("Charts", level=2)
+        if chart_note:
+            doc.add_paragraph(_docx_text(chart_note))
         if not charts:
             doc.add_paragraph(
                 chart_note or
-                "No browser chart image was supplied; data tables are authoritative.")
+                "Chart rendering failed; the export must be regenerated after the rendering error is resolved.")
         for index, chart in enumerate(charts, 1):
             doc.add_paragraph(f"Chart {index}")
             width = Inches(7.4)
@@ -408,11 +420,13 @@ def _plotly_chart_spec(key, fig_json):
     """Convert a supported Plotly bar/line figure to worksheet chart data.
 
     Returns None for chart types with no straightforward native Excel
-    equivalent; callers may fall back to the browser-rendered PNG.
+    equivalent; callers may fall back to the server-rendered PNG.
     """
     try:
         fig = json.loads(fig_json)
     except (TypeError, ValueError):
+        return None
+    if not isinstance(fig, dict):
         return None
     traces = fig.get("data") or []
     if not traces:
@@ -462,8 +476,8 @@ def build_xlsx(report_type, csv_body, report, figures, chart_submissions,
     The canonical CSV table is always written to the visible "Report data"
     sheet. Plotly bar/scatter figures are recreated as native openpyxl chart
     objects from worksheet data. Other Plotly types fall back to validated
-    browser-rendered PNGs when supplied; scheduled XLSX output can omit those
-    images without failing because the data sheet remains authoritative.
+    server-rendered PNGs; if neither representation exists the export fails
+    explicitly rather than silently omitting a requested chart.
     """
     from openpyxl import Workbook
     from openpyxl.chart import BarChart, LineChart, Reference
@@ -487,8 +501,9 @@ def build_xlsx(report_type, csv_body, report, figures, chart_submissions,
     meta_ws.append(["TestOrchestrator report export"])
     meta_ws["A1"].font = Font(bold=True, size=14)
     for line in _metadata_lines(report_type, table, report, viewer_tz,
-                                expected_charts, len(charts)):
+                                expected_charts, None):
         meta_ws.append([_xlsx_safe_text(line)])
+    meta_ws.append([f"Chart slots in report definition: {expected_charts}"])
     filters = report.get("filters") if isinstance(report, dict) else {}
     meta_ws.append(["Filter snapshot"])
     meta_ws.append([_xlsx_safe_text(
@@ -520,8 +535,7 @@ def build_xlsx(report_type, csv_body, report, figures, chart_submissions,
     native_count = embedded_count = omitted_count = 0
     data_row = 3
     anchor_row = 3
-    ordered_figs = [(key, value) for key, value in (figures or {}).items()
-                    if value and value != "null"]
+    ordered_figs = list((figures or {}).items())
     for fig_index, (key, fig_json) in enumerate(ordered_figs):
         spec = _plotly_chart_spec(key, fig_json)
         if spec is not None:
@@ -558,8 +572,7 @@ def build_xlsx(report_type, csv_body, report, figures, chart_submissions,
             anchor_row += 17
             continue
 
-        # Unsupported native type: use the positional browser PNG fallback if
-        # it exists; otherwise disclose the omission without failing export.
+        # Unsupported native type: use the keyed server-rendered PNG fallback.
         fallback_chart = keyed_charts.get(key)
         if fallback_chart is None and len(charts) == len(ordered_figs) \
                 and fig_index < len(charts):
@@ -572,20 +585,23 @@ def build_xlsx(report_type, csv_body, report, figures, chart_submissions,
             embedded_count += 1
         else:
             charts_ws.cell(anchor_row, 1,
-                           f"{key}: chart type has no native Excel equivalent "
-                           "and no browser PNG was supplied; see Report data.")
+                           f"{key}: chart rendering unavailable; export incomplete.")
             omitted_count += 1
         anchor_row += 17
 
     if not ordered_figs:
         charts_ws.append(["No chart data for the selected report scope."])
     meta_ws.append([f"Native Excel charts: {native_count}"])
-    meta_ws.append([f"Browser PNG fallback charts: {embedded_count}"])
+    meta_ws.append([f"Server-rendered PNG fallback charts: {embedded_count}"])
     if omitted_count:
         meta_ws.append([f"Charts omitted because no native/PNG representation was available: {omitted_count}"])
     for ws in (data_ws, chart_data_ws):
         for col in range(1, min(ws.max_column, 12) + 1):
             ws.column_dimensions[get_column_letter(col)].width = 18
+    if len(ordered_figs) and native_count + embedded_count != len(ordered_figs):
+        raise ValueError(
+            f"chart representation mismatch: expected {len(ordered_figs)}, "
+            f"native {native_count}, embedded {embedded_count}")
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue(), {"table": table, "charts": charts,

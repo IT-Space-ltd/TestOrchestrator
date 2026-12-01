@@ -5,6 +5,14 @@ prerequisite before implementing the Reports main menu. No product code or
 dependency is changed here; export/chart dependency choices remain pending
 owner approval.
 
+**2026-12-01 implementation supersession:** the owner subsequently required
+charts out of the box with no Kaleido/Chrome/Chromium or runtime browser
+download. The final implementation therefore uses the existing Plotly figure
+JSON with a built-in Pillow-based server-side rasterizer for PDF/DOCX and
+native XLSX charts plus PNG fallback. Kaleido references below are historical
+evaluation context, not current installation guidance. See
+`docs/reports-export-dependency-proposal.md` for the current record.
+
 ## Existing implementation inventory
 
 ### Aggregation modules
@@ -144,9 +152,13 @@ Migration path:
 5. Keep the existing dashboard routes working as regression coverage for
    the shared data layer.
 
-## Dependency proposal for owner decision
+## Historical dependency proposal for owner decision
 
-No dependency has been added. Current state:
+This subsection records the pre-implementation evaluation only. It is
+superseded by `docs/reports-export-dependency-proposal.md`; the shipped
+implementation uses fpdf2/python-docx/openpyxl plus the built-in Pillow/DejaVu
+Plotly rasterizer described there. At the time of the original audit the state
+was:
 
 - **Already present:** `plotly==7.1.0` for browser-side charts and vendored
   Plotly JS. This covers on-screen chart rendering but not server-side chart
@@ -171,9 +183,10 @@ Recommendation: approve/x spike in this order:
 1. `openpyxl` for xlsx raw-data export.
 2. `python-docx` for docx.
 3. `reportlab` for deterministic server-side PDF.
-4. evaluate `kaleido` separately; if packaging risk is unacceptable, use a
-   documented simplified server-rendered chart style rather than shipping a
-   browser runtime.
+4. evaluate chart rasterization separately. This recommendation was
+   superseded: Kaleido/browser rendering was rejected for production exports,
+   and the shipped implementation uses the documented Pillow/DejaVu server-side
+   renderer instead of shipping a browser runtime.
 
 ## Suggested first implementation slice
 
@@ -330,12 +343,10 @@ export actions are audited. Existing private filter-set rows are copied into
 private definitions by migration `c5d6e7f8a9b0`; the legacy table is retained
 as the additive pre-migration backup copy. Comparison definitions round-trip
 structured A/B filter rows. Scheduled generation and expiring share links
-remain later authorization-sensitive slices. Export-format dependency evaluation is
-now documented in `docs/reports-export-dependency-proposal.md`: fpdf2,
-python-docx, openpyxl, optional Kaleido/Chrome, pinned hashes, licenses,
-installer impact, security controls, and an isolated proof of concept. That
-proposal is documentation only; no export dependency has been added or
-approved yet.
+remain later authorization-sensitive slices. Export-format dependency evaluation and the final rendering contract are
+documented in `docs/reports-export-dependency-proposal.md`: fpdf2,
+python-docx, openpyxl, Pillow, pinned hashes, licenses, installer impact,
+security controls, and the built-in no-browser Plotly rasterizer.
 
 
 ## Saved-report migration consistency and operations plan
@@ -395,9 +406,10 @@ atomic next-run claims; output rows record success/failure, row count, error,
 and completion time. Generation evaluates the definition owner's current
 project scope. Downloads are restricted to the owner and Admins because the
 file contains owner-scoped results; sharing a definition or link does not
-share prior generated files. Scheduled PDF/DOCX use the optional Kaleido +
-admin-installed Chrome path when available and otherwise complete with a
-chartless-output note; scheduled XLSX uses native charts without Chrome.
+share prior generated files. Scheduled PDF/DOCX embed charts rendered server-side from the same Plotly
+figure definitions; rendering failure marks the run failed rather than
+producing a chartless fallback. Scheduled XLSX uses native charts where
+representable and the same server-rendered PNG fallback otherwise.
 
 ## 2.8.0 migration chain proof
 

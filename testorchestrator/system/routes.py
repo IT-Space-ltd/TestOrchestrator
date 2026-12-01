@@ -1424,8 +1424,6 @@ def _resolve_pending_restart(status: dict, marker) -> None:
 @system_bp.route("/health")
 @role_required(Role.ADMIN)
 def system_health():
-    from ..reporting.chart_render import rendering_status
-    chart_rendering = rendering_status()
     status = _service_status()
     marker = _restart_marker()
     _resolve_pending_restart(status, marker)
@@ -1447,8 +1445,7 @@ def system_health():
     return render_template(
         "system/health.html", status=status, healthy=healthy,
         active_work=_active_work_count(), last_restart=last_restart,
-        restart_form=ApplyForm(), chart_rendering=chart_rendering,
-        report_files=report_files)
+        restart_form=ApplyForm(), report_files=report_files)
 
 
 @system_bp.route("/services/restart", methods=["POST"])

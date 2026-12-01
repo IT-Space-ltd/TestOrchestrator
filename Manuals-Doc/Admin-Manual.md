@@ -2786,108 +2786,33 @@ Downloading a pruned file shows a clear explanation rather than a 404.
 The Reporting settings page shows current disk use; changes apply at the
 next worker tick — nothing is deleted on save.
 
-### Optional Kaleido/Chrome setup for scheduled PDF/DOCX charts
+### Built-in report chart rendering
 
-Scheduled XLSX does **not** need Chrome because it uses native Excel charts.
-Scheduled PDF/DOCX chart rendering is optional. If either Kaleido or Chrome is
-missing, generation still succeeds and the document contains the data tables
-plus a clear "charts not available for scheduled output" note. The Admin →
-System health page shows whether the optional Kaleido package and an
-admin-installed Chrome/Chromium executable were detected.
+Scheduled and on-demand report exports use the same Plotly figure definitions
+as the Reports UI. PDF and DOCX charts are rasterized on the server by the
+built-in Pillow-based renderer using the vendored DejaVu fonts. XLSX uses
+native Excel charts where the chart can be represented natively and embeds the
+same server-rendered PNG only for chart types without a native Excel
+equivalent. CSV remains data-only.
 
-Kaleido is not a required install dependency. Its pinned wheels are shipped
-under `3rdparty/optional-wheels/kaleido/` but are not installed into the
-application environment by default. To enable them on Linux:
+No administrator-installed Kaleido, Chrome, Chromium, Playwright browser, or
+runtime browser download is required or supported for report export. There is
+no separate chart-rendering setup task and no **Scheduled report chart
+rendering** section in System health.
 
-```bash
-cd /opt/testorchestrator
-sudo venv/bin/python scripts/install_optional_kaleido.py \
-  --site-packages venv/lib/python3.12/site-packages
-sudo venv/bin/python scripts/install_optional_kaleido.py \
-  --site-packages venv/lib/python3.12/site-packages --check
-```
+Chart rendering is part of the supported installation. If rendering fails, the
+export fails explicitly and the scheduled run is marked failed with the error;
+TestOrchestrator does not silently substitute a chartless PDF/DOCX. A genuinely
+empty report scope receives a distinct no-data statement while the data table
+remains authoritative.
 
-On Windows, run from the installation directory:
-
-```powershell
-cd "<install-dir>"
-.\python\python.exe .\scripts\install_optional_kaleido.py --site-packages .\site-packages
-.\python\python.exe .\scripts\install_optional_kaleido.py --site-packages .\site-packages --check
-```
-
-Then install Chrome/Chromium using the operating-system vendor or distribution
-channel. TestOrchestrator never bundles, downloads, or updates the browser.
-
-**Ubuntu caveat — snap Chromium does not work.** The Ubuntu `chromium` snap
-(and any other strictly-confined snap browser) cannot be driven by Kaleido's
-browser-control pipe: the sandbox closes the connection immediately and
-rendering fails with "browser seemed to close immediately after starting".
-On Ubuntu, install Google Chrome or Chromium as a `.deb`/vendor package, or
-use the unconfined Chrome build that `choreo_get_chrome` fetches, and point
-`TO_REPORT_CHROME_PATH` at it. Verification on Ubuntu 26.04: the snap build
-failed consistently; the unconfined chrome-linux64 build rendered correctly.
-
-If it is installed in a non-standard location, set `TO_REPORT_CHROME_PATH` (or
-`BROWSER_PATH`) to the executable in the service environment and restart the
-services. Each render uses headless mode, a bounded 30-second timeout, no shell,
-and the vendored Plotly figure definition; report data never leaves the host.
-
-Linux Chrome/Chromium may require ordinary desktop shared libraries even in
-headless mode (commonly NSS, ATK, CUPS, XKB, X11 composite/damage/fixes/RandR,
-GBM, and ALSA libraries; exact package names are distribution-specific). Use
-the Chrome package's own dependency metadata rather than copying libraries
-manually. Windows Chrome normally brings its required runtime components.
-
-Measured rendering speed on a 2-vCPU Ubuntu 26.04 VM with the unconfined
-chrome-linux64 build: first render including browser startup about 2 seconds,
-steady-state about 1.5 seconds per chart (rounded). Treat these as indicative
-figures for a small VM, not a benchmark guarantee; browser startup and
-per-chart rendering add latency compared with data-only output.
-
-### Render-browser hardening and residual risk
-
-Every scheduled render runs with these controls, which need no configuration:
-
-- the browser is launched with a blackhole proxy (`127.0.0.1:9`) so chart
-  content cannot reach the network even if a malicious string smuggles
-  script into the render page; browser control uses a local pipe, not TCP;
-- browser extensions are disabled; rendering is headless, shell-free, and
-  bounded by a 30-second timeout per batch;
-- each render batch uses a dedicated 0700 temporary directory that is
-  deleted afterwards;
-- every text string in the figure is sanitized before rendering: anything
-  resembling an HTML tag is HTML-escaped wholesale and `javascript:`/`data:`
-  schemes are textually broken, so a crafted test or case name cannot become
-  live markup inside the render browser;
-- MathJax stays disabled and Plotly.js is Kaleido's vendored local copy, so
-  no CDN is ever contacted;
-- rendering is refused when the service runs as root
-  (`TO_REPORT_CHROME_ALLOW_ROOT=1` overrides for controlled test rigs only).
-
-Chrome's own sandbox: choreographer launches Chrome with `--no-sandbox` by
-default because Chrome's user-namespace sandbox is unreliable under modern
-Ubuntu's AppArmor restrictions and inside containers. You can opt in to the
-sandbox with `TO_REPORT_CHROME_SANDBOX=1` in the service environment when the
-browser is a distro-packaged Chrome on a distribution whose kernel allows
-unprivileged user namespaces; verify rendering still succeeds after enabling
-it. We deliberately do not enable it by default.
-
-Residual risk, honestly stated: even with the proxy blackhole, sanitization,
-and per-render temp isolation, Chrome still runs as the service user and can
-in principle read files that user can read; `--no-sandbox` weakens Chrome's
-own renderer isolation. If you need stronger isolation, run the whole
-TestOrchestrator service inside a dedicated unprivileged account or container
-with a read-only filesystem view, or place a wrapper script around Chrome
-(bubblewrap/firejail on Linux) and point `TO_REPORT_CHROME_PATH` at the
-wrapper. Keep Chrome updated through your normal OS patching channel.
-
-
-Frozen PyInstaller builds currently do **not** support post-install Kaleido
-insertion: the frozen application does not provide a supported mutable
-site-packages environment or pip-based installation path. Use the standard
-Linux/Windows installer payloads when optional scheduled PDF/DOCX chart
-rendering is required; the frozen build still runs all data-only and XLSX
-functionality without Kaleido.
+The renderer is server-side and deterministic. It uses approved pinned Python
+dependencies already present for export (Pillow and font assets), supports the
+bar, line/scatter, heatmap, and box figures used by the product, bounds input
+sizes, and never interprets chart labels as HTML or scripts. Because no browser
+process is launched, browser sandboxing, browser network access, CDN access,
+and browser patch management are not part of the production rendering attack
+surface.
 
 On-demand PDF export uses pinned fpdf2, Pillow, fonttools, and vendored
 DejaVu fonts. On-demand DOCX export uses pinned python-docx and lxml and
@@ -2895,8 +2820,9 @@ produces macro-free documents without external relationships. On-demand XLSX
 export uses pinned openpyxl and et-xmlfile; workbooks contain no macros,
 always include the canonical data sheet, use native Excel charts where
 representable, and escape spreadsheet-formula control characters in text
-cells. Browser-supplied chart images are accepted only as bounded single-frame
-PNGs, are re-encoded before embedding, and are not persisted. The fpdf2
-LGPL-3.0 license text, exact corresponding source archive, and permissive
-license texts for the other export dependencies are included under
-`3rdparty/` in the installers.
+cells. PDF/DOCX chart images are generated on the server from the canonical
+Plotly figure definitions, validated as bounded single-frame PNGs, re-encoded
+before embedding, and are not persisted. Browser-supplied chart images are not
+part of the export trust path. The fpdf2 LGPL-3.0 license text, exact
+corresponding source archive, and permissive license texts for the other
+export dependencies are included under `3rdparty/` in the installers.
