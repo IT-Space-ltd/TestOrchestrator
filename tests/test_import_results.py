@@ -422,13 +422,12 @@ def test_import_persists_across_reopen(tmp_path, app):
              for k, v in kre_run().items()}
     pid, bid = make_binding(tmp_path, app, files, "persist")
     confirm(app, preview(app, pid, bid))
-    db_path = app.config["SQLALCHEMY_DATABASE_URI"].split("///", 1)[1]
     with app.app_context():
         db.session.remove()
         db.get_engine().dispose()
     from tests.conftest import make_app
     from testorchestrator.extensions import db as _db2
-    app2 = make_app(Path(db_path).parent)
+    app2 = make_app(tmp_path)
     with app2.app_context():
         _db2.create_all()
         ex = Execution.query.filter_by(project_id=pid).first()

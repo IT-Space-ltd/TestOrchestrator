@@ -304,7 +304,7 @@ def test_migration_upgrade_preserves_existing(tmp_path):
             "INSERT INTO schedules (id,project_id,name,target_type,"
             "suite_id,kind,description,enabled,created_by,"
             "run_config_json) VALUES "
-            "('sc1',:p,'w','suite',:s,'interval','',1,'m','{}')"),
+            "('sc1',:p,'w','suite',:s,'interval','',true,'m','{}')"),
             {"p": pid, "s": s.id})
         db.session.execute(sa.text(
             "INSERT INTO executions (id,project_id,suite_id,"

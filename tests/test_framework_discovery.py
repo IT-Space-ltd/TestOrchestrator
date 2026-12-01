@@ -3,7 +3,6 @@ dispatch gates, and migration correctness (fixture trees only;
 discovery never executes repository code)."""
 
 import json
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -562,7 +561,8 @@ def test_backfill_derives_effective_behavior(tmp_path):
     from tests.conftest import make_app
     app = make_app(tmp_path, "upgrade.db")
     _upgrade(app, "a2b3c4d5e6f7")
-    eng = sa.create_engine(f"sqlite:///{tmp_path / 'upgrade.db'}")
+    with app.app_context():
+        eng = db.engine
     with eng.begin() as c:
         c.execute(sa.text(
             "INSERT INTO projects (id, name, description) "
@@ -584,7 +584,8 @@ def test_backfill_derives_effective_behavior(tmp_path):
             "WHERE id='b1'"))
     app2 = make_app(tmp_path, "upgrade2.db")
     _upgrade(app2, "a2b3c4d5e6f7")
-    eng2 = sa.create_engine(f"sqlite:///{tmp_path / 'upgrade2.db'}")
+    with app2.app_context():
+        eng2 = db.engine
     with eng2.begin() as c:
         c.execute(sa.text(
             "INSERT INTO projects (id, name, description) "

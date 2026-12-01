@@ -195,11 +195,8 @@ def test_upgrade_forward_path(tmp_path):
         # a hand-faked subset — the forward chain also touches
         # schedules, runtime_connections, authoring_drafts, releases.
         _up(directory=MIGR, revision='f8a9b0c1d2e3')
-        eng = sa.create_engine(f"sqlite:///{tmp_path/'fwd.db'}")
         from flask_migrate import upgrade
         upgrade(directory=MIGR)   # g9a0b1c2d3e4 -> adds members_json
-        with eng.begin() as conn:
-            cols = {r[1] for r in conn.execute(
-                sa.text(
-                "PRAGMA table_info(discovered_items)"))}
+        cols = {c["name"] for c in sa.inspect(db.engine).get_columns(
+            "discovered_items")}
         assert "members_json" in cols

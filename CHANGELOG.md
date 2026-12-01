@@ -264,6 +264,12 @@ no such release-specific references remained in the tree.
   leakage that OOM-killed the PG18 verification cluster. SQLite behavior is
   unchanged.
 
+- **PostgreSQL migration-evidence portability.** Migration regression tests
+  no longer bypass the application database with SQLite-only file engines,
+  SQLite PRAGMA inspection, URI filename parsing, or integer boolean binds.
+  The same migration checks now run dialect-correctly on SQLite and
+  PostgreSQL; verified focused batches pass on both backends.
+
 ## [2.7.0] — 2026-11-27
 
 Released on `main` from the merged repository-discovery branch.
