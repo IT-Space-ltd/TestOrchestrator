@@ -80,6 +80,29 @@ def create_app(config_object=Config) -> Flask:
 
     # Verified bundled release metadata — loaded once at startup (AB04).
     app.config["RELEASE_METADATA"] = load_release_metadata(BASE_DIR)
+    # Source-tree honesty: when the app runs from a git checkout (dev or
+    # review instances), the static bundled build stamp cannot reflect the
+    # running code — it only refreshes at package build time. Detect the
+    # checkout and expose the ACTUAL running commit plus a dev-mode flag
+    # for the About display. Packaged installs ship no .git directory, so
+    # production behavior is byte-identical to before.
+    _git_dir = Path(BASE_DIR) / ".git"
+    if _git_dir.exists():
+        import subprocess as _sp
+        try:
+            commit = _sp.run(
+                ["git", "rev-parse", "--short=8", "HEAD"], cwd=BASE_DIR,
+                capture_output=True, text=True, timeout=5).stdout.strip()
+            dirty = bool(_sp.run(
+                ["git", "status", "--porcelain"], cwd=BASE_DIR,
+                capture_output=True, text=True, timeout=5).stdout.strip())
+        except Exception:
+            commit, dirty = "", False
+        if commit:
+            app.config["RELEASE_METADATA"] = dict(
+                app.config["RELEASE_METADATA"],
+                dev_mode=True, running_commit=commit,
+                tree_dirty=dirty)
     # cache-buster: app.css mtime so the browser refetches on every
     # stylesheet change.
     from datetime import datetime as _dt, timezone as _tz
