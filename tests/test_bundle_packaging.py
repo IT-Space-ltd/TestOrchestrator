@@ -138,3 +138,25 @@ def test_hidden_buildbot_keys_rejected_not_updated(app, client, login_as):
         assert sm.get("git_export_repo") == "/tmp/exp"  # allowed field saved
     assert "Coordinator settings" in r.get_data(as_text=True) or \
            r.status_code == 200
+
+
+def test_cmd_web_starts_public_frontend(monkeypatch):
+    """Frozen `toctl web` must start the Cheroot public tier exactly like
+    wsgi.py — the frozen systemd unit has no other path to public HTTPS.
+    Regression: cmd_web served Waitress loopback only, so a frozen
+    install could never be reached by a browser."""
+    import testorchestrator.cli as cli
+    import testorchestrator.frontend as frontend
+
+    calls = {}
+
+    def fake_serve_production(app):
+        calls["serve_production"] = True
+
+    monkeypatch.setattr(frontend, "serve_production", fake_serve_production)
+
+    class Args:
+        listen = None
+
+    cli.cmd_web(Args())
+    assert calls.get("serve_production")

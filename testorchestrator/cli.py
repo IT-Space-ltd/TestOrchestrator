@@ -23,9 +23,15 @@ def _app():
 
 
 def cmd_web(args) -> int:
-    from waitress import serve
+    from . import frontend
     app = _app()
-    serve(app, listen=args.listen or app.config["WAITRESS_LISTEN"])
+    if args.listen:
+        # Explicit loopback override: bare Waitress probe listener,
+        # no public tier (internal/diagnostic use).
+        from waitress import serve
+        serve(app, listen=args.listen)
+    else:
+        frontend.serve_production(app)
     return 0
 
 

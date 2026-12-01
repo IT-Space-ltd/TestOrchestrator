@@ -269,3 +269,52 @@ def serve(app, settings: dict) -> Frontend:
              f" + redirect :{http_port}"
              if settings["http_mode"] == "redirect" else "")
     return Frontend(servers, stop)
+
+
+def serve_production(app):
+    """Production serving: Cheroot public listeners (when enabled) +
+    Waitress loopback — shared by wsgi.py and the frozen `toctl web`.
+    Dies fast on backend failure so the service manager restarts."""
+    import os
+    from testorchestrator import settings as settings_mod
+
+    fh = None
+    if enabled():
+        with app.app_context():
+            try:
+                # Env→DB bridge must run BEFORE the listeners bind:
+                # before_request is too late — a migrated-but-unseeded
+                # install would otherwise bind the packaged defaults
+                # instead of the installer's ports.
+                from testorchestrator.bootstrap import (
+                    ensure_orchestrator_settings)
+                ensure_orchestrator_settings()
+                settings = settings_mod.all_settings()
+            except Exception:
+                app.logger.warning(
+                    "frontend: settings unreadable (database not "
+                    "migrated yet?) — using defaults")
+                settings = dict(settings_mod.DEFAULTS)
+                # First boot before the DB exists: the installer's
+                # env still wins for the listener ports so a custom
+                # --https-port install binds correctly on first start.
+                for env_key, skey in (("TO_HTTPS_PORT", "https_port"),
+                                      ("TO_HTTP_PORT", "http_port")):
+                    if os.environ.get(env_key):
+                        settings[skey] = int(os.environ[env_key])
+            fh = serve(app, settings)
+    try:
+        from waitress import serve as waitress_serve
+        waitress_serve(app, listen=app.config["WAITRESS_LISTEN"])
+    except Exception:
+        # Cheroot's worker threads are non-daemon: without a hard exit
+        # the process would linger — public listeners still up while
+        # systemd (Restart=on-failure) waits forever on a process that
+        # never dies. Stop the frontend and die fast so the service
+        # manager performs the restart.
+        if fh is not None:
+            app.logger.exception("frontend: backend serve failed — "
+                                 "stopping frontend and exiting")
+            fh.stop()
+            os._exit(1)
+        raise
