@@ -211,8 +211,19 @@ def _open_item(page, item_name):
         page.goto("/projects")
         page.locator("a", has_text="VM-E2E").first.click()
         page.goto(page.url.split("?")[0] + "?tab=bindings")
-        page.locator("a[href^='/framework-projects/']",
-                     has_text=fp).first.click()
+        fp_link = page.locator("a[href^='/framework-projects/']",
+                               has_text=fp).first
+        if fp_link.count() == 0:
+            # fresh-database ordering: the fixture-less seed test sorts
+            # behind the browser-parametrized items under pytest's
+            # collection grouping, so on a clean install the framework
+            # projects do not exist yet when the first cell runs —
+            # seed on first use, exactly like the rerun-reseed below
+            _seed_items()
+            page.reload()
+            fp_link = page.locator("a[href^='/framework-projects/']",
+                                   has_text=fp).first
+        fp_link.click()
         row = page.locator("tr", has_text=path).first
         if row.count() == 0 or                 row.locator("a", has_text="Run").count() == 0:
             _seed_items()
@@ -324,6 +335,11 @@ def test_seed_non_katalon_items():
 def test_validate_runtimes_for_project(admin_page):
     """M16 readiness: non-KRE runtimes need per-project validation
     before dispatch — exercised through the UI control."""
+    # validation is project-scoped: the framework projects must exist.
+    # pytest's collection grouping sorts the fixture-less seed test
+    # behind the browser-parametrized items, so seed here on first use
+    # (idempotent) rather than relying on declaration order.
+    _seed_items()
     page = admin_page
     page.goto("/system/infrastructure")
     for name, kind, *_ in RUNTIMES:

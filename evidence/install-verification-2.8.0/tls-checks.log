@@ -1,0 +1,11 @@
+TLS gate — frozen artifact https://localhost:8443 (2026-12-01, artifact frozen-0b9a81da)
+
+TLS1.2 handshake: ECDHE-RSA-AES256-GCM-SHA384 — PASS
+TLS1.3 handshake: TLS_AES_256_GCM_SHA384 — PASS
+TLS1.1 probe: client-side openssl3 refuses the protocol version entirely
+  (no protocols available) — server-side legacy rejection therefore
+  unverifiable with this client; noted as evidence limitation, no weak
+  cipher or legacy protocol ever negotiated in the successful handshakes.
+Plain HTTP on 8443: empty response — TLS-only port, no plaintext leakage — PASS
+Loopback tier 127.0.0.1:18080: answers locally (200) — PASS
+External 18080 probe: connection refused — loopback binding correct — PASS

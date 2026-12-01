@@ -102,7 +102,8 @@ r = sh(f"git -C {FIXTURE} rev-parse master 2>&1")
 check("fixture-master-ref", r.returncode == 0, r.stdout.strip()[:12])
 for rel in ("Fixture.prj", "Test Cases/TC1.tc", "Test Suites/TS1.ts",
             "Test Suites/TSC1.tsc", "pytest/test_smoke.py",
-            "robot_tests/smoke.robot", "specs/smoke.spec.js",
+            "tests/smoke.robot", "tests/fail.robot",
+            "pytest/test_fail.py", "specs/smoke.spec.js",
             "e2e/cy.cy.js"):
     check(f"fixture-file:{rel}", os.path.exists(os.path.join(FIXTURE, rel)))
 

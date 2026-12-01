@@ -1,0 +1,248 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /tmp/pw-venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/szefi/Documents/TestOrchestrator
+configfile: pytest.ini
+plugins: playwright-0.10.0
+collecting ... collected 46 items
+
+tests/e2e-ui/test_01_login.py::test_cert_warning_negative[chromium] PASSED [  2%]
+tests/e2e-ui/test_01_login.py::test_login_and_forced_password_change[chromium] SKIPPED [  4%]
+tests/e2e-ui/test_01_login.py::test_wrong_password_rejected[chromium] PASSED [  6%]
+tests/e2e-ui/test_02_users.py::test_create_tester_user[chromium] PASSED  [  8%]
+tests/e2e-ui/test_02_users.py::test_tester_gets_403_on_admin_pages[chromium] PASSED [ 10%]
+tests/e2e-ui/test_02_users.py::test_tester_cannot_reach_users_api[chromium] PASSED [ 13%]
+tests/e2e-ui/test_03_settings.py::test_timezone_select_saves[chromium] PASSED [ 15%]
+tests/e2e-ui/test_03_settings.py::test_timezone_select_second_city[chromium] PASSED [ 17%]
+tests/e2e-ui/test_03_settings.py::test_licence_page_states[chromium] PASSED [ 19%]
+tests/e2e-ui/test_03_settings.py::test_settings_hub_links[chromium] PASSED [ 21%]
+tests/e2e-ui/test_04_project.py::test_create_credential_masked[chromium] PASSED [ 23%]
+tests/e2e-ui/test_04_project.py::test_create_project_and_binding[chromium] PASSED [ 26%]
+tests/e2e-ui/test_04_project.py::test_vm_e2e_project_binding_and_real_sync[chromium] PASSED [ 28%]
+tests/e2e-ui/test_05_runner.py::test_add_worker_target[chromium] PASSED  [ 30%]
+tests/e2e-ui/test_05_runner.py::test_issue_password_download_and_install_on_vm[chromium] PASSED [ 32%]
+tests/e2e-ui/test_05_runner.py::test_worker_shows_online[chromium] PASSED [ 34%]
+tests/e2e-ui/test_05_runner.py::test_add_ssh_target_with_key_and_hostkey[chromium] PASSED [ 36%]
+tests/e2e-ui/test_05_runner.py::test_add_offline_worker_placeholder[chromium] PASSED [ 39%]
+tests/e2e-ui/test_06_execution.py::test_register_runtimes[chromium] PASSED [ 41%]
+tests/e2e-ui/test_06_execution.py::test_probe_runtimes[chromium] PASSED  [ 43%]
+tests/e2e-ui/test_06_execution.py::test_validate_runtimes_for_project[chromium] PASSED [ 45%]
+tests/e2e-ui/test_06_execution.py::test_katalon_items_discovered_by_sync[chromium] PASSED [ 47%]
+tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-pytest-pass@pytest-worker] PASSED [ 50%]
+tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-pytest-pass@pytest-ssh] PASSED [ 52%]
+tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-smoke.robot@robot-worker] PASSED [ 54%]
+tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-smoke.robot@robot-ssh] PASSED [ 56%]
+tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-pw.spec.js@pw-worker] FAILED [ 58%]
+tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-pw.spec.js@pw-ssh] FAILED [ 60%]
+tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-cy.cy.js@cy-worker] FAILED [ 63%]
+tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-cy.cy.js@cy-ssh] FAILED [ 65%]
+tests/e2e-ui/test_06_execution.py::test_vm_exec_evidence[chromium] FAILED [ 67%]
+tests/e2e-ui/test_06_execution.py::test_dispatch_watch_queue_and_terminal[chromium] PASSED [ 69%]
+tests/e2e-ui/test_06_execution.py::test_license_failure_kind[chromium] PASSED [ 71%]
+tests/e2e-ui/test_06_execution.py::test_execution_detail_logs_and_artifacts[chromium] PASSED [ 73%]
+tests/e2e-ui/test_06_execution.py::test_analytics_page_and_export[chromium] PASSED [ 76%]
+tests/e2e-ui/test_06_execution.py::test_audit_and_logs_exports[chromium] PASSED [ 78%]
+tests/e2e-ui/test_07_failures.py::test_register_licfail_runtime[chromium] PASSED [ 80%]
+tests/e2e-ui/test_07_failures.py::test_failing_case_reports_failure[chromium] PASSED [ 82%]
+tests/e2e-ui/test_07_failures.py::test_license_failure_kind[chromium] PASSED [ 84%]
+tests/e2e-ui/test_07_failures.py::test_unknown_reconciliation_releases_capacity[chromium] PASSED [ 86%]
+tests/e2e-ui/test_07_failures.py::test_offline_worker_shows_offline[chromium] PASSED [ 89%]
+tests/e2e-ui/test_08_backup.py::test_backup_page_renders[chromium] PASSED [ 91%]
+tests/e2e-ui/test_08_backup.py::test_backup_create[chromium] PASSED      [ 93%]
+tests/e2e-ui/test_08_backup.py::test_restore_page_boundary[chromium] PASSED [ 95%]
+tests/e2e-ui/test_09_reports.py::test_reports_chart_filter_builder_saved_shared_and_share_link[chromium] FAILED [ 97%]
+tests/e2e-ui/test_06_execution.py::test_seed_non_katalon_items PASSED    [100%]
+
+=================================== FAILURES ===================================
+______________ test_framework_cell[chromium-pw.spec.js@pw-worker] ______________
+tests/e2e-ui/test_06_execution.py:387: in test_framework_cell
+    assert re.search(want, body, re.I), body[-400:]
+E   AssertionError: esults — missing results are never shown as a zero-test pass.
+E     
+E     Report
+E     
+E     Status: pending
+E     
+E     Refresh report collection
+E     Report (reporting-labs)
+E     
+E     Status: pending
+E     
+E     Generate reporting-labs report
+E     Logs
+E     kre-invocation.log
+E     (recorded argv)
+E     kre-stdout.log
+E     kre-stderr.log
+E     Evidence (0 files)
+E     
+E     No evidence files collected.
+E     
+E     Snapshot — dispatch snapshot (debug)
+E     Report publication
+E     
+E     Status: none
+E     
+E     Publish / retry
+E     Delete
+E   assert None
+E    +  where None = <function search at 0x794e9c231300>('PASSED', 'TestOrchestrator\nDashboard\nProjects\nExecutions\nReports\nAdmin\nSettings\nHealth & services\nNetwork & certificates\nDatabase\nUsers\nSSO & authentication\nWorkers & runtimes\nInfrastructure\nCredentials\nReconciliation\nAudit\nOperational Logs\nBackup & restore\nThird-party notices & licences\nChangelog\nLicence\nAdmin\nAdmin\n\n← Back to project\n\nExecution 09e3750c failed incomplete\nDetails\nSuite\npw.spec.js (v0)\nSource SHA\nd5f8ef5048a30a5d86913115378f18cb37ea7e27\nState\nfailed\nOutcome\nincomplete\nOrchestrator run\n—\nWorker\nvm-worker\nRuntime\npw-worker\nBrowser\nChrome (headless) — runs on the KRE host\nDeps prepare\non — npm ci installs locked project deps before the run\nRetry policy\nenabled — up to 3 attempt(s) total after a confirmed worker interruption\nStarted\n—\nFinished\n2026-12-01 13:38:27 +00:00\nExit status\n—\nGit sync\nnone\nError\ninfrastructure Buildbot submission failed — reconcile before retry: deps_prepare is on but the project has no package-lock.json / npm-shrinkwrap.json in its bound root — npm ci requires a lockfile. Commit the lockfile or set deps_prepare=false in the run configuration.\nPipeline status\n\nEach stage is independent — a failed stage does not change the test outcome.\n\nTest execution\tfailed incomplete\nArtifact collection\tpending\nDurable storage\tno artifacts\nGit publication\tnone\nActions\nRetry (new attempt)\nResults\n\nNo parsed results — missing results are never shown as a zero-test pass.\n\nReport\n\nStatus: pending\n\nRefresh report collection\nReport (reporting-labs)\n\nStatus: pending\n\nGenerate reporting-labs report\nLogs\nkre-invocation.log\n(recorded argv)\nkre-stdout.log\nkre-stderr.log\nEvidence (0 files)\n\nNo evidence files collected.\n\nSnapshot — dispatch snapshot (debug)\nReport publication\n\nStatus: none\n\nPublish / retry\nDelete', re.IGNORECASE)
+E    +    where <function search at 0x794e9c231300> = re.search
+E    +    and   re.IGNORECASE = re.I
+_______________ test_framework_cell[chromium-pw.spec.js@pw-ssh] ________________
+tests/e2e-ui/test_06_execution.py:387: in test_framework_cell
+    assert re.search(want, body, re.I), body[-400:]
+E   AssertionError: esults — missing results are never shown as a zero-test pass.
+E     
+E     Report
+E     
+E     Status: pending
+E     
+E     Refresh report collection
+E     Report (reporting-labs)
+E     
+E     Status: pending
+E     
+E     Generate reporting-labs report
+E     Logs
+E     kre-invocation.log
+E     (recorded argv)
+E     kre-stdout.log
+E     kre-stderr.log
+E     Evidence (0 files)
+E     
+E     No evidence files collected.
+E     
+E     Snapshot — dispatch snapshot (debug)
+E     Report publication
+E     
+E     Status: none
+E     
+E     Publish / retry
+E     Delete
+E   assert None
+E    +  where None = <function search at 0x794e9c231300>('PASSED', 'TestOrchestrator\nDashboard\nProjects\nExecutions\nReports\nAdmin\nSettings\nHealth & services\nNetwork & certificates\nDatabase\nUsers\nSSO & authentication\nWorkers & runtimes\nInfrastructure\nCredentials\nReconciliation\nAudit\nOperational Logs\nBackup & restore\nThird-party notices & licences\nChangelog\nLicence\nAdmin\nAdmin\n\n← Back to project\n\nExecution edbbd991 failed incomplete\nDetails\nSuite\npw.spec.js (v0)\nSource SHA\nd5f8ef5048a30a5d86913115378f18cb37ea7e27\nState\nfailed\nOutcome\nincomplete\nOrchestrator run\n—\nWorker\nvm-ssh\nRuntime\npw-ssh\nBrowser\nChrome (headless) — runs on the KRE host\nDeps prepare\non — npm ci installs locked project deps before the run\nRetry policy\nenabled — up to 3 attempt(s) total after a confirmed worker interruption\nStarted\n—\nFinished\n2026-12-01 13:38:29 +00:00\nExit status\n—\nGit sync\nnone\nError\ninfrastructure Buildbot submission failed — reconcile before retry: deps_prepare is on but the project has no package-lock.json / npm-shrinkwrap.json in its bound root — npm ci requires a lockfile. Commit the lockfile or set deps_prepare=false in the run configuration.\nPipeline status\n\nEach stage is independent — a failed stage does not change the test outcome.\n\nTest execution\tfailed incomplete\nArtifact collection\tpending\nDurable storage\tno artifacts\nGit publication\tnone\nActions\nRetry (new attempt)\nResults\n\nNo parsed results — missing results are never shown as a zero-test pass.\n\nReport\n\nStatus: pending\n\nRefresh report collection\nReport (reporting-labs)\n\nStatus: pending\n\nGenerate reporting-labs report\nLogs\nkre-invocation.log\n(recorded argv)\nkre-stdout.log\nkre-stderr.log\nEvidence (0 files)\n\nNo evidence files collected.\n\nSnapshot — dispatch snapshot (debug)\nReport publication\n\nStatus: none\n\nPublish / retry\nDelete', re.IGNORECASE)
+E    +    where <function search at 0x794e9c231300> = re.search
+E    +    and   re.IGNORECASE = re.I
+_______________ test_framework_cell[chromium-cy.cy.js@cy-worker] _______________
+tests/e2e-ui/test_06_execution.py:387: in test_framework_cell
+    assert re.search(want, body, re.I), body[-400:]
+E   AssertionError: esults — missing results are never shown as a zero-test pass.
+E     
+E     Report
+E     
+E     Status: pending
+E     
+E     Refresh report collection
+E     Report (reporting-labs)
+E     
+E     Status: pending
+E     
+E     Generate reporting-labs report
+E     Logs
+E     kre-invocation.log
+E     (recorded argv)
+E     kre-stdout.log
+E     kre-stderr.log
+E     Evidence (0 files)
+E     
+E     No evidence files collected.
+E     
+E     Snapshot — dispatch snapshot (debug)
+E     Report publication
+E     
+E     Status: none
+E     
+E     Publish / retry
+E     Delete
+E   assert None
+E    +  where None = <function search at 0x794e9c231300>('PASSED', 'TestOrchestrator\nDashboard\nProjects\nExecutions\nReports\nAdmin\nSettings\nHealth & services\nNetwork & certificates\nDatabase\nUsers\nSSO & authentication\nWorkers & runtimes\nInfrastructure\nCredentials\nReconciliation\nAudit\nOperational Logs\nBackup & restore\nThird-party notices & licences\nChangelog\nLicence\nAdmin\nAdmin\n\n← Back to project\n\nExecution 3925cdeb failed incomplete\nDetails\nSuite\ncy.cy.js (v0)\nSource SHA\nd5f8ef5048a30a5d86913115378f18cb37ea7e27\nState\nfailed\nOutcome\nincomplete\nOrchestrator run\n—\nWorker\nvm-worker\nRuntime\ncy-worker\nBrowser\nChrome (headless) — runs on the KRE host\nDeps prepare\non — npm ci installs locked project deps before the run\nRetry policy\nenabled — up to 3 attempt(s) total after a confirmed worker interruption\nStarted\n—\nFinished\n2026-12-01 13:38:31 +00:00\nExit status\n—\nGit sync\nnone\nError\ninfrastructure Buildbot submission failed — reconcile before retry: deps_prepare is on but the project has no package-lock.json / npm-shrinkwrap.json in its bound root — npm ci requires a lockfile. Commit the lockfile or set deps_prepare=false in the run configuration.\nPipeline status\n\nEach stage is independent — a failed stage does not change the test outcome.\n\nTest execution\tfailed incomplete\nArtifact collection\tpending\nDurable storage\tno artifacts\nGit publication\tnone\nActions\nRetry (new attempt)\nResults\n\nNo parsed results — missing results are never shown as a zero-test pass.\n\nReport\n\nStatus: pending\n\nRefresh report collection\nReport (reporting-labs)\n\nStatus: pending\n\nGenerate reporting-labs report\nLogs\nkre-invocation.log\n(recorded argv)\nkre-stdout.log\nkre-stderr.log\nEvidence (0 files)\n\nNo evidence files collected.\n\nSnapshot — dispatch snapshot (debug)\nReport publication\n\nStatus: none\n\nPublish / retry\nDelete', re.IGNORECASE)
+E    +    where <function search at 0x794e9c231300> = re.search
+E    +    and   re.IGNORECASE = re.I
+________________ test_framework_cell[chromium-cy.cy.js@cy-ssh] _________________
+tests/e2e-ui/test_06_execution.py:387: in test_framework_cell
+    assert re.search(want, body, re.I), body[-400:]
+E   AssertionError: esults — missing results are never shown as a zero-test pass.
+E     
+E     Report
+E     
+E     Status: pending
+E     
+E     Refresh report collection
+E     Report (reporting-labs)
+E     
+E     Status: pending
+E     
+E     Generate reporting-labs report
+E     Logs
+E     kre-invocation.log
+E     (recorded argv)
+E     kre-stdout.log
+E     kre-stderr.log
+E     Evidence (0 files)
+E     
+E     No evidence files collected.
+E     
+E     Snapshot — dispatch snapshot (debug)
+E     Report publication
+E     
+E     Status: none
+E     
+E     Publish / retry
+E     Delete
+E   assert None
+E    +  where None = <function search at 0x794e9c231300>('PASSED', 'TestOrchestrator\nDashboard\nProjects\nExecutions\nReports\nAdmin\nSettings\nHealth & services\nNetwork & certificates\nDatabase\nUsers\nSSO & authentication\nWorkers & runtimes\nInfrastructure\nCredentials\nReconciliation\nAudit\nOperational Logs\nBackup & restore\nThird-party notices & licences\nChangelog\nLicence\nAdmin\nAdmin\n\n← Back to project\n\nExecution 575c8912 failed incomplete\nDetails\nSuite\ncy.cy.js (v0)\nSource SHA\nd5f8ef5048a30a5d86913115378f18cb37ea7e27\nState\nfailed\nOutcome\nincomplete\nOrchestrator run\n—\nWorker\nvm-ssh\nRuntime\ncy-ssh\nBrowser\nChrome (headless) — runs on the KRE host\nDeps prepare\non — npm ci installs locked project deps before the run\nRetry policy\nenabled — up to 3 attempt(s) total after a confirmed worker interruption\nStarted\n—\nFinished\n2026-12-01 13:38:34 +00:00\nExit status\n—\nGit sync\nnone\nError\ninfrastructure Buildbot submission failed — reconcile before retry: deps_prepare is on but the project has no package-lock.json / npm-shrinkwrap.json in its bound root — npm ci requires a lockfile. Commit the lockfile or set deps_prepare=false in the run configuration.\nPipeline status\n\nEach stage is independent — a failed stage does not change the test outcome.\n\nTest execution\tfailed incomplete\nArtifact collection\tpending\nDurable storage\tno artifacts\nGit publication\tnone\nActions\nRetry (new attempt)\nResults\n\nNo parsed results — missing results are never shown as a zero-test pass.\n\nReport\n\nStatus: pending\n\nRefresh report collection\nReport (reporting-labs)\n\nStatus: pending\n\nGenerate reporting-labs report\nLogs\nkre-invocation.log\n(recorded argv)\nkre-stdout.log\nkre-stderr.log\nEvidence (0 files)\n\nNo evidence files collected.\n\nSnapshot — dispatch snapshot (debug)\nReport publication\n\nStatus: none\n\nPublish / retry\nDelete', re.IGNORECASE)
+E    +    where <function search at 0x794e9c231300> = re.search
+E    +    and   re.IGNORECASE = re.I
+_______________________ test_vm_exec_evidence[chromium] ________________________
+tests/e2e-ui/test_06_execution.py:413: in test_vm_exec_evidence
+    assert re.search(r"junit.*xml|output\.xml", app_r.stdout), \
+E   AssertionError: no result artifacts in the master artifact store: to-worker
+E     
+E   assert None
+E    +  where None = <function search at 0x794e9c231300>('junit.*xml|output\\.xml', 'to-worker\n')
+E    +    where <function search at 0x794e9c231300> = re.search
+E    +    and   'to-worker\n' = CompletedProcess(args=['ssh', '-i', '/home/szefi/.ssh/id_to_worker', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', 'ubuntu@10.97.0.3', "sudo find /var/lib/to-buildbot-worker /tmp/to-ssh -name 'junit*.xml' -o -name 'output.xml' 2>/dev/null | head -10; hostname"], returncode=0, stdout='to-worker\n', stderr='').stdout
+___ test_reports_chart_filter_builder_saved_shared_and_share_link[chromium] ____
+tests/e2e-ui/test_09_reports.py:34: in test_reports_chart_filter_builder_saved_shared_and_share_link
+    row.get_by_text("Rename/edit").click()
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:11045: in click
+    self._sync(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/locator.py:222: in click
+    return await self._frame.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/frame.py:587: in click
+    return await self._channel.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:387: in finish
+    raise e from None
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:352: in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/utils/zones.py:58: in run_async
+    return await func()
+           ^^^^^^^^^^^^
+E   playwright._impl._errors.TimeoutError: Locator.click: Timeout 30000ms exceeded.
+E   Call log:
+E     - waiting for locator("tr").filter(has_text="ui-shared-report").first.get_by_text("Rename/edit")
+E       - locator resolved to <a class="button ghost sm" href="/reports/definitions/fec5cabe819b4a4085b9c8056a947d7c/edit">Rename/edit</a>
+E     - attempting click action
+E       2 × waiting for element to be visible, enabled and stable
+E         - element is not visible
+E       - retrying click action
+E       - waiting 20ms
+E       2 × waiting for element to be visible, enabled and stable
+E         - element is not visible
+E       - retrying click action
+E         - waiting 100ms
+E       58 × waiting for element to be visible, enabled and stable
+E          - element is not visible
+E        - retrying click action
+E          - waiting 500ms
+=========================== short test summary info ============================
+FAILED tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-pw.spec.js@pw-worker]
+FAILED tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-pw.spec.js@pw-ssh]
+FAILED tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-cy.cy.js@cy-worker]
+FAILED tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-cy.cy.js@cy-ssh]
+FAILED tests/e2e-ui/test_06_execution.py::test_vm_exec_evidence[chromium] - A...
+FAILED tests/e2e-ui/test_09_reports.py::test_reports_chart_filter_builder_saved_shared_and_share_link[chromium]
+============= 6 failed, 39 passed, 1 skipped in 139.23s (0:02:19) ==============
+DEF3-DONE rc=1

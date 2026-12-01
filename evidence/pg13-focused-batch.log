@@ -1,0 +1,24 @@
+.............................................s.sss..s................... [ 54%]
+............s.ss.....s..sss.....s.s........................              [100%]
+=============================== warnings summary ===============================
+testorchestrator/execution.py:706
+  /home/szefi/Documents/TestOrchestrator/testorchestrator/execution.py:706: PytestCollectionWarning: cannot collect test class 'TestResult' because it has a __init__ constructor (from: tests/test_safe_under.py)
+    class TestResult(db.Model):
+
+testorchestrator/execution.py:706
+  /home/szefi/Documents/TestOrchestrator/testorchestrator/execution.py:706: PytestCollectionWarning: cannot collect test class 'TestResult' because it has a __init__ constructor (from: tests/test_timezone.py)
+    class TestResult(db.Model):
+
+tests/test_timezone.py: 8 warnings
+tests/test_execution_targets.py: 74 warnings
+tests/test_secret_scope_acceptance.py: 6 warnings
+  /home/szefi/Documents/TestOrchestrator/.venv/lib/python3.12/site-packages/wtforms/fields/choices.py:624: DeprecationWarning: Passing SelectField choices as tuples is deprecated and will be removed in wtforms 3.4. Please use SelectChoice instead.
+    super().__init__(label, validators, **kwargs)
+
+tests/test_timezone.py: 12 warnings
+  /home/szefi/Documents/TestOrchestrator/.venv/lib/python3.12/site-packages/wtforms/fields/core.py:427: DeprecationWarning: Passing SelectField choices as tuples is deprecated and will be removed in wtforms 3.4. Please use SelectChoice instead.
+    return self.field_class(*self.args, **kw)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+117 passed, 14 skipped, 102 warnings in 104.47s (0:01:44)
+PG13-DONE rc=0

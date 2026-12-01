@@ -1,0 +1,4381 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0 -- /tmp/pw-venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/szefi/Documents/TestOrchestrator
+configfile: pytest.ini
+plugins: playwright-0.10.0
+collecting ... collected 46 items
+
+tests/e2e-ui/test_01_login.py::test_cert_warning_negative[chromium] PASSED [  2%]
+tests/e2e-ui/test_01_login.py::test_login_and_forced_password_change[chromium] PASSED [  4%]
+tests/e2e-ui/test_01_login.py::test_wrong_password_rejected[chromium] PASSED [  6%]
+tests/e2e-ui/test_02_users.py::test_create_tester_user[chromium] PASSED  [  8%]
+tests/e2e-ui/test_02_users.py::test_tester_gets_403_on_admin_pages[chromium] PASSED [ 10%]
+tests/e2e-ui/test_02_users.py::test_tester_cannot_reach_users_api[chromium] PASSED [ 13%]
+tests/e2e-ui/test_03_settings.py::test_timezone_select_saves[chromium] PASSED [ 15%]
+tests/e2e-ui/test_03_settings.py::test_timezone_select_second_city[chromium] PASSED [ 17%]
+tests/e2e-ui/test_03_settings.py::test_licence_page_states[chromium] PASSED [ 19%]
+tests/e2e-ui/test_03_settings.py::test_settings_hub_links[chromium] PASSED [ 21%]
+tests/e2e-ui/test_04_project.py::test_create_credential_masked[chromium] PASSED [ 23%]
+tests/e2e-ui/test_04_project.py::test_create_project_and_binding[chromium] PASSED [ 26%]
+tests/e2e-ui/test_04_project.py::test_vm_e2e_project_binding_and_real_sync[chromium] FAILED [ 28%]
+tests/e2e-ui/test_05_runner.py::test_add_worker_target[chromium] PASSED  [ 30%]
+tests/e2e-ui/test_05_runner.py::test_issue_password_download_and_install_on_vm[chromium] PASSED [ 32%]
+tests/e2e-ui/test_05_runner.py::test_worker_shows_online[chromium] FAILED [ 34%]
+tests/e2e-ui/test_05_runner.py::test_add_ssh_target_with_key_and_hostkey[chromium] PASSED [ 36%]
+tests/e2e-ui/test_05_runner.py::test_add_offline_worker_placeholder[chromium] PASSED [ 39%]
+tests/e2e-ui/test_06_execution.py::test_register_runtimes[chromium] PASSED [ 41%]
+tests/e2e-ui/test_06_execution.py::test_probe_runtimes[chromium] FAILED  [ 43%]
+tests/e2e-ui/test_06_execution.py::test_validate_runtimes_for_project[chromium] PASSED [ 45%]
+tests/e2e-ui/test_06_execution.py::test_katalon_items_discovered_by_sync[chromium] FAILED [ 47%]
+tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-pytest-pass@pytest-worker] FAILED [ 50%]
+tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-pytest-pass@pytest-ssh] FAILED [ 52%]
+tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-smoke.robot@robot-worker] FAILED [ 54%]
+tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-smoke.robot@robot-ssh] FAILED [ 56%]
+tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-pw.spec.js@pw-worker] FAILED [ 58%]
+tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-pw.spec.js@pw-ssh] FAILED [ 60%]
+tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-cy.cy.js@cy-worker] FAILED [ 63%]
+tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-cy.cy.js@cy-ssh] FAILED [ 65%]
+tests/e2e-ui/test_06_execution.py::test_vm_exec_evidence[chromium] FAILED [ 67%]
+tests/e2e-ui/test_06_execution.py::test_dispatch_watch_queue_and_terminal[chromium] FAILED [ 69%]
+tests/e2e-ui/test_06_execution.py::test_license_failure_kind[chromium] FAILED [ 71%]
+tests/e2e-ui/test_06_execution.py::test_execution_detail_logs_and_artifacts[chromium] FAILED [ 73%]
+tests/e2e-ui/test_06_execution.py::test_analytics_page_and_export[chromium] PASSED [ 76%]
+tests/e2e-ui/test_06_execution.py::test_audit_and_logs_exports[chromium] PASSED [ 78%]
+tests/e2e-ui/test_07_failures.py::test_register_licfail_runtime[chromium] PASSED [ 80%]
+tests/e2e-ui/test_07_failures.py::test_failing_case_reports_failure[chromium] FAILED [ 82%]
+tests/e2e-ui/test_07_failures.py::test_license_failure_kind[chromium] FAILED [ 84%]
+tests/e2e-ui/test_07_failures.py::test_unknown_reconciliation_releases_capacity[chromium] PASSED [ 86%]
+tests/e2e-ui/test_07_failures.py::test_offline_worker_shows_offline[chromium] PASSED [ 89%]
+tests/e2e-ui/test_08_backup.py::test_backup_page_renders[chromium] PASSED [ 91%]
+tests/e2e-ui/test_08_backup.py::test_backup_create[chromium] PASSED      [ 93%]
+tests/e2e-ui/test_08_backup.py::test_restore_page_boundary[chromium] PASSED [ 95%]
+tests/e2e-ui/test_09_reports.py::test_reports_chart_filter_builder_saved_shared_and_share_link[chromium] FAILED [ 97%]
+tests/e2e-ui/test_06_execution.py::test_seed_non_katalon_items PASSED    [100%]
+
+=================================== FAILURES ===================================
+_____________ test_vm_e2e_project_binding_and_real_sync[chromium] ______________
+tests/e2e-ui/test_04_project.py:101: in test_vm_e2e_project_binding_and_real_sync
+    assert wait_for_text_after_reload(page, "TS1", 120), \
+E   AssertionError: discovery did not produce TS1 after sync
+E   assert False
+E    +  where False = <function wait_for_text_after_reload at 0x71c7ed643920>(<Page url='https://localhost:8443/projects/18f96d0ade484834aa0ce00a3a8d5eb9?tab=inventory'>, 'TS1', 120)
+______________________ test_worker_shows_online[chromium] ______________________
+tests/e2e-ui/test_05_runner.py:131: in test_worker_shows_online
+    expect(page.locator("body")).to_contain_text("connected")
+E   AssertionError: Locator expected to contain text 'connected'
+E   Actual value: 
+E   
+E     
+E     
+E       
+E         
+E         TestOrchestrator
+E       
+E         
+E           Dashboard
+E           Projects
+E           Executions
+E           Reports
+E           
+E           
+E             
+E               Admin
+E               
+E                 Settings
+E                 Health & services
+E                 Network & certificates
+E                 Database
+E                 Users
+E                 SSO & authentication
+E                 Workers & runtimes
+E                 Infrastructure
+E                 Credentials
+E                 Reconciliation
+E                 Audit
+E                 Operational Logs
+E                 Backup & restore
+E                 Third-party notices & licences
+E                 Changelog
+E                 Licence
+E               
+E             
+E           
+E           
+E         
+E       
+E       
+E         
+E           
+E             Admin
+E             Admin
+E           
+E           
+E             
+E               
+E                 Theme
+E                 
+E                   System
+E                   Light
+E                   Dark
+E                 
+E               
+E               My account
+E               About
+E             
+E             
+E               
+E                 
+E                 Sign out
+E               
+E             
+E           
+E         
+E       
+E     
+E     
+E     
+E       
+E   System → KRE installations
+E   Register an existing Katalon Runtime Engine (KRE)
+E   installation for executing tests. Select it in a launch to run
+E   against it. This page registers installations; it does not install
+E   or license KRE.
+E   
+E     
+E   
+E   
+E   
+E     Workers
+E     A worker is the execution process or
+E       destination — the machine that runs tests. Runtime connections
+E       (below) are the KRE installations used on a worker.
+E     Remote worker installs: the bundled
+E       installer asks for the controller Buildbot PB endpoint —
+E       this host's name/IP + port 9989, not the https portal
+E       URL. Candidates on this controller:
+E       Dell-7020:9989 
+E       192.168.6.88:9989
+E       — pick the one reachable from the worker host. Worker name +
+E       one-time password come from the target record — create the target
+E       first, then Issue password under Manage ▾ if the
+E       flash banner was missed.
+E     Connection requirements per target type
+E     
+E       TargetWhat must be reachable and configured
+E       
+E         Windows or Linux Buildbot worker
+E           The registered worker must be able to connect to the
+E           configured Buildbot master address and port (PB, default
+E           9989). Its service account must be able to read the project,
+E           launch Node.js and the browser, and write results.
+E         Agentless Linux SSH
+E           The controller-side dispatcher must be able to reach the
+E           configured SSH host and port. The administrator must configure
+E           the SSH username and credential, approve the host fingerprint,
+E           and have working SFTP and a writable remote workspace. The SSH
+E           account must be able to launch Node.js and the browser.
+E       
+E     
+E     Target connectivity and application reachability are
+E       different checks: an online worker or successful SSH connection
+E       does not mean the browser on that machine can reach the
+E       application under test. If the target fetches the repository or
+E       dependencies itself, it also needs access to the relevant
+E       repository or package registry.
+E     
+E       NameTypeOS/archSlotsStatusLast checkConnectionActions
+E       
+E         
+E         
+E           vm-worker
+E             
+E             
+E             workername: bbw-85c2202545204b32bee38f8c4292ec42
+E             
+E           
+E           Buildbot worker
+E             
+E             
+E           linux/amd642
+E           
+E             
+E               check failed
+E             
+E           
+E           2026-12-01 12:21 +00:00master unreachable — buildbot_endpoint is not configured
+E           
+E             
+E               password issued
+E             
+E             
+E           
+E           
+E             
+E               
+E               Test
+E             
+E             
+E               Manage ▾
+E               
+E             
+E             
+E               
+E               Issue password
+E             
+E             
+E             
+E               
+E               
+E                 Drain
+E             
+E             
+E               
+E               
+E                 Disable
+E             
+E             
+E               
+E               Remove
+E             
+E               
+E             
+E             
+E               Edit
+E               
+E                 
+E                 Name
+E                 Description
+E                 OS/arch
+E                 
+E                 Workspace root
+E                 
+E                 Max slots
+E                 Max procstotal framework processes across all concurrent jobs; empty = unconstrained
+E                 License slots
+E                 Apply
+E                 Cancel
+E               
+E           
+E         
+E         
+E       
+E     
+E     Add execution target
+E     
+E       
+E       Name 
+E         Required. Unique machine label, e.g.
+E         ci-linux-01.
+E       Description 
+E         Optional note shown in this list.
+E       Target type
+E          This host Buildbot worker Agentless Linux SSH
+E         Required.
+E         This host — KRE on the portal machine;
+E         Buildbot worker — a remote Windows/Linux host running the
+E         bundled worker installer (generates a workername + password —
+E         shown once);
+E         Agentless Linux SSH — a host the controller reaches over
+E         SSH; nothing TO-side runs on it.
+E       
+E       OS / architecture 
+E         Required. Format os/arch —
+E         e.g. linux/amd64, windows/amd64. For a
+E         Buildbot worker this declares the remote host's OS.
+E       
+E         Agentless SSH connection
+E         Connectivity only — adding an SSH target
+E           installs nothing on the host. The private key is stored
+E           encrypted and never displayed; the host key is pinned only
+E           after you approve its fingerprint.
+E         SSH host 
+E           Required for SSH.
+E         SSH port 
+E           Default 22.
+E         SSH username 
+E           Required for SSH. Use a restricted
+E             account.
+E         Remote working directory 
+E           Base directory for isolated runs — must be writable by
+E             the SSH account; verified by Test Connection.
+E         SSH credential (existing secret)
+E           
+E             (select)
+E             buildbot-apibuildbot-worker-bbw-85c2202545204b32bee38f8c4292ec42buildbot-worker-to-localbuildbot-worker-to-ssh-dispatcherui-git-cred
+E           
+E           An existing secret holding a PEM private key — or paste
+E             a new one below.
+E         New SSH private key
+E           
+E           Stored encrypted under a generated reference — never
+E             shown again.
+E       
+E       Workspace root 
+E         Optional. Path on the worker's filesystem where
+E         workspaces are created (local worker = this host). Default:
+E         instance/workspaces. Example:
+E         /srv/to/workspaces.
+E       Max concurrent slots 
+E         Required. Max concurrent executions;
+E         integer ≥ 1. Effective capacity is min(this, licence slots).
+E       Licence note: per-worker slot values are a
+E       configured allowance — the first release is scoped to
+E       operator-partitioned seats. Sum of allowances across workers must
+E       not exceed purchased floating seats; no shared-pool enforcement and
+E       no visibility into sessions started outside the Orchestrator.
+E       Allowed projects ui-projVM-E2E
+E         Optional. Restrict this worker to listed projects;
+E         empty = all projects may dispatch here.
+E       
+E         Add target
+E         Cancel
+E       
+E     
+E   
+E   
+E   
+E     Test runtimes
+E     Check executable & version runs
+E       a probe on the portal host by default — on a remote worker, the
+E       executable must exist on that worker; the check does not
+E       currently verify remote availability end-to-end.
+E       Check runner readiness (Playwright/Cypress)
+E       instead submits a probe on the target's own builder under the
+E       run account — it verifies Node.js, the framework, the browser,
+E       and workspace access, and installs nothing.
+E     
+E     
+E       
+E         vm-worker
+E         remote
+E         unknown
+E         
+E         Last seen
+E           never
+E           
+E         
+E       
+E       
+E       
+E       No KRE installations
+E         on this worker.
+E       
+E     
+E     
+E     
+E     
+E       Add Runtime (Guided)
+E       Guided setup — a runtime names the installed
+E         tools to use on a target; adding one never installs
+E         software.
+E     
+E     Add Runtime (Manual)
+E     
+E       
+E       Runner type
+E         
+E           KRE (desktop engine)
+E           Playwright Test (Node.js)
+E           Cypress E2E (Node.js)
+E           Robot Framework (Python)
+E           pytest (Python)
+E           Behave BDD (Python)
+E           GoogleTest (C/C++)
+E           Postman (Newman / Postman CLI)
+E           Bruno (bru CLI)
+E           Jest (Node.js)
+E         
+E         Required. Select KRE (desktop
+E         engine) for a Katalon Runtime Engine install.
+E         Playwright/Cypress run on the
+E         selected target via npx inside the staged
+E         project — install Node.js, the project's framework dependency,
+E         and the browsers on that host; the framework need not be a
+E         global install. No separate agent is needed.
+E       Connection name 
+E         Required. Label for this installation.
+E         Example: katalon-lin-01 or katalon-win-01
+E       Description 
+E         Optional note.
+E         Example: KRE 11.7 on the Linux CI worker
+E       Execution location
+E         
+E           On the TestOrchestrator machine
+E         
+E           On another machine
+E         Local: TestOrchestrator runs this
+E           executable on the controller's own Buildbot worker — it and
+E           the working directory must exist on this host.
+E           Remote: the executable lives on a registered
+E           execution target (Buildbot worker or SSH
+E           host) — a path is not a connection. It is verified on
+E           that computer, never run here.
+E       
+E       Remote runner
+E         
+E           (auto — first compatible)
+E           
+E           vm-worker — 85c220254520
+E           
+E         
+E         Remote only. The execution target this
+E         runtime binds to; validated against compatibility. Pick the
+E         Buildbot worker or SSH host you added under Workers
+E         above — e.g. acc-lin for a Linux worker.
+E       Executable location 
+E         Required for KRE. Path on the
+E         worker's filesystem (for local workers: this host) to
+E         the KRE CLI binary (katalonc /
+E         katalonc.exe).
+E         Linux example: /usr/local/bin/katalonc
+E         Windows example: C:\Katalon\Katalon_Studio_Engine\katalonc.exe
+E         For Playwright/Cypress this is the npx binary on the
+E         target — leave it empty to resolve npx/
+E         npx.cmd from the target's PATH.
+E       Working directory 
+E         Optional. Overrides the worker's workspace root for this
+E         runtime only — path on the worker's filesystem.
+E         Linux example: /var/lib/to-runs ·
+E         Windows example: C:\to\runs
+E       Credential reference
+E         
+E           (none)
+E           
+E         
+E         Optional. Name of a 'runtime' secret stored under
+E         System → Credentials — never the value itself. TestOrchestrator
+E         delivers it to the worker or SSH target securely per execution
+E         and removes it afterwards. Needed when the runtime requires an
+E         auth token (e.g. a KRE API key).
+E         Example: kre-api-key — create it under System →
+E         Secrets with kind runtime first, then select it
+E         here.
+E       Credential file on target (legacy) 
+E         Optional. Legacy mode: absolute path on the target
+E         to a protected credential file (0700 dir / 0600 file) you placed
+E         there yourself — prefer a credential reference, which needs no
+E         manual file placement. The spec carries the path only; the
+E         target-side launcher reads the
+E         value at exec. Required for remote dispatch when this runtime
+E         uses a credential.
+E         Linux example: /opt/to/cred/kre-api-key.txt ·
+E         Windows example: C:\to\cred\kre-api-key.txt
+E       Licensing mode (KRE)
+E         
+E           online — API-key credential
+E           offline — machine-bound .lic
+E           private — API key + private license server
+E         
+E         Optional, KRE only. online needs the credential
+E         reference above; offline uses Katalon-issued .lic files
+E         in the execution account's ~/.katalon/license —
+E         no API key needed; private is online against your own
+E         license server (-serverUrl). There is no hybrid
+E         execution mode — run different modes on different runtimes.
+E       Offline license secrets
+E         
+E         Optional, for offline mode. Each named secret
+E         (kind license) holds one genuine Katalon-issued
+E         .lic file; delivered to the execution account's
+E         ~/.katalon/license where it persists. One .lic =
+E         one concurrent offline session. Leave empty if the operator
+E         placed .lic files on the target directly.
+E       Private license server URL
+E         
+E       Concurrency 
+E         Required. Max parallel sessions for this
+E         runtime; integer ≥ 1, capped by the worker's free slots.
+E         Example: 1 — a KRE licence typically allows one
+E         session per key.
+E       
+E         Apply
+E         Cancel
+E       
+E     
+E   
+E   
+E   
+E     Remote worker installers
+E     A remote host runs the bundled
+E       Buildbot worker — download the offline package for
+E       its platform, run it on the remote machine, and enter the
+E       controller address, workername, and per-worker password shown when
+E       the target was added. The worker connects outbound to the
+E       controller — no inbound port on the remote host.
+E     
+E     
+E       VersionPlatformSize
+E         SHA-256
+E       
+E         4.3.0
+E         windows/amd64 — offline installer (.exe)
+E         38.3 MB
+E         bb26024209a7b615e7cb71a0d099b9d1c3f107b528ff7ac6f78901578ccbca94
+E         Download
+E       
+E       
+E         4.3.0
+E         linux/amd64 — install script + offline wheels (py3.10–3.12)
+E         25.7 MB
+E         d87e77d4b429a207aad791a956ad0afcef8ca47203a5e88fe29e6251fc021f63
+E         Download
+E       
+E       
+E         Corresponding source —
+E           GPL/LGPL-covered packages inside the installer
+E           (TestOrchestrator-Buildbot-Sources-4.3.0.tar.gz, sha256
+E           ae409fe5fd3797d6…)
+E         Source
+E       
+E       
+E     
+E     The installer carries no credentials — workername
+E       and password come from the target record at install time. It
+E       installs only the execution worker, never the controller, KRE, or
+E       a licence.
+E     
+E   
+E   
+E   
+E     
+E   
+E   
+E   
+E   
+E     
+E       
+E       
+E     
+E       
+E       
+E     
+E     About TestOrchestrator
+E     
+E       Application
+E       TestOrchestrator
+E       Company
+E       IT-Space Kft.
+E       Homepage
+E       
+E         https://it-space.info (opens in a new tab)
+E       
+E       Version
+E       2.8.0rc1
+E       Build
+E       71e0f325
+E       
+E     
+E     
+E       Third-party notices and licences
+E       
+E       System → Changelog
+E       
+E     
+E     
+E     
+E       Close
+E     
+E     
+E   
+E     
+E   
+E   
+E   
+E   
+E   
+E   
+E    
+E   Call log:
+E     - Expect "to_contain_text" locator("body") with timeout 5000ms
+E     - waiting for locator("body")
+E       14 × locator resolved to <body>…</body>
+E          - unexpected value "
+E   
+E     
+E     
+E       
+E         
+E         TestOrchestrator
+E       
+E         
+E           Dashboard
+E           Projects
+E           Executions
+E           Reports
+E           
+E           
+E             
+E               Admin
+E               
+E                 Settings
+E                 Health & services
+E                 Network & certificates
+E                 Database
+E                 Users
+E                 SSO & authentication
+E                 Workers & runtimes
+E                 Infrastructure
+E                 Credentials
+E                 Reconciliation
+E                 Audit
+E                 Operational Logs
+E                 Backup & restore
+E                 Third-party notices & licences
+E                 Changelog
+E                 Licence
+E               
+E             
+E           
+E           
+E         
+E       
+E       
+E         
+E           
+E             Admin
+E             Admin
+E           
+E           
+E             
+E               
+E                 Theme
+E                 
+E                   System
+E                   Light
+E                   Dark
+E                 
+E               
+E               My account
+E               About
+E             
+E             
+E               
+E                 
+E                 Sign out
+E               
+E             
+E           
+E         
+E       
+E     
+E     
+E     
+E       
+E   System → KRE installations
+E   Register an existing Katalon Runtime Engine (KRE)
+E   installation for executing tests. Select it in a launch to run
+E   against it. This page registers installations; it does not install
+E   or license KRE.
+E   
+E     
+E   
+E   
+E   
+E     Workers
+E     A worker is the execution process or
+E       destination — the machine that runs tests. Runtime connections
+E       (below) are the KRE installations used on a worker.
+E     Remote worker installs: the bundled
+E       installer asks for the controller Buildbot PB endpoint —
+E       this host's name/IP + port 9989, not the https portal
+E       URL. Candidates on this controller:
+E       Dell-7020:9989 
+E       192.168.6.88:9989
+E       — pick the one reachable from the worker host. Worker name +
+E       one-time password come from the target record — create the target
+E       first, then Issue password under Manage ▾ if the
+E       flash banner was missed.
+E     Connection requirements per target type
+E     
+E       TargetWhat must be reachable and configured
+E       
+E         Windows or Linux Buildbot worker
+E           The registered worker must be able to connect to the
+E           configured Buildbot master address and port (PB, default
+E           9989). Its service account must be able to read the project,
+E           launch Node.js and the browser, and write results.
+E         Agentless Linux SSH
+E           The controller-side dispatcher must be able to reach the
+E           configured SSH host and port. The administrator must configure
+E           the SSH username and credential, approve the host fingerprint,
+E           and have working SFTP and a writable remote workspace. The SSH
+E           account must be able to launch Node.js and the browser.
+E       
+E     
+E     Target connectivity and application reachability are
+E       different checks: an online worker or successful SSH connection
+E       does not mean the browser on that machine can reach the
+E       application under test. If the target fetches the repository or
+E       dependencies itself, it also needs access to the relevant
+E       repository or package registry.
+E     
+E       NameTypeOS/archSlotsStatusLast checkConnectionActions
+E       
+E         
+E         
+E           vm-worker
+E             
+E             
+E             workername: bbw-85c2202545204b32bee38f8c4292ec42
+E             
+E           
+E           Buildbot worker
+E             
+E             
+E           linux/amd642
+E           
+E             
+E               check failed
+E             
+E           
+E           2026-12-01 12:21 +00:00master unreachable — buildbot_endpoint is not configured
+E           
+E             
+E               password issued
+E             
+E             
+E           
+E           
+E             
+E               
+E               Test
+E             
+E             
+E               Manage ▾
+E               
+E             
+E             
+E               
+E               Issue password
+E             
+E             
+E             
+E               
+E               
+E                 Drain
+E             
+E             
+E               
+E               
+E                 Disable
+E             
+E             
+E               
+E               Remove
+E             
+E               
+E             
+E             
+E               Edit
+E               
+E                 
+E                 Name
+E                 Description
+E                 OS/arch
+E                 
+E                 Workspace root
+E                 
+E                 Max slots
+E                 Max procstotal framework processes across all concurrent jobs; empty = unconstrained
+E                 License slots
+E                 Apply
+E                 Cancel
+E               
+E           
+E         
+E         
+E       
+E     
+E     Add execution target
+E     
+E       
+E       Name 
+E         Required. Unique machine label, e.g.
+E         ci-linux-01.
+E       Description 
+E         Optional note shown in this list.
+E       Target type
+E          This host Buildbot worker Agentless Linux SSH
+E         Required.
+E         This host — KRE on the portal machine;
+E         Buildbot worker — a remote Windows/Linux host running the
+E         bundled worker installer (generates a workername + password —
+E         shown once);
+E         Agentless Linux SSH — a host the controller reaches over
+E         SSH; nothing TO-side runs on it.
+E       
+E       OS / architecture 
+E         Required. Format os/arch —
+E         e.g. linux/amd64, windows/amd64. For a
+E         Buildbot worker this declares the remote host's OS.
+E       
+E         Agentless SSH connection
+E         Connectivity only — adding an SSH target
+E           installs nothing on the host. The private key is stored
+E           encrypted and never displayed; the host key is pinned only
+E           after you approve its fingerprint.
+E         SSH host 
+E           Required for SSH.
+E         SSH port 
+E           Default 22.
+E         SSH username 
+E           Required for SSH. Use a restricted
+E             account.
+E         Remote working directory 
+E           Base directory for isolated runs — must be writable by
+E             the SSH account; verified by Test Connection.
+E         SSH credential (existing secret)
+E           
+E             (select)
+E             buildbot-apibuildbot-worker-bbw-85c2202545204b32bee38f8c4292ec42buildbot-worker-to-localbuildbot-worker-to-ssh-dispatcherui-git-cred
+E           
+E           An existing secret holding a PEM private key — or paste
+E             a new one below.
+E         New SSH private key
+E           
+E           Stored encrypted under a generated reference — never
+E             shown again.
+E       
+E       Workspace root 
+E         Optional. Path on the worker's filesystem where
+E         workspaces are created (local worker = this host). Default:
+E         instance/workspaces. Example:
+E         /srv/to/workspaces.
+E       Max concurrent slots 
+E         Required. Max concurrent executions;
+E         integer ≥ 1. Effective capacity is min(this, licence slots).
+E       Licence note: per-worker slot values are a
+E       configured allowance — the first release is scoped to
+E       operator-partitioned seats. Sum of allowances across workers must
+E       not exceed purchased floating seats; no shared-pool enforcement and
+E       no visibility into sessions started outside the Orchestrator.
+E       Allowed projects ui-projVM-E2E
+E         Optional. Restrict this worker to listed projects;
+E         empty = all projects may dispatch here.
+E       
+E         Add target
+E         Cancel
+E       
+E     
+E   
+E   
+E   
+E     Test runtimes
+E     Check executable & version runs
+E       a probe on the portal host by default — on a remote worker, the
+E       executable must exist on that worker; the check does not
+E       currently verify remote availability end-to-end.
+E       Check runner readiness (Playwright/Cypress)
+E       instead submits a probe on the target's own builder under the
+E       run account — it verifies Node.js, the framework, the browser,
+E       and workspace access, and installs nothing.
+E     
+E     
+E       
+E         vm-worker
+E         remote
+E         unknown
+E         
+E         Last seen
+E           never
+E           
+E         
+E       
+E       
+E       
+E       No KRE installations
+E         on this worker.
+E       
+E     
+E     
+E     
+E     
+E       Add Runtime (Guided)
+E       Guided setup — a runtime names the installed
+E         tools to use on a target; adding one never installs
+E         software.
+E     
+E     Add Runtime (Manual)
+E     
+E       
+E       Runner type
+E         
+E           KRE (desktop engine)
+E           Playwright Test (Node.js)
+E           Cypress E2E (Node.js)
+E           Robot Framework (Python)
+E           pytest (Python)
+E           Behave BDD (Python)
+E           GoogleTest (C/C++)
+E           Postman (Newman / Postman CLI)
+E           Bruno (bru CLI)
+E           Jest (Node.js)
+E         
+E         Required. Select KRE (desktop
+E         engine) for a Katalon Runtime Engine install.
+E         Playwright/Cypress run on the
+E         selected target via npx inside the staged
+E         project — install Node.js, the project's framework dependency,
+E         and the browsers on that host; the framework need not be a
+E         global install. No separate agent is needed.
+E       Connection name 
+E         Required. Label for this installation.
+E         Example: katalon-lin-01 or katalon-win-01
+E       Description 
+E         Optional note.
+E         Example: KRE 11.7 on the Linux CI worker
+E       Execution location
+E         
+E           On the TestOrchestrator machine
+E         
+E           On another machine
+E         Local: TestOrchestrator runs this
+E           executable on the controller's own Buildbot worker — it and
+E           the working directory must exist on this host.
+E           Remote: the executable lives on a registered
+E           execution target (Buildbot worker or SSH
+E           host) — a path is not a connection. It is verified on
+E           that computer, never run here.
+E       
+E       Remote runner
+E         
+E           (auto — first compatible)
+E           
+E           vm-worker — 85c220254520
+E           
+E         
+E         Remote only. The execution target this
+E         runtime binds to; validated against compatibility. Pick the
+E         Buildbot worker or SSH host you added under Workers
+E         above — e.g. acc-lin for a Linux worker.
+E       Executable location 
+E         Required for KRE. Path on the
+E         worker's filesystem (for local workers: this host) to
+E         the KRE CLI binary (katalonc /
+E         katalonc.exe).
+E         Linux example: /usr/local/bin/katalonc
+E         Windows example: C:\Katalon\Katalon_Studio_Engine\katalonc.exe
+E         For Playwright/Cypress this is the npx binary on the
+E         target — leave it empty to resolve npx/
+E         npx.cmd from the target's PATH.
+E       Working directory 
+E         Optional. Overrides the worker's workspace root for this
+E         runtime only — path on the worker's filesystem.
+E         Linux example: /var/lib/to-runs ·
+E         Windows example: C:\to\runs
+E       Credential reference
+E         
+E           (none)
+E           
+E         
+E         Optional. Name of a 'runtime' secret stored under
+E         System → Credentials — never the value itself. TestOrchestrator
+E         delivers it to the worker or SSH target securely per execution
+E         and removes it afterwards. Needed when the runtime requires an
+E         auth token (e.g. a KRE API key).
+E         Example: kre-api-key — create it under System →
+E         Secrets with kind runtime first, then select it
+E         here.
+E       Credential file on target (legacy) 
+E         Optional. Legacy mode: absolute path on the target
+E         to a protected credential file (0700 dir / 0600 file) you placed
+E         there yourself — prefer a credential reference, which needs no
+E         manual file placement. The spec carries the path only; the
+E         target-side launcher reads the
+E         value at exec. Required for remote dispatch when this runtime
+E         uses a credential.
+E         Linux example: /opt/to/cred/kre-api-key.txt ·
+E         Windows example: C:\to\cred\kre-api-key.txt
+E       Licensing mode (KRE)
+E         
+E           online — API-key credential
+E           offline — machine-bound .lic
+E           private — API key + private license server
+E         
+E         Optional, KRE only. online needs the credential
+E         reference above; offline uses Katalon-issued .lic files
+E         in the execution account's ~/.katalon/license —
+E         no API key needed; private is online against your own
+E         license server (-serverUrl). There is no hybrid
+E         execution mode — run different modes on different runtimes.
+E       Offline license secrets
+E         
+E         Optional, for offline mode. Each named secret
+E         (kind license) holds one genuine Katalon-issued
+E         .lic file; delivered to the execution account's
+E         ~/.katalon/license where it persists. One .lic =
+E         one concurrent offline session. Leave empty if the operator
+E         placed .lic files on the target directly.
+E       Private license server URL
+E         
+E       Concurrency 
+E         Required. Max parallel sessions for this
+E         runtime; integer ≥ 1, capped by the worker's free slots.
+E         Example: 1 — a KRE licence typically allows one
+E         session per key.
+E       
+E         Apply
+E         Cancel
+E       
+E     
+E   
+E   
+E   
+E     Remote worker installers
+E     A remote host runs the bundled
+E       Buildbot worker — download the offline package for
+E       its platform, run it on the remote machine, and enter the
+E       controller address, workername, and per-worker password shown when
+E       the target was added. The worker connects outbound to the
+E       controller — no inbound port on the remote host.
+E     
+E     
+E       VersionPlatformSize
+E         SHA-256
+E       
+E         4.3.0
+E         windows/amd64 — offline installer (.exe)
+E         38.3 MB
+E         bb26024209a7b615e7cb71a0d099b9d1c3f107b528ff7ac6f78901578ccbca94
+E         Download
+E       
+E       
+E         4.3.0
+E         linux/amd64 — install script + offline wheels (py3.10–3.12)
+E         25.7 MB
+E         d87e77d4b429a207aad791a956ad0afcef8ca47203a5e88fe29e6251fc021f63
+E         Download
+E       
+E       
+E         Corresponding source —
+E           GPL/LGPL-covered packages inside the installer
+E           (TestOrchestrator-Buildbot-Sources-4.3.0.tar.gz, sha256
+E           ae409fe5fd3797d6…)
+E         Source
+E       
+E       
+E     
+E     The installer carries no credentials — workername
+E       and password come from the target record at install time. It
+E       installs only the execution worker, never the controller, KRE, or
+E       a licence.
+E     
+E   
+E   
+E   
+E     
+E   
+E   
+E   
+E   
+E     
+E       
+E       
+E     
+E       
+E       
+E     
+E     About TestOrchestrator
+E     
+E       Application
+E       TestOrchestrator
+E       Company
+E       IT-Space Kft.
+E       Homepage
+E       
+E         https://it-space.info (opens in a new tab)
+E       
+E       Version
+E       2.8.0rc1
+E       Build
+E       71e0f325
+E       
+E     
+E     
+E       Third-party notices and licences
+E       
+E       System → Changelog
+E       
+E     
+E     
+E     
+E       Close
+E     
+E     
+E   
+E     
+E   
+E   
+E   
+E   
+E   
+E   
+E   "
+E   
+E   Aria snapshot:
+E   - complementary:
+E     - link "IT-Space Kft. logo TestOrchestrator":
+E       - /url: /
+E       - img "IT-Space Kft. logo"
+E       - text: TestOrchestrator
+E     - navigation "Main navigation":
+E       - list:
+E         - listitem:
+E           - link "Dashboard":
+E             - /url: /
+E         - listitem:
+E           - link "Projects":
+E             - /url: /projects
+E         - listitem:
+E           - link "Executions":
+E             - /url: /executions
+E         - listitem:
+E           - link "Reports":
+E             - /url: /reports
+E         - listitem:
+E           - group:
+E             - text: Admin
+E             - list:
+E               - listitem:
+E                 - link "Settings":
+E                   - /url: /system/settings
+E               - listitem:
+E                 - link "Health & services":
+E                   - /url: /system/health
+E               - listitem:
+E                 - link "Network & certificates":
+E                   - /url: /system/network
+E               - listitem:
+E                 - link "Database":
+E                   - /url: /system/database
+E               - listitem:
+E                 - link "Users":
+E                   - /url: /system/users
+E               - listitem:
+E                 - link "SSO & authentication":
+E                   - /url: /system/sso/
+E               - listitem:
+E                 - link "Workers & runtimes":
+E                   - /url: /system/infrastructure
+E               - listitem:
+E                 - link "Infrastructure":
+E                   - /url: /system/integrations
+E               - listitem:
+E                 - link "Credentials":
+E                   - /url: /system/secrets
+E               - listitem:
+E                 - link "Reconciliation":
+E                   - /url: /reconciliation
+E               - listitem:
+E                 - link "Audit":
+E                   - /url: /system/audit
+E               - listitem:
+E                 - link "Operational Logs":
+E                   - /url: /system/logs
+E               - listitem:
+E                 - link "Backup & restore":
+E                   - /url: /system/backup
+E               - listitem:
+E                 - link "Third-party notices & licences":
+E                   - /url: /about/notices
+E               - listitem:
+E                 - link "Changelog":
+E                   - /url: /system/changelog
+E               - listitem:
+E                 - link "Licence":
+E                   - /url: /system/licence
+E     - button "Admin Admin"
+E   - main:
+E     - heading "System → KRE installations" [level=1]
+E     - paragraph: Register an existing Katalon Runtime Engine (KRE) installation for executing tests. Select it in a launch to run against it. This page registers installations; it does not install or license KRE.
+E     - heading "Workers" [level=2]
+E     - paragraph:
+E       - text: A
+E       - strong: worker
+E       - text: is the execution process or destination — the machine that runs tests. Runtime connections (below) are the KRE installations used on a worker.
+E     - paragraph:
+E       - strong: "Remote worker installs:"
+E       - text: the bundled installer asks for the controller
+E       - strong: Buildbot PB endpoint — this host's name/IP + port 9989
+E       - text: ", not the https portal URL. Candidates on this controller:"
+E       - code: Dell-7020:9989
+E       - code: 192.168.6.88:9989
+E       - text: — pick the one reachable from the worker host. Worker name + one-time password come from the target record — create the target first, then
+E       - strong: Issue password
+E       - text: under Manage ▾ if the flash banner was missed.
+E     - group: Connection requirements per target type
+E     - table:
+E       - rowgroup:
+E         - row "Name Type OS/arch Slots Status Last check Connection Actions":
+E           - columnheader "Name"
+E           - columnheader "Type"
+E           - columnheader "OS/arch"
+E           - columnheader "Slots"
+E           - columnheader "Status"
+E           - columnheader "Last check"
+E           - columnheader "Connection"
+E           - columnheader "Actions"
+E       - rowgroup:
+E         - 'row "vm-worker workername: bbw-85c2202545204b32bee38f8c4292ec42 Buildbot worker linux/amd64 2 check failed 2026-12-01 12:21 +00:00 master unreachable — buildbot_endpoint is not configured password issued Test"':
+E           - 'cell "vm-worker workername: bbw-85c2202545204b32bee38f8c4292ec42"':
+E             - strong: vm-worker
+E             - text: "workername:"
+E             - code: bbw-85c2202545204b32bee38f8c4292ec42
+E           - cell "Buildbot worker"
+E           - cell "linux/amd64"
+E           - cell "2"
+E           - cell "check failed"
+E           - cell "2026-12-01 12:21 +00:00 master unreachable — buildbot_endpoint is not configured"
+E           - cell "password issued"
+E           - cell "Test":
+E             - button "Test"
+E             - group: Manage ▾
+E             - group: Edit
+E     - group: Add execution target
+E     - heading "Test runtimes" [level=2]
+E     - paragraph:
+E       - strong: Check executable & version
+E       - text: runs a probe on the portal host by default — on a remote worker, the executable must exist on
+E       - emphasis: that
+E       - text: worker; the check does not currently verify remote availability end-to-end.
+E       - strong: Check runner readiness
+E       - text: (Playwright/Cypress) instead submits a probe on the target's own builder under the run account — it verifies Node.js, the framework, the browser, and workspace access, and installs nothing.
+E     - strong: vm-worker
+E     - text: remote unknown Last seen never
+E     - paragraph: No KRE installations on this worker.
+E     - link "Add Runtime (Guided)":
+E       - /url: /system/infrastructure/add-runtime
+E     - text: Guided setup — a runtime names the installed tools to use on a target; adding one never installs software.
+E     - group: Add Runtime (Manual)
+E     - heading "Remote worker installers" [level=2]
+E     - paragraph:
+E       - text: A remote host runs the bundled
+E       - strong: Buildbot worker
+E       - text: — download the offline package for its platform, run it on the remote machine, and enter the controller address, workername, and per-worker password shown when the target was added. The worker connects outbound to the controller — no inbound port on the remote host.
+E     - table:
+E       - rowgroup:
+E         - row "Version Platform Size SHA-256":
+E           - columnheader "Version"
+E           - columnheader "Platform"
+E           - columnheader "Size"
+E           - columnheader "SHA-256"
+E           - columnheader
+E       - rowgroup:
+E         - row "4.3.0 windows/amd64 — offline installer (.exe) 38.3 MB bb26024209a7b615e7cb71a0d099b9d1c3f107b528ff7ac6f78901578ccbca94 Download":
+E           - cell "4.3.0"
+E           - cell "windows/amd64 — offline installer (.exe)"
+E           - cell "38.3 MB"
+E           - cell "bb26024209a7b615e7cb71a0d099b9d1c3f107b528ff7ac6f78901578ccbca94":
+E             - code: bb26024209a7b615e7cb71a0d099b9d1c3f107b528ff7ac6f78901578ccbca94
+E           - cell "Download":
+E             - link "Download":
+E               - /url: /system/infrastructure/buildbot-worker-installer/TestOrchestrator-Buildbot-Worker-Setup-4.3.0-UNSIGNED.exe
+E         - row "4.3.0 linux/amd64 — install script + offline wheels (py3.10–3.12) 25.7 MB d87e77d4b429a207aad791a956ad0afcef8ca47203a5e88fe29e6251fc021f63 Download":
+E           - cell "4.3.0"
+E           - cell "linux/amd64 — install script + offline wheels (py3.10–3.12)"
+E           - cell "25.7 MB"
+E           - cell "d87e77d4b429a207aad791a956ad0afcef8ca47203a5e88fe29e6251fc021f63":
+E             - code: d87e77d4b429a207aad791a956ad0afcef8ca47203a5e88fe29e6251fc021f63
+E           - cell "Download":
+E             - link "Download":
+E               - /url: /system/infrastructure/buildbot-worker-linux/TestOrchestrator-Buildbot-Worker-4.3.0-linux-x86_64.tar.gz
+E         - row "Corresponding source — GPL/LGPL-covered packages inside the installer (TestOrchestrator-Buildbot-Sources-4.3.0.tar.gz, sha256 ae409fe5fd3797d6… ) Source":
+E           - cell "Corresponding source — GPL/LGPL-covered packages inside the installer (TestOrchestrator-Buildbot-Sources-4.3.0.tar.gz, sha256 ae409fe5fd3797d6… )":
+E             - strong: Corresponding source
+E             - text: — GPL/LGPL-covered packages inside the installer (TestOrchestrator-Buildbot-Sources-4.3.0.tar.gz, sha256
+E             - code: ae409fe5fd3797d6…
+E             - text: )
+E           - cell "Source":
+E             - link "Source":
+E               - /url: /system/infrastructure/buildbot-sources/TestOrchestrator-Buildbot-Sources-4.3.0.tar.gz
+E     - paragraph: The installer carries no credentials — workername and password come from the target record at install time. It installs only the execution worker, never the controller, KRE, or a licence.
+________________________ test_probe_runtimes[chromium] _________________________
+tests/e2e-ui/test_06_execution.py:314: in test_probe_runtimes
+    _probe(page, name)
+tests/e2e-ui/test_06_execution.py:131: in _probe
+    txt = page.locator("tr", has_text=name).first.inner_text()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:12447: in inner_text
+    self._sync(self._impl_obj.inner_text(timeout=to_milliseconds(timeout)))
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/locator.py:656: in inner_text
+    return await self._frame.inner_text(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/frame.py:903: in inner_text
+    await self._channel.innerText(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:398: in _mapped
+    return mapper(await awaitable)
+                  ^^^^^^^^^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:387: in finish
+    raise e from None
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:352: in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/utils/zones.py:58: in run_async
+    return await func()
+           ^^^^^^^^^^^^
+E   playwright._impl._errors.TimeoutError: Locator.inner_text: Timeout 30000ms exceeded.
+E   Call log:
+E     - waiting for locator("tr").filter(has_text="robot-worker").first
+_______________ test_katalon_items_discovered_by_sync[chromium] ________________
+tests/e2e-ui/test_06_execution.py:360: in test_katalon_items_discovered_by_sync
+    expect(page.locator("body")).to_contain_text(name)
+E   AssertionError: Locator expected to contain text 'TS1'
+E   Actual value: 
+E   
+E     
+E     
+E       
+E         
+E         TestOrchestrator
+E       
+E         
+E           Dashboard
+E           Projects
+E           Executions
+E           Reports
+E           
+E           
+E             
+E               Admin
+E               
+E                 Settings
+E                 Health & services
+E                 Network & certificates
+E                 Database
+E                 Users
+E                 SSO & authentication
+E                 Workers & runtimes
+E                 Infrastructure
+E                 Credentials
+E                 Reconciliation
+E                 Audit
+E                 Operational Logs
+E                 Backup & restore
+E                 Third-party notices & licences
+E                 Changelog
+E                 Licence
+E               
+E             
+E           
+E           
+E         
+E       
+E       
+E         
+E           
+E             Admin
+E             Admin
+E           
+E           
+E             
+E               
+E                 Theme
+E                 
+E                   System
+E                   Light
+E                   Dark
+E                 
+E               
+E               My account
+E               About
+E             
+E             
+E               
+E                 
+E                 Sign out
+E               
+E             
+E           
+E         
+E       
+E     
+E     
+E     
+E       
+E   VM-E2E
+E   host-server/VM-worker acceptance
+E   
+E     
+E   
+E   
+E   
+E     
+E     
+E     
+E     
+E     
+E     
+E     
+E     
+E     
+E     
+E     
+E     
+E       Dashboard
+E       Analytics
+E       Releases
+E       Test
+E       Schedules-Executions
+E       Inventory
+E       Git bindings
+E       Results & Artifacts
+E       
+E       Access
+E       
+E     
+E   
+E   
+E   
+E   
+E     Dashboard
+E     
+E       
+E       Since (UTC)
+E         
+E       Apply
+E     
+E     
+E       0executions
+E       0passed
+E       0failed
+E       0running
+E       0queued
+E       0%pass rate (of finished)
+E     
+E     
+E     
+E       
+E       
+E       
+E         
+E         
+E         18
+E       
+E       
+E         
+E         
+E         19
+E       
+E       
+E         
+E         
+E         20
+E       
+E       
+E         
+E         
+E         21
+E       
+E       
+E         
+E         
+E         22
+E       
+E       
+E         
+E         
+E         23
+E       
+E       
+E         
+E         
+E         24
+E       
+E       
+E         
+E         
+E         25
+E       
+E       
+E         
+E         
+E         26
+E       
+E       
+E         
+E         
+E         27
+E       
+E       
+E         
+E         
+E         28
+E       
+E       
+E         
+E         
+E         29
+E       
+E       
+E         
+E         
+E         30
+E       
+E       
+E         
+E         
+E         01
+E       
+E     
+E     
+E       passed
+E       failed
+E     
+E     
+E     
+E     Report ops: 3 pending,
+E       0 failed —
+E       review
+E     
+E     No executions yet.
+E     current state — Inventory: 0 cases ·
+E       0 suites ·
+E       0 collections
+E       · synced
+E         —
+E         · pending
+E     
+E       Releases
+E         View all releases
+E       Current release state — not date-filtered.
+E         0 active · 0 overdue · 0 undated
+E       
+E       
+E       
+E       No active releases.
+E         Create a release to track testing scope and progress.
+E       
+E     
+E   
+E   
+E     
+E       
+E       Tree
+E       
+E       Test Cases
+E       
+E       Test Suites
+E       
+E       Test Collections
+E       
+E     
+E     
+E       
+E         
+E         
+E         
+E         Repositories
+E         All repositories
+E         
+E         vm-bind
+E         
+E       
+E       
+E         
+E           
+E           
+E           
+E           
+E           Apply
+E         
+E   
+E         
+E         
+E           
+E           
+E           
+E             
+E             
+E             
+E             No suites or
+E               collections discovered — connect a source repository and sync
+E               inventory.
+E             
+E           
+E           Read-only repository inventory. Entries
+E             marked repo are repository-defined and
+E             refreshed on sync. stale members
+E             no longer resolve in the current inventory — they are kept, not
+E             dropped. Granularity labels are per-framework (Cypress is
+E             file-level only).
+E         
+E         
+E   
+E         
+E   
+E   
+E       
+E     
+E   
+E   
+E   
+E   
+E     Schedules
+E     No schedules.
+E     
+E     
+E       Create schedule
+E       
+E         
+E         Schedule name 
+E         Target Suite
+E         Target type
+E           
+E             Test suite
+E             Test suite collection
+E             Selection from discovery
+E             Plan
+E           
+E           Katalon schedules can target a
+E             test suite, a test suite collection, or a plan — same as a manual
+E             run. Other frameworks target a discovery selection or a plan.
+E         Targets
+E           
+E         
+E           
+E             
+E               Available
+E               
+E             
+E             No matching cases
+E           
+E           
+E             →
+E             ←
+E           
+E           
+E             
+E               Selected 0
+E             
+E             No cases selected
+E           
+E         
+E           Repository suites/collections — each
+E             runs through the configured profile/worker/runtime.
+E           
+E         
+E         What to schedule
+E           Katalon
+E           Only frameworks this project
+E             actually has are listed. Selecting a target below sets the
+E             framework from it.
+E         Kind OnceRepeating
+E         First run (UTC, YYYY-MM-DD HH:MM) 
+E           Schedule execution zone is UTC — the
+E             schedule fires at the entered UTC instant regardless of your
+E             display preference (UTC); upcoming runs on this
+E             page are shown in UTC.
+E         Every N minutes 
+E           60 runs every hour,
+E             1440 runs once a day.
+E         Execution profile
+E           
+E           default, or a profile
+E             name such as staging.
+E         Browser
+E           ChromeChrome (headless)FirefoxFirefox (headless)EdgeEdge (legacy)Safariframework default (Playwright/Cypress)chromiumfirefoxwebkit (Playwright)chrome (Cypress)edge (Cypress)electron (Cypress)
+E           Katalon runs use the KRE browser
+E             list; Cypress/Playwright use the framework values
+E             (chromium, firefox, …) or
+E             framework default.
+E         Remote WebDriver URL
+E           
+E           e.g.
+E             http://selenium-hub:4444/wd/hub.
+E         WebDriver driver type
+E           
+E             —
+E             Selenium
+E             Appium
+E           
+E           Accepted values for KRE remote
+E             execution: Selenium or Appium.
+E         Keyword expression (-k)
+E           
+E           pytest -k expression, e.g.
+E             test_login and not slow.
+E         Marker expression (-m)
+E           
+E           pytest -m expression, e.g.
+E             smoke and not flaky.
+E         Test name
+E           
+E           Exact test name, e.g.
+E             Valid Login.
+E         Include tags
+E           
+E           Comma-separated tags, e.g.
+E             smoke,regression.
+E         Exclude tags
+E           
+E           Comma-separated tags, e.g.
+E             slow,known-failure.
+E         Test path pattern
+E           
+E           Run only test files matching this
+E             pattern. Example: tests/api/.
+E         Test name pattern
+E           
+E           Run only tests whose name matches.
+E             Example: login.
+E         Collection
+E           
+E           The collection file to run. Example:
+E             collections/api-smoke.postman_collection.json.
+E         Environment
+E           
+E           The environment file or name. Example:
+E             environments/staging.postman_environment.json.
+E         Folder
+E           
+E           Run only one folder of the collection.
+E             Example: Login.
+E         Iteration count
+E           
+E           How many times to run the collection.
+E             Example: 1.
+E         Collection folder
+E           
+E           The folder to run. Example:
+E             api-tests/auth.
+E         Environment
+E           
+E           The environment name. Example:
+E             staging.
+E         Tags
+E           
+E           Run only requests with these tags.
+E             Example: smoke.
+E         Runner Auto — first eligiblevm-worker (linux/amd64)vm-ssh (linux/amd64)ui-offline-worker (linux/amd64)
+E           Auto picks the first eligible
+E             runner. Choose one to pin it.
+E         KRE installation Auto — compatible on runnerkre-worker (unknown ver)kre-ssh (unknown ver)robot-worker (unknown ver)robot-ssh (unknown ver)pytest-worker (unknown ver)pytest-ssh (unknown ver)pw-worker (unknown ver)pw-ssh (unknown ver)cy-worker (unknown ver)cy-ssh (unknown ver)
+E           Auto picks a compatible
+E             installation on the runner.
+E         Timeout (seconds) 
+E           3600 is one hour.
+E             For a collection the timeout applies to the whole collection run.
+E         Dependency prepare (npm ci) On — npm ci before the run (default)Off — deps pre-installed on target
+E           Node.js frameworks only:
+E             npm ci installs locked project dependencies before
+E             the run (runs install scripts on the target; needs
+E             package-lock.json). Choose Off when deps are pre-installed on
+E             the runner.
+E         Overlap Allow overlapSkip if previous run active
+E           “Allow overlap” starts a new run even
+E             if the last one is still running. “Skip” does not. A collection
+E             counts as one run.
+E         Apply
+E         Cancel
+E       
+E     
+E     
+E   
+E   
+E   
+E   
+E     Releases
+E     No releases yet.
+E     
+E     
+E       Create release
+E       
+E         
+E         Name
+E         Description
+E         Start date
+E         Target end date
+E         Apply
+E         Cancel
+E       
+E     
+E     
+E   
+E   
+E   
+E   
+E     Recent executions
+E       
+E       Import results…
+E       
+E     No executions yet.
+E   
+E   
+E   
+E   
+E     
+E     Katalon inventory — read-only source discovery
+E     Separate from Git evidence export; does not import
+E       historical executions.
+E     
+E       Root .
+E       · fetched —
+E       · discovered —
+E       · status pending
+E     
+E     
+E     
+E     No inventory discovered yet — sync a source
+E       binding to populate it.
+E     
+E     
+E   
+E   
+E   
+E   
+E     Git bindings — source repos, read-only
+E     
+E     
+E       NameURLRefSynced SHA
+E                  StatusFramework projects
+E       
+E         
+E         
+E           vm-bindfile:///tmp/to-fixture-repo
+E           master—
+E           never-synced
+E           
+E             —
+E             
+E             Add framework project
+E             
+E           
+E           
+E             
+E             
+E             
+E               
+E               Sync
+E             
+E             Edit
+E               
+E                 
+E                 Name
+E                   
+E                 URL
+E                   
+E                 Ref / branch
+E                   
+E                 
+E                   
+E                     
+E                     Source authoring (edit native definitions)
+E                   Write access to native definitions.
+E                 
+E                   
+E                     
+E                     Report write-back (publish execution reports)
+E                   Allows commit+push of reports to
+E                   file:///tmp/to-fixture-repo on ref master — disabled by default.
+E                 Subdirectory
+E                   
+E                 Project root (.prj)
+E                   
+E                 Credential ref
+E                   
+E                 
+E                 Apply
+E                 Cancel
+E               
+E             
+E             
+E           
+E         
+E         
+E       
+E     
+E     
+E     
+E     
+E       Add new binding
+E       
+E         
+E         Name 
+E         Repository URL or path 
+E         Ref (branch/tag) 
+E         Subdirectory 
+E         .prj path 
+E         Credential reference 
+E         
+E            Source authoring (edit native
+E                  definitions)
+E           Checked by default for a new binding;
+E           deselect to keep it read-only.
+E         
+E            Report
+E                  write-back (publish execution reports)
+E           Unchecked by default — only enable for a
+E           repository that should receive report commits on its ref.
+E         Create binding
+E       
+E     
+E     
+E   
+E   
+E   
+E   
+E   
+E   
+E     Access
+E     Access = role permits the action AND user is assigned
+E      to this project. Membership never grants capabilities beyond
+E      the user's existing role — the checkbox scopes visibility only.
+E      Changes take effect on the user's next protected request.
+E   
+E     
+E     
+E       Select all
+E       Clear
+E     
+E     
+E       AssignedUserRoleStatus
+E       
+E         
+E         
+E           
+E           Admin — All projects
+E             through Administrator role
+E           
+E         
+E         
+E         
+E           
+E           
+E           ui-tester
+E           Tester
+E           active
+E           
+E         
+E         
+E       
+E     
+E     Save access
+E   
+E   
+E   
+E   
+E   
+E     Results & Artifacts — durable storage
+E     Primary storage keeps your
+E     results and files available after the worker is removed.
+E     Execution metadata, parsed results, and artifact references live
+E     in the database; file bytes go to the project's active
+E     destination. New destinations apply to new executions — historical
+E     artifacts keep their original store reference and stay
+E     retrievable. Staged workspace copies are cleanup-eligible only
+E     after a stored copy verifies.
+E     Git publication is optional and
+E     does not replace primary storage — a publication failure does not
+E     mean the tests failed. Per-execution publication status is shown
+E     separately on each execution.
+E   
+E     Destinations
+E     
+E     Effective destination for new runs:
+E       none configured — artifacts stay in the
+E       execution workspace (historical default).
+E     
+E       NameKindConfiguration
+E         ValidatedStatus
+E       
+E       No store configured —
+E         artifacts stay in the execution workspace (historical default).
+E         
+E       
+E   
+E     
+E     
+E       Add storage
+E     A storage destination tells TestOrchestrator where
+E     to keep result files after runs finish. Adding a destination does
+E     not install software, mount shares, create buckets, or change host
+E     permissions.
+E     
+E       
+E   
+E       
+E         Step 1 — Choose storage type
+E         
+E           
+E             
+E             
+E               Local folder
+E               A folder on the TestOrchestrator
+E               storage host — not a path on your laptop or a worker's
+E               temporary checkout.
+E           
+E           
+E             
+E             
+E               Mounted network folder
+E               An existing mount on the storage
+E               host. This does not mount a share or change host
+E               permissions.
+E           
+E           
+E             
+E             
+E               Object storage (cloud)
+E               A cloud object-storage destination
+E               — pick the provider below; each provider uses its real
+E               API.
+E           
+E         
+E       
+E   
+E       
+E         Step 2 — Configure destination
+E         Display name
+E           
+E   
+E         
+E           Storage folder
+E             
+E             Absolute path on the TestOrchestrator
+E             host. The application's storage process must have
+E             permission to use it, and it must sit inside the
+E             administrator-approved roots list.
+E           Subdirectory (optional)
+E             
+E         
+E   
+E         
+E           Mounted folder
+E             
+E             Enter an existing mounted folder. If
+E             the mount is missing or unwritable you will get an
+E             actionable error — nothing is mounted or changed
+E             automatically.
+E           Subdirectory (optional)
+E             
+E         
+E   
+E         
+E           Object Storage Provider
+E             
+E               Amazon S3
+E               Microsoft Azure Blob Storage
+E               Google Cloud Storage
+E               Other (Manual)
+E             
+E             The provider chooses the API —
+E               Amazon/Other use the S3 protocol, Azure uses the Blob
+E               REST API, Google uses Cloud Storage's documented
+E               XML interoperability mode.
+E   
+E           
+E             
+E               Bucket
+E                 
+E               Region
+E                 
+E               Key prefix (optional)
+E                 
+E               Credential reference
+E                 
+E                 Holds AWS access/secret key as
+E                   access_key:secret_key — never the
+E                   value itself.
+E               Endpoint override (advanced, optional)
+E                 
+E               Custom CA bundle (optional)
+E                 
+E             
+E           
+E   
+E           
+E             
+E               Service endpoint
+E                 
+E                 Azure Blob Storage endpoint —
+E                   not an S3 URL; Azure has no native S3 API.
+E               Container
+E                 
+E               Blob prefix (optional)
+E                 
+E               Authentication
+E                 
+E                   Account key (Shared Key)
+E                   SAS token
+E                 
+E               Credential reference
+E                 
+E                 Account key: the base64 key (or
+E                   account:key). SAS: the token without
+E                   the leading ?. Values stay masked —
+E                   never in URLs, previews, or logs.
+E             
+E           
+E   
+E           
+E             
+E               Bucket
+E                 
+E               Key prefix (optional)
+E                 
+E               Credential reference
+E                 
+E                 Google Cloud Storage
+E                   interoperability mode: HMAC
+E                   access/secret keys (access_key:secret_key)
+E                   against storage.googleapis.com. Service-
+E                   account/JSON API auth is not supported by this
+E                   mode.
+E             
+E           
+E   
+E           
+E             
+E               Endpoint (compatible services)
+E                 
+E               Bucket
+E                 
+E               Key prefix (optional)
+E                 
+E                 The prefix groups TestOrchestrator
+E                 files inside the bucket. It is not a local filesystem
+E                 path.
+E               Region (if required)
+E                 
+E               Credential reference
+E                 
+E                 Credentials stay masked and
+E                 reference-based — never embedded in endpoints, previews,
+E                 or logs.
+E                path-style
+E                 addressing (some S3-compatible services)
+E               Custom CA bundle
+E                 (optional)
+E                 
+E                 PEM file on the TestOrchestrator
+E                 host, inside an administrator-approved storage root.
+E                 TLS verification is always on — this only changes
+E                 which certificate authority is trusted.
+E             
+E           
+E         
+E       
+E   
+E       
+E         Step 3 — Access scope
+E         This destination is scoped to project
+E         VM-E2E. Only this project's new
+E         executions write to it.
+E       
+E   
+E       
+E         Step 4 — Test connection, then save
+E         The check creates a small temporary file or
+E         object, reads it back, verifies it, and deletes it. It does
+E         not modify existing results, create buckets, mount shares, or
+E         change permissions.
+E         
+E           
+E             Test connection
+E           
+E             Save destination
+E           
+E             Cancel
+E       
+E     
+E     
+E     
+E     
+E   
+E     Artifact capture
+E     These are collection
+E     permissions — they control which generated files
+E     TestOrchestrator transfers and retains. They do
+E     not guarantee a framework will produce those
+E     files, and they do not prevent a framework from generating them
+E     on the worker (generation is a framework setting). The policy is
+E     snapshotted into each execution; changing it affects new runs
+E     only. Excluded files stay recorded in the evidence manifest.
+E     Broad checkout-directory uploads remain prohibited.
+E     
+E     
+E       
+E       
+E       
+E          Structured test reports (JUnit, framework JSON)
+E         always collected —
+E           required — machine-readable results are the ingestion contract
+E         
+E       
+E       
+E       
+E          Execution logs
+E         ⚠ logs may contain credentials or personal data
+E       
+E       
+E       
+E          Screenshots
+E         ⚠ may capture credentials or personal data on screen
+E       
+E       
+E       
+E          Videos
+E         ⚠ may capture credentials or personal data on screen
+E       
+E       
+E       
+E          Traces (HAR / network captures)
+E         ⚠ traces can contain raw API traffic incl. headers and secrets
+E       
+E       
+E       
+E          HTML reports
+E         
+E       
+E       
+E       
+E          Coverage data
+E         
+E       
+E       
+E       
+E          Explicitly permitted additional files
+E         ⚠ broad checkout uploads remain prohibited
+E       
+E       
+E       
+E         Save capture policy
+E     
+E     
+E   
+E     Retention
+E     Artifact files and execution metadata have
+E     separate retention policies. Operational logs use
+E     their own setting (30 days) — untouched
+E     here. The clock starts when an execution reaches a terminal
+E     state; active runs, in-flight transfers, and unverified
+E     staged-only files are never deleted by cleanup. Policy changes
+E     apply to existing eligible records, not only new runs.
+E     
+E       DomainKeep forSource
+E       Artifact files
+E           forever
+E           global (forever)
+E       Execution metadata + summaries
+E           forever
+E           global (forever)
+E     
+E     
+E     
+E       
+E       
+E         Artifact files — days
+E           (empty = inherit global)
+E           
+E         Execution metadata +
+E           summaries — days
+E           
+E       
+E       Example: keep artifact files for 30
+E       days and execution summaries for 180 days — example values only,
+E       not defaults.
+E       
+E         Save retention policy
+E       
+E     
+E     
+E       
+E         Preview cleanup
+E     
+E     
+E     
+E       
+E         Run cleanup now
+E     
+E     
+E     Git publication is a separate retention domain:
+E     published reports live in the destination repository and are not
+E     removed by artifact cleanup — Git history is never rewritten.
+E     
+E   
+E     Optional — Git publication
+E     Publishing copies explicitly selected
+E     reports to a Git repository. It is optional, independent of
+E     primary storage, and never implies test success or failure.
+E     Source changes, snapshots, environment exports, and raw
+E     sensitive API traffic are excluded by default. Publication status
+E     is shown per execution, separately from durable storage.
+E   
+E   
+E   
+E   
+E   
+E   
+E   
+E   
+E     
+E       
+E         New Test Suite
+E         ×
+E       
+E       
+E         
+E         
+E         
+E         
+E           
+E           Suite name
+E             
+E           Test cases
+E             
+E         
+E           
+E             
+E               Available
+E               
+E             
+E             No matching cases
+E           
+E           
+E             →
+E             ←
+E           
+E           
+E             
+E               Selected 0
+E             
+E             No cases selected
+E           
+E         
+E         
+E         
+E           Cancel
+E           Create and configure
+E         
+E       
+E     
+E   
+E   
+E   
+E     
+E       
+E         New Test Collection
+E         ×
+E       
+E       
+E         
+E         
+E         
+E         
+E           
+E           Collection name
+E             
+E           Member suites
+E             
+E         
+E           
+E             
+E               Available
+E               
+E             
+E             No matching cases
+E           
+E           
+E             →
+E             ←
+E           
+E           
+E             
+E               Selected 0
+E             
+E             No cases selected
+E           
+E         
+E           
+E           Advanced — per-member config
+E             Ordered suite entries with per-entry
+E               runEnabled / profileName / runConfigurationId — edit in the
+E               draft after creation; repeated suites keep independent
+E               settings.
+E         
+E         
+E           Cancel
+E           Create and configure
+E         
+E       
+E     
+E   
+E   
+E   
+E   
+E     
+E   
+E   
+E   
+E   
+E     
+E       
+E       
+E     
+E       
+E       
+E     
+E     About TestOrchestrator
+E     
+E       Application
+E       TestOrchestrator
+E       Company
+E       IT-Space Kft.
+E       Homepage
+E       
+E         https://it-space.info (opens in a new tab)
+E       
+E       Version
+E       2.8.0rc1
+E       Build
+E       71e0f325
+E       
+E     
+E     
+E       Third-party notices and licences
+E       
+E       System → Changelog
+E       
+E     
+E     
+E     
+E       Close
+E     
+E     
+E   
+E     
+E   
+E   
+E   
+E   
+E   
+E   
+E    
+E   Call log:
+E     - Expect "to_contain_text" locator("body") with timeout 5000ms
+E     - waiting for locator("body")
+E       14 × locator resolved to <body>…</body>
+E          - unexpected value "
+E   
+E     
+E     
+E       
+E         
+E         TestOrchestrator
+E       
+E         
+E           Dashboard
+E           Projects
+E           Executions
+E           Reports
+E           
+E           
+E             
+E               Admin
+E               
+E                 Settings
+E                 Health & services
+E                 Network & certificates
+E                 Database
+E                 Users
+E                 SSO & authentication
+E                 Workers & runtimes
+E                 Infrastructure
+E                 Credentials
+E                 Reconciliation
+E                 Audit
+E                 Operational Logs
+E                 Backup & restore
+E                 Third-party notices & licences
+E                 Changelog
+E                 Licence
+E               
+E             
+E           
+E           
+E         
+E       
+E       
+E         
+E           
+E             Admin
+E             Admin
+E           
+E           
+E             
+E               
+E                 Theme
+E                 
+E                   System
+E                   Light
+E                   Dark
+E                 
+E               
+E               My account
+E               About
+E             
+E             
+E               
+E                 
+E                 Sign out
+E               
+E             
+E           
+E         
+E       
+E     
+E     
+E     
+E       
+E   VM-E2E
+E   host-server/VM-worker acceptance
+E   
+E     
+E   
+E   
+E   
+E     
+E     
+E     
+E     
+E     
+E     
+E     
+E     
+E     
+E     
+E     
+E     
+E       Dashboard
+E       Analytics
+E       Releases
+E       Test
+E       Schedules-Executions
+E       Inventory
+E       Git bindings
+E       Results & Artifacts
+E       
+E       Access
+E       
+E     
+E   
+E   
+E   
+E   
+E     Dashboard
+E     
+E       
+E       Since (UTC)
+E         
+E       Apply
+E     
+E     
+E       0executions
+E       0passed
+E       0failed
+E       0running
+E       0queued
+E       0%pass rate (of finished)
+E     
+E     
+E     
+E       
+E       
+E       
+E         
+E         
+E         18
+E       
+E       
+E         
+E         
+E         19
+E       
+E       
+E         
+E         
+E         20
+E       
+E       
+E         
+E         
+E         21
+E       
+E       
+E         
+E         
+E         22
+E       
+E       
+E         
+E         
+E         23
+E       
+E       
+E         
+E         
+E         24
+E       
+E       
+E         
+E         
+E         25
+E       
+E       
+E         
+E         
+E         26
+E       
+E       
+E         
+E         
+E         27
+E       
+E       
+E         
+E         
+E         28
+E       
+E       
+E         
+E         
+E         29
+E       
+E       
+E         
+E         
+E         30
+E       
+E       
+E         
+E         
+E         01
+E       
+E     
+E     
+E       passed
+E       failed
+E     
+E     
+E     
+E     Report ops: 3 pending,
+E       0 failed —
+E       review
+E     
+E     No executions yet.
+E     current state — Inventory: 0 cases ·
+E       0 suites ·
+E       0 collections
+E       · synced
+E         —
+E         · pending
+E     
+E       Releases
+E         View all releases
+E       Current release state — not date-filtered.
+E         0 active · 0 overdue · 0 undated
+E       
+E       
+E       
+E       No active releases.
+E         Create a release to track testing scope and progress.
+E       
+E     
+E   
+E   
+E     
+E       
+E       Tree
+E       
+E       Test Cases
+E       
+E       Test Suites
+E       
+E       Test Collections
+E       
+E     
+E     
+E       
+E         
+E         
+E         
+E         Repositories
+E         All repositories
+E         
+E         vm-bind
+E         
+E       
+E       
+E         
+E           
+E           
+E           
+E           
+E           Apply
+E         
+E   
+E         
+E         
+E           
+E           
+E           
+E             
+E             
+E             
+E             No suites or
+E               collections discovered — connect a source repository and sync
+E               inventory.
+E             
+E           
+E           Read-only repository inventory. Entries
+E             marked repo are repository-defined and
+E             refreshed on sync. stale members
+E             no longer resolve in the current inventory — they are kept, not
+E             dropped. Granularity labels are per-framework (Cypress is
+E             file-level only).
+E         
+E         
+E   
+E         
+E   
+E   
+E       
+E     
+E   
+E   
+E   
+E   
+E     Schedules
+E     No schedules.
+E     
+E     
+E       Create schedule
+E       
+E         
+E         Schedule name 
+E         Target Suite
+E         Target type
+E           
+E             Test suite
+E             Test suite collection
+E             Selection from discovery
+E             Plan
+E           
+E           Katalon schedules can target a
+E             test suite, a test suite collection, or a plan — same as a manual
+E             run. Other frameworks target a discovery selection or a plan.
+E         Targets
+E           
+E         
+E           
+E             
+E               Available
+E               
+E             
+E             No matching cases
+E           
+E           
+E             →
+E             ←
+E           
+E           
+E             
+E               Selected 0
+E             
+E             No cases selected
+E           
+E         
+E           Repository suites/collections — each
+E             runs through the configured profile/worker/runtime.
+E           
+E         
+E         What to schedule
+E           Katalon
+E           Only frameworks this project
+E             actually has are listed. Selecting a target below sets the
+E             framework from it.
+E         Kind OnceRepeating
+E         First run (UTC, YYYY-MM-DD HH:MM) 
+E           Schedule execution zone is UTC — the
+E             schedule fires at the entered UTC instant regardless of your
+E             display preference (UTC); upcoming runs on this
+E             page are shown in UTC.
+E         Every N minutes 
+E           60 runs every hour,
+E             1440 runs once a day.
+E         Execution profile
+E           
+E           default, or a profile
+E             name such as staging.
+E         Browser
+E           ChromeChrome (headless)FirefoxFirefox (headless)EdgeEdge (legacy)Safariframework default (Playwright/Cypress)chromiumfirefoxwebkit (Playwright)chrome (Cypress)edge (Cypress)electron (Cypress)
+E           Katalon runs use the KRE browser
+E             list; Cypress/Playwright use the framework values
+E             (chromium, firefox, …) or
+E             framework default.
+E         Remote WebDriver URL
+E           
+E           e.g.
+E             http://selenium-hub:4444/wd/hub.
+E         WebDriver driver type
+E           
+E             —
+E             Selenium
+E             Appium
+E           
+E           Accepted values for KRE remote
+E             execution: Selenium or Appium.
+E         Keyword expression (-k)
+E           
+E           pytest -k expression, e.g.
+E             test_login and not slow.
+E         Marker expression (-m)
+E           
+E           pytest -m expression, e.g.
+E             smoke and not flaky.
+E         Test name
+E           
+E           Exact test name, e.g.
+E             Valid Login.
+E         Include tags
+E           
+E           Comma-separated tags, e.g.
+E             smoke,regression.
+E         Exclude tags
+E           
+E           Comma-separated tags, e.g.
+E             slow,known-failure.
+E         Test path pattern
+E           
+E           Run only test files matching this
+E             pattern. Example: tests/api/.
+E         Test name pattern
+E           
+E           Run only tests whose name matches.
+E             Example: login.
+E         Collection
+E           
+E           The collection file to run. Example:
+E             collections/api-smoke.postman_collection.json.
+E         Environment
+E           
+E           The environment file or name. Example:
+E             environments/staging.postman_environment.json.
+E         Folder
+E           
+E           Run only one folder of the collection.
+E             Example: Login.
+E         Iteration count
+E           
+E           How many times to run the collection.
+E             Example: 1.
+E         Collection folder
+E           
+E           The folder to run. Example:
+E             api-tests/auth.
+E         Environment
+E           
+E           The environment name. Example:
+E             staging.
+E         Tags
+E           
+E           Run only requests with these tags.
+E             Example: smoke.
+E         Runner Auto — first eligiblevm-worker (linux/amd64)vm-ssh (linux/amd64)ui-offline-worker (linux/amd64)
+E           Auto picks the first eligible
+E             runner. Choose one to pin it.
+E         KRE installation Auto — compatible on runnerkre-worker (unknown ver)kre-ssh (unknown ver)robot-worker (unknown ver)robot-ssh (unknown ver)pytest-worker (unknown ver)pytest-ssh (unknown ver)pw-worker (unknown ver)pw-ssh (unknown ver)cy-worker (unknown ver)cy-ssh (unknown ver)
+E           Auto picks a compatible
+E             installation on the runner.
+E         Timeout (seconds) 
+E           3600 is one hour.
+E             For a collection the timeout applies to the whole collection run.
+E         Dependency prepare (npm ci) On — npm ci before the run (default)Off — deps pre-installed on target
+E           Node.js frameworks only:
+E             npm ci installs locked project dependencies before
+E             the run (runs install scripts on the target; needs
+E             package-lock.json). Choose Off when deps are pre-installed on
+E             the runner.
+E         Overlap Allow overlapSkip if previous run active
+E           “Allow overlap” starts a new run even
+E             if the last one is still running. “Skip” does not. A collection
+E             counts as one run.
+E         Apply
+E         Cancel
+E       
+E     
+E     
+E   
+E   
+E   
+E   
+E     Releases
+E     No releases yet.
+E     
+E     
+E       Create release
+E       
+E         
+E         Name
+E         Description
+E         Start date
+E         Target end date
+E         Apply
+E         Cancel
+E       
+E     
+E     
+E   
+E   
+E   
+E   
+E     Recent executions
+E       
+E       Import results…
+E       
+E     No executions yet.
+E   
+E   
+E   
+E   
+E     
+E     Katalon inventory — read-only source discovery
+E     Separate from Git evidence export; does not import
+E       historical executions.
+E     
+E       Root .
+E       · fetched —
+E       · discovered —
+E       · status pending
+E     
+E     
+E     
+E     No inventory discovered yet — sync a source
+E       binding to populate it.
+E     
+E     
+E   
+E   
+E   
+E   
+E     Git bindings — source repos, read-only
+E     
+E     
+E       NameURLRefSynced SHA
+E                  StatusFramework projects
+E       
+E         
+E         
+E           vm-bindfile:///tmp/to-fixture-repo
+E           master—
+E           never-synced
+E           
+E             —
+E             
+E             Add framework project
+E             
+E           
+E           
+E             
+E             
+E             
+E               
+E               Sync
+E             
+E             Edit
+E               
+E                 
+E                 Name
+E                   
+E                 URL
+E                   
+E                 Ref / branch
+E                   
+E                 
+E                   
+E                     
+E                     Source authoring (edit native definitions)
+E                   Write access to native definitions.
+E                 
+E                   
+E                     
+E                     Report write-back (publish execution reports)
+E                   Allows commit+push of reports to
+E                   file:///tmp/to-fixture-repo on ref master — disabled by default.
+E                 Subdirectory
+E                   
+E                 Project root (.prj)
+E                   
+E                 Credential ref
+E                   
+E                 
+E                 Apply
+E                 Cancel
+E               
+E             
+E             
+E           
+E         
+E         
+E       
+E     
+E     
+E     
+E     
+E       Add new binding
+E       
+E         
+E         Name 
+E         Repository URL or path 
+E         Ref (branch/tag) 
+E         Subdirectory 
+E         .prj path 
+E         Credential reference 
+E         
+E            Source authoring (edit native
+E                  definitions)
+E           Checked by default for a new binding;
+E           deselect to keep it read-only.
+E         
+E            Report
+E                  write-back (publish execution reports)
+E           Unchecked by default — only enable for a
+E           repository that should receive report commits on its ref.
+E         Create binding
+E       
+E     
+E     
+E   
+E   
+E   
+E   
+E   
+E   
+E     Access
+E     Access = role permits the action AND user is assigned
+E      to this project. Membership never grants capabilities beyond
+E      the user's existing role — the checkbox scopes visibility only.
+E      Changes take effect on the user's next protected request.
+E   
+E     
+E     
+E       Select all
+E       Clear
+E     
+E     
+E       AssignedUserRoleStatus
+E       
+E         
+E         
+E           
+E           Admin — All projects
+E             through Administrator role
+E           
+E         
+E         
+E         
+E           
+E           
+E           ui-tester
+E           Tester
+E           active
+E           
+E         
+E         
+E       
+E     
+E     Save access
+E   
+E   
+E   
+E   
+E   
+E     Results & Artifacts — durable storage
+E     Primary storage keeps your
+E     results and files available after the worker is removed.
+E     Execution metadata, parsed results, and artifact references live
+E     in the database; file bytes go to the project's active
+E     destination. New destinations apply to new executions — historical
+E     artifacts keep their original store reference and stay
+E     retrievable. Staged workspace copies are cleanup-eligible only
+E     after a stored copy verifies.
+E     Git publication is optional and
+E     does not replace primary storage — a publication failure does not
+E     mean the tests failed. Per-execution publication status is shown
+E     separately on each execution.
+E   
+E     Destinations
+E     
+E     Effective destination for new runs:
+E       none configured — artifacts stay in the
+E       execution workspace (historical default).
+E     
+E       NameKindConfiguration
+E         ValidatedStatus
+E       
+E       No store configured —
+E         artifacts stay in the execution workspace (historical default).
+E         
+E       
+E   
+E     
+E     
+E       Add storage
+E     A storage destination tells TestOrchestrator where
+E     to keep result files after runs finish. Adding a destination does
+E     not install software, mount shares, create buckets, or change host
+E     permissions.
+E     
+E       
+E   
+E       
+E         Step 1 — Choose storage type
+E         
+E           
+E             
+E             
+E               Local folder
+E               A folder on the TestOrchestrator
+E               storage host — not a path on your laptop or a worker's
+E               temporary checkout.
+E           
+E           
+E             
+E             
+E               Mounted network folder
+E               An existing mount on the storage
+E               host. This does not mount a share or change host
+E               permissions.
+E           
+E           
+E             
+E             
+E               Object storage (cloud)
+E               A cloud object-storage destination
+E               — pick the provider below; each provider uses its real
+E               API.
+E           
+E         
+E       
+E   
+E       
+E         Step 2 — Configure destination
+E         Display name
+E           
+E   
+E         
+E           Storage folder
+E             
+E             Absolute path on the TestOrchestrator
+E             host. The application's storage process must have
+E             permission to use it, and it must sit inside the
+E             administrator-approved roots list.
+E           Subdirectory (optional)
+E             
+E         
+E   
+E         
+E           Mounted folder
+E             
+E             Enter an existing mounted folder. If
+E             the mount is missing or unwritable you will get an
+E             actionable error — nothing is mounted or changed
+E             automatically.
+E           Subdirectory (optional)
+E             
+E         
+E   
+E         
+E           Object Storage Provider
+E             
+E               Amazon S3
+E               Microsoft Azure Blob Storage
+E               Google Cloud Storage
+E               Other (Manual)
+E             
+E             The provider chooses the API —
+E               Amazon/Other use the S3 protocol, Azure uses the Blob
+E               REST API, Google uses Cloud Storage's documented
+E               XML interoperability mode.
+E   
+E           
+E             
+E               Bucket
+E                 
+E               Region
+E                 
+E               Key prefix (optional)
+E                 
+E               Credential reference
+E                 
+E                 Holds AWS access/secret key as
+E                   access_key:secret_key — never the
+E                   value itself.
+E               Endpoint override (advanced, optional)
+E                 
+E               Custom CA bundle (optional)
+E                 
+E             
+E           
+E   
+E           
+E             
+E               Service endpoint
+E                 
+E                 Azure Blob Storage endpoint —
+E                   not an S3 URL; Azure has no native S3 API.
+E               Container
+E                 
+E               Blob prefix (optional)
+E                 
+E               Authentication
+E                 
+E                   Account key (Shared Key)
+E                   SAS token
+E                 
+E               Credential reference
+E                 
+E                 Account key: the base64 key (or
+E                   account:key). SAS: the token without
+E                   the leading ?. Values stay masked —
+E                   never in URLs, previews, or logs.
+E             
+E           
+E   
+E           
+E             
+E               Bucket
+E                 
+E               Key prefix (optional)
+E                 
+E               Credential reference
+E                 
+E                 Google Cloud Storage
+E                   interoperability mode: HMAC
+E                   access/secret keys (access_key:secret_key)
+E                   against storage.googleapis.com. Service-
+E                   account/JSON API auth is not supported by this
+E                   mode.
+E             
+E           
+E   
+E           
+E             
+E               Endpoint (compatible services)
+E                 
+E               Bucket
+E                 
+E               Key prefix (optional)
+E                 
+E                 The prefix groups TestOrchestrator
+E                 files inside the bucket. It is not a local filesystem
+E                 path.
+E               Region (if required)
+E                 
+E               Credential reference
+E                 
+E                 Credentials stay masked and
+E                 reference-based — never embedded in endpoints, previews,
+E                 or logs.
+E                path-style
+E                 addressing (some S3-compatible services)
+E               Custom CA bundle
+E                 (optional)
+E                 
+E                 PEM file on the TestOrchestrator
+E                 host, inside an administrator-approved storage root.
+E                 TLS verification is always on — this only changes
+E                 which certificate authority is trusted.
+E             
+E           
+E         
+E       
+E   
+E       
+E         Step 3 — Access scope
+E         This destination is scoped to project
+E         VM-E2E. Only this project's new
+E         executions write to it.
+E       
+E   
+E       
+E         Step 4 — Test connection, then save
+E         The check creates a small temporary file or
+E         object, reads it back, verifies it, and deletes it. It does
+E         not modify existing results, create buckets, mount shares, or
+E         change permissions.
+E         
+E           
+E             Test connection
+E           
+E             Save destination
+E           
+E             Cancel
+E       
+E     
+E     
+E     
+E     
+E   
+E     Artifact capture
+E     These are collection
+E     permissions — they control which generated files
+E     TestOrchestrator transfers and retains. They do
+E     not guarantee a framework will produce those
+E     files, and they do not prevent a framework from generating them
+E     on the worker (generation is a framework setting). The policy is
+E     snapshotted into each execution; changing it affects new runs
+E     only. Excluded files stay recorded in the evidence manifest.
+E     Broad checkout-directory uploads remain prohibited.
+E     
+E     
+E       
+E       
+E       
+E          Structured test reports (JUnit, framework JSON)
+E         always collected —
+E           required — machine-readable results are the ingestion contract
+E         
+E       
+E       
+E       
+E          Execution logs
+E         ⚠ logs may contain credentials or personal data
+E       
+E       
+E       
+E          Screenshots
+E         ⚠ may capture credentials or personal data on screen
+E       
+E       
+E       
+E          Videos
+E         ⚠ may capture credentials or personal data on screen
+E       
+E       
+E       
+E          Traces (HAR / network captures)
+E         ⚠ traces can contain raw API traffic incl. headers and secrets
+E       
+E       
+E       
+E          HTML reports
+E         
+E       
+E       
+E       
+E          Coverage data
+E         
+E       
+E       
+E       
+E          Explicitly permitted additional files
+E         ⚠ broad checkout uploads remain prohibited
+E       
+E       
+E       
+E         Save capture policy
+E     
+E     
+E   
+E     Retention
+E     Artifact files and execution metadata have
+E     separate retention policies. Operational logs use
+E     their own setting (30 days) — untouched
+E     here. The clock starts when an execution reaches a terminal
+E     state; active runs, in-flight transfers, and unverified
+E     staged-only files are never deleted by cleanup. Policy changes
+E     apply to existing eligible records, not only new runs.
+E     
+E       DomainKeep forSource
+E       Artifact files
+E           forever
+E           global (forever)
+E       Execution metadata + summaries
+E           forever
+E           global (forever)
+E     
+E     
+E     
+E       
+E       
+E         Artifact files — days
+E           (empty = inherit global)
+E           
+E         Execution metadata +
+E           summaries — days
+E           
+E       
+E       Example: keep artifact files for 30
+E       days and execution summaries for 180 days — example values only,
+E       not defaults.
+E       
+E         Save retention policy
+E       
+E     
+E     
+E       
+E         Preview cleanup
+E     
+E     
+E     
+E       
+E         Run cleanup now
+E     
+E     
+E     Git publication is a separate retention domain:
+E     published reports live in the destination repository and are not
+E     removed by artifact cleanup — Git history is never rewritten.
+E     
+E   
+E     Optional — Git publication
+E     Publishing copies explicitly selected
+E     reports to a Git repository. It is optional, independent of
+E     primary storage, and never implies test success or failure.
+E     Source changes, snapshots, environment exports, and raw
+E     sensitive API traffic are excluded by default. Publication status
+E     is shown per execution, separately from durable storage.
+E   
+E   
+E   
+E   
+E   
+E   
+E   
+E   
+E     
+E       
+E         New Test Suite
+E         ×
+E       
+E       
+E         
+E         
+E         
+E         
+E           
+E           Suite name
+E             
+E           Test cases
+E             
+E         
+E           
+E             
+E               Available
+E               
+E             
+E             No matching cases
+E           
+E           
+E             →
+E             ←
+E           
+E           
+E             
+E               Selected 0
+E             
+E             No cases selected
+E           
+E         
+E         
+E         
+E           Cancel
+E           Create and configure
+E         
+E       
+E     
+E   
+E   
+E   
+E     
+E       
+E         New Test Collection
+E         ×
+E       
+E       
+E         
+E         
+E         
+E         
+E           
+E           Collection name
+E             
+E           Member suites
+E             
+E         
+E           
+E             
+E               Available
+E               
+E             
+E             No matching cases
+E           
+E           
+E             →
+E             ←
+E           
+E           
+E             
+E               Selected 0
+E             
+E             No cases selected
+E           
+E         
+E           
+E           Advanced — per-member config
+E             Ordered suite entries with per-entry
+E               runEnabled / profileName / runConfigurationId — edit in the
+E               draft after creation; repeated suites keep independent
+E               settings.
+E         
+E         
+E           Cancel
+E           Create and configure
+E         
+E       
+E     
+E   
+E   
+E   
+E   
+E     
+E   
+E   
+E   
+E   
+E     
+E       
+E       
+E     
+E       
+E       
+E     
+E     About TestOrchestrator
+E     
+E       Application
+E       TestOrchestrator
+E       Company
+E       IT-Space Kft.
+E       Homepage
+E       
+E         https://it-space.info (opens in a new tab)
+E       
+E       Version
+E       2.8.0rc1
+E       Build
+E       71e0f325
+E       
+E     
+E     
+E       Third-party notices and licences
+E       
+E       System → Changelog
+E       
+E     
+E     
+E     
+E       Close
+E     
+E     
+E   
+E     
+E   
+E   
+E   
+E   
+E   
+E   
+E   "
+E   
+E   Aria snapshot:
+E   - complementary:
+E     - link "IT-Space Kft. logo TestOrchestrator":
+E       - /url: /
+E       - img "IT-Space Kft. logo"
+E       - text: TestOrchestrator
+E     - navigation "Main navigation":
+E       - list:
+E         - listitem:
+E           - link "Dashboard":
+E             - /url: /
+E         - listitem:
+E           - link "Projects":
+E             - /url: /projects
+E         - listitem:
+E           - link "Executions":
+E             - /url: /executions
+E         - listitem:
+E           - link "Reports":
+E             - /url: /reports
+E         - listitem:
+E           - group:
+E             - text: Admin
+E             - list:
+E               - listitem:
+E                 - link "Settings":
+E                   - /url: /system/settings
+E               - listitem:
+E                 - link "Health & services":
+E                   - /url: /system/health
+E               - listitem:
+E                 - link "Network & certificates":
+E                   - /url: /system/network
+E               - listitem:
+E                 - link "Database":
+E                   - /url: /system/database
+E               - listitem:
+E                 - link "Users":
+E                   - /url: /system/users
+E               - listitem:
+E                 - link "SSO & authentication":
+E                   - /url: /system/sso/
+E               - listitem:
+E                 - link "Workers & runtimes":
+E                   - /url: /system/infrastructure
+E               - listitem:
+E                 - link "Infrastructure":
+E                   - /url: /system/integrations
+E               - listitem:
+E                 - link "Credentials":
+E                   - /url: /system/secrets
+E               - listitem:
+E                 - link "Reconciliation":
+E                   - /url: /reconciliation
+E               - listitem:
+E                 - link "Audit":
+E                   - /url: /system/audit
+E               - listitem:
+E                 - link "Operational Logs":
+E                   - /url: /system/logs
+E               - listitem:
+E                 - link "Backup & restore":
+E                   - /url: /system/backup
+E               - listitem:
+E                 - link "Third-party notices & licences":
+E                   - /url: /about/notices
+E               - listitem:
+E                 - link "Changelog":
+E                   - /url: /system/changelog
+E               - listitem:
+E                 - link "Licence":
+E                   - /url: /system/licence
+E     - button "Admin Admin"
+E   - main:
+E     - heading "VM-E2E" [level=1]
+E     - paragraph: host-server/VM-worker acceptance
+E     - radio "Dashboard"
+E     - radio "Releases"
+E     - radio "Test"
+E     - radio "Schedules-Executions"
+E     - radio "Inventory" [checked]
+E     - radio "Git bindings"
+E     - radio "Results & Artifacts"
+E     - radio "Access tab"
+E     - radio "Analytics tab"
+E     - navigation:
+E       - text: Dashboard
+E       - link "Analytics":
+E         - /url: /projects/18f96d0ade484834aa0ce00a3a8d5eb9?tab=analytics
+E       - text: Releases Test Schedules-Executions Inventory Git bindings Results & Artifacts Access
+E     - heading "Katalon inventory — read-only source discovery" [level=2]
+E     - paragraph: Separate from Git evidence export; does not import historical executions.
+E     - paragraph:
+E       - text: Root
+E       - code: .
+E       - text: · fetched
+E       - code: —
+E       - text: · discovered
+E       - code: —
+E       - text: · status pending
+E     - paragraph: No inventory discovered yet — sync a source binding to populate it.
+___________ test_framework_cell[chromium-pytest-pass@pytest-worker] ____________
+tests/e2e-ui/test_06_execution.py:366: in test_framework_cell
+    eid = _dispatch(admin_page, item, runtime)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/e2e-ui/test_06_execution.py:243: in _dispatch
+    _open_item(page, item_name)
+tests/e2e-ui/test_06_execution.py:215: in _open_item
+    has_text=fp).first.click()
+                       ^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:11045: in click
+    self._sync(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/locator.py:222: in click
+    return await self._frame.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/frame.py:587: in click
+    return await self._channel.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:387: in finish
+    raise e from None
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:352: in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/utils/zones.py:58: in run_async
+    return await func()
+           ^^^^^^^^^^^^
+E   playwright._impl._errors.TimeoutError: Locator.click: Timeout 30000ms exceeded.
+E   Call log:
+E     - waiting for locator("a[href^='/framework-projects/']").filter(has_text="vm-e2e-pytest").first
+_____________ test_framework_cell[chromium-pytest-pass@pytest-ssh] _____________
+tests/e2e-ui/test_06_execution.py:366: in test_framework_cell
+    eid = _dispatch(admin_page, item, runtime)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/e2e-ui/test_06_execution.py:243: in _dispatch
+    _open_item(page, item_name)
+tests/e2e-ui/test_06_execution.py:215: in _open_item
+    has_text=fp).first.click()
+                       ^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:11045: in click
+    self._sync(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/locator.py:222: in click
+    return await self._frame.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/frame.py:587: in click
+    return await self._channel.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:387: in finish
+    raise e from None
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:352: in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/utils/zones.py:58: in run_async
+    return await func()
+           ^^^^^^^^^^^^
+E   playwright._impl._errors.TimeoutError: Locator.click: Timeout 30000ms exceeded.
+E   Call log:
+E     - waiting for locator("a[href^='/framework-projects/']").filter(has_text="vm-e2e-pytest").first
+____________ test_framework_cell[chromium-smoke.robot@robot-worker] ____________
+tests/e2e-ui/test_06_execution.py:366: in test_framework_cell
+    eid = _dispatch(admin_page, item, runtime)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/e2e-ui/test_06_execution.py:243: in _dispatch
+    _open_item(page, item_name)
+tests/e2e-ui/test_06_execution.py:215: in _open_item
+    has_text=fp).first.click()
+                       ^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:11045: in click
+    self._sync(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/locator.py:222: in click
+    return await self._frame.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/frame.py:587: in click
+    return await self._channel.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:387: in finish
+    raise e from None
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:352: in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/utils/zones.py:58: in run_async
+    return await func()
+           ^^^^^^^^^^^^
+E   playwright._impl._errors.TimeoutError: Locator.click: Timeout 30000ms exceeded.
+E   Call log:
+E     - waiting for locator("a[href^='/framework-projects/']").filter(has_text="vm-e2e-robot").first
+_____________ test_framework_cell[chromium-smoke.robot@robot-ssh] ______________
+tests/e2e-ui/test_06_execution.py:366: in test_framework_cell
+    eid = _dispatch(admin_page, item, runtime)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/e2e-ui/test_06_execution.py:243: in _dispatch
+    _open_item(page, item_name)
+tests/e2e-ui/test_06_execution.py:215: in _open_item
+    has_text=fp).first.click()
+                       ^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:11045: in click
+    self._sync(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/locator.py:222: in click
+    return await self._frame.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/frame.py:587: in click
+    return await self._channel.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:387: in finish
+    raise e from None
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:352: in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/utils/zones.py:58: in run_async
+    return await func()
+           ^^^^^^^^^^^^
+E   playwright._impl._errors.TimeoutError: Locator.click: Timeout 30000ms exceeded.
+E   Call log:
+E     - waiting for locator("a[href^='/framework-projects/']").filter(has_text="vm-e2e-robot").first
+______________ test_framework_cell[chromium-pw.spec.js@pw-worker] ______________
+tests/e2e-ui/test_06_execution.py:366: in test_framework_cell
+    eid = _dispatch(admin_page, item, runtime)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/e2e-ui/test_06_execution.py:243: in _dispatch
+    _open_item(page, item_name)
+tests/e2e-ui/test_06_execution.py:215: in _open_item
+    has_text=fp).first.click()
+                       ^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:11045: in click
+    self._sync(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/locator.py:222: in click
+    return await self._frame.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/frame.py:587: in click
+    return await self._channel.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:387: in finish
+    raise e from None
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:352: in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/utils/zones.py:58: in run_async
+    return await func()
+           ^^^^^^^^^^^^
+E   playwright._impl._errors.TimeoutError: Locator.click: Timeout 30000ms exceeded.
+E   Call log:
+E     - waiting for locator("a[href^='/framework-projects/']").filter(has_text="vm-e2e-playwright").first
+_______________ test_framework_cell[chromium-pw.spec.js@pw-ssh] ________________
+tests/e2e-ui/test_06_execution.py:366: in test_framework_cell
+    eid = _dispatch(admin_page, item, runtime)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/e2e-ui/test_06_execution.py:243: in _dispatch
+    _open_item(page, item_name)
+tests/e2e-ui/test_06_execution.py:215: in _open_item
+    has_text=fp).first.click()
+                       ^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:11045: in click
+    self._sync(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/locator.py:222: in click
+    return await self._frame.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/frame.py:587: in click
+    return await self._channel.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:387: in finish
+    raise e from None
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:352: in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/utils/zones.py:58: in run_async
+    return await func()
+           ^^^^^^^^^^^^
+E   playwright._impl._errors.TimeoutError: Locator.click: Timeout 30000ms exceeded.
+E   Call log:
+E     - waiting for locator("a[href^='/framework-projects/']").filter(has_text="vm-e2e-playwright").first
+_______________ test_framework_cell[chromium-cy.cy.js@cy-worker] _______________
+tests/e2e-ui/test_06_execution.py:366: in test_framework_cell
+    eid = _dispatch(admin_page, item, runtime)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/e2e-ui/test_06_execution.py:243: in _dispatch
+    _open_item(page, item_name)
+tests/e2e-ui/test_06_execution.py:215: in _open_item
+    has_text=fp).first.click()
+                       ^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:11045: in click
+    self._sync(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/locator.py:222: in click
+    return await self._frame.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/frame.py:587: in click
+    return await self._channel.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:387: in finish
+    raise e from None
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:352: in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/utils/zones.py:58: in run_async
+    return await func()
+           ^^^^^^^^^^^^
+E   playwright._impl._errors.TimeoutError: Locator.click: Timeout 30000ms exceeded.
+E   Call log:
+E     - waiting for locator("a[href^='/framework-projects/']").filter(has_text="vm-e2e-cypress").first
+________________ test_framework_cell[chromium-cy.cy.js@cy-ssh] _________________
+tests/e2e-ui/test_06_execution.py:366: in test_framework_cell
+    eid = _dispatch(admin_page, item, runtime)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/e2e-ui/test_06_execution.py:243: in _dispatch
+    _open_item(page, item_name)
+tests/e2e-ui/test_06_execution.py:215: in _open_item
+    has_text=fp).first.click()
+                       ^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:11045: in click
+    self._sync(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/locator.py:222: in click
+    return await self._frame.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/frame.py:587: in click
+    return await self._channel.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:387: in finish
+    raise e from None
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:352: in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/utils/zones.py:58: in run_async
+    return await func()
+           ^^^^^^^^^^^^
+E   playwright._impl._errors.TimeoutError: Locator.click: Timeout 30000ms exceeded.
+E   Call log:
+E     - waiting for locator("a[href^='/framework-projects/']").filter(has_text="vm-e2e-cypress").first
+_______________________ test_vm_exec_evidence[chromium] ________________________
+tests/e2e-ui/test_06_execution.py:397: in test_vm_exec_evidence
+    assert re.search(r"junit.*xml|output\.xml", app_r.stdout), \
+E   AssertionError: no result artifacts in the master artifact store: to-worker
+E     
+E   assert None
+E    +  where None = <function search at 0x71c7ef031300>('junit.*xml|output\\.xml', 'to-worker\n')
+E    +    where <function search at 0x71c7ef031300> = re.search
+E    +    and   'to-worker\n' = CompletedProcess(args=['ssh', '-i', '/home/szefi/.ssh/id_to_worker', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', 'ubuntu@10.97.0.3', "sudo find /var/lib/to-buildbot-worker /tmp/to-ssh -name 'junit*.xml' -o -name 'output.xml' 2>/dev/null | head -10; hostname"], returncode=0, stdout='to-worker\n', stderr='').stdout
+_______________ test_dispatch_watch_queue_and_terminal[chromium] _______________
+tests/e2e-ui/test_06_execution.py:408: in test_dispatch_watch_queue_and_terminal
+    eid = _dispatch(admin_page, "pytest-pass", "pytest-worker")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/e2e-ui/test_06_execution.py:243: in _dispatch
+    _open_item(page, item_name)
+tests/e2e-ui/test_06_execution.py:215: in _open_item
+    has_text=fp).first.click()
+                       ^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:11045: in click
+    self._sync(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/locator.py:222: in click
+    return await self._frame.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/frame.py:587: in click
+    return await self._channel.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:387: in finish
+    raise e from None
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:352: in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/utils/zones.py:58: in run_async
+    return await func()
+           ^^^^^^^^^^^^
+E   playwright._impl._errors.TimeoutError: Locator.click: Timeout 30000ms exceeded.
+E   Call log:
+E     - waiting for locator("a[href^='/framework-projects/']").filter(has_text="vm-e2e-pytest").first
+_____________________ test_license_failure_kind[chromium] ______________________
+tests/e2e-ui/test_06_execution.py:419: in test_license_failure_kind
+    eid = _dispatch(admin_page, "pytest-fail", "pytest-worker")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/e2e-ui/test_06_execution.py:243: in _dispatch
+    _open_item(page, item_name)
+tests/e2e-ui/test_06_execution.py:215: in _open_item
+    has_text=fp).first.click()
+                       ^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:11045: in click
+    self._sync(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/locator.py:222: in click
+    return await self._frame.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/frame.py:587: in click
+    return await self._channel.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:387: in finish
+    raise e from None
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:352: in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/utils/zones.py:58: in run_async
+    return await func()
+           ^^^^^^^^^^^^
+E   playwright._impl._errors.TimeoutError: Locator.click: Timeout 30000ms exceeded.
+E   Call log:
+E     - waiting for locator("a[href^='/framework-projects/']").filter(has_text="vm-e2e-pytest").first
+______________ test_execution_detail_logs_and_artifacts[chromium] ______________
+tests/e2e-ui/test_06_execution.py:427: in test_execution_detail_logs_and_artifacts
+    next(iter(DISPATCHED.values()))
+E   StopIteration
+_________________ test_failing_case_reports_failure[chromium] __________________
+tests/e2e-ui/test_07_failures.py:26: in test_failing_case_reports_failure
+    eid = _dispatch(admin_page, "fail.robot", "robot-worker")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/e2e-ui/test_06_execution.py:243: in _dispatch
+    _open_item(page, item_name)
+tests/e2e-ui/test_06_execution.py:215: in _open_item
+    has_text=fp).first.click()
+                       ^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py:11045: in click
+    self._sync(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/locator.py:222: in click
+    return await self._frame.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/frame.py:587: in click
+    return await self._channel.click(
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:387: in finish
+    raise e from None
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/channel_owner.py:352: in finish
+    result = await zone.run_async(lambda: awaitable)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/tmp/pw-venv/lib/python3.12/site-packages/playwright/_impl/utils/zones.py:58: in run_async
+    return await func()
+           ^^^^^^^^^^^^
+E   playwright._impl._errors.TimeoutError: Locator.click: Timeout 30000ms exceeded.
+E   Call log:
+E     - waiting for locator("a[href^='/framework-projects/']").filter(has_text="vm-e2e-robot").first
+_____________________ test_license_failure_kind[chromium] ______________________
+tests/e2e-ui/test_07_failures.py:35: in test_license_failure_kind
+    eid = _dispatch(admin_page, "TS1", "kre-licfail")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/e2e-ui/test_06_execution.py:243: in _dispatch
+    _open_item(page, item_name)
+tests/e2e-ui/test_06_execution.py:237: in _open_item
+    expect(link).to_be_visible()
+E   AssertionError: Locator expected to be visible
+E   Actual value: None
+E   Error: element(s) not found 
+E   Call log:
+E     - Expect "to_be_visible" locator("a[href^='/discovered/']").filter(has_text="TS1").first with timeout 5000ms
+E     - waiting for locator("a[href^='/discovered/']").filter(has_text="TS1").first
+E   
+E   Aria snapshot:
+E   - complementary:
+E     - link "IT-Space Kft. logo TestOrchestrator":
+E       - /url: /
+E       - img "IT-Space Kft. logo"
+E       - text: TestOrchestrator
+E     - navigation "Main navigation":
+E       - list:
+E         - listitem:
+E           - link "Dashboard":
+E             - /url: /
+E         - listitem:
+E           - link "Projects":
+E             - /url: /projects
+E         - listitem:
+E           - link "Executions":
+E             - /url: /executions
+E         - listitem:
+E           - link "Reports":
+E             - /url: /reports
+E         - listitem:
+E           - group:
+E             - text: Admin
+E             - list:
+E               - listitem:
+E                 - link "Settings":
+E                   - /url: /system/settings
+E               - listitem:
+E                 - link "Health & services":
+E                   - /url: /system/health
+E               - listitem:
+E                 - link "Network & certificates":
+E                   - /url: /system/network
+E               - listitem:
+E                 - link "Database":
+E                   - /url: /system/database
+E               - listitem:
+E                 - link "Users":
+E                   - /url: /system/users
+E               - listitem:
+E                 - link "SSO & authentication":
+E                   - /url: /system/sso/
+E               - listitem:
+E                 - link "Workers & runtimes":
+E                   - /url: /system/infrastructure
+E               - listitem:
+E                 - link "Infrastructure":
+E                   - /url: /system/integrations
+E               - listitem:
+E                 - link "Credentials":
+E                   - /url: /system/secrets
+E               - listitem:
+E                 - link "Reconciliation":
+E                   - /url: /reconciliation
+E               - listitem:
+E                 - link "Audit":
+E                   - /url: /system/audit
+E               - listitem:
+E                 - link "Operational Logs":
+E                   - /url: /system/logs
+E               - listitem:
+E                 - link "Backup & restore":
+E                   - /url: /system/backup
+E               - listitem:
+E                 - link "Third-party notices & licences":
+E                   - /url: /about/notices
+E               - listitem:
+E                 - link "Changelog":
+E                   - /url: /system/changelog
+E               - listitem:
+E                 - link "Licence":
+E                   - /url: /system/licence
+E     - button "Admin Admin"
+E   - main:
+E     - heading "VM-E2E" [level=1]
+E     - paragraph: host-server/VM-worker acceptance
+E     - radio "Dashboard"
+E     - radio "Releases"
+E     - radio "Test"
+E     - radio "Schedules-Executions"
+E     - radio "Inventory" [checked]
+E     - radio "Git bindings"
+E     - radio "Results & Artifacts"
+E     - radio "Access tab"
+E     - radio "Analytics tab"
+E     - navigation:
+E       - text: Dashboard
+E       - link "Analytics":
+E         - /url: /projects/18f96d0ade484834aa0ce00a3a8d5eb9?tab=analytics
+E       - text: Releases Test Schedules-Executions Inventory Git bindings Results & Artifacts Access
+E     - heading "Katalon inventory — read-only source discovery" [level=2]
+E     - paragraph: Separate from Git evidence export; does not import historical executions.
+E     - paragraph:
+E       - text: Root
+E       - code: .
+E       - text: · fetched
+E       - code: —
+E       - text: · discovered
+E       - code: —
+E       - text: · status pending
+E     - paragraph:
+E       - strong: "6"
+E       - text: case
+E     - group:
+E       - strong: Test cases
+E       - text: (6)
+___ test_reports_chart_filter_builder_saved_shared_and_share_link[chromium] ____
+tests/e2e-ui/test_09_reports.py:13: in test_reports_chart_filter_builder_saved_shared_and_share_link
+    expect(page.locator(".js-plotly-plot").first).to_be_visible()
+E   AssertionError: Locator expected to be visible
+E   Actual value: None
+E   Error: element(s) not found 
+E   Call log:
+E     - Expect "to_be_visible" locator(".js-plotly-plot").first with timeout 5000ms
+E     - waiting for locator(".js-plotly-plot").first
+E   
+E   Aria snapshot:
+E   - complementary:
+E     - link "IT-Space Kft. logo TestOrchestrator":
+E       - /url: /
+E       - img "IT-Space Kft. logo"
+E       - text: TestOrchestrator
+E     - navigation "Main navigation":
+E       - list:
+E         - listitem:
+E           - link "Dashboard":
+E             - /url: /
+E         - listitem:
+E           - link "Projects":
+E             - /url: /projects
+E         - listitem:
+E           - link "Executions":
+E             - /url: /executions
+E         - listitem:
+E           - link "Reports":
+E             - /url: /reports
+E         - listitem:
+E           - group:
+E             - text: Admin
+E             - list:
+E               - listitem:
+E                 - link "Settings":
+E                   - /url: /system/settings
+E               - listitem:
+E                 - link "Health & services":
+E                   - /url: /system/health
+E               - listitem:
+E                 - link "Network & certificates":
+E                   - /url: /system/network
+E               - listitem:
+E                 - link "Database":
+E                   - /url: /system/database
+E               - listitem:
+E                 - link "Users":
+E                   - /url: /system/users
+E               - listitem:
+E                 - link "SSO & authentication":
+E                   - /url: /system/sso/
+E               - listitem:
+E                 - link "Workers & runtimes":
+E                   - /url: /system/infrastructure
+E               - listitem:
+E                 - link "Infrastructure":
+E                   - /url: /system/integrations
+E               - listitem:
+E                 - link "Credentials":
+E                   - /url: /system/secrets
+E               - listitem:
+E                 - link "Reconciliation":
+E                   - /url: /reconciliation
+E               - listitem:
+E                 - link "Audit":
+E                   - /url: /system/audit
+E               - listitem:
+E                 - link "Operational Logs":
+E                   - /url: /system/logs
+E               - listitem:
+E                 - link "Backup & restore":
+E                   - /url: /system/backup
+E               - listitem:
+E                 - link "Third-party notices & licences":
+E                   - /url: /about/notices
+E               - listitem:
+E                 - link "Changelog":
+E                   - /url: /system/changelog
+E               - listitem:
+E                 - link "Licence":
+E                   - /url: /system/licence
+E     - button "Admin Admin"
+E   - main:
+E     - heading "Reports" [level=1]
+E     - paragraph: Build and export report previews. PDF, DOCX and XLSX exports are available.
+E     - text: Report type
+E     - combobox "Report type":
+E       - option "Execution summary"
+E       - option "Pass-rate and duration trends" [selected]
+E       - option "Top failing and flaky tests"
+E       - option "Failure analysis by error kind"
+E       - option "Schedule reliability"
+E       - option "Runner/runtime utilization"
+E       - option "Plan/suite/collection results"
+E       - option "Framework comparison"
+E       - option "Release traceability"
+E       - option "Side-by-side filter comparison"
+E       - option "Custom report builder"
+E       - option "Admin audit and compliance"
+E     - text: Project
+E     - combobox "Project":
+E       - option "All visible projects" [selected]
+E       - option "ui-proj"
+E       - option "VM-E2E"
+E     - text: Period days
+E     - spinbutton "Period days": "30"
+E     - text: Custom from
+E     - textbox "Custom from"
+E     - text: Custom to
+E     - textbox "Custom to"
+E     - text: Framework
+E     - combobox "Framework":
+E       - option "All frameworks" [selected]
+E       - option "Katalon Studio"
+E       - option "pytest"
+E       - option "pytest-bdd"
+E       - option "Behave"
+E       - option "Robot Framework"
+E       - option "Cypress"
+E       - option "Playwright Test (JS/TS)"
+E       - option "Playwright via pytest"
+E       - option "GoogleTest (C/C++)"
+E       - option "Jest (Node.js)"
+E       - option "Postman collections (Newman / Postman CLI)"
+E       - option "Bruno collections (bru CLI)"
+E       - option "Unknown / unattributed"
+E     - text: Framework project
+E     - combobox "Framework project":
+E       - option "All framework projects" [selected]
+E       - option "vm-e2e-cypress (cypress)"
+E       - option "vm-e2e-playwright (playwright)"
+E       - option "vm-e2e-pytest (pytest)"
+E       - option "vm-e2e-robot (robot)"
+E     - text: Trigger origin
+E     - combobox "Trigger origin":
+E       - option "All origins" [selected]
+E       - option "Manual"
+E       - option "Schedule"
+E       - option "Api"
+E       - option "Unknown / legacy"
+E     - text: Tags
+E     - textbox "Tags":
+E       - /placeholder: comma-separated; all must match
+E     - text: State
+E     - combobox "State":
+E       - option "All" [selected]
+E       - option "queued"
+E       - option "dispatched"
+E       - option "preparing"
+E       - option "running"
+E       - option "collecting"
+E       - option "normalizing"
+E       - option "publishing"
+E       - option "finalizing"
+E       - option "completed"
+E       - option "failed"
+E       - option "cancel_requested"
+E       - option "canceled"
+E       - option "unknown"
+E     - text: Outcome
+E     - combobox "Outcome":
+E       - option "All" [selected]
+E       - option "none"
+E       - option "passed"
+E       - option "failed"
+E       - option "incomplete"
+E     - text: Suite
+E     - combobox "Suite":
+E       - option "All visible suites" [selected]
+E     - text: Plan
+E     - combobox "Plan":
+E       - option "All visible plans" [selected]
+E     - text: Collection
+E     - combobox "Collection":
+E       - option "All repository collections" [selected]
+E     - text: Runner
+E     - combobox "Runner":
+E       - option "All visible runners" [selected]
+E       - option "ui-offline-worker"
+E       - option "vm-ssh"
+E       - option "vm-worker"
+E     - text: Runtime
+E     - combobox "Runtime":
+E       - option "All visible runtimes" [selected]
+E       - option "cy-ssh (cypress)"
+E       - option "cy-worker (cypress)"
+E       - option "kre-licfail (kre)"
+E       - option "kre-ssh (kre)"
+E       - option "kre-worker (kre)"
+E       - option "pw-ssh (playwright)"
+E       - option "pw-worker (playwright)"
+E       - option "pytest-ssh (pytest)"
+E       - option "pytest-worker (pytest)"
+E       - option "robot-ssh (robot)"
+E       - option "robot-worker (robot)"
+E     - text: Schedule
+E     - combobox "Schedule":
+E       - option "All visible schedules" [selected]
+E     - text: Environment
+E     - textbox "Environment"
+E     - text: Release
+E     - combobox "Release":
+E       - option "All visible releases" [selected]
+E     - text: User
+E     - textbox "User":
+E       - /placeholder: created-by username
+E     - text: Source ref
+E     - textbox "Source ref"
+E     - text: Commit SHA
+E     - textbox "Commit SHA"
+E     - text: Custom range uses local calendar days in your display timezone and overrides Period days when both dates are valid; maximum span 366 days. Framework attribution uses the immutable execution snapshot; framework-project filtering matches only executions created after that identity was snapshotted and never guesses overlapping historical roots.
+E     - strong: unknown
+E     - text: trigger origin is an explicit legacy/unattributed bucket, not manual. Tag filters match only immutable snapshot tags; legacy repository-target rows without tag snapshots are disclosed and excluded from tag matches. Collection filtering uses the immutable binding/kind/path snapshot identity encoded in the selection value, not mutable inventory rows.
+E     - button "Preview"
+E     - button "Export CSV"
+E     - button "Export PDF"
+E     - button "Export DOCX"
+E     - button "Export XLSX"
+E     - link "Clear":
+E       - /url: /reports
+E     - group: Saved reports
+E     - paragraph: "Counting: terminal logical runs resolved to their final attempt; case pass-rate is passed / (passed + failed + error), skipped excluded. Windowed by final finish date in the viewer's display timezone (UTC)."
+E     - heading "Outcome trend — logical runs/day" [level=2]
+E     - paragraph: No outcome data.
+E     - heading "Pass rate % — test cases/day" [level=2]
+E     - paragraph: No parsed case results.
+E     - heading "Duration (s) — logical runs" [level=2]
+E     - paragraph: No duration data.
+E     - heading "Applied scope" [level=2]
+E     - strong: "0"
+E     - text: matching terminal logical runs
+E     - paragraph: logical runs; final resolved attempt; case pass-rate excludes skipped
+E     - group:
+E       - text: Data table
+E       - table:
+E         - rowgroup:
+E           - row "Day Logical runs Passed runs Failed runs Incomplete No outcome Case pass % Avg duration s":
+E             - columnheader "Day"
+E             - columnheader "Logical runs"
+E             - columnheader "Passed runs"
+E             - columnheader "Failed runs"
+E             - columnheader "Incomplete"
+E             - columnheader "No outcome"
+E             - columnheader "Case pass %"
+E             - columnheader "Avg duration s"
+E         - rowgroup:
+E           - row "No trend data matches the selected filters.":
+E             - cell "No trend data matches the selected filters."
+=========================== short test summary info ============================
+FAILED tests/e2e-ui/test_04_project.py::test_vm_e2e_project_binding_and_real_sync[chromium]
+FAILED tests/e2e-ui/test_05_runner.py::test_worker_shows_online[chromium] - A...
+FAILED tests/e2e-ui/test_06_execution.py::test_probe_runtimes[chromium] - pla...
+FAILED tests/e2e-ui/test_06_execution.py::test_katalon_items_discovered_by_sync[chromium]
+FAILED tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-pytest-pass@pytest-worker]
+FAILED tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-pytest-pass@pytest-ssh]
+FAILED tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-smoke.robot@robot-worker]
+FAILED tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-smoke.robot@robot-ssh]
+FAILED tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-pw.spec.js@pw-worker]
+FAILED tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-pw.spec.js@pw-ssh]
+FAILED tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-cy.cy.js@cy-worker]
+FAILED tests/e2e-ui/test_06_execution.py::test_framework_cell[chromium-cy.cy.js@cy-ssh]
+FAILED tests/e2e-ui/test_06_execution.py::test_vm_exec_evidence[chromium] - A...
+FAILED tests/e2e-ui/test_06_execution.py::test_dispatch_watch_queue_and_terminal[chromium]
+FAILED tests/e2e-ui/test_06_execution.py::test_license_failure_kind[chromium]
+FAILED tests/e2e-ui/test_06_execution.py::test_execution_detail_logs_and_artifacts[chromium]
+FAILED tests/e2e-ui/test_07_failures.py::test_failing_case_reports_failure[chromium]
+FAILED tests/e2e-ui/test_07_failures.py::test_license_failure_kind[chromium]
+FAILED tests/e2e-ui/test_09_reports.py::test_reports_chart_filter_builder_saved_shared_and_share_link[chromium]
+================== 19 failed, 27 passed in 645.78s (0:10:45) ===================
+E2E-DONE rc=1

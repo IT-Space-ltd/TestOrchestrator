@@ -1,0 +1,18 @@
+Backup/restore gate — frozen artifact (frozen-0b9a81da), 2026-12-01
+
+Instance backup via product CLI surface:
+  toctl backup --to /tmp/to-backup-test.tobackup
+  -> backup-20261201T121427Z.tar.gz written (instance archive incl.
+     data/, certs/, buildbot state)
+
+Recovery via product CLI surface:
+  toctl recover --from backup-20261201T121427Z.tar.gz --into /tmp/to-recover-test
+  -> {'restored': ..., 'members': 50} — full member extraction verified,
+     data/buildbot/certs trees intact.
+
+Scope honesty: this instance runs the default sqlite backend. The PG-lane
+backup/restore chain (pg_dump 13 -> restore into 18, schema at head,
+43 tables) was verified separately and is recorded in
+docs/postgresql-support-policy.md. The offline UPDATER backup path
+deliberately refuses non-sqlite backends (verified in test_updater;
+those tests are sqlite_only by design, not PG defects).

@@ -17,7 +17,10 @@ def test_reports_chart_filter_builder_saved_shared_and_share_link(browser, admin
     page.locator("select[name=a_key]").first.select_option("outcome")
     page.locator("input[name=a_value]").first.fill("passed")
     page.locator("button[data-add-filter='a']").click()
-    expect(page.locator("tbody[data-filter-rows=a] tr.filter-row")).to_have_count(2)
+    # initial render is two rows — the deliberate days=30 default
+    # (routes._comparison_filters setdefault) plus one blank editing
+    # row — so one Add yields three
+    expect(page.locator("tbody[data-filter-rows=a] tr.filter-row")).to_have_count(3)
 
     page.goto("/reports?report_type=execution-summary")
     page.locator("details.report-definitions summary").click()
