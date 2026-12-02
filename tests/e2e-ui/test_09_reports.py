@@ -20,9 +20,10 @@ def _ensure_result_data(page):
     # create a project if none exists
     page.goto("/projects")
     if "No projects" in page.inner_text("body") or page.locator(".card a.button").count() == 0:
+        page.locator("details.add-block").first.evaluate("d => d.open = true")
         page.fill("input[name=name]", "ui-report-data")
-        page.fill("input[name=description]", "test_09 explicit data setup")
-        page.locator("form button[type=submit]").first.click()
+        page.fill("[name=description]", "test_09 explicit data setup")
+        page.locator("details.add-block form button[type=submit]").first.click()
         page.wait_for_load_state("load")
     # first project id from the projects page links
     page.goto("/projects")
@@ -32,9 +33,12 @@ def _ensure_result_data(page):
     # mint an ingest token through the supported integration UI
     page.goto(f"/projects/{pid}/settings/ci")
     if "t09-ingest" not in page.inner_text("body"):
+        det = page.locator("details.add-block")
+        if det.count():
+            det.first.evaluate("d => d.open = true")
         page.locator("select[name=system]").select_option("jenkins")
         page.fill("input[name=name]", "t09-ingest")
-        page.locator("form button[type=submit]").first.click()
+        page.locator("form[action*='/settings/ci/new'] button[type=submit]").first.click()
         page.wait_for_load_state("load")
     body = page.inner_text("body")
     m = _re.search(r"(to_[a-f0-9]{48})", body)
