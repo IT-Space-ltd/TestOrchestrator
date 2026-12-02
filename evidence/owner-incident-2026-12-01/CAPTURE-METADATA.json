@@ -1,0 +1,11 @@
+{
+  "captured_at": "2026-12-02T07:01+01:00",
+  "method": "sqlite3 online backup API (sqlite3_backup), read-only source connection",
+  "source": "instance/testorchestrator.db",
+  "source_size": 536576,
+  "source_mtime": "2026-12-01 08:44 +01:00 (ls -la at capture time)",
+  "destination": "evidence/owner-incident-2026-12-01/testorchestrator-preserved-2026-12-02.db",
+  "sha256": "3d714babfebb515b61cbd8af0a913feed2cb57b7c5484827d844d38b3b04edd5",
+  "journal_wal_at_capture": "none present (no -journal/-wal/-shm beside source)",
+  "note": "preservation copy for forensics only; NOT a restore candidate without owner approval"
+}

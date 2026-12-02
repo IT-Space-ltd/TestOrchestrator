@@ -114,6 +114,72 @@ def _pg_test_cleanup():
     _pg_schema_keys.clear()
 
 
+# ---------------------------------------------------------------------------
+# Fail-closed owner-instance safeguard (incident 2026-12-01).
+# The repository instance/ directory is the owner development instance.
+# Before this guard, any test creating an app without explicit instance
+# configuration silently shared it — activation files and create_all
+# schema reached the owner database. Now app creation inside a pytest
+# process REFUSES to resolve to the owner instance path, regardless of
+# missing or incorrect configuration.
+# ---------------------------------------------------------------------------
+_OWNER_INSTANCE = (Path(__file__).resolve().parent.parent / "instance").resolve()
+
+import os as _os_guard
+import testorchestrator as _to_pkg
+
+_real_create_app = _to_pkg.create_app
+
+
+def _resolve_instance_dir():
+    env_dir = _os_guard.environ.get("TO_INSTANCE_DIR")
+    if env_dir:
+        return Path(env_dir).resolve()
+    from testorchestrator.config import INSTANCE_DIR as _cfg_inst
+    return Path(_cfg_inst).resolve()
+
+
+def _guarded_create_app(config_object=Config, *args, **kwargs):
+    resolved = _resolve_instance_dir()
+    if resolved == _OWNER_INSTANCE or _OWNER_INSTANCE in resolved.parents:
+        raise RuntimeError(
+            "fail-closed test safeguard: refusing to create an app whose "
+            f"instance dir resolves into the owner instance ({resolved}). "
+            "Set TO_INSTANCE_DIR to a test-owned scratch directory — "
+            "make_app() does this automatically.")
+    return _real_create_app(config_object, *args, **kwargs)
+
+
+_to_pkg.create_app = _guarded_create_app
+create_app = _guarded_create_app
+
+
+def _owner_instance_fingerprint():
+    """Cheap integrity fingerprint of the owner database file — used to
+    prove a test session left the owner instance byte-unchanged."""
+    import hashlib
+    db_file = _OWNER_INSTANCE / "testorchestrator.db"
+    if not db_file.exists():
+        return None
+    return hashlib.sha256(db_file.read_bytes()).hexdigest()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _owner_instance_integrity():
+    fingerprint = _owner_instance_fingerprint()
+    yield
+    problems = []
+    for name in ("database.uri", "postgresql-activation-pending.json",
+                 "postgresql-migration-state.json"):
+        if (_OWNER_INSTANCE / name).exists():
+            problems.append(f"contamination file present: instance/{name}")
+    if fingerprint is not None and _owner_instance_fingerprint() != fingerprint:
+        problems.append("owner instance/testorchestrator.db content changed during test session")
+    if problems:
+        raise AssertionError(
+            "OWNER INSTANCE INTEGRITY VIOLATION: " + "; ".join(problems))
+
+
 def make_app(tmp_path, db_name="test.db", **overrides):
     pg_uri = _pg_uri_for(tmp_path, db_name)
     if pg_uri:
