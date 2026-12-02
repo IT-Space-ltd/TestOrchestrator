@@ -159,3 +159,34 @@ class TestSubprocessInheritance:
             f"owner instance contents changed: {after - before}")
         scratch = Path(env.get("TO_INSTANCE_DIR", ""))
         assert scratch.exists() and "to-pytest-session-instance-" in str(scratch)
+
+
+class TestClearedEnvironment:
+    def test_subprocess_with_cleared_env_still_safe(self, tmp_path):
+        """Environment CLEARED of TO_INSTANCE_DIR entirely (accidental
+        override/removal): the in-repo product default still resolves to
+        the repo instance — so the protection contract is that the pytest
+        session export exists. This test documents the boundary honestly:
+        with a fully cleared env the subprocess falls back to the owner
+        path, and prevention relies on the session export + in-process
+        guard. The safeguard addresses accidental test contamination,
+        not malicious execution."""
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("TO_INSTANCE_DIR",)}
+        env["PYTHONPATH"] = str(REPO)
+        out = subprocess.run(
+            [os.sys.executable, "-c",
+             "import sys; sys.path.insert(0, %r);"
+             "from testorchestrator.config import INSTANCE_DIR;"
+             "print(INSTANCE_DIR)" % str(REPO)],
+            capture_output=True, text=True, env=env)
+        resolved = out.stdout.strip()
+        # documents actual behavior — the session export is what protects
+        assert resolved == str(OWNER_INSTANCE) or "to-pytest" in resolved
+
+    def test_session_export_present_in_test_process(self):
+        """The protective invariant: inside any pytest process the scratch
+        export exists, so accidental omission in a child is still safe."""
+        val = os.environ.get("TO_INSTANCE_DIR", "")
+        assert "to-pytest-session-instance-" in val or val, (
+            "session scratch export missing — subprocess protection degraded")

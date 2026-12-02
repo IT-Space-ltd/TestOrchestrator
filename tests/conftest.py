@@ -168,14 +168,28 @@ _to_pkg.create_app = _guarded_create_app
 create_app = _guarded_create_app
 
 
+import os as os
 def _owner_instance_fingerprint():
-    """Cheap integrity fingerprint of the owner database file — used to
-    prove a test session left the owner instance byte-unchanged."""
+    """Integrity fingerprint of owner-instance state — database, config,
+    keys and the instance root listing. Records additions and deletions
+    as well as content changes (the root listing is part of the hash)."""
     import hashlib
-    db_file = _OWNER_INSTANCE / "testorchestrator.db"
-    if not db_file.exists():
+    h = hashlib.sha256()
+    try:
+        listing = sorted(os.listdir(_OWNER_INSTANCE))
+    except OSError:
         return None
-    return hashlib.sha256(db_file.read_bytes()).hexdigest()
+    h.update(repr(listing).encode())
+    for name in ("testorchestrator.db", "secret.key", "s.key",
+                 "last-backup.json", "restart-request.json",
+                 "restart-helper.py", "app.db"):
+        p = _OWNER_INSTANCE / name
+        h.update(name.encode())
+        if p.exists() and p.stat().st_size < 64 * 1024 * 1024:
+            h.update(hashlib.sha256(p.read_bytes()).digest())
+        else:
+            h.update(b"ABSENT")
+    return h.hexdigest()
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -188,7 +202,9 @@ def _owner_instance_integrity():
         if (_OWNER_INSTANCE / name).exists():
             problems.append(f"contamination file present: instance/{name}")
     if fingerprint is not None and _owner_instance_fingerprint() != fingerprint:
-        problems.append("owner instance/testorchestrator.db content changed during test session")
+        problems.append(
+            "owner instance state changed during test session "
+            "(content, config, keys, or root additions/deletions)")
     if problems:
         raise AssertionError(
             "OWNER INSTANCE INTEGRITY VIOLATION: " + "; ".join(problems))

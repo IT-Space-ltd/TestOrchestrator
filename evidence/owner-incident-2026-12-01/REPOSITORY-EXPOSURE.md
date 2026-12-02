@@ -8,7 +8,7 @@ Incident sub-record. All facts verified 2026-12-02. Nothing in this file is secr
   - `evidence/owner-incident-2026-12-01/testorchestrator-preserved-2026-12-02.db` — byte-copy of the owner development database (536,576 bytes).
   - `…db-shm` (32 KiB shared-memory index — no row content) and `…db-wal` (0 bytes — empty).
 - **Affected refs**: branch `feature/2.8.0-backlog` only (local + origin). No tags. Not merged to `main`. No PR exists for this branch.
-- **No copies in other generated outputs**: all 5 PRs closed/merged before the exposure; both releases (2.6.0/2.7.0, nov 24/27) predate it; all 728 CI workflow runs predate it (last run nov 27) — CI artifacts cannot contain it. Forks: 0 per API.
+- **Copies in inspected generated outputs**: the inspected CI runs, releases and PRs all predate the exposure, and no copies were identified in those inspected locations. Public downloads and private copies remain unknowable. Forks: 0 per API (subject to the same unknowability for unrecorded clones).
 - **Clone/access visibility limitations (stated honestly)**: GitHub does not expose clone logs or anonymous access logs to repository owners for public repos. Traffic API (views/clones, 14-day window) requires push access credentials not used here. **It cannot be ruled out that the data was cloned or downloaded during the exposure window. Absence of recorded access is not evidence of absence.**
 - Exposure window: from the push of `f76cbb30` until removal is complete. Still open at the time of writing.
 
@@ -18,7 +18,7 @@ Incident sub-record. All facts verified 2026-12-02. Nothing in this file is secr
 |---|---|---|
 | Owner Admin **argon2 password hash** | yes — 1 user | offline brute-force resistance depends entirely on password strength; must be treated as exposed. **Top rotation priority.** |
 | `runners.agent_token_hash` | yes — 3 populated | hashes of agent tokens; high-entropy tokens are not practically reversible, but rotation is the safe assumption. |
-| `secret_refs` table | present | reference metadata; actual encrypted secret material is held encrypted-at-rest — and the encryption keys (`instance/secret.key`, `instance/s.key`) were **never committed** (instance/ is untracked). Encrypted blobs are undecryptable without them. |
+| `secret_refs` table | present | reference metadata; actual encrypted secret material is held encrypted-at-rest — and the identified encryption keys (`instance/secret.key`, `instance/s.key`) were **not found in the inspected repository history** — search scope: git grep across the recent commit history of all branches in this clone plus tracked-file listing; `instance/` is untracked. This is not an absolute claim about all copies or recoverability: fast unsalted hashes, key derivation copies, or material in uninspected locations are not ruled out. |
 | settings `buildbot_credential_ref`, `dagu_credential_ref` | present (2 keys) | reference strings, not credentials themselves. |
 | api_tokens, sso_providers, external_identities, webhook_endpoints | 0 rows | no token/identity material of these kinds. |
 | runtime_connections / git_bindings credential_ref | 0 populated | references only. |
