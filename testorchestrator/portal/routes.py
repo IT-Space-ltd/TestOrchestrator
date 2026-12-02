@@ -163,6 +163,25 @@ def _builder_sections_from_source(source):
     return [value] if value else []
 
 
+class ReportBundle:
+    """Named result of ``_compute_report``. Attribute access, not positional
+    unpacking — adding a field can never silently misalign a caller again
+    (the export-arity regression this replaces went unnoticed until the
+    owner-mandated rerun)."""
+    __slots__ = ("report", "csv_body", "csv_name", "figs",
+                 "filters_a", "filters_b", "cmp_dropped")
+
+    def __init__(self, report, csv_body, csv_name, figs,
+                 filters_a, filters_b, cmp_dropped):
+        self.report = report
+        self.csv_body = csv_body
+        self.csv_name = csv_name
+        self.figs = figs
+        self.filters_a = filters_a
+        self.filters_b = filters_b
+        self.cmp_dropped = cmp_dropped
+
+
 def _compute_report(report_type, filters, source=None):
     """Compute the canonical report rows, CSV serialization and figure JSON."""
     source = source if source is not None else request.args
@@ -182,6 +201,7 @@ def _compute_report(report_type, filters, source=None):
                                      utilization_csv, utilization_report)
     filters_a = filters_b = {}
     figs = {}
+    dropped_a, dropped_b = [], []
     if report_type == "trends":
         from .. import usertz as _utz
         from ..charts import (duration_trend, logical_outcome_trend,
@@ -266,8 +286,7 @@ def _compute_report(report_type, filters, source=None):
             current_user, filters, _builder_sections_from_source(source),
             tz=_utz.user_zone(current_user))
         csv_name = "testorchestrator-custom-report.csv"
-    dropped_a, dropped_b = [], []
-    if report_type == "comparison":
+    elif report_type == "comparison":
         from .. import usertz as _utz
         from ..reporting.queries import comparison_csv, comparison_report
         filters_a, dropped_a = _comparison_filters("a", source)
@@ -285,7 +304,7 @@ def _compute_report(report_type, filters, source=None):
     cmp_dropped = {"a": dropped_a if report_type == "comparison" else [],
                    "b": dropped_b if report_type == "comparison" else []} \
         if report_type == "comparison" else {"a": [], "b": []}
-    return report, csv_body, csv_name, figs, filters_a, filters_b, cmp_dropped
+    return ReportBundle(report, csv_body, csv_name, figs, filters_a, filters_b, cmp_dropped)
 
 
 @portal_bp.route("/reports")
@@ -301,8 +320,9 @@ def reports():
     filters = _report_filters_from_source(request.args)
     if report_type == "audit-compliance" and current_user.role != Role.ADMIN:
         abort(403)
-    report, csv_body, csv_name, figs, filters_a, filters_b, cmp_dropped = _compute_report(
-        report_type, filters, request.args)
+    bundle = _compute_report(report_type, filters, request.args)
+    report, csv_body, csv_name, figs = bundle.report, bundle.csv_body, bundle.csv_name, bundle.figs
+    filters_a, filters_b, cmp_dropped = bundle.filters_a, bundle.filters_b, bundle.cmp_dropped
     active_definition = None
     active_definition_id = (request.args.get("definition_id") or "").strip()
     if active_definition_id:
@@ -483,8 +503,9 @@ def export_report_pdf():
     if report_type == "audit-compliance" and current_user.role != Role.ADMIN:
         abort(403)
     filters = _report_filters_from_source(request.form)
-    report, csv_body, _csv_name, figs, _fa, _fb, _cd = _compute_report(
+    bundle = _compute_report(
         report_type, filters, request.form)
+    report, csv_body, figs = bundle.report, bundle.csv_body, bundle.figs
     report["title"] = _REPORT_TITLES.get(report_type, report_type)
     expected_charts = len(figs or {})
     active_definition = None
@@ -537,8 +558,9 @@ def export_report_docx():
     if report_type == "audit-compliance" and current_user.role != Role.ADMIN:
         abort(403)
     filters = _report_filters_from_source(request.form)
-    report, csv_body, _csv_name, figs, _fa, _fb, _cd = _compute_report(
+    bundle = _compute_report(
         report_type, filters, request.form)
+    report, csv_body, figs = bundle.report, bundle.csv_body, bundle.figs
     report["title"] = _REPORT_TITLES.get(report_type, report_type)
     expected_charts = len(figs or {})
     active_definition = None
@@ -593,8 +615,9 @@ def export_report_xlsx():
     if report_type == "audit-compliance" and current_user.role != Role.ADMIN:
         abort(403)
     filters = _report_filters_from_source(request.form)
-    report, csv_body, _csv_name, figs, _fa, _fb, _cd = _compute_report(
+    bundle = _compute_report(
         report_type, filters, request.form)
+    report, csv_body, figs = bundle.report, bundle.csv_body, bundle.figs
     report["title"] = _REPORT_TITLES.get(report_type, report_type)
     expected_charts = len(figs or {})
     active_definition = None
