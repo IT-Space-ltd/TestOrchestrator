@@ -168,8 +168,13 @@ def test_identical_names_in_distinct_reports_survive_replay(tmp_path, app):
         _run_collect_normalize(ex, rd, files)
         rows = TestResult.query.filter_by(execution_id=ex.id).all()
         assert len(rows) == 2
-        attempts = sorted(r.attempt for r in rows)
-        assert attempts == [1, 2]  # distinct occurrence counters
+        # per-file occurrence counters: each is the first occurrence in
+        # ITS OWN report — the rows are distinguished by source_rel,
+        # never by a cross-report counter that ordering could shift.
+        assert sorted(r.attempt for r in rows) == [1, 1]
+        assert sorted(r.source_rel for r in rows) == [
+            "Reports/junit/shard1/results.xml",
+            "Reports/junit/shard2/results.xml"]
         # replay does not add a third
         d._normalize(ex)
         assert len(TestResult.query.filter_by(execution_id=ex.id).all()) == 2

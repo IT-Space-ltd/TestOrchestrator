@@ -717,6 +717,10 @@ class TestResult(db.Model):
     classname = db.Column(db.String(512), nullable=False, default="")
     iteration = db.Column(db.Integer, nullable=False, default=0)
     attempt = db.Column(db.Integer, nullable=False, default=1)
+    # rel_path of the junit/jest report artifact this case was parsed
+    # from — part of the dedup identity. Empty for legacy rows and for
+    # rows produced by import paths that have no report artifact.
+    source_rel = db.Column(db.String(512), nullable=False, default="")
     status = db.Column(db.Enum(CaseStatus), nullable=False)
     duration_s = db.Column(db.Float, nullable=False, default=0.0)
     message = db.Column(db.Text, nullable=False, default="")
@@ -730,8 +734,8 @@ class TestResult(db.Model):
     # case names from distinct reports) — the constraint only ever
     # rejects exact double-insertion from replayed/concurrent passes.
     __table_args__ = (db.UniqueConstraint(
-        "execution_id", "classname", "case_name", "iteration",
-        "attempt", name="uq_testresults_identity"),)
+        "execution_id", "source_rel", "classname", "case_name",
+        "iteration", "attempt", name="uq_testresults_identity"),)
 
 
 class Artifact(db.Model):

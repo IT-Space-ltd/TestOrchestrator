@@ -2347,8 +2347,12 @@ def _same_report_source(a: str, b: str) -> bool:
 def _normalize(ex: Execution) -> None:
     """Canonical result rows from actual JUnit output. Discrepant producer
     totals and unmapped cases are surfaced, not guessed away (§8)."""
+    # Deterministic iteration order: occurrence identity must not depend
+    # on database row ordering, or replay/partial-commit windows assign
+    # the same case a different identity in different passes.
     junit_artifacts = Artifact.query.filter_by(
-        execution_id=ex.id, kind="junit").all()
+        execution_id=ex.id, kind="junit").order_by(
+        Artifact.rel_path).all()
     cases = []
     unparsable = []  # (rel_path, error) — malformed evidence is surfaced,
                      # never silently dropped (a dropped report can hide
@@ -2384,10 +2388,18 @@ def _normalize(ex: Execution) -> None:
                                    " ".join(str(exc).split())[:200]))
             continue
         parsed_docs.append(parsed)
+        # Occurrence numbering is PER REPORT FILE, never global: a
+        # case's identity depends only on its source report's content —
+        # discovery order, interrupted passes and partial commits of
+        # OTHER reports cannot shift it. source_rel is recorded so the
+        # same case in two different reports is distinct even when the
+        # per-file counters coincide.
+        per_file = {}
         for case in parsed.cases:
             key = (case.classname, case.name)
-            seen_names[key] = seen_names.get(key, 0) + 1
-            cases.append((case, seen_names[key], parsed))
+            per_file[key] = per_file.get(key, 0) + 1
+            cases.append((case, per_file[key], parsed,
+                          artifact.rel_path))
     # Jest's structured contract is Reports/jest.json, not junit XML —
     # without this its runs ingest zero result rows and a clean pass
     # still verdicts "incomplete".
@@ -2417,16 +2429,18 @@ def _normalize(ex: Execution) -> None:
                                    " ".join(str(exc).split())[:200]))
                 continue
             parsed_docs.append(parsed)
+            per_file = {}
             for case in parsed.cases:
                 key = (case.classname, case.name)
-                seen_names[key] = seen_names.get(key, 0) + 1
-                cases.append((case, seen_names[key], parsed))
+                per_file[key] = per_file.get(key, 0) + 1
+                cases.append((case, per_file[key], parsed,
+                              artifact.rel_path))
     # ISS-014: an interrupted run (killed step, nonzero exit) may assert
     # observed failures but never a pass — all-pass evidence that
     # survived a kill cannot prove the untested remainder passed.
     completed = (ex.exit_status == 0) or any(
-        c.status in ("failed", "error") for c, _, _ in cases)
-    for case, occurrence, parsed in cases:
+        c.status in ("failed", "error") for c, _, _, _ in cases)
+    for case, occurrence, parsed, source_rel in cases:
         # Same conflict tolerance as artifact insertion. The identity
         # key (execution_id, classname, case_name, iteration, attempt)
         # is unique by construction within one pass — `attempt` is the
@@ -2442,6 +2456,7 @@ def _normalize(ex: Execution) -> None:
                     classname=case.classname,
                     iteration=case.iteration,
                     attempt=occurrence,
+                    source_rel=source_rel,
                     status=case.status,
                     duration_s=case.duration_s,
                     message=case.message[:4000],
@@ -3717,6 +3732,36 @@ def reconcile_stale() -> int:
         Execution.lease_expires_at < datetime_bound(now),
     ).all()
     for ex in stale:
+        # Abandoned collection-claim recovery: a collector that dies
+        # after winning the CAS must not strand the execution forever.
+        # Collection is idempotent now (conflict-tolerant insertion over
+        # the uniqueness constraints), so a buildbot-transport execution
+        # interrupted in COLLECTING/NORMALIZING/FINALIZING can safely be
+        # re-driven — another worker re-claims it through the same CAS
+        # and the replay inserts nothing twice. The restart count is
+        # capped: repeated crashes mean corrupt input or a systematic
+        # failure, and the honest terminal state is UNKNOWN, not an
+        # infinite loop. Cancel requests survive the reset because the
+        # claim predicate accepts CANCEL_REQUESTED.
+        snap = ex.snapshot()
+        restarts = int(snap.get("collect_restarts") or 0)
+        collectish = ex.state in (ExecutionState.COLLECTING,
+                                  ExecutionState.NORMALIZING,
+                                  ExecutionState.FINALIZING)
+        if collectish and restarts < 3 and                 snap.get("dispatch_transport") == "buildbot":
+            snap["collect_restarts"] = restarts + 1
+            ex.snapshot_json = json.dumps(snap)
+            ex.state = (ExecutionState.CANCEL_REQUESTED
+                        if ex.cancel_reason else ExecutionState.DISPATCHED)
+            ex.lease_expires_at = utcnow() + timedelta(
+                seconds=LEASE_SECONDS)
+            record_audit(
+                "system", "execution.collect_redriven",
+                f"{ex.id}: collection interrupted after claim — "
+                f"re-driving (restart {restarts + 1}/3); idempotent "
+                "ingestion makes re-collection safe")
+            db.session.commit()
+            continue
         ex.state = ExecutionState.UNKNOWN
         ex.error_kind = "infrastructure"
         # Durable audit trail for ambiguous resolution (§18): every
