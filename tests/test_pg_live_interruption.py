@@ -155,6 +155,33 @@ def _seed_related_data(app):
                     duration_s=0.01 * j))
             note("executions")
         note("test_results", 0)
+        # suites + entries: the versioned case-selection graph, linked to
+        # the executions through suite_id.
+        from testorchestrator.execution import (Collection, CollectionEntry,
+                                                Plan, Suite, SuiteEntry)
+        suite = Suite(project_id=proj.id, name="rep-suite",
+                      content_hash=hl.sha256(b"suite").hexdigest())
+        _db.session.add(suite)
+        _db.session.flush()
+        for order in range(3):
+            _db.session.add(SuiteEntry(
+                suite_id=suite.id, order=order,
+                case_ref=f"tests/test_x.py::case{order}"))
+        note("suites"); note("suite_entries", 3)
+        # executions must reference the suite — exercising the FK path
+        for ex in Execution.query.filter_by(project_id=proj.id).all():
+            ex.suite_id = suite.id
+        # collections + entries + a plan: the unified-test-tab graph
+        coll = Collection(project_id=proj.id, name="rep-collection",
+                          content_hash=hl.sha256(b"coll").hexdigest(),
+                          created_by="admin")
+        _db.session.add(coll)
+        _db.session.flush()
+        _db.session.add(CollectionEntry(collection_id=coll.id, order=0,
+                                        suite_id=suite.id))
+        note("collections"); note("collection_entries")
+        _db.session.add(Plan(project_id=proj.id, name="rep-plan"))
+        note("plans")
         _db.session.add(AuditEvent(username="admin", event="rep.seed",
                                    detail="representative data"))
         note("audit_events")
@@ -358,7 +385,9 @@ def test_live_representative_migration_with_relationship_checks(tmp_path, scratc
     empty = {t: c for t, c in tables.items() if c["source"] == 0}
     for expected in ("users", "projects", "executions", "test_results",
                      "sso_providers", "external_identities", "api_tokens",
-                     "ci_integrations", "webhook_endpoints", "audit_events"):
+                     "ci_integrations", "webhook_endpoints", "audit_events",
+                     "suites", "suite_entries", "collections",
+                     "collection_entries", "plans"):
         assert expected in populated, \
             f"{expected} must be POPULATED — 0=0 matches are not copy evidence"
     assert len(populated) >= 10, \
@@ -389,6 +418,27 @@ def test_live_representative_migration_with_relationship_checks(tmp_path, scratc
             "SELECT count(*) FROM ci_integrations ci JOIN api_tokens t "
             "ON ci.token_id = t.id WHERE t.scope = 'ingest'")).scalar_one()
         assert bound == 1
+        # suite graph: executions reference the suite; entries resolve in order
+        linked_suite = conn.execute(text(
+            "SELECT count(*) FROM executions e JOIN suites s "
+            "ON e.suite_id = s.id WHERE s.name = 'rep-suite'")).scalar_one()
+        assert linked_suite == 3, f"execution→suite FK must resolve, got {linked_suite}"
+        entries = conn.execute(text(
+            "SELECT count(*) FROM suite_entries se JOIN suites s "
+            "ON se.suite_id = s.id WHERE s.name = 'rep-suite'")).scalar_one()
+        assert entries == 3
+        # collection graph: collection entry references the suite
+        coll_link = conn.execute(text(
+            "SELECT count(*) FROM collection_entries ce "
+            "JOIN collections c ON ce.collection_id = c.id "
+            "JOIN suites s ON ce.suite_id = s.id "
+            "WHERE c.name = 'rep-collection'")).scalar_one()
+        assert coll_link == 1, "collection→suite relationship must survive migration"
+        # case_ref consistency: suite entry case_refs match test_result case_refs
+        overlap = conn.execute(text(
+            "SELECT count(*) FROM suite_entries se JOIN test_results tr "
+            "ON se.case_ref = tr.case_ref")).scalar_one()
+        assert overlap >= 3, f"case_ref graph broken: {overlap}"
         # application-level: membership JSON survived canonically
         tm_projects = conn.execute(text(
             "SELECT allowed_projects FROM users WHERE username = 'test_manager'"

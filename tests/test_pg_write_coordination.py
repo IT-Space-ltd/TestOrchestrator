@@ -91,3 +91,43 @@ def test_migration_lock_blocks_concurrent_writes(app):
         assert "written" not in result, \
             "a write committed while the migration lock was held — freeze broken"
         assert "locked" in result.get("error", "").lower()
+
+
+def test_worker_and_schedule_resume_after_maintenance_lifts(app, monkeypatch):
+    """Resumption proof, not just refusal: with migration maintenance active
+    the worker tick is completely inert; after the migration finalizes and
+    maintenance lifts, the SAME due schedule fires on the next tick and
+    dispatch resumes. State must not require a restart or manual reset."""
+    from testorchestrator import dispatch
+    from testorchestrator.backup import _enter_maintenance, _exit_maintenance
+    from testorchestrator.extensions import db
+    from testorchestrator.execution import (Execution, ExecutionState, Outcome,
+                                            Project, Schedule, Suite, utcnow)
+    with app.app_context():
+        proj = Project(name="resume-proj")
+        db.session.add(proj)
+        db.session.flush()
+        suite = Suite(project_id=proj.id, name="resume-suite")
+        db.session.add(suite)
+        db.session.flush()
+        sched = Schedule(project_id=proj.id, suite_id=suite.id,
+                         target_type="suite", kind="interval",
+                         interval_minutes=5, misfire_policy="fire",
+                         name="due-sched", enabled=True,
+                         next_run_at=utcnow())
+        db.session.add(sched)
+        db.session.commit()
+        sched_id = sched.id
+
+        # phase 1 — maintenance active: nothing fires
+        _enter_maintenance(app, "test-migration")
+        dispatch.worker_once()
+        assert not Execution.query.filter_by(project_id=proj.id).count(), \
+            "schedule fired during maintenance — coordination broken"
+
+        # phase 2 — maintenance lifts: the SAME due schedule fires without
+        # any rearm, restart or manual intervention.
+        _exit_maintenance(app)
+        dispatch.worker_once()
+        fired = Execution.query.filter_by(project_id=proj.id).count()
+        assert fired >= 1, "due schedule did not resume after maintenance lifted"
