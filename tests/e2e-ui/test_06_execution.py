@@ -400,7 +400,7 @@ def _store_listing(store_root, exec_id):
     is the find command's own; nothing pads the pipeline behind it."""
     cmd = ("find " + shlex.quote(store_root + "/" + exec_id) +
            r" -type f \( -name 'junit*.xml' -o -name 'output.xml'"
-           r" -o -name 'jest.json' \) 2>/dev/null")
+           r" -o -name 'results*.xml' -o -name 'jest.json' \) 2>/dev/null")
     if APP_HOST:
         r = _ssh_app(cmd)
     else:
@@ -419,7 +419,7 @@ def test_vm_exec_evidence(admin_page):
     assert eid, "no execution id available (TO_EXEC_ID or a prior cell)"
     rc, out = _store_listing(MASTER_STORE, eid)
     assert rc == 0, f"store listing failed rc={rc}: {out[:200]}"
-    assert re.search(r"junit.*xml|output\.xml|jest\.json", out), \
+    assert re.search(r"junit.*xml|output\.xml|results.*xml|jest\.json", out), \
         f"no result artifacts in master store for execution {eid}: " \
         + (out[:300] or "<empty>")
     # UI attribution to the vm runner survives
@@ -434,7 +434,7 @@ def test_vm_exec_evidence_negative_control(admin_page):
     above fails when evidence is absent rather than passing vacuously."""
     bogus = "0" * 32
     rc, out = _store_listing(MASTER_STORE, bogus)
-    assert not re.search(r"junit.*xml|output\.xml|jest\.json", out), \
+    assert not re.search(r"junit.*xml|output\.xml|results.*xml|jest\.json", out), \
         "negative control failed: phantom evidence for nonexistent id"
 
 
