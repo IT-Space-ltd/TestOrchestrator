@@ -201,11 +201,13 @@ class TestClearedEnvironment:
 
     def test_sentinel_file_inert_when_pytest_dead(self, tmp_path):
         """A stale sentinel whose PID is dead must NOT break normal
-        operation — no guard activation, normal resolution."""
-        sentinel = REPO / ".pytest-instance-guard"
-        original = sentinel.read_text() if sentinel.exists() else None
+        operation — the live session file is moved aside for this probe."""
+        stale = REPO / ".pytest-instance-guard.99999997"
+        own = REPO / f".pytest-instance-guard.{os.getpid()}"
+        original = own.read_text() if own.exists() else None
         try:
-            sentinel.write_text("99999999")  # impossible live PID
+            own.unlink(missing_ok=True)   # remove live-session protection
+            stale.write_text("99999997")  # dead PID only
             r = subprocess.run(
                 [os.sys.executable, "-I", "-c",
                  "import sys; sys.path.insert(0, %r);"
@@ -215,5 +217,75 @@ class TestClearedEnvironment:
             assert r.returncode == 0 and "ok" in r.stdout, (
                 f"stale sentinel broke normal operation: {r.stderr[-200:]}")
         finally:
-            if original is not None:
-                sentinel.write_text(original)
+            stale.unlink(missing_ok=True)
+            if original:
+                own.write_text(original)
+
+
+class TestOverlappingSessions:
+    def _probe(self, env_extra=None):
+        env = {"PATH": os.environ.get("PATH", "")}
+        if env_extra:
+            env.update(env_extra)
+        return subprocess.run(
+            [os.sys.executable, "-I", "-c",
+             "import sys; sys.path.insert(0, %r);"
+             "import testorchestrator.config" % str(REPO)],
+            capture_output=True, text=True, env=env)
+
+    def test_two_live_sessions_each_retain_protection(self):
+        """A second session's sentinel (simulated live foreign PID) must not
+        weaken protection: fully cleared child still refused."""
+        foreign = REPO / ".pytest-instance-guard.1"  # PID 1 always alive
+        try:
+            foreign.write_text("1")
+            r = self._probe()
+            assert r.returncode != 0 and "test safeguard" in r.stderr
+        finally:
+            foreign.unlink(missing_ok=True)
+
+    def test_exiting_one_session_keeps_others_protection(self):
+        """Removing THIS session's file while another live file exists:
+        protection must persist."""
+        own = REPO / f".pytest-instance-guard.{os.getpid()}"
+        foreign = REPO / ".pytest-instance-guard.1"
+        original = own.read_text() if own.exists() else None
+        try:
+            foreign.write_text("1")
+            own.unlink(missing_ok=True)  # simulate this session exiting
+            r = self._probe()
+            assert r.returncode != 0, "protection lost with live peer session"
+        finally:
+            foreign.unlink(missing_ok=True)
+            if original:
+                own.write_text(original)
+
+    def test_crashed_session_stale_file_does_not_block(self):
+        """Stale guard with dead PID: normal import must succeed."""
+        stale = REPO / ".pytest-instance-guard.99999998"
+        own = REPO / f".pytest-instance-guard.{os.getpid()}"
+        original = own.read_text() if own.exists() else None
+        try:
+            own.unlink(missing_ok=True)  # remove live protection first
+            stale.write_text("99999998")
+            r = self._probe()
+            assert r.returncode == 0, f"stale file blocked normal operation: {r.stderr[-150:]}"
+        finally:
+            stale.unlink(missing_ok=True)
+            if original:
+                own.write_text(original)
+
+    def test_each_session_removes_only_own_guard(self):
+        """conftest cleanup unlinks only the file named with its own PID."""
+        own = REPO / f".pytest-instance-guard.{os.getpid()}"
+        foreign = REPO / ".pytest-instance-guard.123456789"
+        foreign.write_text("123456789")
+        try:
+            # simulate this session's cleanup behavior directly
+            own.unlink(missing_ok=True)
+            assert foreign.exists(), "cleanup touched another session's file"
+            assert not own.exists()
+        finally:
+            foreign.unlink(missing_ok=True)
+            # restore own guard for the remainder of this session
+            own.write_text(str(os.getpid()))

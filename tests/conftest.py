@@ -140,8 +140,11 @@ if not _os.environ.get("TO_INSTANCE_DIR"):
     _os.environ["TO_INSTANCE_DIR"] = str(_SESSION_SCRATCH_INSTANCE)
 _os.environ["TO_PYTEST_INSTANCE_GUARD"] = "1"
 
-# File-based sentinel: survives fully cleared subprocess environments.
-_sentinel = Path(__file__).resolve().parent.parent / ".pytest-instance-guard"
+# Per-session sentinel file: overlapping sessions each write their own,
+# remove only their own, and protection persists while ANY live session
+# remains. Fully cleared subprocess environments cannot bypass it.
+_sentinel = (Path(__file__).resolve().parent.parent
+             / f".pytest-instance-guard.{_os.getpid()}")
 _sentinel.write_text(str(_os.getpid()))
 
 
@@ -149,7 +152,7 @@ _sentinel.write_text(str(_os.getpid()))
 def _remove_instance_guard_sentinel():
     yield
     try:
-        _sentinel.unlink()
+        _sentinel.unlink()  # ONLY this session's own file
     except OSError:
         pass
 

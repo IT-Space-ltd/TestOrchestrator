@@ -50,24 +50,33 @@ INSTANCE_DIR = Path(os.environ.get("TO_INSTANCE_DIR", BASE_DIR / "instance"))
 # instance directory — that is the owner development instance. Normal
 # operation is unaffected: the sentinel never exists outside test runs.
 def _pytest_guard_active():
-    """File-based execution boundary: conftest writes .pytest-instance-guard
-    (containing its PID) into the checkout root for the session duration.
-    Unlike an environment variable, the file survives fully cleared child
-    environments — a subprocess launched with `env -i` still cannot import
-    this config with the owner instance as resolution target. A stale file
-    from a dead pytest session is inert: the recorded PID must be alive.
-    Normal operation is unaffected because the file never exists outside
-    test sessions."""
-    sentinel = BASE_DIR / ".pytest-instance-guard"
+    """File-based execution boundary: each pytest session writes its own
+    .pytest-instance-guard.<pid> file into the checkout root. The guard is
+    active while ANY sentinel with a live PID exists — overlapping sessions
+    therefore cannot remove each other's protection, and a crashed session's
+    stale file goes inert with its PID instead of blocking normal operation.
+    Unlike an environment variable, files survive fully cleared child
+    environments (`env -i`): no test subprocess can resolve the owner
+    instance while any session is alive. Normal operation is unaffected
+    because no sentinel files exist outside test sessions."""
     try:
-        pid = int(sentinel.read_text().strip())
-    except (OSError, ValueError):
+        candidates = list(BASE_DIR.glob(".pytest-instance-guard*"))
+    except OSError:
         return False
-    try:
-        os.kill(pid, 0)
-    except (ProcessLookupError, PermissionError, OverflowError):
-        return False
-    return True
+    for sentinel in candidates:
+        # accept both "<pid>" files and legacy ".pytest-instance-guard"
+        try:
+            pid = int(sentinel.read_text().strip())
+        except (OSError, ValueError):
+            continue
+        try:
+            os.kill(pid, 0)
+            return True
+        except PermissionError:
+            return True  # exists but owned by another user — still alive
+        except (ProcessLookupError, OverflowError):
+            continue
+    return False
 
 
 if "TO_PYTEST_INSTANCE_GUARD" in os.environ or _pytest_guard_active():
