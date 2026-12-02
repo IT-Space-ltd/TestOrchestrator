@@ -8,119 +8,38 @@ commit-message prefixes. History is not rewritten; `feat(2.8.0)` /
 release references were checked for the wrong `2.0-backlog`/`2.0` naming and
 no such release-specific references remained in the tree.
 
-### Fixed (verification batch — owner-mandated acceptance testing)
-- **Ingestion discarded parsed results (critical data-correctness).** The
-  CI ingestion API parsed junit XML then discarded the parse — every
-  ingested execution stayed a QUEUED/NONE husk, leaving Reports tables
-  and charts empty despite successful pushes. Ingestion now materializes
-  exactly like the import-confirm path. (0166f67f)
-- **Report rollup watermark lost backfilled/delayed pushes.** The
-  watermark advanced by junit build-time, not arrival-time — any CI
-  result finishing earlier than the current watermark (backfills,
-  delayed agents) was permanently invisible to reports. Fixed with an
-  inclusive watermark rewind wired into both backfill-capable write
-  paths; same-timestamp boundary loss (random hex ids losing the
-  ordering coin flip) fixed in the same change set. (d1b438a7, b7d0513f)
-- **Operational Logs 500 on create_all-initialized instances.** logs.py
-  was never imported by the application factory, so the table silently
-  never existed outside migration-built installs. (c40cbc39)
-- **sso_mapping validated against a stale role list** missing the `po`
-  role and carrying the nonexistent `viewer` — real cross-slice defect
-  found via the new SSO admin UI. (5d17f7bf)
-- **Ingest client: `--help` crashed with IndexError** when the positional
-  arg was absent; added `--system/--job/--build` manual overrides so
-  provenance detection is no longer env-only. (59069966)
-- **external_identities.user_id was String(32) referencing Integer
-  users.id** — sqlite-tolerated, fatal on PostgreSQL (both 13 and 18):
-  the migration chain could not complete on PG at all. Corrected to
-  Integer in migration and model; pre-fix sqlite divergence documented
-  as intentional in docs/postgresql-support-policy.md. (73178084)
-- **Frozen `toctl web` never started the public HTTPS tier** — the
-  Cheroot frontend lived only in wsgi.py's __main__, so a frozen
-  installed package was unreachable by any browser. Serving logic
-  extracted to frontend.serve_production() shared by both entry points.
-  (b3a391ea)
-- **Frozen install dropped `--https-port`** — printed in the success URL
-  but never written to web.env, silently reverting custom-port installs
-  to 443. Now persisted like the legacy installer. (0b9a81da)
+### Added
 
-- **Backup creation poisoned its own transaction on PostgreSQL.** The
-  alembic-revision probe inside the backup payload builder swallowed
-  errors with a bare except — harmless on SQLite, but on PostgreSQL any
-  probe failure aborts the whole transaction, so every subsequent
-  statement in the backup request failed with InFailedSqlTransaction
-  and no .tobackup could be created. The probe now runs inside a
-  savepoint so failure rolls back only itself.
-- **Runner capacity could be over-subscribed on PostgreSQL (critical
-  concurrency).** The atomic assignment/claim conditional UPDATEs
-  evaluate their active-count subquery against a statement-start
-  snapshot under READ COMMITTED: two dispatchers racing one remaining
-  slot on different executions both counted zero active and both won,
-  then deadlocked each other's launch claims. SQLite's single-writer
-  lock had serialized the statements and masked this entirely. Capacity
-  admission now locks the runner row FOR UPDATE first, so the loser
-  waits for the winner's commit and re-evaluates against committed
-  state; verified by the multi-process contention suite passing on
-  PostgreSQL 18.
-- **Frozen installer never shipped the worker-download assets.**
-  `toctl install` copied only app/, 3rdparty/ and deploy/ — packaging/
-  (Windows worker installer, Linux worker tarball, corresponding
-  sources) never reached installed payloads, so the Admin-UI worker
-  download rendered the not-bundled state on every frozen install.
-- **Packaging asset resolution was not layout-aware.** The download
-  routes looked for packaging/ only beside the application package —
-  correct for source-tree installs, never correct for the frozen
-  onedir layout (app/_internal/testorchestrator). Resolution now
-  searches upward through the install-layout candidates.
-- **PostgreSQL verification-fixture portability, batch 2.** Report
-  serving, secret-scope acceptance, reporting-labs and setup-readiness
-  fixtures seed real parent project/runner rows instead of dangling
-  identifiers PostgreSQL rightfully rejects; inherently sqlite-scoped
-  tests (raw sqlite3 driver concurrency semantics, sqlite-file update
-  backup requirements, sqlite-file migration inspection) are honestly
-  classified sqlite_only and skip in PG verification mode rather than
-  being rewritten to fake portability.
-- **Agentless SSH execution impossible on frozen installs (critical
-  frozen defect, three compounding causes).** (1) The buildbot ssh
-  factory invokes the dispatcher as `<python> to_ssh_exec.py <spec>`
-  with sys.executable as the python — in the frozen build sys.executable
-  IS the toctl binary, whose argparse rejected the script path with a
-  usage error (rc=2) on every ssh dispatch and probe. toctl now honours
-  the python-interpreter surrogate convention: a first argument that is
-  an existing .py file executes as a script with the remaining argv.
-  (2) scripts/to_ssh_exec.py was never shipped into the frozen onedir
-  layout, so the dispatcher path the portal computes did not exist
-  inside _internal. (3) paramiko — a declared requirements.txt
-  dependency and the ssh dispatcher's transport — was missing from the
-  PyInstaller spec's collected packages, so the frozen bundle could not
-  import it. Found by the installed-package e2e arrangement: ssh
-  probes finished with no markers and every agentless execution failed
-  at launch.
-
-### Added (verification batch)
 - **SSO & authentication admin UI** — full provider management surface
   with honest working/unfinished provider badges, session-aware preview.
   (5d17f7bf)
+
 - **System → Database status page** — active backend, redacted URI,
   migration/restart requirements; deliberately no runtime backend
   switcher. (dd07a60f)
+
 - **Reports: chart loading/error/empty states** and filter-bar
   readability overhaul (uniform grid, visible focus ring, verified
   light/dark/narrow). (0166f67f, ad54ba61)
+
 - **About page shows running commit and dev-mode/dirty badges** for
   truthful deployed identity. (8d6acf43)
+
 - **SSO administration pages aligned with the design system** — standard
   field/button/card/table structure replaces the inconsistent raw layout.
+
 - **Reports filter UI modernization** — the 15 lower-frequency filters move
   into a grouped, collapsible More filters panel (auto-opened with an active
   count when any are applied), explanatory filtering semantics collapse into
   a help disclosure, report metric cards render as a compact strip, and wide
   report content owns horizontal scrolling on narrow screens instead of
   pushing the whole document sideways.
+
 - **Administration navigation is a persistent accordion** — the former Admin
   section is renamed Administration, closed by default instead of forced open
   on every page load, carries a visible expand/collapse indicator, and remembers
   the user's open/closed choice across navigation.
+
 - **Reports export charts are included out of the box** — immediate and
   scheduled PDF/DOCX now embed charts rasterized server-side from the same
   Plotly figure definitions shown in the Reports UI, using the already-approved
@@ -175,6 +94,7 @@ no such release-specific references remained in the tree.
   group-to-role mapping rules display the explicit interaction warning:
   login-time mapping re-evaluation is IdP-authoritative and overwrites the
   import-time role for matching users.
+
 - **PostgreSQL migration safety: operation-bound interruption recovery.**
   Row-count equality alone can never prove an interrupted migration's
   target is the same operation's committed product — an unrelated database
@@ -226,6 +146,7 @@ no such release-specific references remained in the tree.
   form — with configuration guidance (redirect URI registration) shown in
   the provider form. Mis-typed issuers are caught at configuration time
   rather than at first login.
+
 - **Frozen build: SSO dependencies included + fresh-instance login fix.**
   The PyInstaller spec previously shipped no SSO dependencies at all —
   ldap3, pyasn1, authlib, joserfc and signxml are now collected. Frozen
@@ -260,38 +181,10 @@ no such release-specific references remained in the tree.
   client-declared metadata. Authorization policy demonstrated: Admin
   manages any project (membership ignored through role), Test Manager
   only assigned projects — for listing, viewing, rotation and deletion.
+
 - **Login exception precision.** /login degrades to an empty provider list
   ONLY for the missing-table shape of unmigrated instances; live database
   failures surface loudly instead of hiding every SSO user's login path.
-
-- **PostgreSQL migration safety — live interruption proofs + content
-  integrity.** Content-level integrity verification added beyond row
-  counts: per-table content hashes with type-aware canonicalization,
-  verified after copy and RE-verified during interrupted-migration
-  recovery. Live proofs against real PostgreSQL 18.6: backend killed
-  mid-transaction rolls back completely (zero rows, no marker, retryable,
-  maintenance lifted); commit-then-crash recovers through the operation
-  marker plus fresh content verification into activation-readiness;
-  marker-matched but post-commit-tampered content is detected despite
-  identical row counts — recovery fails, activation refused, maintenance
-  held, target preserved. Representative related-data migration proven
-  with populated-table evidence (no 0=0 count padding) and target-side
-  relationship/application checks (joins, membership JSON, argon2 hash
-  survival). Write coordination proven: worker tick is inert during
-  migration maintenance, due schedules do not fire, in-flight SQLite
-  write transactions block migration start, and the BEGIN IMMEDIATE
-  freeze blocks even out-of-band writers at database level.
-  Defects found and fixed by the live proofs: the partial unique index
-  uq_exec_project_run_uuid lacked postgresql_where (repeated CI ingestion
-  would violate it on PG); content hashing was column-order sensitive
-  (alembic-appended vs create_all ordering); the operation marker row
-  polluted count/content comparison of the settings table. Also fixed:
-  test-instance isolation — scratch apps no longer share the repository
-  instance directory (activation artifacts had landed in the owner
-  instance; removed), and the directory-import blueprint registration
-  accidentally dropped during CI integration reordering.
-
-### Added
 
 - **SSO: OpenID Connect login (S1, feature branch `feature/sso-oidc`).**
   OIDC provider configuration with discovery, mandatory PKCE/state/nonce,
@@ -316,7 +209,6 @@ no such release-specific references remained in the tree.
 - **Collections (C1, feature branch `feature/collections`).** Collection
   schema foundation with CHECK constraints plus the service layer:
   validation, CRUD, and content-hash versioning.
-
 
 - Backup/restore backend guard: restore now refuses on non-SQLite backends
   with a clear message pointing at database-native tooling (pg_dump), instead
@@ -481,54 +373,143 @@ no such release-specific references remained in the tree.
   rather than reimplemented.
 
 
-- **Reports PDF/DOCX/XLSX export.** On-demand report PDFs, Word documents and Excel workbooks use the same canonical CSV
-  table as CSV export, include generated-at UTC, viewer time zone, filter
-  snapshot, row-limit/truncation disclosure, report name, and audited export
-  metadata. Charts are rasterized server-side from the same Plotly figure
-  definitions shown in the browser; browser-submitted chart images are not
-  part of the production export path. The server accepts PNG only from the
-  internal renderer, enforces count/byte/dimension caps, rejects
-  SVG/HTML/corrupt/animated input, re-encodes images without metadata before
-  embedding, and never stores chart images in a shared location. PDF output
-  uses pinned fpdf2/Pillow/fonttools and vendored DejaVu fonts. DOCX output
-  uses pinned python-docx/lxml, contains no macros or external relationships,
-  and embeds chart images as package-local media. XLSX output uses pinned
-  openpyxl/et-xmlfile, always includes the canonical data sheet, recreates
-  Plotly bar/line figures as native Excel charts from worksheet data where
-  representable, uses keyed server-rendered PNGs for chart types without a
-  native equivalent, and escapes spreadsheet formula control characters in
-  text cells. fpdf2 LGPL-3.0 text and corresponding source are shipped in
-  installer documentation assets.
-
-### Documentation
-
-- **PostgreSQL application-database audit started.** Documented the existing
-  `TO_DATABASE_URI` entry point, SQLite-specific JSON/locking/updater risks,
-  migration verification requirements, and the unresolved owner-approved
-  driver dependency decision. PostgreSQL is not yet a supported production
-  database option and no driver dependency was added.
-
-- **PostgreSQL portability fixes without new dependencies.** SQLite-specific
-  database code now uses dialect-aware helpers: JSON extraction compiles to
-  SQLite `json_extract` or PostgreSQL JSONB operators according to the active
-  dialect; schedule claiming recognizes PostgreSQL lock SQLSTATEs in addition
-  to SQLite locked/busy text; the updater rejects non-SQLite application
-  databases with a clear unsupported-backup error instead of treating the
-  connection URI as a filename; datetime window binds use naive UTC on SQLite
-  and aware UTC on `timestamptz` across reports, dispatch, schedules, log
-  export, and API filters. Verification is static/dialect-level only — no
-  PostgreSQL server was available, and live verification remains required
-  before PostgreSQL can be claimed as supported.
-
-- **Reports export dependency decision record.** The export dependency
-  document now records the final implementation: fpdf2/python-docx/openpyxl,
-  existing Plotly figure definitions, pinned versions and hashes, licenses
-  including fpdf2 LGPL-3.0 obligations, Linux/Windows installer impact,
-  security controls, image-validation policy, and the built-in Pillow/DejaVu
-  server-side chart rasterizer. Kaleido/Chrome/Chromium is not a production
-  export dependency.
-
 ### Fixed
+
+- **Comparison report filter rows silently dropped.** Filter keys outside
+  the supported set and duplicate keys were silently discarded or collapsed
+  last-wins when building comparison reports, so the rendered filter rows
+  no longer matched the submitted ones with no explanation. Drops and
+  duplicate collapses are now disclosed per filter set in the rendered UI;
+  nothing applied is invisible and nothing rendered is unapplied.
+- **PostgreSQL `exec_run_uuid` partial-unique index not propagated to
+  already-initialized databases.** The corrective edit of the original
+  migration only reached databases initialized afterwards; existing targets
+  kept the defective bare-unique index that rejects repeated empty
+  `run_uuid` values. New revision `j7d8e9f0a1b2` drops and recreates the
+  index with the intended `postgresql_where` predicate — repeated empty
+  values allowed, duplicate non-empty values still rejected — verified on
+  the live upgrade path.
+- **Test-isolation hardening for the development checkout.** Pytest
+  sessions now write per-session guard sentinel files into the checkout
+  root; while any live sentinel exists, subprocesses — including fully
+  cleared-environment children — cannot resolve the owner instance path.
+  Overlapping sessions cannot strip each other's protection, stale
+  sentinels from crashed sessions provably go inert, and normal startup
+  outside test sessions is unaffected. Release workflows fail the build
+  if sensitive incident blob ids or paths are reachable from the branch.
+- **Frozen offline install missing pinned wheels.** The vendored wheelset
+  was never refreshed when the SSO dependency chain landed: `authlib`,
+  `joserfc`, `signxml`, `ldap3`, `pyasn1`, `psycopg[binary]` and
+  `typing_extensions` exact pins (plus transitive wheels) were absent, so
+  offline installation of the frozen artifact could not satisfy the pinned
+  requirements. The wheelset is now complete against the pinned
+  requirements closure and the build-time validation passes offline.
+
+- **PostgreSQL activation restart bricked the installation (frozen-install
+  verification finding).** The migration copy wrote the
+  `pg_migration_operation` marker as a bare hex token instead of the
+  JSON-encoded form the settings store contract requires, so
+  `all_settings()` raised on every request after the activation restart.
+  The marker is now written JSON-encoded; the readers tolerate exactly the
+  legacy raw-token form for that one key so installations already migrated
+  by the defective build still boot and complete recovery, while unrelated
+  settings corruption still raises instead of being silently masked.
+- **Migration target reconfiguration deadlock.** Saving a new target while
+  a migration/maintenance operation was active silently rewrote the
+  recovery state (operation id, progress, fingerprint), after which the UI
+  deadlocked: migration refused ("maintenance active") and abandon refused
+  ("no operation waiting"). Reconfiguration is now refused while the
+  operation is unresolved, with the supported resolution paths (activate
+  and restart, or explicit abandon) named in the message.
+- **Installer/CLI upgrade overwrite-defense self-match.** The defense
+  matched any process merely mentioning the payload path — including the
+  installer's own invoking shell — falsely blocking installation. Only
+  genuine occupancy (executable, script or working directory inside the
+  payload tree) now triggers the refusal; regression coverage proves both
+  the false-positive case and the positive protection case.
+
+- **Ingestion discarded parsed results (critical data-correctness).** The
+  CI ingestion API parsed junit XML then discarded the parse — every
+  ingested execution stayed a QUEUED/NONE husk, leaving Reports tables
+  and charts empty despite successful pushes. Ingestion now materializes
+  exactly like the import-confirm path. (0166f67f)
+
+- **Report rollup watermark lost backfilled/delayed pushes.** The
+  watermark advanced by junit build-time, not arrival-time — any CI
+  result finishing earlier than the current watermark (backfills,
+  delayed agents) was permanently invisible to reports. Fixed with an
+  inclusive watermark rewind wired into both backfill-capable write
+  paths; same-timestamp boundary loss (random hex ids losing the
+  ordering coin flip) fixed in the same change set. (d1b438a7, b7d0513f)
+
+- **Operational Logs 500 on create_all-initialized instances.** logs.py
+  was never imported by the application factory, so the table silently
+  never existed outside migration-built installs. (c40cbc39)
+
+- **sso_mapping validated against a stale role list** missing the `po`
+  role and carrying the nonexistent `viewer` — real cross-slice defect
+  found via the new SSO admin UI. (5d17f7bf)
+
+- **Ingest client: `--help` crashed with IndexError** when the positional
+  arg was absent; added `--system/--job/--build` manual overrides so
+  provenance detection is no longer env-only. (59069966)
+
+- **external_identities.user_id was String(32) referencing Integer
+  users.id** — sqlite-tolerated, fatal on PostgreSQL (both 13 and 18):
+  the migration chain could not complete on PG at all. Corrected to
+  Integer in migration and model; pre-fix sqlite divergence documented
+  as intentional in docs/postgresql-support-policy.md. (73178084)
+
+- **Frozen `toctl web` never started the public HTTPS tier** — the
+  Cheroot frontend lived only in wsgi.py's __main__, so a frozen
+  installed package was unreachable by any browser. Serving logic
+  extracted to frontend.serve_production() shared by both entry points.
+  (b3a391ea)
+
+- **Frozen install dropped `--https-port`** — printed in the success URL
+  but never written to web.env, silently reverting custom-port installs
+  to 443. Now persisted like the legacy installer. (0b9a81da)
+
+- **Backup creation poisoned its own transaction on PostgreSQL.** The
+  alembic-revision probe inside the backup payload builder swallowed
+  errors with a bare except — harmless on SQLite, but on PostgreSQL any
+  probe failure aborts the whole transaction, so every subsequent
+  statement in the backup request failed with InFailedSqlTransaction
+  and no .tobackup could be created. The probe now runs inside a
+  savepoint so failure rolls back only itself.
+
+- **Runner capacity could be over-subscribed on PostgreSQL (critical
+  concurrency).** The atomic assignment/claim conditional UPDATEs
+  evaluate their active-count subquery against a statement-start
+  snapshot under READ COMMITTED: two dispatchers racing one remaining
+  slot on different executions both counted zero active and both won,
+  then deadlocked each other's launch claims. SQLite's single-writer
+  lock had serialized the statements and masked this entirely. Capacity
+  admission now locks the runner row FOR UPDATE first, so the loser
+  waits for the winner's commit and re-evaluates against committed
+  state; verified by the multi-process contention suite passing on
+  PostgreSQL 18.
+
+- **Frozen installer never shipped the worker-download assets.**
+  `toctl install` copied only app/, 3rdparty/ and deploy/ — packaging/
+  (Windows worker installer, Linux worker tarball, corresponding
+  sources) never reached installed payloads, so the Admin-UI worker
+  download rendered the not-bundled state on every frozen install.
+
+- **Packaging asset resolution was not layout-aware.** The download
+  routes looked for packaging/ only beside the application package —
+  correct for source-tree installs, never correct for the frozen
+  onedir layout (app/_internal/testorchestrator). Resolution now
+  searches upward through the install-layout candidates.
+
+- **PostgreSQL verification-fixture portability, batch 2.** Report
+  serving, secret-scope acceptance, reporting-labs and setup-readiness
+  fixtures seed real parent project/runner rows instead of dangling
+  identifiers PostgreSQL rightfully rejects; inherently sqlite-scoped
+  tests (raw sqlite3 driver concurrency semantics, sqlite-file update
+  backup requirements, sqlite-file migration inspection) are honestly
+  classified sqlite_only and skip in PG verification mode rather than
+  being rewritten to fake portability.
 
 - **PostgreSQL verification harness lifecycle.** Per-test PostgreSQL schemas
   now model the SQLite database-file semantics correctly: restarting an app
@@ -561,6 +542,28 @@ no such release-specific references remained in the tree.
   intentionally shared multi-process PostgreSQL schema treats duplicate-schema
   races as success. The focused 17-test batch covering these cases passes on
   both SQLite and PostgreSQL 18.
+
+
+### Documentation
+
+- **PostgreSQL application-database audit started.** Documented the existing
+  `TO_DATABASE_URI` entry point, SQLite-specific JSON/locking/updater risks,
+  migration verification requirements, and the unresolved owner-approved
+  driver dependency decision. PostgreSQL is not yet a supported production
+  database option and no driver dependency was added.
+
+- **PostgreSQL portability fixes without new dependencies.** SQLite-specific
+  database code now uses dialect-aware helpers: JSON extraction compiles to
+  SQLite `json_extract` or PostgreSQL JSONB operators according to the active
+  dialect; schedule claiming recognizes PostgreSQL lock SQLSTATEs in addition
+  to SQLite locked/busy text; the updater rejects non-SQLite application
+  databases with a clear unsupported-backup error instead of treating the
+  connection URI as a filename; datetime window binds use naive UTC on SQLite
+  and aware UTC on `timestamptz` across reports, dispatch, schedules, log
+  export, and API filters. Verification is static/dialect-level only — no
+  PostgreSQL server was available, and live verification remains required
+  before PostgreSQL can be claimed as supported.
+
 
 ## [2.7.0] — 2026-11-27
 
