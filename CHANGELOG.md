@@ -375,6 +375,27 @@ no such release-specific references remained in the tree.
 
 ### Fixed
 
+- **All non-comparison report types rendered execution-summary data
+  (critical).** The comparison branch's trailing else in the report
+  dispatch unconditionally overwrote the computed report, CSV and figures
+  with execution-summary results for every other report type — wrong CSV
+  columns, wrong charts and missing row keys across trends, failures,
+  traceability, audit-compliance, framework comparison, target results,
+  utilization, schedule reliability and custom reports. The comparison
+  branch is now part of the dispatch chain, and the positional tuple
+  contract was replaced with a named result structure so adding a field
+  can never silently misalign a caller again.
+- **Saved reports section hid the result of saving.** The collapsible
+  saved-reports section never reopened after a save, so the report the
+  user just created — and its actions — were invisible until manual
+  expansion. The section now opens whenever definitions exist or one is
+  active.
+- **Report exports broken by arity mismatch.** The CSV/PDF/DOCX/XLSX
+  export consumers still unpacked six values after the comparison
+  disclosure work extended the report computation result — every export
+  raised before producing output. Fixed with the named-structure
+  refactor above; export batch rerun in full.
+
 - **Comparison report filter rows silently dropped.** Filter keys outside
   the supported set and duplicate keys were silently discarded or collapsed
   last-wins when building comparison reports, so the rendered filter rows

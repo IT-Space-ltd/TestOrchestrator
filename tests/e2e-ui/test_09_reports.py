@@ -6,8 +6,69 @@ from conftest import BASE_URL
 from test_02_users import _login_tester
 
 
+def _ensure_result_data(page):
+    """Explicit, repeatable data setup (was a hidden dependency on earlier
+    flows): unless terminal results already exist, create a project and CI
+    integration through the UI, then ingest representative JUnit results
+    through the real authenticated API. The token is used in-process only
+    and never logged or persisted."""
+    page.goto("/reports?report_type=execution-summary")
+    if "matching terminal logical runs" in page.inner_text("body"):
+        import re as _re
+        m = _re.search(r"(\d+)</strong><span>matching terminal", page.content())
+        if m and int(m.group(1)) > 0:
+            return
+    # create a project if none exists
+    page.goto("/projects")
+    if "No projects" in page.inner_text("body") or page.locator(".card a.button").count() == 0:
+        page.fill("input[name=name]", "ui-report-data")
+        page.fill("input[name=description]", "test_09 explicit data setup")
+        page.locator("form button[type=submit]").first.click()
+        page.wait_for_load_state("load")
+    # first project id from the projects page links
+    page.goto("/projects")
+    href = page.locator("a[href*='/projects/']").first.get_attribute("href")
+    import re as _re
+    pid = _re.search(r"/projects/([^/]+)", href).group(1)
+    # mint an ingest token through the supported integration UI
+    page.goto(f"/projects/{pid}/settings/ci")
+    if "t09-ingest" not in page.inner_text("body"):
+        page.locator("select[name=system]").select_option("jenkins")
+        page.fill("input[name=name]", "t09-ingest")
+        page.locator("form button[type=submit]").first.click()
+        page.wait_for_load_state("load")
+    body = page.inner_text("body")
+    m = _re.search(r"(to_[a-f0-9]{48})", body)
+    if not m:
+        # token already minted in a prior run — rotate for a fresh one
+        page.locator("form[action*='rotate'] button[type=submit]").first.click()
+        page.wait_for_load_state("load")
+        body = page.inner_text("body")
+        m = _re.search(r"(to_[a-f0-9]{48})", body)
+    token = m.group(1)
+    junit = """<?xml version='1.0'?>
+<testsuite name='t09' tests='4' failures='1' skipped='0' time='6'>
+ <testcase classname='a' name='test_one' time='1'/>
+ <testcase classname='a' name='test_two' time='2'/>
+ <testcase classname='b' name='test_three' time='2.5'/>
+ <testcase classname='b' name='test_four' time='0.5'><failure message='x'>y</failure></testcase>
+</testsuite>"""
+    import json as _json
+    meta = _json.dumps({"system": "jenkins", "job": "t09-job", "build_number": "1"})
+    page.evaluate("""async ([pid, token, meta, junit]) => {
+        const fd = new FormData();
+        fd.append('metadata', new Blob([meta], {type: 'application/json'}), 'meta.json');
+        fd.append('results', new Blob([junit], {type: 'application/xml'}), 'results.xml');
+        await fetch('/api/ingest/results?project_id=' + pid, {
+            method: 'POST',
+            headers: {'Authorization': 'Bearer ' + token},
+            body: fd});
+    }""", [pid, token, meta, junit])
+
+
 def test_reports_chart_filter_builder_saved_shared_and_share_link(browser, admin_page):
     page = admin_page
+    _ensure_result_data(page)
     page.goto("/reports?report_type=trends")
     expect(page.locator("h1")).to_contain_text("Reports")
     expect(page.locator(".js-plotly-plot").first).to_be_visible()
