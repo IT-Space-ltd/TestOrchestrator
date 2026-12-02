@@ -266,11 +266,12 @@ def _compute_report(report_type, filters, source=None):
             current_user, filters, _builder_sections_from_source(source),
             tz=_utz.user_zone(current_user))
         csv_name = "testorchestrator-custom-report.csv"
-    elif report_type == "comparison":
+    dropped_a, dropped_b = [], []
+    if report_type == "comparison":
         from .. import usertz as _utz
         from ..reporting.queries import comparison_csv, comparison_report
-        filters_a = _comparison_filters("a", source)
-        filters_b = _comparison_filters("b", source)
+        filters_a, dropped_a = _comparison_filters("a", source)
+        filters_b, dropped_b = _comparison_filters("b", source)
         report = comparison_report(current_user, filters_a, filters_b,
                                    tz=_utz.user_zone(current_user))
         csv_body = comparison_csv(report)
@@ -281,7 +282,10 @@ def _compute_report(report_type, filters, source=None):
                                    tz=_utz.user_zone(current_user))
         csv_body = execution_csv(report)
         csv_name = "testorchestrator-execution-summary.csv"
-    return report, csv_body, csv_name, figs, filters_a, filters_b
+    cmp_dropped = {"a": dropped_a if report_type == "comparison" else [],
+                   "b": dropped_b if report_type == "comparison" else []} \
+        if report_type == "comparison" else {"a": [], "b": []}
+    return report, csv_body, csv_name, figs, filters_a, filters_b, cmp_dropped
 
 
 @portal_bp.route("/reports")
@@ -297,7 +301,7 @@ def reports():
     filters = _report_filters_from_source(request.args)
     if report_type == "audit-compliance" and current_user.role != Role.ADMIN:
         abort(403)
-    report, csv_body, csv_name, figs, filters_a, filters_b = _compute_report(
+    report, csv_body, csv_name, figs, filters_a, filters_b, cmp_dropped = _compute_report(
         report_type, filters, request.args)
     active_definition = None
     active_definition_id = (request.args.get("definition_id") or "").strip()
@@ -380,6 +384,7 @@ def reports():
         comparison_keys=_REPORT_FILTER_KEYS,
         comparison_rows_a=comparison_rows_a,
         comparison_rows_b=comparison_rows_b,
+        comparison_dropped=cmp_dropped,
         projects=sorted((p for p in Project.query.all() if p.id in ids),
                         key=lambda p: p.name.lower()),
         states=[s.value for s in ExecutionState],
@@ -664,26 +669,41 @@ def _clean_report_filters(raw):
 def _comparison_filters(prefix, source=None):
     """Read one structured comparison filter set from key/value rows.
 
-    Legacy opaque query strings are still accepted as a compatibility fallback,
-    but the builder UI submits structured repeated fields instead.
+    Returns (filters, disclosures): unsupported keys are dropped honestly —
+    silently vanishing rows were the rendered-row/filter mismatch defect:
+    the builder re-rendered a state that no longer matched what the user
+    submitted, with no indication why. Duplicate dimension rows collapse
+    last-wins (the dict filter model) and that collapse is disclosed too.
+    Legacy opaque query strings are still accepted as a compatibility fallback.
     """
     source = source if source is not None else request.args
+    disclosures = []
     keys = source.getlist(prefix + "_key")[:16]
     values = source.getlist(prefix + "_value")[:16]
     raw = {}
     for key, value in zip(keys, values):
-        if key in _REPORT_FILTER_KEYS and value.strip():
-            raw[key] = value
+        if not key:
+            continue
+        if key not in _REPORT_FILTER_KEYS:
+            disclosures.append(key)
+            continue
+        if not value.strip():
+            continue
+        if key in raw:
+            disclosures.append(f"duplicate {key} rows collapsed — last value kept")
+        raw[key] = value
     if raw:
-        clean = _clean_report_filters(raw)
+        clean, dropped = _clean_report_filters_with_dropped(raw)
+        disclosures.extend(dropped)
     else:
         # Backward-compatible parsing for links saved before the visual builder.
         from urllib.parse import parse_qsl
         legacy = source.get("compare_" + prefix, "")
         pairs = parse_qsl(str(legacy or "")[:1024], keep_blank_values=False)
-        clean = _clean_report_filters(dict(pairs[-32:]))
+        clean, dropped = _clean_report_filters_with_dropped(dict(pairs[-32:]))
+        disclosures.extend(dropped)
     clean.setdefault("days", "30")
-    return clean
+    return clean, disclosures
 
 
 def _report_definition_visible(definition, user):

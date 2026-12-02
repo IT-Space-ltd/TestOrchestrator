@@ -128,10 +128,13 @@
   {% if report_type == 'comparison' %}
   <div class="field wide comparison-builder">
     <h2>Comparison filter sets</h2>
-    <p class="muted"><small>Build each set from structured dimension/value rows. Ids can be pasted from the visible option labels below; unknown dimensions are ignored server-side. At most 16 rows per set are read.</small></p>
+    <p class="muted"><small>Build each set from structured dimension/value rows. Ids can be pasted from the visible option labels below; unsupported or duplicate dimensions are dropped server-side and disclosed above. At most 16 rows per set are read.</small></p>
     <div class="dash-2col">
-      {% for prefix,label,rows in (("a", "Set A", comparison_rows_a), ("b", "Set B", comparison_rows_b)) %}
+{% for prefix,label,rows in (("a", "Set A", comparison_rows_a), ("b", "Set B", comparison_rows_b)) %}
       <section class="card"><h3>{{ label }}</h3>
+        {% if comparison_dropped[prefix] %}
+        <p class="notice warning" data-filter-dropped="{{ prefix }}">Dropped unsupported or duplicate filter rows: {{ comparison_dropped[prefix] | join(", ") }} — the report below reflects only the rows shown here.</p>
+        {% endif %}
         <table class="data-table"><thead><tr><th>Dimension</th><th>Value</th><th></th></tr></thead>
         <tbody data-filter-rows="{{ prefix }}">
           {% for row in rows %}<tr class="filter-row">
