@@ -483,7 +483,7 @@ def export_report_pdf():
     if report_type == "audit-compliance" and current_user.role != Role.ADMIN:
         abort(403)
     filters = _report_filters_from_source(request.form)
-    report, csv_body, _csv_name, figs, _fa, _fb = _compute_report(
+    report, csv_body, _csv_name, figs, _fa, _fb, _cd = _compute_report(
         report_type, filters, request.form)
     report["title"] = _REPORT_TITLES.get(report_type, report_type)
     expected_charts = len(figs or {})
@@ -537,7 +537,7 @@ def export_report_docx():
     if report_type == "audit-compliance" and current_user.role != Role.ADMIN:
         abort(403)
     filters = _report_filters_from_source(request.form)
-    report, csv_body, _csv_name, figs, _fa, _fb = _compute_report(
+    report, csv_body, _csv_name, figs, _fa, _fb, _cd = _compute_report(
         report_type, filters, request.form)
     report["title"] = _REPORT_TITLES.get(report_type, report_type)
     expected_charts = len(figs or {})
@@ -593,7 +593,7 @@ def export_report_xlsx():
     if report_type == "audit-compliance" and current_user.role != Role.ADMIN:
         abort(403)
     filters = _report_filters_from_source(request.form)
-    report, csv_body, _csv_name, figs, _fa, _fb = _compute_report(
+    report, csv_body, _csv_name, figs, _fa, _fb, _cd = _compute_report(
         report_type, filters, request.form)
     report["title"] = _REPORT_TITLES.get(report_type, report_type)
     expected_charts = len(figs or {})

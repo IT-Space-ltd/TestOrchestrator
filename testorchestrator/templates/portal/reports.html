@@ -184,7 +184,7 @@
 </form>
 <script src="{{ url_for('static', filename='js/report-export.js') }}" defer></script>
 
-<details class="card report-definitions">
+<details class="card report-definitions"{% if my_report_definitions or shared_report_definitions or active_definition %} open{% endif %}>
   <summary class="button secondary sm">Saved reports</summary>
   <div class="saved-filter-grid">
     {% if active_definition %}
