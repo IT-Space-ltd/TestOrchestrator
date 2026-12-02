@@ -112,7 +112,7 @@ def get(key, default=None):
     row = db.session.get(Setting, key)
     if row is None:
         return DEFAULTS.get(key, default)
-    return json.loads(row.value)
+    return _decode_setting(key, row.value)
 
 
 def set(key, value) -> None:  # noqa: A001 - deliberate settings API name
@@ -127,8 +127,28 @@ def all_settings() -> dict:
     """All settings with schema defaults applied (read-only snapshot)."""
     merged = dict(DEFAULTS)
     for row in Setting.query.all():
-        merged[row.key] = json.loads(row.value)
+        merged[row.key] = _decode_setting(row.key, row.value)
     return merged
+
+
+def _decode_setting(key: str, raw: str):
+    """Decode one stored settings value.
+
+    Every value is JSON per the store contract. Exactly one exception is
+    tolerated: pre-repair PostgreSQL migration builds wrote the
+    ``pg_migration_operation`` marker as a bare hex token without JSON
+    encoding. That row is target-only bookkeeping produced by the
+    migration copy itself — accepting its raw form lets already-migrated
+    installations boot and recover instead of crashing every request.
+    Any other undecodable value still raises, so genuine settings
+    corruption is never silently masked.
+    """
+    try:
+        return json.loads(raw)
+    except (ValueError, TypeError):
+        if key == "pg_migration_operation":
+            return raw
+        raise
 
 
 def update(values: dict) -> None:

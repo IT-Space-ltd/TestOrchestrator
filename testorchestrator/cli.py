@@ -348,12 +348,21 @@ def _payload_processes(payload) -> list:
             continue
         if not cmd:
             continue
-        hit = needle in cmd
+        inside = needle + os.sep
+        hit = any(tok.startswith(inside) for tok in cmd.split())
         if not hit:
-            try:
-                hit = os.readlink(f"/proc/{pid}/exe").startswith(needle)
-            except (OSError, PermissionError):
-                hit = False
+            for pseudo in ("exe", "cwd"):
+                try:
+                    target = os.readlink(f"/proc/{pid}/{pseudo}")
+                except (OSError, PermissionError):
+                    continue
+                # cwd may sit exactly AT the payload root (a directory can
+                # be a working directory but never an executable/script);
+                # exe matches inside-only.
+                if target.startswith(inside) or (
+                        pseudo == "cwd" and target == needle):
+                    hit = True
+                    break
         if hit:
             found.append((pid, cmd[:160]))
     return found

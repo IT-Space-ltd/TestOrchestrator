@@ -1,0 +1,9 @@
+{
+  "worker_exit_code": 0,
+  "run_id": "c5eb9c86df964eadb25e05f7b3d54ab0",
+  "status": "failed",
+  "file_path": "",
+  "error_text": "TTF Font file not found: /home/szefi/to-chart-verify-a30/payload/app/_internal/testorchestrator/export_assets/fonts/DejaVuSans.ttf",
+  "file_exists": false,
+  "part_files": []
+}

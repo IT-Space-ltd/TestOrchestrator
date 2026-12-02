@@ -1,0 +1,78 @@
+IT-Space TestOrchestrator installer
+install.sh: NOTE — not root; service enable/start skipped.
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 6ea754d7d782, initial schema: users, roles, audit events
+INFO  [alembic.runtime.migration] Running upgrade 6ea754d7d782 -> fe706965c745, v1.8: must_change_password, settings table
+INFO  [alembic.runtime.migration] Running upgrade fe706965c745 -> f1e2c72bd8a7, execution domain + user session revocation/project scope
+INFO  [alembic.runtime.migration] Running upgrade f1e2c72bd8a7 -> a1b2c3d4e5f6, execution report_status + report_path (local-report tracking)
+INFO  [alembic.runtime.migration] Running upgrade a1b2c3d4e5f6 -> b2c3d4e5f6a7, execution rp_endpoint_used (retry destination pinning)
+INFO  [alembic.runtime.migration] Running upgrade b2c3d4e5f6a7 -> c3d4e5f6a7b8, execution rp_project_used (retry destination pinning, project)
+INFO  [alembic.runtime.migration] Running upgrade f1e2c72bd8a7 -> 3e8ce0647018, agent transport + RP mapping persistence
+INFO  [alembic.runtime.migration] Running upgrade 3e8ce0647018, c3d4e5f6a7b8 -> 2296aff581c6, merge transport/rp heads
+INFO  [alembic.runtime.migration] Running upgrade 2296aff581c6 -> 7a8b9c0d1e2f, runner license_slots — declared KRE licence allowance
+INFO  [alembic.runtime.migration] Running upgrade 7a8b9c0d1e2f -> 8b9c0d1e2f3a, drop ReportPortal columns + active config (scope change)
+INFO  [alembic.runtime.migration] Running upgrade 8b9c0d1e2f3a -> c4d5e6f7a8b9, schedules table — durable suite/plan execution schedules
+INFO  [alembic.runtime.migration] Running upgrade c4d5e6f7a8b9 -> d5e6f7a8b9c0, runner agent_capabilities column (protocol capability gate)
+INFO  [alembic.runtime.migration] Running upgrade d5e6f7a8b9c0 -> e6f7a8b9c0d1, schedule overlap_policy + executions.schedule_id (run linkage)
+INFO  [alembic.runtime.migration] Running upgrade e6f7a8b9c0d1 -> f7a8b9c0d1e2, submit_tokens idempotency table (Run-now duplicate protection)
+INFO  [alembic.runtime.migration] Running upgrade f7a8b9c0d1e2 -> f8a9b0c1d2e3, discovery inventory table + binding discovery columns
+INFO  [alembic.runtime.migration] Running upgrade f8a9b0c1d2e3 -> g9a0b1c2d3e4, discovered_items.members_json — forward path for DBs already at
+f8a9b0c1d2e3 before the column was added
+INFO  [alembic.runtime.migration] Running upgrade g9a0b1c2d3e4 -> h0a1b2c3d4e5, executions: nullable suite_id + source_item link (direct repo-def runs)
+INFO  [alembic.runtime.migration] Running upgrade h0a1b2c3d4e5 -> h1a2b3c4d5e6, report publication + synchronized deletion state on executions
+INFO  [alembic.runtime.migration] Running upgrade h1a2b3c4d5e6 -> h2a3b4c5d6e7, source_item ON DELETE SET NULL + binding writable-report flag
+INFO  [alembic.runtime.migration] Running upgrade h2a3b4c5d6e7 -> h3a4b5c6d7e8, authoring: writable flag + drafts table
+INFO  [alembic.runtime.migration] Running upgrade h3a4b5c6d7e8 -> h4a5b6c7d8e9, authoring drafts: settings_json
+INFO  [alembic.runtime.migration] Running upgrade h4a5b6c7d8e9 -> h5a6b7c8d9e0, release scope items + executions.release_id
+INFO  [alembic.runtime.migration] Running upgrade h5a6b7c8d9e0 -> h6a7b8c9d0e1, release sync-to-repo state
+INFO  [alembic.runtime.migration] Running upgrade h6a7b8c9d0e1 -> h7a8b9c0d1e2, release start/end dates
+INFO  [alembic.runtime.migration] Running upgrade h7a8b9c0d1e2 -> h8a9b0c1d2e3, schedule multi-targets_json
+INFO  [alembic.runtime.migration] Running upgrade h8a9b0c1d2e3 -> h9a0b1c2d3e4, runtime last_check_at
+INFO  [alembic.runtime.migration] Running upgrade h9a0b1c2d3e4 -> i0a1b2c3d4e5, runtime worker_label (remote install binding)
+INFO  [alembic.runtime.migration] Running upgrade i0a1b2c3d4e5 -> 384ccd74d298, runtime git_ssh_key_path
+INFO  [alembic.runtime.migration] Running upgrade 384ccd74d298 -> k1b2c3d4e5f6, operational_logs table — Admin -> Operational Logs
+INFO  [alembic.runtime.migration] Running upgrade k1b2c3d4e5f6 -> m2n3o4p5q6r7, execution: nullable source_ref + environment snapshots
+INFO  [alembic.runtime.migration] Running upgrade m2n3o4p5q6r7 -> n4o5p6q7r8s9, Runtime worker-local credential file path
+INFO  [alembic.runtime.migration] Running upgrade n4o5p6q7r8s9 -> o5p6q7r8s9t0, reporting-labs backend status columns
+INFO  [alembic.runtime.migration] Running upgrade o5p6q7r8s9t0 -> p6q7r8s9t0u1, drop allure report columns — 2.0 sole-backend removal
+INFO  [alembic.runtime.migration] Running upgrade p6q7r8s9t0u1 -> q7r8s9t0u1v2, executions: import origin/provenance/dedup + import bookkeeping tables
+INFO  [alembic.runtime.migration] Running upgrade q7r8s9t0u1v2 -> r8s9t0u1v2w3, executions.suite_keys_json + import_locks (2.0.2 import hardening)
+INFO  [alembic.runtime.migration] Running upgrade r8s9t0u1v2w3 -> s9t0u1v2w3x4, runners: execution-target fields (buildbot worker + agentless ssh)
+INFO  [alembic.runtime.migration] Running upgrade s9t0u1v2w3x4 -> t1u2v3w4x5y6, runtime_connections: runtime_kind for node test frameworks
+INFO  [alembic.runtime.migration] Running upgrade t1u2v3w4x5y6 -> u3v4w5x6y7z8, executions: parent/child unit columns for parallel runs
+INFO  [alembic.runtime.migration] Running upgrade u3v4w5x6y7z8 -> v4w5x6y7z8a9, runtime_connections: probe_json — last probe markers, machine-readable
+INFO  [alembic.runtime.migration] Running upgrade v4w5x6y7z8a9 -> w5x6y7z8a9b0, runners: max_procs — combined process budget for parallel jobs
+INFO  [alembic.runtime.migration] Running upgrade w5x6y7z8a9b0 -> x6y7z8a9b0c1, executions: bb_slot — which slot-builder carries this run
+INFO  [alembic.runtime.migration] Running upgrade x6y7z8a9b0c1 -> y7z8a9b0c1d2, queue policies: wait reasons, queue deadlines, misfire policy,
+resource_reservations ledger
+INFO  [alembic.runtime.migration] Running upgrade y7z8a9b0c1d2 -> z8a9b0c1d2e3, CI API + webhooks: api_tokens, webhook_endpoints, execution
+client_ref / notified_at
+INFO  [alembic.runtime.migration] Running upgrade z8a9b0c1d2e3 -> a9b0c1d2e3f4, Log export jobs: log_export_jobs table
+INFO  [alembic.runtime.migration] Running upgrade a9b0c1d2e3f4 -> a2b3c4d5e6f7, Per-user display time zone: users.timezone (IANA name, UTC default)
+INFO  [alembic.runtime.migration] Running upgrade a2b3c4d5e6f7 -> b7c8d9e0f1a2, framework_projects + framework-aware discovered_items (2.7.0)
+INFO  [alembic.runtime.migration] Running upgrade b7c8d9e0f1a2 -> c8d9e0f1a2b3, backfill: one katalon FrameworkProject per existing binding (2.7.0)
+INFO  [alembic.runtime.migration] Running upgrade c8d9e0f1a2b3 -> d9e0f1a2b3c4, discovery fingerprint + tags columns
+INFO  [alembic.runtime.migration] Running upgrade d9e0f1a2b3c4 -> e0f1a2b3c4d5, discovered_items.item_type — static vs native provenance
+INFO  [alembic.runtime.migration] Running upgrade e0f1a2b3c4d5 -> f1a2b3c4d5e6, artifact_stores table + artifact durable-storage columns
+INFO  [alembic.runtime.migration] Running upgrade f1a2b3c4d5e6 -> j1a2b3c4d5e6, projects.capture_policy_json — artifact capture permissions
+INFO  [alembic.runtime.migration] Running upgrade j1a2b3c4d5e6 -> l1a2b3c4d5e6, runtime_connections: framework-adapted config + readiness state
+INFO  [alembic.runtime.migration] Running upgrade l1a2b3c4d5e6 -> m1a2b3c4d5e6, projects: per-project retention policy overrides
+INFO  [alembic.runtime.migration] Running upgrade m1a2b3c4d5e6 -> n2b3c4d5e6f7, secret authorization scope: scope_json grants + migration_pending
+INFO  [alembic.runtime.migration] Running upgrade n2b3c4d5e6f7 -> o4b5c6d7e8f9, KRE licensing modes: runtime_connections.licensing_mode /
+license_refs / license_server_url
+INFO  [alembic.runtime.migration] Running upgrade o4b5c6d7e8f9 -> p5c6d7e8f9a0, CI API tokens: optional expires_at (P3.13)
+INFO  [alembic.runtime.migration] Running upgrade p5c6d7e8f9a0 -> a3b4c5d6e7f8, Saved per-user report filter sets.
+INFO  [alembic.runtime.migration] Running upgrade a3b4c5d6e7f8 -> b4c5d6e7f8a9, Execution trigger origin.
+INFO  [alembic.runtime.migration] Running upgrade b4c5d6e7f8a9 -> c5d6e7f8a9b0, Reusable report definitions.
+INFO  [alembic.runtime.migration] Running upgrade c5d6e7f8a9b0 -> e5f6a7b8c9d0, Expiring report share links.
+INFO  [alembic.runtime.migration] Running upgrade e5f6a7b8c9d0 -> f6a7b8c9d0e1, Scheduled report generation.
+INFO  [alembic.runtime.migration] Running upgrade f6a7b8c9d0e1 -> a7b8c9d0e1f2, Per-logical-run rollup rows for report performance.
+INFO  [alembic.runtime.migration] Running upgrade a7b8c9d0e1f2 -> c9d0e1f2a3b4, SSO foundation (2.8.0): external_identities linkage table
+INFO  [alembic.runtime.migration] Running upgrade c9d0e1f2a3b4 -> d0e1f2a3b4c5, SSO (2.8.0): sso_providers configuration table
+INFO  [alembic.runtime.migration] Running upgrade d0e1f2a3b4c5 -> e2f3a4b5c6d7, Product-defined collections (2.8.0 slice 1)
+INFO  [alembic.runtime.migration] Running upgrade e2f3a4b5c6d7 -> f3a4b5c6d7e8, CI ingestion (2.8.0): executions.provenance_json — the CI-neutral
+provenance envelope (system/job/build_number/attempt/url/vcs/extra).
+Additive only.
+[install] INCOMPLETE — service did not start or is not reachable; units staged but readiness not verified (start the service, then re-run `toctl readiness`)
+[install] units staged in config — not started; enable as root when ready (staging ≠ enablement)

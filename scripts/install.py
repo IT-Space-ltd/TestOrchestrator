@@ -82,12 +82,26 @@ def _payload_processes(payload: Path) -> list:
             continue
         if not cmd:
             continue
-        hit = needle in cmd
+        # A process is "running from the payload" only when a path INSIDE
+        # the tree appears — the bare payload path alone must not match:
+        # installer invocations legitimately carry it as an argument value
+        # (``--payload <dir>``), and the invoking shell's cmdline would
+        # otherwise false-positive the defense and block every install.
+        inside = needle + os.sep
+        hit = any(tok.startswith(inside) for tok in cmd.split())
         if not hit:
-            try:
-                hit = os.readlink(f"/proc/{pid}/exe").startswith(needle)
-            except (OSError, PermissionError):
-                hit = False
+            for pseudo in ("exe", "cwd"):
+                try:
+                    target = os.readlink(f"/proc/{pid}/{pseudo}")
+                except (OSError, PermissionError):
+                    continue
+                # cwd may sit exactly AT the payload root (a directory can
+                # be a working directory but never an executable/script);
+                # exe matches inside-only.
+                if target.startswith(inside) or (
+                        pseudo == "cwd" and target == needle):
+                    hit = True
+                    break
         if hit:
             found.append((pid, cmd[:160]))
     return found

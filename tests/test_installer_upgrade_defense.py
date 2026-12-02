@@ -24,8 +24,8 @@ import install as inst  # noqa: E402  scripts/install.py
 def _spawn_holder(payload: Path):
     """A live process whose command line references the payload tree."""
     return subprocess.Popen(
-        [sys.executable, "-c", "import time; time.sleep(60)",
-         str(payload)],
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        cwd=str(payload),
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -152,3 +152,44 @@ def test_cli_stop_clean_tree_proceeds(tmp_path, monkeypatch):
     payload = tmp_path / "payload"
     payload.mkdir()
     assert cli._stop_services_before_copy(payload, dry_run=False) == 0
+
+
+def test_shell_carrying_payload_path_does_not_block(tmp_path):
+    """Regression: an installer invocation legitimately carries the payload
+    path as a plain argument (`--payload <dir>`), so shells and wrappers
+    mention the bare path without running anything from inside the tree.
+    The defense must not self-match on that — only genuine occupants
+    (exe/script/cwd inside the payload) may trigger it."""
+    payload = tmp_path / "payload"
+    payload.mkdir()
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)",
+         "--payload", str(payload)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(0.3)
+        assert not inst._payload_processes(payload), \
+            "bare payload path mention must not count as occupancy"
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_process_running_script_inside_payload_detected(tmp_path):
+    """Positive control: a process executing a file inside the payload is
+    a genuine occupant and must still trigger the defense."""
+    payload = tmp_path / "payload"
+    payload.mkdir()
+    script = payload / "serve.py"
+    script.write_text("import time; time.sleep(60)")
+    proc = subprocess.Popen(
+        [sys.executable, str(script)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(0.3)
+        hits = inst._payload_processes(payload)
+        assert any(pid == proc.pid for pid, _ in hits), \
+            "in-payload script execution must be detected"
+    finally:
+        proc.kill()
+        proc.wait()

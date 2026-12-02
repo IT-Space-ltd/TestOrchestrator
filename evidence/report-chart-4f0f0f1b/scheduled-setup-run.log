@@ -1,0 +1,29 @@
+{
+  "definition_id": "598ea213f32a47c4a8e953b9a389cf19",
+  "definition_config": {
+    "builder_sections": [
+      "outcome-trend-chart",
+      "pass-rate-chart",
+      "duration-chart",
+      "failure-chart",
+      "failure-kind-chart",
+      "schedule-reliability-chart",
+      "utilization-chart",
+      "framework-comparison-chart"
+    ],
+    "filters": {
+      "days": "30"
+    },
+    "report_type": "custom"
+  },
+  "schedule_ids": {
+    "pdf": "25ac95f9dca44d26abb4d49317713b59",
+    "docx": "42504aaf90de49bbbfbd90e2c41bc4bc",
+    "xlsx": "933f984fa1394971a289e91d5dd74355"
+  },
+  "ui_created_formats": [
+    "docx",
+    "pdf",
+    "xlsx"
+  ]
+}

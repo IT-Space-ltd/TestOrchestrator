@@ -1,0 +1,204 @@
+{
+  "expected_chart_slots": 8,
+  "pdf": {
+    "bytes": 261384,
+    "sha256": "69628940b91ffef5ca2681b4b75fcfb4247e37d48eec88c453c24913cf8c9dce",
+    "signature_pdf": true,
+    "image_count_raw": 8,
+    "images": [
+      {
+        "width": 1200,
+        "height": 675,
+        "decode": "ok",
+        "colors": {
+          "passed_green": true,
+          "failed_red": true,
+          "duration_blue": false
+        }
+      },
+      {
+        "width": 1200,
+        "height": 675,
+        "decode": "ok",
+        "colors": {
+          "passed_green": true,
+          "failed_red": false,
+          "duration_blue": false
+        }
+      },
+      {
+        "width": 1200,
+        "height": 675,
+        "decode": "ok",
+        "colors": {
+          "passed_green": false,
+          "failed_red": false,
+          "duration_blue": true
+        }
+      },
+      {
+        "width": 1200,
+        "height": 675,
+        "decode": "ok",
+        "colors": {
+          "passed_green": false,
+          "failed_red": true,
+          "duration_blue": false
+        }
+      },
+      {
+        "width": 1200,
+        "height": 675,
+        "decode": "ok",
+        "colors": {
+          "passed_green": false,
+          "failed_red": true,
+          "duration_blue": false
+        }
+      },
+      {
+        "width": 1200,
+        "height": 675,
+        "decode": "ok",
+        "colors": {
+          "passed_green": true,
+          "failed_red": false,
+          "duration_blue": false
+        }
+      },
+      {
+        "width": 1200,
+        "height": 675,
+        "decode": "ok",
+        "colors": {
+          "passed_green": false,
+          "failed_red": false,
+          "duration_blue": true
+        }
+      },
+      {
+        "width": 1200,
+        "height": 675,
+        "decode": "ok",
+        "colors": {
+          "passed_green": true,
+          "failed_red": true,
+          "duration_blue": false
+        }
+      }
+    ]
+  },
+  "docx": {
+    "bytes": 142100,
+    "sha256": "9d843d7fd1cefc58fafc3d7e87ee864242b417f500d44e6e87c3f17df798de8d",
+    "signature_zip": true,
+    "media_count": 8,
+    "media": [
+      {
+        "name": "word/media/image1.png",
+        "bytes": 10656,
+        "png": true,
+        "size": [
+          1200,
+          675
+        ]
+      },
+      {
+        "name": "word/media/image2.png",
+        "bytes": 13431,
+        "png": true,
+        "size": [
+          1200,
+          675
+        ]
+      },
+      {
+        "name": "word/media/image3.png",
+        "bytes": 19625,
+        "png": true,
+        "size": [
+          1200,
+          675
+        ]
+      },
+      {
+        "name": "word/media/image4.png",
+        "bytes": 33160,
+        "png": true,
+        "size": [
+          1200,
+          675
+        ]
+      },
+      {
+        "name": "word/media/image5.png",
+        "bytes": 9614,
+        "png": true,
+        "size": [
+          1200,
+          675
+        ]
+      },
+      {
+        "name": "word/media/image6.png",
+        "bytes": 13549,
+        "png": true,
+        "size": [
+          1200,
+          675
+        ]
+      },
+      {
+        "name": "word/media/image7.png",
+        "bytes": 9967,
+        "png": true,
+        "size": [
+          1200,
+          675
+        ]
+      },
+      {
+        "name": "word/media/image8.png",
+        "bytes": 10922,
+        "png": true,
+        "size": [
+          1200,
+          675
+        ]
+      }
+    ]
+  },
+  "xlsx": {
+    "bytes": 44068,
+    "sha256": "832947a3e2133880e1fc4c2402184bf66f5265f873b0e942a1344d0528695eeb",
+    "signature_zip": true,
+    "native_chart_count": 8,
+    "native_chart_types": [
+      "BarChart",
+      "LineChart",
+      "LineChart",
+      "BarChart",
+      "BarChart",
+      "BarChart",
+      "BarChart",
+      "BarChart"
+    ],
+    "native_series_counts": [
+      3,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      3
+    ],
+    "embedded_image_count": 0,
+    "metadata_chart_lines": [
+      "Chart slots in report definition: 8",
+      "Native Excel charts: 8",
+      "Server-rendered PNG fallback charts: 0"
+    ]
+  },
+  "failures": []
+}

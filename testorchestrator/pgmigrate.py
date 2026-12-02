@@ -123,6 +123,18 @@ def configured_target() -> dict:
 
 
 def save_target_config(app, form) -> None:
+    # Reconfiguring the target while a migration operation is unresolved
+    # would rewrite the recovery state (operation id, progress, target
+    # fingerprint) that interruption recovery, retry and abandon depend on
+    # — the exact deadlock this guard prevents. Refuse with the supported
+    # resolution paths instead of silently discarding recovery information.
+    from .backup import maintenance_active
+    if maintenance_active(app):
+        raise MigrationError(
+            "a migration or maintenance operation is still active; changing "
+            "the target now would discard its recovery state. Resolve the "
+            "operation first: activate and restart if migration completed, "
+            "or abandon it explicitly to return to SQLite.")
     host = (form.get("host") or "").strip()
     database = (form.get("database") or "").strip()
     username = (form.get("username") or "").strip()
@@ -584,7 +596,8 @@ def _copy_data(app, uri: str, progress_cb) -> dict:
                 if operation_id and "settings" in dst_meta.tables:
                     dconn.execute(text(
                         'INSERT INTO settings ("key", "value") VALUES (:k, :v)'),
-                        {"k": "pg_migration_operation", "v": operation_id})
+                        {"k": "pg_migration_operation",
+                         "v": json.dumps(operation_id)})
 
                 mismatches = {
                     name: counts for name, counts in row_counts.items()
@@ -770,9 +783,18 @@ def recover_interrupted_migration(app) -> dict:
     try:
         engine = _engine(target_uri(app))
         with engine.connect() as conn:
-            marker = conn.execute(text(
+            raw_marker = conn.execute(text(
                 'SELECT "value" FROM settings WHERE "key" = :k'),
                 {"k": "pg_migration_operation"}).scalar() or ""
+            try:
+                marker = json.loads(raw_marker)
+                if not isinstance(marker, str):
+                    marker = ""
+            except (ValueError, TypeError):
+                # Pre-repair builds wrote the raw token without JSON
+                # encoding; accept that exact legacy form so recovery of
+                # already-migrated targets still works.
+                marker = raw_marker
         engine.dispose()
     except Exception:
         marker = ""

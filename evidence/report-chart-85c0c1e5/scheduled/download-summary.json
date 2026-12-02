@@ -1,0 +1,32 @@
+{
+  "downloads": [
+    {
+      "run_id": "7eeb605a989849a0948b3642dce0d2c6",
+      "file_path": "generated-reports/7eeb605a989849a0948b3642dce0d2c6.pdf",
+      "http_status": 200,
+      "download_sha256": "77fda158ab2e61703a3bb93b9677a8e6fcbafd61f2e9b56ac3da724b44375ed9",
+      "disk_sha256": "77fda158ab2e61703a3bb93b9677a8e6fcbafd61f2e9b56ac3da724b44375ed9",
+      "bytes": 261377,
+      "matches_disk": true
+    },
+    {
+      "run_id": "a7fcac2a21c743ddbb45bee096368abc",
+      "file_path": "generated-reports/a7fcac2a21c743ddbb45bee096368abc.docx",
+      "http_status": 200,
+      "download_sha256": "d80f43147b6fd18be7ba5412910c9198b7098810ffaaac6a4982cfbb0228eb09",
+      "disk_sha256": "d80f43147b6fd18be7ba5412910c9198b7098810ffaaac6a4982cfbb0228eb09",
+      "bytes": 142092,
+      "matches_disk": true
+    },
+    {
+      "run_id": "86faa35f38a44998b0a2905b060faa5a",
+      "file_path": "generated-reports/86faa35f38a44998b0a2905b060faa5a.xlsx",
+      "http_status": 200,
+      "download_sha256": "fb1fa6cc51aafe985c80039f711a615aec45bed64e814b8f1b9b901c988913c6",
+      "disk_sha256": "fb1fa6cc51aafe985c80039f711a615aec45bed64e814b8f1b9b901c988913c6",
+      "bytes": 44064,
+      "matches_disk": true
+    }
+  ],
+  "failures": []
+}

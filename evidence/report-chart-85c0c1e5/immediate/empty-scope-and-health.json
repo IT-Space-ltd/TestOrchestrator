@@ -1,0 +1,23 @@
+{
+  "xlsx_status": 200,
+  "native_chart_count": 0,
+  "embedded_image_count": 3,
+  "image_sizes": [
+    [
+      1200,
+      675
+    ],
+    [
+      1200,
+      675
+    ],
+    [
+      1200,
+      675
+    ]
+  ],
+  "health_status": 200,
+  "scheduled_chart_rendering_section_present": false,
+  "kaleido_text_present": false,
+  "failures": []
+}
