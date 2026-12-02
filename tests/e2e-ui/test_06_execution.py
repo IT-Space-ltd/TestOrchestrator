@@ -387,35 +387,55 @@ def test_framework_cell(admin_page, item, runtime, want):
     assert re.search(want, body, re.I), body[-400:]
 
 
+# Master artifact store root — parameterized per installation. When
+# TO_APP_HOST is set the path is remote on that host; otherwise local.
+# Scratch example: /tmp/to28-scratch/instance/buildbot/artifacts
+MASTER_STORE = os.environ.get(
+    "TO_MASTER_STORE", "/var/lib/testorchestrator/buildbot/artifacts")
+
+
+def _store_listing(store_root, exec_id):
+    """(rc, stdout) of an evidence listing for ONE execution — remote
+    via ssh when the store is on the app host, local otherwise. The rc
+    is the find command's own; nothing pads the pipeline behind it."""
+    cmd = ("find " + shlex.quote(store_root + "/" + exec_id) +
+           r" -type f \( -name 'junit*.xml' -o -name 'output.xml'"
+           r" -o -name 'jest.json' \) 2>/dev/null")
+    if APP_HOST:
+        r = _ssh_app(cmd)
+    else:
+        r = subprocess.run(cmd, shell=True, capture_output=True,
+                           text=True, timeout=30)
+    return r.returncode, r.stdout
+
+
 def test_vm_exec_evidence(admin_page):
-    """The cells above ran ON the VM: worker-side artifacts exist under
-    the VM's worker dirs and nowhere on the host."""
-    find_roots = "/var/lib/to-buildbot-worker /tmp/to-ssh"
-    if APP_HOST == VM_HOST:
-        # Release acceptance uses one Linux guest for both portal and
-        # worker under the one-VM rule. Worker build dirs are cleaned
-        # after upload, so the retained evidence is in the master
-        # artifact store on that same guest.
-        find_roots += " /opt/to-final/data/buildbot/artifacts"
-    # worker-side build dirs are cleaned post-upload BY DESIGN — the
-    # durable evidence is the master artifact store on the controller.
-    # (The earlier worker-side find assertion was a harness design gap:
-    # empty worker dirs are correct behavior, not missing evidence.)
-    r = _ssh("sudo find " + find_roots + " "
-             "-name 'junit*.xml' -o -name 'output.xml' 2>/dev/null | "
-             "head -10; hostname")
-    assert r.returncode == 0
-    want_host = os.environ.get("TO_VM_NAME", "to-worker")
-    assert want_host in r.stdout
-    app_r = _ssh_app("sudo find /var/lib/testorchestrator/buildbot/artifacts "
-                     "-name 'junit*.xml' -o -name 'output.xml' 2>/dev/null | "
-                     "head -10") if APP_HOST else r
-    assert re.search(r"junit.*xml|output\.xml", app_r.stdout), \
-        "no result artifacts in the master artifact store: " + app_r.stdout
-    # and the executions carry the vm-runner attribution in the UI
+    """Execution-SPECIFIC durable evidence: the master artifact store
+    carries result artifacts for a positively identified execution —
+    not merely some junit somewhere — and the UI attributes the run to
+    the VM runner."""
+    eid = os.environ.get("TO_EXEC_ID") or \
+        next(iter(DISPATCHED.values()), "")
+    assert eid, "no execution id available (TO_EXEC_ID or a prior cell)"
+    rc, out = _store_listing(MASTER_STORE, eid)
+    assert rc == 0, f"store listing failed rc={rc}: {out[:200]}"
+    assert re.search(r"junit.*xml|output\.xml|jest\.json", out), \
+        f"no result artifacts in master store for execution {eid}: " \
+        + (out[:300] or "<empty>")
+    # UI attribution to the vm runner survives
     admin_page.goto("/executions")
     body = admin_page.inner_text("body")
     assert "vm-worker" in body or "vm-ssh" in body
+
+
+def test_vm_exec_evidence_negative_control(admin_page):
+    """The evidence assertion DISCRIMINATES: a nonexistent execution id
+    must NOT produce store evidence — proving the positive assertion
+    above fails when evidence is absent rather than passing vacuously."""
+    bogus = "0" * 32
+    rc, out = _store_listing(MASTER_STORE, bogus)
+    assert not re.search(r"junit.*xml|output\.xml|jest\.json", out), \
+        "negative control failed: phantom evidence for nonexistent id"
 
 
 def test_dispatch_watch_queue_and_terminal(admin_page):
