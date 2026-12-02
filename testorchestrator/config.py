@@ -44,6 +44,21 @@ _load_env_file()
 BASE_DIR = Path(__file__).resolve().parent.parent
 INSTANCE_DIR = Path(os.environ.get("TO_INSTANCE_DIR", BASE_DIR / "instance"))
 
+# Test-harness contamination safeguard: when the pytest session sentinel
+# is present (exported by tests/conftest.py and inherited by every child
+# process), instance resolution must never fall back to the checkout
+# instance directory — that is the owner development instance. Normal
+# operation is unaffected: the sentinel never exists outside test runs.
+if "TO_PYTEST_INSTANCE_GUARD" in os.environ:
+    _resolved = Path(os.environ.get("TO_INSTANCE_DIR", str(BASE_DIR / "instance"))).resolve()
+    _owner = (BASE_DIR / "instance").resolve()
+    if _resolved == _owner or _owner in _resolved.parents:
+        raise RuntimeError(
+            "test safeguard: instance resolution fell back to the checkout "
+            "instance dir inside a pytest-instrumented process (environment "
+            "cleared or overridden). Refusing to continue.")
+    INSTANCE_DIR = _resolved
+
 
 def _database_uri() -> str:
     """Resolve the configured database URI at process start.

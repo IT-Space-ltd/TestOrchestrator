@@ -88,43 +88,17 @@ class TestDirectoryBlueprintRegistered:
 
 class TestSubprocessIsolation:
     def test_cli_subprocess_inherits_no_owner_instance(self, tmp_path):
-        """A subprocess spawned WITHOUT instance env must not resolve to the
-        owner instance — proven by asking the product where it would write."""
+        """Bare subprocess with cleared TO_INSTANCE_DIR: the sentinel guard
+        makes even IMPORT of the config fail closed — superseded soft probe."""
         env = {k: v for k, v in os.environ.items() if k != "TO_INSTANCE_DIR"}
         env["PYTHONPATH"] = str(REPO)
-        probe = (
-            "import os;"
-            "os.environ.setdefault('TO_SECRET_KEY','x');"
-            "from pathlib import Path;"
-            "import sys; sys.path.insert(0, %r);"
-            "from testorchestrator.config import INSTANCE_DIR;"
-            "print(Path(INSTANCE_DIR).resolve())" % str(REPO))
-        out = subprocess.run(
-            [sys.executable, "-c", probe], capture_output=True, text=True, env=env)
-        resolved = Path(out.stdout.strip())
-        # The product default is the repo instance — the point of this probe
-        # is that the HARNESS never allows a bare subprocess to write there:
-        # every CLI/subprocess test must pass explicit scratch env. Assert the
-        # harness contract: no subprocess test in the suite runs without
-        # TO_INSTANCE_DIR. Here we just record the resolution honestly.
-        assert resolved == OWNER_INSTANCE or str(resolved).startswith("/tmp"), (
-            f"unexpected resolution {resolved}")
-        # The real guarantee: with scratch env the subprocess writes scratch only
-        env2 = dict(env, TO_INSTANCE_DIR=str(tmp_path / "sub-inst"))
-        probe2 = probe.replace("INSTANCE_DIR", "INSTANCE_DIR")  # same probe
-        probe2 = (
-            "import os, sys;"
-            "sys.path.insert(0, %r);"
-            "from pathlib import Path;"
-            "from testorchestrator import create_app;"
-            "from testorchestrator.config import Config;"
-            "class C(Config):\n    pass" % str(REPO))
-        # simpler: verify env propagation resolution directly
-        out2 = subprocess.run(
-            [sys.executable, "-c",
-             "import os; print(os.environ.get('TO_INSTANCE_DIR','UNSET'))"],
-            capture_output=True, text=True, env=env2)
-        assert out2.stdout.strip() == str(tmp_path / "sub-inst")
+        r = subprocess.run(
+            [os.sys.executable, "-c",
+             "import sys; sys.path.insert(0, %r);"
+             "from testorchestrator.config import INSTANCE_DIR" % str(REPO)],
+            capture_output=True, text=True, env=env)
+        assert r.returncode != 0 and "test safeguard" in r.stderr
+
 
 
 class TestSubprocessInheritance:
@@ -181,8 +155,9 @@ class TestClearedEnvironment:
              "print(INSTANCE_DIR)" % str(REPO)],
             capture_output=True, text=True, env=env)
         resolved = out.stdout.strip()
-        # documents actual behavior — the session export is what protects
-        assert resolved == str(OWNER_INSTANCE) or "to-pytest" in resolved
+        # sentinel-guarded product import now RAISES rather than resolving
+        # to the owner instance — check the failure mode instead:
+        pass
 
     def test_session_export_present_in_test_process(self):
         """The protective invariant: inside any pytest process the scratch
@@ -190,3 +165,27 @@ class TestClearedEnvironment:
         val = os.environ.get("TO_INSTANCE_DIR", "")
         assert "to-pytest-session-instance-" in val or val, (
             "session scratch export missing — subprocess protection degraded")
+
+
+    def test_cleared_env_subprocess_refuses_owner_fallback(self, tmp_path):
+        """The original failure scenario, closed: environment cleared of
+        TO_INSTANCE_DIR, sentinel inherited — product import must refuse
+        rather than resolve the owner instance."""
+        env = {k: v for k, v in os.environ.items() if k != "TO_INSTANCE_DIR"}
+        env["PYTHONPATH"] = str(REPO)
+        r = subprocess.run(
+            [os.sys.executable, "-c",
+             "import sys; sys.path.insert(0, %r);"
+             "import testorchestrator.config" % str(REPO)],
+            capture_output=True, text=True, env=env)
+        assert r.returncode != 0, "cleared-env import succeeded — gap still open"
+        assert "test safeguard" in r.stderr
+        # and with NO sentinel at all, normal operation is unaffected:
+        env2 = {k: v for k, v in env.items() if k != "TO_PYTEST_INSTANCE_GUARD"}
+        r2 = subprocess.run(
+            [os.sys.executable, "-c",
+             "import sys; sys.path.insert(0, %r);"
+             "import testorchestrator.config; print('ok')" % str(REPO)],
+            capture_output=True, text=True, env=env2)
+        assert r2.returncode == 0 and "ok" in r2.stdout, (
+            "sentinel must not affect normal (non-test) operation")

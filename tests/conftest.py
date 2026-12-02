@@ -138,6 +138,7 @@ if not _os.environ.get("TO_INSTANCE_DIR"):
     _SESSION_SCRATCH_INSTANCE = Path(_tempfile.mkdtemp(
         prefix="to-pytest-session-instance-"))
     _os.environ["TO_INSTANCE_DIR"] = str(_SESSION_SCRATCH_INSTANCE)
+_os.environ["TO_PYTEST_INSTANCE_GUARD"] = "1"
 
 import os as _os_guard
 import testorchestrator as _to_pkg
