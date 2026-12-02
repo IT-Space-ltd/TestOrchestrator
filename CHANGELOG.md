@@ -375,6 +375,19 @@ no such release-specific references remained in the tree.
 
 ### Fixed
 
+- **Concurrent or replayed collection no longer duplicates artifacts
+  and results.** When two dispatch worker processes scanned the same
+  dispatched execution in the same tick window, both entered
+  collection and every non-manifest artifact and parsed test result
+  was persisted twice — inflating result counts and every downstream
+  comparison and trend value. Collection ownership is now claimed by
+  an atomic state transition, and artifact/result insertion is
+  conflict-tolerant over new uniqueness constraints; reprocessing
+  after an interruption no longer duplicates committed data. Exact
+  duplicate rows already stored are reduced to one copy by the
+  database migration; historical aggregate values recorded during
+  the defect window are not rewritten.
+
 - **Corrupted collected JUnit reports no longer risk silent green
   executions.** A report artifact that failed to parse was silently
   dropped during normalization — collected alongside passing reports it
