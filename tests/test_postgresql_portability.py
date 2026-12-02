@@ -177,6 +177,44 @@ def test_migration_chain_completes_on_live_postgresql(tmp_path):
         conn.close()
 
 
+
+def _exec_insert_sql(conn):
+    """Minimal valid INSERT satisfying every NOT NULL column of executions —
+    introspected rather than hard-coded so schema evolution cannot whack-
+    a-mole this fixture."""
+    rows = conn.execute(
+        "SELECT column_name, data_type, udt_name FROM information_schema.columns"
+        " WHERE table_name='executions' AND is_nullable='NO'"
+        " AND column_default IS NULL").fetchall()
+    cols, vals = ["id", "project_id", "run_uuid"], ["%(id)s", "'p1'", "%(run_uuid)s"]
+    for name, dtype, udt in rows:
+        if name in ("id", "project_id", "run_uuid"):
+            continue
+        cols.append(name)
+        if name == "run_uuid":
+            vals.append("%(run_uuid)s")
+        elif name == "state":
+            vals.append("'COMPLETED'")
+        elif name == "outcome":
+            vals.append("'NONE'")
+        elif dtype == "USER-DEFINED":
+            vals.append("(SELECT enumlabel FROM pg_enum e JOIN pg_type t"
+                        " ON t.oid=e.enumtypid WHERE t.typname='%s' LIMIT 1)"
+                        "::%s" % (udt, udt))
+        elif "json" in dtype or name.endswith("_json"):
+            vals.append("'{}'")
+        elif dtype in ("integer", "bigint", "smallint"):
+            vals.append("0")
+        elif dtype == "boolean":
+            vals.append("false")
+        elif "timestamp" in dtype or "date" in dtype:
+            vals.append("now()")
+        else:
+            vals.append("''")
+    return ("INSERT INTO executions (" + ",".join(cols) + ") VALUES ("
+            + ",".join(vals) + ")")
+
+
 @pytest.mark.skipif(not _pg_live_uri(),
                     reason="TO_TEST_DATABASE_URI does not point at PostgreSQL")
 def test_exec_run_uuid_index_repair_on_already_initialized_pg(tmp_path):
@@ -223,11 +261,11 @@ def test_exec_run_uuid_index_repair_on_already_initialized_pg(tmp_path):
         # 2. defective state proven: a second empty run_uuid in one project
         #    violates the bare unique index on PG.
         conn.execute(
-            "INSERT INTO projects (id, name) VALUES ('p1','rp') ON CONFLICT DO NOTHING")
+            "INSERT INTO projects (id, name, description) VALUES ('p1','rp','') ON CONFLICT DO NOTHING")
         try:
-            conn.execute(
-                "INSERT INTO executions (id, project_id, run_uuid) VALUES"
-                " ('e1','p1',''), ('e2','p1','')")
+            sql = _exec_insert_sql(conn)
+            conn.execute(sql, {"id": "e1", "run_uuid": ""})
+            conn.execute(sql, {"id": "e2", "run_uuid": ""})
             defective = False
         except Exception:
             defective = True
@@ -249,13 +287,13 @@ def test_exec_run_uuid_index_repair_on_already_initialized_pg(tmp_path):
         # 4. post-repair behavior: duplicates with empty run_uuid now allowed,
         #    genuine duplicate non-empty still rejected.
         conn.execute("DELETE FROM executions")
-        conn.execute(
-            "INSERT INTO executions (id, project_id, run_uuid) VALUES"
-            " ('e1','p1',''), ('e2','p1','')")
+        sql = _exec_insert_sql(conn)
+        conn.execute(sql, {"id": "e1", "run_uuid": ""})
+        conn.execute(sql, {"id": "e2", "run_uuid": ""})
         try:
-            conn.execute(
-                "INSERT INTO executions (id, project_id, run_uuid) VALUES"
-                " ('e3','p1','run1'), ('e4','p1','run1')")
+            sql2 = _exec_insert_sql(conn)
+            conn.execute(sql2, {"id": "e3", "run_uuid": "run1"})
+            conn.execute(sql2, {"id": "e4", "run_uuid": "run1"})
             conn.execute("DELETE FROM executions")
             raise AssertionError("non-empty duplicate accepted — index broken")
         except psycopg.errors.UniqueViolation:
@@ -263,5 +301,7 @@ def test_exec_run_uuid_index_repair_on_already_initialized_pg(tmp_path):
         conn.close()
     finally:
         conn = connect(url.database)
+        conn.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
+                     " WHERE datname=%s AND pid <> pg_backend_pid()", (scratch,))
         conn.execute(f"DROP DATABASE IF EXISTS {scratch}")
         conn.close()
