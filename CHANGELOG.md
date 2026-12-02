@@ -414,6 +414,14 @@ no such release-specific references remained in the tree.
   execution error text and audit log — only exact-content replays are
   benignly skipped.
 
+- **Cancellation requested during collection is honored.** A cancel
+  that landed while the collection pipeline was already running was
+  consumed by the pipeline's own state transitions and silently lost —
+  the execution completed as if never cancelled. The terminal
+  classification now re-reads the durable cancel intent, so a cancel
+  during collection governs the terminal state; evidence collected up
+  to that point is preserved.
+
 - **Migration refuses to adjudicate conflicting historical records.**
   The idempotency migration collapses only byte-identical duplicate
   rows. Rows that share the new uniqueness key but differ in outcome,
