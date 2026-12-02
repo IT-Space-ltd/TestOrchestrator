@@ -198,6 +198,11 @@
             {% if s.stale_count %}<span class="badge warn"
               title="{{ s.stale_count }} member(s) no longer resolve in the current inventory">stale {{ s.stale_count }}</span>{% endif %}
             {% if not s.selectable %}<span class="badge warn" title="not selectable">not selectable</span>{% endif %}
+            {% if can_run and s.selectable %}
+            <form method="post" action="{{ url_for('portal.run_discovered', item_id=s.id) }}"
+                  class="inline tree-run">{{ plain_form.csrf_token }}<button type="submit"
+                  class="button sm" title="Run this suite through the standard execution pipeline">Run</button></form>
+            {% endif %}
             {% if s.last %}
             <span class="badge {{ 'ok' if s.last.outcome == 'passed' else 'warn' }}"
                   title="Last result {{ s.last.outcome }} · {{ s.last.finished_at }}">{{ s.last.outcome or s.last.state }}</span>
@@ -226,6 +231,11 @@
                   title="Last result {{ coll.last.outcome }} · {{ coll.last.finished_at }}">{{ coll.last.outcome or coll.last.state }}</span>
             {% endif %}
             <code class="muted">{{ coll.path }}</code>
+            {% if can_run %}
+            <form method="post" action="{{ url_for('portal.run_discovered', item_id=coll.id) }}"
+                  class="inline tree-run">{{ plain_form.csrf_token }}<button type="submit"
+                  class="button sm" title="Run this collection through the standard execution pipeline">Run</button></form>
+            {% endif %}
             <ul role="group" hidden>
               {% for s in coll.suites %}{{ suiterow(s, 2) }}{% endfor %}
             </ul>
@@ -240,7 +250,7 @@
             inventory.</li>
           {% endif %}
         </ul>
-        <p class="muted"><small>Read-only repository inventory. Entries
+        <p class="muted"><small>Repository inventory. Entries
           marked <span class="badge">repo</span> are repository-defined and
           refreshed on sync. <span class="badge warn">stale</span> members
           no longer resolve in the current inventory — they are kept, not

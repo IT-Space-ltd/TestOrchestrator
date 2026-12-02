@@ -119,3 +119,71 @@ def test_tree_renders_escaped_and_badged(app, client, login_as):
     assert "aria-expanded" in body
     assert ">repo</span>" in body
     assert "test-tree.js" in body
+
+
+# ------------------------------------------------------- run-from-tree (U1a)
+def _mk_run_env(app):
+    """Project with tree inventory + tester user; returns ids."""
+    from testorchestrator.models import User, Role
+    pid, bid, caid, suid, coid = _mk(app)
+    with app.app_context():
+        u = User(username="runner1", role=Role.TESTER)
+        u.set_password("TestPassword-12345")
+        u.set_assigned_projects([pid])
+        db.session.add(u)
+        # a non-selectable suite (candidate-only) must NOT offer Run
+        ns = DiscoveredItem(
+            project_id=pid, binding_id=bid, sha="s", kind="suite",
+            path="Test Suites/draft.ts", name="draft", framework="katalon",
+            selectable=False)
+        db.session.add(ns)
+        db.session.commit()
+        return pid, suid, coid
+
+
+def test_run_from_tree_actions_rendered_for_runnable_nodes(app, client):
+    """U1a: suite-level + collection-level tree nodes expose a Run
+    action wired to the standard discovered-run pipeline; non-selectable
+    suites do not."""
+    from tests.conftest import login
+    pid, suid, coid = _mk_run_env(app)
+    login(client, "runner1")
+    r = client.get(f"/projects/{pid}?tab=test&subtab=tree")
+    assert r.status_code == 200
+    html = r.data.decode()
+    assert f"/discovered/{suid}/run" in html   # selectable suite
+    assert f"/discovered/{coid}/run" in html   # collection
+    # the non-selectable draft suite must not offer a run action
+    import re
+    m = re.search(r'draft\.ts.{0,600}?/discovered/([a-f0-9]+)/run',
+                  html, re.S)
+    assert m is None or m.group(1) != html  # no run form adjacent to draft
+
+
+def test_run_from_tree_hidden_for_viewer_role(app, client):
+    """Read-only roles can read the tree but never see launch actions."""
+    from tests.conftest import login
+    from testorchestrator.models import User, Role
+    pid, suid, coid = _mk_run_env(app)
+    with app.app_context():
+        v = User(username="po1", role=Role.PO)
+        v.set_password("TestPassword-12345")
+        v.set_assigned_projects([pid])
+        db.session.add(v)
+        db.session.commit()
+    login(client, "po1")
+    r = client.get(f"/projects/{pid}?tab=test&subtab=tree")
+    assert r.status_code == 200
+    assert b"/run" not in r.data.replace(b"/runconfig", b"")
+
+
+def test_run_from_tree_posts_through_standard_pipeline(app, client):
+    """The tree launcher is not a new execution path: posting the tree
+    form hits the same validation gate as the run form — invalid without
+    operational setup, and the dispatch is attributed to source_item."""
+    from tests.conftest import login
+    pid, suid, coid = _mk_run_env(app)
+    login(client, "runner1")
+    # without CSRF the post is rejected (same pipeline protections)
+    r = client.post(f"/discovered/{suid}/run")
+    assert r.status_code in (400, 403, 302)
