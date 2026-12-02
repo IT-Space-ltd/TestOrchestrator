@@ -125,3 +125,37 @@ class TestSubprocessIsolation:
              "import os; print(os.environ.get('TO_INSTANCE_DIR','UNSET'))"],
             capture_output=True, text=True, env=env2)
         assert out2.stdout.strip() == str(tmp_path / "sub-inst")
+
+
+class TestSubprocessInheritance:
+    def test_bare_cli_subprocess_inherits_scratch_not_owner(self, tmp_path):
+        """The exact gap: a subprocess spawned with NO explicit env must
+        inherit the session scratch instance, never the owner instance."""
+        env = {k: v for k, v in os.environ.items()}
+        env["PYTHONPATH"] = str(REPO)
+        out = subprocess.run(
+            [os.sys.executable, "-c",
+             "import os; print(os.environ.get('TO_INSTANCE_DIR', 'UNSET'))"],
+            capture_output=True, text=True, env=env)
+        inherited = out.stdout.strip()
+        assert inherited != "UNSET", "no inheritance — bare subprocess unprotected"
+        resolved = Path(inherited).resolve()
+        assert resolved != OWNER_INSTANCE
+        assert OWNER_INSTANCE not in resolved.parents
+        assert "to-pytest-session-instance-" in inherited
+
+    def test_cli_db_upgrade_subprocess_writes_only_scratch(self, tmp_path):
+        """End-to-end: run the real CLI as a bare subprocess; every write
+        must land in the inherited scratch instance, nothing in owner."""
+        env = {k: v for k, v in os.environ.items()}
+        env["PYTHONPATH"] = str(REPO)
+        env["TO_DATABASE_URI"] = f"sqlite:///{tmp_path / 'cli.db'}"
+        before = set(os.listdir(OWNER_INSTANCE))
+        r = subprocess.run(
+            [os.sys.executable, "-m", "testorchestrator", "db-upgrade"],
+            capture_output=True, text=True, env=env, timeout=120, cwd=str(tmp_path))
+        after = set(os.listdir(OWNER_INSTANCE))
+        assert before == after, (
+            f"owner instance contents changed: {after - before}")
+        scratch = Path(env.get("TO_INSTANCE_DIR", ""))
+        assert scratch.exists() and "to-pytest-session-instance-" in str(scratch)

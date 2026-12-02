@@ -125,6 +125,20 @@ def _pg_test_cleanup():
 # ---------------------------------------------------------------------------
 _OWNER_INSTANCE = (Path(__file__).resolve().parent.parent / "instance").resolve()
 
+# Default-safe subprocess inheritance: a bare `python -m testorchestrator`
+# spawned from a test inherits this process environment. Without a scratch
+# value here it would resolve instance/ in the repo checkout — the owner
+# instance. Exporting a session scratch dir makes missing configuration
+# safe-by-inheritance; explicit per-test overrides still win inside
+# make_app. Incorrect configuration pointing at the owner instance is
+# refused by the in-process guard below for direct creation, and any
+# subprocess carrying the owner path requires deliberate action.
+import tempfile as _tempfile
+if not _os.environ.get("TO_INSTANCE_DIR"):
+    _SESSION_SCRATCH_INSTANCE = Path(_tempfile.mkdtemp(
+        prefix="to-pytest-session-instance-"))
+    _os.environ["TO_INSTANCE_DIR"] = str(_SESSION_SCRATCH_INSTANCE)
+
 import os as _os_guard
 import testorchestrator as _to_pkg
 
