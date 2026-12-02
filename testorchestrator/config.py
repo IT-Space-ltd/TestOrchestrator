@@ -49,7 +49,28 @@ INSTANCE_DIR = Path(os.environ.get("TO_INSTANCE_DIR", BASE_DIR / "instance"))
 # process), instance resolution must never fall back to the checkout
 # instance directory — that is the owner development instance. Normal
 # operation is unaffected: the sentinel never exists outside test runs.
-if "TO_PYTEST_INSTANCE_GUARD" in os.environ:
+def _pytest_guard_active():
+    """File-based execution boundary: conftest writes .pytest-instance-guard
+    (containing its PID) into the checkout root for the session duration.
+    Unlike an environment variable, the file survives fully cleared child
+    environments — a subprocess launched with `env -i` still cannot import
+    this config with the owner instance as resolution target. A stale file
+    from a dead pytest session is inert: the recorded PID must be alive.
+    Normal operation is unaffected because the file never exists outside
+    test sessions."""
+    sentinel = BASE_DIR / ".pytest-instance-guard"
+    try:
+        pid = int(sentinel.read_text().strip())
+    except (OSError, ValueError):
+        return False
+    try:
+        os.kill(pid, 0)
+    except (ProcessLookupError, PermissionError, OverflowError):
+        return False
+    return True
+
+
+if "TO_PYTEST_INSTANCE_GUARD" in os.environ or _pytest_guard_active():
     _resolved = Path(os.environ.get("TO_INSTANCE_DIR", str(BASE_DIR / "instance"))).resolve()
     _owner = (BASE_DIR / "instance").resolve()
     if _resolved == _owner or _owner in _resolved.parents:

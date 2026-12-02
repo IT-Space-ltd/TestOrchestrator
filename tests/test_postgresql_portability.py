@@ -175,3 +175,93 @@ def test_migration_chain_completes_on_live_postgresql(tmp_path):
                                password=url.password, autocommit=True)
         conn.execute(f"DROP DATABASE IF EXISTS {scratch}")
         conn.close()
+
+
+@pytest.mark.skipif(not _pg_live_uri(),
+                    reason="TO_TEST_DATABASE_URI does not point at PostgreSQL")
+def test_exec_run_uuid_index_repair_on_already_initialized_pg(tmp_path):
+    """j7d8e9f0a1b2 propagation proof: a PostgreSQL database initialized
+    BEFORE the postgresql_where correction carries a bare UNIQUE index over
+    (project_id, run_uuid). Simulating exactly that defective state at
+    alembic i6c7d8e9f0a1, db-upgrade must repair the index — predicate
+    present, second empty-run_uuid ingestion no longer violates it."""
+    import os
+    import subprocess
+    import sys
+    import psycopg
+    from sqlalchemy.engine import make_url
+    url = make_url(_pg_live_uri())
+    scratch = f"to_idxrepair_{os.getpid()}"
+
+    def connect(dbname, autocommit=True):
+        return psycopg.connect(host=url.host, port=url.port or 5432,
+                               dbname=dbname, user=url.username,
+                               password=url.password, autocommit=autocommit)
+
+    conn = connect(url.database)
+    conn.execute(f"DROP DATABASE IF EXISTS {scratch}")
+    conn.execute(f"CREATE DATABASE {scratch}")
+    conn.close()
+    uri = (f"postgresql+psycopg://{url.username}:{url.password}"
+           f"@{url.host}:{url.port or 5432}/{scratch}")
+    env = dict(os.environ, TO_DATABASE_URI=uri,
+               TO_INSTANCE_DIR=str(tmp_path / "inst"),
+               PYTHONPATH=os.getcwd())
+    try:
+        # 1. full upgrade to head, then revert alembic stamp one revision and
+        #    replace the correct index with the defective pre-repair shape —
+        #    exactly the state of a database migrated before the correction.
+        r = subprocess.run([sys.executable, "-m", "testorchestrator",
+                            "db-upgrade"], env=env, capture_output=True,
+                           text=True, timeout=600)
+        assert r.returncode == 0, (r.stdout[-300:] + r.stderr[-300:])
+        conn = connect(scratch)
+        conn.execute("DROP INDEX uq_exec_project_run_uuid")
+        conn.execute("CREATE UNIQUE INDEX uq_exec_project_run_uuid"
+                     " ON executions (project_id, run_uuid)")
+        conn.execute("UPDATE alembic_version SET version_num='i6c7d8e9f0a1'")
+        # 2. defective state proven: a second empty run_uuid in one project
+        #    violates the bare unique index on PG.
+        conn.execute(
+            "INSERT INTO projects (id, name) VALUES ('p1','rp') ON CONFLICT DO NOTHING")
+        try:
+            conn.execute(
+                "INSERT INTO executions (id, project_id, run_uuid) VALUES"
+                " ('e1','p1',''), ('e2','p1','')")
+            defective = False
+        except Exception:
+            defective = True
+        conn.close()
+        assert defective, "simulated defective index did not reject duplicates"
+        # 3. upgrade — the repair migration must recreate the index correctly.
+        r = subprocess.run([sys.executable, "-m", "testorchestrator",
+                            "db-upgrade"], env=env, capture_output=True,
+                           text=True, timeout=600)
+        assert r.returncode == 0, (r.stdout[-300:] + r.stderr[-300:])
+        conn = connect(scratch)
+        row = conn.execute(
+            "SELECT indexdef FROM pg_indexes WHERE indexname='uq_exec_project_run_uuid'"
+        ).fetchone()
+        assert row and "WHERE" in row[0].upper() and "run_uuid" in row[0], (
+            f"index not repaired: {row}")
+        stamp = conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+        assert stamp == "j7d8e9f0a1b2", stamp
+        # 4. post-repair behavior: duplicates with empty run_uuid now allowed,
+        #    genuine duplicate non-empty still rejected.
+        conn.execute("DELETE FROM executions")
+        conn.execute(
+            "INSERT INTO executions (id, project_id, run_uuid) VALUES"
+            " ('e1','p1',''), ('e2','p1','')")
+        try:
+            conn.execute(
+                "INSERT INTO executions (id, project_id, run_uuid) VALUES"
+                " ('e3','p1','run1'), ('e4','p1','run1')")
+            conn.execute("DELETE FROM executions")
+            raise AssertionError("non-empty duplicate accepted — index broken")
+        except psycopg.errors.UniqueViolation:
+            pass
+        conn.close()
+    finally:
+        conn = connect(url.database)
+        conn.execute(f"DROP DATABASE IF EXISTS {scratch}")
+        conn.close()

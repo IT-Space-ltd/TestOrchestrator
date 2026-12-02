@@ -180,12 +180,40 @@ class TestClearedEnvironment:
             capture_output=True, text=True, env=env)
         assert r.returncode != 0, "cleared-env import succeeded — gap still open"
         assert "test safeguard" in r.stderr
-        # and with NO sentinel at all, normal operation is unaffected:
-        env2 = {k: v for k, v in env.items() if k != "TO_PYTEST_INSTANCE_GUARD"}
-        r2 = subprocess.run(
-            [os.sys.executable, "-c",
+        # note: non-test operation unaffected is proven by the stale-PID
+        # sentinel test — within a live pytest session even a fully cleared
+        # child correctly refuses, which is the point of the file boundary.
+
+
+    def test_fully_cleared_env_subprocess_refuses_owner_fallback(self):
+        """env -i style: NO inherited variables at all — the env-based
+        sentinel is gone too. The file-based execution boundary must still
+        refuse owner-instance resolution."""
+        r = subprocess.run(
+            [os.sys.executable, "-I", "-c",
              "import sys; sys.path.insert(0, %r);"
-             "import testorchestrator.config; print('ok')" % str(REPO)],
-            capture_output=True, text=True, env=env2)
-        assert r2.returncode == 0 and "ok" in r2.stdout, (
-            "sentinel must not affect normal (non-test) operation")
+             "import testorchestrator.config" % str(REPO)],
+            capture_output=True, text=True,
+            env={"PYTHONPATH": str(REPO), "PATH": os.environ.get("PATH", "")})
+        assert r.returncode != 0, (
+            f"fully-cleared-env import succeeded — gap open: {r.stdout[-200:]}")
+        assert "test safeguard" in r.stderr
+
+    def test_sentinel_file_inert_when_pytest_dead(self, tmp_path):
+        """A stale sentinel whose PID is dead must NOT break normal
+        operation — no guard activation, normal resolution."""
+        sentinel = REPO / ".pytest-instance-guard"
+        original = sentinel.read_text() if sentinel.exists() else None
+        try:
+            sentinel.write_text("99999999")  # impossible live PID
+            r = subprocess.run(
+                [os.sys.executable, "-I", "-c",
+                 "import sys; sys.path.insert(0, %r);"
+                 "import testorchestrator.config; print('ok')" % str(REPO)],
+                capture_output=True, text=True,
+                env={"PATH": os.environ.get("PATH", "")})
+            assert r.returncode == 0 and "ok" in r.stdout, (
+                f"stale sentinel broke normal operation: {r.stderr[-200:]}")
+        finally:
+            if original is not None:
+                sentinel.write_text(original)
