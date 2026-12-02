@@ -12,12 +12,11 @@ def _ensure_result_data(page):
     integration through the UI, then ingest representative JUnit results
     through the real authenticated API. The token is used in-process only
     and never logged or persisted."""
-    page.goto("/reports?report_type=execution-summary")
-    if "matching terminal logical runs" in page.inner_text("body"):
-        import re as _re
-        m = _re.search(r"(\d+)</strong><span>matching terminal", page.content())
-        if m and int(m.group(1)) > 0:
-            return
+    page.goto("/reports?report_type=trends")
+    # the trends empty state renders an explicit explanation; its absence
+    # means outcome data exists (ingestion below is idempotent regardless)
+    if "No outcome data" not in page.inner_text("body"):
+        return
     # create a project if none exists
     page.goto("/projects")
     if "No projects" in page.inner_text("body") or page.locator(".card a.button").count() == 0:
