@@ -375,6 +375,18 @@ no such release-specific references remained in the tree.
 
 ### Fixed
 
+- **Corrupted collected JUnit reports no longer risk silent green
+  executions.** A report artifact that failed to parse was silently
+  dropped during normalization — collected alongside passing reports it
+  could hide failures and manufacture a passing outcome, and a
+  malformed-only run became an unexplained incomplete. Parse failures
+  are now surfaced in the execution error text with file and reason,
+  audit-logged, and downgrade a would-be passing outcome to incomplete;
+  well-formed non-JUnit documents collected as evidence (such as Robot
+  Framework's native output.xml) remain legitimately skipped, and
+  genuine test failures keep their failed verdict distinct from
+  collection/infrastructure failure.
+
 - **All non-comparison report types rendered execution-summary data
   (critical).** The comparison branch's trailing else in the report
   dispatch unconditionally overwrote the computed report, CSV and figures
