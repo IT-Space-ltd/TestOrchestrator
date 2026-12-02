@@ -2478,7 +2478,16 @@ def _normalize(ex: Execution) -> None:
     completed = (ex.exit_status == 0) or any(
         c.status in ("failed", "error") for c, _, _, _ in cases)
     result_conflicts = []
+    conflicted_results = False
+    import time as _time
+    last_touch_n = _time.monotonic()
     for case, occurrence, parsed, source_rel in cases:
+        # A long normalize must not look dead: without renewal here a
+        # report large enough to outlast the lease would be redriven
+        # mid-pass by reconcile_stale even though the collector is alive.
+        if _time.monotonic() - last_touch_n > 15:
+            _touch_collection_lease(ex)
+            last_touch_n = _time.monotonic()
         # Same conflict tolerance as artifact insertion. The identity
         # key (execution_id, classname, case_name, iteration, attempt)
         # is unique by construction within one pass — `attempt` is the
@@ -2525,6 +2534,7 @@ def _normalize(ex: Execution) -> None:
             + ", ".join(result_conflicts[:5]))
         ex.error_text = ((ex.error_text + "\n") if ex.error_text else "")             + ("result content conflict on re-collection — stored "
                "originals kept for: " + ", ".join(result_conflicts[:5]))
+        conflicted_results = True
     if (ex.snapshot().get("run_config") or {}).get("native_collect"):
         # A collection op carries no test results — junit aggregation
         # over zero cases would always read INCOMPLETE, even when the
@@ -2537,6 +2547,11 @@ def _normalize(ex: Execution) -> None:
         ex.outcome = Outcome(
             aggregate_outcome([c[0] for c in cases], completed=completed)
         )
+    if conflicted_results and ex.outcome == Outcome.PASSED:
+        # Conflicting re-collection means the stored evidence may not
+        # represent the latest pass content — a clean green would be
+        # misleading. Incomplete, never a cosmetic pass.
+        ex.outcome = Outcome.INCOMPLETE
     if unparsable:
         detail = "; ".join(f"{rel}: {err}" for rel, err in unparsable[:5])
         record_audit(
