@@ -1,6 +1,7 @@
 {
   "version": "2.8.0rc1",
   "spec": "v1.7",
-  "build": "71e0f325",
-  "source_rev": "71e0f325"
+  "build": "efb8d5932a25",
+  "source_rev": "71e0f325",
+  "built_at": "2026-12-02T21:30:01+00:00"
 }

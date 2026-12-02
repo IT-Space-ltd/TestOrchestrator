@@ -385,8 +385,51 @@ no such release-specific references remained in the tree.
   conflict-tolerant over new uniqueness constraints; reprocessing
   after an interruption no longer duplicates committed data. Exact
   duplicate rows already stored are reduced to one copy by the
-  database migration; historical aggregate values recorded during
-  the defect window are not rewritten.
+  database migration — this removal does NOT repair previously stored
+  inflated aggregates: report/chart rollup values recorded during the
+  defect window are derived historical data and are not rewritten.
+
+- **Stable report-source identity for parsed results.** Result
+  occurrence numbering is now per report file with the source report
+  path recorded on every row (`source_rel`), so a case's identity no
+  longer depends on artifact discovery order, collection restarts or
+  partial commits of other reports. Identical case names in different
+  reports survive as distinct rows by construction, while replay of
+  the same reports reproduces the same identity and cannot duplicate.
+
+- **Abandoned collection claims are recovered.** A collector that
+  dies after winning the collection claim no longer strands the
+  execution: once its lease expires (lease expiry is the death
+  signal — a live collector renews its lease through the pipeline and
+  is never redriven merely for being slow), the execution is re-driven
+  for collection with a bounded restart count; repeated crashes
+  resolve to an auditable UNKNOWN rather than an infinite loop.
+  Cancellation requests survive the re-drive.
+
+- **Divergent re-collection is surfaced, never silently discarded.**
+  When a replayed or concurrent collection pass encounters a stored
+  artifact or result row whose meaningful content DIFFERS from what
+  the pass just produced (the report changed between passes), the
+  original stored evidence is kept and the conflict is surfaced in the
+  execution error text and audit log — only exact-content replays are
+  benignly skipped.
+
+- **Migration refuses to adjudicate conflicting historical records.**
+  The idempotency migration collapses only byte-identical duplicate
+  rows. Rows that share the new uniqueness key but differ in outcome,
+  duration, error text or artifact metadata are evidence of genuinely
+  different collection passes — the migration REFUSES with actionable
+  diagnostics (execution id, path, row counts) instead of silently
+  keeping one copy. Recovery: the diagnostics identify the affected
+  executions; all rows are preserved untouched, so evidence can be
+  exported from the artifact store first. Resolution then requires
+  operator adjudication of the named duplicate rows at the database
+  level (there is no product execution-deletion workflow today — that
+  gap is recorded openly here rather than papered over), after which
+  the migration can be re-run; the refusal is safe to retry because it
+  changes nothing before the checks pass. Historical rows predating `source_rel`
+  migrate with an empty source path and are never merged, because
+  their pre-existing occurrence numbering already keeps them distinct.
 
 - **Corrupted collected JUnit reports no longer risk silent green
   executions.** A report artifact that failed to parse was silently
