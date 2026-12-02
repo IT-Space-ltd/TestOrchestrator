@@ -2338,6 +2338,9 @@ def _normalize(ex: Execution) -> None:
     junit_artifacts = Artifact.query.filter_by(
         execution_id=ex.id, kind="junit").all()
     cases = []
+    unparsable = []  # (rel_path, error) — malformed evidence is surfaced,
+                     # never silently dropped (a dropped report can hide
+                     # failures and manufacture a false pass)
     seen_names = {}
     seen_hash = {}  # digest -> first rel_path. Identical bytes only
                     # dedup when the paths resolve to the same source
@@ -2358,7 +2361,15 @@ def _normalize(ex: Execution) -> None:
         seen_hash.setdefault(digest, artifact.rel_path)
         try:
             parsed = parse_junit(path)
-        except Exception:
+        except Exception as exc:
+            # "not JUnit XML" means a well-formed non-junit document was
+            # collected as evidence (e.g. Robot's native output.xml) —
+            # it was never a result report and is skipped quietly.
+            # Anything else (malformed syntax, broken structure) is
+            # corrupted result evidence: surfaced, never silent.
+            if "not JUnit XML" not in str(exc):
+                unparsable.append((artifact.rel_path,
+                                   " ".join(str(exc).split())[:200]))
             continue
         parsed_docs.append(parsed)
         for case in parsed.cases:
@@ -2389,7 +2400,9 @@ def _normalize(ex: Execution) -> None:
             seen_hash.setdefault(digest, artifact.rel_path)
             try:
                 parsed = results_mod.parse_jest(path)
-            except Exception:
+            except Exception as exc:
+                unparsable.append((artifact.rel_path,
+                                   " ".join(str(exc).split())[:200]))
                 continue
             parsed_docs.append(parsed)
             for case in parsed.cases:
@@ -2426,6 +2439,20 @@ def _normalize(ex: Execution) -> None:
         ex.outcome = Outcome(
             aggregate_outcome([c[0] for c in cases], completed=completed)
         )
+    if unparsable:
+        detail = "; ".join(f"{rel}: {err}" for rel, err in unparsable[:5])
+        record_audit(
+            "system", "execution.unparsable_report",
+            f"{ex.id}: {len(unparsable)} report artifact(s) could not be "
+            f"parsed — {detail}")
+        note = (f"{len(unparsable)} report artifact(s) unparsable — "
+                "their results are missing: " + detail)
+        ex.error_text = ((ex.error_text + "\n") if ex.error_text else "") \
+            + note
+        if ex.outcome == Outcome.PASSED:
+            # Missing evidence cannot prove a pass: the dropped report may
+            # have carried failures. Incomplete, never a silent green.
+            ex.outcome = Outcome.INCOMPLETE
     if (ex.outcome == Outcome.INCOMPLETE
             and ex.exit_status not in (None, 0) and cases):
         record_audit(

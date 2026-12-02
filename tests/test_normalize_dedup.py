@@ -187,3 +187,87 @@ def test_clean_run_all_pass_stays_passed(tmp_path, app):
         d._normalize(ex)
         db.session.commit()
         assert ex.outcome == Outcome.PASSED
+
+
+MALFORMED = """<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="s" tests="3" failures="3">
+  <testcase classname="s" name="hidden-failure" time="0.1">
+  <failure message="this failing evidence is malformed">
+</testsuite""" + "> but broken <xml"
+
+
+def test_malformed_report_alongside_passing_blocks_false_pass(tmp_path, app):
+    """A passing junit plus an unparsable one: the dropped artifact may
+    have carried failures, so the outcome must not be PASSED and the
+    parse failure must be surfaced — never silently dropped."""
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        ex.exit_status = 0  # completed run: without the unparsable-evidence
+                            # guard the passing junit alone yields PASSED
+        _junit_artifact(ex, "Reports/junit.xml",
+                        _write(rd, "Reports/junit.xml", JUNIT))
+        _junit_artifact(ex, "Reports/broken.xml",
+                        _write(rd, "Reports/broken.xml", MALFORMED))
+        db.session.commit()
+        d._normalize(ex)
+        db.session.commit()
+        db.session.refresh(ex)
+        assert ex.outcome != Outcome.PASSED
+        assert ex.outcome == Outcome.INCOMPLETE
+        assert "unparsable" in ex.error_text
+        assert "broken.xml" in ex.error_text
+
+
+def test_malformed_only_report_is_incomplete_not_pass(tmp_path, app):
+    """All evidence malformed: zero cases but the artifact existed —
+    incomplete with surfacing, never a silent successful empty run."""
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        _junit_artifact(ex, "Reports/broken.xml",
+                        _write(rd, "Reports/broken.xml", MALFORMED))
+        db.session.commit()
+        d._normalize(ex)
+        db.session.commit()
+        db.session.refresh(ex)
+        assert ex.outcome == Outcome.INCOMPLETE
+        assert "unparsable" in ex.error_text
+        from testorchestrator.execution import TestResult
+        assert TestResult.query.filter_by(execution_id=ex.id).count() == 0
+
+
+def test_failed_test_run_stays_failed_not_infra_failure(tmp_path, app):
+    """The valid-failed-test-run distinction: a parseable junit with a
+    genuine failure yields FAILED (a test result), not incomplete —
+    while malformed evidence alongside it is still surfaced."""
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        _junit_artifact(ex, "Reports/junit.xml",
+                        _write(rd, "Reports/junit.xml", JUNIT_OTHER))
+        db.session.commit()
+        d._normalize(ex)
+        db.session.commit()
+        db.session.refresh(ex)
+        assert ex.outcome == Outcome.FAILED
+        assert "unparsable" not in ex.error_text
+
+
+def test_robot_native_output_xml_is_not_malformed_evidence(tmp_path, app):
+    """Robot runs legitimately collect output.xml — a well-formed
+    non-junit document. It is evidence, not a corrupted report: the
+    execution must still pass on its real junit, with no surfacing."""
+    robot_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<robot generator="Robot 7.0"><suite><test name="t1">
+<status status="PASS"/></test></suite></robot>"""
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        ex.exit_status = 0  # a completed run — otherwise incomplete-by-design
+        _junit_artifact(ex, "Reports/junit.xml",
+                        _write(rd, "Reports/junit.xml", JUNIT))
+        _junit_artifact(ex, "Reports/output.xml",
+                        _write(rd, "Reports/output.xml", robot_xml))
+        db.session.commit()
+        d._normalize(ex)
+        db.session.commit()
+        db.session.refresh(ex)
+        assert ex.outcome == Outcome.PASSED
+        assert "unparsable" not in ex.error_text
