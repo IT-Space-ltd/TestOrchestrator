@@ -2177,6 +2177,19 @@ def _project_capture_policy(project_id: str) -> dict:
     return p.capture_policy() if p else normalize_policy({})
 
 
+def _touch_collection_lease(ex: Execution) -> None:
+    """A LIVE collector keeps its lease fresh — reconcile_stale must
+    never redrive an execution whose collector is merely slow (large
+    artifact transfer, big report trees). Lease expiry remains the
+    death signal: only a collector that stops renewing loses the row,
+    so another worker's existence never protects a dead claim, and a
+    live one never loses it to a timeout."""
+    Execution.query.filter(Execution.id == ex.id).update(
+        {"lease_expires_at": utcnow() + timedelta(seconds=LEASE_SECONDS),
+         "heartbeat_at": utcnow()}, synchronize_session=False)
+    db.session.commit()
+
+
 def _collect(ex: Execution, report_dir: Path, log_dir: Path) -> None:
     """Evidence collection: JUnit discovery + manifest with checksums;
     every file is registered, unmapped files stay at run level (§9).
@@ -2215,9 +2228,15 @@ def _collect(ex: Execution, report_dir: Path, log_dir: Path) -> None:
     policy = normalize_policy(
         (ex.snapshot().get("run_config") or {}).get("capture_policy"))
     excluded = []
+    artifact_conflicts = []
+    import time as _time
+    last_touch = _time.monotonic()
     for item in manifest:
         if item["rel_path"] == "manifest.json":
             continue  # sealed index — rewritten+registered separately
+        if _time.monotonic() - last_touch > 15:
+            _touch_collection_lease(ex)
+            last_touch = _time.monotonic()
         if item["rel_path"].startswith("logs/"):
             item["kind"] = "log"
         allowed, cat = policy_allows(policy, item["rel_path"],
@@ -2245,7 +2264,25 @@ def _collect(ex: Execution, report_dir: Path, log_dir: Path) -> None:
                 ))
                 db.session.flush()
         except IntegrityError:
-            pass  # exact duplicate — already committed by another pass
+            # Replay of the SAME pass is benign — same content. If the
+            # stored row differs meaningfully, this is NOT a duplicate:
+            # the file changed between passes (or identities collided)
+            # and skipping it silently would discard evidence.
+            existing = Artifact.query.filter_by(
+                execution_id=ex.id, rel_path=item["rel_path"]).first()
+            if existing is None or (
+                    existing.kind, existing.sha256, existing.size) != (
+                    item["kind"], item["sha256"], item["size"]):
+                artifact_conflicts.append(item["rel_path"])
+    if artifact_conflicts:
+        record_audit(
+            "system", "artifacts.content_conflict",
+            f"{ex.id}: {len(artifact_conflicts)} artifact row(s) already "
+            "existed with DIFFERENT content — stored originals kept, "
+            "conflicting re-collection discarded: "
+            + ", ".join(artifact_conflicts[:5]))
+        ex.error_text = ((ex.error_text + "\n") if ex.error_text else "")             + ("artifact content conflict on re-collection — stored "
+               "originals kept for: " + ", ".join(artifact_conflicts[:5]))
     db.session.commit()
     if excluded:
         record_audit("system", "artifacts.capture_excluded",
@@ -2440,6 +2477,7 @@ def _normalize(ex: Execution) -> None:
     # survived a kill cannot prove the untested remainder passed.
     completed = (ex.exit_status == 0) or any(
         c.status in ("failed", "error") for c, _, _, _ in cases)
+    result_conflicts = []
     for case, occurrence, parsed, source_rel in cases:
         # Same conflict tolerance as artifact insertion. The identity
         # key (execution_id, classname, case_name, iteration, attempt)
@@ -2464,7 +2502,29 @@ def _normalize(ex: Execution) -> None:
                 ))
                 db.session.flush()
         except IntegrityError:
-            pass  # exact duplicate — already committed by another pass
+            # Same content-comparison rule as artifacts: an exact
+            # replay is benign; DIFFERENT content under the same
+            # identity means the report changed between passes and the
+            # skip discarded real divergence — surfaced, never silent.
+            existing_r = TestResult.query.filter_by(
+                execution_id=ex.id, source_rel=source_rel,
+                classname=case.classname, case_name=case.name,
+                iteration=case.iteration, attempt=occurrence).first()
+            if existing_r is None or (
+                    existing_r.status, existing_r.duration_s,
+                    existing_r.message) != (
+                    case.status, case.duration_s, case.message[:4000]):
+                result_conflicts.append(
+                    f"{source_rel}:{case.classname}.{case.name}"
+                    f"#{occurrence}")
+    if result_conflicts:
+        record_audit(
+            "system", "results.content_conflict",
+            f"{ex.id}: {len(result_conflicts)} result row(s) conflicted "
+            "with different content — stored originals kept: "
+            + ", ".join(result_conflicts[:5]))
+        ex.error_text = ((ex.error_text + "\n") if ex.error_text else "")             + ("result content conflict on re-collection — stored "
+               "originals kept for: " + ", ".join(result_conflicts[:5]))
     if (ex.snapshot().get("run_config") or {}).get("native_collect"):
         # A collection op carries no test results — junit aggregation
         # over zero cases would always read INCOMPLETE, even when the
@@ -4290,7 +4350,9 @@ def _collect_buildbot(adapter: BuildbotAdapter, ex: Execution,
         Execution.state.in_([ExecutionState.DISPATCHED,
                              ExecutionState.CANCEL_REQUESTED])).update(
         {"state": ExecutionState.COLLECTING,
-         "heartbeat_at": utcnow()},
+         "heartbeat_at": utcnow(),
+         "lease_expires_at": utcnow() + timedelta(
+             seconds=LEASE_SECONDS)},
         synchronize_session=False)
     db.session.commit()
     if not claimed:
@@ -4298,8 +4360,10 @@ def _collect_buildbot(adapter: BuildbotAdapter, ex: Execution,
         return  # another collector owns this execution
     ex.state = ExecutionState.COLLECTING
     _collect(ex, report_dir, log_dir)
+    _touch_collection_lease(ex)
     _transition(ex, ExecutionState.NORMALIZING)
     _normalize(ex)
+    _touch_collection_lease(ex)
     _transition(ex, ExecutionState.FINALIZING)
     _sync_git(ex)
     buildbot_cfg.clear_staging(ex.id)

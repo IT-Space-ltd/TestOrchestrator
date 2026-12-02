@@ -178,3 +178,47 @@ def test_identical_names_in_distinct_reports_survive_replay(tmp_path, app):
         # replay does not add a third
         d._normalize(ex)
         assert len(TestResult.query.filter_by(execution_id=ex.id).all()) == 2
+
+
+def test_changed_content_on_replay_is_surfaced_not_silent(tmp_path, app):
+    """If the report file CHANGES between passes, the conflict-tolerant
+    insert skips the new version — that discard must surface in
+    error_text and audit, and the stored original must be kept."""
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        _run_collect_normalize(ex, rd,
+                               {"Reports/junit/results.xml": JUNIT_ONE})
+        ex.error_text = ""
+        db.session.commit()
+        # report content changes between passes: passing -> failing
+        (Path(rd) / "Reports/junit/results.xml").write_text(JUNIT_FAIL)
+        d._collect(ex, Path(rd), Path(rd) / "logs-in")
+        d._normalize(ex)
+        # stored artifact is still the ORIGINAL pass content
+        row = Artifact.query.filter_by(
+            execution_id=ex.id, rel_path="Reports/junit/results.xml"
+        ).one()
+        import hashlib
+        assert row.sha256 == hashlib.sha256(
+            JUNIT_ONE.encode()).hexdigest()
+        # the result row kept the original PASS status — the changed
+        # failure was NOT silently merged nor silently dropped
+        res = TestResult.query.filter_by(execution_id=ex.id).all()
+        assert len(res) == 1
+        assert res[0].status.value == "passed"
+        # surfaced — not silent
+        assert "conflict" in (ex.error_text or "").lower()
+
+
+def test_identical_replay_surfaces_no_conflict(tmp_path, app):
+    """Negative control: a byte-identical replay is benign — no
+    conflict is surfaced."""
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        files = {"Reports/junit/results.xml": JUNIT_ONE}
+        _run_collect_normalize(ex, rd, files)
+        ex.error_text = ""
+        db.session.commit()
+        d._collect(ex, Path(rd), Path(rd) / "logs-in")
+        d._normalize(ex)
+        assert "conflict" not in (ex.error_text or "").lower()
