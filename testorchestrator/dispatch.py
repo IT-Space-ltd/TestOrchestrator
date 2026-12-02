@@ -4369,6 +4369,18 @@ def _collect_buildbot(adapter: BuildbotAdapter, ex: Execution,
     buildbot_cfg.clear_staging(ex.id)
     has_results = bool(TestResult.query.filter_by(
         execution_id=ex.id).first())
+    # Cancel intent captured at pipeline start misses a cancel that lands
+    # MID-collection: the pipeline's own transitions consume the
+    # CANCEL_REQUESTED state. cancel_reason is durable, though — re-read
+    # it fresh so a user cancel during collection still governs the
+    # terminal state instead of being silently lost.
+    try:
+        db.session.expire(ex)
+        ex_fresh = db.session.get(Execution, ex.id)
+        if ex_fresh is not None and ex_fresh.cancel_reason:
+            cancel_requested = True
+    except Exception:
+        pass    # fresh read is best-effort; the start-capture still holds
     if results_code == 6 or cancel_requested:
         # CANCELLED — or ANY result after a cancel request: the user
         # intent was recorded and must govern the terminal state. This
