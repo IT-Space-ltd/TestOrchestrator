@@ -725,6 +725,13 @@ class TestResult(db.Model):
     unresolved = db.Column(db.Boolean, nullable=False, default=False)
     execution = db.relationship("Execution", backref=db.backref(
         "results", cascade="all, delete-orphan"))
+    # Identity is unique by construction within one normalize pass
+    # (`attempt` is the per-pass occurrence counter separating identical
+    # case names from distinct reports) — the constraint only ever
+    # rejects exact double-insertion from replayed/concurrent passes.
+    __table_args__ = (db.UniqueConstraint(
+        "execution_id", "classname", "case_name", "iteration",
+        "attempt", name="uq_testresults_identity"),)
 
 
 class Artifact(db.Model):
@@ -760,6 +767,11 @@ class Artifact(db.Model):
     stored_at = db.Column(db.DateTime(timezone=True), nullable=True)
     execution = db.relationship("Execution", backref=db.backref(
         "artifacts", cascade="all, delete-orphan"))
+    # One logical artifact per (execution, rel_path) — distinct attempts
+    # materialize under the same rel_path only when they ARE the same
+    # logical output; re-insertion is replay, never new evidence.
+    __table_args__ = (db.UniqueConstraint(
+        "execution_id", "rel_path", name="uq_artifacts_exec_rel"),)
 
 
 class ArtifactStore(db.Model):

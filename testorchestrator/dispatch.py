@@ -45,7 +45,7 @@ from .execution import (ApiToken, Artifact, DiscoveredItem, Execution,
                         ResourceReservation, Runner,
                         RuntimeConnection, Schedule, Suite, SyncState,
                         TestResult, TRIGGER_ORIGINS, utcnow)
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from .dbcompat import (datetime_bound, is_lock_contention_error,
                        json_text)
@@ -2228,12 +2228,24 @@ def _collect(ex: Execution, report_dir: Path, log_dir: Path) -> None:
                 "sha256": item["sha256"], "size": item["size"],
             })
             continue
-        db.session.add(Artifact(
-            execution_id=ex.id,
-            kind=item["kind"], rel_path=item["rel_path"],
-            sha256=item["sha256"], size=item["size"], mime=item["mime"],
-            mapped=item["kind"] == "junit",
-        ))
+        # Conflict-tolerant insertion: the collection claim serializes
+        # ownership, but a crash/replay window or a duplicated worker
+        # can still reach insertion twice for the same logical artifact.
+        # The (execution_id, rel_path) uniqueness is enforced at the DB
+        # level — an exact re-insert is skipped, never doubled; distinct
+        # files (distinct rel_path) are never affected.
+        try:
+            with db.session.begin_nested():
+                db.session.add(Artifact(
+                    execution_id=ex.id,
+                    kind=item["kind"], rel_path=item["rel_path"],
+                    sha256=item["sha256"], size=item["size"],
+                    mime=item["mime"],
+                    mapped=item["kind"] == "junit",
+                ))
+                db.session.flush()
+        except IntegrityError:
+            pass  # exact duplicate — already committed by another pass
     db.session.commit()
     if excluded:
         record_audit("system", "artifacts.capture_excluded",
@@ -2415,18 +2427,29 @@ def _normalize(ex: Execution) -> None:
     completed = (ex.exit_status == 0) or any(
         c.status in ("failed", "error") for c, _, _ in cases)
     for case, occurrence, parsed in cases:
-        db.session.add(TestResult(
-            execution_id=ex.id,
-            case_ref=case.classname or case.name,
-            case_name=case.name,
-            classname=case.classname,
-            iteration=case.iteration,
-            attempt=occurrence,
-            status=case.status,
-            duration_s=case.duration_s,
-            message=case.message[:4000],
-            unresolved=parsed.discrepant,
-        ))
+        # Same conflict tolerance as artifact insertion. The identity
+        # key (execution_id, classname, case_name, iteration, attempt)
+        # is unique by construction within one pass — `attempt` is the
+        # per-pass occurrence counter that keeps identical test names
+        # from DIFFERENT reports distinct — so only an exact re-insert
+        # from a replayed/duplicated pass can ever conflict.
+        try:
+            with db.session.begin_nested():
+                db.session.add(TestResult(
+                    execution_id=ex.id,
+                    case_ref=case.classname or case.name,
+                    case_name=case.name,
+                    classname=case.classname,
+                    iteration=case.iteration,
+                    attempt=occurrence,
+                    status=case.status,
+                    duration_s=case.duration_s,
+                    message=case.message[:4000],
+                    unresolved=parsed.discrepant,
+                ))
+                db.session.flush()
+        except IntegrityError:
+            pass  # exact duplicate — already committed by another pass
     if (ex.snapshot().get("run_config") or {}).get("native_collect"):
         # A collection op carries no test results — junit aggregation
         # over zero cases would always read INCOMPLETE, even when the
@@ -4208,7 +4231,27 @@ def _collect_buildbot(adapter: BuildbotAdapter, ex: Execution,
     ex.report_dir = str(report_dir)
     ex.exit_status = 0 if results_code == 0 else 1
     ex.finished_at = utcnow()
-    _transition(ex, ExecutionState.COLLECTING)
+    # Atomic collection claim: the scan in reconcile_buildbot_runs reads
+    # DISPATCHED/CANCEL_REQUESTED rows, and two concurrent workers (or a
+    # duplicated worker service) can scan the same row in the same tick
+    # window. Only the worker whose compare-and-swap update actually
+    # flips the state owns the collection — a blind transition lets both
+    # proceed and every artifact/result is ingested twice (live evidence:
+    # duplicate rows 30ms apart in identical order, scratch instance
+    # 2026-12-02). The unique constraints on artifacts/test_results are
+    # the second line of defense for crash-replay, not a substitute.
+    claimed = Execution.query.filter(
+        Execution.id == ex.id,
+        Execution.state.in_([ExecutionState.DISPATCHED,
+                             ExecutionState.CANCEL_REQUESTED])).update(
+        {"state": ExecutionState.COLLECTING,
+         "heartbeat_at": utcnow()},
+        synchronize_session=False)
+    db.session.commit()
+    if not claimed:
+        db.session.expire_all()
+        return  # another collector owns this execution
+    ex.state = ExecutionState.COLLECTING
     _collect(ex, report_dir, log_dir)
     _transition(ex, ExecutionState.NORMALIZING)
     _normalize(ex)
