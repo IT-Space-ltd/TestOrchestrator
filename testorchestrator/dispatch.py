@@ -256,15 +256,21 @@ def create_execution(username: str, suite: Suite = None,
     trigger_origin = (trigger_origin or "unknown").strip()
     if trigger_origin not in TRIGGER_ORIGINS:
         raise DispatchError("invalid trigger origin")
-    if (run_config or {}).get("native_collect"):
+    rc0 = run_config or {}
+    if rc0.get("native_collect"):
         pass                    # collection op — no test target
+    elif role == "parent" and rc0.get("collection_run"):
+        pass  # sequential-collection aggregator parent — member
+        # children carry the targets; the parent owns no process.
     elif bool(suite) == bool(source_item):
         raise DispatchError(
             "exactly one execution target required: suite or "
             "source item")
 
     project_id = (binding.project_id
-                  if (run_config or {}).get("native_collect")
+                  if rc0.get("native_collect")
+                  else rc0.get("project_id")
+                  if (role == "parent" and rc0.get("collection_run"))
                   else suite.project_id if suite
                   else source_item.project_id)
     if release_id:
@@ -676,13 +682,19 @@ def create_execution(username: str, suite: Suite = None,
         # Dispatch route: the orchestrator claim is persisted in the
         # same transaction as the execution (§7) — unless the caller
         # is composing a larger atomic unit (create_unit_run).
+        # A seq_hold child (sequential collection member beyond the
+        # first) gets NO dispatch event: it is released by the parent
+        # collector tick clearing the hold, after which the ordinary
+        # QUEUED redrive path submits it with its existing reconciliation
+        # safety. Until release it must remain invisible to dispatch.
         kind = "orchestrator-dispatch"
         if "dispatch_transport" not in snapshot:
             snapshot["dispatch_transport"] = "buildbot"
             execution.snapshot_json = json.dumps(snapshot)
-        db.session.add(OutboxEvent(
-            kind=kind,
-            payload_json=json.dumps({"execution_id": execution.id})))
+        if not snapshot.get("seq_hold"):
+            db.session.add(OutboxEvent(
+                kind=kind,
+                payload_json=json.dumps({"execution_id": execution.id})))
     if commit:
         db.session.commit()
     return execution
@@ -881,6 +893,35 @@ def aggregate_parent_runs() -> int:
         children = Execution.query.filter_by(parent_id=p.id).all()
         if not children or len(children) < p.unit_count:
             continue   # children not all persisted yet
+        # Sequential collection fan-out (U1: ordering via parent
+        # collector tick): release the next held child exactly when
+        # every lower-index sibling is terminal. Release is clearing
+        # seq_hold in the child snapshot — the ordinary QUEUED redrive
+        # then submits it through the standard capacity pipeline with
+        # its existing reconciliation. Terminal means ANY terminal
+        # state including canceled/failed: this is an ordering
+        # guarantee, not a fail-stop gate (the parent's outcome rollup
+        # below already propagates member failure honestly).
+        if p.snapshot().get("collection_sequential"):
+            ordered = sorted(children,
+                             key=lambda c: (c.unit_index is None,
+                                            c.unit_index or 0))
+            changed = False
+            for c in ordered:
+                csnap = c.snapshot()
+                if not csnap.get("seq_hold"):
+                    continue
+                lower = [x for x in ordered
+                         if (x.unit_index or 0) < (c.unit_index or 0)]
+                if all(x.state in _UNIT_TERMINAL for x in lower):
+                    csnap.pop("seq_hold", None)
+                    c.snapshot_json = json.dumps(csnap)
+                    changed = True
+                break   # release at most the first held child per tick —
+            # ordering is proven by one-release-per-termination; a tick
+            # is cheap and the next release happens next tick.
+            if changed:
+                db.session.commit()
         cancel_was_requested = (
             p.state == ExecutionState.CANCEL_REQUESTED)
         if cancel_was_requested and not all(
@@ -2186,6 +2227,85 @@ def _project_capture_policy(project_id: str) -> dict:
 JUNIT_PARSE_CAP_BYTES = 256 * 1024 * 1024
 
 
+# Slow-parse protection: one junit document within the 256 MiB input
+# bound is still a single blocking parse. Within the bound, parse time
+# is CPU-bound and short for realistic reports, but pathological-yet-
+# valid documents (deep nesting, huge attribute fan-out) can stretch
+# it. Rather than trusting a rate estimate, large-enough files are
+# parsed on a worker thread while the collector thread renews the
+# lease — with two hard safety properties:
+#   1. renewal is cancellation/ownership-aware: it stops the moment the
+#      row leaves the collector's live states, so a cancel or terminal
+#      transition is never masked;
+#   2. renewal is BOUNDED (cap below): past the cap the collector stops
+#      renewing, lease expiry restores dead-owner recovery exactly as
+#      before, and replay idempotence covers the redrive. A wedged
+#      parse can therefore never pin the execution forever.
+PARSE_RENEWAL_THRESHOLD_BYTES = 8 * 1024 * 1024
+PARSE_RENEWAL_CAP_SECONDS = 600
+
+
+class ParseRenewalExpired(Exception):
+    """The parse outlasted even the bounded renewal window — surfaced
+    as unparsable evidence, never silent."""
+
+
+def _parse_junit_with_renewal(ex: Execution, path):
+    """parse_junit with lease renewal for large documents. Small files
+    parse inline (sub-second); files over PARSE_RENEWAL_THRESHOLD_BYTES
+    parse on a daemon thread while the collector renews the lease every
+    fraction of the lease interval, conditioned on the row still being
+    in a live collection state (cancellation/ownership check)."""
+    import threading
+    import time as _time
+    from .results import parse_junit as _pj
+    try:
+        size = path.stat().st_size
+    except OSError:
+        raise
+    if size <= PARSE_RENEWAL_THRESHOLD_BYTES:
+        return _pj(path)
+    box = {}
+
+    def _work():
+        try:
+            box["doc"] = _pj(path)
+        except Exception as exc:  # noqa: BLE001 - re-raised on caller
+            box["err"] = exc
+
+    t = threading.Thread(target=_work, daemon=True)
+    t.start()
+    deadline = _time.monotonic() + PARSE_RENEWAL_CAP_SECONDS
+    interval = max(LEASE_SECONDS / 3.0, 1.0)
+    live_states = (ExecutionState.COLLECTING, ExecutionState.NORMALIZING)
+    while t.is_alive():
+        t.join(timeout=interval)
+        if not t.is_alive():
+            break
+        if _time.monotonic() > deadline:
+            raise ParseRenewalExpired(
+                f"parse exceeded the bounded renewal window "
+                f"({PARSE_RENEWAL_CAP_SECONDS}s) — lease renewal stopped "
+                f"so dead-owner recovery can proceed")
+        # Ownership/cancellation-aware renewal: the conditional update
+        # matches zero rows if the execution left live collection states
+        # (cancel requested, terminal, or otherwise transitioned) —
+        # renewal must never mask a cancel or pin a lost claim.
+        touched = Execution.query.filter(
+            Execution.id == ex.id,
+            Execution.state.in_(live_states)).update(
+            {"lease_expires_at": utcnow() + timedelta(seconds=LEASE_SECONDS),
+             "heartbeat_at": utcnow()}, synchronize_session=False)
+        db.session.commit()
+        if not touched:
+            raise ParseRenewalExpired(
+                "execution left live collection state mid-parse — "
+                "renewal stopped (cancel/ownership safety)")
+    if "err" in box:
+        raise box["err"]
+    return box.get("doc")
+
+
 def _touch_collection_lease(ex: Execution) -> None:
     """A LIVE collector keeps its lease fresh — reconcile_stale must
     never redrive an execution whose collector is merely slow (large
@@ -2437,7 +2557,7 @@ def _normalize(ex: Execution) -> None:
             continue
         seen_hash.setdefault(digest, artifact.rel_path)
         try:
-            parsed = parse_junit(path)
+            parsed = _parse_junit_with_renewal(ex, path)
         except Exception as exc:
             # "not JUnit XML" means a well-formed non-junit document was
             # collected as evidence (e.g. Robot's native output.xml) —
@@ -4213,7 +4333,12 @@ def _redrive_queued_remote(limit: int = 10) -> int:
             Execution.created_at.asc()).limit(100):
         if n >= limit:
             break
-        transport = ex.snapshot().get("dispatch_transport")
+        snap = ex.snapshot()
+        if snap.get("seq_hold"):
+            continue   # sequential collection member not yet released —
+        # the parent collector tick clears the hold in entry order;
+        # redriving it here would break the agreed sequential semantics.
+        transport = snap.get("dispatch_transport")
         if transport == "buildbot" and not ex.dispatch_id:
             _buildbot_assign_and_submit(ex)
             if ex.state != ExecutionState.QUEUED:

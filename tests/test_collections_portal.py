@@ -158,10 +158,22 @@ def test_collection_run_dispatches_members_through_pipeline(app, client,
         from testorchestrator.execution import Execution
         exs = (Execution.query.filter_by(collection_id=cid)
                .order_by(Execution.created_at).all())
-        assert len(exs) == 2
+        # unit-run fan-out: 1 aggregator parent + 2 member children
+        assert len(exs) == 3
+        parent = [e for e in exs if e.role == "parent"]
+        children = [e for e in exs if e.role == "unit"]
+        assert len(parent) == 1 and len(children) == 2
+        parent = parent[0]
+        assert parent.unit_count == 2
+        assert parent.snapshot().get("collection_sequential") is True
         # members map to the collection's suites, one-to-one
-        suite_ids = {e.suite_id for e in exs}
+        suite_ids = {e.suite_id for e in children}
         assert suite_ids == {env["s1"], env["s2"]}
+        # sequential ordering guarantee: exactly the first child is
+        # dispatchable at creation; the second is held
+        by_index = sorted(children, key=lambda c: c.unit_index)
+        assert not by_index[0].snapshot().get("seq_hold")
+        assert by_index[1].snapshot().get("seq_hold") is True
         # ordinary pipeline rows: immutable snapshots present
         for e in exs:
             assert e.snapshot_json
@@ -198,3 +210,85 @@ def test_collection_run_po_role_denied(app, client, env):
         assert r.status_code in (302, 303, 403)
         from testorchestrator.execution import Execution
         assert Execution.query.filter_by(collection_id=cid).count() == 0
+
+
+def test_sequential_release_tick_orders_members(app, client, env):
+    """U1 done-definition: sequential ordering via parent collector tick.
+    The held second member is released exactly when the first terminates
+    — never before — and redrive never submits a held child."""
+    from testorchestrator import dispatch as d
+    from testorchestrator.execution import (Execution, ExecutionState,
+                                            Outcome)
+    login(client, "mgr")
+    tok = _csrf(client, f"/projects/{env['pid']}?tab=test&subtab=collections")
+    cid = _mk_collection_with_members(client, app, env, tok)
+    with app.app_context():
+        coll = db.session.get(Collection, cid)
+        from testorchestrator import collections_svc
+        parent, children = collections_svc.dispatch_collection(
+            coll, "mgr", {})
+        db.session.commit()
+        by_index = sorted(children, key=lambda c: c.unit_index)
+        first, second = by_index[0], by_index[1]
+        pid, fid, sid = parent.id, first.id, second.id
+    with app.app_context():
+        # tick 1: first child dispatched/running — second stays held
+        first = db.session.get(Execution, fid)
+        first.state = ExecutionState.RUNNING
+        parent = db.session.get(Execution, pid)
+        parent.state = ExecutionState.RUNNING
+        db.session.commit()
+        d.aggregate_parent_runs()
+        db.session.commit()
+        second = db.session.get(Execution, sid)
+        assert second.snapshot().get("seq_hold") is True
+        # redrive must not submit the held child
+        n = d._redrive_queued_remote()
+        db.session.commit()
+        second = db.session.get(Execution, sid)
+        assert second.snapshot().get("seq_hold") is True
+        assert not second.dispatch_id
+        # first child terminates — next tick releases the second
+        first = db.session.get(Execution, fid)
+        first.state = ExecutionState.COMPLETED
+        first.outcome = Outcome.PASSED
+        db.session.commit()
+        d.aggregate_parent_runs()
+        db.session.commit()
+        second = db.session.get(Execution, sid)
+        assert not second.snapshot().get("seq_hold"), \
+            "held member must release once lower members are terminal"
+        # ordering proof by timestamps: the release strictly follows
+        # the first member's termination in tick order — the second
+        # child carries no dispatch evidence predating this point
+        assert not second.dispatch_id
+
+
+def test_sequential_hold_survives_member_failure_ordering_not_failstop(
+        app, client, env):
+    """A FAILED first member is terminal: the chain still releases —
+    ordering is not a fail-stop gate; the parent rollup carries the
+    failure outcome honestly."""
+    from testorchestrator import dispatch as d
+    from testorchestrator.execution import (Execution, ExecutionState,
+                                            Outcome)
+    login(client, "mgr")
+    tok = _csrf(client, f"/projects/{env['pid']}?tab=test&subtab=collections")
+    cid = _mk_collection_with_members(client, app, env, tok)
+    with app.app_context():
+        coll = db.session.get(Collection, cid)
+        from testorchestrator import collections_svc
+        parent, children = collections_svc.dispatch_collection(
+            coll, "mgr", {})
+        db.session.commit()
+        by_index = sorted(children, key=lambda c: c.unit_index)
+        pid, fid, sid = parent.id, by_index[0].id, by_index[1].id
+    with app.app_context():
+        first = db.session.get(Execution, fid)
+        first.state = ExecutionState.COMPLETED
+        first.outcome = Outcome.FAILED
+        db.session.commit()
+        d.aggregate_parent_runs()
+        db.session.commit()
+        second = db.session.get(Execution, sid)
+        assert not second.snapshot().get("seq_hold")

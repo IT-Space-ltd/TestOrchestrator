@@ -3046,7 +3046,7 @@ def collection_run(coll_id):
             int(request.form.get("queue_timeout_seconds") or 0),
     }
     try:
-        created = collections_svc.dispatch_collection(
+        parent, children = collections_svc.dispatch_collection(
             coll, current_user.username, run_config)
     except collections_svc.CollectionError as exc:
         db.session.rollback()
@@ -3058,8 +3058,8 @@ def collection_run(coll_id):
         flash(str(exc), "error")
         return redirect(url_for("portal.collection_detail",
                                 coll_id=coll.id))
-    flash(f"Collection run dispatched: {len(created)} member "
-          f"execution(s) queued.", "success")
+    flash(f"Collection run dispatched: {len(children)} member(s) — "
+          f"members run sequentially in entry order.", "success")
     return redirect(url_for("portal.collection_detail",
                             coll_id=coll.id))
 

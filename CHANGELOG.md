@@ -10,13 +10,19 @@ no such release-specific references remained in the tree.
 
 ### Added
 
-- Collection execution selection + result navigation: running a product
-  collection dispatches every member through the existing execution
-  pipeline, each execution linked to its collection; the collection
-  detail page lists member executions linking to standard execution
-  detail views. Members dispatch in entry order into the standard
-  queue — strict completion-gated chaining is NOT claimed (queue slot
-  machinery governs concurrency).
+- Collection execution selection + result navigation (U1 agreed
+  design): running a product collection creates ONE logical run — a
+  durable aggregator parent plus one unit child per member, fanned out
+  through the existing unit-run machinery in a single atomic
+  transaction. Sequential ordering is a hard guarantee via the parent
+  collector tick: members beyond the first are held (seq_hold) and
+  released exactly when all lower-order members are terminal —
+  ordering, not fail-stop; member failure surfaces in the parent
+  outcome rollup. Cancellation propagates parent-to-children through
+  the existing machinery; held children are invisible to dispatch and
+  redrive until released. Each execution links to its collection; the
+  collection detail page lists member executions linking to standard
+  execution detail views.
 
 
 - Unified Test Tab: product collections are first-class tree citizens.

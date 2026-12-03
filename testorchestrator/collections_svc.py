@@ -100,26 +100,39 @@ def remove_entry(collection: Collection, entry_id: str) -> None:
 
 
 def dispatch_collection(collection, username: str, run_config_base: dict):
-    """Dispatch every member of a product collection through the
-    EXISTING execution pipeline (dispatch.create_execution) — no
-    parallel dispatcher. Entries are validated project-scoped targets
-    already; each member becomes an ordinary execution row linked back
-    via executions.collection_id, so result navigation reuses the
-    existing execution detail/history pages unchanged.
+    """Run a product collection as ONE logical run through the existing
+    pipeline — U1 agreed design: fan-out via unit-run machinery,
+    ordering via the parent collector tick. NO parallel dispatcher.
 
-    Ordering: members are created in entry order and enter the standard
-    queue in that order. Strict completion-gated chaining (member N+1
-    starting only after N terminates) is NOT implemented in this slice
-    — the queue's slot machinery governs actual concurrency, exactly as
-    for any set of manually dispatched runs. sequential run_mode is
-    therefore an ordering/grouping semantic here, not a concurrency
-    guarantee; that limitation is explicit in the changelog.
+    Shape: one durable parent execution (aggregator — owns no process,
+    no single target) plus one unit child per member, all created in a
+    SINGLE transaction (create_unit_run atomicity pattern: a crash
+    mid-creation leaves no parent row at all, so a partially formed
+    member set can never aggregate as if complete). Children dispatch
+    independently through the normal capacity pipeline; the parent
+    aggregates outcomes and propagates cancellation via the existing
+    aggregate_parent_runs machinery.
 
-    Snapshot-at-dispatch: entry membership is read once, up-front —
-    concurrent membership edits during dispatch cannot alter the set
-    this run creates. Returns the list of created executions; raises
-    CollectionError before creating anything if any member target is
-    no longer dispatchable, so a collection run is never half-created.
+    Sequential semantics (the agreed ordering): only the first member's
+    child is dispatchable at creation; every later child carries a
+    seq_hold snapshot marker that suppresses its dispatch event and
+    hides it from the QUEUED redrive. The parent collector tick clears
+    the hold on the next child exactly when all lower-index siblings
+    are terminal — sequential ordering is thereby a hard guarantee
+    proven by execution timestamps, while actual dispatch, capacity,
+    cancellation, recovery and outcome rollup all reuse the standard
+    machinery unchanged. Terminal means any terminal state: ordering,
+    not fail-stop — member failure surfaces in the parent rollup.
+
+    Snapshot-at-dispatch: membership is read once up-front and frozen
+    into the immutable child snapshots — concurrent membership edits
+    during creation cannot alter this run. Up-front validation means a
+    non-dispatchable member aborts BEFORE the transaction creates
+    anything; a failure mid-creation raises out of the single
+    transaction, so a partial run can never be committed.
+
+    Returns (parent, children). Raises CollectionError before creating
+    anything if any member target is missing or non-dispatchable.
     """
     from . import dispatch as _dispatch
     from .execution import DiscoveredItem, Suite
@@ -142,23 +155,53 @@ def dispatch_collection(collection, username: str, run_config_base: dict):
             raise CollectionError(
                 f"member {item.path!r} is not dispatchable")
         plan.append((entry, suite, item))
-    created = []
-    for entry, suite, item in plan:
-        rc = dict(run_config_base)
+    base = dict(run_config_base)
+    # Parent: targetless aggregator. collection_run marker exempts the
+    # exactly-one-target validation inside create_execution; project_id
+    # rides the run_config for the aggregator's scoping.
+    parent_rc = dict(base)
+    parent_rc["collection_run"] = True
+    parent_rc["project_id"] = collection.project_id
+    parent = _dispatch.create_execution(
+        username, role="parent", run_config=parent_rc,
+        extra_snapshot={
+            "collection_sequential": True,
+            "collection_id": collection.id,
+            "collection_name": collection.name,
+            "member_count": len(plan),
+        },
+        trigger_origin="manual", commit=False)
+    parent.collection_id = collection.id
+    children = []
+    for idx, (entry, suite, item) in enumerate(plan):
+        rc = dict(base)
+        binding = None
         if item is not None:
             rc["suite_path"] = item.path
             rc["collection"] = item.kind == "collection"
-        binding = None
-        if item is not None and item.binding_id:
-            from .execution import GitBinding
-            binding = db.session.get(GitBinding, item.binding_id)
+            if item.binding_id:
+                from .execution import GitBinding
+                binding = db.session.get(GitBinding, item.binding_id)
+        child_snap = {
+            "parent_id": parent.id,
+            "collection_id": collection.id,
+            "member_order": entry.order,
+            "unit": {"index": idx, "key": f"member {idx + 1}"},
+        }
+        if idx > 0:
+            # Held until every lower-index sibling is terminal — see
+            # aggregate_parent_runs release logic.
+            child_snap["seq_hold"] = True
         ex = _dispatch.create_execution(
             username, suite=suite, binding=binding,
-            source_sha=(binding.last_synced_sha
-                        if binding else ""),
+            source_sha=(binding.last_synced_sha if binding else ""),
             run_config=rc, source_item=item,
+            role="unit", parent_id=parent.id, unit_index=idx,
+            unit_key=f"member {idx + 1}",
+            extra_snapshot=child_snap,
             trigger_origin="manual", commit=False)
         ex.collection_id = collection.id
-        created.append(ex)
+        children.append(ex)
+    parent.unit_count = len(children)
     db.session.commit()
-    return created
+    return parent, children
