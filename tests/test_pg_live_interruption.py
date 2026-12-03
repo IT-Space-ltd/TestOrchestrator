@@ -214,6 +214,12 @@ def _marker(uri):
         except Exception:
             v = None
     engine.dispose()
+    if isinstance(v, str):
+        import json as _json
+        try:
+            return _json.loads(v)
+        except (ValueError, TypeError):
+            return v  # legacy bare-hex form
     return v
 
 
