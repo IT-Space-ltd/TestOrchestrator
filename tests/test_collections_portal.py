@@ -311,3 +311,40 @@ def test_tree_run_action_visibility_matches_roles(app, client, env):
         f"/projects/{env['pid']}?tab=test&subtab=tree").data.decode()
     assert "product collection" in html  # node visible to read roles
     assert f"/collections/{cid}/run" not in html
+
+
+def test_mid_creation_failure_leaves_no_partial_run(app, client, env,
+                                                    monkeypatch):
+    """Transactional safety: validation up-front is not the only guard —
+    if create_execution itself fails for a LATER member, the single
+    transaction must roll back: no parent, no children, no partial run."""
+    from testorchestrator import collections_svc, dispatch as d
+    from testorchestrator.execution import Execution
+    login(client, "mgr")
+    tok = _csrf(client, f"/projects/{env['pid']}?tab=test&subtab=collections")
+    cid = _mk_collection_with_members(client, app, env, tok)
+    real_create = d.create_execution
+    calls = {"n": 0}
+
+    def fail_on_second_member(*a, **kw):
+        calls["n"] += 1
+        # parent = call 1, first child = call 2, second child = call 3
+        if calls["n"] == 3:
+            raise d.DispatchError("simulated late failure")
+        return real_create(*a, **kw)
+
+    # the service re-imports the dispatch module inside the function,
+    # so patching the module attribute is the correct hook
+    monkeypatch.setattr(d, "create_execution", fail_on_second_member)
+    import testorchestrator.collections_svc as cs
+    with app.app_context():
+        coll = db.session.get(Collection, cid)
+        try:
+            cs.dispatch_collection(coll, "mgr", {})
+            outcome = "created"
+        except d.DispatchError:
+            db.session.rollback()
+            outcome = "failed"
+        assert outcome == "failed"
+        assert Execution.query.filter_by(collection_id=cid).count() == 0, \
+            "a late failure must leave zero rows — never a partial run"
