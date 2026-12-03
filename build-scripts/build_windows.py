@@ -176,7 +176,7 @@ def check_payload(log: Log) -> dict:
                 "3rdparty/corresponding-sources/fpdf2-2.9.0.tar.gz",
                 "3rdparty/licenses/fpdf2-2.9.0-LICENSE.txt",
                 "3rdparty/licenses/python-docx-1.2.0-LICENSE.txt",
-                "3rdparty/licenses/lxml-6.1.3-LICENSE.txt",
+                "3rdparty/licenses/lxml-6.2.1-LICENSE.txt",
                 "3rdparty/licenses/openpyxl-3.1.5-LICENSE.txt",
                 "3rdparty/licenses/et-xmlfile-2.0.0-LICENSE.txt",
                 "testorchestrator/export_assets/fonts/DejaVuSans.ttf",
@@ -204,7 +204,10 @@ def check_payload(log: Log) -> dict:
                    or d.startswith(pkg + "_") for d in bb_sp):
             missing.append(f"buildbot-py/site-packages:{pkg}")
 
-    req_names = [l.split("==")[0].split(">=")[0].strip()
+    # extras syntax (`psycopg[binary]==x`) is an install-time selector,
+    # not part of the installed module name — strip it or the verifier
+    # never matches the psycopg/ directory the extra pulls in.
+    req_names = [l.split("[")[0].split("==")[0].split(">=")[0].strip()
                  for l in (PAYLOAD / "requirements.txt").read_text()
                  .splitlines()
                  if l.strip() and not l.startswith(("#", "-"))]

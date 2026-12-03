@@ -13,22 +13,22 @@ def _sha256(path):
 
 def test_pdf_export_requirements_wheels_and_hashes():
     requirements = (REPO / "requirements.txt").read_text()
-    for pin in ("fpdf2==2.9.0", "Pillow==13.0.0", "fonttools==4.68.0",
-                "python-docx==1.2.0", "lxml==6.1.3",
+    for pin in ("fpdf2==2.9.0", "Pillow==13.0.0", "fonttools==4.69.1",
+                "python-docx==1.2.0", "lxml==6.2.1",
                 "openpyxl==3.1.5", "et-xmlfile==2.0.0"):
         assert pin in requirements
     wheels = REPO / "3rdparty" / "python-wheels"
     expected = {
         "fpdf2-2.9.0-py3-none-any.whl":
             "e57f9eb183a61bbfc1a16ccb3eb68654f9ef3de0d9a78e37015a0df2eb29ab89",
-        "fonttools-4.68.0-py3-none-any.whl":
-            "d76f8fdcb6936f5e1045a0c9dd721a4bf11112e60d1e243bfa1d39f06a8b3104",
+        "fonttools-4.69.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl":
+            "b5d90b9fac1989a85661c3e4b2a9d482f98b62b7fdc817178f117a26e7329118",
         "pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl":
             "42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca",
         "python_docx-1.2.0-py3-none-any.whl":
             "3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7",
-        "lxml-6.1.3-cp312-cp312-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl":
-            "909f4e927bb051f7740d6367285fc60cdcfdaf0258c2dba4ff5ba7eadadc250c",
+        "lxml-6.2.1-cp312-cp312-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl":
+            "0871dd64bfd2e230a8ed6d05edcd94add024f8449f973a19dfec53708917ffc8",
         "openpyxl-3.1.5-py2.py3-none-any.whl":
             "5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2",
         "et_xmlfile-2.0.0-py3-none-any.whl":
@@ -47,11 +47,11 @@ def test_pdf_export_lgpl_font_licenses_and_corresponding_source():
     assert "Version 3, 29 June 2007" in lgpl
     for name in ("fpdf2-2.9.0-sRGB2014.icc.LICENSE.txt",
                  "pillow-13.0.0-LICENSE.txt",
-                 "fonttools-4.68.0-LICENSE.txt",
-                 "fonttools-4.68.0-LICENSE.external.txt",
+                 "fonttools-4.69.1-LICENSE.txt",
+                 "fonttools-4.69.1-LICENSE.external.txt",
                  "python-docx-1.2.0-LICENSE.txt",
-                 "lxml-6.1.3-LICENSE.txt",
-                 "lxml-6.1.3-LICENSES.txt",
+                 "lxml-6.2.1-LICENSE.txt",
+                 "lxml-6.2.1-LICENSES.txt",
                  "openpyxl-3.1.5-LICENSE.txt",
                  "et-xmlfile-2.0.0-LICENSE.txt",
                  "et-xmlfile-2.0.0-LICENSE.python.txt",
@@ -62,7 +62,7 @@ def test_pdf_export_lgpl_font_licenses_and_corresponding_source():
     assert _sha256(source) == "af2e7e06a5a2f9e32e24b146b56f58166142dfff45f55370ab03bfac9c8e3e21"
     notices = (licenses / "THIRD-PARTY-NOTICES.txt").read_text()
     assert "fpdf2 2.9.0" in notices and "LGPL-3.0-only" in notices
-    assert "python-docx 1.2.0" in notices and "lxml 6.1.3" in notices
+    assert "python-docx 1.2.0" in notices and "lxml 6.2.1" in notices
     assert "openpyxl 3.1.5" in notices and "et-xmlfile 2.0.0" in notices
     assert "DejaVu Sans" in notices
 
@@ -87,10 +87,10 @@ def test_windows_payload_contains_pdf_export_dependencies():
     for rel in ("fpdf/__init__.py", "fontTools/__init__.py",
                 "PIL/Image.py", "docx/__init__.py", "lxml/etree.cp312-win_amd64.pyd",
                 "fpdf2-2.9.0.dist-info/METADATA",
-                "fonttools-4.68.0.dist-info/METADATA",
+                "fonttools-4.69.1.dist-info/METADATA",
                 "pillow-13.0.0.dist-info/METADATA",
                 "python_docx-1.2.0.dist-info/METADATA",
-                "lxml-6.1.3.dist-info/METADATA",
+                "lxml-6.2.1.dist-info/METADATA",
                 "openpyxl/__init__.py", "et_xmlfile/__init__.py",
                 "openpyxl-3.1.5.dist-info/METADATA",
                 "et_xmlfile-2.0.0.dist-info/METADATA"):
@@ -108,7 +108,7 @@ def test_windows_payload_contains_pdf_export_dependencies():
     requirements = (payload / "requirements.txt").read_text()
     assert "fpdf2==2.9.0" in requirements
     assert "python-docx==1.2.0" in requirements
-    assert "lxml==6.1.3" in requirements
+    assert "lxml==6.2.1" in requirements
     assert "openpyxl==3.1.5" in requirements
     assert "et-xmlfile==2.0.0" in requirements
 
