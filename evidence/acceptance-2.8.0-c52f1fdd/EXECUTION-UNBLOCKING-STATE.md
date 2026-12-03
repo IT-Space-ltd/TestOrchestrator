@@ -25,3 +25,6 @@ Scratch-leaked artifacts of the four probe executions remain under
 /tmp/to28-scratch/instance/buildbot/artifacts/ (evidence; scratch is ours).
 
 ### Cypress + collection sequencing + cancellation/recovery: NOT YET RUN
+
+## Handoff pointer
+Full continuation state in HANDOFF.md (same directory) — read it first.
