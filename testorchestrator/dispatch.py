@@ -2177,6 +2177,15 @@ def _project_capture_policy(project_id: str) -> dict:
     return p.capture_policy() if p else normalize_policy({})
 
 
+# Supported input bound for a single junit document (see _normalize):
+# hashing+parsing is one blocking in-memory operation with no intra-op
+# lease renewal — unbounded input could outlive the collection lease
+# and defeat dead-owner recovery, or exhaust memory in the hash read.
+# Larger files are rejected as unsupported input and surfaced, never
+# silently swallowed. Module-level so tests can monkeypatch the bound.
+JUNIT_PARSE_CAP_BYTES = 256 * 1024 * 1024
+
+
 def _touch_collection_lease(ex: Execution) -> None:
     """A LIVE collector keeps its lease fresh — reconcile_stale must
     never redrive an execution whose collector is merely slow (large
@@ -2401,9 +2410,24 @@ def _normalize(ex: Execution) -> None:
                     # proj/src/Reports/) — identical reports from
                     # distinct units stay distinct.
     parsed_docs = []  # each artifact parsed once — reused for dedup
+    # Supported input bound: one junit document is hashed+parsed as a
+    # single in-memory blocking operation with no intra-operation lease
+    # renewal — an unbounded document could outlast the collection lease
+    # and defeat dead-owner recovery (or exhaust memory in the whole-file
+    # hash read). The supported bound is explicit: larger result files
+    # are rejected as UNSUPPORTED INPUT — surfaced in the unparsable/
+    # error machinery, never silent — rather than blocking normalize.
+    # 256 MiB is orders above any realistic junit report (large suites
+    # produce tens of MB; even 1M-case reports stay well under it).
     for artifact in junit_artifacts:
         path = Path(ex.report_dir) / artifact.rel_path
         try:
+            if path.stat().st_size > JUNIT_PARSE_CAP_BYTES:
+                unparsable.append((artifact.rel_path,
+                                   "result file exceeds the supported "
+                                   "256 MiB parse bound — split the "
+                                   "report or reduce captured output"))
+                continue
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
         except OSError:
             continue

@@ -271,3 +271,25 @@ def test_robot_native_output_xml_is_not_malformed_evidence(tmp_path, app):
         db.session.refresh(ex)
         assert ex.outcome == Outcome.PASSED
         assert "unparsable" not in ex.error_text
+
+
+def test_oversize_report_rejected_as_unsupported_input(tmp_path, app,
+                                                       monkeypatch):
+    """A junit document beyond the supported parse bound must not be
+    hashed/parsed as one unbounded blocking operation: it is rejected
+    as unsupported input, surfaced, and a would-be-pass is downgraded
+    to INCOMPLETE — never silent, never green."""
+    monkeypatch.setattr(d, "JUNIT_PARSE_CAP_BYTES", 16)
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        _junit_artifact(ex, "Reports/junit.xml",
+                        _write(rd, "Reports/junit.xml", JUNIT))
+        db.session.commit()
+        d._normalize(ex)
+        db.session.commit()
+        db.session.refresh(ex)
+        assert ex.outcome == Outcome.INCOMPLETE
+        assert "parse bound" in ex.error_text
+        assert "unsupported" in ex.error_text or "split" in ex.error_text
+        from testorchestrator.execution import TestResult
+        assert TestResult.query.filter_by(execution_id=ex.id).count() == 0
