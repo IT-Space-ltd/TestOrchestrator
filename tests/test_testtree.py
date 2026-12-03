@@ -187,3 +187,34 @@ def test_run_from_tree_posts_through_standard_pipeline(app, client):
     # without CSRF the post is rejected (same pipeline protections)
     r = client.post(f"/discovered/{suid}/run")
     assert r.status_code in (400, 403, 302)
+
+
+def test_run_discovered_direct_post_authorization(app, client):
+    """Hiding the Run action is not authorization: direct POSTs must
+    enforce role AND project membership server-side."""
+    from tests.conftest import login
+    from testorchestrator.models import User, Role
+    pid, suid, coid = _mk_run_env(app)
+    with app.app_context():
+        # po role on-project + tester off-project
+        po = User(username="po_tree", role=Role.PO)
+        po.set_password("TestPassword-12345")
+        po.set_assigned_projects([pid])
+        off = User(username="offproj", role=Role.TESTER)
+        off.set_password("TestPassword-12345")
+        off.set_assigned_projects([])  # no membership anywhere
+        db.session.add_all([po, off])
+        db.session.commit()
+    # unauthenticated
+    r = client.post(f"/discovered/{suid}/run")
+    assert r.status_code in (302, 400, 401, 403)
+    assert not (300 <= r.status_code < 400 and "/executions/" in
+                (r.headers.get("Location") or ""))
+    # po role — never a run role
+    login(client, "po_tree")
+    r = client.post(f"/discovered/{suid}/run")
+    assert r.status_code in (302, 403)
+    # tester without membership on the item's project
+    login(client, "offproj")
+    r = client.post(f"/discovered/{suid}/run")
+    assert r.status_code in (302, 403, 404)

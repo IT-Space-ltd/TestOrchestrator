@@ -177,6 +177,8 @@ class CollectionEntry(db.Model):
     collection = db.relationship("Collection", backref=db.backref(
         "entries", order_by="CollectionEntry.order",
         cascade="all, delete-orphan"))
+    suite = db.relationship("Suite")
+    repo_item = db.relationship("DiscoveredItem")
 
 
 class PlanEntry(db.Model):

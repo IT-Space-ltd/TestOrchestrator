@@ -28,6 +28,27 @@ def granularity_label(framework: str) -> str:
     return GRANULARITY.get((framework or "").lower(), "file")
 
 
+def product_collection_nodes(collections):
+    """U2a: product collections (C1 objects) as first-class tree nodes,
+    badged distinctly from repo .tsc items. Members are labels only —
+    app-side suites are not repo DiscoveredItems, so there is nothing
+    to expand into the inventory tree; the node links to the collection
+    detail for membership/order management."""
+    out = []
+    for c in sorted(collections, key=lambda x: (x.name or "").lower()):
+        members = []
+        for e in sorted(c.entries, key=lambda x: x.order):
+            label = None
+            if e.suite is not None:
+                label = e.suite.name
+            members.append({"label": label or "(unresolved)",
+                            "kind": "suite" if e.suite_id else "repo"})
+        out.append({"id": c.id, "name": c.name, "product": True,
+                    "runmode": c.run_mode, "members": members,
+                    "member_count": len(members)})
+    return out
+
+
 def build_tree(items, last_results):
     """items: DiscoveredItem rows for the project (current inventory).
     last_results: {source_item_id: {"outcome": str, "finished_at": str}}

@@ -26,7 +26,7 @@ from flask_wtf.csrf import generate_csrf
 
 from .. import dispatch, gitsync
 from ..capture import CAPTURE_CATEGORIES
-from ..execution import (ArtifactStore, DiscoveredItem, Execution,
+from ..execution import (Collection, ArtifactStore, DiscoveredItem, Execution,
                          ExecutionState, FrameworkProject,
                          ReleaseItem, RuntimeConnection,
                        GitBinding, OutboxEvent,
@@ -1607,6 +1607,8 @@ def project_detail(project_id):
         test_tree=test_tree,
         bindings_nav=bindings_nav, test_cases=test_cases,
         test_suites=test_suites, test_colls=test_colls,
+        product_colls=Collection.query.filter_by(
+            project_id=project.id).order_by(Collection.name).all(),
         suite_exec=suite_exec,
         # Analytics tab content is only computed when that tab is
         # requested — keeps ordinary project visits light.
@@ -2951,6 +2953,140 @@ def discovered_detail(item_id):
         binding=b2,
         can_run=current_user.role.value in
         ("admin", "test_manager", "tester"))
+
+
+# ------------------------------------------------ product collections (C1/U2)
+# CRUD over collections_svc — the service owns validation rules (single
+# target per entry, no nesting, content_hash maintenance). These routes
+# are thin: auth + project scope + form handling only.
+
+
+def _collection_or_404(coll_id):
+    from ..execution import Collection
+    coll = db.session.get(Collection, coll_id)
+    if coll is None:
+        abort(404)
+    _project_or_404(coll.project_id)
+    return coll
+
+
+@portal_bp.route("/projects/<project_id>/collections/new", methods=["POST"])
+@role_required(Role.ADMIN, Role.TEST_MANAGER)
+def collection_new(project_id):
+    from .. import collections_svc
+    project = _project_or_404(project_id)
+    PlainForm().validate_on_submit()
+    try:
+        coll = collections_svc.create_collection(
+            project.id, request.form.get("name", ""),
+            description=request.form.get("description", ""),
+            run_mode=request.form.get("run_mode", "sequential"),
+            created_by=current_user.username)
+        db.session.commit()
+    except collections_svc.CollectionError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for("portal.project_detail",
+                                project_id=project_id, tab="test",
+                                subtab="collections"))
+    record_audit(current_user.username, "collection.created", coll.id)
+    flash(f"Collection {coll.name!r} created.", "info")
+    return redirect(url_for("portal.collection_detail", coll_id=coll.id))
+
+
+@portal_bp.route("/collections/<coll_id>")
+@login_required
+def collection_detail(coll_id):
+    coll = _collection_or_404(coll_id)
+    entries = sorted(coll.entries, key=lambda e: e.order)
+    # member labels resolve through suites or discovered items
+    rows = []
+    for e in entries:
+        if e.suite_id:
+            s = db.session.get(Suite, e.suite_id)
+            rows.append({"entry": e, "kind": "suite",
+                         "label": s.name if s else "(missing suite)",
+                         "missing": s is None})
+        else:
+            from ..execution import DiscoveredItem
+            it = db.session.get(DiscoveredItem, e.repo_item_id)
+            rows.append({"entry": e, "kind": "repo",
+                         "label": (it.name or it.path) if it else "(missing item)",
+                         "missing": it is None})
+    suites = Suite.query.filter_by(project_id=coll.project_id).all()
+    can_edit = current_user.role.value in ("admin", "test_manager")
+    return render_template("portal/collection_detail.html", coll=coll,
+                           rows=rows, suites=suites, can_edit=can_edit,
+                           plain_form=PlainForm(), project=coll.project)
+
+
+@portal_bp.route("/collections/<coll_id>/entries", methods=["POST"])
+@role_required(Role.ADMIN, Role.TEST_MANAGER)
+def collection_add_entry(coll_id):
+    from .. import collections_svc
+    coll = _collection_or_404(coll_id)
+    PlainForm().validate_on_submit()
+    suite_id = request.form.get("suite_id", "").strip() or None
+    repo_item_id = request.form.get("repo_item_id", "").strip() or None
+    try:
+        collections_svc.add_entry(coll, suite_id=suite_id,
+                                  repo_item_id=repo_item_id)
+        db.session.commit()
+    except collections_svc.CollectionError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("portal.collection_detail", coll_id=coll.id))
+
+
+@portal_bp.route("/collections/<coll_id>/entries/<entry_id>/delete",
+                 methods=["POST"])
+@role_required(Role.ADMIN, Role.TEST_MANAGER)
+def collection_remove_entry(coll_id, entry_id):
+    from .. import collections_svc
+    coll = _collection_or_404(coll_id)
+    PlainForm().validate_on_submit()
+    try:
+        collections_svc.remove_entry(coll, entry_id)
+        db.session.commit()
+    except collections_svc.CollectionError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("portal.collection_detail", coll_id=coll.id))
+
+
+@portal_bp.route("/collections/<coll_id>/entries/<entry_id>/move",
+                 methods=["POST"])
+@role_required(Role.ADMIN, Role.TEST_MANAGER)
+def collection_move_entry(coll_id, entry_id):
+    """Order is a membership property — swap with the neighbor in the
+    requested direction so concurrent edits cannot produce duplicates."""
+    coll = _collection_or_404(coll_id)
+    PlainForm().validate_on_submit()
+    direction = request.form.get("direction", "")
+    entries = sorted(coll.entries, key=lambda e: e.order)
+    idx = next((i for i, e in enumerate(entries) if e.id == entry_id), None)
+    if idx is None:
+        abort(404)
+    swap = idx - 1 if direction == "up" else idx + 1 if direction == "down" else None
+    if swap is not None and 0 <= swap < len(entries):
+        entries[idx].order, entries[swap].order = (
+            entries[swap].order, entries[idx].order)
+        db.session.commit()
+    return redirect(url_for("portal.collection_detail", coll_id=coll.id))
+
+
+@portal_bp.route("/collections/<coll_id>/delete", methods=["POST"])
+@role_required(Role.ADMIN, Role.TEST_MANAGER)
+def collection_delete(coll_id):
+    coll = _collection_or_404(coll_id)
+    PlainForm().validate_on_submit()
+    pid = coll.project_id
+    record_audit(current_user.username, "collection.deleted", coll.id)
+    db.session.delete(coll)
+    db.session.commit()
+    flash("Collection deleted.", "info")
+    return redirect(url_for("portal.project_detail", project_id=pid,
+                            tab="test", subtab="collections"))
 
 
 @portal_bp.route("/discovered/<item_id>/run", methods=["POST"])
