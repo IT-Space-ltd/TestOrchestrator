@@ -33,10 +33,14 @@ no such release-specific references remained in the tree.
   denied at the POST boundary, not just in rendered UI). Run actions
   on suite/collection tree nodes post through the standard
   `run_discovered` pipeline — the tree is a launcher, not a second
-  execution path. Collection execution-selection/result-navigation
-  remains open (tracked in backlog); membership management alone does
-  not close the unified-execution acceptance item.
-
+  execution path.
+- **Run-from-tree on the unified Test Tab (U1a).** Suite-level and
+  collection-level nodes in the repository inventory tree now expose a
+  Run action that posts through the standard discovered-item execution
+  pipeline — identical validation, permissions and dispatch path as the
+  run form. Non-selectable candidate suites never offer the action, and
+  roles without launch permission never see it. The tree remains a
+  launcher, not a new execution path.
 
 - **SSO & authentication admin UI** — full provider management surface
   with honest working/unfinished provider badges, session-aware preview.
@@ -409,6 +413,20 @@ no such release-specific references remained in the tree.
   to INCOMPLETE) instead of risking one heartbeatless blocking parse
   outliving the collection lease or exhausting memory.
 
+- **Collection lease renewal now covers the normalize stage.** A report
+  large enough for result insertion to outlast the 60-second collection
+  lease no longer risks being redriven mid-pass while its collector is
+  alive: the lease is renewed time-gated inside the insertion loop.
+  Because each renewal commits, an interrupted normalize can now leave a
+  committed partial result batch by design — replay reprocesses the
+  remainder through the conflict-tolerant insertion path without
+  duplication.
+
+- **Re-collection content conflicts prevent a misleading pass.** When
+  re-collection encounters result content that conflicts with rows
+  already stored under the same identity, a would-be PASSED outcome is
+  downgraded to INCOMPLETE with explicit error text, rather than
+  reporting a green execution over inconsistent evidence.
 
 - **Concurrent or replayed collection no longer duplicates artifacts
   and results.** When two dispatch worker processes scanned the same
