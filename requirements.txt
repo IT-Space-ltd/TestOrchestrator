@@ -22,7 +22,7 @@ argon2-cffi-bindings==26.2.0
 cffi==2.1.1
 pycparser==3.12
 typing_extensions==4.16.0
-cryptography==50.0.2
+cryptography==51.0.0
 # GitPython/gitdb/smmap removed — workflows route through
 # testorchestrator.git_backend (dulwich default; cli backend is the
 # opt-in fallback using bundled/host git via subprocess)
