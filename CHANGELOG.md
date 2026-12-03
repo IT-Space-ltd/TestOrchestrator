@@ -10,6 +10,15 @@ no such release-specific references remained in the tree.
 
 ### Added
 
+- Collection execution selection + result navigation: running a product
+  collection dispatches every member through the existing execution
+  pipeline, each execution linked to its collection; the collection
+  detail page lists member executions linking to standard execution
+  detail views. Members dispatch in entry order into the standard
+  queue — strict completion-gated chaining is NOT claimed (queue slot
+  machinery governs concurrency).
+
+
 - Unified Test Tab: product collections are first-class tree citizens.
   Collections render as distinct tree nodes (separate from repo-sourced
   `.tsc` items), with portal CRUD over `collections_svc` — create,
@@ -387,6 +396,13 @@ no such release-specific references remained in the tree.
 
 
 ### Fixed
+
+- Result-ingest safety: junit documents beyond the explicit 256 MiB
+  supported parse bound are rejected as unsupported input and surfaced
+  through the unparsable-evidence machinery (would-be PASSED downgrades
+  to INCOMPLETE) instead of risking one heartbeatless blocking parse
+  outliving the collection lease or exhausting memory.
+
 
 - **Concurrent or replayed collection no longer duplicates artifacts
   and results.** When two dispatch worker processes scanned the same
