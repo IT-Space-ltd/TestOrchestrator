@@ -715,6 +715,26 @@ no such release-specific references remained in the tree.
   before PostgreSQL can be claimed as supported.
 
 
+
+### Dependencies
+- Upgraded for 2.8.0 (security/bug-fix currency; validated on sqlite +
+  PostgreSQL matrices, SAML/SSO negative paths, offline install,
+  Windows payload build): certifi 2026.10.23→2026.11.20,
+  charset-normalizer 3.5.2→3.5.3, boto3/botocore 1.44.10→1.44.18,
+  dulwich 1.2.21→1.2.22, fonttools 4.68.0→4.69.1,
+  SQLAlchemy 2.1.8→2.1.9, argon2-cffi-bindings 26.1.0→26.2.0,
+  lxml 6.1.3→6.2.1, plotly 7.1.0→7.2.0, psycopg 3.2.13→3.3.9,
+  cryptography 50.0.2→51.0.0, authlib 1.9.10→1.9.11,
+  signxml 5.3.1→5.4.0 (additive upstream ML-DSA support; no change to
+  the validation paths in use — post-quantum work itself remains
+  deferred post-2.8.0).
+- Held back with concrete reasons: paramiko 3.5.1 (4.x/5.x remove
+  DSSKey — the agentless key-loading chain accepts legacy DSA-target
+  keys; support is not dropped silently — and pull in invoke as a new
+  core dependency), python-dateutil 2.9.0.post0 (botocore 1.44.18
+  pins python-dateutil<3.0.0 — hard incompatibility), joserfc 1.8.0
+  already current.
+
 ## [2.7.0] — 2026-11-27
 
 Released on `main` from the merged repository-discovery branch.
