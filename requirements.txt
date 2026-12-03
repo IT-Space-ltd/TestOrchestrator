@@ -28,7 +28,7 @@ cryptography==51.0.0
 # opt-in fallback using bundled/host git via subprocess)
 dulwich==1.2.22
 requests==2.34.2
-authlib==1.9.10  # OIDC (2.8.0 SSO) — pinned exactly per owner gate conditions; security churn tracked
+authlib==1.9.11  # OIDC (2.8.0 SSO) — pinned exactly per owner gate conditions; security churn tracked
 signxml==5.3.1  # SAML SP validation — pure-Python signatures, no xmlsec; owner-chosen
 joserfc==1.8.0   # authlib transitive — pinned exactly for reproducible builds
 psycopg[binary]==3.3.9  # PostgreSQL backend (2.8.0 P-a) — OSV-clean 3.2.13; binary variant bundles libpq (packaging detail in P-d)
