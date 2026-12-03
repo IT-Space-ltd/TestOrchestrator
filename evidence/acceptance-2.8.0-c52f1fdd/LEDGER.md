@@ -92,3 +92,34 @@ a41642c1 is a SHIPPED-CODE fix requiring rebuild before candidate replacement.
 
 Artifact chain: npm ci 178 packages remote, chromium 2 passed 767ms, SFTP collect,
 DirectoryUpload, junit parse, manifest seal — all verified genuine, no simulation.
+
+## Replacement candidate artifact identities (source commit ab4eb265e678f49ee4e242521c63b964f4112243, built dirty-tree — see caveat)
+
+| Artifact | SHA-256 (full) |
+|---|---|
+| linux .run | b4eddcc9cfe4163d3be41d1da5fa5643cf1966ac7b1e12e48ed84a342d57c2c0 |
+| linux .tar.gz | 1544d16357513cbdf6215b8b655f8718c2d595b6a91e0c5a5c3770725cb950b8 |
+| windows exe UNSIGNED | 9b8884538956df197bcfee6af04d8f75ed4fae73241dedc9ca49a0cc25c15704 |
+
+CAVEAT: build-manifest records dirty=true (uncommitted evidence files in tree at build time);
+payload-affecting sources were committed at ab4eb265. Clean-tree rebuild confirmation advised before release sign-off.
+
+## Replacement-candidate acceptance (2026-12-03)
+
+- Replacement installed via intended distributable path: tarball install.sh → /tmp/to28-verify/repl-payload (source-layout venv payload, ports 18643/18288)
+- Clone product worker restarted on replacement payload against the same instance/PG database
+- **Execution f333a8780207434884b142e3383dcb64: COMPLETED / PASSED, 2/2 test_results PASSED** — genuine
+  Playwright chromium through full pipeline ON THE REPLACEMENT. Baseline pass 9c7788748d6246c7b8c84aa07c3c14c4
+  preserved separately as c52f1fdd evidence; not transferred.
+
+## Scratch-impact inventory (isolation incident)
+
+- 16 files written under /tmp/to28-scratch/instance/buildbot/artifacts/ in 4 NEW per-execution dirs
+  (8c5610ad/attempt-41, c77768fc/attempt-42, 8aa705b4/attempt-43, 8472c721/attempt-44) — additive only.
+- Verified NOT overwritten: scratch master.cfg (mtime 2026-11-27T20:11 intact), scratch targets.json
+  content confirmed scratch-local correct, scratch master/worker processes unaffected, scratch database
+  untouched (all executions lived in the verify PG database). No scratch files deleted/moved/repaired.
+- Root cause evidence: verify master/master.cfg was a symlink to /tmp/to28-scratch/.../master.cfg;
+  realpath resolution directed BB_DIR + targets.json + artifacts_dir into the scratch tree. Clone-local
+  correction: symlink repointed to verify-local master.cfg; subsequent upload confirmed landing in
+  /tmp/to28-verify/instance/buildbot/artifacts/ (master log 13:20:05).
