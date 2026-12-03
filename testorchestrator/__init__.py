@@ -469,7 +469,7 @@ def register_cli(app: Flask) -> None:
         from pathlib import Path
         from .adapters import kre as kre_adapter
         exe = str(Path(executable).resolve())
-        work = Path(INSTANCE_DIR) / "kre-exec"
+        work = Path(app.instance_path) / "kre-exec"
         work.mkdir(parents=True, exist_ok=True)
         report_dir = work / "Reports"
         args = kre_adapter.build_args(
