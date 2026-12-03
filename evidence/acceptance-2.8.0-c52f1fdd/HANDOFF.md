@@ -42,3 +42,10 @@ Cypress first-run unknowns: cypress binary cache (~/.cache/Cypress on VM — ins
 
 ## Isolation incident disposition (accepted)
 16 additive files in 4 scratch artifact dirs (8c5610ad/41, c77768fc/42, 8aa705b4/43, 8472c721/44); no overwrite, no scratch DB impact; files preserved; no cleanup authorized.
+
+## In-flight at handoff
+- Clean-tree linux build running in background: worktree /tmp/to28-clean-build (detached at ab4eb265, clean),
+  log /tmp/clean-build-linux.log, completion marker CLEANBUILD-LINUX-DONE. Artifacts will land in
+  /tmp/to28-clean-build/dist/ — record hashes before use. Windows clean build NOT yet fired: use
+  TO_BUILDBOT_INTERNAL_BUILD=1 with the windows build script in the same worktree after linux completes.
+  Remove the worktree only after artifacts are copied out and hashes ledgered.
