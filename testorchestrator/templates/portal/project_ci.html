@@ -47,7 +47,7 @@
       </form>
       <form method="post" style="display:inline"
             action="{{ url_for('portal.ci_integration_delete', project_id=project.id, integration_id=i.id) }}"
-            onsubmit="return confirm('Delete this connection and revoke its credential?');">
+            data-confirm="Delete this connection and revoke its credential?">
         {{ plain_form.csrf_token }}
         <button class="button danger sm" type="submit">Delete</button>
       </form>

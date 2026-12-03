@@ -83,7 +83,7 @@
 {% if can_edit %}
 <details class="danger-zone"><summary>Danger zone</summary>
   <form method="post" action="{{ url_for('portal.collection_delete', coll_id=coll.id) }}"
-        onsubmit="return confirm('Delete this collection? Membership is lost; past executions are kept.');">
+        data-confirm="Delete this collection? Membership is lost; past executions are kept.">
     {{ plain_form.csrf_token }}
     <button type="submit" class="button danger">Delete collection</button>
   </form>
