@@ -139,6 +139,18 @@ def _insert_result_pair(eid, status_a, status_b, attempt_a=1, attempt_b=1):
     db.session.commit()
 
 
+def _count(table):
+    """Assertion count that never leaks a transaction across migration
+    DDL: the SELECT's implicit transaction is committed immediately -
+    on PostgreSQL an open read transaction holds ACCESS SHARE and would
+    block the migration's own ACCESS EXCLUSIVE ALTER on a different
+    pooled connection (harness self-deadlock, proven identical against
+    both the pre-upgrade and candidate dependency sets)."""
+    n = db.session.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar()
+    db.session.commit()
+    return n
+
+
 def _run_upgrade():
     from flask_migrate import upgrade
     upgrade()
@@ -151,13 +163,10 @@ def test_identical_duplicates_collapse(tmp_path, app):
         _insert_execution('e1')
         _insert_artifact_pair("e1", "Reports/junit/r.xml", "aa", "aa")
         _insert_result_pair("e1", "PASSED", "PASSED")
-        assert db.session.execute(text(
-            "SELECT COUNT(*) FROM artifacts")).scalar() == 2
+        assert _count("artifacts") == 2
         _run_upgrade()
-        assert db.session.execute(text(
-            "SELECT COUNT(*) FROM artifacts")).scalar() == 1
-        assert db.session.execute(text(
-            "SELECT COUNT(*) FROM test_results")).scalar() == 1
+        assert _count("artifacts") == 1
+        assert _count("test_results") == 1
 
 
 def test_conflicting_artifact_content_refuses(tmp_path, app):
@@ -170,8 +179,7 @@ def test_conflicting_artifact_content_refuses(tmp_path, app):
         with pytest.raises(SystemExit):
             _run_upgrade()
         # rows preserved — nothing silently deleted; refusal logged
-        assert db.session.execute(text(
-            "SELECT COUNT(*) FROM artifacts")).scalar() == 2
+        assert _count("artifacts") == 2
         # schema not advanced — still at parent revision, unconstrained
         rev = db.session.execute(text(
             "SELECT version_num FROM alembic_version")).scalar()
@@ -186,8 +194,7 @@ def test_conflicting_result_content_refuses(tmp_path, app):
         _insert_result_pair("e1", "PASSED", "FAILED")
         with pytest.raises(SystemExit):
             _run_upgrade()
-        assert db.session.execute(text(
-            "SELECT COUNT(*) FROM test_results")).scalar() == 2
+        assert _count("test_results") == 2
         # schema not advanced — still at parent revision, unconstrained
         rev = db.session.execute(text(
             "SELECT version_num FROM alembic_version")).scalar()
@@ -203,8 +210,7 @@ def test_legitimate_repeated_occurrences_survive(tmp_path, app):
         _insert_result_pair("e1", "PASSED", "PASSED",
                             attempt_a=1, attempt_b=2)
         _run_upgrade()
-        assert db.session.execute(text(
-            "SELECT COUNT(*) FROM test_results")).scalar() == 2
+        assert _count("test_results") == 2
 
 
 def test_populated_upgrade_end_to_end(tmp_path, app):
@@ -223,10 +229,8 @@ def test_populated_upgrade_end_to_end(tmp_path, app):
         if cols:
             assert "source_rel" in cols
         # duplicate artifact collapsed, distinct-attempt results intact
-        assert db.session.execute(text(
-            "SELECT COUNT(*) FROM artifacts")).scalar() == 1
-        assert db.session.execute(text(
-            "SELECT COUNT(*) FROM test_results")).scalar() == 2
+        assert _count("artifacts") == 1
+        assert _count("test_results") == 2
 
 
 def bind_is_sqlite():
