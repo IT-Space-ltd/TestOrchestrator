@@ -10,6 +10,19 @@ no such release-specific references remained in the tree.
 
 ### Added
 
+- Unified Test Tab: product collections are first-class tree citizens.
+  Collections render as distinct tree nodes (separate from repo-sourced
+  `.tsc` items), with portal CRUD over `collections_svc` — create,
+  detail, membership add/remove, neighbor-swap reorder, delete — all
+  project-scoped with server-side role enforcement (read-only roles
+  denied at the POST boundary, not just in rendered UI). Run actions
+  on suite/collection tree nodes post through the standard
+  `run_discovered` pipeline — the tree is a launcher, not a second
+  execution path. Collection execution-selection/result-navigation
+  remains open (tracked in backlog); membership management alone does
+  not close the unified-execution acceptance item.
+
+
 - **SSO & authentication admin UI** — full provider management surface
   with honest working/unfinished provider badges, session-aware preview.
   (5d17f7bf)
