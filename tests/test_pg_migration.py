@@ -17,6 +17,13 @@ def isolate_pg_migration_state(monkeypatch, tmp_path):
 
 
 def test_migration_requires_initialized_state(app):
+    if os.environ.get("TO_TEST_DATABASE_URI", "").startswith("postgresql"):
+        # In PG verification mode the active backend is already
+        # PostgreSQL, so the backend guard legitimately fires before
+        # the initialization check this test targets — the sqlite-
+        # context precondition cannot exist here. Skip honestly rather
+        # than weakening the assertion.
+        pytest.skip("sqlite-context precondition — backend guard fires first in PG mode")
     with app.app_context():
         with pytest.raises(pgmigrate.MigrationError, match="initialize"):
             pgmigrate.start_migration(app)
