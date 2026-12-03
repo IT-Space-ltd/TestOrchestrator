@@ -64,3 +64,11 @@ a41642c1 is a SHIPPED-CODE fix requiring rebuild before candidate replacement.
 | 17e | test_kre_exec_requires_explicit_suite | UNRESOLVED — fails isolated, needs investigation (invocation log content) | open |
 | 18 | Slow-parse cap expiry (600s bound) | PASS [H] | ParseRenewalExpired surfaces as unparsable evidence |
 | 19 | Ownership loss mid-parse → no stale publication, no state overwrite | PASS [H] | zero result rows; recovered state preserved |
+
+## Update 3 — KRE resolution + distributable verification (2d11d3fb)
+
+| # | Item | Result | Notes |
+|---|---|---|---|
+| 20 | KRE root cause | PRODUCT DEFECT — kre-exec CLI used import-time INSTANCE_DIR instead of app.instance_path; fixed in 2d11d3fb (2nd shipped-code fix); 6/6 runbook tests pass | genuinely latent in production, architecturally wrong |
+| 21 | Distributable tarball install+boot | PASS — install.sh → payload install → db-upgrade (sqlite) → boot → login 200 | distinct artifact path from frozen bundle; c52f1fdd bits |
+| 22 | Reporting pages on installed artifact | PASS — /reports, /executions serve 200 with chart/filter markup; outcome filter accepts query | c52f1fdd verify clone |
