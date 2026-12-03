@@ -79,3 +79,16 @@ a41642c1 is a SHIPPED-CODE fix requiring rebuild before candidate replacement.
 |---|---|---|---|
 | 23 | Genuine Playwright execution capability on VM | PROVEN — 2/2 real chromium tests pass against live target page (direct, pre-pipeline) | replaces prior SIMULATED fake-node evidence; pipeline wiring pending |
 | 24 | Runtime stack provisioned | userspace Node v20.11.1 + chromium binaries on VM — no system packages | disclosed userspace install |
+
+## Genuine pipeline execution — PASSED (2026-12-03)
+
+| Item | Evidence |
+|---|---|
+| Execution `9c7788748d6246c7b8c84aa07c3c14c4` | COMPLETED / PASSED — full product pipeline on frozen baseline c52f1fdd install |
+| Genuine framework proof | 2/2 Playwright chromium tests, real browser on VM 10.97.0.3, node v20.11.1 userspace |
+| Result ingestion | 2 test_results rows PASSED; junit results.xml artifact mapped, sha256-sealed manifest |
+| Repo commit | ui-repo @ lockfile commit; specs pw.spec.js (banner render + interaction round-trip) |
+| INCOMPLETE-series root cause | clone-config symlink defect (master.cfg → scratch), NOT product; fixed clone-locally |
+
+Artifact chain: npm ci 178 packages remote, chromium 2 passed 767ms, SFTP collect,
+DirectoryUpload, junit parse, manifest seal — all verified genuine, no simulation.
