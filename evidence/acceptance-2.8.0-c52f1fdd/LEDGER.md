@@ -72,3 +72,10 @@ a41642c1 is a SHIPPED-CODE fix requiring rebuild before candidate replacement.
 | 20 | KRE root cause | PRODUCT DEFECT — kre-exec CLI used import-time INSTANCE_DIR instead of app.instance_path; fixed in 2d11d3fb (2nd shipped-code fix); 6/6 runbook tests pass | genuinely latent in production, architecturally wrong |
 | 21 | Distributable tarball install+boot | PASS — install.sh → payload install → db-upgrade (sqlite) → boot → login 200 | distinct artifact path from frozen bundle; c52f1fdd bits |
 | 22 | Reporting pages on installed artifact | PASS — /reports, /executions serve 200 with chart/filter markup; outcome filter accepts query | c52f1fdd verify clone |
+
+## Update 4 — genuine runtime provisioning (execution-unblocking)
+
+| # | Item | Result | Notes |
+|---|---|---|---|
+| 23 | Genuine Playwright execution capability on VM | PROVEN — 2/2 real chromium tests pass against live target page (direct, pre-pipeline) | replaces prior SIMULATED fake-node evidence; pipeline wiring pending |
+| 24 | Runtime stack provisioned | userspace Node v20.11.1 + chromium binaries on VM — no system packages | disclosed userspace install |
