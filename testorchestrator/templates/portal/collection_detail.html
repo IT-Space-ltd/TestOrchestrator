@@ -44,6 +44,42 @@
   {% endif %}
 </section>
 
+<section class="panel">
+  <h3>Run collection</h3>
+  {% if rows %}
+  <form method="post" action="{{ url_for('portal.collection_run', coll_id=coll.id) }}">
+    {{ plain_form.csrf_token }}
+    <p class="muted">Every member is dispatched in entry order through the
+    standard execution queue — members appear below and in execution
+    history like any other run.</p>
+    <button type="submit" class="button primary">Run all members</button>
+  </form>
+  {% else %}
+  <p class="muted">Add members before running this collection.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h3>Member executions</h3>
+  {% if recent_executions %}
+  <table class="data-table">
+    <thead><tr><th>Execution</th><th>State</th><th>Outcome</th><th>Created</th></tr></thead>
+    <tbody>
+    {% for ex in recent_executions %}
+      <tr>
+        <td><a href="{{ url_for('portal.execution_detail', execution_id=ex.id) }}">{{ ex.id[:12] }}</a></td>
+        <td>{{ ex.state.value if ex.state else ex.state }}</td>
+        <td>{{ ex.outcome.value if ex.outcome else '—' }}</td>
+        <td>{{ ex.created_at.strftime('%Y-%m-%d %H:%M') if ex.created_at else '' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No runs of this collection yet.</p>
+  {% endif %}
+</section>
+
 {% if can_edit %}
 <details class="danger-zone"><summary>Danger zone</summary>
   <form method="post" action="{{ url_for('portal.collection_delete', coll_id=coll.id) }}"

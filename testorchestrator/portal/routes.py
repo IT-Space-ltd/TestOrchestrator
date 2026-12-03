@@ -3015,9 +3015,53 @@ def collection_detail(coll_id):
                          "missing": it is None})
     suites = Suite.query.filter_by(project_id=coll.project_id).all()
     can_edit = current_user.role.value in ("admin", "test_manager")
+    recent = (Execution.query
+              .filter_by(collection_id=coll.id)
+              .order_by(Execution.created_at.desc()).limit(20).all())
     return render_template("portal/collection_detail.html", coll=coll,
                            rows=rows, suites=suites, can_edit=can_edit,
+                           recent_executions=recent,
                            plain_form=PlainForm(), project=coll.project)
+
+
+@portal_bp.route("/collections/<coll_id>/run", methods=["POST"])
+@role_required(*RUN_ROLES)
+def collection_run(coll_id):
+    """Run a product collection: every member is dispatched through the
+    EXISTING pipeline (collections_svc.dispatch_collection ->
+    create_execution), each execution linked back for result
+    navigation. Authorization is the same RUN_ROLES boundary as the
+    tree run action — hiding the button is never the enforcement."""
+    from .. import collections_svc
+    coll = _collection_or_404(coll_id)
+    PlainForm().validate_on_submit()
+    run_config = {
+        "profile": request.form.get("execution_profile") or "default",
+        "browser": request.form.get("browser_type", "").strip(),
+        "runner_id": request.form.get("runner_id", "").strip(),
+        "runtime_id": request.form.get("runtime_id", "").strip(),
+        "timeout_seconds":
+            int(request.form.get("timeout_seconds") or 0),
+        "queue_timeout_seconds":
+            int(request.form.get("queue_timeout_seconds") or 0),
+    }
+    try:
+        created = collections_svc.dispatch_collection(
+            coll, current_user.username, run_config)
+    except collections_svc.CollectionError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for("portal.collection_detail",
+                                coll_id=coll.id))
+    except dispatch.DispatchError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for("portal.collection_detail",
+                                coll_id=coll.id))
+    flash(f"Collection run dispatched: {len(created)} member "
+          f"execution(s) queued.", "success")
+    return redirect(url_for("portal.collection_detail",
+                            coll_id=coll.id))
 
 
 @portal_bp.route("/collections/<coll_id>/entries", methods=["POST"])

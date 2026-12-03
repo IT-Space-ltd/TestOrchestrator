@@ -497,6 +497,9 @@ class Execution(db.Model):
                            nullable=False)
     suite_id = db.Column(db.String(32), db.ForeignKey("suites.id"),
                          nullable=True)
+    collection_id = db.Column(db.String(32),
+                              db.ForeignKey("collections.id"),
+                              nullable=True)
     release_id = db.Column(db.String(32), db.ForeignKey("releases.id"),
                            nullable=True)
     release = db.relationship("Release", foreign_keys=[release_id])

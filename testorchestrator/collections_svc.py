@@ -97,3 +97,68 @@ def remove_entry(collection: Collection, entry_id: str) -> None:
     db.session.flush()
     db.session.refresh(collection)
     collection.content_hash = _content_hash(collection.entries)
+
+
+def dispatch_collection(collection, username: str, run_config_base: dict):
+    """Dispatch every member of a product collection through the
+    EXISTING execution pipeline (dispatch.create_execution) — no
+    parallel dispatcher. Entries are validated project-scoped targets
+    already; each member becomes an ordinary execution row linked back
+    via executions.collection_id, so result navigation reuses the
+    existing execution detail/history pages unchanged.
+
+    Ordering: members are created in entry order and enter the standard
+    queue in that order. Strict completion-gated chaining (member N+1
+    starting only after N terminates) is NOT implemented in this slice
+    — the queue's slot machinery governs actual concurrency, exactly as
+    for any set of manually dispatched runs. sequential run_mode is
+    therefore an ordering/grouping semantic here, not a concurrency
+    guarantee; that limitation is explicit in the changelog.
+
+    Snapshot-at-dispatch: entry membership is read once, up-front —
+    concurrent membership edits during dispatch cannot alter the set
+    this run creates. Returns the list of created executions; raises
+    CollectionError before creating anything if any member target is
+    no longer dispatchable, so a collection run is never half-created.
+    """
+    from . import dispatch as _dispatch
+    from .execution import DiscoveredItem, Suite
+    entries = sorted(collection.entries, key=lambda e: e.order)
+    if not entries:
+        raise CollectionError("collection has no members")
+    plan = []
+    for entry in entries:
+        suite = db.session.get(Suite, entry.suite_id) \
+            if entry.suite_id else None
+        item = db.session.get(DiscoveredItem, entry.repo_item_id) \
+            if entry.repo_item_id else None
+        if suite is None and item is None:
+            raise CollectionError(
+                "a member target no longer exists — repair the "
+                "collection before running it")
+        if item is not None and not (
+                item.kind in ("suite", "collection") or
+                (item.framework_project_id and item.selectable)):
+            raise CollectionError(
+                f"member {item.path!r} is not dispatchable")
+        plan.append((entry, suite, item))
+    created = []
+    for entry, suite, item in plan:
+        rc = dict(run_config_base)
+        if item is not None:
+            rc["suite_path"] = item.path
+            rc["collection"] = item.kind == "collection"
+        binding = None
+        if item is not None and item.binding_id:
+            from .execution import GitBinding
+            binding = db.session.get(GitBinding, item.binding_id)
+        ex = _dispatch.create_execution(
+            username, suite=suite, binding=binding,
+            source_sha=(binding.last_synced_sha
+                        if binding else ""),
+            run_config=rc, source_item=item,
+            trigger_origin="manual", commit=False)
+        ex.collection_id = collection.id
+        created.append(ex)
+    db.session.commit()
+    return created

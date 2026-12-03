@@ -122,3 +122,79 @@ def test_detail_lists_members_in_order(app, client, env):
                     data={"suite_id": sid, "csrf_token": tok})
     html = client.get(f"/collections/{cid}").data.decode()
     assert html.index("Alpha") < html.index("Beta")
+
+
+def _run_collection(client, coll_id, tok, **extra):
+    data = {"csrf_token": tok}
+    data.update(extra)
+    return client.post(f"/collections/{coll_id}/run", data=data,
+                       follow_redirects=False)
+
+
+def _mk_collection_with_members(client, app, env, tok):
+    client.post(f"/projects/{env['pid']}/collections/new",
+                data={"name": "RunMe", "csrf_token": tok})
+    with app.app_context():
+        cid = Collection.query.filter_by(name="RunMe").one().id
+    for sid in (env["s1"], env["s2"]):
+        client.post(f"/collections/{cid}/entries",
+                    data={"csrf_token": tok, "suite_id": sid})
+    return cid
+
+
+def test_collection_run_dispatches_members_through_pipeline(app, client,
+                                                            env):
+    """Running a collection creates one ordinary execution per member,
+    in entry order, each linked back via executions.collection_id —
+    the existing pipeline, not a parallel dispatcher."""
+    login(client, "mgr")
+    tok = _csrf(client, f"/projects/{env['pid']}?tab=test&subtab=collections")
+    cid = _mk_collection_with_members(client, app, env, tok)
+    with app.app_context():
+        coll = db.session.get(Collection, cid)
+        r = _run_collection(client, cid, tok)
+        assert r.status_code in (302, 303)
+        db.session.expire_all()
+        from testorchestrator.execution import Execution
+        exs = (Execution.query.filter_by(collection_id=cid)
+               .order_by(Execution.created_at).all())
+        assert len(exs) == 2
+        # members map to the collection's suites, one-to-one
+        suite_ids = {e.suite_id for e in exs}
+        assert suite_ids == {env["s1"], env["s2"]}
+        # ordinary pipeline rows: immutable snapshots present
+        for e in exs:
+            assert e.snapshot_json
+        # result navigation: detail page lists the member executions
+        html = client.get(f"/collections/{cid}").data.decode()
+        assert "Member executions" in html
+        assert exs[0].id[:12] in html
+
+
+def test_collection_run_empty_rejected(app, client, env):
+    login(client, "mgr")
+    tok = _csrf(client, f"/projects/{env['pid']}?tab=test&subtab=collections")
+    client.post(f"/projects/{env['pid']}/collections/new",
+                data={"name": "Empty", "csrf_token": tok})
+    with app.app_context():
+        cid = Collection.query.filter_by(name="Empty").one().id
+        r = _run_collection(client, cid, tok)
+        assert r.status_code in (302, 303)
+        from testorchestrator.execution import Execution
+        assert Execution.query.filter_by(collection_id=cid).count() == 0
+
+
+def test_collection_run_po_role_denied(app, client, env):
+    """Same server-side authorization boundary as the tree run action —
+    hiding the button is not the enforcement."""
+    login(client, "mgr")
+    tok = _csrf(client, f"/projects/{env['pid']}?tab=test&subtab=collections")
+    cid = _mk_collection_with_members(client, app, env, tok)
+    client.get("/logout")
+    login(client, "po1")
+    tok2 = _csrf(client, f"/projects/{env['pid']}?tab=test&subtab=collections")
+    with app.app_context():
+        r = _run_collection(client, cid, tok2 or "")
+        assert r.status_code in (302, 303, 403)
+        from testorchestrator.execution import Execution
+        assert Execution.query.filter_by(collection_id=cid).count() == 0
