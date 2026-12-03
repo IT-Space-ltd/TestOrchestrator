@@ -292,3 +292,22 @@ def test_sequential_hold_survives_member_failure_ordering_not_failstop(
         db.session.commit()
         second = db.session.get(Execution, sid)
         assert not second.snapshot().get("seq_hold")
+
+
+def test_tree_run_action_visibility_matches_roles(app, client, env):
+    """The product-collection tree node offers Run exactly to run-holding
+    roles — hidden for PO, and the POST boundary is enforced regardless
+    (proven separately). Hiding is UX, not authorization."""
+    login(client, "mgr")
+    tok = _csrf(client, f"/projects/{env['pid']}?tab=test&subtab=collections")
+    cid = _mk_collection_with_members(client, app, env, tok)
+    html = client.get(
+        f"/projects/{env['pid']}?tab=test&subtab=tree").data.decode()
+    assert "product collection" in html  # node renders in the tree
+    assert f"/collections/{cid}/run" in html
+    client.get("/logout")
+    login(client, "po1")
+    html = client.get(
+        f"/projects/{env['pid']}?tab=test&subtab=tree").data.decode()
+    assert "product collection" in html  # node visible to read roles
+    assert f"/collections/{cid}/run" not in html

@@ -225,6 +225,11 @@
             <span class="badge accent">product collection</span>
             <span class="badge muted">{{ pc.run_mode }}</span>
             <span class="muted">{{ pc.entries|length }} member{{ 's' if pc.entries|length != 1 }}</span>
+            {% if can_run and pc.entries %}
+            <form method="post" action="{{ url_for('portal.collection_run', coll_id=pc.id) }}"
+                  class="inline tree-run">{{ plain_form.csrf_token }}<button type="submit"
+                  class="button sm" title="Run all members sequentially through the standard execution pipeline">Run</button></form>
+            {% endif %}
             {% if pc.entries %}
             <ul role="group" hidden>
               {% for e in pc.entries|sort(attribute='order') %}
