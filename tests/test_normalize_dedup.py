@@ -368,3 +368,93 @@ def test_parse_renewal_stops_for_cancelled_execution(tmp_path, app,
         # the invariant is that no renewal happened AFTER cancellation.
         db.session.refresh(db.session.get(Execution, exid))
         assert outcome in ("completed", "stopped")
+
+
+def test_parse_renewal_cap_expiry_discards_result(tmp_path, app, monkeypatch):
+    """600-second bounded-renewal cap: a parse outlasting even the cap
+    raises ParseRenewalExpired — surfaced as unparsable evidence through
+    the normalize path, never silently published or silently dropped."""
+    monkeypatch.setattr(d, "PARSE_RENEWAL_THRESHOLD_BYTES", 1)
+    monkeypatch.setattr(d, "PARSE_RENEWAL_CAP_SECONDS", 0.5)
+    monkeypatch.setattr(d, "LEASE_SECONDS", 0.2)
+    from testorchestrator import results as _res
+    real_parse = _res.parse_junit
+
+    def very_slow_parse(path):
+        import time
+        time.sleep(5.0)  # far beyond the 0.5s cap
+        return real_parse(path)
+
+    monkeypatch.setattr(_res, "parse_junit", very_slow_parse)
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        _junit_artifact(ex, "Reports/junit.xml",
+                        _write(rd, "Reports/junit.xml", JUNIT))
+        ex.state = ExecutionState.NORMALIZING
+        db.session.commit()
+        target = Path(ex.report_dir) / "Reports/junit.xml"
+        try:
+            d._parse_junit_with_renewal(ex, target)
+            outcome = "returned"
+        except d.ParseRenewalExpired:
+            outcome = "expired"
+        assert outcome == "expired", \
+            "parse outlasting the bounded renewal cap must not complete"
+
+
+def test_parse_result_never_published_after_ownership_loss(
+        tmp_path, app, monkeypatch):
+    """Ownership loss mid-parse: the execution leaves live collection
+    states while the parse is in flight. Even when the parse thread
+    finishes, the renewal safety raises before the doc is consumed —
+    normalize records unparsable evidence and NO result rows are
+    written for the lost execution."""
+    monkeypatch.setattr(d, "PARSE_RENEWAL_THRESHOLD_BYTES", 1)
+    monkeypatch.setattr(d, "PARSE_RENEWAL_CAP_SECONDS", 30)
+    monkeypatch.setattr(d, "LEASE_SECONDS", 0.2)
+    import threading as _th
+    from testorchestrator import results as _res
+    real_parse = _res.parse_junit
+
+    def slow_parse(path):
+        import time
+        time.sleep(1.2)  # spans several renewal cycles
+        return real_parse(path)
+
+    monkeypatch.setattr(_res, "parse_junit", slow_parse)
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        _junit_artifact(ex, "Reports/junit.xml",
+                        _write(rd, "Reports/junit.xml", JUNIT))
+        ex.state = ExecutionState.NORMALIZING
+        db.session.commit()
+        exid = ex.id
+
+    def steal_ownership():
+        import time
+        time.sleep(0.4)
+        with app.app_context():
+            e = db.session.get(Execution, exid)
+            # simulate reconcile-stale reassignment: row leaves the live
+            # collection state set entirely (recovered elsewhere)
+            e.state = ExecutionState.RUNNING
+            db.session.commit()
+
+    _th.Thread(target=steal_ownership, daemon=True).start()
+    with app.app_context():
+        ex = db.session.get(Execution, exid)
+        try:
+            d._normalize(ex)
+            normalized = True
+        except Exception:
+            normalized = True  # normalize may raise; either way check rows
+        db.session.expire_all()
+        from testorchestrator.execution import TestResult
+        rows = TestResult.query.filter_by(execution_id=exid).count()
+        e = db.session.get(Execution, exid)
+        # ownership-loss path must not produce published results for the
+        # lost execution, and must not overwrite the recovered state
+        assert rows == 0, \
+            f"stale parse published {rows} result rows after ownership loss"
+        assert e.state == ExecutionState.RUNNING, \
+            f"recovered state overwritten: {e.state}"
