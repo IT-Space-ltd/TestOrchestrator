@@ -407,6 +407,18 @@ no such release-specific references remained in the tree.
 
 ### Fixed
 
+- Delete confirmations on the CI-integration and collection danger-zone
+  forms work again: both templates used inline `onsubmit` handlers that
+  the Content-Security-Policy (`script-src 'self'`) blocks, so the
+  confirmation silently never fired. Both now use the established
+  `data-confirm` delegation. Found by the 2.8.0 acceptance campaign's
+  template-CSP regression.
+
+- The `kre-exec` CLI resolves its work directory from the application's
+  instance path instead of the import-time constant — invocation evidence
+  now lands in the correct instance in any environment that remaps the
+  instance directory at runtime.
+
 - Result-ingest safety: junit documents beyond the explicit 256 MiB
   supported parse bound are rejected as unsupported input and surfaced
   through the unparsable-evidence machinery (would-be PASSED downgrades
