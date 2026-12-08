@@ -26,9 +26,8 @@ class _Cfg(Config):
 
 
 def _app(tmp):
-    class C(_Cfg):
-        SQLALCHEMY_DATABASE_URI = f"sqlite:///{tmp/'t.db'}"
-    return create_app(C)
+    from tests.conftest import make_app
+    return make_app(tmp)
 
 
 def _runtime(rt_id="rt1", runner_id="rn1", ref="k"):

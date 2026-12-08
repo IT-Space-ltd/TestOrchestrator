@@ -1,5 +1,949 @@
 # Changelog
 
+## [2.8.0] — 2026-12-08
+
+Note: early 2.8.0 development commits accidentally used `(2.0)` in their
+commit-message prefixes. History is not rewritten; `feat(2.8.0)` /
+`fix(2.8.0)` are used from the correction point forward. Branch, docs, and
+release references were checked for the wrong `2.0-backlog`/`2.0` naming and
+no such release-specific references remained in the tree.
+
+### Added
+- Fixed native-framework inventory reconciliation gap (defect #12): rows validated by native collection whose backing test disappears now become non-selectable with a removal annotation instead of staying apparently executable indefinitely; returning tests resurrect. Static preview candidates remain untouched. Regression-covered on SQLite and PostgreSQL.
+- SAML 2.0 service-provider login (S4 agreed design, epic item 17):
+  production wiring of the previously shipped validation module —
+  provider configuration (IdP SSO URL, SP entity id, IdP signing
+  certificate), SP-initiated AuthnRequest generation (HTTP-Redirect
+  binding, unsigned per v1 decision), assertion consumer service
+  consuming responses exclusively through the signxml validation core
+  with InResponseTo enforcement, SP metadata endpoint, admin UI.
+  IdP-initiated unsolicited responses are structurally rejected;
+  first-login provisioning is least-privilege (tester) with linkage
+  through the existing external-identity architecture.
+
+- Collection execution selection + result navigation (U1 agreed
+  design): running a product collection creates ONE logical run — a
+  durable aggregator parent plus one unit child per member, fanned out
+  through the existing unit-run machinery in a single atomic
+  transaction. Sequential ordering is a hard guarantee via the parent
+  collector tick: members beyond the first are held (seq_hold) and
+  released exactly when all lower-order members are terminal —
+  ordering, not fail-stop; member failure surfaces in the parent
+  outcome rollup. Cancellation propagates parent-to-children through
+  the existing machinery; held children are invisible to dispatch and
+  redrive until released. Each execution links to its collection; the
+  collection detail page lists member executions linking to standard
+  execution detail views.
+
+
+- Unified Test Tab: product collections are first-class tree citizens.
+  Collections render as distinct tree nodes (separate from repo-sourced
+  `.tsc` items), with portal CRUD over `collections_svc` — create,
+  detail, membership add/remove, neighbor-swap reorder, delete — all
+  project-scoped with server-side role enforcement (read-only roles
+  denied at the POST boundary, not just in rendered UI). Run actions
+  on suite/collection tree nodes post through the standard
+  `run_discovered` pipeline — the tree is a launcher, not a second
+  execution path.
+- **Run-from-tree on the unified Test Tab (U1a).** Suite-level and
+  collection-level nodes in the repository inventory tree now expose a
+  Run action that posts through the standard discovered-item execution
+  pipeline — identical validation, permissions and dispatch path as the
+  run form. Non-selectable candidate suites never offer the action, and
+  roles without launch permission never see it. The tree remains a
+  launcher, not a new execution path.
+
+- **SSO & authentication admin UI** — full provider management surface
+  with honest working/unfinished provider badges, session-aware preview.
+  (5d17f7bf)
+
+- **System → Database status page** — active backend, redacted URI,
+  migration/restart requirements; deliberately no runtime backend
+  switcher. (dd07a60f)
+
+- **Reports: chart loading/error/empty states** and filter-bar
+  readability overhaul (uniform grid, visible focus ring, verified
+  light/dark/narrow). (0166f67f, ad54ba61)
+
+- **About page shows running commit and dev-mode/dirty badges** for
+  truthful deployed identity. (8d6acf43)
+
+- **SSO administration pages aligned with the design system** — standard
+  field/button/card/table structure replaces the inconsistent raw layout.
+
+- **Reports filter UI modernization** — the 15 lower-frequency filters move
+  into a grouped, collapsible More filters panel (auto-opened with an active
+  count when any are applied), explanatory filtering semantics collapse into
+  a help disclosure, report metric cards render as a compact strip, and wide
+  report content owns horizontal scrolling on narrow screens instead of
+  pushing the whole document sideways.
+
+- **Administration navigation is a persistent accordion** — the former Admin
+  section is renamed Administration, closed by default instead of forced open
+  on every page load, carries a visible expand/collapse indicator, and remembers
+  the user's open/closed choice across navigation.
+
+- **Reports export charts are included out of the box** — immediate and
+  scheduled PDF/DOCX now embed charts rasterized server-side from the same
+  Plotly figure definitions shown in the Reports UI, using the already-approved
+  Pillow/DejaVu export assets rather than Kaleido, Chrome, Chromium, a runtime
+  browser download, or browser-submitted images. XLSX retains native workbook
+  charts where representable and uses keyed server-rendered PNGs for other
+  figure types; CSV remains data-only. Every chart slot is represented, empty
+  scopes receive a distinct no-data state, and rendering failure aborts the
+  immediate export or marks the scheduled run failed rather than silently
+  producing a chartless report. The optional Kaleido wheel payload/installer
+  and the System health “Scheduled report chart rendering” section were removed.
+
+- **PostgreSQL administrator UI workflow: configure, initialize, migrate,
+  activate.** System → Database now provides the three-stage administrator
+  workflow required for 2.8.0: PostgreSQL connection configuration with TLS
+  modes (password stored in the Fernet secret store, redacted everywhere),
+  Test Connection with actionable feedback, and table initialization through
+  the real Alembic migration chain — never create_all. Populated, unmanaged,
+  or incompatible-revision targets are refused rather than overwritten. After
+  initialization, a separate Migrate SQLite Data to PostgreSQL button copies
+  every table in dependency order inside a single PostgreSQL transaction with
+  per-table progress, row-count verification, and integer-sequence
+  realignment; the copy enters maintenance mode first so workers, scheduled
+  jobs and ingestion cannot write during cutover, and the SQLite source is
+  preserved untouched. Failure rolls back the transaction, keeps sanitized
+  diagnostics (never the password), and defines the retry path: an empty
+  rolled-back target can be re-initialized and retried, while a partial or
+  uninspectable target is preserved for manual review with maintenance held —
+  never silently cleaned or reused. Crash recovery classifies interrupted
+  migrations by comparing source/target row counts. Explicit activation is a
+  separate confirmed step that stages the restart-bound database.uri (mode
+  0600) and pending marker; the next process start completes activation on
+  PostgreSQL and lifts maintenance automatically, and abandonment is always
+  available before restart. The toctl CLI migration command uses the same
+  pgmigrate implementation as the UI.
+
+- **SSO: Users → Add from connected directory (SCIM 2.0 discovery).**
+  Administrator-only directory import: provider selection distinguishing
+  login connectivity from directory/provisioning connectivity (an
+  unconfigured directory is never rendered as an empty directory),
+  paginated user search, individual/multiple selection, a preview
+  classifying every entry (importable / already-imported / blocked),
+  application-role and project-membership assignment before confirmation,
+  and explicit confirm. Identity binding is the provider subject attribute
+  (configurable, default externalId) — never email; local username
+  collisions block rather than merge; already-linked subjects cannot be
+  re-imported. The confirm step re-verifies every selected subject against
+  the directory server-side — posted attributes are never trusted.
+  Imported users sign in through their linked provider onto the same
+  account (no duplicate provisioning), are editable through Users like any
+  account, and every import writes an audit record. Providers with
+  group-to-role mapping rules display the explicit interaction warning:
+  login-time mapping re-evaluation is IdP-authoritative and overwrites the
+  import-time role for matching users.
+
+- **PostgreSQL migration safety: operation-bound interruption recovery.**
+  Row-count equality alone can never prove an interrupted migration's
+  target is the same operation's committed product — an unrelated database
+  can coincide in counts. The copy now writes a unique per-operation
+  marker into the target inside the same transaction; crash recovery
+  requires the marker match before a count-matching target can become
+  activation-ready. Markerless/mismatched same-count targets are preserved
+  untouched with maintenance held and activation impossible.
+
+- **LDAP / Active Directory client and directory import integration.**
+  ldap3/pyasn1 dependencies consolidated from feature/sso-ldap commits
+  0b77bc53 + 66e726b3 (exact pins, license texts, notices, LGPL
+  corresponding source). New read-only LDAP client: TLS-protected
+  service-account search normalizing entries into the same shape the SCIM
+  import workflow consumes — directory_type "ldap" now flows through the
+  same Users → Add from connected directory search/preview/assignment/
+  confirmation/audit path rather than a second import experience.
+  Authentication performs service-account lookup then a user bind;
+  ambiguous/unknown users, empty passwords and entries without the stable
+  subject attribute (objectGUID/entryUUID) are refused. Contract-tested
+  against a fake connection layer; live-server and login-UI verification
+  remain open.
+
+- **LDAP / Active Directory login workflow and identity proofs.** Providers
+  of type ldap are now creatable and configurable: server URL, base DN,
+  service bind DN, username attribute, StartTLS preference — bind password
+  only in the secret store. The real login route /login/sso/ldap/<id>
+  performs service-account lookup then user bind over TLS, enforces
+  exactly-one-user, empty-password rejection and stable-subject presence,
+  and resolves identity through the same (issuer, subject) binding as
+  directory import — imported users land on their imported account with no
+  duplicate provisioning. objectGUID normalization (bytes / brace-string /
+  plain) is shared identically by import and login. Correlation-change
+  protection: when a directory username already carries a binding for the
+  same issuer with a different subject, login is refused with an
+  actionable error rather than duplicating the person; the admin edit form
+  likewise refuses subject-attribute changes while bindings exist without
+  explicit acknowledgment. Group-to-role mapping rules evaluate at login
+  from memberOf with documented IdP-authoritative overwrite and deny
+  support. Login-route proofs cover first-login provisioning, repeat-login
+  stability, directory renames with stable subject, wrong/empty-password
+  refusal, unknown-user refusal, assigned project access after login, and
+  mapping overwrite/deny — fake-directory contract evidence, not
+  live-provider acceptance.
+
+- **OIDC S2: Entra ID and Google presets.** Preset selection now validates
+  the issuer shape at save time — google accepts only
+  https://accounts.google.com, entra requires the tenant-GUID v2.0 issuer
+  form — with configuration guidance (redirect URI registration) shown in
+  the provider form. Mis-typed issuers are caught at configuration time
+  rather than at first login.
+
+- **Frozen build: SSO dependencies included + fresh-instance login fix.**
+  The PyInstaller spec previously shipped no SSO dependencies at all —
+  ldap3, pyasn1, authlib, joserfc and signxml are now collected. Frozen
+  verification: ldap3 executes inside the frozen installation (real socket
+  proof), the LDAP login page renders, and /login no longer 500s on
+  unmigrated instances (the provider query tolerates the missing table —
+  login is the recovery path and must always render).
+
+- **Project → Settings → CI Integrations.** Named, project-bound ingestion
+  connections for all eight CI systems (Jenkins, Azure DevOps, GitHub
+  Actions, GitLab CI, CircleCI, TeamCity, Bitbucket Pipelines, Harness).
+  Management is restricted to Administrators and project-assigned Test
+  Managers, enforced server-side on every route. Each connection owns
+  exactly one ingest-scope credential locked to the project: cross-project
+  submission is denied and audited, wrong-system metadata is rejected,
+  rotation revokes the old credential instantly, deletion revokes the
+  credential. Copyable pipeline snippets per system demonstrate pushing
+  results even when the test step fails. Ingestion status (last verdict,
+  job, build) is visible per connection. New migration i6c7d8e9f0a1
+  (single head verified).
+
+- **CI integration usability closure.** Pipeline snippets rewritten to the
+  distributed client's real contract (`--token-file`, positional results,
+  auto-detection with overrides); the zero-dependency client is now served
+  from the installation at /system/integrations/client and shipped in the
+  frozen payload. Proven end-to-end: connection created in the UI, token
+  written to file, the actual client run as a subprocess against a live
+  server — execution materializes, receipt status lands on the owning
+  connection. Failed-test uploads succeed with client exit reflecting the
+  upload only; snippets preserve the pipeline's own pass/fail. Receipt
+  attribution is bound to the authenticated credential, never to
+  client-declared metadata. Authorization policy demonstrated: Admin
+  manages any project (membership ignored through role), Test Manager
+  only assigned projects — for listing, viewing, rotation and deletion.
+
+- **Login exception precision.** /login degrades to an empty provider list
+  ONLY for the missing-table shape of unmigrated instances; live database
+  failures surface loudly instead of hiding every SSO user's login path.
+
+- **SSO: OpenID Connect login (S1, feature branch `feature/sso-oidc`).**
+  OIDC provider configuration with discovery, mandatory PKCE/state/nonce,
+  JWKS-verified ID tokens, subject-identifier account linking with explicit
+  operator confirmation for takeover-sensitive cases, break-glass local-login
+  guard (cannot lock yourself out), and login initiation/callback routes with
+  the full validation chain. authlib 1.9.10 + joserfc 1.8.0 pinned exactly
+  with license texts in the third-party notices.
+
+- **SSO: SAML service-provider validation module (feature branch
+  `feature/sso-saml`).** signxml-based validation with a 16-test negative
+  suite covering signature wrapping, parser differentials, replay,
+  wrong audience/destination/recipient, InResponseTo misuse, expiry,
+  unsigned assertions, XXE, and fail-closed encrypted assertions.
+  signxml 5.3.1 pinned exactly with license texts.
+
+- **SSO: LDAP authentication dependency pinning (feature branch
+  `feature/sso-ldap`).** ldap3 2.9.1 + pyasn1 0.5.1 pinned exactly with
+  wheel SHA-256s and LGPL-3.0/BSD-2 license texts in the notices;
+  distributed as loose replaceable files.
+
+- **Collections (C1, feature branch `feature/collections`).** Collection
+  schema foundation with CHECK constraints plus the service layer:
+  validation, CRUD, and content-hash versioning.
+
+- Backup/restore backend guard: restore now refuses on non-SQLite backends
+  with a clear message pointing at database-native tooling (pg_dump), instead
+  of risking a partially-applied transaction on foreign-key-enforcing
+  databases. Backup creation remains available on every backend. Restore-
+  exercising tests are marked `sqlite_only` in PostgreSQL verification mode.
+
+- **Generated scheduled-report retention pruning (owner-approved policy).**
+  The worker tick now prunes generated report files with admin-configurable
+  limits: newest 30 files kept per schedule, files older than 90 days
+  pruned (0 disables age pruning), and a 2 GiB total disk cap that — when
+  reached — pauses new scheduled generation with a System-health warning
+  and an audited cap event instead of deleting files to make room. Pruning
+  touches only generated files and their run rows, never definitions or
+  schedules; every deletion is audited with the schedule, file name, and
+  reason (count/age); overlapping ticks cannot double-delete because each
+  expiry is atomically claimed first, and a failed file delete releases the
+  claim with a visible error without aborting the rest. Limits are editable
+  in Admin → Reporting with the current disk use shown; System health shows
+  use-versus-cap and the capped warning. Downloading a pruned file now
+  returns a clear explanation pointing back to the schedule instead of a
+  bare 404.
+
+- **Reports main menu — starter report slices.** A new
+  top-level Reports page provides a project-scoped execution-summary preview
+  with period/state/outcome/environment/source-ref filters, aggregate outcome
+  cards, a disclosed 5000-row limit, and CSV export. A second report type,
+  pass-rate and duration trends, adds browser-rendered Plotly charts, a data
+  table, and daily-row CSV export using the same scoped query layer. Trends use
+  logical-run semantics so retries cannot inflate counts. A third report type
+  ranks top-failing test cases and flaky candidates; the flaky heuristic is
+  disclosed inline (at least three executed logical runs with both pass and
+  failure/error evidence, ranked by a balanced-instability score). A fourth
+  report type breaks non-passed logical runs down by explicit error kind,
+  test-failure evidence, or an honestly uncategorized bucket. A fifth report
+  type summarizes schedule reliability from final logical-run outcomes plus
+  audited misfire, overlap-skip, target-unavailable and fire-failure events;
+  zero-run schedules remain visible so silent schedules are not hidden. A
+  sixth report type summarizes runner/runtime utilization using terminal
+  execution attempts rather than logical runs because retries and partition
+  units consume real capacity; busy time is clipped to the report window and
+  capacity percentages use the configured dispatch ceilings without clipping
+  over-100% evidence. A seventh report type groups results by plan,
+  app-side suite, repository suite, or repository collection using immutable
+  snapshot target identity; plan rows are explicitly member-execution rollups
+  rather than whole-plan-run outcomes, and direct test/case targets are
+  omitted and disclosed instead of being folded into a suite row. An eighth
+  report type compares frameworks by terminal logical-run outcomes, parsed
+  case pass rates (skipped excluded), duration, and project coverage; native
+  collection operations are excluded as inventory maintenance and ambiguous
+  legacy rows remain in an explicit unknown bucket rather than being guessed.
+  A ninth Admin-only report summarizes global audit/compliance evidence with
+  full-window event-type aggregates, actor/export counts, bounded detailed
+  audit rows, chart, and CSV export; non-admin users cannot select or query it.
+  Release traceability links visible release scope items to exact immutable
+  binding/kind/path source targets and terminal logical-run evidence; ambiguous
+  same-path bindings are never conflated, and the report explicitly does not
+  claim requirement/issue traceability because no such link model exists yet.
+  CSV rows carry the generated-at instant, viewer timezone, filter snapshot,
+  and
+  truncation metadata. The query layer is scoped to the signed-in user's
+  visible projects before filtering; CSV export is audited and
+  spreadsheet-formula-leading text is escaped.
+
+- **Reports saved filter sets — first private slice.** Signed-in users can
+  save the currently applied Reports filters under a private per-user name,
+  apply them later, and delete them. The filter bar now also exposes the
+  already composable suite, runner, and schedule filters; suite/schedule
+  choices are project-scoped and runner choices are limited to runners whose
+  current project scope can run at least one visible project. Release,
+  created-by user, and exact commit-SHA filters are also exposed and compose
+  through both raw execution-summary queries and logical-run reports. Custom
+  from/to date ranges use the viewer's local calendar days, override the
+  rolling day preset when both dates are valid, and apply consistently to
+  execution, logical-run, utilization, schedule-event, and audit windows.
+  Framework and framework-project filters use immutable execution snapshot
+  attribution; app-side/legacy suite targets remain Katalon, unattributed rows
+  stay explicitly unknown, and new repository executions snapshot the
+  framework-project ID rather than guessing overlapping historical roots.
+  Trigger-origin filtering uses the new explicit execution field: UI launches
+  and retries are manual, scheduler fires are schedule, API creation/retries
+  are api, and ambiguous historical rows remain unknown instead of being
+  guessed from overloaded schedule links or actor names. A side-by-side
+  comparison report measures two independently specified filter query strings
+  as terminal logical-run sets, with run/case rates, durations, deltas, CSV
+  export, unknown-key rejection, and project scoping enforced separately for
+  each set. The execution-summary preview and CSV explicitly disclose rows in
+  the unknown trigger bucket and repository-target rows that lack immutable
+  tag snapshots; unknown remains a first-class filter option rather than being
+  folded into manual. Plan, repository-collection, and runtime filters are
+  first-class composable dimensions: plan membership and collection identity
+  use immutable execution snapshots (collection binding/kind/path rather than
+  mutable inventory rows), while runtime uses the frozen execution assignment.
+  Side-by-side comparison now uses a structured visual filter-row builder with
+  server-side key whitelisting and value suggestions instead of exposing raw
+  query strings; legacy comparison links remain accepted as a compatibility
+  fallback. Reusable saved report definitions can now be saved from the
+  current report configuration, including comparison sets and custom-builder
+  selections; definitions are private by default or shared with all signed-in
+  users (never anonymous).
+  The Reports UI separates My reports from Shared reports and supports open,
+  rename/edit, duplicate/save-a-copy, update filters, and delete. Only the
+  owner and Admins can edit or delete the original; viewer project scope is
+  enforced at run time, dropped unsupported filters are disclosed, and create,
+  publish, edit, delete, and definition export actions are audited. The
+  earlier private filter-set rows are folded into private definitions by the
+  migration while their legacy table remains as an additive backup copy.
+  Expiring report share links are signed-in-user grants (never anonymous):
+  only the token hash is stored, links expire after 1 hour–90 days, can be
+  revoked, enforce the viewer's runtime project scope, and audit create,
+  access, denial, and revocation. Saved definitions can also have CSV or native-chart XLSX
+  background schedules; generation uses the definition owner's project scope,
+  stores durable success/failure rows, provides owner/Admin-only downloads,
+  and audits create/generate/download/delete events. A
+  startup consistency guard refuses the obsolete short-lived project-scoped
+  definition shape with a clear recovery message rather than silently
+  reinterpreting it. Tag filters match
+  whole immutable inventory-tag tokens captured in execution snapshots (all
+  entered tags must match); mutable inventory rows are never re-read and
+  legacy rows without snapshot tags remain unmatched rather than guessed.
+  Filter keys and value sizes are
+  server-side whitelisted, ownership is enforced on apply/delete, and save /
+  delete actions are audited. Scheduled reports generate CSV, XLSX, PDF, or
+  DOCX files. Scheduled XLSX uses native Excel charts where representable
+  plus server-rendered PNG fallback otherwise; scheduled PDF/DOCX embed charts
+  rendered server-side from the same Plotly definitions. Rendering failure is
+  explicit rather than a chartless fallback.
+
+- **Report run rollups for trend performance (backlog item 47).** A derived
+  `report_run_rollups` table now stores one row per resolved logical run —
+  final-attempt instant, outcome, duration, framework attribution, and
+  pre-aggregated case counts including partition units — refreshed
+  incrementally by the worker tick from a monotonic watermark with full
+  retry-chain invalidation. The pass-rate/duration trend report uses it when
+  every active filter is rollup-compatible and falls back to live chain
+  resolution otherwise; viewer-timezone day bucketing, window semantics,
+  capping, and truncation are unchanged and exact-output parity is pinned by
+  tests. No execution history is deleted: retention pruning remains an
+  owner-approved design decision, documented with connection-pooling
+  guidance in the PostgreSQL audit document.
+
+- **Schedule picker fed from the same inventory (Unified Test tab item 51).**
+  The schedule target selector is fed from the same discovered-inventory rows
+  as the Test tab tree, and the selectability semantics now travel with it:
+  discovery candidates the tree badges as "not selectable" are visible in the
+  picker with the same badge but cannot be added, add-all skips them, and the
+  server rejects framework-project candidates at schedule creation/edit time
+  with a clear error instead of failing later when the schedule fires
+  (mirroring the dispatch gate). Legacy path-executed Katalon items are not
+  gated, matching dispatch behavior. A pre-existing edit-schedule attribute
+  error on the repository-target path was fixed; failed edits roll back
+  without partial changes.
+
+- **Custom report builder.** Signed-in users can compose a custom report from
+  up to eight selectable chart, table, and summary sections sourced from the
+  existing scoped reports. Selections are stored in saved-report definitions,
+  survive sharing and scheduling, and are evaluated with the viewer/owner's
+  current project scope. Audit-event sections are Admin-only and are dropped
+  with disclosure for non-admin viewers. The composite CSV uses a controlled
+  `section` column and remains the canonical numeric source for preview,
+  PDF, DOCX, XLSX, and scheduled output; Plotly figure definitions are reused
+  rather than reimplemented.
+
+
+### Fixed
+- Runtime creation silently coerced postman/bruno runtimes to KRE: the
+  form-based registration path never persisted `runtime_kind`, so every
+  non-KRE runtime created through it dispatched as katalon. Registration
+  now carries the correct persisted kind; regression-covered live through
+  the product endpoint. (7991eadc)
+
+- Postman/Bruno executions could not find their collections: discovery
+  scopes item paths to the framework project root, but the execution
+  spec ran the engine in the bare checkout root — newman/bru exited
+  "file not found" before writing any report (live failure bb:358). The
+  exec workdir on both worker and SSH paths is now rebased to the
+  framework project root, matching the discovery contract. The same
+  commit fixes the native-collect `results_code` NameError that dropped
+  collection results. (d9c6255b)
+
+- Postman engine selection was ignored at dispatch: the runtime's
+  configured engine (newman vs Postman CLI) was never read, so
+  postman-cli runtimes were invoked with newman argv (`run` instead of
+  `collection run`) and failed immediately. The engine is now resolved
+  from the runtime configuration; regression-covered. (06022761)
+
+- SSH report collection silently produced nothing for KRE: the remote
+  report directory was never pre-created, and KRE does not create a
+  missing `-reportFolder` — katalonc falls back to the project-internal
+  Reports tree, so collection walked an empty directory and the run
+  honestly reported incomplete with exit 0. The SSH dispatcher now
+  pre-creates the resolved report directory; the pre-existing test that
+  masked this defect (its fake runner created the directory itself) is
+  covered by a faithful regression. (10df1283)
+
+- SSH remote execution enforced no locale: a bare SSH session carries
+  none, and Java runners then treat non-ASCII fixture paths as
+  unmappable — Eclipse's project scan dies with `InvalidPathException`
+  and the suite silently never runs (stall at 0/2, exit 0, results=0).
+  Remote execution now exports `C.UTF-8` unless the spec overrides it.
+  (ee0bdd14)
+
+- LDAP connections did not validate server certificates: ldap3's
+  `Tls()` default is `validate=CERT_NONE`, so ldaps binds accepted any
+  certificate — a credential-carrying channel open to interception.
+  (10df1283, superseded by the bonsai migration below)
+
+- **Directory client migrated from ldap3 to bonsai** (owner-directed):
+  beyond the CERT_NONE default, ldap3 2.9.1's vendored `match_hostname`
+  backport fails IP-SAN verification entirely, and python-ldap has no
+  Windows support. bonsai uses the platform-native LDAP/TLS stack
+  (OpenLDAP on Linux, WinLDAP on Windows), validates certificates and
+  hostnames correctly by default — including IP SANs — and ships
+  win_amd64 wheels. Verified against the live acceptance fixture:
+  strict-validated bind+search, wrong-password rejection,
+  untrusted-certificate rejection, and product provider save/login.
+  `pyasn1` (previously ldap3-only) is dropped; the offline vendored
+  wheel set carries bonsai with its license notice. (65bf6c89)
+
+- Installer downgrade guard now assesses the database actually in use.
+  On PostgreSQL-backed installs the guard previously inspected only the
+  legacy SQLite artifact — when absent, the verdict read as FRESH and
+  the install proceeded with the active database never checked, so an
+  older payload could be approved over newer data. `database.uri` now
+  drives backend selection: PostgreSQL takes precedence, the stamp is
+  read live through the pre-replacement payload's driver before any
+  mutation, an unreachable or unverifiable active database refuses the
+  install rather than falling back to the stale artifact, and
+  diagnostics name the backend and reason without credentials. SQLite
+  behavior is unchanged.
+
+- Dispatch enforcement for removed inventory: items marked
+  removed-from-source by discovery reconciliation (selectable=False) are
+  now rejected with a defined, actionable error at every dispatch layer —
+  collection validation, single-item dispatch gate, and create_execution
+  — for legacy suite/collection kinds too, which previously bypassed all
+  selectable enforcement and could attempt stale execution. Membership
+  and ordering remain preserved; restoring the file resurrects the item.
+
+- Installer: `web.env` regeneration now preserves operator-added
+  environment lines (e.g. `SSL_CERT_FILE`/`REQUESTS_CA_BUNDLE` for custom
+  CA trust) across reinstall/upgrade, and preserves the previously
+  provisioned `TO_BUILDBOT_PB_PORT` first-boot seed instead of rewriting
+  it to the hardcoded default — the generated file no longer contradicts
+  the provisioned master. Installer-generated keys (paths, ports passed
+  as arguments, endpoint wiring) still refresh to the current invocation;
+  `TO_SECRET_KEY`/`TO_INSTALL_ID` preservation is unchanged. Acceptance
+  findings: custom CA trust silently disappeared on reinstall; PB port
+  reverted to 9989 despite the master being provisioned on another port.
+
+- Discovery reconciliation (acceptance defect #10): re-syncing a
+  repository no longer blanket-deletes the binding's discovered
+  inventory. Unchanged items keep their row identity so collection
+  membership, ordering and references survive re-discovery; new items
+  are added without duplication; items removed from the source follow
+  an explicit policy — collection-referenced rows are preserved but
+  marked non-selectable (never apparently executable) and resurrect
+  automatically if the source file returns, unreferenced rows are
+  deleted. Katalon `.prj` discovery is now scoped to its own inventory
+  and no longer wipes other frameworks' items; the framework-project
+  discovery path applies the same removal policy. Failed discovery
+  rolls the poisoned transaction back before recording status, so a
+  database-level failure can no longer conceal itself behind a
+  successful-looking sync.
+
+- Corresponding-sources archive accuracy: `build_corresponding_sources`
+  previously inferred the paramiko sdist version from the already-staged
+  wheel and silently fell back to PyPI *latest* when wheels were not yet
+  staged — ordering-dependent between the Linux and Windows builds, which
+  shipped archives naming different paramiko versions (3.5.1 vs 5.1.0)
+  under the same filename. Resolution is now pinned to the authoritative
+  requirement (`paramiko==3.5.1`). The bundled third-party compliance
+  document was stale in the same way: it carried a 2.5.0 header, listed
+  paramiko 2.12.0, and omitted ldap3 entirely despite shipping its source
+  archive; it now accurately reflects the shipped set (paramiko 3.5.1,
+  ldap3 2.9.1 LGPL-3.0-only, fpdf2) under the correct product version.
+
+- Filter-bar readability at narrow viewports: the advanced-filters grid
+  (`.adv-fields`) never collapsed to a single column below the 700px
+  breakpoint while the primary filter bar did, leaving advanced controls
+  at multi-column half width. The collapse rule now follows the base rule
+  in source order — at equal specificity the later declaration wins, which
+  is why an earlier-placed media query could never take effect.
+
+- Delete confirmations on the CI-integration and collection danger-zone
+  forms work again: both templates used inline `onsubmit` handlers that
+  the Content-Security-Policy (`script-src 'self'`) blocks, so the
+  confirmation silently never fired. Both now use the established
+  `data-confirm` delegation. Found by the 2.8.0 acceptance campaign's
+  template-CSP regression.
+
+- The `kre-exec` CLI resolves its work directory from the application's
+  instance path instead of the import-time constant — invocation evidence
+  now lands in the correct instance in any environment that remaps the
+  instance directory at runtime.
+
+- Result-ingest safety: junit documents beyond the explicit 256 MiB
+  supported parse bound are rejected as unsupported input and surfaced
+  through the unparsable-evidence machinery (would-be PASSED downgrades
+  to INCOMPLETE) instead of risking one heartbeatless blocking parse
+  outliving the collection lease or exhausting memory.
+
+- **Collection lease renewal now covers the normalize stage.** A report
+  large enough for result insertion to outlast the 60-second collection
+  lease no longer risks being redriven mid-pass while its collector is
+  alive: the lease is renewed time-gated inside the insertion loop.
+  Because each renewal commits, an interrupted normalize can now leave a
+  committed partial result batch by design — replay reprocesses the
+  remainder through the conflict-tolerant insertion path without
+  duplication.
+
+- **Re-collection content conflicts prevent a misleading pass.** When
+  re-collection encounters result content that conflicts with rows
+  already stored under the same identity, a would-be PASSED outcome is
+  downgraded to INCOMPLETE with explicit error text, rather than
+  reporting a green execution over inconsistent evidence.
+
+- **Concurrent or replayed collection no longer duplicates artifacts
+  and results.** When two dispatch worker processes scanned the same
+  dispatched execution in the same tick window, both entered
+  collection and every non-manifest artifact and parsed test result
+  was persisted twice — inflating result counts and every downstream
+  comparison and trend value. Collection ownership is now claimed by
+  an atomic state transition, and artifact/result insertion is
+  conflict-tolerant over new uniqueness constraints; reprocessing
+  after an interruption no longer duplicates committed data. Exact
+  duplicate rows already stored are reduced to one copy by the
+  database migration — this removal does NOT repair previously stored
+  inflated aggregates: report/chart rollup values recorded during the
+  defect window are derived historical data and are not rewritten.
+
+- **Stable report-source identity for parsed results.** Result
+  occurrence numbering is now per report file with the source report
+  path recorded on every row (`source_rel`), so a case's identity no
+  longer depends on artifact discovery order, collection restarts or
+  partial commits of other reports. Identical case names in different
+  reports survive as distinct rows by construction, while replay of
+  the same reports reproduces the same identity and cannot duplicate.
+
+- **Abandoned collection claims are recovered.** A collector that
+  dies after winning the collection claim no longer strands the
+  execution: once its lease expires (lease expiry is the death
+  signal — a live collector renews its lease through the pipeline and
+  is never redriven merely for being slow), the execution is re-driven
+  for collection with a bounded restart count; repeated crashes
+  resolve to an auditable UNKNOWN rather than an infinite loop.
+  Cancellation requests survive the re-drive.
+
+- **Divergent re-collection is surfaced, never silently discarded.**
+  When a replayed or concurrent collection pass encounters a stored
+  artifact or result row whose meaningful content DIFFERS from what
+  the pass just produced (the report changed between passes), the
+  original stored evidence is kept and the conflict is surfaced in the
+  execution error text and audit log — only exact-content replays are
+  benignly skipped.
+
+- **Cancellation requested during collection is honored.** A cancel
+  that landed while the collection pipeline was already running was
+  consumed by the pipeline's own state transitions and silently lost —
+  the execution completed as if never cancelled. The terminal
+  classification now re-reads the durable cancel intent, so a cancel
+  during collection governs the terminal state; evidence collected up
+  to that point is preserved.
+
+- **Migration refuses to adjudicate conflicting historical records.**
+  The idempotency migration collapses only byte-identical duplicate
+  rows. Rows that share the new uniqueness key but differ in outcome,
+  duration, error text or artifact metadata are evidence of genuinely
+  different collection passes — the migration REFUSES with actionable
+  diagnostics (execution id, path, row counts) instead of silently
+  keeping one copy. Recovery: the diagnostics identify the affected
+  executions; all rows are preserved untouched, so evidence can be
+  exported from the artifact store first. Resolution then requires
+  operator adjudication of the named duplicate rows at the database
+  level (there is no product execution-deletion workflow today — that
+  gap is recorded openly here rather than papered over), after which
+  the migration can be re-run; the refusal is safe to retry because it
+  changes nothing before the checks pass. Historical rows predating `source_rel`
+  migrate with an empty source path and are never merged, because
+  their pre-existing occurrence numbering already keeps them distinct.
+
+- **Corrupted collected JUnit reports no longer risk silent green
+  executions.** A report artifact that failed to parse was silently
+  dropped during normalization — collected alongside passing reports it
+  could hide failures and manufacture a passing outcome, and a
+  malformed-only run became an unexplained incomplete. Parse failures
+  are now surfaced in the execution error text with file and reason,
+  audit-logged, and downgrade a would-be passing outcome to incomplete;
+  well-formed non-JUnit documents collected as evidence (such as Robot
+  Framework's native output.xml) remain legitimately skipped, and
+  genuine test failures keep their failed verdict distinct from
+  collection/infrastructure failure.
+
+- **All non-comparison report types rendered execution-summary data
+  (critical).** The comparison branch's trailing else in the report
+  dispatch unconditionally overwrote the computed report, CSV and figures
+  with execution-summary results for every other report type — wrong CSV
+  columns, wrong charts and missing row keys across trends, failures,
+  traceability, audit-compliance, framework comparison, target results,
+  utilization, schedule reliability and custom reports. The comparison
+  branch is now part of the dispatch chain, and the positional tuple
+  contract was replaced with a named result structure so adding a field
+  can never silently misalign a caller again.
+- **Saved reports section hid the result of saving.** The collapsible
+  saved-reports section never reopened after a save, so the report the
+  user just created — and its actions — were invisible until manual
+  expansion. The section now opens whenever definitions exist or one is
+  active.
+- **Report exports broken by arity mismatch.** The CSV/PDF/DOCX/XLSX
+  export consumers still unpacked six values after the comparison
+  disclosure work extended the report computation result — every export
+  raised before producing output. Fixed with the named-structure
+  refactor above; export batch rerun in full.
+
+- **Comparison report filter rows silently dropped.** Filter keys outside
+  the supported set and duplicate keys were silently discarded or collapsed
+  last-wins when building comparison reports, so the rendered filter rows
+  no longer matched the submitted ones with no explanation. Drops and
+  duplicate collapses are now disclosed per filter set in the rendered UI;
+  nothing applied is invisible and nothing rendered is unapplied.
+- **PostgreSQL `exec_run_uuid` partial-unique index not propagated to
+  already-initialized databases.** The corrective edit of the original
+  migration only reached databases initialized afterwards; existing targets
+  kept the defective bare-unique index that rejects repeated empty
+  `run_uuid` values. New revision `j7d8e9f0a1b2` drops and recreates the
+  index with the intended `postgresql_where` predicate — repeated empty
+  values allowed, duplicate non-empty values still rejected — verified on
+  the live upgrade path.
+- **Test-isolation hardening for the development checkout.** Pytest
+  sessions now write per-session guard sentinel files into the checkout
+  root; while any live sentinel exists, subprocesses — including fully
+  cleared-environment children — cannot resolve the owner instance path.
+  Overlapping sessions cannot strip each other's protection, stale
+  sentinels from crashed sessions provably go inert, and normal startup
+  outside test sessions is unaffected. Release workflows fail the build
+  if sensitive incident blob ids or paths are reachable from the branch.
+- **Frozen offline install missing pinned wheels.** The vendored wheelset
+  was never refreshed when the SSO dependency chain landed: `authlib`,
+  `joserfc`, `signxml`, `ldap3`, `pyasn1`, `psycopg[binary]` and
+  `typing_extensions` exact pins (plus transitive wheels) were absent, so
+  offline installation of the frozen artifact could not satisfy the pinned
+  requirements. The wheelset is now complete against the pinned
+  requirements closure and the build-time validation passes offline.
+
+- **PostgreSQL activation restart bricked the installation (frozen-install
+  verification finding).** The migration copy wrote the
+  `pg_migration_operation` marker as a bare hex token instead of the
+  JSON-encoded form the settings store contract requires, so
+  `all_settings()` raised on every request after the activation restart.
+  The marker is now written JSON-encoded; the readers tolerate exactly the
+  legacy raw-token form for that one key so installations already migrated
+  by the defective build still boot and complete recovery, while unrelated
+  settings corruption still raises instead of being silently masked.
+- **Migration target reconfiguration deadlock.** Saving a new target while
+  a migration/maintenance operation was active silently rewrote the
+  recovery state (operation id, progress, fingerprint), after which the UI
+  deadlocked: migration refused ("maintenance active") and abandon refused
+  ("no operation waiting"). Reconfiguration is now refused while the
+  operation is unresolved, with the supported resolution paths (activate
+  and restart, or explicit abandon) named in the message.
+- **Installer/CLI upgrade overwrite-defense self-match.** The defense
+  matched any process merely mentioning the payload path — including the
+  installer's own invoking shell — falsely blocking installation. Only
+  genuine occupancy (executable, script or working directory inside the
+  payload tree) now triggers the refusal; regression coverage proves both
+  the false-positive case and the positive protection case.
+
+- **Ingestion discarded parsed results (critical data-correctness).** The
+  CI ingestion API parsed junit XML then discarded the parse — every
+  ingested execution stayed a QUEUED/NONE husk, leaving Reports tables
+  and charts empty despite successful pushes. Ingestion now materializes
+  exactly like the import-confirm path. (0166f67f)
+
+- **Report rollup watermark lost backfilled/delayed pushes.** The
+  watermark advanced by junit build-time, not arrival-time — any CI
+  result finishing earlier than the current watermark (backfills,
+  delayed agents) was permanently invisible to reports. Fixed with an
+  inclusive watermark rewind wired into both backfill-capable write
+  paths; same-timestamp boundary loss (random hex ids losing the
+  ordering coin flip) fixed in the same change set. (d1b438a7, b7d0513f)
+
+- **Operational Logs 500 on create_all-initialized instances.** logs.py
+  was never imported by the application factory, so the table silently
+  never existed outside migration-built installs. (c40cbc39)
+
+- **sso_mapping validated against a stale role list** missing the `po`
+  role and carrying the nonexistent `viewer` — real cross-slice defect
+  found via the new SSO admin UI. (5d17f7bf)
+
+- **Ingest client: `--help` crashed with IndexError** when the positional
+  arg was absent; added `--system/--job/--build` manual overrides so
+  provenance detection is no longer env-only. (59069966)
+
+- **external_identities.user_id was String(32) referencing Integer
+  users.id** — sqlite-tolerated, fatal on PostgreSQL (both 13 and 18):
+  the migration chain could not complete on PG at all. Corrected to
+  Integer in migration and model; pre-fix sqlite divergence documented
+  as intentional in docs/postgresql-support-policy.md. (73178084)
+
+- **Frozen `toctl web` never started the public HTTPS tier** — the
+  Cheroot frontend lived only in wsgi.py's __main__, so a frozen
+  installed package was unreachable by any browser. Serving logic
+  extracted to frontend.serve_production() shared by both entry points.
+  (b3a391ea)
+
+- **Frozen install dropped `--https-port`** — printed in the success URL
+  but never written to web.env, silently reverting custom-port installs
+  to 443. Now persisted like the legacy installer. (0b9a81da)
+
+- **Backup creation poisoned its own transaction on PostgreSQL.** The
+  alembic-revision probe inside the backup payload builder swallowed
+  errors with a bare except — harmless on SQLite, but on PostgreSQL any
+  probe failure aborts the whole transaction, so every subsequent
+  statement in the backup request failed with InFailedSqlTransaction
+  and no .tobackup could be created. The probe now runs inside a
+  savepoint so failure rolls back only itself.
+
+- **Runner capacity could be over-subscribed on PostgreSQL (critical
+  concurrency).** The atomic assignment/claim conditional UPDATEs
+  evaluate their active-count subquery against a statement-start
+  snapshot under READ COMMITTED: two dispatchers racing one remaining
+  slot on different executions both counted zero active and both won,
+  then deadlocked each other's launch claims. SQLite's single-writer
+  lock had serialized the statements and masked this entirely. Capacity
+  admission now locks the runner row FOR UPDATE first, so the loser
+  waits for the winner's commit and re-evaluates against committed
+  state; verified by the multi-process contention suite passing on
+  PostgreSQL 18.
+
+- **Frozen installer never shipped the worker-download assets.**
+  `toctl install` copied only app/, 3rdparty/ and deploy/ — packaging/
+  (Windows worker installer, Linux worker tarball, corresponding
+  sources) never reached installed payloads, so the Admin-UI worker
+  download rendered the not-bundled state on every frozen install.
+
+- **Packaging asset resolution was not layout-aware.** The download
+  routes looked for packaging/ only beside the application package —
+  correct for source-tree installs, never correct for the frozen
+  onedir layout (app/_internal/testorchestrator). Resolution now
+  searches upward through the install-layout candidates.
+
+- **PostgreSQL verification-fixture portability, batch 2.** Report
+  serving, secret-scope acceptance, reporting-labs and setup-readiness
+  fixtures seed real parent project/runner rows instead of dangling
+  identifiers PostgreSQL rightfully rejects; inherently sqlite-scoped
+  tests (raw sqlite3 driver concurrency semantics, sqlite-file update
+  backup requirements, sqlite-file migration inspection) are honestly
+  classified sqlite_only and skip in PG verification mode rather than
+  being rewritten to fake portability.
+
+- **PostgreSQL verification harness lifecycle.** Per-test PostgreSQL schemas
+  now model the SQLite database-file semantics correctly: restarting an app
+  on the same test database preserves data, using a different test database
+  name isolates it, and independent worker subprocesses can attach to the
+  intended shared test schema instead of dropping it underneath the parent.
+  Test engines are explicitly disposed and per-test schemas are cleaned up
+  after use, preventing the hundreds of idle PostgreSQL backends and schema
+  leakage that OOM-killed the PG18 verification cluster. SQLite behavior is
+  unchanged.
+
+- **PostgreSQL migration-evidence portability.** Migration regression tests
+  no longer bypass the application database with SQLite-only file engines,
+  SQLite PRAGMA inspection, URI filename parsing, or integer boolean binds.
+  The same migration checks now run dialect-correctly on SQLite and
+  PostgreSQL; verified focused batches pass on both backends.
+
+- **Execution-target removal on foreign-key-enforcing backends.** Removing a
+  runner after its active work finished now dissociates the terminal execution
+  rows that reference it before deleting the target, so PostgreSQL enforcement
+  no longer makes completed history an accidental permanent block. Active
+  executions still block removal exactly as before.
+
+- **PostgreSQL verification-fixture portability.** Regression fixtures that
+  previously inserted dangling runner/project/schedule identifiers under
+  SQLite now seed real parent rows; schedule-fire failure injection uses a
+  valid target with an injected dispatch failure; timestamp assertions
+  normalize aware/naive storage representations; operational-log tail requests
+  URL-encode timezone-aware ISO instants; and concurrent creation of the
+  intentionally shared multi-process PostgreSQL schema treats duplicate-schema
+  races as success. The focused 17-test batch covering these cases passes on
+  both SQLite and PostgreSQL 18.
+
+
+- **Windows embedded Buildbot workers now ship a complete pywin32 runtime.**
+  The Windows package bundles the declared pywin32 dependency and exposes its
+  `win32` module directories to the embedded Python runtime. The installer
+  verifies `win32api`, `win32service`, `win32event`, `pywintypes`, and
+  `pythoncom` using the packaged interpreter during installation, preventing a
+  web/master-only installation whose embedded workers silently cannot start.
+
+- **Windows controller and worker execution-path corrections.** Windows SSH
+  dispatcher steps now use Windows command syntax, POSIX probe bytes are not
+  mangled by Windows text translation, artifact collection preserves independent
+  worker output, and evidence download paths are contained to the intended
+  artifact archive. These corrections affect only the execution/packaging paths;
+  no public execution-state format was changed.
+
+- **Framework project-root execution corrected for Python frameworks.** pytest,
+  pytest-bdd, and behave executions now run from the configured framework
+  project root rather than the bare repository checkout, matching discovery.
+  Nested project roots containing spaces or non-ASCII characters are supported.
+  Postman/Bruno had the same correction earlier in this release series.
+
+- **Local non-KRE framework runtimes can complete execution readiness.** The
+  readiness probe is no longer incorrectly restricted to remote runners, so a
+  valid local pytest/behave-style runtime can reach `ready-execution` through
+  the normal validation flow.
+
+- **Runner-capacity edits now synchronize generated Buildbot configuration.**
+  Changing a runner's maximum slot count through the portal updates the
+  generated worker target configuration, preventing stale capacity from being
+  enforced after the edit.
+
+- **Application logging is preserved across migrations and frontend startup.**
+  Alembic migration execution no longer displaces application logger
+  configuration, and installed frontend startup keeps migration/runtime logs
+  available for troubleshooting.
+
+- **LDAP/Active Directory production corrections.** Directory discovery now
+  uses the configured provider connection settings, LDAPS certificate and
+  hostname validation remain enforced, and unreachable-directory connection
+  attempts are bounded so an outage produces a timely authentication failure
+  instead of an unbounded wait. Positive authentication, directory search,
+  least-privilege bind use, group-to-role mapping, disabled-account and
+  wrong-password rejection, unknown-CA/hostname-mismatch rejection, and outage
+  recovery were acceptance-tested through the Linux product path.
+
+### Installation, upgrade, and compatibility notes
+
+- The Windows installer remains **unsigned**. Windows SmartScreen or
+  unknown-publisher warnings are expected; verify the published SHA-256 before
+  installation rather than disabling operating-system protections.
+- Linux and Windows installers preserve existing configuration and secrets
+  during supported replacement installation. The installer refuses unsafe
+  downgrade/replacement when the active database cannot be assessed.
+- Buildbot 4.3.0 corresponding-source archives accompany both platform
+  packages because worker components are bundled for portal-side download.
+- PostgreSQL support remains constrained by the documented database support
+  policy; do not treat development or acceptance verification as a blanket
+  guarantee for every production topology.
+- The login redesign is deferred to 2.8.1 and is not part of this release.
+
+### Known limitations
+
+- Windows-hosted LDAP/LDAPS smoke is an accepted coverage gap for this release;
+  it is not claimed as passed. AD/LDAPS acceptance was performed through the
+  final-source Linux product path against an isolated Active Directory fixture.
+- Installed behave acceptance was performed on Linux. Windows behave execution
+  is not claimed as release acceptance evidence.
+
+
+### Documentation
+
+- **PostgreSQL application-database audit started.** Documented the existing
+  `TO_DATABASE_URI` entry point, SQLite-specific JSON/locking/updater risks,
+  migration verification requirements, and the unresolved owner-approved
+  driver dependency decision. PostgreSQL is not yet a supported production
+  database option and no driver dependency was added.
+
+- **PostgreSQL portability fixes without new dependencies.** SQLite-specific
+  database code now uses dialect-aware helpers: JSON extraction compiles to
+  SQLite `json_extract` or PostgreSQL JSONB operators according to the active
+  dialect; schedule claiming recognizes PostgreSQL lock SQLSTATEs in addition
+  to SQLite locked/busy text; the updater rejects non-SQLite application
+  databases with a clear unsupported-backup error instead of treating the
+  connection URI as a filename; datetime window binds use naive UTC on SQLite
+  and aware UTC on `timestamptz` across reports, dispatch, schedules, log
+  export, and API filters. Verification is static/dialect-level only — no
+  PostgreSQL server was available, and live verification remains required
+  before PostgreSQL can be claimed as supported.
+
+
+
+### Dependencies
+- Upgraded for 2.8.0 (security/bug-fix currency; validated on sqlite +
+  PostgreSQL matrices, SAML/SSO negative paths, offline install,
+  Windows payload build): certifi 2026.10.23→2026.11.20,
+  charset-normalizer 3.5.2→3.5.3, boto3/botocore 1.44.10→1.44.18,
+  dulwich 1.2.21→1.2.22, fonttools 4.68.0→4.69.1,
+  SQLAlchemy 2.1.8→2.1.9, argon2-cffi-bindings 26.1.0→26.2.0,
+  lxml 6.1.3→6.2.1, plotly 7.1.0→7.2.0, psycopg 3.2.13→3.3.9,
+  cryptography 50.0.2→51.0.0, authlib 1.9.10→1.9.11,
+  signxml 5.3.1→5.4.0 (additive upstream ML-DSA support; no change to
+  the validation paths in use — post-quantum work itself remains
+  deferred post-2.8.0).
+- Held back with concrete reasons: paramiko 3.5.1 (4.x/5.x remove
+  DSSKey — the agentless key-loading chain accepts legacy DSA-target
+  keys; support is not dropped silently — and pull in invoke as a new
+  core dependency), python-dateutil 2.9.0.post0 (botocore 1.44.18
+  pins python-dateutil<3.0.0 — hard incompatibility), joserfc 1.8.0
+  already current.
+
 ## [2.7.0] — 2026-11-27
 
 Released on `main` from the merged repository-discovery branch.

@@ -374,6 +374,77 @@ def _xml_root(path):
     return None, "malformed: empty"
 
 
+
+def _apply_removal_policy(rows, sha: str) -> dict:
+    """Explicit removed-item policy (defect #10): rows that vanished from
+    the source are NEVER blanket-deleted. Rows referenced by collection
+    entries are preserved — identity and membership intact — but marked
+    non-selectable (never apparently executable) and annotated; rows with
+    no references are deleted outright. No collection entry is ever
+    removed here, and no cascade is added: preservation is the policy."""
+    from .execution import CollectionEntry
+    out = {"preserved": 0, "deleted": 0}
+    if not rows:
+        return out
+    ids = [r.id for r in rows]
+    referenced = set(
+        x for (x,) in db.session.query(CollectionEntry.repo_item_id)
+        .filter(CollectionEntry.repo_item_id.in_(ids)).all())
+    for r in rows:
+        if r.id in referenced:
+            r.selectable = False
+            marker = f"removed-from-source@{sha[:12]}"
+            if marker not in (r.warnings or ""):
+                r.warnings = ((r.warnings or "") + " " + marker).strip()
+            out["preserved"] += 1
+        else:
+            db.session.delete(r)
+            out["deleted"] += 1
+    return out
+
+
+def _reconcile_scope(binding, scope_rows, new_items, sha: str,
+                     key_fields) -> dict:
+    """Key-based reconciliation within one discovery scope: unchanged
+    rows keep their id (collection references survive), new rows are
+    inserted, removed rows go through the explicit removal policy.
+    Returns counts; caller commits. Never touches rows outside the
+    given scope — one framework's discovery cannot delete another's."""
+    existing = {}
+    for row in scope_rows:
+        key = tuple(getattr(row, f) or "" for f in key_fields)
+        existing[key] = row
+    seen = set()
+    added = kept = 0
+    rows = []
+    for it in new_items:
+        key = tuple(getattr(it, f) or "" for f in key_fields)
+        seen.add(key)
+        row = existing.get(key)
+        if row is None:
+            row = it                  # transient row built by caller
+            db.session.add(row)
+            added += 1
+        else:
+            kept += 1
+            # update in place from the freshly built transient values;
+            # unset constructor attributes read back as None on the
+            # transient object — never overwrite a real value with those
+            for f in ("sha", "name", "parent", "dynamic", "members_json",
+                      "warnings", "kind", "path"):
+                v = getattr(it, f)
+                if v is not None:
+                    setattr(row, f, v)
+            row.selectable = True     # resurrection clears removal marking
+        row.sha = sha
+        rows.append(row)
+    removed = [r for k, r in existing.items() if k not in seen]
+    pol = _apply_removal_policy(removed, sha)
+    return {"rows": rows, "added": added, "kept": kept,
+            "removed_preserved": pol["preserved"],
+            "removed_deleted": pol["deleted"]}
+
+
 def discover_project(binding, sha: str = "") -> dict:
     """Typed inventory discovery under the selected Katalon project
     root — .prj root detection, .tc cases, suites vs collections by
@@ -492,8 +563,27 @@ def discover_project(binding, sha: str = "") -> dict:
             db.session.commit()
             out["stale_skip"] = True
             return out
-        DiscoveredItem.query.filter_by(binding_id=binding.id).delete()
-        db.session.add_all(items)
+        # Scoped reconciliation (defect #10): only the rows THIS
+        # discovery owns — the binding-level .prj inventory, never any
+        # framework project's rows. Unchanged rows keep identity so
+        # collection references survive; removals follow the explicit
+        # preservation policy.
+        scope = [r for r in DiscoveredItem.query.filter_by(
+            binding_id=binding.id).all()
+            if r.framework_project_id is None]
+        rec = _reconcile_scope(binding, scope, items, sha,
+                               ("kind", "path"))
+        if rec["removed_preserved"] or rec["removed_deleted"]:
+            out["warnings"].append(
+                f"{rec['removed_preserved'] + rec['removed_deleted']} "
+                "previously discovered item(s) no longer exist: "
+                f"{rec['removed_preserved']} preserved non-selectable "
+                "(collection-referenced), "
+                f"{rec['removed_deleted']} deleted (unreferenced)")
+        out["added"] = rec["added"]
+        out["kept"] = rec["kept"]
+        out["removed_preserved"] = rec["removed_preserved"]
+        out["removed_deleted"] = rec["removed_deleted"]
         binding.discovered_sha = sha
         binding.discovery_status = ("ok" if items else "none")
         binding.discovery_error = ""
@@ -503,7 +593,12 @@ def discover_project(binding, sha: str = "") -> dict:
         return out
     except Exception as exc:
         # Failed discovery: keep prior inventory, mark stale — never
-        # erase the last good set.
+        # erase the last good set. Roll back FIRST: when the failure was
+        # itself a database error the transaction is poisoned, and
+        # recording the error inside it would fail too — silently
+        # concealing the failure behind a successful-looking sync.
+        db.session.rollback()
+        binding = db.session.get(type(binding), binding.id)
         binding.discovery_status = "failed"
         binding.discovery_error = str(exc)[:512]
         db.session.commit()
@@ -571,14 +666,17 @@ def sync_framework_project(fp, binding, sha: str = "") -> dict:
             row.sha = sha
             rows.append(row)
         removed = [r for k, r in existing.items() if k not in seen]
-        for r in removed:
-            db.session.delete(r)
+        pol = _apply_removal_policy(removed, sha)
         out["removed"] = len(removed)
+        out["removed_preserved"] = pol["preserved"]
+        out["removed_deleted"] = pol["deleted"]
         if removed:
             out["warnings"].append(
                 f"{len(removed)} previously discovered item(s) no "
-                "longer exist — saved selections referencing them "
-                "are stale")
+                "longer exist — stale selections: "
+                f"{pol['preserved']} preserved non-selectable "
+                "(collection-referenced), "
+                f"{pol['deleted']} deleted (unreferenced)")
         fp.discovery_status = "ok" if rows else "none"
         fp.discovery_error = ""
         fp.discovery_warnings_json = json.dumps(res.warnings)[:4096]
@@ -591,6 +689,8 @@ def sync_framework_project(fp, binding, sha: str = "") -> dict:
         out["effective"] = res.effective
         return out
     except Exception as exc:
+        db.session.rollback()      # same poisoned-transaction defense
+        fp = db.session.get(type(fp), fp.id)
         fp.discovery_status = "failed"
         fp.discovery_error = str(exc)[:512]
         fp.discovery_warnings_json = json.dumps([str(exc)])[:4096]
@@ -638,13 +738,31 @@ def request_native_collection(fp, binding, runtime,
     return ex
 
 
-def apply_native_inventory(ex, collect_path) -> dict:
+def apply_native_inventory(ex, collect_path, outcome_rc=None) -> dict:
     """Reconcile Reports/collect.json into the framework project's
     inventory: native items get exact selectable node_ids; static
     candidates confirmed by collection are upgraded; rows not seen
     natively stay (static preview may cover things collection
     can't run). Records discovery provenance (sha + fingerprint +
-    adapter + method=native)."""
+    adapter + method=native).
+
+    Trust contract (successful-empty disposition): retirement of
+    vanished native rows requires an AUTHORITATIVE result — the
+    collector completed successfully AND reported completion
+    explicitly (``complete: true``, written atomically only after the
+    collection finished) AND the run's exit outcome (when available)
+    does not contradict success. Everything else — missing/malformed
+    output, partial files, absent completion metadata (older result
+    format), failed/interrupted collection — preserves the last known
+    inventory and records an actionable failure. Compatibility policy:
+    collector scripts are staged from this same payload at run time
+    (producer/consumer versions cannot skew within a deployment), so
+    legacy-format results are treated as untrusted wholesale — no
+    mutation at all, destructive or otherwise.
+    Attempt freshness is structural: ingestion reads only the
+    per-attempt artifact directory of this execution, so output from
+    an earlier attempt can never authorize retirement in a later one.
+    """
     from .execution import DiscoveredItem, FrameworkProject
     from .discovery import fingerprint
     rc = (ex.snapshot().get("run_config") or {})
@@ -657,6 +775,9 @@ def apply_native_inventory(ex, collect_path) -> dict:
         return {"error": f"collect.json unreadable: {exc}"}
     items = doc.get("items") or []
     warnings = doc.get("warnings") or []
+    complete = doc.get("complete") is True
+    outcome_failed = outcome_rc not in (0, None)
+    untrusted = (not complete) or outcome_failed
     # Collectors emit paths relative to the framework project root
     # (their exec cwd). Inventory paths are REPO-relative like static
     # discovery ('jest/smoke.test.js') — re-prefix the project root
@@ -681,6 +802,26 @@ def apply_native_inventory(ex, collect_path) -> dict:
         db.session.commit()
         return {"items": 0, "added": 0, "upgraded": 0,
                 "warnings": warnings, "noop": True}
+    if untrusted:
+        # Never an authoritative empty inventory: preserve every row,
+        # surface an actionable failure. Absent completion metadata is
+        # never interpreted as successful completion.
+        reason = []
+        if outcome_failed:
+            reason.append(f"collector exited with status {outcome_rc}")
+        if not complete:
+            reason.append("result lacks authoritative completion "
+                          "evidence (missing or legacy format)")
+        fp.discovery_status = "failed"
+        fp.discovery_error = ("collection result not trustworthy — "
+                              + " and ".join(reason)
+                              + "; inventory preserved, re-run "
+                                "collection")[:512]
+        fp.discovery_warnings_json = json.dumps(warnings)[:4096]
+        fp.discovery_at = utcnow()
+        db.session.commit()
+        return {"items": 0, "added": 0, "upgraded": 0, "retired": 0,
+                "untrusted": True, "warnings": warnings}
     sha = ex.source_sha or ""
     fp.discovery_fingerprint = fingerprint(fp)
     existing = {(i.kind, i.path, i.name): i for i in
@@ -712,15 +853,38 @@ def apply_native_inventory(ex, collect_path) -> dict:
         row.fingerprint = fp.discovery_fingerprint
         row.sha = sha
         row.item_type = "native"
-    fp.discovery_status = "ok" if items else "failed"
-    fp.discovery_error = "" if items else "; ".join(
-        warnings)[:512] or "collection produced no items"
+    # Retirement pass (defect #12): rows previously validated by native
+    # collection whose backing test is absent from this collection
+    # become non-selectable with a removal annotation — otherwise stale
+    # inventory stays apparently executable indefinitely (the static
+    # binding-scope reconciliation never covers framework rows). Rows
+    # never natively validated (item_type unset / static candidates)
+    # are untouched: they were never executable. Resurrection is free:
+    # a returning test re-matches by key above and is re-marked
+    # selectable in the same merge.
+    seen = {(it.get("kind", ""), it.get("path", ""), it.get("name", ""))
+            for it in items}
+    retired = 0
+    # Authoritative results only reach this point (untrusted results
+    # returned above) — including the authoritative EMPTY result: the
+    # final removed test must retire like any other disappearance.
+    if True:
+        for key, row in existing.items():
+            if key in seen or row.item_type != "native"                     or not row.selectable:
+                continue
+            row.selectable = False
+            row.warnings = ("removed from native collection — no longer "
+                            "present in the source repository")[:512]
+            retired += 1
+    fp.discovery_status = "ok"
+    fp.discovery_error = ""
     fp.discovery_warnings_json = json.dumps(warnings)[:4096]
     fp.discovery_at = utcnow()
     fp.discovered_sha = sha
     db.session.commit()
     return {"items": len(items), "added": added,
-            "upgraded": upgraded, "warnings": warnings}
+            "upgraded": upgraded, "retired": retired,
+            "warnings": warnings}
 
 
 # ---------- report publication + synchronized deletion ----------

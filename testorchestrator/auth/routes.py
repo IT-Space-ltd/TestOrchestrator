@@ -8,6 +8,34 @@ from . import auth_bp
 from .forms import AccountForm, ChangePasswordForm, LoginForm
 
 
+
+def _enabled_sso_providers():
+    """Enabled SSO providers for the login page. On fresh/pre-migration
+    instances the table does not exist yet — no provider can be configured
+    then either, so an empty list is the honest answer and /login must
+    still render (it is the recovery path for everything else).
+
+    ONLY the missing-table shape degrades to an empty list. A live
+    database failure (connection loss, permission error, corruption)
+    must surface loudly — silently rendering 'no providers' in that
+    case would hide every SSO user's login path behind a wrong but
+    innocent-looking page."""
+    import sqlalchemy.exc as _saexc
+    try:
+        from ..sso import SsoProvider
+        return SsoProvider.query.filter_by(enabled=True).all()
+    except _saexc.OperationalError as exc:
+        msg = str(exc).lower()
+        if "no such table" in msg or "undefinedtable" in msg or \
+                "does not exist" in msg:
+            return []
+        raise
+    except _saexc.ProgrammingError as exc:
+        # postgresql undefined-table surfaces as ProgrammingError
+        if "does not exist" in str(exc).lower():
+            return []
+        raise
+
 def _licence_unsupported() -> bool:
     """Informational flag for the login notice. Never fails closed on
     access — a status error shows the notice and keeps login usable."""
@@ -35,7 +63,8 @@ def login():
             )
             return render_template(
                 "auth/login.html", form=form,
-                licence_unsupported=_licence_unsupported()), 429
+                licence_unsupported=_licence_unsupported(),
+                sso_providers=_enabled_sso_providers()), 429
 
         user = User.query.filter_by(username=username).first()
         if user and user.is_active and user.check_password(form.password.data):
@@ -56,7 +85,8 @@ def login():
 
     return render_template(
         "auth/login.html", form=form,
-        licence_unsupported=_licence_unsupported())
+        licence_unsupported=_licence_unsupported(),
+        sso_providers=_enabled_sso_providers())
 
 
 @auth_bp.route("/logout", methods=["POST"])

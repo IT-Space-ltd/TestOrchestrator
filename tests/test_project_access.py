@@ -257,9 +257,14 @@ def test_schedule_created_runs_blocked_after_creator_revoked(app, env):
     unowned system work."""
     rid, rtid = _runner_runtime(app)
     with app.app_context():
+        from testorchestrator.execution import Schedule
+        sched = Schedule(project_id=env["p1"], name="sched-x",
+                         target_type="suite", suite_id=env["s1"],
+                         kind="once", created_by="ta")
+        db.session.add(sched); db.session.flush()
         ex = d.create_execution(
             "ta", db.session.get(Suite, env["s1"]),
-            run_config={"runtime_id": rtid}, schedule_id="sched-x")
+            run_config={"runtime_id": rtid}, schedule_id=sched.id)
         _user("ta").set_assigned_projects([])
         db.session.commit()
         d.run_execution(ex.id)

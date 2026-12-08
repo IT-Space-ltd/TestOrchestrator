@@ -1,0 +1,481 @@
+{% extends "base.html" %}
+{% block title %}Reports · TestOrchestrator{% endblock %}
+{% block content_class %}content-wide{% endblock %}
+{% block content %}
+<h1>Reports</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+<p class="muted">Build and export report previews. PDF, DOCX and XLSX exports are available.</p>
+<form method="get" class="filter-bar card">
+  {% if active_definition %}<input type="hidden" name="definition_id" value="{{ active_definition.id }}">{% endif %}
+  <div class="field"><label for="report_type">Report type</label>
+    <select name="report_type" id="report_type">
+      <option value="execution-summary" {% if report_type=='execution-summary' %}selected{% endif %}>Execution summary</option>
+      <option value="trends" {% if report_type=='trends' %}selected{% endif %}>Pass-rate and duration trends</option>
+      <option value="failures" {% if report_type=='failures' %}selected{% endif %}>Top failing and flaky tests</option>
+      <option value="failure-analysis" {% if report_type=='failure-analysis' %}selected{% endif %}>Failure analysis by error kind</option>
+      <option value="schedule-reliability" {% if report_type=='schedule-reliability' %}selected{% endif %}>Schedule reliability</option>
+      <option value="utilization" {% if report_type=='utilization' %}selected{% endif %}>Runner/runtime utilization</option>
+      <option value="target-results" {% if report_type=='target-results' %}selected{% endif %}>Plan/suite/collection results</option>
+      <option value="framework-comparison" {% if report_type=='framework-comparison' %}selected{% endif %}>Framework comparison</option>
+      <option value="traceability" {% if report_type=='traceability' %}selected{% endif %}>Release traceability</option>
+      <option value="comparison" {% if report_type=='comparison' %}selected{% endif %}>Side-by-side filter comparison</option>
+      <option value="custom" {% if report_type=='custom' %}selected{% endif %}>Custom report builder</option>
+      {% if current_user.role.value == 'admin' %}<option value="audit-compliance" {% if report_type=='audit-compliance' %}selected{% endif %}>Admin audit and compliance</option>{% endif %}
+    </select></div>
+  <div class="field"><label for="project_id">Project</label>
+    <select name="project_id" id="project_id"><option value="">All visible projects</option>
+      {% for p in projects %}<option value="{{ p.id }}" {% if filters.get('project_id')==p.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="days">Period days</label>
+    <input type="number" min="1" max="365" name="days" id="days" value="{{ filters.get('days',30) }}"></div>
+  <div class="field"><label for="from_date">Custom from</label>
+    <input type="date" name="from_date" id="from_date" value="{{ filters.get('from_date','') }}"></div>
+  <div class="field"><label for="to_date">Custom to</label>
+    <input type="date" name="to_date" id="to_date" value="{{ filters.get('to_date','') }}"></div>
+  <div class="field"><label for="framework">Framework</label>
+    <select name="framework" id="framework"><option value="">All frameworks</option>
+      {% for value,label in frameworks %}<option value="{{ value }}" {% if filters.get('framework')==value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      <option value="unknown" {% if filters.get('framework')=='unknown' %}selected{% endif %}>Unknown / unattributed</option>
+    </select></div>
+  <div class="field"><label for="outcome">Outcome</label>
+    <select name="outcome" id="outcome"><option value="">All</option>
+      {% for o in outcomes %}<option value="{{ o }}" {% if filters.get('outcome')==o %}selected{% endif %}>{{ o }}</option>{% endfor %}
+    </select></div>
+  {% set adv_keys = ("framework_project_id","suite_id","plan_id","collection_key","tags","state","runner_id","runtime_id","schedule_id","trigger","environment","release_id","user","source_ref","source_sha") %}
+  {% set advns = namespace(count=0) %}
+  {% for k in adv_keys %}{% if filters.get(k) %}{% set advns.count = advns.count + 1 %}{% endif %}{% endfor %}
+  <details class="advanced-filters"{% if advns.count %} open{% endif %}>
+    <summary>More filters{% if advns.count %} — {{ advns.count }} active{% endif %}</summary>
+    <div class="adv-groups">
+      <div class="adv-group"><span class="adv-caption">Test selection</span><div class="adv-fields">
+        <div class="field"><label for="framework_project_id">Framework project</label>
+    <select name="framework_project_id" id="framework_project_id"><option value="">All framework projects</option>
+      {% for fp in framework_projects %}<option value="{{ fp.id }}" {% if filters.get('framework_project_id')==fp.id %}selected{% endif %}>{{ fp.name }} ({{ fp.framework }})</option>{% endfor %}
+    </select></div>
+        <div class="field"><label for="suite_id">Suite</label>
+    <select name="suite_id" id="suite_id"><option value="">All visible suites</option>
+      {% for s in suites %}<option value="{{ s.id }}" {% if filters.get('suite_id')==s.id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+    </select></div>
+        <div class="field"><label for="plan_id">Plan</label>
+    <select name="plan_id" id="plan_id"><option value="">All visible plans</option>
+      {% for p in plans %}<option value="{{ p.id }}" {% if filters.get('plan_id')==p.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+    </select></div>
+        <div class="field"><label for="collection_key">Collection</label>
+    <select name="collection_key" id="collection_key"><option value="">All repository collections</option>
+      {% for c in collections %}<option value="{{ c.value }}" {% if filters.get('collection_key')==c.value %}selected{% endif %}>{{ c.name }} · {{ c.path }} · {{ c.framework }}</option>{% endfor %}
+    </select></div>
+        <div class="field"><label for="tags">Tags</label>
+    <input type="text" name="tags" id="tags" maxlength="256"
+           value="{{ filters.get('tags','') }}"
+           placeholder="comma-separated; all must match"
+           title="Matches immutable tags captured in repository-target execution snapshots. Legacy rows without snapshot tags do not match."></div>
+      </div></div>
+      <div class="adv-group"><span class="adv-caption">Execution context</span><div class="adv-fields">
+        <div class="field"><label for="state">State</label>
+    <select name="state" id="state"><option value="">All</option>
+      {% for s in states %}<option value="{{ s }}" {% if filters.get('state')==s %}selected{% endif %}>{{ s }}</option>{% endfor %}
+    </select></div>
+        <div class="field"><label for="runner_id">Runner</label>
+    <select name="runner_id" id="runner_id"><option value="">All visible runners</option>
+      {% for r in runners %}<option value="{{ r.id }}" {% if filters.get('runner_id')==r.id %}selected{% endif %}>{{ r.name }}</option>{% endfor %}
+    </select></div>
+        <div class="field"><label for="runtime_id">Runtime</label>
+    <select name="runtime_id" id="runtime_id"><option value="">All visible runtimes</option>
+      {% for r in runtimes %}<option value="{{ r.id }}" {% if filters.get('runtime_id')==r.id %}selected{% endif %}>{{ r.name }} ({{ r.runtime_kind }})</option>{% endfor %}
+    </select></div>
+        <div class="field"><label for="schedule_id">Schedule</label>
+    <select name="schedule_id" id="schedule_id"><option value="">All visible schedules</option>
+      {% for s in schedules %}<option value="{{ s.id }}" {% if filters.get('schedule_id')==s.id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+    </select></div>
+        <div class="field"><label for="trigger">Trigger origin</label>
+    <select name="trigger" id="trigger"><option value="">All origins</option>
+      {% for trig in ("manual", "schedule", "api", "unknown") %}
+      <option value="{{ trig }}" {% if filters.get('trigger')==trig %}selected{% endif %}>{% if trig == 'unknown' %}Unknown / legacy{% else %}{{ trig|capitalize }}{% endif %}</option>
+      {% endfor %}
+    </select></div>
+        <div class="field"><label for="environment">Environment</label>
+    <input type="text" name="environment" id="environment" value="{{ filters.get('environment','') }}"></div>
+      </div></div>
+      <div class="adv-group"><span class="adv-caption">Provenance</span><div class="adv-fields">
+        <div class="field"><label for="release_id">Release</label>
+    <select name="release_id" id="release_id"><option value="">All visible releases</option>
+      {% for r in releases %}<option value="{{ r.id }}" {% if filters.get('release_id')==r.id %}selected{% endif %}>{{ r.name }}</option>{% endfor %}
+    </select></div>
+        <div class="field"><label for="user">User</label>
+    <input type="text" name="user" id="user" value="{{ filters.get('user','') }}" placeholder="created-by username"></div>
+        <div class="field"><label for="source_ref">Source ref</label>
+    <input type="text" name="source_ref" id="source_ref" value="{{ filters.get('source_ref','') }}"></div>
+        <div class="field"><label for="source_sha">Commit SHA</label>
+    <input type="text" name="source_sha" id="source_sha" value="{{ filters.get('source_sha','') }}"></div>
+      </div></div>
+    </div>
+  </details>
+  {% if report_type == 'custom' %}
+  <div class="field wide report-builder">
+    <h2>Custom report builder</h2>
+    <p class="muted"><small>Select up to 8 charts and data sections. Each selection reuses the scoped source report's counting semantics; select the matching data section when you need the table behind a chart. Admin audit sections are visible only to Admins.</small></p>
+    <div class="dash-2col">
+      {% for item in builder_section_options %}
+      <label class="check"><input type="checkbox" name="builder_section" value="{{ item.key }}" {% if item.key in builder_selected_sections %}checked{% endif %}> {{ item.title }} <span class="badge">{{ item.kind }}</span></label>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+  {% if report_type == 'comparison' %}
+  <div class="field wide comparison-builder">
+    <h2>Comparison filter sets</h2>
+    <p class="muted"><small>Build each set from structured dimension/value rows. Ids can be pasted from the visible option labels below; unsupported or duplicate dimensions are dropped server-side and disclosed above. At most 16 rows per set are read.</small></p>
+    <div class="dash-2col">
+{% for prefix,label,rows in (("a", "Set A", comparison_rows_a), ("b", "Set B", comparison_rows_b)) %}
+      <section class="card"><h3>{{ label }}</h3>
+        {% if comparison_dropped[prefix] %}
+        <p class="notice warning" data-filter-dropped="{{ prefix }}">Dropped unsupported or duplicate filter rows: {{ comparison_dropped[prefix] | join(", ") }} — the report below reflects only the rows shown here.</p>
+        {% endif %}
+        <table class="data-table"><thead><tr><th>Dimension</th><th>Value</th><th></th></tr></thead>
+        <tbody data-filter-rows="{{ prefix }}">
+          {% for row in rows %}<tr class="filter-row">
+            <td><select name="{{ prefix }}_key" data-filter-key>
+              <option value="">Choose dimension</option>
+              {% for key in comparison_keys %}<option value="{{ key }}" {% if row.key == key %}selected{% endif %}>{{ key }}</option>{% endfor %}
+            </select></td>
+            <td><input type="text" name="{{ prefix }}_value" data-filter-value maxlength="1024" value="{{ row.value }}"></td>
+            <td><button class="button ghost sm" type="button" data-remove-filter>Remove</button></td>
+          </tr>{% endfor %}
+        </tbody></table>
+        <button class="button secondary sm" type="button" data-add-filter="{{ prefix }}">Add filter row</button>
+      </section>
+      {% endfor %}
+    </div>
+    <datalist id="cmp-values-none"></datalist>
+    <datalist id="cmp-values-project_id">{% for p in projects %}<option value="{{ p.id }}" label="{{ p.name }}">{% endfor %}</datalist>
+    <datalist id="cmp-values-suite_id">{% for x in suites %}<option value="{{ x.id }}" label="{{ x.name }}">{% endfor %}</datalist>
+    <datalist id="cmp-values-plan_id">{% for x in plans %}<option value="{{ x.id }}" label="{{ x.name }}">{% endfor %}</datalist>
+    <datalist id="cmp-values-runner_id">{% for x in runners %}<option value="{{ x.id }}" label="{{ x.name }}">{% endfor %}</datalist>
+    <datalist id="cmp-values-runtime_id">{% for x in runtimes %}<option value="{{ x.id }}" label="{{ x.name }} ({{ x.runtime_kind }})">{% endfor %}</datalist>
+    <datalist id="cmp-values-schedule_id">{% for x in schedules %}<option value="{{ x.id }}" label="{{ x.name }}">{% endfor %}</datalist>
+    <datalist id="cmp-values-release_id">{% for x in releases %}<option value="{{ x.id }}" label="{{ x.name }}">{% endfor %}</datalist>
+    <datalist id="cmp-values-framework_project_id">{% for x in framework_projects %}<option value="{{ x.id }}" label="{{ x.name }} ({{ x.framework }})">{% endfor %}</datalist>
+    <datalist id="cmp-values-collection_key">{% for x in collections %}<option value="{{ x.value }}" label="{{ x.name }} · {{ x.path }}">{% endfor %}</datalist>
+    <datalist id="cmp-values-state">{% for x in states %}<option value="{{ x }}">{% endfor %}</datalist>
+    <datalist id="cmp-values-outcome">{% for x in outcomes %}<option value="{{ x }}">{% endfor %}</datalist>
+    <datalist id="cmp-values-trigger"><option value="manual"><option value="schedule"><option value="api"><option value="unknown"></datalist>
+    <datalist id="cmp-values-framework">{% for value,label in frameworks %}<option value="{{ value }}" label="{{ label }}">{% endfor %}<option value="unknown" label="Unknown / unattributed"></datalist>
+  </div>
+  {% endif %}
+  <details class="filter-notes"><summary>How filtering works</summary>
+    <p class="muted"><small>Custom range uses local calendar days in your display timezone and overrides Period days when both dates are valid; maximum span 366 days. Framework attribution uses the immutable execution snapshot; framework-project filtering matches only executions created after that identity was snapshotted and never guesses overlapping historical roots. <strong>unknown</strong> trigger origin is an explicit legacy/unattributed bucket, not manual. Tag filters match only immutable snapshot tags; legacy repository-target rows without tag snapshots are disclosed and excluded from tag matches. Collection filtering uses the immutable binding/kind/path snapshot identity encoded in the selection value, not mutable inventory rows.</small></p>
+  </details>
+  <div class="form-actions"><button class="button" type="submit">Preview</button>
+    <button class="button secondary" type="submit" name="format" value="csv">Export CSV</button>
+    <button class="button secondary" type="button" data-export-pdf
+            data-export-url="{{ url_for('portal.export_report_pdf') }}"
+            data-csrf="{{ csrf_token_value }}">Export PDF</button>
+    <button class="button secondary" type="button" data-export-docx
+            data-export-url="{{ url_for('portal.export_report_docx') }}"
+            data-csrf="{{ csrf_token_value }}">Export DOCX</button>
+    <button class="button secondary" type="button" data-export-xlsx
+            data-export-url="{{ url_for('portal.export_report_xlsx') }}"
+            data-csrf="{{ csrf_token_value }}">Export XLSX</button>
+    <a class="button ghost" href="{{ url_for('portal.reports') }}">Clear</a></div>
+</form>
+<script src="{{ url_for('static', filename='js/report-export.js') }}" defer></script>
+
+<details class="card report-definitions"{% if my_report_definitions or shared_report_definitions or active_definition %} open{% endif %}>
+  <summary class="button secondary sm">Saved reports</summary>
+  <div class="saved-filter-grid">
+    {% if active_definition %}
+    <section class="card"><h2>Opened report: {{ active_definition.name }}</h2>
+      <p class="muted">Adjust filters in the report form, then update the saved definition. Project scoping is still enforced when the report runs.</p>
+      {% if active_definition.owner_username == current_user.username or current_user.role.value == 'admin' %}
+      <form method="post" action="{{ url_for('portal.update_report_definition', definition_id=active_definition.id) }}" class="inline-form">
+        {{ plain_form.csrf_token }}
+        <input type="hidden" name="config_json" value="{{ definition_config_json }}">
+        <button class="button secondary sm" type="submit">Update saved filters</button>
+      </form>
+      {% endif %}
+    </section>
+    {% endif %}
+    <form method="post" action="{{ url_for('portal.save_report_definition') }}" class="inline-form">
+      {{ plain_form.csrf_token }}
+      <input type="hidden" name="config_json" value="{{ definition_config_json }}">
+      <label for="definition_name">Save current report as</label>
+      <input type="text" id="definition_name" name="definition_name" maxlength="128" required>
+      <input type="text" name="description" maxlength="1000" placeholder="description (optional)">
+      <label for="definition_scope">Visibility</label>
+      <select id="definition_scope" name="scope">
+        <option value="private">Private to me (default)</option>
+        <option value="shared">Shared with all signed-in users</option>
+      </select>
+      <button class="button secondary sm" type="submit">Save report</button>
+    </form>
+    <p class="muted"><small>Shared means authenticated signed-in users only — never anonymous access. The viewer's project scope is evaluated when the report is opened; hidden projects remain hidden.</small></p>
+
+    <h2>My reports</h2>
+    {% if my_report_definitions %}
+    <table class="data-table"><thead><tr><th>Name</th><th>Type</th><th>Visibility</th><th>Description</th><th>Actions</th></tr></thead><tbody>
+      {% for rd in my_report_definitions %}<tr>
+        <td>{{ rd.name }}</td><td>{{ rd.report_type }}</td><td>{{ rd.scope }}</td><td>{{ rd.description }}</td>
+        <td><a class="button ghost sm" href="{{ url_for('portal.apply_report_definition', definition_id=rd.id) }}">Open</a>
+          <a class="button ghost sm" href="{{ url_for('portal.edit_report_definition', definition_id=rd.id) }}">Rename/edit</a>
+          <form method="post" action="{{ url_for('portal.duplicate_report_definition', definition_id=rd.id) }}" class="inline">
+            {{ plain_form.csrf_token }}<button class="button ghost sm" type="submit">Save a copy</button></form>
+          <form method="post" action="{{ url_for('portal.delete_report_definition', definition_id=rd.id) }}" class="inline" data-confirm="Delete this report definition?">
+            {{ plain_form.csrf_token }}<button class="button secondary sm" type="submit">Delete</button></form></td>
+      </tr>{% endfor %}
+    </tbody></table>
+    {% else %}<p class="muted">No private or shared reports owned by you yet.</p>{% endif %}
+
+    <h2>Shared reports</h2>
+    {% if shared_report_definitions %}
+    <table class="data-table"><thead><tr><th>Name</th><th>Type</th><th>Owner</th><th>Description</th><th>Actions</th></tr></thead><tbody>
+      {% for rd in shared_report_definitions %}<tr>
+        <td>{{ rd.name }}</td><td>{{ rd.report_type }}</td><td>{{ rd.owner_username }}</td><td>{{ rd.description }}</td>
+        <td><a class="button ghost sm" href="{{ url_for('portal.apply_report_definition', definition_id=rd.id) }}">Open</a>
+          <form method="post" action="{{ url_for('portal.duplicate_report_definition', definition_id=rd.id) }}" class="inline">
+            {{ plain_form.csrf_token }}<button class="button ghost sm" type="submit">Save a copy</button></form>
+          {% if current_user.role.value == 'admin' %}
+          <a class="button ghost sm" href="{{ url_for('portal.edit_report_definition', definition_id=rd.id) }}">Rename/edit</a>
+          <form method="post" action="{{ url_for('portal.delete_report_definition', definition_id=rd.id) }}" class="inline" data-confirm="Delete this report definition?">
+            {{ plain_form.csrf_token }}<button class="button secondary sm" type="submit">Delete</button></form>
+          {% endif %}</td>
+      </tr>{% endfor %}
+    </tbody></table>
+    {% else %}<p class="muted">No reports shared by other signed-in users.</p>{% endif %}
+  </div>
+</details>
+
+{% if report.truncated %}<p class="badge warn">Preview/export truncated to the latest {{ report.max_rows }} matching {% if report_type == 'execution-summary' %}executions{% else %}logical runs{% endif %}; the limit is disclosed rather than silently applied.</p>{% endif %}
+
+{% if report_type == 'trends' %}
+<p class="muted"><small>Counting: terminal logical runs resolved to their final attempt; case pass-rate is passed / (passed + failed + error), skipped excluded. Windowed by final finish date in the viewer's display timezone ({{ report.timezone }}).</small></p>
+<div class="dash-2col">
+  <section class="card"><h2>Outcome trend — logical runs/day</h2>
+    {% if figs.outcomes != 'null' %}<div data-chart-key="outcomes" data-plotly-fig="{{ figs.outcomes }}"><span class="muted chart-loading">Loading chart…</span></div>{% else %}<p class="muted">No outcome data.</p>{% endif %}</section>
+  <section class="card"><h2>Pass rate % — test cases/day</h2>
+    {% if figs.pass_rate != 'null' %}<div data-chart-key="pass_rate" data-plotly-fig="{{ figs.pass_rate }}"><span class="muted chart-loading">Loading chart…</span></div>{% else %}<p class="muted">No parsed case results.</p>{% endif %}</section>
+  <section class="card"><h2>Duration (s) — logical runs</h2>
+    {% if figs.duration != 'null' %}<div data-chart-key="duration" data-plotly-fig="{{ figs.duration }}"><span class="muted chart-loading">Loading chart…</span></div>{% else %}<p class="muted">No duration data.</p>{% endif %}</section>
+  <section class="card"><h2>Applied scope</h2>
+    <div class="metric"><strong>{{ report.total }}</strong><span>matching terminal logical runs</span></div>
+    <p class="muted">{{ report.counting }}</p></section>
+</div>
+<details class="card" open><summary class="button secondary sm">Data table</summary>
+<table class="data-table"><thead><tr><th>Day</th><th>Logical runs</th><th>Passed runs</th><th>Failed runs</th><th>Incomplete</th><th>No outcome</th><th>Case pass %</th><th>Avg duration s</th></tr></thead><tbody>
+{% for r in report.rows %}<tr><td>{{ r.day }}</td><td>{{ r.logical_runs }}</td><td>{{ r.passed_runs }}</td><td>{{ r.failed_runs }}</td><td>{{ r.incomplete_runs }}</td><td>{{ r.none_runs }}</td><td>{{ r.case_pass_rate if r.case_pass_rate is not none else '—' }}</td><td>{{ r.avg_duration_s if r.avg_duration_s is not none else '—' }}</td></tr>{% else %}<tr><td colspan="8" class="muted">No trend data matches the selected filters.</td></tr>{% endfor %}
+</tbody></table></details>
+<script src="{{ url_for('static', filename='vendor/plotly.min.js') }}" defer></script>
+<script src="{{ url_for('static', filename='vendor/plot-init.js') }}" defer></script>
+{% elif report_type == 'failures' %}
+<p class="muted"><small>Counting: {{ report.counting }}. Flaky heuristic: {{ report.flaky_heuristic }}.</small></p>
+{% if report.cases_truncated %}<p class="badge warn">Case tables/exports are capped at {{ report.max_case_rows }} rows per ranking; the cap is disclosed rather than silently applied.</p>{% endif %}
+<div class="dash-2col">
+  <section class="card"><h2>Top failing cases</h2>
+    {% if figs.failures != 'null' %}<div data-chart-key="failures" data-plotly-fig="{{ figs.failures }}"><span class="muted chart-loading">Loading chart…</span></div>{% else %}<p class="muted">No failing cases.</p>{% endif %}</section>
+  <section class="card"><h2>Applied scope</h2>
+    <div class="metric"><strong>{{ report.total_cases }}</strong><span>cases with results</span></div>
+    <div class="metric"><strong>{{ report.failing_cases }}</strong><span>failing cases</span></div>
+    <div class="metric"><strong>{{ report.flaky_cases }}</strong><span>flaky candidates</span></div>
+    <p class="muted">{{ report.total }} matching terminal logical runs</p></section>
+</div>
+<section class="card"><h2>Top failing test cases</h2>
+<table class="data-table"><thead><tr><th>Rank</th><th>Case</th><th>Project</th><th>Suite</th><th>Runs</th><th>Failed/error</th><th>Failure rate</th></tr></thead><tbody>
+{% for r in report.top_failing %}<tr><td>{{ r.top_failing_rank }}</td><td>{{ r.display_case }}</td><td>{{ r.project }}</td><td>{{ r.suite }}</td><td>{{ r.executed_runs }}</td><td>{{ r.failure_count }}</td><td>{{ r.failure_rate }}%</td></tr>{% else %}<tr><td colspan="7" class="muted">No failing test cases match the selected filters.</td></tr>{% endfor %}
+</tbody></table></section>
+<section class="card"><h2>Flaky candidates</h2>
+<table class="data-table"><thead><tr><th>Rank</th><th>Case</th><th>Project</th><th>Suite</th><th>Executed runs</th><th>Pass/fail</th><th>Instability</th></tr></thead><tbody>
+{% for r in report.flaky %}<tr><td>{{ r.flaky_rank }}</td><td>{{ r.display_case }}</td><td>{{ r.project }}</td><td>{{ r.suite }}</td><td>{{ r.executed_runs }}</td><td>{{ r.passed }}/{{ r.failure_count }}</td><td>{{ r.instability_score }}%</td></tr>{% else %}<tr><td colspan="7" class="muted">No flaky candidates match the heuristic.</td></tr>{% endfor %}
+</tbody></table></section>
+<script src="{{ url_for('static', filename='vendor/plotly.min.js') }}" defer></script>
+<script src="{{ url_for('static', filename='vendor/plot-init.js') }}" defer></script>
+{% elif report_type == 'failure-analysis' %}
+<p class="muted"><small>Counting: {{ report.counting }}.</small></p>
+<div class="dash-2col">
+  <section class="card"><h2>Failure kinds</h2>
+    {% if figs.failure_kinds != 'null' %}<div data-chart-key="failure_kinds" data-plotly-fig="{{ figs.failure_kinds }}"><span class="muted chart-loading">Loading chart…</span></div>{% else %}<p class="muted">No failures match the selected filters.</p>{% endif %}</section>
+  <section class="card"><h2>Applied scope</h2>
+    <div class="metric"><strong>{{ report.analyzed_failures }}</strong><span>non-passed logical runs</span></div>
+    <div class="metric"><strong>{{ report.total }}</strong><span>terminal logical runs</span></div></section>
+</div>
+<section class="card"><h2>Failure analysis</h2>
+<table class="data-table"><thead><tr><th>Kind</th><th>Logical runs</th><th>Share</th><th>Projects</th><th>Latest</th><th>Example</th></tr></thead><tbody>
+{% for r in report.rows %}<tr><td><span class="badge danger">{{ r.kind }}</span></td><td>{{ r.logical_runs }}</td><td>{{ r.share_pct }}%</td><td>{{ r.project_count }}</td><td>{{ r.latest_finished|localtime_short }}</td><td>{% if r.example_execution_id %}<a href="{{ url_for('portal.execution_detail', execution_id=r.example_execution_id) }}"><code>{{ r.example_execution_id[:8] }}</code></a>{% endif %}</td></tr>{% else %}<tr><td colspan="6" class="muted">No failures match the selected filters.</td></tr>{% endfor %}
+</tbody></table></section>
+<script src="{{ url_for('static', filename='vendor/plotly.min.js') }}" defer></script>
+<script src="{{ url_for('static', filename='vendor/plot-init.js') }}" defer></script>
+{% elif report_type == 'traceability' %}
+<p class="muted"><small>Counting: {{ report.counting }}.</small></p>
+<div class="dash-2col">
+  <section class="card"><h2>Release evidence coverage</h2>
+    {% if figs.coverage != 'null' %}<div data-chart-key="coverage" data-plotly-fig="{{ figs.coverage }}"><span class="muted chart-loading">Loading chart…</span></div>{% else %}<p class="muted">No release items are visible in the selected scope.</p>{% endif %}</section>
+  <section class="card"><h2>Applied scope</h2>
+    <div class="metric"><strong>{{ report.total }}</strong><span>release items</span></div>
+    <div class="metric"><strong>{{ report.evidence_runs }}</strong><span>matched logical runs</span></div>
+    <p class="muted">Requirement/issue traceability is not claimed: the product has no requirement/issue-link model yet.</p></section>
+</div>
+<section class="card"><h2>Release traceability</h2>
+<table class="data-table"><thead><tr><th>Release</th><th>Project</th><th>Target</th><th>Link</th><th>Coverage</th><th>Runs</th><th>Run pass</th><th>Case pass</th><th>Latest</th><th>Latest outcome</th></tr></thead><tbody>
+{% for r in report.rows %}<tr><td>{{ r.release }} <span class="badge">{{ r.release_status }}</span></td><td>{{ r.project }}</td><td>{{ r.kind }} · <code>{{ r.path }}</code>{% if r.framework %} · {{ r.framework }}{% endif %}</td><td>{{ r.link_state }}</td><td><span class="badge {% if r.coverage == 'passing' %}passed{% elif r.coverage == 'failing' %}failed{% else %}warn{% endif %}">{{ r.coverage }}</span></td><td>{{ r.runs }}</td><td>{{ r.run_pass_rate if r.run_pass_rate is not none else '—' }}{% if r.run_pass_rate is not none %}%{% endif %}</td><td>{{ r.case_pass_rate if r.case_pass_rate is not none else '—' }}{% if r.case_pass_rate is not none %}%{% endif %}</td><td>{{ r.latest_finished_at|localtime_short }}</td><td>{{ r.latest_outcome or '—' }}</td></tr>{% else %}<tr><td colspan="10" class="muted">No release items are visible in the selected scope.</td></tr>{% endfor %}
+</tbody></table></section>
+<script src="{{ url_for('static', filename='vendor/plotly.min.js') }}" defer></script>
+<script src="{{ url_for('static', filename='vendor/plot-init.js') }}" defer></script>
+{% elif report_type == 'audit-compliance' %}
+
+<p class="muted"><small>Counting: {{ report.counting }}.</small></p>
+<div class="dash-2col">
+  <section class="card"><h2>Audit event types</h2>
+    {% if figs.audit_events != 'null' %}<div data-chart-key="audit_events" data-plotly-fig="{{ figs.audit_events }}"><span class="muted chart-loading">Loading chart…</span></div>{% else %}<p class="muted">No audit events match the selected period.</p>{% endif %}</section>
+  <section class="card"><h2>Compliance summary</h2>
+    <div class="metric"><strong>{{ report.total }}</strong><span>audit events</span></div>
+    <div class="metric"><strong>{{ report.distinct_users }}</strong><span>actors</span></div>
+    <div class="metric"><strong>{{ report.event_type_count }}</strong><span>event types</span></div>
+    <div class="metric"><strong>{{ report.export_count }}</strong><span>export events</span></div></section>
+</div>
+<section class="card"><h2>Event type summary</h2>
+<table class="data-table"><thead><tr><th>Event</th><th>Count</th><th>Actors</th><th>First in window</th><th>Latest</th></tr></thead><tbody>
+{% for r in report.aggregates %}<tr><td><code>{{ r.event }}</code></td><td>{{ r.count }}</td><td>{{ r.user_count }}</td><td>{{ r.first_at|localtime_short }}</td><td>{{ r.last_at|localtime_short }}</td></tr>{% else %}<tr><td colspan="5" class="muted">No audit events match the selected period.</td></tr>{% endfor %}
+</tbody></table></section>
+<section class="card"><h2>Detailed audit events</h2>
+<table class="data-table"><thead><tr><th>Time</th><th>User</th><th>Event</th><th>Detail</th></tr></thead><tbody>
+{% for r in report.rows %}<tr><td>{{ r.occurred_at|localtime_short }}</td><td>{{ r.username }}</td><td><code>{{ r.event }}</code></td><td>{{ r.detail }}</td></tr>{% else %}<tr><td colspan="4" class="muted">No detailed audit events match the selected period.</td></tr>{% endfor %}
+</tbody></table></section>
+<script src="{{ url_for('static', filename='vendor/plotly.min.js') }}" defer></script>
+<script src="{{ url_for('static', filename='vendor/plot-init.js') }}" defer></script>
+{% elif report_type == 'framework-comparison' %}
+
+<p class="muted"><small>Counting: {{ report.counting }}.</small></p>
+{% if report.excluded_collection_ops %}<p class="badge info">{{ report.excluded_collection_ops }} native collection operations excluded because they are inventory maintenance, not test executions.</p>{% endif %}
+<div class="dash-2col">
+  <section class="card"><h2>Framework outcomes</h2>
+    {% if figs.frameworks != 'null' %}<div data-chart-key="frameworks" data-plotly-fig="{{ figs.frameworks }}"><span class="muted chart-loading">Loading chart…</span></div>{% else %}<p class="muted">No framework-attributed logical runs match the selected filters.</p>{% endif %}</section>
+  <section class="card"><h2>Applied scope</h2>
+    <div class="metric"><strong>{{ report.rows|length }}</strong><span>framework buckets</span></div>
+    <div class="metric"><strong>{{ report.total }}</strong><span>terminal logical runs</span></div>
+    <p class="muted">Rows whose framework cannot be attributed remain in an explicit <code>unknown</code> bucket; they are never guessed into a framework.</p></section>
+</div>
+<section class="card"><h2>Framework comparison</h2>
+<table class="data-table"><thead><tr><th>Framework</th><th>Runs</th><th>Pass/fail/inc/none</th><th>Run pass rate</th><th>Case pass/error/fail/skip</th><th>Case pass rate</th><th>Avg duration s</th><th>Projects</th></tr></thead><tbody>
+{% for r in report.rows %}<tr><td>{{ r.framework }}</td><td>{{ r.runs }}</td><td>{{ r.passed }}/{{ r.failed }}/{{ r.incomplete }}/{{ r.none }}</td><td>{{ r.run_pass_rate if r.run_pass_rate is not none else '—' }}{% if r.run_pass_rate is not none %}%{% endif %}</td><td>{{ r.case_passed }}/{{ r.case_error }}/{{ r.case_failed }}/{{ r.case_skipped }}</td><td>{{ r.case_pass_rate if r.case_pass_rate is not none else '—' }}{% if r.case_pass_rate is not none %}%{% endif %}</td><td>{{ r.avg_duration_s if r.avg_duration_s is not none else '—' }}</td><td>{{ r.project_count }}</td></tr>{% else %}<tr><td colspan="8" class="muted">No framework-attributed results match the selected filters.</td></tr>{% endfor %}
+</tbody></table></section>
+<script src="{{ url_for('static', filename='vendor/plotly.min.js') }}" defer></script>
+<script src="{{ url_for('static', filename='vendor/plot-init.js') }}" defer></script>
+{% elif report_type == 'target-results' %}
+
+<p class="muted"><small>Counting: {{ report.counting }}.</small></p>
+{% if report.omitted_logical_runs %}<p class="badge warn">{{ report.omitted_logical_runs }} direct test/case logical runs are outside this report's plan/suite/collection target grain and are not folded into a suite row.</p>{% endif %}
+<div class="dash-2col">
+  <section class="card"><h2>Target member pass rates</h2>
+    {% if figs.targets != 'null' %}<div data-chart-key="targets" data-plotly-fig="{{ figs.targets }}"><span class="muted chart-loading">Loading chart…</span></div>{% else %}<p class="muted">No plan, suite or collection results match the selected filters.</p>{% endif %}</section>
+  <section class="card"><h2>Applied scope</h2>
+    <div class="metric"><strong>{{ report.total_targets }}</strong><span>targets</span></div>
+    <div class="metric"><strong>{{ report.total }}</strong><span>terminal logical runs</span></div>
+    <p class="muted">Plan rows are member-execution rollups; whole-plan-run outcome aggregation is a later reporting slice.</p></section>
+</div>
+<section class="card"><h2>Plan/suite/collection results</h2>
+<table class="data-table"><thead><tr><th>Type</th><th>Target</th><th>Project</th><th>Path/ref</th><th>Runs</th><th>Pass/fail/inc/none</th><th>Member pass rate</th><th>Avg duration s</th><th>Latest</th><th>Latest outcome</th></tr></thead><tbody>
+{% for r in report.rows %}<tr><td>{{ r.target_type }}</td><td>{{ r.name }}</td><td>{{ r.project }}</td><td>{% if r.path %}<code>{{ r.path }}</code>{% endif %}{% if r.source_ref %} · {{ r.source_ref }}{% endif %}</td><td>{{ r.runs }}</td><td>{{ r.passed }}/{{ r.failed }}/{{ r.incomplete }}/{{ r.none }}</td><td>{{ r.success_rate if r.success_rate is not none else '—' }}{% if r.success_rate is not none %}%{% endif %}</td><td>{{ r.avg_duration_s if r.avg_duration_s is not none else '—' }}</td><td>{{ r.last_finished_at|localtime_short }}</td><td>{{ r.latest_outcome or '—' }}</td></tr>{% else %}<tr><td colspan="10" class="muted">No plan, suite or repository collection results match the selected filters.</td></tr>{% endfor %}
+</tbody></table></section>
+<script src="{{ url_for('static', filename='vendor/plotly.min.js') }}" defer></script>
+<script src="{{ url_for('static', filename='vendor/plot-init.js') }}" defer></script>
+{% elif report_type == 'utilization' %}
+
+<p class="muted"><small>Counting: {{ report.counting }}.</small></p>
+<div class="dash-2col">
+  <section class="card"><h2>Runner utilization</h2>
+    {% if figs.utilization != 'null' %}<div data-chart-key="utilization" data-plotly-fig="{{ figs.utilization }}"><span class="muted chart-loading">Loading chart…</span></div>{% else %}<p class="muted">No runners are visible in the selected scope.</p>{% endif %}</section>
+  <section class="card"><h2>Applied scope</h2>
+    <div class="metric"><strong>{{ report.analyzed_attempts }}</strong><span>analyzed terminal attempts</span></div>
+    <div class="metric"><strong>{{ report.runner_rows|length }}</strong><span>runners</span></div>
+    <div class="metric"><strong>{{ report.runtime_rows|length }}</strong><span>runtimes</span></div>
+    {% if report.unassigned_attempts %}<p class="badge warn">{{ report.unassigned_attempts }} terminal attempts have no runner/runtime assignment.</p>{% endif %}
+    <p class="muted">Utilization can exceed 100% if overlapping historical assignments exceed the current configured capacity; that is evidence of overcommit or capacity reconfiguration, not clipped away.</p></section>
+</div>
+<section class="card"><h2>Runner utilization</h2>
+<table class="data-table"><thead><tr><th>Runner</th><th>Type</th><th>Health</th><th>Enabled</th><th>Capacity</th><th>Attempts</th><th>Busy seconds</th><th>Utilization</th><th>Attempt pass rate</th><th>Pass/fail/inc/none</th><th>Last finished</th></tr></thead><tbody>
+{% for r in report.runner_rows %}<tr><td>{{ r.name }}</td><td>{{ r.target_type }}</td><td>{{ r.health }}</td><td>{{ 'yes' if r.enabled else 'no' }}{% if r.draining %} · draining{% endif %}</td><td>{{ r.capacity }}</td><td>{{ r.attempts }}</td><td>{{ r.busy_seconds }}</td><td>{{ r.utilization_pct }}%</td><td>{{ r.pass_rate if r.pass_rate is not none else '—' }}{% if r.pass_rate is not none %}%{% endif %}</td><td>{{ r.passed }}/{{ r.failed }}/{{ r.incomplete }}/{{ r.none }}</td><td>{{ r.last_finished_at|localtime_short }}</td></tr>{% else %}<tr><td colspan="11" class="muted">No runners are visible in the selected scope.</td></tr>{% endfor %}
+</tbody></table></section>
+<section class="card"><h2>Runtime utilization</h2>
+<table class="data-table"><thead><tr><th>Runtime</th><th>Kind</th><th>Runner</th><th>Enabled</th><th>Effective capacity</th><th>Attempts</th><th>Busy seconds</th><th>Utilization</th><th>Attempt pass rate</th><th>Pass/fail/inc/none</th><th>Last finished</th></tr></thead><tbody>
+{% for r in report.runtime_rows %}<tr><td>{{ r.name }}</td><td>{{ r.runtime_kind }}</td><td>{{ r.runner }}</td><td>{{ 'yes' if r.enabled else 'no' }}</td><td>{{ r.capacity }}</td><td>{{ r.attempts }}</td><td>{{ r.busy_seconds }}</td><td>{{ r.utilization_pct }}%</td><td>{{ r.pass_rate if r.pass_rate is not none else '—' }}{% if r.pass_rate is not none %}%{% endif %}</td><td>{{ r.passed }}/{{ r.failed }}/{{ r.incomplete }}/{{ r.none }}</td><td>{{ r.last_finished_at|localtime_short }}</td></tr>{% else %}<tr><td colspan="11" class="muted">No runtimes are visible in the selected scope.</td></tr>{% endfor %}
+</tbody></table></section>
+<script src="{{ url_for('static', filename='vendor/plotly.min.js') }}" defer></script>
+<script src="{{ url_for('static', filename='vendor/plot-init.js') }}" defer></script>
+{% elif report_type == 'schedule-reliability' %}
+
+<p class="muted"><small>Counting: {{ report.counting }}.</small></p>
+<div class="dash-2col">
+  <section class="card"><h2>Schedule success rates</h2>
+    {% if figs.reliability != 'null' %}<div data-chart-key="reliability" data-plotly-fig="{{ figs.reliability }}"><span class="muted chart-loading">Loading chart…</span></div>{% else %}<p class="muted">No terminal logical runs match the selected filters.</p>{% endif %}</section>
+  <section class="card"><h2>Applied scope</h2>
+    <div class="metric"><strong>{{ report.total_schedules }}</strong><span>visible schedules</span></div>
+    <div class="metric"><strong>{{ report.total }}</strong><span>schedule logical runs</span></div>
+    <p class="muted">Zero-run schedules remain visible so silent schedules are not hidden.</p></section>
+</div>
+<section class="card"><h2>Schedule reliability</h2>
+<table class="data-table"><thead><tr><th>Schedule</th><th>Project</th><th>Target</th><th>Kind</th><th>Enabled</th><th>Runs</th><th>Success</th><th>Pass/fail/inc/none</th><th>Fire failures</th><th>Misfire skips</th><th>Overlap skips</th><th>Target unavailable</th><th>Last run</th><th>Next run</th><th>Latest outcome</th></tr></thead><tbody>
+{% for r in report.rows %}<tr><td>{{ r.name }}</td><td>{{ r.project }}</td><td>{{ r.target_type }}</td><td>{{ r.kind }}</td><td>{{ 'yes' if r.enabled else 'no' }}</td><td>{{ r.runs }}</td><td>{{ r.success_rate if r.success_rate is not none else '—' }}{% if r.success_rate is not none %}%{% endif %}</td><td>{{ r.passed }}/{{ r.failed }}/{{ r.incomplete }}/{{ r.none }}</td><td>{{ r.fire_failures }}</td><td>{{ r.misfire_skips }}</td><td>{{ r.overlap_skips }}</td><td>{{ r.target_unavailable }}</td><td>{{ r.last_run_at|localtime_short }}</td><td>{{ r.next_run_at|localtime_short }}</td><td>{{ r.latest_outcome or '—' }}</td></tr>{% else %}<tr><td colspan="15" class="muted">No schedules are visible in the selected project scope.</td></tr>{% endfor %}
+</tbody></table></section>
+<script src="{{ url_for('static', filename='vendor/plotly.min.js') }}" defer></script>
+<script src="{{ url_for('static', filename='vendor/plot-init.js') }}" defer></script>
+{% elif report_type == 'custom' %}
+<p class="muted"><small>Counting: {{ report.counting }}.</small></p>
+{% if report.dropped_sections %}<p class="badge warn">Ignored builder sections: {{ report.dropped_sections|join(', ') }}.</p>{% endif %}
+<div class="dash-2col">
+{% for section in report.builder_sections %}
+  <section class="card"><h2>{{ section.title }}</h2>
+    {% if section.kind == 'metrics' %}
+    <div class="metric-strip">
+      <div class="metric"><span class="metric-value">{{ section.metrics.total }}</span><span class="metric-label">executions</span></div>
+      <div class="metric"><span class="metric-value">{{ section.metrics.outcomes.get('passed',0) }}</span><span class="metric-label">passed</span></div>
+      <div class="metric"><span class="metric-value">{{ section.metrics.outcomes.get('failed',0) }}</span><span class="metric-label">failed</span></div>
+      <div class="metric"><span class="metric-value">{{ section.metrics.outcomes.get('incomplete',0) }}</span><span class="metric-label">incomplete</span></div>
+      <div class="metric"><span class="metric-value">{{ section.metrics.avg_duration_s if section.metrics.avg_duration_s is not none else '—' }}</span><span class="metric-label">avg duration s</span></div>
+    </div>
+    {% elif section.kind == 'chart' %}
+      {% if figs.get(section.figure_key, 'null') != 'null' %}<div data-chart-key="{{ section.figure_key }}" data-plotly-fig="{{ figs.get(section.figure_key) }}"></div>{% else %}<p class="muted">No chart data in the selected scope.</p>{% endif %}
+    {% else %}
+      <p class="muted"><small>{{ section.row_count }} canonical rows{% if section.preview_truncated %}; preview limited to first 100 rows, export contains the bounded canonical rows{% endif %}.</small></p>
+      <table class="data-table"><thead><tr>{% for h in section.headers %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>
+      {% for row in section.rows %}<tr>{% for h in section.headers %}<td>{{ row.get(h,'') }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ section.headers|length or 1 }}" class="muted">No rows match this section.</td></tr>{% endfor %}
+      </tbody></table>
+    {% endif %}
+  </section>
+{% endfor %}
+</div>
+<script src="{{ url_for('static', filename='vendor/plotly.min.js') }}" defer></script>
+<script src="{{ url_for('static', filename='vendor/plot-init.js') }}" defer></script>
+{% elif report_type == 'comparison' %}
+<p class="muted"><small>Counting: {{ report.counting }}. The two sets are built independently with structured dimension rows above. Unknown dimensions are ignored; project visibility is always enforced server-side.</small></p>
+<div class="dash-2col">
+  <section class="card"><h2>Set A</h2><code>{{ report.filters.a }}</code></section>
+  <section class="card"><h2>Set B</h2><code>{{ report.filters.b }}</code></section>
+</div>
+<section class="card"><h2>Side-by-side comparison</h2>
+<table class="data-table"><thead><tr><th>Metric</th><th>Set A</th><th>Set B</th><th>Delta B−A</th></tr></thead><tbody>
+{% for r in report.rows %}<tr><td>{{ r.label }}</td><td>{{ r.a if r.a is not none else '—' }}</td><td>{{ r.b if r.b is not none else '—' }}</td><td>{{ r.delta if r.delta is not none else '—' }}</td></tr>{% endfor %}
+</tbody></table></section>
+<script src="{{ url_for('static', filename='js/report-filter-builder.js') }}" defer></script>
+{% else %}
+<div class="metric-strip">
+  <div class="metric"><span class="metric-value">{{ report.total }}</span><span class="metric-label">executions</span></div>
+  <div class="metric"><span class="metric-value">{{ report.outcomes.get('passed',0) }}</span><span class="metric-label">passed</span></div>
+  <div class="metric"><span class="metric-value">{{ report.outcomes.get('failed',0) }}</span><span class="metric-label">failed</span></div>
+  <div class="metric"><span class="metric-value">{{ report.outcomes.get('incomplete',0) }}</span><span class="metric-label">incomplete</span></div>
+  <div class="metric"><span class="metric-value">{{ report.avg_duration_s if report.avg_duration_s is not none else '—' }}</span><span class="metric-label">avg duration s</span></div>
+</div>
+{% if report.unknown_trigger_count %}<p class="badge info">{{ report.unknown_trigger_count }} matching rows have explicit <strong>unknown</strong> trigger origin (legacy/unattributed, not manual).</p>{% endif %}
+{% if report.missing_tag_snapshot_count %}<p class="badge info">{{ report.missing_tag_snapshot_count }} matching repository-target rows have no immutable tag snapshot and cannot match tag filters.</p>{% endif %}
+<table class="data-table"><thead><tr><th>ID</th><th>Project</th><th>Suite</th><th>State</th><th>Outcome</th><th>Created</th><th>By</th><th>Trigger</th><th>Tag snapshot</th><th>Environment</th></tr></thead><tbody>
+{% for e in report.rows %}<tr>
+<td><a href="{{ url_for('portal.execution_detail', execution_id=e.id) }}"><code>{{ e.id[:8] }}</code></a></td>
+<td>{{ e.project.name if e.project }}</td><td>{{ e.snapshot().get('suite_name','') }}</td>
+<td><span class="badge {{ e.state.value }}">{{ e.state.value }}</span></td>
+<td><span class="badge outcome-{{ e.outcome.value }}">{{ e.outcome.value }}</span></td>
+<td>{{ e.created_at|localtime_short }}</td><td>{{ e.created_by }}</td><td><span class="badge {% if e.trigger_origin == 'unknown' %}warn{% endif %}">{{ e.trigger_origin or 'unknown' }}</span></td><td>{{ tag_snapshot_state(e) }}</td><td>{{ e.environment or '—' }}</td>
+</tr>{% else %}<tr><td colspan="10" class="muted">No executions match the selected filters.</td></tr>{% endfor %}
+</tbody></table>
+{% endif %}
+{% endblock %}

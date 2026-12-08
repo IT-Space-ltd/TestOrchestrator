@@ -9,7 +9,7 @@ import pytest
 
 from testorchestrator import reporting
 from testorchestrator.extensions import db
-from testorchestrator.execution import Execution, TestResult
+from testorchestrator.execution import Execution, Project, TestResult
 
 
 # ---------- pure containment semantics ----------
@@ -71,6 +71,21 @@ def test_symlink_escape_rejected(tmp_path):
         reporting.safe_under(root, "report/link/secret.txt")
 
 
+def test_artifact_routes_use_componentwise_containment():
+    """Artifact download/manifest routes must use the same Windows-safe
+    containment helper as report serving — not the released string-prefix
+    check that makes every artifact unavailable on a Windows controller."""
+    from pathlib import Path as _P
+    repo = _P(__file__).resolve().parent.parent
+    portal = (repo / "testorchestrator" / "portal" / "routes.py").read_text()
+    api = (repo / "testorchestrator" / "api" / "routes.py").read_text()
+    assert 'str(root.resolve()) + "/"' not in portal
+    assert 'str(root.resolve()) + "/"' not in api
+    assert "safe_under(root, artifact.rel_path)" in portal
+    assert "safe_under(root, artifact.rel_path)" in api
+
+
+
 # ---------- route-level: authenticated serving through safe_under --
 # Hand-built report trees (no generator needed) prove the served path
 # itself resolves on every supported OS.
@@ -79,6 +94,11 @@ def test_symlink_escape_rejected(tmp_path):
 def served_exec(app, tmp_path):
     def _mk(ex_id="srvx", with_results=True):
         with app.app_context():
+            # PG enforces executions_project_id_fkey — a literal "p1"
+            # violated it (sqlite tolerated the dangling reference).
+            if db.session.get(Project, "p1") is None:
+                db.session.add(Project(id="p1", name="srv-project"))
+                db.session.flush()
             rd = tmp_path / "ev" / ex_id
             (rd / "kre").mkdir(parents=True)
             (rd / "kre" / "report.html").write_text("<html>native</html>")

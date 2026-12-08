@@ -13,6 +13,9 @@ Python runtime components (see requirements.txt for pinned versions):
   typing_extensions — PSF
   tzdata — public-domain data / Apache-2.0 notices (see tzdata-LICENSE*)
   waitress — ZPL-2.1-derived (see waitress-*-LICENSE.txt)
+  certifi — MPL-2.0 (see certifi-2026.10.23-LICENSE.txt; Mozilla Public
+    License 2.0, GPL-compatible absent secondary-license incompatibility
+    notice, which certifi does not carry)
 
 S3-compatible durable artifact storage (server-side storage layer):
   boto3, botocore, s3transfer — Apache-2.0 (see *-LICENSE.txt / *-NOTICE.txt)
@@ -33,3 +36,27 @@ corresponding-source offer and archive):
     constantly, txaio, msgpack, pyopenssl, idna, typing-extensions,
     packaging, six, ujson, cbor2 — MIT / Apache-2.0 / BSD-3-Clause /
     ZPL-2.1 (see per-wheel licence files in 3rdparty/licenses/)
+
+SSO / external authentication (2.8.0):
+  authlib 1.9.10 — BSD-3-Clause (see authlib-1.9.10-LICENSE.txt)
+  signxml 5.3.1 — Apache-2.0 (see signxml-5.3.1-LICENSE.txt and
+    signxml-5.3.1-NOTICE.txt)
+  joserfc 1.8.0 — BSD-3-Clause (see joserfc-1.8.0-LICENSE.txt)
+
+Report export components (2.8.0):
+  fpdf2 2.9.0 — LGPL-3.0-only, distributed unmodified (see
+    fpdf2-2.9.0-LICENSE.txt and 3rdparty/corresponding-sources/)
+  Pillow 13.0.0 — MIT-CMU (see pillow-13.0.0-LICENSE.txt)
+  fonttools 4.69.1 — MIT (see fonttools-4.69.1-LICENSE*.txt)
+  python-docx 1.2.0 — MIT (see python-docx-1.2.0-LICENSE.txt)
+  lxml 6.2.1 — BSD-3-Clause with component notices (see
+    lxml-6.2.1-LICENSE*.txt)
+  openpyxl 3.1.5 — MIT (see openpyxl-3.1.5-LICENSE.txt)
+  et-xmlfile 2.0.0 — MIT with Python-standard-library notice (see
+    et-xmlfile-2.0.0-LICENSE*.txt)
+  DejaVu Sans / DejaVu Sans Bold 2.37 — Bitstream Vera licence
+    (see dejavu-fonts-2.37-LICENSE.txt)
+  bonsai 1.6.0 — MIT, binary wheel distributed unmodified; bundles
+    OpenLDAP-client libraries (see bonsai-LICENSE.txt)
+  pyasn1 0.6.5 — BSD-2-Clause (see pyasn1-LICENSE.txt)
+

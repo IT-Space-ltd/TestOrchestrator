@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+{% block title %}Database · TestOrchestrator{% endblock %}
+{% block content_class %}wide{% endblock %}
+{% block head_extra %}{% if pg_state.phase == 'migrating' %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block content %}
+<h1>System &rarr; Database</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+
+<section class="card">
+<h2>Active backend</h2>
+<table class="audit-table">
+  <tr><th>Backend family</th><td><strong>{{ backend }}</strong>
+    {% if backend == 'sqlite' %}<span class="badge accent">default</span>
+    {% else %}<span class="badge accent">supported in 2.8.0</span>{% endif %}</td></tr>
+  <tr><th>Live engine dialect</th><td><code>{{ live_dialect }}</code></td></tr>
+  <tr><th>Configured URI</th><td><code>{{ uri_redacted }}</code><br>
+    <small class="muted">password redacted — the running process reads its database configuration only at startup</small></td></tr>
+  {% if backend == 'postgresql' %}
+  <tr><th>Server</th><td><code>{{ host }}{% if port %}:{{ port }}{% endif %}</code></td></tr>
+  <tr><th>Database</th><td><code>{{ database }}</code></td></tr>
+  <tr><th>User</th><td><code>{{ username }}</code></td></tr>
+  <tr><th>Driver</th><td><code>{{ driver }}</code></td></tr>
+  {% endif %}
+</table>
+<p class="muted">Changing the database is restart-bound. This page never claims
+   a live in-process backend switch.</p>
+</section>
+
+{% if backend == 'sqlite' %}
+<section class="card">
+<h2>1. PostgreSQL connection and schema preparation</h2>
+<p>Configure an empty PostgreSQL database, test connectivity, then initialize
+   the application tables through the same Alembic migration chain used by the
+   installer. The workflow refuses populated, unmanaged or incompatible targets;
+   it never silently overwrites or cleans them.</p>
+{% if pg_target_redacted %}<p>Current target: <code>{{ pg_target_redacted }}</code></p>{% endif %}
+<form method="post" action="{{ url_for('system.database_pg_save') }}" class="add-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field"><label for="pg-host">Host</label>
+    <input id="pg-host" name="host" required value="{{ pg_config.pg_target_host }}"></div>
+  <div class="field"><label for="pg-port">Port</label>
+    <input id="pg-port" name="port" type="number" min="1" max="65535" required value="{{ pg_config.pg_target_port }}"></div>
+  <div class="field"><label for="pg-database">Database</label>
+    <input id="pg-database" name="database" required value="{{ pg_config.pg_target_database }}"></div>
+  <div class="field"><label for="pg-username">User</label>
+    <input id="pg-username" name="username" required value="{{ pg_config.pg_target_username }}"></div>
+  <div class="field"><label for="pg-password">Password</label>
+    <input id="pg-password" name="password" type="password" autocomplete="new-password">
+    <small>Stored only in the protected credential store. Leave blank to keep the existing credential.</small></div>
+  <div class="field"><label for="pg-sslmode">TLS mode</label>
+    <select id="pg-sslmode" name="sslmode">
+      {% for mode in sslmodes %}<option value="{{ mode }}" {% if pg_config.pg_target_sslmode == mode %}selected{% endif %}>{{ mode }}</option>{% endfor %}
+    </select>
+    <small>Use <code>require</code> or stronger for non-loopback servers.</small></div>
+  <div class="field"><label for="pg-rootcert">TLS root certificate file (optional)</label>
+    <input id="pg-rootcert" name="sslrootcert" value="{{ pg_config.pg_target_sslrootcert }}">
+    <small>Server-side filesystem path used for verify-ca/verify-full.</small></div>
+  <div class="btn-row"><button class="button primary" type="submit">Save connection</button></div>
+</form>
+<div class="btn-row">
+  <form method="post" action="{{ url_for('system.database_pg_test') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="button secondary" type="submit">Test connection</button>
+  </form>
+  <form method="post" action="{{ url_for('system.database_pg_initialize') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="button secondary" type="submit">Initialize PostgreSQL tables through Alembic</button>
+  </form>
+</div>
+{% if pg_state.connection_test %}
+  {% if pg_state.connection_test.ok %}
+  <p><span class="badge accent">connection tested</span>
+     {{ pg_state.connection_test.user }}@{{ pg_state.connection_test.database }} —
+     <small>{{ pg_state.connection_test.version }}</small></p>
+  {% endif %}
+{% endif %}
+{% if pg_state.error %}<p class="flash flash-error">{{ pg_state.error }}</p>{% endif %}
+</section>
+
+<section class="card">
+<h2>2. Migrate SQLite data to PostgreSQL</h2>
+<p><strong>Status:</strong> <span class="badge {% if pg_state.phase == 'migrated' %}accent{% elif pg_state.phase in ['failed','abandoned'] %}warn{% endif %}">{{ pg_state.phase }}</span>
+{% if pg_state.alembic_head %} Alembic head <code>{{ pg_state.alembic_head }}</code>{% endif %}</p>
+<p>Migration copies all application tables in dependency order inside one
+   PostgreSQL transaction. Before copying, the workflow enters maintenance mode
+   and takes a SQLite write lock: interactive writes, ingestion, workers,
+   scheduled jobs and report generation are suspended. The SQLite source is
+   preserved unchanged. If copying fails, the PostgreSQL transaction rolls back;
+   the error is shown here and the operation can be retried when the target is
+   still empty. After a successful copy, SQLite remains frozen until explicit
+   activation or explicit abandonment so the verified target cannot silently
+   become stale.</p>
+{% if pg_state.phase == 'migrating' %}
+  {% set p = pg_state.progress %}
+  <p><strong>Migration running.</strong>
+     Table {{ p.table_index or 0 }} of {{ p.total_tables or 0 }}:
+     <code>{{ p.table }}</code>; rows copied {{ p.rows_copied or 0 }}
+     of approximately {{ p.total_rows or 0 }}.</p>
+  <p class="muted">This page refreshes every 5 seconds.</p>
+{% endif %}
+{% if pg_state.phase == 'initialized' %}
+<form method="post" action="{{ url_for('system.database_pg_migrate') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label><input type="checkbox" name="confirm" value="yes" required>
+    I understand that writes will be suspended, the migration may take time,
+    and a restart is required for activation.</label>
+  <div class="btn-row"><button class="button primary" type="submit">Migrate SQLite Data to PostgreSQL</button></div>
+</form>
+{% elif pg_state.phase not in ['migrated','activation-pending-restart','active'] %}
+<p class="muted">The migration button becomes available after the connection test
+   succeeds and the target schema is initialized.</p>
+{% endif %}
+</section>
+
+{% if pg_state.phase in ['migrated','activation-pending-restart'] %}
+<section class="card">
+<h2>3. Verification and explicit activation</h2>
+{% set v = pg_state.verification %}
+{% if v %}
+<p>Verified {{ v.table_count }} tables / {{ v.row_count }} rows. Row counts match
+   the frozen SQLite source for every table. Foreign keys were enforced during
+   dependency-order insertion.</p>
+<details class="card example-block"><summary>Row-count verification</summary>
+<table class="audit-table"><thead><tr><th>Table</th><th>SQLite rows</th><th>PostgreSQL rows</th></tr></thead><tbody>
+{% for name, counts in v.tables.items() %}
+<tr><td><code>{{ name }}</code></td><td>{{ counts.source }}</td><td>{{ counts.target }}</td></tr>
+{% endfor %}
+</tbody></table>
+</details>
+{% endif %}
+{% if pg_state.phase == 'migrated' %}
+<p><strong>Activation is explicit and restart-bound.</strong> Activation writes
+   the protected database URI file for the next process start. The current
+   processes continue using SQLite until you restart web and worker services.
+   Because writes remain suspended, the verified copy cannot drift before that
+   restart. Rollback before activation is abandonment below; after activation,
+   the preserved SQLite file is the pre-cutover rollback position and later
+   PostgreSQL writes do not migrate back automatically.</p>
+<form method="post" action="{{ url_for('system.database_pg_activate') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label><input type="checkbox" name="confirm" value="yes" required>
+    I have reviewed the verification and understand that web and worker restart is required.</label>
+  <div class="btn-row"><button class="button primary" type="submit">Activate PostgreSQL on next restart</button></div>
+</form>
+{% else %}
+<p><span class="badge accent">activation pending restart</span>
+   Restart the web and worker services. After the restarted process detects the
+   staged PostgreSQL backend, maintenance mode is cleared automatically and
+   application operation can be verified.</p>
+{% endif %}
+<form method="post" action="{{ url_for('system.database_pg_abandon') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label><input type="checkbox" name="confirm" value="yes" required>
+    Abandon this migration and resume SQLite. The PostgreSQL target is preserved unchanged and is not cleaned.</label>
+  <div class="btn-row"><button class="button danger" type="submit">Abandon migration / cancel activation</button></div>
+</form>
+</section>
+{% endif %}
+
+{% if pg_state.phase == 'failed' %}
+<section class="card">
+<h2>Migration failure diagnostics</h2>
+<p class="flash flash-error">{{ pg_state.error }}</p>
+{% if pg_state.target_partially_populated %}
+<p><strong>The target appears populated after the failure.</strong> The application
+   did not clean it. Review the target manually or provision a new empty database;
+   use abandonment only when you accept leaving that target unused.</p>
+{% else %}
+<p>No partially committed migration transaction was detected. Correct the cause
+   and retry; the SQLite source remains intact.</p>
+{% endif %}
+</section>
+{% endif %}
+{% else %}
+<section class="card">
+<h2>PostgreSQL active</h2>
+<p>This instance is running on PostgreSQL. Verify login, reporting, ingestion
+   and worker operation after any migration-related restart. The SQLite source
+   file, when present, is preserved as the pre-cutover rollback position; data
+   written to PostgreSQL after cutover is not copied back automatically.</p>
+</section>
+{% endif %}
+{% endblock %}

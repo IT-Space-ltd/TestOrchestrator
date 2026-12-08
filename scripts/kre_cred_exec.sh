@@ -16,9 +16,12 @@
 #   - The file must be a regular non-symlink file owned by the
 #     invoking account with no group/other permission bits, and must
 #     contain a narrowly-shaped token ([A-Za-z0-9_-]{1,128}).
-#   - The credential is passed to KRE as -apiKey=<value> — it appears
-#     in KRE's argv on the target (documented, same-account-visible
-#     only), never printed by this launcher.
+#   - The credential is passed to KRE through the documented
+#     console.properties mechanism — never as -apiKey argv, because
+#     Katalon records launcher argv into the engine workspace
+#     .metadata/.log. The properties file and dedicated Eclipse -data
+#     workspace live in an execution-private 0700 directory and are
+#     removed after the engine exits.
 #   - KRE's merged stdout/stderr is scrubbed through awk — which
 #     reads the key from the credential file itself, so the value is
 #     in no process argv, env, or temp file — before output reaches
@@ -44,6 +47,8 @@ for a in "$@"; do
     case "$a" in
         -apiKey|-apiKey=*)
             fail "conflicting credential source: -apiKey already supplied";;
+        -propertiesFile|-propertiesFile=*)
+            fail "conflicting properties source: credential wrapper manages console.properties";;
     esac
 done
 
@@ -120,7 +125,7 @@ case "$cred" in
 esac
 on_exit() {
     [ "$_to_delivered" = 1 ] && rm -f "$cred" 2>/dev/null
-    rm -rf "$d" 2>/dev/null
+    rm -rf "$d" "$runsec" 2>/dev/null
 }
 d=
 trap on_exit EXIT
@@ -134,12 +139,42 @@ d=$(mktemp -d "${TMPDIR:-/tmp}/to_kre.XXXXXX") \
 fifo=$d/out
 mkfifo "$fifo" 2>/dev/null || { rm -rf "$d"; fail "cannot create output fifo"; }
 
+# Katalon's Eclipse workspace .metadata/.log records launcher argv in a
+# group/other-readable file. Keep the raw key out of argv by using the
+# documented console.properties mechanism, and force the engine's
+# Eclipse workspace into a dedicated per-run directory. The directory
+# itself is 0700 before launch; it is removed only after KRE exits,
+# never while the engine is running. A hard-killed wrapper can leave
+# the directory behind, but workspace preparation/collection cleanup
+# removes the staged project tree as the bounded backstop.
+runsec=$(mktemp -d ../.to_kre_run.XXXXXX) \
+    || fail "cannot create private execution directory"
+chmod 700 "$runsec" 2>/dev/null || true
+# Katalon documents -propertiesFile as an absolute path; the relative
+# mktemp name is anchored at the inherited project working directory.
+runsec=$(cd -P -- "$(dirname -- "$runsec")" && pwd -P)/$(basename -- "$runsec")
+props=$runsec/console.properties
+# Restrict only the credential-write operation. Do not let a 077
+# umask propagate into KRE: installations can be shared by multiple
+# execution accounts through a group-writable configuration area.
+oldumask=$(umask)
+umask 077
+printf 'apiKey=%s\n' "$key" > "$props" \
+    || fail "cannot write console properties"
+umask "$oldumask"
+chmod 600 "$props" 2>/dev/null || true
+data=$runsec/workspace
+mkdir -m 700 "$data" || fail "cannot create private KRE data dir"
+
 # Immediate-delete design: the credential file is opened on spare
 # descriptor 9, then the delivered file is DELETED before KRE launches
-# — the on-disk window shrinks to the wrapper's own startup, and even
-# an untrappable hard kill leaves nothing behind. The scrubber key
-# comes from /dev/fd/9 (the still-open descriptor), never again from
-# disk. awk opens the fifo ITSELF as an input-file argument — spawning
+# — the original delivery file's on-disk window shrinks to the wrapper's
+# own startup. The scrubber key comes from /dev/fd/9 (the still-open
+# descriptor), never again from disk. The console.properties copy
+# required by KRE remains inside the 0700 per-run directory for the
+# duration of the engine run; an untrappable hard kill leaves that
+# bounded same-account residue for workspace cleanup. awk opens the
+# fifo ITSELF as an input-file argument — spawning
 # with stdin redirected would block the child in open() before BEGIN
 # could run. KRE is launched with fd 9 CLOSED so neither it nor its
 # children can read key material back through /proc/pid/fd.
@@ -161,7 +196,8 @@ awk -v kfd="/dev/fd/9" '
     }' "$fifo" &
 awkpid=$!
 exec 9<&-
-"$exe" "$@" "-apiKey=$key" > "$fifo" 2>&1 9<&- &
+"$exe" "-propertiesFile=$props" "-data" "$data" "$@" \
+    > "$fifo" 2>&1 9<&- &
 pid=$!
 
 _kids() {
@@ -195,7 +231,7 @@ on_term() {
     done
     kill -KILL "$awkpid" 2>/dev/null
     wait "$awkpid" 2>/dev/null
-    rm -rf "$d"
+    rm -rf "$d" "$runsec"
     exit 143
 }
 trap on_term TERM INT HUP
@@ -203,5 +239,5 @@ trap on_term TERM INT HUP
 wait "$pid"; rc=$?
 trap - TERM INT HUP
 wait "$awkpid" 2>/dev/null
-rm -rf "$d"
+rm -rf "$d" "$runsec"
 exit "$rc"

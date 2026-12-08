@@ -43,6 +43,14 @@ MAX_CANDIDATES = 500
 STAGING_MAX_AGE_S = 7 * 24 * 3600  # orphaned staging dirs cleaned lazily
 
 
+def _within_directory(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
 class ImportError_(RuntimeError):
     """User-facing import failure — actionable message."""
 
@@ -541,8 +549,7 @@ def create_preview(project: Project, binding: GitBinding,
     if binding.subdirectory:
         base = staging / binding.subdirectory
     root = (base / result_dir).resolve() if result_dir else base
-    if not str(root).startswith(str(base.resolve())) \
-            or not root.is_dir():
+    if not _within_directory(root, base.resolve()) or not root.is_dir():
         raise ImportError_(f"result directory {result_dir!r} not found "
                            "inside the checkout")
     run_dirs, _notes = detect_run_dirs(root)
@@ -675,6 +682,10 @@ def _create_execution(project, session, cand, pi, user) -> Execution:
         }))
     db.session.add(ex)
     db.session.flush()                    # id before evidence copy
+    # Backfill guard — see ingest.py: junit timestamps are build-time, so
+    # an imported run can finish before the rollup watermark.
+    from .reporting.rollup import rewind_watermark_for
+    rewind_watermark_for(ex.finished_at)
     report_dir = _copy_evidence(pi, ex.id)
     ex.report_dir = str(report_dir)
     ex.workspace_path = str(report_dir.parent)

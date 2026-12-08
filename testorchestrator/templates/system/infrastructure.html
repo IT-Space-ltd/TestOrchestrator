@@ -298,14 +298,14 @@ or license KRE.</p>
             <small class="muted">{{ rt.last_check_at|localtime_short if rt.last_check_at else "" }}
               {%- if rt.last_diagnostic and not rt.last_diagnostic.startswith('{') %}<br>{{ rt.last_diagnostic[:200] }}{% endif %}</small></td>
           <td class="actions-cell"><span class="row-actions">
-            {% if r.connection_mode == "local" %}
-            <form method="post" action="{{ url_for('system.probe_runtime', runtime_id=rt.id) }}" class="inline">
-              {{ runtime_form.csrf_token }}
-              <button type="submit" class="button secondary sm">Check</button></form>
-            {% elif (rt.runtime_kind or "kre") != "kre" %}
+            {% if (rt.runtime_kind or "kre") != "kre" %}
             <form method="post" action="{{ url_for('system.runtime_readiness', runtime_id=rt.id) }}" class="inline">
               {{ runtime_form.csrf_token }}
               <button type="submit" class="button secondary sm">Check runner readiness</button></form>
+            {% elif r.connection_mode == "local" %}
+            <form method="post" action="{{ url_for('system.probe_runtime', runtime_id=rt.id) }}" class="inline">
+              {{ runtime_form.csrf_token }}
+              <button type="submit" class="button secondary sm">Check</button></form>
             {% else %}
             <span class="badge" title="Portal-host check can't verify a
               remote worker's installation">Remote — not verified</span>

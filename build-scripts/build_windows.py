@@ -51,6 +51,10 @@ PAYLOAD = REPO / "packaging" / "windows" / "app-payload"
 APP_COPY = [
     "testorchestrator", "migrations", "wsgi.py", "run_worker.py",
     "requirements.txt", "release", "deploy", "scripts",
+    # distributed ingestion client — /system/integrations/client
+    # resolves <payload>/tools/ingest-client/to_ingest.py (ci_routes.py);
+    # omitted it 404s on Windows installs exactly as on pre-fix Linux
+    "tools/ingest-client",
 ]
 # Vendored reporting-labs lands under 3rdparty/ — the same location the
 # app's vendored-source bootstrap resolves in every installed layout.
@@ -100,12 +104,29 @@ def stage_app_payload(vpy: Path, dl: Path, log: Log) -> None:
                 "__pycache__", "*.pyc", ".pytest_cache", "instance"))
         else:
             shutil.copy2(src, dst)
+    # Stamp the packaged release.json with the real build identity —
+    # the same per-build contract as scripts/build_bundle.py on Linux:
+    # copying the repo stamp verbatim would embed whichever commit
+    # last ran stamp_release.py, not the commit being packaged.
+    import json as _json
+    from datetime import datetime as _dt, timezone as _tz
+    _meta_path = PAYLOAD / "release" / "release.json"
+    _meta = _json.loads(_meta_path.read_text(encoding="utf-8"))
+    _commit = git_info()["commit"]
+    _short = _commit[:12] if _commit != "unknown" else "unknown"
+    _meta["build"] = _short
+    _meta["source_rev"] = _short
+    _meta["built_at"] = _dt.now(_tz.utc).isoformat(timespec="seconds")
+    _meta_path.write_text(_json.dumps(_meta, indent=2) + "\n", encoding="utf-8")
+    log.write(f"  release.json stamped: build {_short}")
+
     src, dst = REPO / VENDORED_RL[0], PAYLOAD / VENDORED_RL[1]
     if not src.is_dir():
         raise BuildError(f"payload source missing: {VENDORED_RL[0]}")
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns(
         "__pycache__", "*.pyc"))
     for extra in ("3rdparty/licenses",
+                  "3rdparty/corresponding-sources",
                   "3rdparty/CORRESPONDING-SOURCES.txt"):
         src, dst = REPO / extra, PAYLOAD / extra
         if not src.exists():
@@ -146,9 +167,24 @@ def stage_app_payload(vpy: Path, dl: Path, log: Log) -> None:
     _wheels_to_site_packages(
         vpy,
         [f"buildbot[bundled]=={bbver}", f"buildbot-worker=={bbver}",
-         f"buildbot-www=={bbver}", f"paramiko=={PARAMIKO_VERSION}"],
+         f"buildbot-www=={bbver}", f"paramiko=={PARAMIKO_VERSION}",
+         "pywin32"],
         PAYLOAD / "buildbot-py" / "site-packages",
         PAYLOAD / "buildbot-py", log)
+    # pywin32 is normally activated by its post-install script. The
+    # controller runtime is an embeddable Python whose ._pth does not run
+    # site/pywin32 post-install hooks, so keep the two runtime DLLs beside
+    # python.exe instead. That is the supported portable-install shape:
+    # dependent win32*.pyd modules can then resolve pythoncom/pywintypes
+    # without writing to System32 or weakening the installer's offline
+    # contract.
+    pywin32_dlls = PAYLOAD / "buildbot-py" / "site-packages" / "pywin32_system32"
+    bb_python = PAYLOAD / "buildbot-py" / "python"
+    for dll in ("pythoncom312.dll", "pywintypes312.dll"):
+        src = pywin32_dlls / dll
+        if not src.exists():
+            raise BuildError(f"pywin32 payload DLL missing: {src}")
+        shutil.copy2(src, bb_python / dll)
 
 
 def check_payload(log: Log) -> dict:
@@ -172,7 +208,19 @@ def check_payload(log: Log) -> dict:
                 "3rdparty/reporting_labs/__init__.py",
                 "3rdparty/reporting_labs/LICENSE",
                 "3rdparty/CORRESPONDING-SOURCES.txt",
-                "buildbot-py/python/python.exe"):
+                "3rdparty/corresponding-sources/fpdf2-2.9.0.tar.gz",
+                "3rdparty/licenses/fpdf2-2.9.0-LICENSE.txt",
+                "3rdparty/licenses/python-docx-1.2.0-LICENSE.txt",
+                "3rdparty/licenses/lxml-6.2.1-LICENSE.txt",
+                "3rdparty/licenses/openpyxl-3.1.5-LICENSE.txt",
+                "3rdparty/licenses/et-xmlfile-2.0.0-LICENSE.txt",
+                "testorchestrator/export_assets/fonts/DejaVuSans.ttf",
+                "testorchestrator/export_assets/fonts/DejaVuSans-Bold.ttf",
+                "buildbot-py/python/python.exe",
+                "buildbot-py/python/pythoncom312.dll",
+                "buildbot-py/python/pywintypes312.dll",
+                "buildbot-py/site-packages/win32/win32api.pyd",
+                "buildbot-py/site-packages/win32/win32security.pyd"):
         need(rel)
     for pattern in (
             "packaging/windows/"
@@ -195,7 +243,10 @@ def check_payload(log: Log) -> dict:
                    or d.startswith(pkg + "_") for d in bb_sp):
             missing.append(f"buildbot-py/site-packages:{pkg}")
 
-    req_names = [l.split("==")[0].split(">=")[0].strip()
+    # extras syntax (`psycopg[binary]==x`) is an install-time selector,
+    # not part of the installed module name — strip it or the verifier
+    # never matches the psycopg/ directory the extra pulls in.
+    req_names = [l.split("[")[0].split("==")[0].split(">=")[0].strip()
                  for l in (PAYLOAD / "requirements.txt").read_text()
                  .splitlines()
                  if l.strip() and not l.startswith(("#", "-"))]

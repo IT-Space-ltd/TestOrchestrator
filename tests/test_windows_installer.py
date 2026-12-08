@@ -171,6 +171,35 @@ def test_build_windows_stages_controller_not_only_worker():
         assert token in src
 
 
+def test_build_windows_bundles_pywin32_for_embedded_buildbot_worker():
+    """Regression: buildbot-worker imports win32api on Windows. The
+    embeddable controller runtime neither runs pywin32's post-install
+    script nor may depend on System32 mutation, so the build must ship
+    pywin32 and stage its runtime DLLs beside python.exe."""
+    src = (REPO / "build-scripts" / "build_windows.py").read_text()
+    assert '"pywin32"' in src
+    for token in ("pythoncom312.dll", "pywintypes312.dll",
+                  "buildbot-py/python", "win32api.pyd"):
+        assert token in src
+    nsi = (REPO / "packaging" / "windows" / "app-installer.nsi").read_text()
+    assert "..\\site-packages\\win32$\\r$\\n" in nsi
+    assert "..\\site-packages\\win32\\lib$\\r$\\n" in nsi
+    assert "import win32api,win32service,win32event,pywintypes,pythoncom" in nsi
+    assert "embedded worker runtime import check failed" in nsi
+
+
+def test_nsi_stop_scope_does_not_match_sibling_install_prefix():
+    """Regression: controller reinstall must not kill the independent
+    Buildbot worker merely because its path starts with the controller
+    prefix (`C:\\Program Files\\TestOrchestrator Buildbot Worker`).
+    Process selection must use an install-root boundary, not a bare
+    string prefix (live v28 reinstall evidence)."""
+    text = NSI.read_text()
+    assert "$$root = '$INSTDIR\\'" in text
+    assert ".StartsWith($$root" in text
+    assert "IndexOf('$INSTDIR'" not in text
+
+
 # ---------- Linux worker bundle (offline install asset) ----------
 
 LINUX_BUNDLE_RE = (r"TestOrchestrator-Buildbot-Worker-\d+\.\d+\.\d+"

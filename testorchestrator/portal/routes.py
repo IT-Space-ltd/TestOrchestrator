@@ -22,17 +22,19 @@ from flask import (abort, current_app, flash,
                    redirect, render_template, request, Response,
                    send_file, session, url_for)
 from flask_login import current_user, login_required
+from flask_wtf.csrf import generate_csrf
 
 from .. import dispatch, gitsync
 from ..capture import CAPTURE_CATEGORIES
-from ..execution import (ArtifactStore, DiscoveredItem, Execution,
+from ..execution import (Collection, ArtifactStore, DiscoveredItem, Execution,
                          ExecutionState, FrameworkProject,
                          ReleaseItem, RuntimeConnection,
                        GitBinding, OutboxEvent,
                          Outcome, Plan, Project, Release,
                          Schedule, Suite, SuiteEntry, utcnow)
 from ..extensions import db
-from ..models import Role, User, record_audit
+from ..models import (Role, ReportDefinition, ReportSchedule, ReportRun, ReportShareLink,
+                      SavedReportFilter, User, record_audit)
 from ..security import role_required
 from . import portal_bp
 from .. import results as results_mod
@@ -53,7 +55,8 @@ def _dash_trend(qs, days: int = 14):
     from datetime import date, timedelta
     from sqlalchemy import func
     cutoff = utcnow() - timedelta(days=days)
-    rows = (qs.filter(Execution.created_at >= cutoff)
+    from ..dbcompat import datetime_bound
+    rows = (qs.filter(Execution.created_at >= datetime_bound(cutoff))
               .with_entities(func.date(Execution.created_at),
                              Execution.outcome,
                              func.count(Execution.id))
@@ -98,6 +101,1170 @@ def _suite_hash(suite: Suite) -> str:
         for e in suite.entries
     ], sort_keys=True)
     return hashlib.sha256(content.encode()).hexdigest()
+
+
+# ---------- reports ----------
+
+_REPORT_TYPES = ("execution-summary", "trends", "failures",
+                 "failure-analysis", "schedule-reliability", "utilization",
+                 "target-results", "framework-comparison",
+                 "audit-compliance", "traceability", "comparison", "custom")
+
+
+_REPORT_TITLES = {
+    "execution-summary": "Execution summary",
+    "trends": "Pass-rate and duration trends",
+    "failures": "Top failing and flaky tests",
+    "failure-analysis": "Failure analysis",
+    "schedule-reliability": "Schedule reliability",
+    "utilization": "Runner/runtime utilization",
+    "target-results": "Plan/suite/collection results",
+    "framework-comparison": "Framework comparison",
+    "audit-compliance": "Admin audit and compliance",
+    "traceability": "Release traceability",
+    "comparison": "Side-by-side filter comparison",
+    "custom": "Custom report builder",
+}
+
+
+def _report_filters_from_source(source):
+    return {
+        "project_id": source.get("project_id", ""),
+        "days": source.get("days", "30"),
+        "from_date": source.get("from_date", ""),
+        "to_date": source.get("to_date", ""),
+        "framework": source.get("framework", ""),
+        "framework_project_id": source.get("framework_project_id", ""),
+        "state": source.get("state", ""),
+        "outcome": source.get("outcome", ""),
+        "suite_id": source.get("suite_id", ""),
+        "plan_id": source.get("plan_id", ""),
+        "collection_key": source.get("collection_key", ""),
+        "runner_id": source.get("runner_id", ""),
+        "runtime_id": source.get("runtime_id", ""),
+        "schedule_id": source.get("schedule_id", ""),
+        "environment": source.get("environment", ""),
+        "source_ref": source.get("source_ref", ""),
+        "source_sha": source.get("source_sha", ""),
+        "release_id": source.get("release_id", ""),
+        "user": source.get("user", ""),
+        "trigger": source.get("trigger", ""),
+        "tags": source.get("tags", ""),
+    }
+
+
+def _builder_sections_from_source(source):
+    """Read repeated custom-builder section selections from GET/POST data."""
+    if hasattr(source, "getlist"):
+        return source.getlist("builder_section")
+    value = source.get("builder_section", []) if source is not None else []
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return [value] if value else []
+
+
+class ReportBundle:
+    """Named result of ``_compute_report``. Attribute access, not positional
+    unpacking — adding a field can never silently misalign a caller again
+    (the export-arity regression this replaces went unnoticed until the
+    owner-mandated rerun)."""
+    __slots__ = ("report", "csv_body", "csv_name", "figs",
+                 "filters_a", "filters_b", "cmp_dropped")
+
+    def __init__(self, report, csv_body, csv_name, figs,
+                 filters_a, filters_b, cmp_dropped):
+        self.report = report
+        self.csv_body = csv_body
+        self.csv_name = csv_name
+        self.figs = figs
+        self.filters_a = filters_a
+        self.filters_b = filters_b
+        self.cmp_dropped = cmp_dropped
+
+
+def _compute_report(report_type, filters, source=None):
+    """Compute the canonical report rows, CSV serialization and figure JSON."""
+    source = source if source is not None else request.args
+    from ..reporting.queries import (audit_compliance_csv,
+                                     audit_compliance_report,
+                                     execution_csv, execution_summary,
+                                     failure_analysis_csv,
+                                     failure_analysis_report,
+                                     failure_csv, failure_report,
+                                     framework_comparison_csv,
+                                     framework_comparison_report,
+                                     schedule_reliability_csv,
+                                     schedule_reliability_report,
+                                     target_results_csv, target_results_report,
+                                     traceability_csv, traceability_report,
+                                     trend_csv, trend_report,
+                                     utilization_csv, utilization_report)
+    filters_a = filters_b = {}
+    figs = {}
+    dropped_a, dropped_b = [], []
+    if report_type == "trends":
+        from .. import usertz as _utz
+        from ..charts import (duration_trend, logical_outcome_trend,
+                              pass_rate_trend)
+        report = trend_report(current_user, filters,
+                              tz=_utz.user_zone(current_user))
+        figs = {
+            "outcomes": logical_outcome_trend(report["outcome_trend"]),
+            "pass_rate": pass_rate_trend(report["pass_rate"]),
+            "duration": duration_trend(report["durations"]),
+        }
+        csv_body = trend_csv(report)
+        csv_name = "testorchestrator-trend-report.csv"
+    elif report_type == "failures":
+        from .. import usertz as _utz
+        from ..charts import failure_breakdown
+        report = failure_report(current_user, filters,
+                                tz=_utz.user_zone(current_user))
+        figs = {"failures": failure_breakdown(report["chart_rows"])}
+        csv_body = failure_csv(report)
+        csv_name = "testorchestrator-failure-report.csv"
+    elif report_type == "failure-analysis":
+        from .. import usertz as _utz
+        from ..charts import failure_kind_bars
+        report = failure_analysis_report(current_user, filters,
+                                         tz=_utz.user_zone(current_user))
+        figs = {"failure_kinds": failure_kind_bars(report["rows"])}
+        csv_body = failure_analysis_csv(report)
+        csv_name = "testorchestrator-failure-analysis.csv"
+    elif report_type == "traceability":
+        from .. import usertz as _utz
+        from ..charts import traceability_coverage_bars
+        report = traceability_report(current_user, filters,
+                                     tz=_utz.user_zone(current_user))
+        figs = {"coverage": traceability_coverage_bars(report["status_counts"])}
+        csv_body = traceability_csv(report)
+        csv_name = "testorchestrator-traceability.csv"
+    elif report_type == "audit-compliance":
+        from .. import usertz as _utz
+        from ..charts import audit_event_bars
+        report = audit_compliance_report(current_user, filters,
+                                         tz=_utz.user_zone(current_user))
+        figs = {"audit_events": audit_event_bars(report["aggregates"])}
+        csv_body = audit_compliance_csv(report)
+        csv_name = "testorchestrator-audit-compliance.csv"
+    elif report_type == "framework-comparison":
+        from .. import usertz as _utz
+        from ..charts import framework_outcome_bars
+        report = framework_comparison_report(current_user, filters,
+                                             tz=_utz.user_zone(current_user))
+        figs = {"frameworks": framework_outcome_bars(report["rows"])}
+        csv_body = framework_comparison_csv(report)
+        csv_name = "testorchestrator-framework-comparison.csv"
+    elif report_type == "target-results":
+        from .. import usertz as _utz
+        from ..charts import schedule_reliability_bars
+        report = target_results_report(current_user, filters,
+                                       tz=_utz.user_zone(current_user))
+        figs = {"targets": schedule_reliability_bars(report["rows"])}
+        csv_body = target_results_csv(report)
+        csv_name = "testorchestrator-target-results.csv"
+    elif report_type == "utilization":
+        from .. import usertz as _utz
+        from ..charts import utilization_bars
+        report = utilization_report(current_user, filters,
+                                    tz=_utz.user_zone(current_user))
+        figs = {"utilization": utilization_bars(report["runner_rows"])}
+        csv_body = utilization_csv(report)
+        csv_name = "testorchestrator-utilization.csv"
+    elif report_type == "schedule-reliability":
+        from .. import usertz as _utz
+        from ..charts import schedule_reliability_bars
+        report = schedule_reliability_report(current_user, filters,
+                                             tz=_utz.user_zone(current_user))
+        figs = {"reliability": schedule_reliability_bars(report["rows"])}
+        csv_body = schedule_reliability_csv(report)
+        csv_name = "testorchestrator-schedule-reliability.csv"
+    elif report_type == "custom":
+        from .. import usertz as _utz
+        from ..reporting.builder import compute_custom_report
+        report, csv_body, figs = compute_custom_report(
+            current_user, filters, _builder_sections_from_source(source),
+            tz=_utz.user_zone(current_user))
+        csv_name = "testorchestrator-custom-report.csv"
+    elif report_type == "comparison":
+        from .. import usertz as _utz
+        from ..reporting.queries import comparison_csv, comparison_report
+        filters_a, dropped_a = _comparison_filters("a", source)
+        filters_b, dropped_b = _comparison_filters("b", source)
+        report = comparison_report(current_user, filters_a, filters_b,
+                                   tz=_utz.user_zone(current_user))
+        csv_body = comparison_csv(report)
+        csv_name = "testorchestrator-filter-comparison.csv"
+    else:
+        from .. import usertz as _utz
+        report = execution_summary(current_user, filters,
+                                   tz=_utz.user_zone(current_user))
+        csv_body = execution_csv(report)
+        csv_name = "testorchestrator-execution-summary.csv"
+    cmp_dropped = {"a": dropped_a if report_type == "comparison" else [],
+                   "b": dropped_b if report_type == "comparison" else []} \
+        if report_type == "comparison" else {"a": [], "b": []}
+    return ReportBundle(report, csv_body, csv_name, figs, filters_a, filters_b, cmp_dropped)
+
+
+@portal_bp.route("/reports")
+@login_required
+def reports():
+    """Report previews + CSV exports (2.8.0 incremental slices)."""
+    from ..reporting.queries import (collection_key_encode,
+                                     tag_snapshot_state,
+                                     visible_project_ids)
+    report_type = request.args.get("report_type") or "execution-summary"
+    if report_type not in _REPORT_TYPES:
+        report_type = "execution-summary"
+    filters = _report_filters_from_source(request.args)
+    if report_type == "audit-compliance" and current_user.role != Role.ADMIN:
+        abort(403)
+    bundle = _compute_report(report_type, filters, request.args)
+    report, csv_body, csv_name, figs = bundle.report, bundle.csv_body, bundle.csv_name, bundle.figs
+    filters_a, filters_b, cmp_dropped = bundle.filters_a, bundle.filters_b, bundle.cmp_dropped
+    active_definition = None
+    active_definition_id = (request.args.get("definition_id") or "").strip()
+    if active_definition_id:
+        candidate = db.session.get(ReportDefinition, active_definition_id)
+        if candidate is not None and _report_definition_visible(
+                candidate, current_user):
+            active_definition = candidate
+    if request.args.get("format") == "csv":
+        record_audit(current_user.username, "report.export",
+                     f"{report_type}-csv rows={len(report['rows'])} "
+                     f"total={report['total']}")
+        if active_definition is not None:
+            record_audit(current_user.username,
+                         "report_definition.export", active_definition.id)
+        return Response(
+            csv_body, mimetype="text/csv",
+            headers={"Content-Disposition":
+                     f"attachment; filename={csv_name}"})
+    comparison_rows_a = [{"key": k, "value": v}
+                         for k, v in (filters_a if report_type == "comparison" else {}).items()]
+    comparison_rows_b = [{"key": k, "value": v}
+                         for k, v in (filters_b if report_type == "comparison" else {}).items()]
+    if report_type == "comparison":
+        comparison_rows_a.append({"key": "", "value": ""})
+        comparison_rows_b.append({"key": "", "value": ""})
+    if report_type == "comparison":
+        definition_config = {"report_type": report_type,
+                             "filters": filters_a, "filters_b": filters_b}
+    elif report_type == "custom":
+        definition_config = {"report_type": report_type, "filters": filters,
+                             "builder_sections": report.get("selected_sections", [])}
+    else:
+        definition_config = {"report_type": report_type, "filters": filters}
+    definition_config_json = json.dumps(definition_config, sort_keys=True)
+    ids = set(visible_project_ids(current_user))
+    from ..execution import Runner
+    visible_runners = []
+    if ids:
+        for runner in Runner.query.all():
+            try:
+                allowed = set(json.loads(runner.allowed_projects or "[]"))
+            except (TypeError, ValueError):
+                allowed = set()
+            if not allowed or allowed.intersection(ids):
+                visible_runners.append(runner)
+    visible_runtimes = []
+    for runtime in RuntimeConnection.query.all():
+        try:
+            allowed = set(json.loads(runtime.allowed_projects or "[]"))
+        except (TypeError, ValueError):
+            allowed = set()
+        if not allowed or allowed.intersection(ids):
+            visible_runtimes.append(runtime)
+    collections = []
+    for item in DiscoveredItem.query.filter_by(kind="collection").all():
+        if item.project_id in ids:
+            collections.append({
+                "value": collection_key_encode(item.binding_id, item.path),
+                "name": item.name or item.path,
+                "path": item.path,
+                "framework": item.framework or "unknown",
+            })
+    visible_definitions = [rd for rd in ReportDefinition.query.all()
+                           if _report_definition_visible(rd, current_user)]
+    my_report_definitions = sorted(
+        (rd for rd in visible_definitions
+         if rd.owner_username == current_user.username),
+        key=lambda rd: rd.name.lower())
+    shared_report_definitions = sorted(
+        (rd for rd in visible_definitions
+         if rd.scope == "shared" and
+         rd.owner_username != current_user.username),
+        key=lambda rd: rd.name.lower())
+    from ..reporting.builder import builder_section_options
+    return render_template(
+        "portal/reports.html", report=report, report_type=report_type,
+        figs=figs, filters=filters,
+        tag_snapshot_state=tag_snapshot_state,
+        comparison_keys=_REPORT_FILTER_KEYS,
+        comparison_rows_a=comparison_rows_a,
+        comparison_rows_b=comparison_rows_b,
+        comparison_dropped=cmp_dropped,
+        projects=sorted((p for p in Project.query.all() if p.id in ids),
+                        key=lambda p: p.name.lower()),
+        states=[s.value for s in ExecutionState],
+        outcomes=[o.value for o in Outcome],
+        suites=sorted((su for su in Suite.query.all()
+                       if su.project_id in ids),
+                      key=lambda su: su.name.lower()),
+        runners=sorted(visible_runners, key=lambda r: r.name.lower()),
+        runtimes=sorted(visible_runtimes, key=lambda r: r.name.lower()),
+        plans=sorted((pl for pl in Plan.query.all() if pl.project_id in ids),
+                     key=lambda pl: pl.name.lower()),
+        collections=sorted(collections,
+                           key=lambda item: item["name"].lower()),
+        schedules=sorted((sc for sc in Schedule.query.all()
+                          if sc.project_id in ids),
+                         key=lambda sc: sc.name.lower()),
+        frameworks=FRAMEWORK_CHOICES,
+        framework_projects=sorted((fp for fp in FrameworkProject.query.all()
+                                   if fp.project_id in ids),
+                                  key=lambda fp: fp.name.lower()),
+        releases=sorted((rel for rel in Release.query.all()
+                         if rel.project_id in ids),
+                        key=lambda rel: rel.name.lower()),
+        saved_filters=SavedReportFilter.query.filter_by(
+            username=current_user.username).order_by(
+                SavedReportFilter.name).all(),
+        my_report_definitions=my_report_definitions,
+        shared_report_definitions=shared_report_definitions,
+        active_definition=active_definition,
+        definition_config_json=definition_config_json,
+        builder_section_options=builder_section_options(current_user),
+        builder_selected_sections=report.get("selected_sections", []),
+        csrf_token_value=generate_csrf(),
+        plain_form=PlainForm())
+
+
+
+def _export_dependency_guard(import_error, fmt):
+    """Missing export dependencies are a deployment/incomplete-install
+    condition, never an opaque 500: audit honestly and return a clean 503
+    with an actionable message."""
+    record_audit(current_user.username, "report.export",
+                 f"{fmt} unavailable: missing dependency {import_error}")
+    abort(503, description=(
+        f"{fmt.upper()} export is unavailable because an export dependency "
+        f"failed to import ({import_error}). The installation is incomplete "
+        "or corrupted — reinstall or repair the application packages. This "
+        "incident was audited."))
+
+
+def _export_resource_failure(report_type, output_format, exc):
+    """Missing/corrupt packaged export resources are operational failures,
+    not generic Flask HTML 500s and not misleading chart-data errors."""
+    record_audit(current_user.username, "report.export",
+                 f"{report_type}-{output_format} export resource failure: {exc}")
+    abort(Response(
+        "Report export generation failed; no partial export was generated. "
+        f"Cause: {exc}\n", status=500, mimetype="text/plain"))
+
+
+def _server_rendered_chart_images(figs, report_type, output_format):
+    """Render the report's canonical Plotly figures on the server.
+
+    Export output must either contain the charts the report definition
+    produces or fail explicitly.  Browser-submitted images are no longer part
+    of the trust or correctness path.
+    """
+    try:
+        from ..reporting.chart_render import render_plotly_pngs
+        return render_plotly_pngs(figs)
+    except RuntimeError as exc:
+        record_audit(current_user.username, "report.export",
+                     f"{report_type}-{output_format} chart rendering failed: {exc}")
+        abort(Response(
+            "Report chart rendering failed; no chartless export was generated. "
+            f"Cause: {exc}\n", status=500, mimetype="text/plain"))
+
+
+def _chart_no_data_note(figs, expected_charts):
+    del expected_charts  # every figure slot is represented, including no-data
+    if figs and not any(fig and fig != "null" for fig in figs.values()):
+        return ("No chart data matches the selected report filters. "
+                "The data table remains authoritative.")
+    return None
+
+
+@portal_bp.route("/reports/export/pdf", methods=["POST"])
+@login_required
+def export_report_pdf():
+    """On-demand PDF export with server-rendered Plotly charts."""
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    report_type = request.form.get("report_type") or "execution-summary"
+    if report_type not in _REPORT_TYPES:
+        report_type = "execution-summary"
+    if report_type == "audit-compliance" and current_user.role != Role.ADMIN:
+        abort(403)
+    filters = _report_filters_from_source(request.form)
+    bundle = _compute_report(
+        report_type, filters, request.form)
+    report, csv_body, figs = bundle.report, bundle.csv_body, bundle.figs
+    report["title"] = _REPORT_TITLES.get(report_type, report_type)
+    expected_charts = len(figs or {})
+    active_definition = None
+    active_definition_id = (request.form.get("definition_id") or "").strip()
+    if active_definition_id:
+        candidate = db.session.get(ReportDefinition, active_definition_id)
+        if candidate is not None and _report_definition_visible(
+                candidate, current_user):
+            active_definition = candidate
+    chart_note = _chart_no_data_note(figs, expected_charts)
+    try:
+        from ..reporting.exports import ExportResourceError, build_pdf
+    except ImportError as _dep_exc:
+        _export_dependency_guard(_dep_exc, "pdf")
+    from .. import usertz as _utz
+    try:
+        rendered_charts = _server_rendered_chart_images(
+            figs, report_type, "pdf")
+        pdf_bytes, export_meta = build_pdf(
+            report_type, csv_body, report,
+            list(rendered_charts.values()),
+            _utz.user_zone(current_user), expected_charts=expected_charts,
+            chart_note=chart_note)
+    except ExportResourceError as exc:
+        _export_resource_failure(report_type, "pdf", exc)
+    except ValueError as exc:
+        record_audit(current_user.username, "report.export",
+                     f"{report_type}-pdf invalid chart data: {exc}")
+        abort(400, description="Invalid report chart data")
+    record_audit(current_user.username, "report.export",
+                 f"{report_type}-pdf rows={len(report['rows'])} "
+                 f"total={report['total']} charts={len(export_meta['charts'])}")
+    if active_definition is not None:
+        record_audit(current_user.username,
+                     "report_definition.export", active_definition.id)
+    filename = f"testorchestrator-{report_type}-report.pdf"
+    return send_file(io.BytesIO(pdf_bytes), mimetype="application/pdf",
+                     as_attachment=True, download_name=filename)
+
+
+@portal_bp.route("/reports/export/docx", methods=["POST"])
+@login_required
+def export_report_docx():
+    """On-demand DOCX export with server-rendered Plotly charts."""
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    report_type = request.form.get("report_type") or "execution-summary"
+    if report_type not in _REPORT_TYPES:
+        report_type = "execution-summary"
+    if report_type == "audit-compliance" and current_user.role != Role.ADMIN:
+        abort(403)
+    filters = _report_filters_from_source(request.form)
+    bundle = _compute_report(
+        report_type, filters, request.form)
+    report, csv_body, figs = bundle.report, bundle.csv_body, bundle.figs
+    report["title"] = _REPORT_TITLES.get(report_type, report_type)
+    expected_charts = len(figs or {})
+    active_definition = None
+    active_definition_id = (request.form.get("definition_id") or "").strip()
+    if active_definition_id:
+        candidate = db.session.get(ReportDefinition, active_definition_id)
+        if candidate is not None and _report_definition_visible(
+                candidate, current_user):
+            active_definition = candidate
+    chart_note = _chart_no_data_note(figs, expected_charts)
+    try:
+        from ..reporting.exports import ExportResourceError, build_docx
+    except ImportError as _dep_exc:
+        _export_dependency_guard(_dep_exc, "docx")
+    from .. import usertz as _utz
+    try:
+        rendered_charts = _server_rendered_chart_images(
+            figs, report_type, "docx")
+        docx_bytes, export_meta = build_docx(
+            report_type, csv_body, report,
+            list(rendered_charts.values()),
+            _utz.user_zone(current_user), expected_charts=expected_charts,
+            chart_note=chart_note)
+    except ExportResourceError as exc:
+        _export_resource_failure(report_type, "docx", exc)
+    except ValueError as exc:
+        record_audit(current_user.username, "report.export",
+                     f"{report_type}-docx invalid chart data: {exc}")
+        abort(400, description="Invalid report chart data")
+    record_audit(current_user.username, "report.export",
+                 f"{report_type}-docx rows={len(report['rows'])} "
+                 f"total={report['total']} charts={len(export_meta['charts'])}")
+    if active_definition is not None:
+        record_audit(current_user.username,
+                     "report_definition.export", active_definition.id)
+    filename = f"testorchestrator-{report_type}-report.docx"
+    return send_file(
+        io.BytesIO(docx_bytes),
+        mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        as_attachment=True, download_name=filename)
+
+
+@portal_bp.route("/reports/export/xlsx", methods=["POST"])
+@login_required
+def export_report_xlsx():
+    """On-demand XLSX export using native Excel charts where possible."""
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    report_type = request.form.get("report_type") or "execution-summary"
+    if report_type not in _REPORT_TYPES:
+        report_type = "execution-summary"
+    if report_type == "audit-compliance" and current_user.role != Role.ADMIN:
+        abort(403)
+    filters = _report_filters_from_source(request.form)
+    bundle = _compute_report(
+        report_type, filters, request.form)
+    report, csv_body, figs = bundle.report, bundle.csv_body, bundle.figs
+    report["title"] = _REPORT_TITLES.get(report_type, report_type)
+    expected_charts = len(figs or {})
+    active_definition = None
+    active_definition_id = (request.form.get("definition_id") or "").strip()
+    if active_definition_id:
+        candidate = db.session.get(ReportDefinition, active_definition_id)
+        if candidate is not None and _report_definition_visible(
+                candidate, current_user):
+            active_definition = candidate
+    try:
+        from ..reporting.exports import ExportResourceError, build_xlsx
+    except ImportError as _dep_exc:
+        _export_dependency_guard(_dep_exc, "xlsx")
+    from .. import usertz as _utz
+    try:
+        keyed_charts = _server_rendered_chart_images(
+            figs, report_type, "xlsx")
+        xlsx_bytes, export_meta = build_xlsx(
+            report_type, csv_body, report, figs, keyed_charts,
+            _utz.user_zone(current_user), expected_charts=expected_charts)
+    except ExportResourceError as exc:
+        _export_resource_failure(report_type, "xlsx", exc)
+    except ValueError as exc:
+        record_audit(current_user.username, "report.export",
+                     f"{report_type}-xlsx invalid chart data: {exc}")
+        abort(400, description="Invalid report chart data")
+    record_audit(current_user.username, "report.export",
+                 f"{report_type}-xlsx rows={len(report['rows'])} "
+                 f"total={report['total']} native_charts={export_meta['native_charts']} "
+                 f"chart_images={export_meta['embedded_chart_images']}")
+    if active_definition is not None:
+        record_audit(current_user.username,
+                     "report_definition.export", active_definition.id)
+    filename = f"testorchestrator-{report_type}-report.xlsx"
+    return send_file(
+        io.BytesIO(xlsx_bytes),
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        as_attachment=True, download_name=filename)
+
+
+
+_REPORT_FILTER_KEYS = ("project_id", "days", "from_date", "to_date", "state",
+                       "outcome", "suite_id", "runner_id", "schedule_id",
+                       "framework", "framework_project_id", "environment",
+                       "source_ref", "source_sha", "release_id", "user",
+                       "trigger", "tags", "plan_id", "collection_key",
+                       "runtime_id")
+
+
+def _clean_report_filters_with_dropped(raw):
+    """Whitelist/size-limit filters and report unsupported keys honestly."""
+    dropped = []
+    if not isinstance(raw, dict):
+        return {}, ["malformed filter object"]
+    for key in raw:
+        if key not in _REPORT_FILTER_KEYS:
+            dropped.append(str(key)[:80])
+    clean = {}
+    for key in _REPORT_FILTER_KEYS:
+        value = str((raw or {}).get(key, ""))[:1024].strip()
+        if value:
+            clean[key] = value
+    return clean, dropped
+
+
+def _clean_report_filters(raw):
+    """Whitelist and size-limit saved report filter values."""
+    clean, _dropped = _clean_report_filters_with_dropped(raw)
+    return clean
+
+
+def _comparison_filters(prefix, source=None):
+    """Read one structured comparison filter set from key/value rows.
+
+    Returns (filters, disclosures): unsupported keys are dropped honestly —
+    silently vanishing rows were the rendered-row/filter mismatch defect:
+    the builder re-rendered a state that no longer matched what the user
+    submitted, with no indication why. Duplicate dimension rows collapse
+    last-wins (the dict filter model) and that collapse is disclosed too.
+    Legacy opaque query strings are still accepted as a compatibility fallback.
+    """
+    source = source if source is not None else request.args
+    disclosures = []
+    keys = source.getlist(prefix + "_key")[:16]
+    values = source.getlist(prefix + "_value")[:16]
+    raw = {}
+    for key, value in zip(keys, values):
+        if not key:
+            continue
+        if key not in _REPORT_FILTER_KEYS:
+            disclosures.append(key)
+            continue
+        if not value.strip():
+            continue
+        if key in raw:
+            disclosures.append(f"duplicate {key} rows collapsed — last value kept")
+        raw[key] = value
+    if raw:
+        clean, dropped = _clean_report_filters_with_dropped(raw)
+        disclosures.extend(dropped)
+    else:
+        # Backward-compatible parsing for links saved before the visual builder.
+        from urllib.parse import parse_qsl
+        legacy = source.get("compare_" + prefix, "")
+        pairs = parse_qsl(str(legacy or "")[:1024], keep_blank_values=False)
+        clean, dropped = _clean_report_filters_with_dropped(dict(pairs[-32:]))
+        disclosures.extend(dropped)
+    clean.setdefault("days", "30")
+    return clean, disclosures
+
+
+def _report_definition_visible(definition, user):
+    """Shared means signed-in users only; private means owner only."""
+    if definition.scope == "shared":
+        return True
+    return (definition.scope == "private" and
+            definition.owner_username == user.username)
+
+
+def _report_definition_editable(definition, user):
+    return (definition.owner_username == user.username or
+            user.role == Role.ADMIN)
+
+
+def _clean_definition_config_details(raw):
+    """Validate definition config and return (config, dropped disclosures)."""
+    dropped = []
+    if not isinstance(raw, dict):
+        raw = {}
+        dropped.append("malformed definition object")
+    report_type = str(raw.get("report_type") or "execution-summary")
+    if report_type not in _REPORT_TYPES:
+        dropped.append(f"unsupported report type {report_type[:80]!r}")
+        report_type = "execution-summary"
+    filters, filter_dropped = _clean_report_filters_with_dropped(
+        raw.get("filters") or {})
+    dropped.extend(f"filters.{key}" for key in filter_dropped)
+    filters.setdefault("days", "30")
+    config = {"report_type": report_type, "filters": filters}
+    if report_type == "comparison":
+        filters_b, dropped_b = _clean_report_filters_with_dropped(
+            raw.get("filters_b") or {})
+        dropped.extend(f"filters_b.{key}" for key in dropped_b)
+        filters_b.setdefault("days", "30")
+        config["filters_b"] = filters_b
+    elif raw.get("filters_b") is not None:
+        dropped.append("filters_b (not used outside comparison)")
+    if report_type == "custom":
+        from ..reporting.builder import normalize_builder_sections
+        raw_sections = raw.get("builder_sections")
+        if raw_sections is None:
+            raw_sections = []
+        if not isinstance(raw_sections, (list, tuple)):
+            dropped.append("builder_sections (malformed)")
+            raw_sections = []
+        sections, dropped_sections = normalize_builder_sections(
+            raw_sections, include_admin=True)
+        config["builder_sections"] = sections
+        dropped.extend(f"builder_sections.{key}" for key in dropped_sections)
+    elif raw.get("builder_sections") is not None:
+        dropped.append("builder_sections (not used outside custom reports)")
+    return config, dropped
+
+
+def _clean_definition_config(raw):
+    config, _dropped = _clean_definition_config_details(raw)
+    return config
+
+
+def _stored_definition_config_details(definition):
+    try:
+        raw = json.loads(definition.config_json or "{}")
+    except (TypeError, ValueError):
+        config, dropped = _clean_definition_config_details(
+            {"report_type": definition.report_type})
+        return config, ["malformed definition JSON"] + dropped
+    return _clean_definition_config_details(raw)
+
+
+def _definition_query_string(definition):
+    from urllib.parse import urlencode
+    config, _dropped = _stored_definition_config_details(definition)
+    report_type = (definition.report_type
+                   if definition.report_type in _REPORT_TYPES
+                   else "execution-summary")
+    params = [("report_type", report_type),
+              ("definition_id", definition.id)]
+    if report_type == "comparison":
+        for key, value in config["filters"].items():
+            params.extend((("a_key", key), ("a_value", value)))
+        for key, value in config.get("filters_b", {}).items():
+            params.extend((("b_key", key), ("b_value", value)))
+    elif report_type == "custom":
+        params.extend(sorted(config["filters"].items()))
+        params.extend(("builder_section", section)
+                      for section in config.get("builder_sections", []))
+    else:
+        params.extend(sorted(config["filters"].items()))
+    return urlencode(params)
+
+
+def _definition_form_config():
+    """Parse posted config JSON; returns (config, dropped, malformed)."""
+    try:
+        raw = json.loads(request.form.get("config_json") or "{}")
+    except (TypeError, ValueError):
+        return None, ["malformed definition JSON"], True
+    config, dropped = _clean_definition_config_details(raw)
+    return config, dropped, False
+
+
+def _unique_copy_name(username, base):
+    stem = ("Copy of " + base)[:112]
+    candidate = stem[:128]
+    n = 2
+    while ReportDefinition.query.filter_by(
+            owner_username=username, name=candidate).first() is not None:
+        suffix = f" ({n})"
+        candidate = (stem[:128 - len(suffix)] + suffix)
+        n += 1
+    return candidate
+
+
+@portal_bp.route("/reports/definitions/save", methods=["POST"])
+@login_required
+def save_report_definition():
+    """Create a private/shared definition; never overwrite implicitly."""
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    name = (request.form.get("definition_name") or "").strip()[:128]
+    description = (request.form.get("description") or "").strip()[:1000]
+    scope = (request.form.get("scope") or "private").strip()
+    if not name:
+        flash("Report definition name is required.", "error")
+        return redirect(url_for("portal.reports"))
+    if scope not in ("private", "shared"):
+        abort(400)
+    if ReportDefinition.query.filter_by(
+            owner_username=current_user.username, name=name).first():
+        flash("A report definition with that name already exists; use save a copy or rename it.", "error")
+        return redirect(url_for("portal.reports"))
+    config, dropped, malformed = _definition_form_config()
+    if malformed:
+        flash("Report definition was not saved: malformed JSON configuration.", "error")
+        return redirect(url_for("portal.reports"))
+    report_type = config["report_type"]
+    definition = ReportDefinition(owner_username=current_user.username,
+                                  name=name)
+    definition.description = description
+    definition.report_type = report_type
+    definition.scope = scope
+    definition.config_json = json.dumps(config, sort_keys=True)
+    db.session.add(definition)
+    db.session.commit()
+    record_audit(current_user.username, "report_definition.created",
+                 f"{definition.id} scope={scope}")
+    if scope == "shared":
+        record_audit(current_user.username, "report_definition.published",
+                     definition.id)
+    if dropped:
+        flash("Some unsupported saved filters were dropped: " +
+              ", ".join(dropped[:8]), "warning")
+    flash(f"Saved report definition '{name}'.", "success")
+    return redirect(url_for("portal.reports"))
+
+
+@portal_bp.route("/reports/definitions/<definition_id>/apply")
+@login_required
+def apply_report_definition(definition_id):
+    """Open a definition; execution-time project scoping still applies."""
+    definition = db.session.get(ReportDefinition, definition_id)
+    if definition is None or not _report_definition_visible(definition,
+                                                            current_user):
+        abort(404)
+    _config, dropped = _stored_definition_config_details(definition)
+    if dropped:
+        flash("Some saved filters were dropped because they are unsupported: "
+              + ", ".join(dropped[:8]), "warning")
+    return redirect(url_for("portal.reports") + "?" +
+                    _definition_query_string(definition))
+
+
+@portal_bp.route("/reports/definitions/<definition_id>/update", methods=["POST"])
+@login_required
+def update_report_definition(definition_id):
+    """Replace an editable definition's filter configuration."""
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    definition = db.session.get(ReportDefinition, definition_id)
+    if definition is None or (
+            not _report_definition_visible(definition, current_user) and
+            not _report_definition_editable(definition, current_user)):
+        abort(404)
+    if not _report_definition_editable(definition, current_user):
+        abort(403)
+    config, dropped, malformed = _definition_form_config()
+    if malformed:
+        flash("Report definition was not updated: malformed JSON configuration.", "error")
+        return redirect(url_for("portal.reports"))
+    definition.report_type = config["report_type"]
+    definition.config_json = json.dumps(config, sort_keys=True)
+    db.session.commit()
+    record_audit(current_user.username, "report_definition.edited",
+                 definition.id)
+    if dropped:
+        flash("Some unsupported saved filters were dropped: " +
+              ", ".join(dropped[:8]), "warning")
+    flash(f"Updated report definition '{definition.name}'.", "success")
+    return redirect(url_for("portal.reports") + "?" +
+                    _definition_query_string(definition))
+
+
+@portal_bp.route("/reports/definitions/<definition_id>/edit", methods=["GET", "POST"])
+@login_required
+def edit_report_definition(definition_id):
+    """Rename/edit metadata and publish/unpublish an editable definition."""
+    definition = db.session.get(ReportDefinition, definition_id)
+    if definition is None or (
+            not _report_definition_visible(definition, current_user) and
+            not _report_definition_editable(definition, current_user)):
+        abort(404)
+    if not _report_definition_editable(definition, current_user):
+        abort(403)
+    if request.method == "POST":
+        if not PlainForm().validate_on_submit():
+            abort(400)
+        name = (request.form.get("name") or "").strip()[:128]
+        scope = (request.form.get("scope") or "private").strip()
+        if not name:
+            flash("Report definition name is required.", "error")
+            return redirect(url_for("portal.edit_report_definition",
+                                  definition_id=definition.id))
+        if scope not in ("private", "shared"):
+            abort(400)
+        existing = ReportDefinition.query.filter_by(
+            owner_username=definition.owner_username, name=name).first()
+        if existing is not None and existing.id != definition.id:
+            flash("The owner already has a report definition with that name.", "error")
+            return redirect(url_for("portal.edit_report_definition",
+                                  definition_id=definition.id))
+        was_shared = definition.scope == "shared"
+        definition.name = name
+        definition.description = (request.form.get("description") or "").strip()[:1000]
+        definition.scope = scope
+        db.session.commit()
+        if scope == "shared" and not was_shared:
+            record_audit(current_user.username,
+                         "report_definition.published", definition.id)
+        record_audit(current_user.username, "report_definition.edited",
+                     definition.id)
+        flash("Report definition updated.", "success")
+        return redirect(url_for("portal.reports"))
+    links = ReportShareLink.query.filter_by(definition_id=definition.id).order_by(
+        ReportShareLink.created_at.desc()).all()
+    schedules = ReportSchedule.query.filter_by(definition_id=definition.id).order_by(
+        ReportSchedule.created_at.desc()).all()
+    runs = ReportRun.query.filter_by(definition_id=definition.id).order_by(
+        ReportRun.created_at.desc()).limit(20).all()
+    return render_template("portal/report_definition_edit.html",
+                           definition=definition, share_links=links,
+                           schedules=schedules, report_runs=runs,
+                           plain_form=PlainForm())
+
+
+def _share_token_hash(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+@portal_bp.route("/reports/definitions/<definition_id>/share-links/create", methods=["POST"])
+@login_required
+def create_report_share_link(definition_id):
+    """Create an expiring signed-in-user share grant; token shown once."""
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    definition = db.session.get(ReportDefinition, definition_id)
+    if definition is None or (
+            not _report_definition_visible(definition, current_user) and
+            not _report_definition_editable(definition, current_user)):
+        abort(404)
+    if not _report_definition_editable(definition, current_user):
+        abort(403)
+    try:
+        hours = int(request.form.get("expires_hours") or "168")
+    except ValueError:
+        hours = 168
+    hours = min(2160, max(1, hours))  # 1 hour through 90 days
+    import secrets
+    token = secrets.token_urlsafe(32)
+    link = ReportShareLink(
+        definition_id=definition.id,
+        owner_username=definition.owner_username,
+        token_hash=_share_token_hash(token),
+        expires_at=utcnow() + timedelta(hours=hours))
+    db.session.add(link)
+    db.session.commit()
+    record_audit(current_user.username, "report_share_link.created",
+                 f"{link.id} definition={definition.id}")
+    flash("Share link (shown once): " +
+          url_for("portal.open_report_share_link", token=token,
+                  _external=True), "success")
+    return redirect(url_for("portal.edit_report_definition",
+                            definition_id=definition.id))
+
+
+@portal_bp.route("/reports/shared/<token>")
+@login_required
+def open_report_share_link(token):
+    """Open an unexpired signed-in-user share link and audit access."""
+    link = ReportShareLink.query.filter_by(
+        token_hash=_share_token_hash(token)).first()
+    if link is None:
+        abort(404)
+    now = utcnow()
+    if link.revoked_at is not None:
+        record_audit(current_user.username, "report_share_link.denied",
+                     f"{link.id} revoked")
+        abort(410)
+    expires = link.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=now.tzinfo)
+    if expires <= now:
+        record_audit(current_user.username, "report_share_link.denied",
+                     f"{link.id} expired")
+        abort(410)
+    definition = db.session.get(ReportDefinition, link.definition_id)
+    if definition is None:
+        abort(404)
+    link.last_accessed_at = now
+    link.access_count = (link.access_count or 0) + 1
+    db.session.commit()
+    record_audit(current_user.username, "report_share_link.accessed",
+                 f"{link.id} definition={definition.id}")
+    return redirect(url_for("portal.reports") + "?" +
+                    _definition_query_string(definition))
+
+
+@portal_bp.route("/reports/share-links/<link_id>/revoke", methods=["POST"])
+@login_required
+def revoke_report_share_link(link_id):
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    link = db.session.get(ReportShareLink, link_id)
+    if link is None:
+        abort(404)
+    definition = db.session.get(ReportDefinition, link.definition_id)
+    if definition is None or not _report_definition_editable(definition,
+                                                             current_user):
+        abort(404)
+    if link.revoked_at is None:
+        link.revoked_at = utcnow()
+        db.session.commit()
+    record_audit(current_user.username, "report_share_link.revoked", link.id)
+    flash("Share link revoked.", "info")
+    return redirect(url_for("portal.edit_report_definition",
+                            definition_id=definition.id))
+
+
+@portal_bp.route("/reports/definitions/<definition_id>/schedules/create", methods=["POST"])
+@login_required
+def create_report_schedule(definition_id):
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    definition = db.session.get(ReportDefinition, definition_id)
+    if definition is None or not _report_definition_editable(definition, current_user):
+        abort(404)
+    try:
+        minutes = int(request.form.get("interval_minutes") or "1440")
+    except ValueError:
+        minutes = 1440
+    minutes = min(10080, max(15, minutes))
+    output_format = request.form.get("format") or "csv"
+    if output_format not in {"csv", "xlsx", "pdf", "docx"}:
+        output_format = "csv"
+    sched = ReportSchedule(definition_id=definition.id,
+                           owner_username=definition.owner_username,
+                           interval_minutes=minutes,
+                           next_run_at=utcnow() + timedelta(minutes=minutes),
+                           format=output_format)
+    db.session.add(sched); db.session.commit()
+    record_audit(current_user.username, "report_schedule.created", sched.id)
+    flash(f"{output_format.upper()} report schedule created.", "success")
+    return redirect(url_for("portal.edit_report_definition", definition_id=definition.id))
+
+
+@portal_bp.route("/reports/schedules/<schedule_id>/delete", methods=["POST"])
+@login_required
+def delete_report_schedule(schedule_id):
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    sched = db.session.get(ReportSchedule, schedule_id)
+    if sched is None:
+        abort(404)
+    definition = db.session.get(ReportDefinition, sched.definition_id)
+    if definition is None or not _report_definition_editable(definition, current_user):
+        abort(404)
+    did = sched.definition_id
+    root = Path(current_app.instance_path).resolve()
+    for run in ReportRun.query.filter_by(schedule_id=sched.id).all():
+        if run.file_path:
+            path = (root / run.file_path).resolve()
+            if root in path.parents and path.is_file():
+                path.unlink()
+        db.session.delete(run)
+    db.session.delete(sched); db.session.commit()
+    record_audit(current_user.username, "report_schedule.deleted", schedule_id)
+    return redirect(url_for("portal.edit_report_definition", definition_id=did))
+
+
+@portal_bp.route("/reports/runs/<run_id>/download")
+@login_required
+def download_report_run(run_id):
+    run = db.session.get(ReportRun, run_id)
+    if run is None or (run.owner_username != current_user.username
+                       and current_user.role != Role.ADMIN):
+        abort(404)
+    if run.status == "expired":
+        flash("This generated report file was removed by retention pruning "
+              f"({run.error_text or 'retention limit'}). The run record is "
+              "kept for audit; generate a new report from the schedule if "
+              "you need the data again.", "error")
+        return redirect(url_for("portal.edit_report_definition",
+                                definition_id=run.definition_id))
+    if run.status != "complete":
+        abort(404)
+    root = Path(current_app.instance_path).resolve()
+    path = (root / run.file_path).resolve()
+    if root not in path.parents or not path.is_file():
+        flash("The generated file is missing on disk although the run is "
+              "marked complete — this should not happen; the incident was "
+              "not generated by retention pruning.", "error")
+        return redirect(url_for("portal.edit_report_definition",
+                                definition_id=run.definition_id))
+    record_audit(current_user.username, "report_schedule.downloaded", run.id)
+    suffix = path.suffix.lower()
+    mimetypes = {
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ".pdf": "application/pdf",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    }
+    mimetype = mimetypes.get(suffix, "text/csv")
+    return send_file(path, mimetype=mimetype, as_attachment=True,
+                     download_name=f"scheduled-report-{run.id[:8]}{suffix or '.csv'}")
+
+
+@portal_bp.route("/reports/definitions/<definition_id>/duplicate", methods=["POST"])
+@login_required
+def duplicate_report_definition(definition_id):
+    """Save a copy into the current user's private reports."""
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    source = db.session.get(ReportDefinition, definition_id)
+    if source is None or not _report_definition_visible(source, current_user):
+        abort(404)
+    copy = ReportDefinition(
+        owner_username=current_user.username,
+        name=_unique_copy_name(current_user.username, source.name),
+        description=source.description,
+        report_type=source.report_type,
+        scope="private",
+        config_json=source.config_json or "{}")
+    db.session.add(copy)
+    db.session.commit()
+    record_audit(current_user.username, "report_definition.created",
+                 f"{copy.id} duplicate_of={source.id}")
+    flash(f"Saved a private copy '{copy.name}'.", "success")
+    return redirect(url_for("portal.reports"))
+
+
+@portal_bp.route("/reports/definitions/<definition_id>/delete", methods=["POST"])
+@login_required
+def delete_report_definition(definition_id):
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    definition = db.session.get(ReportDefinition, definition_id)
+    if definition is None or (
+            not _report_definition_visible(definition, current_user) and
+            not _report_definition_editable(definition, current_user)):
+        abort(404)
+    if not _report_definition_editable(definition, current_user):
+        abort(403)
+    rid = definition.id
+    # Share grants are meaningless without their definition; remove only the
+    # dependent grant rows as part of the owner's explicit definition delete.
+    ReportShareLink.query.filter_by(definition_id=rid).delete(
+        synchronize_session=False)
+    ReportRun.query.filter_by(definition_id=rid).delete(synchronize_session=False)
+    ReportSchedule.query.filter_by(definition_id=rid).delete(synchronize_session=False)
+    db.session.delete(definition)
+    db.session.commit()
+    record_audit(current_user.username, "report_definition.deleted", rid)
+    flash("Report definition deleted.", "info")
+    return redirect(url_for("portal.reports"))
+
+
+@portal_bp.route("/reports/filters/save", methods=["POST"])
+@login_required
+def save_report_filter():
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    name = (request.form.get("filter_name") or "").strip()[:128]
+    if not name:
+        flash("Saved filter name is required.", "error")
+        return redirect(url_for("portal.reports"))
+    try:
+        raw = json.loads(request.form.get("filters_json") or "{}")
+    except (TypeError, ValueError):
+        raw = {}
+    clean = _clean_report_filters(raw)
+    if not clean:
+        flash("No active filters to save.", "error")
+        return redirect(url_for("portal.reports"))
+    saved = SavedReportFilter.query.filter_by(
+        username=current_user.username, name=name).first()
+    if saved is None:
+        saved = SavedReportFilter(username=current_user.username, name=name)
+        db.session.add(saved)
+    saved.filters_json = json.dumps(clean, sort_keys=True)
+    db.session.commit()
+    record_audit(current_user.username, "report_filter.saved", name)
+    flash(f"Saved filter '{name}'.", "success")
+    return redirect(url_for("portal.reports", **clean))
+
+
+@portal_bp.route("/reports/filters/<filter_id>/apply")
+@login_required
+def apply_report_filter(filter_id):
+    saved = db.session.get(SavedReportFilter, filter_id)
+    if saved is None or saved.username != current_user.username:
+        abort(404)
+    return redirect(url_for("portal.reports",
+                            **_clean_report_filters(saved.filters())))
+
+
+@portal_bp.route("/reports/filters/<filter_id>/delete", methods=["POST"])
+@login_required
+def delete_report_filter(filter_id):
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    saved = db.session.get(SavedReportFilter, filter_id)
+    if saved is None or saved.username != current_user.username:
+        abort(404)
+    name = saved.name
+    db.session.delete(saved)
+    db.session.commit()
+    record_audit(current_user.username, "report_filter.deleted", name)
+    flash(f"Deleted saved filter '{name}'.", "success")
+    return redirect(url_for("portal.reports"))
 
 
 # ---------- projects ----------
@@ -216,26 +1383,31 @@ def project_detail(project_id):
         GitBinding.project_id == project.id,
         DiscoveredItem.kind == "case").all()
     # per-case execution stats from parsed results (documented mapping;
-    # unavailable metadata left as None -> rendered as —)
+    # unavailable metadata left as None -> rendered as —). Aggregate in
+    # SQL: a project with hundreds of thousands of result rows must not
+    # hydrate them all into ORM objects for one overview page.
     from ..execution import TestResult, Execution, CaseStatus
-    stats = {}
-    res_rows = (db.session.query(TestResult)
-                .join(Execution, TestResult.execution_id == Execution.id)
-                .filter(Execution.project_id == project.id).all())
-    for r in res_rows:
-        s = stats.setdefault(r.case_name, {"n": set(), "dur": 0.0,
-                                           "fail": 0, "last": None})
-        s["n"].add(r.execution_id)
-        s["dur"] += (r.duration_s or 0.0)
-        s["fail"] += int(r.status != CaseStatus.PASSED)
-        fin = getattr(r.execution, "finished_at", None)
-        if fin and (s["last"] is None or fin > s["last"]):
-            s["last"] = fin
+    from sqlalchemy import case, func
+    res_rows = (db.session.query(
+        TestResult.case_name,
+        func.count(func.distinct(TestResult.execution_id)),
+        func.sum(func.coalesce(TestResult.duration_s, 0.0)),
+        func.sum(case((TestResult.status != CaseStatus.PASSED, 1),
+                      else_=0)),
+        func.max(Execution.finished_at))
+        .join(Execution, TestResult.execution_id == Execution.id)
+        .filter(Execution.project_id == project.id)
+        .group_by(TestResult.case_name).all())
+    stats = {
+        name: {"n": int(n or 0), "dur": float(dur or 0.0),
+               "fail": int(fail or 0), "last": last}
+        for name, n, dur, fail, last in res_rows
+    }
     def _cstats(name):
         s = stats.get(name)
         if not s:
             return None
-        n = len(s["n"])
+        n = int(s["n"])
         return {"execs": n,
                 "avg_dur": round(s["dur"] / n, 1) if n else None,
                 "flakiness": round(100.0 * s["fail"] /
@@ -280,6 +1452,7 @@ def project_detail(project_id):
              f"{d.path}",
          "fw": d.framework or "katalon",
          "kind": d.kind,
+         "sel": bool(d.selectable),
          "members": json.loads(d.members_json or "[]"),
          "runmode": next((t[8:] for t in (d.tags or "").split(";")
                           if t.startswith("runmode:")), "")}
@@ -308,15 +1481,19 @@ def project_detail(project_id):
     _since = request.args.get("since", "")
     if _since:
         from datetime import datetime as _dt, timezone as _tz
-        _qs = _qs.filter(Execution.created_at >= _dt.fromisoformat(
-            _since).replace(tzinfo=_tz.utc))
+        from ..dbcompat import datetime_bound as _db
+        _qs = _qs.filter(Execution.created_at >= _db(_dt.fromisoformat(
+            _since).replace(tzinfo=_tz.utc)))
     _n = _qs.count()
-    _done = _qs.filter(Execution.finished_at.isnot(None)).all()
-    _pass = sum(1 for e in _done if e.outcome.value == "passed")
-    _rate = round(100 * _pass / len(_done)) if _done else 0
+    outcome_counts = dict(
+        _qs.filter(Execution.finished_at.isnot(None))
+        .with_entities(Execution.outcome, func.count(Execution.id))
+        .group_by(Execution.outcome).all())
+    _done_count = sum(outcome_counts.values())
+    _pass = int(outcome_counts.get(Outcome.PASSED, 0))
+    _rate = round(100 * _pass / _done_count) if _done_count else 0
     dash = {"count": _n, "passed": _pass,
-            "failed": sum(1 for e in _done
-                          if e.outcome.value == "failed"),
+            "failed": int(outcome_counts.get(Outcome.FAILED, 0)),
             "running": _qs.filter(Execution.started_at.isnot(None),
                                   Execution.finished_at.is_(None)).count(),
             "queued": _qs.filter(Execution.started_at.is_(None)).count(),
@@ -438,6 +1615,8 @@ def project_detail(project_id):
         test_tree=test_tree,
         bindings_nav=bindings_nav, test_cases=test_cases,
         test_suites=test_suites, test_colls=test_colls,
+        product_colls=Collection.query.filter_by(
+            project_id=project.id).order_by(Collection.name).all(),
         suite_exec=suite_exec,
         # Analytics tab content is only computed when that tab is
         # requested — keeps ordinary project visits light.
@@ -1784,6 +2963,184 @@ def discovered_detail(item_id):
         ("admin", "test_manager", "tester"))
 
 
+# ------------------------------------------------ product collections (C1/U2)
+# CRUD over collections_svc — the service owns validation rules (single
+# target per entry, no nesting, content_hash maintenance). These routes
+# are thin: auth + project scope + form handling only.
+
+
+def _collection_or_404(coll_id):
+    from ..execution import Collection
+    coll = db.session.get(Collection, coll_id)
+    if coll is None:
+        abort(404)
+    _project_or_404(coll.project_id)
+    return coll
+
+
+@portal_bp.route("/projects/<project_id>/collections/new", methods=["POST"])
+@role_required(Role.ADMIN, Role.TEST_MANAGER)
+def collection_new(project_id):
+    from .. import collections_svc
+    project = _project_or_404(project_id)
+    PlainForm().validate_on_submit()
+    try:
+        coll = collections_svc.create_collection(
+            project.id, request.form.get("name", ""),
+            description=request.form.get("description", ""),
+            run_mode=request.form.get("run_mode", "sequential"),
+            created_by=current_user.username)
+        db.session.commit()
+    except collections_svc.CollectionError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for("portal.project_detail",
+                                project_id=project_id, tab="test",
+                                subtab="collections"))
+    record_audit(current_user.username, "collection.created", coll.id)
+    flash(f"Collection {coll.name!r} created.", "info")
+    return redirect(url_for("portal.collection_detail", coll_id=coll.id))
+
+
+@portal_bp.route("/collections/<coll_id>")
+@login_required
+def collection_detail(coll_id):
+    coll = _collection_or_404(coll_id)
+    entries = sorted(coll.entries, key=lambda e: e.order)
+    # member labels resolve through suites or discovered items
+    rows = []
+    for e in entries:
+        if e.suite_id:
+            s = db.session.get(Suite, e.suite_id)
+            rows.append({"entry": e, "kind": "suite",
+                         "label": s.name if s else "(missing suite)",
+                         "missing": s is None})
+        else:
+            from ..execution import DiscoveredItem
+            it = db.session.get(DiscoveredItem, e.repo_item_id)
+            rows.append({"entry": e, "kind": "repo",
+                         "label": (it.name or it.path) if it else "(missing item)",
+                         "missing": it is None})
+    suites = Suite.query.filter_by(project_id=coll.project_id).all()
+    can_edit = current_user.role.value in ("admin", "test_manager")
+    recent = (Execution.query
+              .filter_by(collection_id=coll.id)
+              .order_by(Execution.created_at.desc()).limit(20).all())
+    return render_template("portal/collection_detail.html", coll=coll,
+                           rows=rows, suites=suites, can_edit=can_edit,
+                           recent_executions=recent,
+                           plain_form=PlainForm(), project=coll.project)
+
+
+@portal_bp.route("/collections/<coll_id>/run", methods=["POST"])
+@role_required(*RUN_ROLES)
+def collection_run(coll_id):
+    """Run a product collection: every member is dispatched through the
+    EXISTING pipeline (collections_svc.dispatch_collection ->
+    create_execution), each execution linked back for result
+    navigation. Authorization is the same RUN_ROLES boundary as the
+    tree run action — hiding the button is never the enforcement."""
+    from .. import collections_svc
+    coll = _collection_or_404(coll_id)
+    PlainForm().validate_on_submit()
+    run_config = {
+        "profile": request.form.get("execution_profile") or "default",
+        "browser": request.form.get("browser_type", "").strip(),
+        "runner_id": request.form.get("runner_id", "").strip(),
+        "runtime_id": request.form.get("runtime_id", "").strip(),
+        "timeout_seconds":
+            int(request.form.get("timeout_seconds") or 0),
+        "queue_timeout_seconds":
+            int(request.form.get("queue_timeout_seconds") or 0),
+    }
+    try:
+        parent, children = collections_svc.dispatch_collection(
+            coll, current_user.username, run_config)
+    except collections_svc.CollectionError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for("portal.collection_detail",
+                                coll_id=coll.id))
+    except dispatch.DispatchError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for("portal.collection_detail",
+                                coll_id=coll.id))
+    flash(f"Collection run dispatched: {len(children)} member(s) — "
+          f"members run sequentially in entry order.", "success")
+    return redirect(url_for("portal.collection_detail",
+                            coll_id=coll.id))
+
+
+@portal_bp.route("/collections/<coll_id>/entries", methods=["POST"])
+@role_required(Role.ADMIN, Role.TEST_MANAGER)
+def collection_add_entry(coll_id):
+    from .. import collections_svc
+    coll = _collection_or_404(coll_id)
+    PlainForm().validate_on_submit()
+    suite_id = request.form.get("suite_id", "").strip() or None
+    repo_item_id = request.form.get("repo_item_id", "").strip() or None
+    try:
+        collections_svc.add_entry(coll, suite_id=suite_id,
+                                  repo_item_id=repo_item_id)
+        db.session.commit()
+    except collections_svc.CollectionError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("portal.collection_detail", coll_id=coll.id))
+
+
+@portal_bp.route("/collections/<coll_id>/entries/<entry_id>/delete",
+                 methods=["POST"])
+@role_required(Role.ADMIN, Role.TEST_MANAGER)
+def collection_remove_entry(coll_id, entry_id):
+    from .. import collections_svc
+    coll = _collection_or_404(coll_id)
+    PlainForm().validate_on_submit()
+    try:
+        collections_svc.remove_entry(coll, entry_id)
+        db.session.commit()
+    except collections_svc.CollectionError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("portal.collection_detail", coll_id=coll.id))
+
+
+@portal_bp.route("/collections/<coll_id>/entries/<entry_id>/move",
+                 methods=["POST"])
+@role_required(Role.ADMIN, Role.TEST_MANAGER)
+def collection_move_entry(coll_id, entry_id):
+    """Order is a membership property — swap with the neighbor in the
+    requested direction so concurrent edits cannot produce duplicates."""
+    coll = _collection_or_404(coll_id)
+    PlainForm().validate_on_submit()
+    direction = request.form.get("direction", "")
+    entries = sorted(coll.entries, key=lambda e: e.order)
+    idx = next((i for i, e in enumerate(entries) if e.id == entry_id), None)
+    if idx is None:
+        abort(404)
+    swap = idx - 1 if direction == "up" else idx + 1 if direction == "down" else None
+    if swap is not None and 0 <= swap < len(entries):
+        entries[idx].order, entries[swap].order = (
+            entries[swap].order, entries[idx].order)
+        db.session.commit()
+    return redirect(url_for("portal.collection_detail", coll_id=coll.id))
+
+
+@portal_bp.route("/collections/<coll_id>/delete", methods=["POST"])
+@role_required(Role.ADMIN, Role.TEST_MANAGER)
+def collection_delete(coll_id):
+    coll = _collection_or_404(coll_id)
+    PlainForm().validate_on_submit()
+    pid = coll.project_id
+    record_audit(current_user.username, "collection.deleted", coll.id)
+    db.session.delete(coll)
+    db.session.commit()
+    flash("Collection deleted.", "info")
+    return redirect(url_for("portal.project_detail", project_id=pid,
+                            tab="test", subtab="collections"))
+
+
 @portal_bp.route("/discovered/<item_id>/run", methods=["POST"])
 @role_required(*RUN_ROLES)
 def run_discovered(item_id):
@@ -1796,8 +3153,9 @@ def run_discovered(item_id):
     # (file/test/scenario). Candidate items (selectable=False) and
     # invalidated configs are rejected server-side in
     # create_execution via _fp_item_gate.
-    _dispatchable = (item.kind in ("suite", "collection") or
-                     (item.framework_project_id and item.selectable))
+    _dispatchable = (item.selectable and
+                     (item.kind in ("suite", "collection") or
+                      item.framework_project_id))
     if not _dispatchable:
         abort(404)
     _project_or_404(item.project_id)
@@ -1836,7 +3194,8 @@ def run_discovered(item_id):
             current_user.username, binding=binding,
             release_id=(request.form.get("release_id") or None),
             source_sha=binding.last_synced_sha if binding else "",
-            run_config=run_config, source_item=item)
+            run_config=run_config, source_item=item,
+            trigger_origin="manual")
     except dispatch.DispatchError as exc:
         flash(str(exc), "error")
         return redirect(url_for("portal.discovered_detail",
@@ -2311,12 +3670,11 @@ def executions():
                 _utz.user_zone(current_user))
         except ValueError:
             _lo = _hi = None
+        from ..dbcompat import datetime_bound
         if _lo is not None:
-            q = q.filter(Execution.created_at
-                         >= _lo.replace(tzinfo=None))
+            q = q.filter(Execution.created_at >= datetime_bound(_lo))
         if _hi is not None:
-            q = q.filter(Execution.created_at
-                         < _hi.replace(tzinfo=None))
+            q = q.filter(Execution.created_at < datetime_bound(_hi))
     page = max(1, int(args.get("page", 1) or 1))
     per = 50
     total = q.count()
@@ -2380,7 +3738,8 @@ def reconciliation():
         # SQLite returns tz-naive datetimes; treat them as UTC before
         # comparing against the tz-aware `now`.
         return dt if dt is None or dt.tzinfo else dt.replace(tzinfo=_tz.utc)
-    now_sql = now.replace(tzinfo=None)   # stored values are naive UTC
+    from ..dbcompat import datetime_bound
+    now_sql = datetime_bound(now)   # SQLite is naive UTC; timestamptz stays aware
     ambiguous = (Execution.query.filter(
         Execution.state.in_([ExecutionState.UNKNOWN,
                              ExecutionState.CANCEL_REQUESTED]))
@@ -2959,7 +4318,7 @@ def launch_execution(suite_id):
         run_config["collection"] = (item.kind == "collection")
     ex = dispatch.create_execution(
         current_user.username, suite, binding=binding, source_sha=sha,
-        run_config=run_config)
+        run_config=run_config, trigger_origin="manual")
     record_audit(current_user.username, "execution.queued", ex.id)
     flash(f"Execution {ex.id[:8]} queued.", "info")
     return redirect(url_for("portal.execution_detail", execution_id=ex.id))
@@ -3236,9 +4595,13 @@ def download_artifact(execution_id, artifact_id):
     if artifact is None or artifact.execution_id != execution_id:
         abort(404)
     root = Path(ex.report_dir or "")
-    target = (root / artifact.rel_path).resolve()
-    staged_ok = str(target).startswith(
-        str(root.resolve()) + "/") and target.is_file()
+    from .. import reporting
+    try:
+        target = reporting.safe_under(root, artifact.rel_path)
+        staged_ok = target.is_file()
+    except ValueError:
+        target = root
+        staged_ok = False
     staged_temp = None
     st = None
     if not staged_ok:
@@ -3590,6 +4953,14 @@ SCHED_FW_ORDER = ["katalon", "cypress", "playwright", "pytest",
                   "jest", "postman", "bruno"]
 
 
+
+def _nonselectable_fp_item(item) -> bool:
+    """Framework-project discovery candidates cannot execute — the
+    dispatch gate rejects them, so schedule creation/edit must too.
+    Legacy Katalon items execute by path and are not gated here."""
+    return bool(getattr(item, "framework_project_id", None)) \
+        and not item.selectable
+
 def project_frameworks(project) -> list:
     """Frameworks this project actually has, in canonical order —
     framework projects by their adapter kind, plus 'katalon' when
@@ -3691,6 +5062,12 @@ def create_schedule(project_id):
                       "this project.", "error")
                 return redirect(url_for("portal.project_detail",
                                         project_id=project_id))
+            if _nonselectable_fp_item(d):
+                flash(f"{d.name or d.path} is a discovery candidate — "
+                      "it needs native collection before it can be "
+                      "scheduled.", "error")
+                return redirect(url_for("portal.project_detail",
+                                        project_id=project_id))
             targets = [{"kind": d.kind, "path": d.path,
                         "source_item_id": d.id,
                         "binding_id": d.binding_id}]
@@ -3713,6 +5090,12 @@ def create_schedule(project_id):
                 if d is None or d.project_id != project.id:
                     missing.append(ref)
                     continue
+                if _nonselectable_fp_item(d):
+                    flash(f"{d.name or d.path} is a discovery candidate — "
+                          "it needs native collection before it can be "
+                          "scheduled.", "error")
+                    return redirect(url_for("portal.project_detail",
+                                            project_id=project_id))
                 if target_kind == "collection" \
                         and d.kind != "collection":
                     bad_kind.append(d.path)
@@ -3926,7 +5309,15 @@ def edit_schedule(schedule_id):
         targets = []
         for ref in refs:
             d = db.session.get(DiscoveredItem, ref[5:])
-            if d and d.binding.project_id == sched.project_id:
+            if d and d.project_id == sched.project_id:
+                if _nonselectable_fp_item(d):
+                    flash(f"{d.name or d.path} is a discovery candidate — "
+                          "it needs native collection before it can be "
+                          "scheduled; no changes were saved.", "error")
+                    db.session.rollback()
+                    return redirect(url_for(
+                        "portal.project_detail",
+                        project_id=sched.project_id))
                 targets.append({"kind": d.kind, "path": d.path,
                                 "source_item_id": d.id,
                                 "binding_id": d.binding_id})
@@ -3994,14 +5385,16 @@ def run_schedule_now(schedule_id):
                 raise dispatch.DispatchError("scheduled suite no longer exists")
             ex = dispatch.create_execution(
                 current_user.username, suite, binding=binding,
-                source_sha=sha, run_config=cfg, schedule_id=sched.id)
+                source_sha=sha, run_config=cfg, schedule_id=sched.id,
+                trigger_origin="manual")
         elif sched.target_type == "plan" and sched.plan_id:
             plan = db.session.get(Plan, sched.plan_id)
             if plan is None:
                 raise dispatch.DispatchError("scheduled plan no longer exists")
             _, exs = dispatch.queue_plan_executions(
                 current_user.username, plan, binding=binding,
-                source_sha=sha, schedule_id=sched.id)
+                source_sha=sha, schedule_id=sched.id,
+                trigger_origin="manual")
             ex = exs[0] if exs else None
         else:
             raise dispatch.DispatchError(

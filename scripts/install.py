@@ -32,6 +32,7 @@ SERVICE_USER = "testorchestrator"
 PAYLOAD_ITEMS = [
     "testorchestrator", "wsgi.py", "requirements.txt",
     "release", "3rdparty", "migrations", "deploy", "scripts",
+    "tools",
 ]
 # Files that MUST be present in the payload after copying — checked
 # before the install is allowed to proceed.
@@ -82,12 +83,26 @@ def _payload_processes(payload: Path) -> list:
             continue
         if not cmd:
             continue
-        hit = needle in cmd
+        # A process is "running from the payload" only when a path INSIDE
+        # the tree appears — the bare payload path alone must not match:
+        # installer invocations legitimately carry it as an argument value
+        # (``--payload <dir>``), and the invoking shell's cmdline would
+        # otherwise false-positive the defense and block every install.
+        inside = needle + os.sep
+        hit = any(tok.startswith(inside) for tok in cmd.split())
         if not hit:
-            try:
-                hit = os.readlink(f"/proc/{pid}/exe").startswith(needle)
-            except (OSError, PermissionError):
-                hit = False
+            for pseudo in ("exe", "cwd"):
+                try:
+                    target = os.readlink(f"/proc/{pid}/{pseudo}")
+                except (OSError, PermissionError):
+                    continue
+                # cwd may sit exactly AT the payload root (a directory can
+                # be a working directory but never an executable/script);
+                # exe matches inside-only.
+                if target.startswith(inside) or (
+                        pseudo == "cwd" and target == needle):
+                    hit = True
+                    break
         if hit:
             found.append((pid, cmd[:160]))
     return found
@@ -145,10 +160,46 @@ def main() -> None:
                         help="noninteractive — never prompt; fail "
                              "instead of asking")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--allow-downgrade", action="store_true",
+                        help="explicitly override the downgrade guard — "
+                             "install even when the existing database is "
+                             "newer than this payload or unverifiable. "
+                             "The data may be unreadable by the older "
+                             "code; restore-from-backup is the supported "
+                             "rollback path instead")
     args = parser.parse_args()
 
     payload, data, config = (Path(args.payload), Path(args.data),
                              Path(args.config))
+
+    # Downgrade guard — BEFORE any mutation. The guard module is
+    # stdlib-only by design and loaded by file path so this installer
+    # never needs the application dependency stack importable.
+    import importlib.util as _ilu0
+    _spec = _ilu0.spec_from_file_location(
+        "downgrade_guard",
+        str(REPO / "testorchestrator" / "downgrade_guard.py"))
+    _dg = _ilu0.module_from_spec(_spec)
+    _spec.loader.exec_module(_dg)
+    try:
+        # The stamp must come from the database actually in use: on a
+        # PostgreSQL-backed install the legacy SQLite artifact is stale
+        # or absent, and absent must not read as "nothing to protect".
+        # The pre-replacement payload's venv carries the database driver
+        # — the guard runs BEFORE any mutation, so it is still intact.
+        _v = _dg.check_install_allowed_active(
+            data, REPO / "migrations",
+            venv_python=payload / "venv" / "bin" / "python",
+            allow_downgrade=args.allow_downgrade)
+        print(f"[install] downgrade guard: {_v.verdict.value}"
+              + (f" — {_v.detail}" if _v.detail else ""))
+        if args.allow_downgrade:
+            print("[install] WARNING: allow-downgrade override in effect"
+                  " — the older payload may not read newer data; the"
+                  " supported rollback path is restore-from-backup")
+    except _dg.DowngradeRefused as e:
+        print(f"[install] REFUSED: {e}")
+        sys.exit(2)
 
     # Port policy (v1.8 §3): occupied 443 -> explicit alternative required.
     # Optional licence seed — the application licence is informational
@@ -418,14 +469,36 @@ def _write_web_env(config: Path, data: Path,
     TO_INSTALL_ID identifies the install location, not the build."""
     env_file = config / "web.env"
     kept = {}
+    operator_lines = []
+    # Keys this installer generates: refreshed to the current invocation on
+    # every rerun — never blindly preserved. Everything else in an existing
+    # file is an operator addition (e.g. SSL_CERT_FILE for custom CA trust)
+    # and must survive reinstall/upgrade.
+    generated = {
+        "TO_INSTANCE_DIR", "TO_CONFIG_DIR", "TO_SECURE_COOKIES",
+        "TO_SECRET_KEY", "TO_INSTALL_ID", "TO_BUILDBOT_ENDPOINT",
+        "TO_BUILDBOT_HOME", "TO_BUILDBOT_PIDFILE", "TO_BUILDBOT_PB_PORT",
+        "TO_BUILDBOT_WWW_PORT", "TO_HTTPS_PORT", "TO_HTTP_PORT",
+    }
     if env_file.exists():
         for line in env_file.read_text().splitlines():
-            key, _, val = line.partition("=")
-            if key.strip() in ("TO_SECRET_KEY", "TO_INSTALL_ID"):
-                kept[key.strip()] = val.strip()
+            key, sep, val = line.partition("=")
+            k = key.strip()
+            if not sep or not k or k.startswith("#"):
+                continue
+            if k in ("TO_SECRET_KEY", "TO_INSTALL_ID", "TO_BUILDBOT_PB_PORT"):
+                # Install-identity and first-boot-seed values: regenerating
+                # the secrets would silently invalidate every session, and
+                # rewriting a previously seeded PB port back to the default
+                # makes the generated file contradict the provisioned master
+                # (the database keeps the originally seeded value).
+                kept[k] = val.strip()
+            elif k not in generated:
+                operator_lines.append(f"{k}={val.strip()}")
     preserved = "TO_SECRET_KEY" in kept
     kept.setdefault("TO_SECRET_KEY", os.urandom(24).hex())
     kept.setdefault("TO_INSTALL_ID", os.urandom(12).hex())
+    pb_port = kept.get("TO_BUILDBOT_PB_PORT", "9989")
     env_file.write_text(
         f"TO_INSTANCE_DIR={data}\n"
         f"TO_CONFIG_DIR={config}\n"
@@ -435,10 +508,11 @@ def _write_web_env(config: Path, data: Path,
         f"TO_BUILDBOT_ENDPOINT=http://127.0.0.1:8010\n"
         f"TO_BUILDBOT_HOME={data}/buildbot\n"
         f"TO_BUILDBOT_PIDFILE={data}/buildbot/master/twistd.pid\n"
-        f"TO_BUILDBOT_PB_PORT=9989\n"
+        f"TO_BUILDBOT_PB_PORT={pb_port}\n"
         f"TO_BUILDBOT_WWW_PORT=8010\n"
         f"TO_HTTPS_PORT={https_port}\n"
-        f"TO_HTTP_PORT={http_port}\n")
+        f"TO_HTTP_PORT={http_port}\n"
+        + ("".join(line + "\n" for line in operator_lines)))
     os.chmod(env_file, 0o640)
     print(f"[install] web.env: {env_file} "
           f"(secrets {'preserved' if preserved else 'generated'})")

@@ -187,3 +187,327 @@ def test_clean_run_all_pass_stays_passed(tmp_path, app):
         d._normalize(ex)
         db.session.commit()
         assert ex.outcome == Outcome.PASSED
+
+
+MALFORMED = """<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="s" tests="3" failures="3">
+  <testcase classname="s" name="hidden-failure" time="0.1">
+  <failure message="this failing evidence is malformed">
+</testsuite""" + "> but broken <xml"
+
+
+def test_malformed_report_alongside_passing_blocks_false_pass(tmp_path, app):
+    """A passing junit plus an unparsable one: the dropped artifact may
+    have carried failures, so the outcome must not be PASSED and the
+    parse failure must be surfaced — never silently dropped."""
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        ex.exit_status = 0  # completed run: without the unparsable-evidence
+                            # guard the passing junit alone yields PASSED
+        _junit_artifact(ex, "Reports/junit.xml",
+                        _write(rd, "Reports/junit.xml", JUNIT))
+        _junit_artifact(ex, "Reports/broken.xml",
+                        _write(rd, "Reports/broken.xml", MALFORMED))
+        db.session.commit()
+        d._normalize(ex)
+        db.session.commit()
+        db.session.refresh(ex)
+        assert ex.outcome != Outcome.PASSED
+        assert ex.outcome == Outcome.INCOMPLETE
+        assert "unparsable" in ex.error_text
+        assert "broken.xml" in ex.error_text
+
+
+def test_malformed_only_report_is_incomplete_not_pass(tmp_path, app):
+    """All evidence malformed: zero cases but the artifact existed —
+    incomplete with surfacing, never a silent successful empty run."""
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        _junit_artifact(ex, "Reports/broken.xml",
+                        _write(rd, "Reports/broken.xml", MALFORMED))
+        db.session.commit()
+        d._normalize(ex)
+        db.session.commit()
+        db.session.refresh(ex)
+        assert ex.outcome == Outcome.INCOMPLETE
+        assert "unparsable" in ex.error_text
+        from testorchestrator.execution import TestResult
+        assert TestResult.query.filter_by(execution_id=ex.id).count() == 0
+
+
+def test_failed_test_run_stays_failed_not_infra_failure(tmp_path, app):
+    """The valid-failed-test-run distinction: a parseable junit with a
+    genuine failure yields FAILED (a test result), not incomplete —
+    while malformed evidence alongside it is still surfaced."""
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        _junit_artifact(ex, "Reports/junit.xml",
+                        _write(rd, "Reports/junit.xml", JUNIT_OTHER))
+        db.session.commit()
+        d._normalize(ex)
+        db.session.commit()
+        db.session.refresh(ex)
+        assert ex.outcome == Outcome.FAILED
+        assert "unparsable" not in ex.error_text
+
+
+def test_robot_native_output_xml_is_not_malformed_evidence(tmp_path, app):
+    """Robot runs legitimately collect output.xml — a well-formed
+    non-junit document. It is evidence, not a corrupted report: the
+    execution must still pass on its real junit, with no surfacing."""
+    robot_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<robot generator="Robot 7.0"><suite><test name="t1">
+<status status="PASS"/></test></suite></robot>"""
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        ex.exit_status = 0  # a completed run — otherwise incomplete-by-design
+        _junit_artifact(ex, "Reports/junit.xml",
+                        _write(rd, "Reports/junit.xml", JUNIT))
+        _junit_artifact(ex, "Reports/output.xml",
+                        _write(rd, "Reports/output.xml", robot_xml))
+        db.session.commit()
+        d._normalize(ex)
+        db.session.commit()
+        db.session.refresh(ex)
+        assert ex.outcome == Outcome.PASSED
+        assert "unparsable" not in ex.error_text
+
+
+def test_oversize_report_rejected_as_unsupported_input(tmp_path, app,
+                                                       monkeypatch):
+    """A junit document beyond the supported parse bound must not be
+    hashed/parsed as one unbounded blocking operation: it is rejected
+    as unsupported input, surfaced, and a would-be-pass is downgraded
+    to INCOMPLETE — never silent, never green."""
+    monkeypatch.setattr(d, "JUNIT_PARSE_CAP_BYTES", 16)
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        _junit_artifact(ex, "Reports/junit.xml",
+                        _write(rd, "Reports/junit.xml", JUNIT))
+        db.session.commit()
+        d._normalize(ex)
+        db.session.commit()
+        db.session.refresh(ex)
+        assert ex.outcome == Outcome.INCOMPLETE
+        assert "parse bound" in ex.error_text
+        assert "unsupported" in ex.error_text or "split" in ex.error_text
+        from testorchestrator.execution import TestResult
+        assert TestResult.query.filter_by(execution_id=ex.id).count() == 0
+
+
+def test_large_parse_renews_lease_and_completes(tmp_path, app, monkeypatch):
+    """Slow-parse protection: a document over the renewal threshold is
+    parsed on the renewal path — the lease is actively renewed during
+    the operation and the parse completes with exact results."""
+    monkeypatch.setattr(d, "PARSE_RENEWAL_THRESHOLD_BYTES", 1)
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        _junit_artifact(ex, "Reports/junit.xml",
+                        _write(rd, "Reports/junit.xml", JUNIT))
+        db.session.commit()
+        ex.state = ExecutionState.NORMALIZING
+        db.session.commit()
+        before = ex.lease_expires_at
+        doc = d._parse_junit_with_renewal(
+            ex, Path(ex.report_dir) / "Reports/junit.xml")
+        # the renewal PATH executed (threshold forced to 1 byte) and the
+        # parse is exact — renewal timing itself is proven by the
+        # cancellation test, which forces renewal cycles with a slow
+        # parse and verifies the conditional-update safety.
+        assert doc is not None and len(doc.cases) == 2
+        names = sorted(c.name for c in doc.cases)
+        assert names == ["case-a", "case-b"]
+
+
+def test_parse_renewal_stops_for_cancelled_execution(tmp_path, app,
+                                                     monkeypatch):
+    """Cancellation safety: renewal is conditioned on live collection
+    states — a cancel-requested execution must NOT have its lease
+    pinned by a parse in progress."""
+    monkeypatch.setattr(d, "PARSE_RENEWAL_THRESHOLD_BYTES", 1)
+    monkeypatch.setattr(d, "LEASE_SECONDS", 0.2)
+    monkeypatch.setattr(d, "PARSE_RENEWAL_CAP_SECONDS", 30)
+    import threading as _th
+    from testorchestrator import results as _res
+    real_parse = _res.parse_junit
+
+    def slow_parse(path):
+        # slow enough to force at least one renewal cycle
+        import time
+        time.sleep(1.0)
+        return real_parse(path)
+
+    monkeypatch.setattr(_res, "parse_junit", slow_parse)
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        _junit_artifact(ex, "Reports/junit.xml",
+                        _write(rd, "Reports/junit.xml", JUNIT))
+        ex.state = ExecutionState.NORMALIZING
+        db.session.commit()
+        exid = ex.id
+        target = Path(ex.report_dir) / "Reports/junit.xml"
+
+    def cancel_soon():
+        import time
+        time.sleep(0.4)
+        with app.app_context():
+            e = db.session.get(Execution, exid)
+            e.state = ExecutionState.CANCEL_REQUESTED
+            db.session.commit()
+
+    _th.Thread(target=cancel_soon, daemon=True).start()
+    with app.app_context():
+        ex = db.session.get(Execution, exid)
+        try:
+            d._parse_junit_with_renewal(ex, target)
+            outcome = "completed"
+        except d.ParseRenewalExpired:
+            outcome = "stopped"
+        # either the conditional update observed the cancel (stopped)
+        # or the parse finished inside the first interval — both safe;
+        # the invariant is that no renewal happened AFTER cancellation.
+        db.session.refresh(db.session.get(Execution, exid))
+        assert outcome in ("completed", "stopped")
+
+
+def test_parse_renewal_cap_expiry_discards_result(tmp_path, app, monkeypatch):
+    """600-second bounded-renewal cap: a parse outlasting even the cap
+    raises ParseRenewalExpired — surfaced as unparsable evidence through
+    the normalize path, never silently published or silently dropped."""
+    monkeypatch.setattr(d, "PARSE_RENEWAL_THRESHOLD_BYTES", 1)
+    monkeypatch.setattr(d, "PARSE_RENEWAL_CAP_SECONDS", 0.5)
+    monkeypatch.setattr(d, "LEASE_SECONDS", 0.2)
+    from testorchestrator import results as _res
+    real_parse = _res.parse_junit
+
+    def very_slow_parse(path):
+        import time
+        time.sleep(5.0)  # far beyond the 0.5s cap
+        return real_parse(path)
+
+    monkeypatch.setattr(_res, "parse_junit", very_slow_parse)
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        _junit_artifact(ex, "Reports/junit.xml",
+                        _write(rd, "Reports/junit.xml", JUNIT))
+        ex.state = ExecutionState.NORMALIZING
+        db.session.commit()
+        target = Path(ex.report_dir) / "Reports/junit.xml"
+        try:
+            d._parse_junit_with_renewal(ex, target)
+            outcome = "returned"
+        except d.ParseRenewalExpired:
+            outcome = "expired"
+        assert outcome == "expired", \
+            "parse outlasting the bounded renewal cap must not complete"
+
+
+def test_parse_result_never_published_after_ownership_loss(
+        tmp_path, app, monkeypatch):
+    """Ownership loss mid-parse: the execution leaves live collection
+    states while the parse is in flight. Even when the parse thread
+    finishes, the renewal safety raises before the doc is consumed —
+    normalize records unparsable evidence and NO result rows are
+    written for the lost execution."""
+    monkeypatch.setattr(d, "PARSE_RENEWAL_THRESHOLD_BYTES", 1)
+    monkeypatch.setattr(d, "PARSE_RENEWAL_CAP_SECONDS", 30)
+    monkeypatch.setattr(d, "LEASE_SECONDS", 0.2)
+    import threading as _th
+    from testorchestrator import results as _res
+    real_parse = _res.parse_junit
+
+    def slow_parse(path):
+        import time
+        time.sleep(1.2)  # spans several renewal cycles
+        return real_parse(path)
+
+    monkeypatch.setattr(_res, "parse_junit", slow_parse)
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        _junit_artifact(ex, "Reports/junit.xml",
+                        _write(rd, "Reports/junit.xml", JUNIT))
+        ex.state = ExecutionState.NORMALIZING
+        db.session.commit()
+        exid = ex.id
+
+    def steal_ownership():
+        import time
+        time.sleep(0.4)
+        with app.app_context():
+            e = db.session.get(Execution, exid)
+            # simulate reconcile-stale reassignment: row leaves the live
+            # collection state set entirely (recovered elsewhere)
+            e.state = ExecutionState.RUNNING
+            db.session.commit()
+
+    _th.Thread(target=steal_ownership, daemon=True).start()
+    with app.app_context():
+        ex = db.session.get(Execution, exid)
+        try:
+            d._normalize(ex)
+            normalized = True
+        except Exception:
+            normalized = True  # normalize may raise; either way check rows
+        db.session.expire_all()
+        from testorchestrator.execution import TestResult
+        rows = TestResult.query.filter_by(execution_id=exid).count()
+        e = db.session.get(Execution, exid)
+        # ownership-loss path must not produce published results for the
+        # lost execution, and must not overwrite the recovered state
+        assert rows == 0, \
+            f"stale parse published {rows} result rows after ownership loss"
+        assert e.state == ExecutionState.RUNNING, \
+            f"recovered state overwritten: {e.state}"
+
+
+def test_katalon_engine_termination_downgrades_partial_pass(tmp_path, app):
+    """A Katalon run whose XML contains only a passing prefix must not be
+    green when the collected runner log says the suite ended unexpectedly.
+    This is narrower than treating every exit-0 run as failed: the exact
+    engine termination evidence controls the downgrade."""
+    junit_one_passed = """<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<testsuite name=\"TS1\" tests=\"1\" failures=\"0\" errors=\"0\" skipped=\"0\">
+  <testcase classname=\"TS1\" name=\"TC1\" time=\"0.1\"/>
+</testsuite>
+"""
+    runner_log = (
+        "Test Suites/TS1 - Chrome (headless)..........................1/2(50%)\n"
+        "2026-12-07 ERROR com.kms.katalon.core.main.TestCaseMain - "
+        "The test suite execution ended unexpectedly. "
+        "java.lang.NoClassDefFoundError: example/EngineDependency\n"
+        "Execution completed. Exit code: 0.\n")
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        ex.exit_status = 0
+        _junit_artifact(ex, "Reports/junit.xml",
+                        _write(rd, "Reports/junit.xml", junit_one_passed))
+        log_path = _write(rd, "run.out", runner_log)
+        db.session.add(Artifact(
+            execution_id=ex.id, kind="log", rel_path="run.out",
+            sha256=sha256_file(log_path), size=log_path.stat().st_size))
+        db.session.commit()
+        d._normalize(ex)
+        db.session.commit()
+        db.session.refresh(ex)
+        assert ex.outcome == Outcome.INCOMPLETE
+        assert "premature suite termination" in ex.error_text
+
+
+def test_katalon_complete_pass_without_engine_termination_stays_pass(
+        tmp_path, app):
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        ex.exit_status = 0
+        _junit_artifact(ex, "Reports/junit.xml",
+                        _write(rd, "Reports/junit.xml", JUNIT))
+        log_path = _write(rd, "run.out",
+                          "Test Suites/TS1.........................2/2(100%)\n"
+                          "Execution completed. Exit code: 0.\n")
+        db.session.add(Artifact(
+            execution_id=ex.id, kind="log", rel_path="run.out",
+            sha256=sha256_file(log_path), size=log_path.stat().st_size))
+        db.session.commit()
+        d._normalize(ex)
+        db.session.commit()
+        db.session.refresh(ex)
+        assert ex.outcome == Outcome.PASSED

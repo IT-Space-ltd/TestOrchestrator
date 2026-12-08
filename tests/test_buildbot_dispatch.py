@@ -147,6 +147,25 @@ def test_assignment_committed_before_submit(app, monkeypatch, tmp_path):
         assert spec["executable"] == "/opt/kre/katalonc"
 
 
+def test_kre_ssh_executes_from_project_root(app, monkeypatch, tmp_path):
+    """SSH KRE matches the worker topology's project-root cwd — running
+    from the parent staging dir diverged live (suite aborted after the
+    first case while the worker ran the same suite completely)."""
+    stub = _BBProbe()
+    with app.app_context():
+        monkeypatch.setattr(buildbot_cfg, "home", lambda: tmp_path)
+        _, rtid, diid = _env(app, monkeypatch, stub, target_type="ssh",
+                             worktree=tmp_path / "wt")
+        ex = d.create_execution(
+            "u", None, run_config={"runtime_id": rtid},
+            source_item=db.session.get(DiscoveredItem, diid))
+        d._buildbot_assign_and_submit(ex)
+        spec = json.loads((tmp_path / "run-specs" / f"{ex.id}.json")
+                          .read_text())
+        assert spec["exec_subdir"] == "src"
+        assert spec["report_rel"] == "Reports"
+
+
 def test_cancel_between_assign_and_submit(app, monkeypatch, tmp_path):
     """A cancel arriving after assignment but before submission is
     re-issued against the new brid — the build must not run."""
@@ -224,7 +243,8 @@ def test_lost_response_reconciles_no_duplicate(app, monkeypatch,
 def test_connection_error_stays_queued_releases_slot(app, monkeypatch,
                                                      tmp_path):
     stub = _BBProbe()
-    stub.fail_submit = _req.ConnectionError("master down")
+    stub.fail_submit = _req.ConnectionError(
+            "Failed to establish a new connection: connection refused")
     with app.app_context():
         monkeypatch.setattr(buildbot_cfg, "home", lambda: tmp_path)
         rid, rtid, diid = _env(app, monkeypatch, stub)
@@ -742,6 +762,21 @@ def test_retry_policy_rendered_into_specs(app):
         assert spec3["max_attempts"] == 3
 
 
+def test_ssh_exec_spec_windows_controller_disables_posix_retries(app, monkeypatch):
+    """SSH specs run on the controller-side dispatcher worker. On a
+    Windows controller the spec must select the Windows worker steps
+    and disable automatic relaunch, independent of the POSIX SSH
+    target's shell protocol."""
+    ex = type("E", (), {})()
+    ex.snapshot = lambda: {"run_config": {
+        "retry_enabled": True, "max_attempts": 3}}
+    monkeypatch.setattr(buildbot_cfg.os, "name", "nt")
+    spec = buildbot_cfg.ssh_exec_spec(ex, "py", "d", "f")
+    assert spec["posix"] is False
+    assert spec["retry_enabled"] is False
+    assert spec["max_attempts"] == 1
+
+
 def test_retry_policy_persisted_in_snapshot(app, monkeypatch, tmp_path):
     """The policy must survive the immutable snapshot — a UI/API
     run_config reaches the worker-side prep unchanged. Disabling
@@ -932,6 +967,8 @@ def test_sweep_removes_terminal_leftovers_keeps_live(app, tmp_path):
     with app.app_context():
         sd = buildbot_cfg.staging_dir()
         sd.mkdir(parents=True, exist_ok=True)
+        db.session.add(Project(id="p-x", name="p-x"))
+        db.session.flush()
         done = Execution(project_id="p-x",
                          state=ExecutionState.FAILED)
         live = Execution(project_id="p-x",
@@ -1240,3 +1277,220 @@ def test_pytestbdd_feature_without_binding_refused(
             d.create_execution(
                 "u", None, run_config={"runtime_id": rtid},
                 source_item=db.session.get(DiscoveredItem, suite.id))
+
+
+def _fp_env(app, monkeypatch, stub, framework, project_root,
+            item_path, tmp_path, engine="", target_type="local"):
+    """Framework-project dispatch environment: binding worktree,
+    validated FP with the given project_root, one discovered item,
+    matching-kind runtime. Returns (runner_id, runtime_id, item_id)."""
+    monkeypatch.setattr(BuildbotAdapter, "from_settings",
+                        classmethod(lambda cls: stub))
+    with app.app_context():
+        _s.update({"buildbot_endpoint": "http://stub",
+                   "buildbot_home": "/tmp/bb-test-home"})
+        r = Runner(name="fp-target", connection_mode="local",
+                   target_type=target_type, os_arch="linux", max_slots=2,
+                   ssh_workdir=("/tmp/to-ssh-runs" if target_type == "ssh"
+                                else ""))
+        db.session.add(r)
+        db.session.flush()
+        kind = {"postman": "postman", "bruno": "bruno",
+                "pytest": "pytest", "robot": "robot",
+                "behave": "behave"}[framework]
+        rt = RuntimeConnection(name=f"{kind}-rt", runner_id=r.id,
+                               executable_path="/opt/tc/bin",
+                               enabled=True, runtime_kind=kind)
+        db.session.add(rt)
+        db.session.flush()
+        p = Project(name="fp-proj")
+        db.session.add(p)
+        db.session.flush()
+        wt = tmp_path / "wt"
+        (wt / project_root).mkdir(parents=True, exist_ok=True)
+        b = GitBinding(project_id=p.id, name="b", url="/x",
+                       worktree_path=str(wt))
+        db.session.add(b)
+        db.session.flush()
+        from testorchestrator.execution import FrameworkProject
+        fp = FrameworkProject(project_id=p.id, binding_id=b.id,
+                              name=f"{framework}-fp", framework=framework,
+                              project_root=project_root,
+                              discovery_status="ok")
+        db.session.add(fp)
+        db.session.flush()
+        di = DiscoveredItem(project_id=p.id, binding_id=b.id,
+                            framework_project_id=fp.id,
+                            framework=framework,
+                            kind=("collection" if framework
+                                  in ("postman", "bruno") else "suite"),
+                            path=item_path, name=item_path,
+                            node_id=item_path,
+                            granularity=("collection" if framework
+                                         == "bruno" else "file"),
+                            sha="s", order_idx=0)
+        db.session.add(di)
+        db.session.commit()
+        from testorchestrator import execution_readiness
+        rt_row = db.session.get(RuntimeConnection, rt.id)
+        rt_row.readiness_state = "project-validation-required"
+        execution_readiness._stamp(rt_row, p.id,
+                                   ["toolchain", "association"])
+        db.session.commit()
+        return r.id, rt.id, di.id
+
+
+def _decode_spec(props):
+    import json as _j
+    enc = props.get("exec_spec", "")
+    try:
+        return _j.loads(enc)
+    except (TypeError, ValueError):
+        pass
+    # encode_props may nest/base64 — try the adapter decode
+    try:
+        from testorchestrator.buildbot_adapter import BuildbotAdapter
+        return BuildbotAdapter.decode_props(enc)
+    except Exception:
+        return {"_raw": str(enc)[:300]}
+
+
+def test_postman_exec_workdir_rebased_to_project_root(app, monkeypatch,
+                                                      tmp_path):
+    """Regression: discovery scopes item paths to fp.project_root —
+    a collection at postman/collection.json in the checkout is
+    pathed 'collection.json'. The exec workdir must be rebased into
+    build/src/postman or newman exits 'no such file' and the run
+    ends with 'no result data' (v9 live failure bb:358)."""
+    stub = _BBProbe()
+    with app.app_context():
+        monkeypatch.setattr(buildbot_cfg, "home", lambda: tmp_path)
+        rid, rtid, diid = _fp_env(app, monkeypatch, stub, "postman",
+                                  "postman", "collection.json", tmp_path)
+        ex = d.create_execution(
+            "u", None, run_config={"runtime_id": rtid},
+            source_item=db.session.get(DiscoveredItem, diid))
+        d._handle_event(_event_for(ex))
+        assert len(stub.submits) == 1
+        spec = _decode_spec(stub.submits[0][2] or {})
+        wd = spec.get("exec_workdir") or spec.get("workdir") or ""
+        assert wd == "build/src/postman", (
+            f"exec workdir must include the framework project root; "
+            f"got {wd!r} — spec keys: {sorted(spec)[:12]}")
+
+
+def test_bruno_exec_workdir_rebased_to_project_root(app, monkeypatch,
+                                                    tmp_path):
+    """Regression: bruno executes FROM the collection root; with the
+    collection scoped under fp.project_root='bruno' the workdir must
+    be build/src/bruno (collection root '.'), not the bare checkout."""
+    stub = _BBProbe()
+    with app.app_context():
+        monkeypatch.setattr(buildbot_cfg, "home", lambda: tmp_path)
+        rid, rtid, diid = _fp_env(app, monkeypatch, stub, "bruno",
+                                  "bruno", ".", tmp_path)
+        ex = d.create_execution(
+            "u", None, run_config={"runtime_id": rtid},
+            source_item=db.session.get(DiscoveredItem, diid))
+        d._handle_event(_event_for(ex))
+        assert len(stub.submits) == 1
+        spec = _decode_spec(stub.submits[0][2] or {})
+        wd = spec.get("exec_workdir") or spec.get("workdir") or ""
+        assert wd.rstrip("/.") in ("build/src/bruno",), (
+            f"bruno exec workdir must include project root; got {wd!r}")
+
+
+@pytest.mark.parametrize("framework,item_path,root", [
+    ("pytest", "test_pass.py", "pytest suite áé"),
+    ("robot", "pass.robot", "robot suite áé"),
+    ("behave", "pass.feature", "behave suite áé"),
+])
+def test_python_framework_exec_workdir_rebased_to_project_root(
+        app, monkeypatch, tmp_path, framework, item_path, root):
+    """Regression: pytest/robot discovered-item paths are scoped to
+    fp.project_root. Running them from the bare checkout makes the
+    framework exit 'file not found' before producing results — the
+    live Windows standalone-worker failures bb:15/bb:16. The exec
+    cwd and report upload must follow the framework project root."""
+    stub = _BBProbe()
+    with app.app_context():
+        monkeypatch.setattr(buildbot_cfg, "home", lambda: tmp_path)
+        rid, rtid, diid = _fp_env(app, monkeypatch, stub, framework,
+                                  root, item_path, tmp_path)
+        ex = d.create_execution(
+            "u", None, run_config={"runtime_id": rtid},
+            source_item=db.session.get(DiscoveredItem, diid))
+        d._handle_event(_event_for(ex))
+        assert len(stub.submits) == 1
+        spec = _decode_spec(stub.submits[0][2] or {})
+        wd = spec.get("exec_workdir") or spec.get("workdir") or ""
+        assert wd == "build/src/" + root, (
+            f"{framework} exec workdir must include fp.project_root; "
+            f"got {wd!r}")
+        assert spec.get("report_src") == "src/" + root + "/Reports", (
+            f"report upload must follow the exec workdir; got "
+            f"{spec.get('report_src')!r}")
+        assert item_path in [str(a) for a in spec.get("args") or []], (
+            f"item path must stay project-root-relative; args: "
+            f"{spec.get('args')!r}")
+
+
+@pytest.mark.parametrize("framework,item_path,root", [
+    ("pytest", "test_pass.py", "pytest suite áé"),
+    ("robot", "pass.robot", "robot suite áé"),
+    ("behave", "pass.feature", "behave suite áé"),
+])
+def test_python_framework_ssh_exec_subdir_rebased_to_project_root(
+        app, monkeypatch, tmp_path, framework, item_path, root):
+    """SSH dispatcher variant of the fp.project_root regression: the
+    agentless remote cwd and report path must match the worker
+    topology exactly, including spaces/non-ASCII path fragments."""
+    stub = _BBProbe()
+    with app.app_context():
+        monkeypatch.setattr(buildbot_cfg, "home", lambda: tmp_path)
+        rid, rtid, diid = _fp_env(app, monkeypatch, stub, framework,
+                                  root, item_path, tmp_path,
+                                  target_type="ssh")
+        ex = d.create_execution(
+            "u", None, run_config={"runtime_id": rtid},
+            source_item=db.session.get(DiscoveredItem, diid))
+        d._handle_event(_event_for(ex))
+        spec = json.loads((tmp_path / "run-specs" / f"{ex.id}.json")
+                          .read_text())
+        assert spec["exec_subdir"] == "src/" + root
+        assert spec["report_rel"] == "proj/src/" + root + "/Reports"
+        assert item_path in [str(a) for a in spec.get("args") or []]
+
+
+def test_postman_cli_engine_from_runtime_config(app, monkeypatch, tmp_path):
+    """Regression: the add-runtime wizard stores the engine choice in
+    the runtime config (postman-cli vs newman); readiness validates it,
+    but dispatch only read fp.settings — a wizard-created Postman CLI
+    runtime silently executed with newman argv ('run collection.json'
+    rejected by postman-cli as unknown command; v10 live bb:378)."""
+    stub = _BBProbe()
+    with app.app_context():
+        monkeypatch.setattr(buildbot_cfg, "home", lambda: tmp_path)
+        rid, rtid, diid = _fp_env(app, monkeypatch, stub, "postman",
+                                  "postman", "collection.json", tmp_path)
+        import json as _j
+        rt = db.session.get(RuntimeConnection, rtid)
+        cfg = dict(rt.config())
+        cfg["engine"] = "postman-cli"
+        rt.config_json = _j.dumps(cfg)
+        db.session.commit()
+        ex = d.create_execution(
+            "u", None, run_config={"runtime_id": rtid},
+            source_item=db.session.get(DiscoveredItem, diid))
+        d._handle_event(_event_for(ex))
+        assert len(stub.submits) == 1
+        spec = _decode_spec(stub.submits[0][2] or {})
+        argv = [spec.get("executable", "")] + list(spec.get("args") or [])
+        joined = " ".join(str(a) for a in argv)
+        assert "collection run" in joined or argv[1:3] == ["collection", "run"], (
+            f"postman-cli engine must produce 'collection run' argv; "
+            f"got {joined[:160]}")
+        assert "Reports/junit/postman.xml" in joined, (
+            "postman-cli v2.1 junit export path expected")
+        assert "newman" not in joined, (
+            "newman invocation must not reach a postman-cli runtime")

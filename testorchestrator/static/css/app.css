@@ -483,10 +483,19 @@ pre.example {
 
 /* Admin submenu in sidebar */
 .nav-sub summary {
-  display: block; padding: 0.4rem 1.2rem; cursor: pointer;
+  display: flex; align-items: center; gap: 0.35rem;
+  padding: 0.4rem 1.2rem; cursor: pointer;
   color: var(--sidebar-fg); font-weight: 600;
-  list-style-position: inside;
+  list-style: none;
 }
+.nav-sub summary::-webkit-details-marker { display: none; }
+.nav-sub summary::after {
+  content: "▸";
+  display: inline-block;
+  margin-left: auto;
+  transition: transform 0.12s ease-out;
+}
+.nav-sub[open] summary::after { transform: rotate(90deg); }
 .nav-sub summary:hover, .nav-sub summary:focus-visible {
   background: rgba(255,255,255,0.08);
 }
@@ -1346,3 +1355,167 @@ details.adv-card ul { margin-top: .6rem; }
 [role="treeitem"] { line-height: 1.7; }
 .tree-toggle:focus-visible, .tree-leaf:focus-visible {
   outline: 2px solid var(--accent, #58a6ff); border-radius: 3px; }
+
+/* Chart states — loading placeholder and honest error fallback sit in
+   the figure container; the error must be visible in both themes. */
+.chart-loading {
+  display: inline-block;
+  padding: 2em 0;
+  font-size: 0.9em;
+}
+.chart-error {
+  padding: 1em;
+  border: 1px solid var(--warn, #b26a00);
+  border-radius: 4px;
+  font-size: 0.9em;
+}
+
+
+/* ---- Reports filter bar readability overhaul (owner-reported) ----
+   The previous flex/end-aligned layout squashed fields together:
+   inputs and selects sized inconsistently (width:100% on inputs only),
+   labels crowded, placeholders clipped, no visible focus ring. Now a
+   consistent grid with uniform control sizing and clear focus states. */
+.filter-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: 0.75rem 1rem;
+  align-items: start;
+  margin: 0.75rem 0;
+}
+.filter-bar .field { margin-bottom: 0; min-width: 0; }
+.filter-bar .field label {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-weight: 600;
+  font-size: 0.85rem;
+  color: var(--text);
+}
+.filter-bar input:not([type=radio]):not([type=checkbox]):not([type=file]),
+.filter-bar select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  line-height: 1.35;
+  min-height: 2.2rem;
+}
+.filter-bar select {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.filter-bar input::placeholder {
+  color: var(--muted);
+  opacity: 1;  /* firefox otherwise fades placeholders below contrast */
+}
+.filter-bar input:focus-visible,
+.filter-bar select:focus-visible {
+  outline: 2px solid #2f6df0;
+  outline-offset: 1px;
+  border-color: #2f6df0;
+}
+.filter-bar input[type="date"] {
+  min-width: 0;  /* keep date inputs inside their grid cell */
+}
+/* the action row (Preview/exports/Clear) spans the grid width */
+.filter-bar .form-actions,
+.filter-bar .filter-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+@media (max-width: 900px) {
+  .filter-bar { grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
+}
+@media (max-width: 700px) {
+  .filter-bar { grid-template-columns: 1fr; }
+}
+
+.filter-bar .field.wide,
+.advanced-filters,
+.filter-notes {
+  grid-column: 1 / -1;
+}
+.advanced-filters {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.45rem 0.85rem 0.75rem;
+  margin: 0.2rem 0 0.35rem;
+  background: var(--bg);
+}
+.advanced-filters > summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--accent);
+  padding: 0.3rem 0;
+  user-select: none;
+}
+.advanced-filters > summary:hover { text-decoration: underline; }
+.advanced-filters[open] > summary {
+  margin-bottom: 0.55rem;
+  border-bottom: 1px solid var(--border);
+}
+.adv-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+.adv-group .adv-caption {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin-bottom: 0.4rem;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.2rem;
+}
+.adv-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 0.65rem 0.9rem;
+  align-items: end;
+}
+.adv-fields .field { margin-bottom: 0; min-width: 0; }
+
+@media (max-width: 700px) {
+  /* the advanced section must follow the same single-column collapse as
+     the primary bar — readability is one coherent promise across the
+     whole filter bar. This block must sit after the base .adv-fields
+     rule: at equal specificity the later declaration wins. */
+  .adv-fields { grid-template-columns: 1fr; }
+}
+.filter-notes { margin: 0.1rem 0 0.3rem; }
+.filter-notes > summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--muted);
+  user-select: none;
+}
+.filter-notes > summary:hover { color: var(--accent); }
+
+.metric-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 0.75rem;
+  margin: 0.9rem 0 1rem;
+}
+.metric-value {
+  font-size: 1.55rem;
+  line-height: 1.2;
+  font-weight: 700;
+}
+
+.content-wide {
+  min-width: 0;
+  overflow-x: auto;
+}

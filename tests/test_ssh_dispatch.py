@@ -7,6 +7,7 @@ server — real protocol, real remote process control:
 - session loss / re-run: run.sh + exit_code markers mean a reinvoked
   dispatcher REATTACHES instead of launching a duplicate.
 """
+import importlib.util
 import json
 import os
 import signal
@@ -24,6 +25,9 @@ from tests.ssh_test_server import TestSSHServer, generate_client_key
 
 DISPATCHER = str(Path(__file__).parent.parent / "scripts"
                  / "to_ssh_exec.py")
+_spec_mod = importlib.util.spec_from_file_location("to_ssh_exec", DISPATCHER)
+ssh_exec = importlib.util.module_from_spec(_spec_mod)
+_spec_mod.loader.exec_module(ssh_exec)
 
 
 def _source_tar(tmp: Path) -> Path:
@@ -95,6 +99,71 @@ def test_fresh_run_collects(tmp_path):
         .strip() == "stub-done"
     assert (work / "remote-artifacts" / "Reports" / "junit.xml") \
         .read_text().strip() == "<testsuite tests='1'/>"
+
+
+def test_kre_reported_exit_overrides_launcher_zero(tmp_path):
+    """Katalon's launcher can print a nonzero engine verdict and still
+    exit zero. The dispatcher must propagate the reported KRE code so a
+    license rejection reaches failure classification instead of looking
+    like a successful launcher run with missing results."""
+    server = TestSSHServer(Path("/"))
+    exe = _runner_exec(
+        tmp_path,
+        'echo "Cannot execute this test suite. There is no Katalon "\n'
+        'echo "Runtime Engine and TestCloud license available."\n'
+        'echo "All launchers terminated"\n'
+        'echo "KRE exit code: 2"\n'
+        'exit 0\n')
+    spec = _spec(tmp_path, server, exe, tmp_path / "rd-kre-rc")
+    work = tmp_path / "dwork-kre-rc"
+    work.mkdir()
+    proc = _run_dispatcher(spec, work)
+    out, _ = proc.communicate(timeout=60)
+    assert proc.returncode == 3, out
+    assert "runner-reported KRE exit_code=2 overrides launcher exit_code=0" \
+        in out
+
+
+def _write_runout(tmp_path, text):
+    p = tmp_path / "run.out"
+    p.write_text(text)
+    return p
+
+
+def test_kre_reported_exit_scope(tmp_path):
+    terminal = "All launchers terminated\nKRE exit code: 2\n"
+    assert ssh_exec._kre_reported_exit(
+        _write_runout(tmp_path, "license failure\n" + terminal)) == 2
+    # Repeated identical diagnostics are benign: successful KRE runs can
+    # print the same code before cleanup and again as the final line.
+    assert ssh_exec._kre_reported_exit(
+        _write_runout(tmp_path, "KRE exit code: 0\ncleanup\n"
+                      "All launchers terminated\nKRE exit code: 0\n")) == 0
+
+
+def test_kre_reported_exit_absent_malformed_conflicting(tmp_path):
+    assert ssh_exec._kre_reported_exit(
+        _write_runout(tmp_path, "ordinary runner output\n")) is None
+    assert ssh_exec._kre_reported_exit(
+        _write_runout(tmp_path, "All launchers terminated\n"
+                      "KRE exit code: two\n")) is None
+    assert ssh_exec._kre_reported_exit(
+        _write_runout(tmp_path, "KRE exit code: 0\n"
+                      "All launchers terminated\nKRE exit code: 2\n")) is None
+
+
+def test_kre_reported_exit_ignores_similar_test_output(tmp_path):
+    # Test cases can mention or echo similar text. It is authoritative only
+    # in the launcher's terminal context, not anywhere else in the log.
+    assert ssh_exec._kre_reported_exit(
+        _write_runout(tmp_path, "test says KRE exit code: 2\n"
+                      "more test output\n")) is None
+    assert ssh_exec._kre_reported_exit(
+        _write_runout(tmp_path, "KRE exit code: 2\n"
+                      "test output continued\n")) is None
+    assert ssh_exec._kre_reported_exit(
+        _write_runout(tmp_path, "All launchers terminated\n"
+                      "KRE exit code: 2.\n")) is None
 
 
 def test_unwritable_remote_workdir_reports_actionably(tmp_path):
@@ -210,8 +279,13 @@ def test_credential_wrapper_staged_and_scrubs(tmp_path):
     scrubs the credential from child output."""
     server = TestSSHServer(Path("/"))
     secret = "KREKEY-abc123_test"
-    # fake KRE echoes its argv — the wrapper passes -apiKey=<v>
-    exe = _runner_exec(tmp_path, 'echo "argv:$*"\nexit 0\n')
+    # fake KRE reads console.properties and echoes the key — proving
+    # delivery through the file mechanism while exercising scrubbing.
+    exe = _runner_exec(
+        tmp_path,
+        'for a in "$@"; do case "$a" in -propertiesFile=*) '
+        'P="${a#-propertiesFile=}";; esac; done\n'
+        'echo "prop:$(cat "$P")"\nexit 0\n')
     cred_dir = tmp_path / "remote-creds"
     cred_dir.mkdir()
     cred_file = cred_dir / "run.cred"
@@ -235,10 +309,12 @@ def test_credential_wrapper_staged_and_scrubs(tmp_path):
     run_sh = (wd / "run.sh").read_text()
     assert secret not in run_sh
     assert "sh " in run_sh and "kre_cred_exec.sh" in run_sh
-    # child saw the resolved key in argv, output is scrubbed at source
+    # child saw the resolved key in console.properties; the key is not
+    # in argv/run.sh and key-bearing output is scrubbed at source.
     run_out = (work / "remote-artifacts" / "run.out").read_text()
     assert secret not in run_out
-    assert "***REDACTED***" in run_out
+    assert "apiKey=***REDACTED***" in run_out
+    assert not list((wd / "proj").glob(".to_kre_run.*"))
 
 
 def test_credential_wrapper_explicit_remote_path_not_staged(tmp_path):
@@ -485,3 +561,129 @@ def test_count_cap_never_removes_live(tmp_path):
         assert os.path.exists(live), "live workdir must survive the count cap"
     finally:
         live_proc.kill()
+
+
+def test_report_dir_precreated_for_runner(tmp_path):
+    """KRE does not create -reportFolder itself: when the directory is
+    missing it silently falls back to the project-internal Reports dir
+    (observed live on the acceptance VM — the run produced no collectable
+    results). The dispatcher must pre-create the resolved report dir;
+    the fake runner here mimics KRE by REFUSING to create it."""
+    server = TestSSHServer(Path("/"))
+    exe = _runner_exec(
+        tmp_path,
+        'for a in "$@"; do case "$a" in -reportFolder=*) '
+        'RF="${a#-reportFolder=}";; esac; done\n'
+        # KRE behavior: writes into the folder ONLY if it already exists;
+        # no mkdir here — if the dispatcher did not pre-create it the
+        # write fails and collection finds nothing.
+        'echo "<testsuite tests=\'1\'/>" > "$RF/junit.xml" '
+        '&& echo stub-done && exit 0\n')
+    spec = _spec(tmp_path, server, exe, tmp_path / "rd2")
+    work = tmp_path / "dwork2"
+    work.mkdir()
+    proc = _run_dispatcher(spec, work)
+    out, _ = proc.communicate(timeout=60)
+    assert proc.returncode == 0, out
+    assert (work / "remote-artifacts" / "Reports" / "junit.xml") \
+        .read_text().strip() == "<testsuite tests='1'/>"
+
+
+def test_run_script_enforces_utf8_locale(tmp_path):
+    """A bare SSH session often carries no locale; Java runners then crash
+    on non-ASCII fixture paths (observed live: Eclipse project scan dies
+    with InvalidPathException on the gtest tree's non-ASCII directory).
+    run.sh must export a UTF-8 locale unless the spec overrides it."""
+    server = TestSSHServer(Path("/"))
+    exe = _runner_exec(
+        tmp_path,
+        'if [ "$LC_ALL" = "C.UTF-8" ] || [ "$LANG" = "C.UTF-8" ]; then '
+        'echo utf8-ok; else echo "no-locale: LC_ALL=$LC_ALL LANG=$LANG"; fi'
+        ' > locale.out 2>&1\n'
+        'cat locale.out\nexit 0\n')
+    # NOTE: the runner's stdout lands in run.out, so the marker must be
+    # visible there.
+    spec = _spec(tmp_path, server, exe, tmp_path / "rd3")
+    work = tmp_path / "dwork3"
+    work.mkdir()
+    proc = _run_dispatcher(spec, work)
+    out, _ = proc.communicate(timeout=60)
+    assert proc.returncode == 0, out
+    run_out = (work / "remote-artifacts" / "run.out").read_text()
+    assert "utf8-ok" in run_out, run_out
+
+
+def test_status_absent_while_remote_active_then_valid_zero(tmp_path):
+    """Missing exit_code is a legitimate in-flight state while the
+    recorded run leader is active; the poller must wait, then accept the
+    atomically published zero."""
+    server = TestSSHServer(Path("/"))
+    exe = _runner_exec(tmp_path, "sleep 6\nexit 0\n")
+    spec = _spec(tmp_path, server, exe, tmp_path / "rd-status-active")
+    work = tmp_path / "dwork-status-active"
+    work.mkdir()
+    proc = _run_dispatcher(spec, work)
+    time.sleep(4)
+    assert proc.poll() is None, "dispatcher finished while the remote runner was still active"
+    out, _ = proc.communicate(timeout=30)
+    assert proc.returncode == 0, out
+    assert "without a usable numeric exit status" not in out
+
+
+def test_valid_nonzero_status_remains_runner_failure(tmp_path):
+    server = TestSSHServer(Path("/"))
+    exe = _runner_exec(tmp_path, "echo failing-runner\nexit 7\n")
+    spec = _spec(tmp_path, server, exe, tmp_path / "rd-status-nonzero")
+    work = tmp_path / "dwork-status-nonzero"
+    work.mkdir()
+    proc = _run_dispatcher(spec, work)
+    out, _ = proc.communicate(timeout=30)
+    assert proc.returncode == 3, out
+    assert "runner exit_code=7" in out
+
+
+@pytest.mark.parametrize("content", [None, "", "not-a-number"])
+def test_dead_remote_without_usable_status_is_terminal_unknown(tmp_path, content):
+    """If run.sh dies before its atomic status publication, absent,
+    zero-byte or malformed status is terminal unknown evidence — never a
+    success and never an indefinite RUNNING state."""
+    server = TestSSHServer(Path("/"))
+    if content is None:
+        pre = ""
+    elif content == "":
+        pre = ": > ../exit_code\n"
+    else:
+        pre = "printf '%s' not-a-number > ../exit_code\n"
+    # Killing the parent run.sh prevents its final atomic publication,
+    # reproducing the observed crashed-producer shape deterministically.
+    exe = _runner_exec(tmp_path, pre + "kill -KILL $PPID\n")
+    spec = _spec(tmp_path, server, exe, tmp_path / ("rd-status-lost-" + ("missing" if content is None else "empty" if content == "" else "bad")))
+    work = tmp_path / ("dwork-status-lost-" + ("missing" if content is None else "empty" if content == "" else "bad"))
+    work.mkdir()
+    proc = _run_dispatcher(spec, work)
+    out, _ = proc.communicate(timeout=30)
+    assert proc.returncode == 2, out
+    assert "remote process ended without a usable numeric exit status" in out
+    assert "runner exit_code=0" not in out
+
+
+def test_execution_deadline_remains_bounded(tmp_path):
+    """A genuinely active run with no status still reaches the configured
+    dispatcher deadline; it is left reconcilable rather than misreported."""
+    server = TestSSHServer(Path("/"))
+    exe = _runner_exec(tmp_path, "sleep 60\nexit 0\n")
+    spec = _spec(tmp_path, server, exe, tmp_path / "rd-status-deadline")
+    data = json.loads(spec.read_text())
+    data["timeout_s"] = 5
+    spec.write_text(json.dumps(data))
+    work = tmp_path / "dwork-status-deadline"
+    work.mkdir()
+    proc = _run_dispatcher(spec, work)
+    try:
+        out, _ = proc.communicate(timeout=20)
+        assert proc.returncode == 2, out
+        assert "timeout — remote run left for reconciliation" in out
+    finally:
+        pidf = tmp_path / "rd-status-deadline" / "run.pid"
+        if pidf.exists():
+            subprocess.run(f"kill -KILL -$(cat {pidf}) 2>/dev/null || true", shell=True)

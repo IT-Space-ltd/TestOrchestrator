@@ -44,6 +44,74 @@ _load_env_file()
 BASE_DIR = Path(__file__).resolve().parent.parent
 INSTANCE_DIR = Path(os.environ.get("TO_INSTANCE_DIR", BASE_DIR / "instance"))
 
+# Test-harness contamination safeguard: when the pytest session sentinel
+# is present (exported by tests/conftest.py and inherited by every child
+# process), instance resolution must never fall back to the checkout
+# instance directory — that is the owner development instance. Normal
+# operation is unaffected: the sentinel never exists outside test runs.
+def _pytest_guard_active():
+    """File-based execution boundary: each pytest session writes its own
+    .pytest-instance-guard.<pid> file into the checkout root. The guard is
+    active while ANY sentinel with a live PID exists — overlapping sessions
+    therefore cannot remove each other's protection, and a crashed session's
+    stale file goes inert with its PID instead of blocking normal operation.
+    Unlike an environment variable, files survive fully cleared child
+    environments (`env -i`): no test subprocess can resolve the owner
+    instance while any session is alive. Normal operation is unaffected
+    because no sentinel files exist outside test sessions."""
+    try:
+        candidates = list(BASE_DIR.glob(".pytest-instance-guard*"))
+    except OSError:
+        return False
+    for sentinel in candidates:
+        # accept both "<pid>" files and legacy ".pytest-instance-guard"
+        try:
+            pid = int(sentinel.read_text().strip())
+        except (OSError, ValueError):
+            continue
+        try:
+            os.kill(pid, 0)
+            return True
+        except PermissionError:
+            return True  # exists but owned by another user — still alive
+        except (ProcessLookupError, OverflowError):
+            continue
+    return False
+
+
+if "TO_PYTEST_INSTANCE_GUARD" in os.environ or _pytest_guard_active():
+    _resolved = Path(os.environ.get("TO_INSTANCE_DIR", str(BASE_DIR / "instance"))).resolve()
+    _owner = (BASE_DIR / "instance").resolve()
+    if _resolved == _owner or _owner in _resolved.parents:
+        raise RuntimeError(
+            "test safeguard: instance resolution fell back to the checkout "
+            "instance dir inside a pytest-instrumented process (environment "
+            "cleared or overridden). Refusing to continue.")
+    INSTANCE_DIR = _resolved
+
+
+def _database_uri() -> str:
+    """Resolve the configured database URI at process start.
+
+    ``TO_DATABASE_URI`` always wins for service-manager controlled installs.
+    Without it, the administrator-approved migration workflow may persist a
+    restart-bound URI in ``instance/database.uri`` (mode 0600) or in
+    ``TO_DATABASE_URI_FILE`` when overridden. The file is read only at boot —
+    changing it never live-switches a running process.
+    """
+    env_uri = os.environ.get("TO_DATABASE_URI")
+    if env_uri:
+        return env_uri
+    path = Path(os.environ.get(
+        "TO_DATABASE_URI_FILE", str(INSTANCE_DIR / "database.uri")))
+    try:
+        stored = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        stored = ""
+    if stored:
+        return stored
+    return f"sqlite:///{INSTANCE_DIR / 'testorchestrator.db'}"
+
 
 class Config:
     """Base configuration suitable for local development."""
@@ -53,9 +121,7 @@ class Config:
     # the environment or instance config.
     SECRET_KEY = os.environ.get("TO_SECRET_KEY")
 
-    SQLALCHEMY_DATABASE_URI = os.environ.get(
-        "TO_DATABASE_URI", f"sqlite:///{INSTANCE_DIR / 'testorchestrator.db'}"
-    )
+    SQLALCHEMY_DATABASE_URI = _database_uri()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
     # Session hardening. Cookies are Secure by default because production
@@ -98,3 +164,39 @@ class Config:
     LOGIN_RATE_LIMIT_ATTEMPTS = 5
     LOGIN_RATE_LIMIT_WINDOW_S = 60
 
+
+
+_SUPPORTED_BACKENDS = ("sqlite", "postgresql")
+
+
+def backend_name() -> str:
+    """The configured database backend family ("sqlite" or "postgresql")."""
+    return _validate_backend_uri(Config.SQLALCHEMY_DATABASE_URI)
+
+
+def _validate_backend_uri(uri: str) -> str:
+    """Validate the database URI's backend, loudly.
+
+    SQLite is the default. PostgreSQL requires an explicit psycopg driver
+    in the URI (postgresql+psycopg://) — a bare postgresql:// silently
+    resolves to whatever SQLAlchemy picks up first, which is an operator
+    surprise. Anything else is unsupported in 2.8.0.
+    """
+    scheme = uri.split(":", 1)[0]
+    base = scheme.split("+", 1)[0]
+    if base == "sqlite":
+        return "sqlite"
+    if base == "postgresql":
+        if "+" not in scheme or "psycopg" not in scheme:
+            raise ValueError(
+                "postgresql backend requires an explicit psycopg driver in "
+                "the URI, e.g. postgresql+psycopg://user:pass@host/db")
+        return "postgresql"
+    raise ValueError(
+        f"unsupported database backend {base!r} — supported: "
+        + ", ".join(_SUPPORTED_BACKENDS))
+
+
+# Validate at import time: a misconfigured backend must fail fast at boot,
+# not after migrations have partially run.
+backend_name()

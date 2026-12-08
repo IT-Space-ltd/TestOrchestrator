@@ -777,12 +777,18 @@ or a portal suite.
 1. Open the project → **Schedules-Executions** → **Create schedule**.
 2. Fields:
    - **Schedule name** — required.
-   - **Runs** (target) — pick **one** entry via the two-panel
-     selector: a discovered repository item (`suite · path` /
-     `collection · path`) or a portal suite. Only one target is
-     persisted per schedule — to run several, create a portal suite
-     or a collection first. Repository items resolve to their
-     current repo path at fire time.
+   - **Runs** (target) — pick entries via the two-panel selector:
+     discovered repository items (`suite · path` /
+     `collection · path`) or a portal suite. The selector is fed
+     from the same discovered inventory shown in the project's
+     **Test** tab tree — an entry you can see in the inventory is
+     the same entry the schedule resolves at fire time. Discovery
+     candidates the inventory marks **not selectable** are shown
+     with that badge and cannot be added: they need native
+     collection before they can execute, so the server rejects them
+     at creation/edit time instead of failing later when the
+     schedule fires. Repository items resolve to their current repo
+     path at fire time.
    - **Kind** — `Once` (single run) or `Repeating`.
    - **First run (UTC, `YYYY-MM-DD HH:MM`)** — required for `Once`;
      on `Repeating` a blank means "start now".
@@ -1160,6 +1166,41 @@ lifecycle state, outcome, target, schedule, date range, origin
 (live/imported), and framework. Fifty per page.
 
 ![Execution history](Screenshot-Doc/user/execution-history.png)
+
+### 9.2 Reports menu
+
+The top-level **Reports** menu builds project-scoped execution, trend,
+failure, schedule, utilization, target, framework, traceability, and
+comparison reports. Filters combine; hidden projects are never exposed
+through a saved or shared report.
+
+You can save the current report as a private definition or share it with
+all signed-in users. **My reports** and **Shared reports** are separate.
+A shared report is not anonymous and each viewer still sees only projects
+they are allowed to access. Owners and Admins can rename, edit, duplicate,
+update, delete, create expiring signed-in share links, and configure
+scheduled CSV, XLSX, PDF or DOCX generation. Share links expire, can be
+revoked, and are audited. Scheduled XLSX uses native charts where
+representable. Scheduled and on-demand PDF/DOCX embed charts rendered on the
+server from the same Plotly definitions shown in the Reports UI; no browser or
+separate chart-rendering installation is needed. Scheduled files can be
+downloaded by the owner or an Admin.
+
+PDF, Word (DOCX), and Excel (XLSX) export are available from the report
+filter bar. Exports use the current filters and the same server-side chart and
+table data as the report page. Excel workbooks always include the canonical
+data sheet and use native Excel charts where the chart type exists. CSV
+remains the portable raw-data format.
+
+Choose **Custom report builder** as the report type to compose a report from
+up to eight chart, table, and summary sections. The checkboxes reuse the same
+scoped calculations as the corresponding single-purpose reports; select the
+matching data section when you need the rows behind a chart. Custom reports
+can be saved, shared, copied, exported, and scheduled like other definitions.
+Rows in the composite CSV and export data sheet carry a `section` value so
+numbers from different source sections are never silently merged. Audit-event
+sections are available only to Admins; if a shared custom report containing
+one is opened by a non-admin, that section is omitted with an on-page notice.
 
 ### 9.2 reportingLabs reports
 
@@ -2858,5 +2899,3 @@ inventory row and you normally never touch it.
 **Resolve UNKNOWN (administrative — does NOT stop a process)** — the
 full label matters: resolving an UNKNOWN outcome only corrects the
 record; it never kills anything on the target. Verify first (§B.13).
-
-

@@ -25,6 +25,15 @@
     <dd>{{ about.release.version }}</dd>
     <dt>Build</dt>
     <dd>{{ about.release.build }}</dd>
+    {% if about.release.dev_mode %}
+    <dt>Running commit</dt>
+    <dd><code>{{ about.release.running_commit }}</code>
+      <span class="badge warn">development mode</span>
+      {% if about.release.tree_dirty %}<span class="badge warn">uncommitted changes</span>{% endif %}
+      <br><small class="muted">running from a source checkout — the packaged
+      build stamp above predates the running code; production installs
+      carry the exact per-build stamp</small></dd>
+    {% endif %}
   </dl>
   <nav class="about-links" aria-label="About links">
     <a href="{{ url_for('main.notices') }}">Third-party notices and licences</a>

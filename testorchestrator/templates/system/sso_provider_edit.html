@@ -1,0 +1,211 @@
+{% extends "base.html" %}
+{% block title %}SSO provider · TestOrchestrator{% endblock %}
+{% block content_class %}wide{% endblock %}
+{% block content %}
+<h1><a href="{{ url_for('sso_admin.providers') }}">SSO &amp; authentication</a> &rarr; {{ p.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+<p><span class="badge {% if p.type == 'oidc' %}accent{% else %}warn{% endif %}">{{ kinds[p.type][0] if p.type in kinds else p.type }}</span>
+   {% if p.enabled %}<span class="badge accent">enabled</span>{% else %}<span class="badge">disabled</span>{% endif %}
+   <small class="muted">{{ kinds[p.type][2] if p.type in kinds else '' }}</small></p>
+
+<section class="card">
+<h2>Connection</h2>
+<p class="muted">The client secret is never stored here — reference a
+   credential stored under System &rarr; Credentials by name.</p>
+<form method="post" id="ldap-config-form" action="{{ url_for('sso_admin.edit', provider_id=p.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field">
+    <label for="sso-preset">Preset</label>
+    <select id="sso-preset" name="preset">
+      {% for pr in ['generic', 'entra', 'google'] %}
+      <option value="{{ pr }}" {% if p.preset == pr %}selected{% endif %}>{{ pr }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="sso-issuer">Issuer URL</label>
+    <input type="text" id="sso-issuer" name="issuer" value="{{ p.issuer }}"
+           placeholder="https://login.example.com/…">
+  </div>
+  <div class="field">
+    <label for="sso-client-id">Client id</label>
+    <input type="text" id="sso-client-id" name="client_id" value="{{ p.client_id }}">
+  </div>
+  <div class="field">
+    <label for="sso-secret-ref">Client-secret credential</label>
+    <select id="sso-secret-ref" name="secret_ref">
+      <option value="">— choose —</option>
+      {% for n in secrets_names %}
+      <option value="{{ n }}" {% if p.secret_ref == n %}selected{% endif %}>{{ n }}</option>
+      {% endfor %}
+    </select>
+    <small>Name of a credential under System &rarr; Credentials holding
+    the client secret — the value itself is never shown here.</small>
+  </div>
+  <div class="form-actions">
+    <button type="submit" class="button primary">Save connection</button>
+  </div>
+</form>
+<form method="post" action="{{ url_for('sso_admin.toggle', provider_id=p.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="btn-row">
+  {% if p.enabled %}
+    <button type="submit" class="button secondary sm">Disable provider</button>
+  {% else %}
+    <button type="submit" class="button secondary sm">Enable provider</button>
+    <small class="muted">refused while issuer, client id or the secret reference are missing</small>
+  {% endif %}
+  </div>
+</form>
+</section>
+
+{% if p.type == 'saml' %}
+<section class="card">
+<h2>SAML connection</h2>
+<p class="muted">SP-initiated login only. The IdP signing certificate is
+   public key material — paste the PEM certificate, never a private key.
+   SP metadata for the IdP administrator is at
+   <code>/login/sso/saml/metadata.xml</code>.</p>
+<div class="field">
+  <label for="saml-sso-url">IdP single-sign-on URL</label>
+  <input type="text" id="saml-sso-url" name="saml_idp_sso_url" form="ldap-config-form"
+         value="{{ p.saml_idp_sso_url }}" placeholder="https://idp.example.com/sso">
+</div>
+<div class="field">
+  <label for="saml-entity">SP entity id</label>
+  <input type="text" id="saml-entity" name="saml_sp_entity_id" form="ldap-config-form"
+         value="{{ p.saml_sp_entity_id }}" placeholder="https://your-host/login/sso/saml/metadata.xml">
+</div>
+<div class="field">
+  <label for="saml-cert">IdP signing certificate (PEM)</label>
+  <textarea id="saml-cert" name="saml_idp_cert_pem" form="ldap-config-form"
+            rows="8" placeholder="-----BEGIN CERTIFICATE-----&#10;…&#10;-----END CERTIFICATE-----">{{ p.saml_idp_cert_pem }}</textarea>
+</div>
+</section>
+
+{% endif %}
+{% if p.type == 'ldap' %}
+<section class="card">
+<h2>LDAP connection</h2>
+<p class="muted">The service-account bind password is the client-secret credential
+   selected above — it lives in System &rarr; Credentials and is never shown or
+   stored here. All traffic is TLS-protected: use <code>ldaps://</code> or enable
+   StartTLS.</p>
+<div class="field">
+  <label for="ldap-url">Server URL</label>
+  <input type="text" id="ldap-url" name="ldap_server_url" form="ldap-config-form"
+         value="{{ p.ldap_server_url }}" placeholder="ldaps://ad.example.com:636">
+</div>
+<div class="field">
+  <label for="ldap-base">Base DN</label>
+  <input type="text" id="ldap-base" name="ldap_base_dn" form="ldap-config-form"
+         value="{{ p.ldap_base_dn }}" placeholder="dc=example,dc=com">
+</div>
+<div class="field">
+  <label for="ldap-bind">Service-account bind DN</label>
+  <input type="text" id="ldap-bind" name="ldap_bind_dn" form="ldap-config-form"
+         value="{{ p.ldap_bind_dn }}" placeholder="cn=svc-testorchestrator,ou=services,dc=example,dc=com">
+</div>
+<div class="field">
+  <label for="ldap-userattr">Username attribute</label>
+  <input type="text" id="ldap-userattr" name="ldap_user_attr" form="ldap-config-form"
+         value="{{ p.ldap_user_attr or 'sAMAccountName' }}">
+  <small>sAMAccountName for AD, uid for most OpenLDAP — this is the login
+  username, never the identity key.</small>
+</div>
+<div class="field">
+  <label><input type="checkbox" name="ldap_starttls" value="yes" form="ldap-config-form"
+    {% if p.ldap_starttls %}checked{% endif %}> Use StartTLS (ldap:// only)</label>
+</div>
+</section>
+{% endif %}
+<section class="card">
+<h2>Directory / provisioning connection</h2>
+<p class="muted">Login connectivity does <strong>not</strong> make directory users
+   searchable. Discovery for Users &rarr; Add from connected directory uses this
+   separate read-only SCIM 2.0 connection. Without it the import workflow is
+   unavailable — an unconfigured connection is never shown as an empty directory.
+   The bearer token lives in System &rarr; Credentials, never here.</p>
+<form method="post" action="{{ url_for('sso_admin.edit', provider_id=p.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field">
+    <label for="dir-type">Directory type</label>
+    <select id="dir-type" name="directory_type">
+      <option value="" {% if not p.directory_type %}selected{% endif %}>— none —</option>
+      <option value="scim" {% if p.directory_type == 'scim' %}selected{% endif %}>SCIM 2.0 (read-only search)</option>
+      {% if p.type == 'ldap' %}<option value="ldap" {% if p.directory_type == 'ldap' %}selected{% endif %}>LDAP (same connection as login)</option>{% endif %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="dir-url">SCIM base URL</label>
+    <input type="text" id="dir-url" name="directory_url" value="{{ p.directory_url }}"
+           placeholder="https://idp.example.com/scim/v2">
+  </div>
+  <div class="field">
+    <label for="dir-secret">Bearer-token credential</label>
+    <select id="dir-secret" name="directory_secret_ref">
+      <option value="">— choose —</option>
+      {% for n in secrets_names %}
+      <option value="{{ n }}" {% if p.directory_secret_ref == n %}selected{% endif %}>{{ n }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="dir-attr">Subject attribute</label>
+    <input type="text" id="dir-attr" name="directory_subject_attr"
+           value="{{ p.directory_subject_attr or 'externalId' }}">
+    <small>The SCIM attribute whose value matches the OIDC <code>sub</code> claim at
+    login — commonly <code>externalId</code>. This correlation is what makes imported
+    users sign in to their imported account rather than provisioning a duplicate;
+    confirm it against your IdP's documentation.</small>
+  </div>
+  {% if p.type == 'ldap' %}
+  <div class="field">
+    <label><input type="checkbox" name="acknowledge_correlation_change" value="yes">
+      I understand changing the subject attribute strands existing identity
+      bindings — required only when changing it after users were imported</label>
+  </div>
+  {% endif %}
+  <div class="form-actions">
+    <button type="submit" class="button primary">Save directory connection</button>
+  </div>
+</form>
+</section>
+
+<section class="card">
+<h2>Role &amp; project mapping</h2>
+<p class="muted">Mappings re-evaluate at every login and overwrite local
+   edits — the IdP is authoritative. Because of that, saving is impossible
+   without previewing the exact same mapping first: evaluate it against
+   sample claims below, review the outcome, then save. The preview token
+   expires after 10 minutes and is bound to your admin session.</p>
+<form method="post" action="{{ url_for('sso_admin.preview', provider_id=p.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field">
+    <label for="sso-mapping-json">Mapping JSON</label>
+    <textarea id="sso-mapping-json" name="mapping_json" rows="10"
+      placeholder='{"rules": [{"match": "grp-*", "role": "tester"}], "default_role": "viewer", "groups_claim": "groups"}'>{{ request.form.get('mapping_json', mapping_text) }}</textarea>
+  </div>
+  <div class="field">
+    <label for="sso-claims-json">Sample claims JSON <span class="muted">(what the IdP would send)</span></label>
+    <textarea id="sso-claims-json" name="claims_json" rows="5"
+      placeholder='{"sub": "user-123", "groups": ["grp-testers"]}'>{{ request.form.get('claims_json', '') }}</textarea>
+  </div>
+  <div class="form-actions">
+    <button type="submit" class="button secondary">Preview mapping</button>
+  </div>
+</form>
+<form method="post" action="{{ url_for('sso_admin.save_mapping', provider_id=p.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="mapping_json" value="{{ request.form.get('mapping_json', mapping_text) }}">
+  <div class="form-actions">
+    <button type="submit" class="button primary">Save mapping</button>
+    <small class="muted">requires a fresh preview of the exact same JSON</small>
+  </div>
+</form>
+</section>
+{% endblock %}

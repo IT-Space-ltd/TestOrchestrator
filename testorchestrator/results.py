@@ -198,13 +198,22 @@ def sha256_file(path: Path, chunk: int = 1 << 20) -> str:
     return h.hexdigest()
 
 
+def _relative_posix(root, candidate) -> str:
+    """Containment-checked root-relative path in portable POSIX form.
+
+    Path.relative_to follows the path flavour's own separator and
+    case rules; serialising with as_posix keeps the database/download
+    contract stable across Linux and Windows controllers."""
+    try:
+        return candidate.relative_to(root).as_posix()
+    except ValueError as exc:
+        raise ValueError(f"artifact escapes report root: {candidate}") \
+            from exc
+
+
 def safe_relpath(report_root: Path, candidate: Path) -> str:
     """Validate an artifact path stays inside the report directory."""
-    root = report_root.resolve()
-    resolved = candidate.resolve()
-    if not str(resolved).startswith(str(root) + "/"):
-        raise ValueError(f"artifact escapes report root: {candidate}")
-    return str(resolved.relative_to(root))
+    return _relative_posix(report_root.resolve(), candidate.resolve())
 
 
 def classify_artifact(path: Path) -> str:

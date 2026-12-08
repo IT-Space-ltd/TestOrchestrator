@@ -1,6 +1,7 @@
 """Database models."""
 
 import enum
+import uuid
 from datetime import datetime, timezone
 
 from argon2 import PasswordHasher
@@ -131,3 +132,162 @@ def record_audit(username: str, event: str, detail: str = "") -> None:
         log_output.publish(logschema.audit_event(row))
     except Exception:
         pass
+
+
+class SavedReportFilter(db.Model):
+    """Per-user saved Reports-menu filter set.
+
+    Values are server-side whitelisted report filter keys only; ownership is
+    enforced on every apply/delete. Sharing/project ownership is a later
+    saved-report-definition slice because it is an authorization surface.
+    """
+
+    __tablename__ = "saved_report_filters"
+    __table_args__ = (db.UniqueConstraint(
+        "username", "name", name="uq_saved_report_filters_user_name"),)
+
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    username = db.Column(db.String(64), nullable=False, index=True)
+    name = db.Column(db.String(128), nullable=False)
+    filters_json = db.Column(db.Text, nullable=False, default="{}")
+    created_at = db.Column(
+        db.DateTime(timezone=True), nullable=False,
+        default=lambda: datetime.now(timezone.utc))
+    updated_at = db.Column(
+        db.DateTime(timezone=True), nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc))
+
+    def filters(self) -> dict:
+        import json
+        try:
+            return json.loads(self.filters_json or "{}")
+        except (TypeError, ValueError):
+            return {}
+
+class ReportDefinition(db.Model):
+    """Reusable Reports-menu definition.
+
+    ``scope`` is private (owner only) or shared (all signed-in users; never
+    anonymous). Configuration remains whitelisted/validated at the
+    application boundary because this object is an authorization surface.
+    """
+
+    __tablename__ = "report_definitions"
+    __table_args__ = (db.UniqueConstraint(
+        "owner_username", "name", name="uq_report_definitions_owner_name"),)
+
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    name = db.Column(db.String(128), nullable=False)
+    description = db.Column(db.Text, nullable=False, default="")
+    report_type = db.Column(db.String(40), nullable=False,
+                            default="execution-summary")
+    scope = db.Column(db.String(16), nullable=False, default="private",
+                      index=True)
+    owner_username = db.Column(db.String(64), nullable=False, index=True)
+    config_json = db.Column(db.Text, nullable=False, default="{}")
+    created_at = db.Column(
+        db.DateTime(timezone=True), nullable=False,
+        default=lambda: datetime.now(timezone.utc))
+    updated_at = db.Column(
+        db.DateTime(timezone=True), nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc))
+
+    def config(self) -> dict:
+        import json
+        try:
+            return json.loads(self.config_json or "{}")
+        except (TypeError, ValueError):
+            return {}
+
+class ReportShareLink(db.Model):
+    """Expiring signed-in-user share grant for one report definition.
+
+    Only the token hash is persisted. Links are not anonymous: recipients must
+    authenticate, and report project scoping is evaluated for that viewer.
+    """
+
+    __tablename__ = "report_share_links"
+
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    definition_id = db.Column(db.String(32), db.ForeignKey("report_definitions.id"),
+                              nullable=False, index=True)
+    owner_username = db.Column(db.String(64), nullable=False, index=True)
+    token_hash = db.Column(db.String(64), nullable=False, unique=True)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    revoked_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))
+    last_accessed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    access_count = db.Column(db.Integer, nullable=False, default=0)
+
+    definition = db.relationship("ReportDefinition")
+
+class ReportSchedule(db.Model):
+    """Durable scheduled generation of a saved report definition."""
+
+    __tablename__ = "report_schedules"
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    definition_id = db.Column(db.String(32), db.ForeignKey("report_definitions.id"),
+                              nullable=False, index=True)
+    owner_username = db.Column(db.String(64), nullable=False, index=True)
+    interval_minutes = db.Column(db.Integer, nullable=False)
+    next_run_at = db.Column(db.DateTime(timezone=True), nullable=False, index=True)
+    enabled = db.Column(db.Boolean, nullable=False, default=True)
+    format = db.Column(db.String(8), nullable=False, default="csv")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))
+
+    definition = db.relationship("ReportDefinition")
+
+
+class ReportRun(db.Model):
+    """Generated downloadable output for one report schedule firing."""
+
+    __tablename__ = "report_runs"
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    schedule_id = db.Column(db.String(32), db.ForeignKey("report_schedules.id"),
+                            nullable=False, index=True)
+    definition_id = db.Column(db.String(32), nullable=False, index=True)
+    owner_username = db.Column(db.String(64), nullable=False, index=True)
+    status = db.Column(db.String(16), nullable=False, default="running")
+    file_path = db.Column(db.Text, nullable=False, default="")
+    row_count = db.Column(db.Integer, nullable=False, default=0)
+    error_text = db.Column(db.Text, nullable=False, default="")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))
+    completed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+
+class ReportRunRollup(db.Model):
+    """One row per resolved logical run, refreshed incrementally by the
+    worker tick. Derived data only — the execution/result tables remain
+    authoritative, and a row is recomputed whenever any member of its
+    retry chain changes. Day/timezone bucketing intentionally happens at
+    query time so viewer-local calendars stay exact; this table removes
+    the chain-resolution scan, not the reporting semantics."""
+
+    __tablename__ = "report_run_rollups"
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    head_id = db.Column(db.String(32), nullable=False, unique=True,
+                        index=True)
+    project_id = db.Column(db.String(32), nullable=False, index=True)
+    framework = db.Column(db.String(20), nullable=False, default="unknown",
+                          index=True)
+    final_execution_id = db.Column(db.String(32), nullable=False)
+    finished_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    outcome = db.Column(db.String(16), nullable=False, default="none")
+    duration_s = db.Column(db.Float, nullable=True)
+    case_passed = db.Column(db.Integer, nullable=False, default=0)
+    case_failed = db.Column(db.Integer, nullable=False, default=0)
+    case_error = db.Column(db.Integer, nullable=False, default=0)
+    case_skipped = db.Column(db.Integer, nullable=False, default=0)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))

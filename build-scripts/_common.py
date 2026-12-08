@@ -476,10 +476,11 @@ def build_corresponding_sources(build_dir: Path, log: Log) -> Path:
     import urllib.request
     for pkg in _GPL_SOURCE_PKGS:
         if pkg == "paramiko":
-            # match the version actually staged in buildbot-wheels
-            whl = next((REPO / "3rdparty" / "buildbot-wheels").glob(
-                "paramiko-*.whl"), None)
-            ver = whl.name.split("-")[1] if whl else None
+            # authoritative: the requirements pin. Inferring from the
+            # staged wheel is ordering-dependent — when the wheels step
+            # has not run yet the lookup silently resolved to LATEST,
+            # shipping a wrong-version corresponding-source archive.
+            ver = PARAMIKO_VERSION
         else:
             ver = bbver
         meta_url = (f"https://pypi.org/pypi/{pkg}/{ver}/json" if ver

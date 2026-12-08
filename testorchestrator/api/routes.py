@@ -22,6 +22,7 @@ from ..execution import (ApiToken, Artifact, DiscoveredItem, Execution,
                          TestResult, utcnow)
 from ..extensions import db
 from ..models import record_audit
+from ..reporting import safe_under
 from . import api_bp
 
 _RUN_SCOPES = {"run"}
@@ -198,8 +199,9 @@ def list_executions():
     if args.get("since"):
         try:
             from datetime import datetime, timezone
-            q = q.filter(Execution.created_at >= datetime.fromisoformat(
-                args["since"]).astimezone(timezone.utc))
+            from ..dbcompat import datetime_bound
+            q = q.filter(Execution.created_at >= datetime_bound(
+                datetime.fromisoformat(args["since"]).astimezone(timezone.utc)))
         except ValueError:
             return _error(400, "param", "bad since timestamp")
     limit = min(max(int(args.get("limit", 50) or 50), 1), 200)
@@ -243,7 +245,8 @@ def create():
                 source_sha=(body.get("source_sha")
                             or (binding.last_synced_sha if binding
                                 else "")),
-                run_config=run_config, source_item=item)
+                run_config=run_config, source_item=item,
+                trigger_origin="api")
         elif body.get("suite_id"):
             suite = db.session.get(Suite, str(body["suite_id"]))
             if suite is None:
@@ -258,7 +261,7 @@ def create():
                 source_sha=(body.get("source_sha")
                             or (binding.last_synced_sha if binding
                                 else "")),
-                run_config=run_config)
+                run_config=run_config, trigger_origin="api")
         else:
             return _error(400, "target",
                           "one of item_id|suite_id is required")
@@ -314,9 +317,11 @@ def download_artifact(execution_id, artifact_id):
     if artifact is None or artifact.execution_id != ex.id:
         abort(404)
     root = Path(ex.report_dir or "")
-    target = (root / artifact.rel_path).resolve()
-    if not str(target).startswith(str(root.resolve()) + "/") \
-            or not target.is_file():
+    try:
+        target = safe_under(root, artifact.rel_path)
+    except ValueError:
+        abort(404)
+    if not target.is_file():
         abort(404)
     from ..results import sha256_file
     if sha256_file(target) != artifact.sha256:
@@ -367,8 +372,9 @@ def get_manifest(execution_id):
     from ..results import sha256_file
     verification = {"ok": 0, "mismatch": [], "missing": []}
     for item in doc.get("artifacts", []):
-        target = (root / item["rel_path"]).resolve()
-        if not str(target).startswith(str(root.resolve()) + "/"):
+        try:
+            target = safe_under(root, item["rel_path"])
+        except ValueError:
             verification["missing"].append(item["rel_path"])
             continue
         if not target.is_file():

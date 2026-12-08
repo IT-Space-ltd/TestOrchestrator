@@ -14,8 +14,11 @@
 #   - The credential file must be a regular non-link file containing a
 #     token [A-Za-z0-9_-]{1,128}; confidentiality on Windows is
 #     carried by the NTFS ACL on the service-account-owned run dir.
-#   - The value is passed to KRE as -apiKey=<value> — same-account-
-#     visible argv exposure, documented; never printed here.
+#   - The value is passed through the documented console.properties
+#     mechanism, never as -apiKey argv, because Katalon records
+#     launcher argv into the engine workspace .metadata/.log. The
+#     properties file and dedicated Eclipse -data workspace live in an
+#     execution-private run directory and are removed after exit.
 #   - Child stdout/stderr are scrubbed at the source before they
 #     reach step capture.
 #   - The child is placed in a kill-on-close Job Object: terminating
@@ -34,6 +37,9 @@ function Fail([string]$m) {
     [Console]::Error.WriteLine("kre_cred_exec: $m")
     if ($script:toDelivered -and $script:CredentialFile) {
         Remove-Item -LiteralPath $script:CredentialFile -Force -ErrorAction SilentlyContinue
+    }
+    if ($script:runsec) {
+        Remove-Item -LiteralPath $script:runsec -Recurse -Force -ErrorAction SilentlyContinue
     }
     exit 3
 }
@@ -59,6 +65,9 @@ foreach ($a in @($KreArgs)) {
     if ($a -eq "-apiKey" -or $a -like "-apiKey=*") {
         Fail "conflicting credential source: -apiKey already supplied"
     }
+    if ($a -eq "-propertiesFile" -or $a -like "-propertiesFile=*") {
+        Fail "conflicting properties source: credential wrapper manages console.properties"
+    }
 }
 
 if (-not (Test-Path -LiteralPath $CredentialFile -PathType Leaf)) {
@@ -83,9 +92,11 @@ if (-not (Test-Path -LiteralPath $KreExecutable -PathType Leaf)) {
 
 # Immediate-delete design (mirrors the POSIX launcher): the key is
 # already in memory, so a per-run DELIVERED credential file is deleted
-# BEFORE KRE launches — the on-disk window shrinks to this launcher's
-# own startup, and even an untrappable hard kill (taskkill /F,
-# TerminateProcess) leaves nothing behind. The scrubber key comes
+# BEFORE KRE launches — the original delivery file's on-disk window
+# shrinks to this launcher's own startup. The console.properties copy
+# required by KRE remains inside the restricted per-run directory for
+# the duration of the engine run; an untrappable hard kill leaves that
+# bounded service-account residue for workspace cleanup. The scrubber key comes
 # from the in-memory variable — this process IS the scrubber, so no
 # descriptor handoff is needed. NEVER deleted: operator-placed files
 # — only the per-run delivered forms qualify: the ..\ drop-dir
@@ -119,9 +130,32 @@ function Quote-Arg([string]$s) {
     return $b.ToString()
 }
 
+# Katalon's Eclipse workspace .metadata/.log records launcher argv in
+# a broadly readable file. Keep the key out of argv with the documented
+# console.properties mechanism and force the engine workspace into a
+# dedicated per-run directory. The directory is ACL-restricted before
+# launch and removed only after KRE exits — never while it is running.
+# Build workspace cleanup removes the staged project tree as the
+# bounded backstop for hard-killed launchers.
+$runsec = Join-Path ((Get-Item ..).FullName) (".to_kre_run." + [Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $runsec | Out-Null
+try {
+    icacls $runsec /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+} catch {}
+$props = Join-Path $runsec "console.properties"
+try {
+    [IO.File]::WriteAllText($props, "apiKey=$key`n")
+} catch {
+    Fail "cannot write console properties"
+}
+$data = Join-Path $runsec "workspace"
+New-Item -ItemType Directory -Path $data | Out-Null
+
 $argv = @()
+$argv += (Quote-Arg "-propertiesFile=$props")
+$argv += (Quote-Arg "-data")
+$argv += (Quote-Arg $data)
 foreach ($a in @($KreArgs)) { $argv += (Quote-Arg $a) }
-$argv += (Quote-Arg "-apiKey=$key")
 
 $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = $KreExecutable
@@ -212,4 +246,5 @@ if ($err) {
 if ($toDelivered) {
     Remove-Item -LiteralPath $CredentialFile -Force -ErrorAction SilentlyContinue
 }
+Remove-Item -LiteralPath $runsec -Recurse -Force -ErrorAction SilentlyContinue
 exit $proc.ExitCode

@@ -11,6 +11,7 @@ from testorchestrator.execution import (ApiToken, Execution,
                                         Outcome, Project, Suite,
                                         TestResult, CaseStatus,
                                         WebhookEndpoint)
+from testorchestrator.execution import Runner
 from testorchestrator.extensions import db
 
 
@@ -111,6 +112,8 @@ def test_api_create_poll_and_idempotency(app):
     d = r3.get_json()["execution"]
     assert d["state"] == ExecutionState.QUEUED.value and \
         d["client_ref"] == "build-42"
+    with app.app_context():
+        assert db.session.get(Execution, ex_id).trigger_origin == "api"
     # client_ref filter
     r4 = c.get("/api/v1/executions?client_ref=build-42",
                headers=_auth(tok))
@@ -232,19 +235,13 @@ def test_webhook_delivery_signed(app, monkeypatch):
     pid, sid = _env(app)
     sent = {}
 
-    class _Resp:
-        status = 200
-        def __enter__(self): return self
-        def __exit__(self, *a): return False
+    def fake_post(url, body, headers, deadline):
+        sent["url"] = url
+        sent["body"] = body
+        sent["sig"] = headers.get("X-TO-Signature")
+        return 200
 
-    def fake_urlopen(req, timeout=0):
-        sent["url"] = req.full_url
-        sent["body"] = req.data
-        sent["sig"] = req.headers.get("X-to-signature")
-        return _Resp()
-
-    import urllib.request as _rq
-    monkeypatch.setattr(_rq, "urlopen", fake_urlopen)
+    monkeypatch.setattr(dispatch, "_post_with_deadline", fake_post)
     with app.app_context():
         from testorchestrator import secrets_store
         secrets_store.store_secret(app, "wh-key", "webhook",
@@ -269,11 +266,10 @@ def test_webhook_delivery_signed(app, monkeypatch):
 def test_webhook_delivery_failure_retries(app, monkeypatch):
     pid, sid = _env(app)
 
-    def boom(req, timeout=0):
+    def boom(url, body, headers, deadline):
         raise OSError("connection refused")
 
-    import urllib.request as _rq
-    monkeypatch.setattr(_rq, "urlopen", boom)
+    monkeypatch.setattr(dispatch, "_post_with_deadline", boom)
     with app.app_context():
         ep = WebhookEndpoint(name="w", url="https://x.example/hook",
                              events="failed")
@@ -309,6 +305,8 @@ def test_reconciliation_queue_view(app, client):
         ex = dispatch.create_execution("m", s, source_sha="x",
                                        run_config={})
         ex.state = ExecutionState.UNKNOWN
+        db.session.add(Runner(id="r1", name="r1"))
+        db.session.flush()
         ex.runner_id = "r1"
         db.session.add(ResourceReservation(
             execution_id=ex.id, runner_id="r1",
@@ -661,6 +659,7 @@ def test_api_retry_unknown_is_chained_audited_never_silent(app):
         snap = db.session.get(Execution, new_id).snapshot()
         assert snap.get("retry_of") == eid
         assert int(snap.get("attempt") or 0) == 2
+        assert db.session.get(Execution, new_id).trigger_origin == "api"
         from testorchestrator.models import AuditEvent
         ev = AuditEvent.query.filter_by(
             event="api.execution.retried").first()

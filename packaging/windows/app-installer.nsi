@@ -131,7 +131,19 @@ Section "Install TestOrchestrator" SecMain
     FileOpen $1 "$INSTDIR\buildbot-py\python\python312._pth" a
     FileSeek $1 0 END
     FileWrite $1 "..\site-packages$\r$\n"
+    FileWrite $1 "..\site-packages\win32$\r$\n"
+    FileWrite $1 "..\site-packages\win32\lib$\r$\n"
     FileClose $1
+    ; install-time packaging gate: the embeddable worker runtime must be
+    ; able to import the pywin32 modules buildbot-worker requires. This
+    ; catches missing ._pth entries/DLL layout regressions before the
+    ; installer reports success; it uses only payload content.
+    nsExec::ExecToLog '"$INSTDIR\buildbot-py\python\python.exe" -c "import win32api,win32service,win32event,pywintypes,pythoncom"'
+    Pop $0
+    ${If} $0 != "0"
+        MessageBox MB_ICONEXCLAMATION "Embedded Buildbot runtime pywin32 import check failed (code $0) — payload incomplete"
+        Abort "embedded worker runtime import check failed"
+    ${EndIf}
     ; git is not bundled: default backend is Dulwich (no executable);
     ; TO_GIT_BACKEND=cli needs a separately installed Git.
     nsExec::ExecToLog 'cmd /c ""$INSTDIR\python\python.exe" -m testorchestrator db-upgrade >> "$DATA_DIR\logs\install.log" 2>&1"'
@@ -197,7 +209,7 @@ Section "Install TestOrchestrator" SecMain
     FileWrite $0 'schtasks /End /TN "TestOrchestratorBuildbotMaster"$\r$\n'
     FileWrite $0 'schtasks /End /TN "TestOrchestratorBuildbotLocal"$\r$\n'
     FileWrite $0 'schtasks /End /TN "TestOrchestratorBuildbotSSH"$\r$\n'
-    FileWrite $0 "powershell -NoProfile -Command $\"$$ps = Get-CimInstance Win32_Process | Where-Object { $$_.CommandLine -and $$_.CommandLine.IndexOf('$INSTDIR',[StringComparison]::OrdinalIgnoreCase) -ge 0 }; $$ps | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }; $$ps | ForEach-Object { Wait-Process -Id $$_.ProcessId -Timeout 20 -ErrorAction SilentlyContinue }$\"$\r$\n"
+    FileWrite $0 "powershell -NoProfile -Command $\"$$root = '$INSTDIR\'; $$ps = Get-CimInstance Win32_Process | Where-Object { ($$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$root,[StringComparison]::OrdinalIgnoreCase)) -or ($$_.CommandLine -and $$_.CommandLine.IndexOf($$root,[StringComparison]::OrdinalIgnoreCase) -ge 0) }; $$ps | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }; $$ps | ForEach-Object { Wait-Process -Id $$_.ProcessId -Timeout 20 -ErrorAction SilentlyContinue }$\"$\r$\n"
     FileClose $0
     ; uninstall helper: untrust this installation's root CA by thumbprint
     ; (the CA is unique per install — never a shared/distributed key)

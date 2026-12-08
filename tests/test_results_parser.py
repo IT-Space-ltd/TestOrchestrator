@@ -3,7 +3,10 @@
 
 import pytest
 
-from testorchestrator.results import (JunitParseError, aggregate_outcome,
+from pathlib import PureWindowsPath
+
+from testorchestrator.results import (JunitParseError, _relative_posix,
+                                      aggregate_outcome,
                                       build_evidence_manifest,
                                       parse_junit, safe_relpath)
 
@@ -76,6 +79,20 @@ def test_safe_relpath_blocks_traversal(tmp_path):
     outside = tmp_path / "evil.txt"; outside.write_text("x")
     with pytest.raises(ValueError):
         safe_relpath(root, outside)
+
+
+def test_relative_posix_windows_path_boundary():
+    """Regression: Windows evidence collection must not compare paths
+    against a hard-coded POSIX '/' suffix — that skipped every artifact
+    on the Windows controller (live W2 bb:19). rel_path remains the
+    portable POSIX form while containment follows platform semantics."""
+    root = PureWindowsPath(r"C:\Data\Reports")
+    inside = PureWindowsPath(r"C:\Data\Reports\sub\junit.xml")
+    assert _relative_posix(root, inside) == "sub/junit.xml"
+    sibling_prefix = PureWindowsPath(
+        r"C:\Data\Reports-extra\junit.xml")
+    with pytest.raises(ValueError):
+        _relative_posix(root, sibling_prefix)
 
 
 def test_manifest_checksums_and_kinds(tmp_path):

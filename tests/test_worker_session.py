@@ -15,6 +15,7 @@ import pytest
 from testorchestrator import dispatch
 from testorchestrator.extensions import db
 from testorchestrator.settings import Setting
+from conftest import sqlite_only
 
 
 class _StopLoop(Exception):
@@ -62,9 +63,13 @@ def test_session_released_after_success_and_idle_cycles(app):
 
 
 def test_session_released_when_cycle_raises(app):
-    """The finally must fire even when worker_once raises."""
+    """The finally must fire even when worker_once raises — and the
+    forever-loop must SURVIVE the failure: a transient database outage
+    escaping worker_once killed the process permanently in unmanaged
+    installs (demonstrated on the acceptance instance after a
+    PostgreSQL restart). The cycle is abandoned, the loop continues."""
     with app.app_context():
-        calls = {"remove": 0}
+        calls = {"once": 0, "remove": 0}
         real_remove = db.session.remove
 
         def spy_remove():
@@ -72,19 +77,22 @@ def test_session_released_when_cycle_raises(app):
             real_remove()
 
         def boom():
+            calls["once"] += 1
             raise RuntimeError("cycle failure")
 
         with patch.object(dispatch, "worker_once", side_effect=boom), \
              patch.object(db.session, "remove", side_effect=spy_remove):
-            with pytest.raises(RuntimeError):
-                dispatch.worker_loop(interval=0.0)
-        assert calls["remove"] == 1
+            _run_loop(cycles_before_stop=3)
+        # all cycles ran despite every one raising — the loop survived
+        assert calls["once"] == 3
+        assert calls["remove"] == 3
 
 
 def _db_path(app):
     return app.config["SQLALCHEMY_DATABASE_URI"].replace("sqlite:///", "")
 
 
+@sqlite_only
 def test_uncommitted_worker_write_does_not_starve_other_writers(app):
     """A left-open write txn blocks other connections; releasing the
     session (as the loop's finally does) frees the lock immediately."""
@@ -112,6 +120,7 @@ def test_uncommitted_worker_write_does_not_starve_other_writers(app):
         free.close()
 
 
+@sqlite_only
 def test_committed_work_survives_session_release(app):
     """Cleanup must not undo intended commits: durable state written by
     a cycle stays written after remove()."""
@@ -127,6 +136,7 @@ def test_committed_work_survives_session_release(app):
         conn.close()
 
 
+@sqlite_only
 def test_real_worker_once_leaves_no_blocker_after_release(app):
     """Run the real worker_once (licence-bypassed), then the
     loop's release — another connection must write without contention."""

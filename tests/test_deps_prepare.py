@@ -50,7 +50,7 @@ def test_collect_without_collector_refused_early():
 def test_lockfile_refusal_message_present():
     import inspect
     from testorchestrator import dispatch
-    src = inspect.getsource(dispatch._submit_buildbot)
+    src = inspect.getsource(dispatch._submit_buildbot_inner)
     assert "package-lock.json" in src
     assert "deps_prepare=false" in src
 
@@ -59,7 +59,7 @@ def test_prepare_default_on_explicit_off():
     """Contract: deps_prepare defaults on; explicit false disables."""
     import inspect
     from testorchestrator import dispatch
-    src = inspect.getsource(dispatch._submit_buildbot)
+    src = inspect.getsource(dispatch._submit_buildbot_inner)
     assert 'rc.get("deps_prepare", True)' in src
 
 
@@ -73,7 +73,7 @@ def test_role_gate_source_present():
 def test_audit_event_wired():
     import inspect
     from testorchestrator import dispatch
-    src = inspect.getsource(dispatch._submit_buildbot)
+    src = inspect.getsource(dispatch._submit_buildbot_inner)
     assert "execution.deps_prepare" in src
     assert "sha256:" in src
 
@@ -128,7 +128,7 @@ def test_native_collect_prepare_allowed_with_lockfile(tmp_path):
     excluded for native_collect anymore; lockfile refusal applies."""
     import inspect
     from testorchestrator import dispatch
-    src = inspect.getsource(dispatch._submit_buildbot)
+    src = inspect.getsource(dispatch._submit_buildbot_inner)
     # the deps_on condition must not exclude native_collect
     assert '(not rc.get("native_collect"))' not in src
 
@@ -194,7 +194,7 @@ def test_deps_off_collect_fails_clearly_not_silently():
     message (vendored node_modules excepted) — never silently skip."""
     import inspect
     from testorchestrator import dispatch
-    src = inspect.getsource(dispatch._submit_buildbot)
+    src = inspect.getsource(dispatch._submit_buildbot_inner)
     assert 'rc.get("native_collect") and not deps_on' in src
     assert "never skips dependency installation silently" in src
     assert "node_modules" in src   # vendored escape documented

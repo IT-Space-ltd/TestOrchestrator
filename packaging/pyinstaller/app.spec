@@ -14,15 +14,26 @@ for pkg in ("testorchestrator", "flask", "flask_wtf", "wtforms",
             "urllib3", "certifi", "charset_normalizer", "idna",
             "cryptography", "cffi", "argon2", "mako.template",
             "itsdangerous", "blinker", "markupsafe", "pycparser",
-            "typing_extensions"):
+            "typing_extensions", "fpdf", "PIL", "fontTools",
+            "docx", "lxml", "openpyxl", "et_xmlfile",
+            "paramiko", "bcrypt", "nacl",
+            "ldap3", "pyasn1", "authlib", "joserfc", "signxml"):
     try:
         d, b, h = collect_all(pkg)
         datas += d; binaries += b; hiddenimports += h
     except Exception:
         pass
 # Source-tree package: hook collection skips it — ship data explicitly.
+# scripts/to_ssh_exec.py is invoked BY PATH as the agentless-SSH
+# dispatcher (sys.executable surrogate) — it must exist as a real file
+# under _internal/scripts in the frozen layout.
+datas.append((os.path.join(ROOT, "scripts", "to_ssh_exec.py"), "scripts"))
+# Distributed ingestion client — served for download at
+# /system/integrations/client; pipelines run it with python3.
+datas.append((os.path.join(ROOT, "tools", "ingest-client", "to_ingest.py"), "client"))
 for src, dest in (("testorchestrator/templates","testorchestrator/templates"),
                   ("testorchestrator/static","testorchestrator/static"),
+                  ("testorchestrator/export_assets","testorchestrator/export_assets"),
                   ("migrations","migrations"), ("release","release")):
     p = os.path.join(ROOT, src)
     for f in sorted(__import__("pathlib").Path(p).rglob("*")):
@@ -50,7 +61,7 @@ a = Analysis([os.path.join(ROOT, "toctl.py")],
               "testorchestrator.adapters.kre",
               "testorchestrator.adapters.buildbot",
               "logging.config","logging.handlers","sqlite3"],
-             excludes=["tkinter","matplotlib","numpy","pandas","PyQt5","PyQt6","PySide2","PySide6","IPython","notebook","pytest"])
+             excludes=["tkinter","matplotlib","numpy","pandas","PyQt5","PyQt6","PySide2","PySide6","IPython","notebook","pytest","playwright"])
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="toctl",
           console=True)

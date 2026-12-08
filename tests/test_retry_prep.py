@@ -240,6 +240,23 @@ def test_win_cleanup_uses_powershell_not_rm():
     assert "remote-artifacts" in argv[-1]
 
 
+def test_ssh_factory_has_windows_controller_steps():
+    """The SSH dispatcher worker runs on the CONTROLLER. When the
+    controller is Windows, the SSH builder must use the same
+    PowerShell prep/cleanup path as other Windows workers — the
+    remote target being POSIX does not make the dispatcher host
+    POSIX. Acceptance testing found `sh`/`rm` failing on a Windows controller."""
+    text = MASTER_CFG.read_text()
+    start = text.index("def _ssh_factory():")
+    end = text.index("# ---------------------------------------------------------------- builds", start)
+    section = text[start:end]
+    assert "command=_prep_win_argv" in section
+    assert "command=_cleanup_win_argv" in section
+    assert section.count("doStepIf=_win") >= 2
+    posix_cleanup = section.split('name="cleanup"', 1)[0]
+    assert "doStepIf=_posix" in posix_cleanup
+
+
 def _factory_step_kwargs():
     """Parse the addStep keyword arguments out of master.cfg — enough
     structure to assert the halt-on-failure contract without importing

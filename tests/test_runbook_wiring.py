@@ -148,8 +148,10 @@ def test_secret_bearing_arg_never_reaches_evidence(app, tmp_path, monkeypatch):
     fake.write_text(
         "#!/usr/bin/env bash\n"
         "report=\"\"\n"
-        "for arg in \"$@\"; do case \"$arg\" in -reportFolder=*) report=\"${arg#-reportFolder=}\";; esac; done\n"
-        "echo \"running with args: $@\"\n"   # echoes argv incl. the secret
+        "props=\"\"\n"
+        "for arg in \"$@\"; do case \"$arg\" in -reportFolder=*) report=\"${arg#-reportFolder=}\";; -propertiesFile=*) props=\"${arg#-propertiesFile=}\";; esac; done\n"
+        "echo \"running with args: $@\"\n"
+        "if [ -n \"$props\" ]; then cat \"$props\"; fi\n"   # engine-side leak must be scrubbed
         "mkdir -p \"$report\" && echo '<testsuite tests=\"1\"/>' > \"$report/j.xml\"\n")
     fake.chmod(0o755)
     secret_value = "s3cr3t-invocation-key-99"

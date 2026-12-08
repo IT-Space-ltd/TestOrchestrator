@@ -323,11 +323,20 @@ Runs are driven by target-native launchers staged per execution —
 `kre_cred_exec.sh` under plain `sh` on POSIX, `kre_cred_exec.ps1`
 under `powershell -File` on Windows — so no helper-specific Python is
 needed on any target. The launcher validates the delivered file
-(0600, owner-only, token shape), injects `-apiKey=` into KRE's argv,
-and scrubs the key from KRE's echoed output before step capture; its
-sha256 is recorded per run. A legacy operator-placed
-`credential_file` (0600 on the target) remains supported but is no
-longer required.
+(0600, owner-only, token shape), writes a per-run
+`console.properties` containing `apiKey` inside a private 0700
+execution directory, forces KRE's Eclipse `-data` workspace into that
+same directory, and removes the directory after the engine exits. The
+API key is deliberately **not** passed as `-apiKey=` argv: Katalon
+records launcher argv into the engine workspace `.metadata/.log`,
+which is group/other-readable by default. The launcher still scrubs
+the key from KRE's echoed output before step capture; its sha256 is
+recorded per run. While the engine is running, the required
+`console.properties` copy necessarily exists inside the restricted
+per-run directory; it is same-account-only, is never collected as an
+artifact, and abandoned-workspace cleanup removes the per-run
+execution workspace as backstop. A legacy operator-placed `credential_file` (0600 on
+the target) remains supported but is no longer required.
 
 ## Execution targets (Buildbot)
 

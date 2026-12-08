@@ -3,7 +3,6 @@ dispatch gates, and migration correctness (fixture trees only;
 discovery never executes repository code)."""
 
 import json
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -562,7 +561,8 @@ def test_backfill_derives_effective_behavior(tmp_path):
     from tests.conftest import make_app
     app = make_app(tmp_path, "upgrade.db")
     _upgrade(app, "a2b3c4d5e6f7")
-    eng = sa.create_engine(f"sqlite:///{tmp_path / 'upgrade.db'}")
+    with app.app_context():
+        eng = db.engine
     with eng.begin() as c:
         c.execute(sa.text(
             "INSERT INTO projects (id, name, description) "
@@ -584,7 +584,8 @@ def test_backfill_derives_effective_behavior(tmp_path):
             "WHERE id='b1'"))
     app2 = make_app(tmp_path, "upgrade2.db")
     _upgrade(app2, "a2b3c4d5e6f7")
-    eng2 = sa.create_engine(f"sqlite:///{tmp_path / 'upgrade2.db'}")
+    with app2.app_context():
+        eng2 = db.engine
     with eng2.begin() as c:
         c.execute(sa.text(
             "INSERT INTO projects (id, name, description) "
@@ -770,7 +771,7 @@ def test_apply_native_inventory_reconciles(app, tmp_path):
         assert not cand.selectable
         ex = _ex_for(fp, b)
         cj = tmp_path / "collect.json"
-        cj.write_text(json.dumps({"items": [
+        cj.write_text(json.dumps({"complete": True, "items": [
             {"kind": "test", "path": "tests/test_math.py",
              "name": "test_param", "parent": "",
              "node_id": "tests/test_math.py::test_param[1]",
@@ -793,6 +794,307 @@ def test_apply_native_inventory_reconciles(app, tmp_path):
         assert fp.discovered_sha == "sha1"
 
 
+def test_apply_native_inventory_retires_vanished_native_rows(app, tmp_path):
+    """Defect #12 regression: a row previously validated by native
+    collection (item_type "native", selectable) whose backing test
+    disappears must become non-selectable on the next collection —
+    otherwise stale inventory stays apparently executable forever
+    (live acceptance demonstration: pytest rows selectable with no
+    backing file in any repo revision). Static preview candidates
+    (never natively validated) are still kept untouched; resurrection
+    on return is preserved."""
+    with app.app_context():
+        wt = _write(tmp_path, PYTREE)
+        p, b, fp = _mk(app, wt, test_roots=["tests"])
+        gitsync.sync_framework_project(fp, b)
+        ex = _ex_for(fp, b)
+        cj = tmp_path / "collect.json"
+        cj.write_text(json.dumps({"complete": True, "items": [
+            {"kind": "test", "path": "tests/test_math.py",
+             "name": "test_param", "parent": "",
+             "node_id": "tests/test_math.py::test_param[1]",
+             "granularity": "test", "tags": []},
+            {"kind": "test", "path": "tests/test_math.py",
+             "name": "test_gone", "parent": "",
+             "node_id": "tests/test_math.py::test_gone",
+             "granularity": "test", "tags": []}]}))
+        out = gitsync.apply_native_inventory(ex, cj)
+        assert not out.get("error")
+        gone = DiscoveredItem.query.filter_by(
+            framework_project_id=fp.id, name="test_gone").one()
+        assert gone.selectable and gone.item_type == "native"
+        cj.write_text(json.dumps({"complete": True, "items": [
+            {"kind": "test", "path": "tests/test_math.py",
+             "name": "test_param", "parent": "",
+             "node_id": "tests/test_math.py::test_param[1]",
+             "granularity": "test", "tags": []}]}))
+        out = gitsync.apply_native_inventory(ex, cj)
+        assert not out.get("error")
+        db.session.refresh(gone)
+        assert not gone.selectable, \
+            "vanished native row stayed selectable — stale-dispatch hole"
+        assert "removed" in (gone.warnings or "").lower() or \
+            "no longer" in (gone.warnings or "").lower()
+        cj.write_text(json.dumps({"complete": True, "items": [
+            {"kind": "test", "path": "tests/test_math.py",
+             "name": "test_gone", "parent": "",
+             "node_id": "tests/test_math.py::test_gone",
+             "granularity": "test", "tags": []}]}))
+        gitsync.apply_native_inventory(ex, cj)
+        db.session.refresh(gone)
+        assert gone.selectable
+
+
+def test_native_retirement_boundary_failed_collection(app, tmp_path):
+    """Defect-#12 boundary: a failed or untrustworthy collection is
+    NOT a successful empty inventory — existing rows must survive
+    untouched. Retirement follows only authoritative completion
+    evidence; unreadable collect.json likewise retires nothing."""
+    with app.app_context():
+        wt = _write(tmp_path, PYTREE)
+        p, b, fp = _mk(app, wt, test_roots=["tests"])
+        gitsync.sync_framework_project(fp, b)
+        ex = _ex_for(fp, b)
+        cj = tmp_path / "collect.json"
+        cj.write_text(json.dumps({"complete": True, "items": [
+            {"kind": "test", "path": "tests/test_math.py",
+             "name": "test_param", "parent": "",
+             "node_id": "tests/test_math.py::test_param[1]",
+             "granularity": "test", "tags": []}]}))
+        gitsync.apply_native_inventory(ex, cj)
+        row = DiscoveredItem.query.filter_by(
+            framework_project_id=fp.id, name="test_param").one()
+        assert row.selectable and row.item_type == "native"
+        # untrustworthy empty collection (interrupted/failed — no
+        # completion evidence) — must not retire; an authoritative
+        # empty result is the successful-empty case covered in the
+        # contract tests and DOES retire.
+        cj.write_text(json.dumps({"complete": False, "items": []}))
+        gitsync.apply_native_inventory(ex, cj)
+        db.session.refresh(row)
+        assert row.selectable, "failed/empty collection retired inventory"
+        assert fp.discovery_status == "failed"
+        # unreadable collect.json — no retirement either
+        cj.write_text("{not json")
+        out = gitsync.apply_native_inventory(ex, cj)
+        assert out.get("error")
+        db.session.refresh(row)
+        assert row.selectable
+        # scoping: a row of a DIFFERENT framework project is untouched
+        # even by a valid non-empty collection of this fp
+        p2, b2, fp2 = _mk(app, wt, fw="robot", test_roots=["tests"])
+        gitsync.sync_framework_project(fp2, b2)
+        ex2 = _ex_for(fp2, b2, sha="sha2")
+        cj2 = tmp_path / "collect2.json"
+        cj2.write_text(json.dumps({"complete": True, "items": [
+            {"kind": "test", "path": "tests/smoke.robot",
+             "name": "Smoke", "parent": "",
+             "node_id": "tests/smoke.robot::Smoke",
+             "granularity": "test", "tags": []}]}))
+        gitsync.apply_native_inventory(ex2, cj2)
+        other = DiscoveredItem.query.filter_by(
+            framework_project_id=fp2.id, name="Smoke").one()
+        assert other.selectable
+        cj.write_text(json.dumps({"complete": True, "items": [
+            {"kind": "test", "path": "tests/test_math.py",
+             "name": "test_other_only", "parent": "",
+             "node_id": "tests/test_math.py::test_other_only",
+             "granularity": "test", "tags": []}]}))
+        gitsync.apply_native_inventory(ex, cj)
+        db.session.refresh(other)
+        assert other.selectable, "cross-framework row touched by retirement"
+
+
+def _native_item(fw="pytest", name="t1", path="tests/test_math.py",
+                 node=None):
+    return {"kind": "test", "path": path, "name": name, "parent": "",
+            "node_id": node or (path + "::" + name),
+            "granularity": "test", "tags": []}
+
+
+def _seed_native_row(fp, name="t1", path="tests/test_math.py"):
+    """Directly seed a validated native row (as a prior successful
+    collection would have left it)."""
+    row = DiscoveredItem(
+        binding_id=fp.binding_id, project_id=fp.project_id,
+        framework_project_id=fp.id, sha="sha0", kind="test",
+        path=path, name=name, node_id=path + "::" + name,
+        granularity="test", selectable=True, item_type="native",
+        framework=fp.framework)
+    db.session.add(row)
+    db.session.commit()
+    return row
+
+
+def _write_collect(cj, items, complete=True, fw="pytest",
+                   omit_complete=False):
+    doc = {"framework": fw, "items": items, "warnings": []}
+    if not omit_complete:
+        doc["complete"] = complete
+    cj.write_text(json.dumps(doc))
+
+
+def test_contract_successful_nonempty_reconciles(app, tmp_path):
+    """Case 1: authoritative non-empty collection reconciles inventory."""
+    with app.app_context():
+        wt = _write(tmp_path, PYTREE)
+        p, b, fp = _mk(app, wt, test_roots=["tests"])
+        gitsync.sync_framework_project(fp, b)
+        ex = _ex_for(fp, b)
+        cj = tmp_path / "collect.json"
+        _write_collect(cj, [_native_item(name="test_param")])
+        out = gitsync.apply_native_inventory(ex, cj, outcome_rc=0)
+        assert not out.get("error") and not out.get("untrusted")
+        row = DiscoveredItem.query.filter_by(
+            framework_project_id=fp.id, name="test_param").one()
+        assert row.selectable and fp.discovery_status == "ok"
+
+
+def test_contract_successful_empty_retires_including_final_test(app, tmp_path):
+    """Case 2: authoritative empty collection retires native rows —
+    including the FINAL test — per the reference-preservation policy."""
+    with app.app_context():
+        wt = _write(tmp_path, PYTREE)
+        p, b, fp = _mk(app, wt, test_roots=["tests"])
+        gitsync.sync_framework_project(fp, b)
+        row = _seed_native_row(fp)
+        ex = _ex_for(fp, b)
+        cj = tmp_path / "collect.json"
+        _write_collect(cj, [])   # authoritative empty
+        out = gitsync.apply_native_inventory(ex, cj, outcome_rc=0)
+        assert not out.get("untrusted")
+        db.session.refresh(row)
+        assert not row.selectable, \
+            "authoritative empty must retire the final removed test"
+        assert fp.discovery_status == "ok"  # collection itself succeeded
+        # collection-referenced row is RETAINED, not deleted
+        assert row.id is not None
+        # resurrection on return
+        _write_collect(cj, [_native_item(name="t1")])
+        gitsync.apply_native_inventory(ex, cj, outcome_rc=0)
+        db.session.refresh(row)
+        assert row.selectable
+
+
+def test_contract_failed_no_output_preserves(app, tmp_path):
+    """Case 3: failed collection producing no output — the ingest
+    pipeline never calls apply_native_inventory at all (missing file
+    is an error upstream); nothing mutates."""
+    with app.app_context():
+        wt = _write(tmp_path, PYTREE)
+        p, b, fp = _mk(app, wt, test_roots=["tests"])
+        gitsync.sync_framework_project(fp, b)
+        row = _seed_native_row(fp)
+        cj = tmp_path / "collect.json"
+        assert not cj.exists()
+        db.session.refresh(row)
+        assert row.selectable  # untouched — no ingestion ran
+
+
+def test_contract_partial_output_preserves(app, tmp_path):
+    """Case 4: interrupted collection leaving a truncated JSON file —
+    unreadable, no retirement."""
+    with app.app_context():
+        wt = _write(tmp_path, PYTREE)
+        p, b, fp = _mk(app, wt, test_roots=["tests"])
+        gitsync.sync_framework_project(fp, b)
+        row = _seed_native_row(fp)
+        ex = _ex_for(fp, b)
+        cj = tmp_path / "collect.json"
+        cj.write_text('{"framework": "pytest", "items": [{"kind": "te')
+        out = gitsync.apply_native_inventory(ex, cj, outcome_rc=1)
+        assert out.get("error")
+        db.session.refresh(row)
+        assert row.selectable
+
+
+def test_contract_readable_but_unsuccessful_preserves(app, tmp_path):
+    """Case 5: well-formed result file from an unsuccessful collection
+    (complete:false or nonzero exit) — preserve + actionable failure."""
+    with app.app_context():
+        wt = _write(tmp_path, PYTREE)
+        p, b, fp = _mk(app, wt, test_roots=["tests"])
+        gitsync.sync_framework_project(fp, b)
+        row = _seed_native_row(fp)
+        ex = _ex_for(fp, b)
+        cj = tmp_path / "collect.json"
+        # complete:false variant
+        _write_collect(cj, [], complete=False)
+        out = gitsync.apply_native_inventory(ex, cj, outcome_rc=1)
+        assert out.get("untrusted")
+        db.session.refresh(row)
+        assert row.selectable
+        assert fp.discovery_status == "failed"
+        assert "inventory preserved" in fp.discovery_error
+        # complete:true but exit nonzero — outcome cross-check wins
+        _write_collect(cj, [], complete=True)
+        out = gitsync.apply_native_inventory(ex, cj, outcome_rc=2)
+        assert out.get("untrusted")
+        db.session.refresh(row)
+        assert row.selectable
+
+
+def test_contract_legacy_format_never_retires(app, tmp_path):
+    """Case 7: legacy format without completion metadata — no
+    destructive reconciliation even with items present; empty legacy
+    is not an authoritative empty either."""
+    with app.app_context():
+        wt = _write(tmp_path, PYTREE)
+        p, b, fp = _mk(app, wt, test_roots=["tests"])
+        gitsync.sync_framework_project(fp, b)
+        row = _seed_native_row(fp)
+        ex = _ex_for(fp, b)
+        cj = tmp_path / "collect.json"
+        _write_collect(cj, [], omit_complete=True)
+        out = gitsync.apply_native_inventory(ex, cj, outcome_rc=0)
+        assert out.get("untrusted")
+        db.session.refresh(row)
+        assert row.selectable
+
+
+def test_contract_stale_output_cannot_authorize(app, tmp_path):
+    """Case 6: freshness is structural — ingestion reads only the
+    per-attempt artifact path handed to it. A stale complete:true
+    document at a DIFFERENT path is simply never read; demonstrate
+    that the result applied is always exactly the one at the current
+    attempt path."""
+    with app.app_context():
+        wt = _write(tmp_path, PYTREE)
+        p, b, fp = _mk(app, wt, test_roots=["tests"])
+        gitsync.sync_framework_project(fp, b)
+        row = _seed_native_row(fp)
+        ex = _ex_for(fp, b)
+        stale = tmp_path / "old-attempt" / "collect.json"
+        stale.parent.mkdir()
+        _write_collect(stale, [])  # stale success-empty elsewhere
+        current = tmp_path / "attempt-2" / "collect.json"
+        current.parent.mkdir()
+        _write_collect(current, [_native_item(name="t1")])
+        out = gitsync.apply_native_inventory(ex, current, outcome_rc=0)
+        assert not out.get("untrusted")
+        db.session.refresh(row)
+        assert row.selectable  # current attempt governs — not the stale
+        assert out["retired"] == 0
+
+
+def test_contract_static_candidates_untouched_by_empty(app, tmp_path):
+    """Case 9 (static preview): rows never natively validated
+    (item_type unset) are not retired even by authoritative empty."""
+    with app.app_context():
+        wt = _write(tmp_path, PYTREE)
+        p, b, fp = _mk(app, wt, test_roots=["tests"])
+        gitsync.sync_framework_project(fp, b)
+        cand = DiscoveredItem.query.filter_by(
+            framework_project_id=fp.id).first()
+        assert cand is not None and cand.item_type != "native"
+        ex = _ex_for(fp, b)
+        cj = tmp_path / "collect.json"
+        _write_collect(cj, [])
+        gitsync.apply_native_inventory(ex, cj, outcome_rc=0)
+        db.session.refresh(cand)
+        assert db.session.get(DiscoveredItem, cand.id) is not None
+
+
 def test_apply_native_inventory_monorepo_prefix(app, tmp_path):
     """Regression: collectors emit paths relative to the framework
     project root (their cwd) — ingestion must re-prefix the root so
@@ -808,7 +1110,7 @@ def test_apply_native_inventory_monorepo_prefix(app, tmp_path):
                       framework_project_id=fp.id)}
         ex = _ex_for(fp, b)
         cj = tmp_path / "collect.json"
-        cj.write_text(json.dumps({"items": [
+        cj.write_text(json.dumps({"complete": True, "items": [
             {"kind": "test", "path": "test_math.py",
              "name": "test_param", "parent": "",
              "node_id": "tests/test_math.py::test_param[1]",

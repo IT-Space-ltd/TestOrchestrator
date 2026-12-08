@@ -16,7 +16,7 @@ from testorchestrator.execution import (Execution, ExecutionState,
 from testorchestrator.models import AuditEvent, Role, User
 from testorchestrator import usertz
 
-from tests.conftest import login
+from tests.conftest import login, sqlite_only
 
 BUDAPEST = usertz.coerce_zone("Europe/Budapest")
 KOLKATA = usertz.coerce_zone("Asia/Kolkata")
@@ -549,6 +549,8 @@ class TestLogExportZone:
 
 
 class TestMigration:
+    @sqlite_only
+
     def test_upgrade_populates_utc_default(self, tmp_path):
         """Alembic path: a pre-column DB gains users.timezone='UTC'."""
         import sqlalchemy as sa
@@ -602,6 +604,7 @@ class TestBackupRestore:
                      if r["username"] == "tester"][0]
             assert tzrow["timezone"] == "Europe/Budapest"
 
+    @sqlite_only
     def test_invalid_restored_zone_warns_and_falls_back(self, app):
         from testorchestrator import backup as bk
         with app.app_context():
@@ -617,6 +620,7 @@ class TestBackupRestore:
             assert any("invalid time zone" in a
                        for a in report["attention"])
 
+    @sqlite_only
     def test_older_backup_without_zone_defaults_utc(self, app):
         from testorchestrator import backup as bk
         with app.app_context():

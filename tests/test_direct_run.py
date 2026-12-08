@@ -185,6 +185,12 @@ def test_run_discovered_rejects_cross_project_release(
                        data={"release_id": rel_id},
                        follow_redirects=True)
     assert resp.request.path == f"/discovered/{item_id}"
+    # Regression (acceptance 2.8.0): the rejection flash must be VISIBLE
+    # in the rendered page — discovered_detail rendered no flash block,
+    # so every run-form validation error was silently swallowed: the
+    # user saw the form redraw with no feedback and no way to know why
+    # dispatch rejected.
+    assert b"flash" in resp.data, "rejection flash not rendered at all"
     with app.app_context():
         assert Execution.query.count() == 0
         assert OutboxEvent.query.count() == 0

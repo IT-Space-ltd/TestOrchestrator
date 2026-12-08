@@ -17,8 +17,10 @@ ITEMS = [
     ("pytest-fail", "pytest/test_fail.py", "pytest"),
     ("smoke.robot", "tests/smoke.robot", "robot"),
     ("fail.robot", "tests/fail.robot", "robot"),
-    ("pw.spec.js", "playwright/smoke.spec.js", "playwright"),
-    ("cy.cy.js", "cypress/e2e/cy.cy.js", "cypress"),
+    ("smoke.spec.js", "playwright/smoke.spec.js", "playwright"),
+    ("fail.spec.js", "playwright/fail.spec.js", "playwright"),
+    ("smoke.cy.js", "cypress/e2e/smoke.cy.js", "cypress"),
+    ("fail.cy.js", "cypress/e2e/fail.cy.js", "cypress"),
 ]
 
 app = create_app()

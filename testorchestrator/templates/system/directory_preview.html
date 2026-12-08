@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Import preview · TestOrchestrator{% endblock %}
+{% block content %}
+<h1>Import preview &rarr; {{ provider.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+<section class="card">
+  <p>Review every entry before confirming. Identity binding uses the provider
+  subject attribute — <strong>never the email address</strong>. Imported users
+  sign in through {{ provider.name }} and can be edited afterwards like any
+  other account under System → Users.</p>
+  {% if has_mapping_rules %}
+  <p class="flash flash-error" role="alert"><strong>Mapping interaction:</strong>
+  this provider has group-to-role mapping rules. On every SSO login the mapping
+  re-evaluates and <strong>overwrites</strong> the role you assign here (the IdP is
+  authoritative). Direct assignment below applies to the first import and remains
+  effective only for users whose login claims match no mapping rule or when the
+  mapping carries a default role. To make direct assignments authoritative,
+  convert the user to local or adjust the provider mapping.</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('directory.confirm', provider_id=provider.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <table class="audit-table">
+      <thead><tr><th>Username</th><th>Display name</th><th>Email</th><th>Import status</th></tr></thead>
+      <tbody>
+        {% for e in entries %}
+        <tr>
+          <td><strong>{{ e.username }}</strong>
+            {% if e.status == 'importable' %}<input type="hidden" name="subject" value="{{ e.subject }}">{% endif %}</td>
+          <td>{{ e.display_name }}</td>
+          <td>{{ e.email }}</td>
+          <td>
+            {% if e.status == 'importable' %}<span class="badge success">importable</span>
+            {% elif e.status == 'already-imported' %}<span class="badge">already imported</span>
+            {% else %}<span class="badge warn">blocked</span>{% endif %}
+            {% if e.detail %}<br><small class="muted">{{ e.detail }}</small>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <h2>Assignment for imported users</h2>
+    <div class="field">
+      <label for="role">Application role</label>
+      <select name="role" id="role">
+        {% for r in roles %}<option value="{{ r.value }}" {% if r.value == 'tester' %}selected{% endif %}>{{ r.label }}</option>{% endfor %}
+      </select>
+    </div>
+    <fieldset class="field">
+      <legend>Project membership (ignored for the Admin role, which sees all projects)</legend>
+      {% for proj in projects %}
+      <label><input type="checkbox" name="project_ids" value="{{ proj.id }}"> {{ proj.name }}</label>
+      {% else %}<span class="muted">no projects exist yet</span>
+      {% endfor %}
+    </fieldset>
+    <label><input type="checkbox" name="confirm" value="yes" required>
+      I confirm importing the importable users above with this role and project assignment.</label>
+    <button type="submit" class="button">Confirm import</button>
+  </form>
+</section>
+{% endblock %}

@@ -26,6 +26,7 @@ Exit: 0 runner done/cancel-confirmed · 2 unrecoverable setup error ·
 
 import json
 import os
+import re
 import shlex
 import signal
 import sys
@@ -267,17 +268,38 @@ def _prepare(client, spec) -> None:
             + f" >>{remote(wd)}/run.out 2>&1 || "
             f"{{ printf 124 > {remote(wd)}/exit_code; exit 124; }}\n"
             if deps else "")
+        # Locale: a bare SSH session often carries NO locale (POSIX/C).
+        # Java runners then treat non-ASCII fixture paths (e.g. the
+        # gtest acceptance tree's "späce dir") as unmappable — Eclipse's
+        # project scan dies with InvalidPathException and the suite
+        # silently never runs (observed live: stall at 0/2, exit 0,
+        # results=0). UTF-8 is the execution contract; spec env may
+        # still override it explicitly.
+        if not any(k in ("LANG", "LC_ALL") for k in (spec.get("env") or {})):
+            env_exports += "export LANG=C.UTF-8 LC_ALL=C.UTF-8\n"
+        # The resolved report dir (<wd>/<report_rel>) must EXIST before
+        # launch: KRE's -reportFolder is not created by the engine — a
+        # missing directory makes katalonc silently fall back to the
+        # project-internal Reports tree, and collection then finds
+        # nothing (observed live: exit 0, results=0, outcome incomplete).
+        report_abs = f"{remote(wd)}/{remote((spec.get('report_rel') or 'Reports').strip('/'))}"
         script = (
             "#!/bin/sh\n"
             f"mkdir -p {remote(wd)}/proj && "
             f"tar -xf {remote(wd)}/source.tar -C {remote(wd)}/proj\n"
+            f"mkdir -p {report_abs}\n"
             f"cd {cd_target} || exit 125\n"
             "mkdir -p Reports/junit\n"
             f"{env_exports}"
             f"{deps_line}"
             f"{wrapper}{exe} {args} "
             f">>{remote(wd)}/run.out 2>&1\n"
-            f"printf '%s' \"$?\" > {remote(wd)}/exit_code\n")
+            # Publish atomically: the polled file never appears as a
+            # zero-byte/partially written status. A malformed file after
+            # the run leader is gone is therefore corruption or a failed
+            # producer, never a valid in-flight publication state.
+            f"printf '%s' \"$?\" > {remote(wd)}/exit_code.tmp && "
+            f"mv {remote(wd)}/exit_code.tmp {remote(wd)}/exit_code\n")
         with sftp.open(wd + "/run.sh", "w") as fh:
             fh.write(script)
         _exec(client, f"chmod 700 {remote(wd)}/run.sh")
@@ -394,16 +416,40 @@ def _launch(client, spec) -> None:
     print(f"TO-SSH: launched pid at {wd}/run.pid")
 
 
-def _remote_done(client, spec) -> int | None:
+def _remote_done(client, spec):
+    """Return ("done", numeric_status), ("running", None) or
+    ("lost", None) for the detached remote run.
+
+    ``exit_code`` is only authoritative once it contains a complete
+    numeric status. Missing, zero-byte, partially written or malformed
+    content is a legitimate transient state while the recorded run
+    leader is alive. Once that leader is gone, however, run.sh can no
+    longer publish the missing status: polling forever would hide a
+    producer/cancellation failure and leave the execution nonterminal.
+    The liveness test is part of the same remote probe as the status
+    read, so the consumer cannot misread a status written between two
+    separate checks."""
     wd = spec["remote_workdir"]
     q = shlex.quote
-    rc, out, _ = _exec(
-        client, f"test -f {q(wd)}/exit_code && cat {q(wd)}/exit_code"
-                f" || echo RUNNING", timeout=15)
+    cmd = (
+        f"st=$(cat {q(wd)}/exit_code 2>/dev/null); "
+        'case "$st" in '
+        "''|*[!0-9-]*) valid=0 ;; "
+        '*) valid=1 ;; '
+        'esac; '
+        'if [ "$valid" = 1 ]; then echo "DONE:$st"; '
+        f"elif [ -f {q(wd)}/run.pid ]; then "
+        f"p=$(cat {q(wd)}/run.pid 2>/dev/null); "
+        'if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then '
+        'echo RUNNING; else echo LOST; fi; '
+        'else echo LOST; fi')
+    rc, out, _ = _exec(client, cmd, timeout=15)
     out = out.strip()
-    if out == "RUNNING" or not out.lstrip("-").isdigit():
-        return None
-    return int(out)
+    if out.startswith("DONE:"):
+        return "done", int(out[5:])
+    if out == "RUNNING":
+        return "running", None
+    return "lost", None
 
 
 def _kill_remote(client, spec) -> bool:
@@ -481,6 +527,32 @@ def _collect(client, spec, local_dir: Path) -> None:
         sftp.close()
 
 
+def _kre_reported_exit(run_out: Path):
+    """Return the final launcher diagnostic for a genuine KRE run.
+
+    KRE's launcher can print the engine verdict yet terminate the outer
+    shell with status zero on some non-passing paths (observed: license
+    rejection prints "KRE exit code: 2" but exits 0). The diagnostic is
+    accepted only in the launcher terminal context — final non-empty
+    line after "All launchers terminated" — and only when every numeric
+    diagnostic in the output agrees. Similar test output earlier in the
+    log, malformed values, and conflicting diagnostics are not trusted.
+    """
+    try:
+        lines = run_out.read_text(errors="replace").splitlines()
+    except OSError:
+        return None
+    nonempty = [line.strip() for line in lines if line.strip()]
+    if len(nonempty) < 2 or nonempty[-2] != "All launchers terminated":
+        return None
+    final = re.fullmatch(r"KRE exit code: (\d+)", nonempty[-1])
+    if final is None:
+        return None
+    values = {int(m.group(1)) for line in nonempty
+              if (m := re.fullmatch(r"KRE exit code: (\d+)", line))}
+    return values.pop() if values == {int(final.group(1))} else None
+
+
 def _tail_remote_log(client, spec, lines: int = 200) -> None:
     wd = spec["remote_workdir"]
     try:
@@ -521,7 +593,7 @@ def main(argv=None) -> int:
         exit_code = None
         while True:
             try:
-                exit_code = _remote_done(client, spec)
+                status_state, exit_code = _remote_done(client, spec)
             except Exception as exc:
                 # Session loss: the REMOTE run continues detached —
                 # reconnect and resume, never relaunch.
@@ -534,6 +606,17 @@ def main(argv=None) -> int:
                     time.sleep(POLL_S)
                     continue
                 continue
+            if status_state == "lost":
+                print("TO-SSH: remote process ended without a usable "
+                      "numeric exit status — outcome unknown")
+                _tail_remote_log(client, spec)
+                try:
+                    _collect(client, spec, local_artifacts)
+                    _cleanup_remote_workdir(client, spec)
+                except Exception as exc:
+                    print(f"TO-SSH: evidence collection after status loss "
+                          f"failed: {exc}")
+                return 2
             if exit_code is not None:
                 break
             if _CANCELLED["flag"]:
@@ -555,6 +638,11 @@ def main(argv=None) -> int:
             time.sleep(POLL_S)
         _tail_remote_log(client, spec)
         _collect(client, spec, local_artifacts)
+        reported_exit = _kre_reported_exit(local_artifacts / "run.out")
+        if reported_exit is not None and reported_exit != exit_code:
+            print(f"TO-SSH: runner-reported KRE exit_code={reported_exit} "
+                  f"overrides launcher exit_code={exit_code}")
+            exit_code = reported_exit
         _cleanup_remote_workdir(client, spec)
         print(f"TO-SSH: runner exit_code={exit_code}; artifacts "
               "collected")

@@ -382,3 +382,12 @@ def test_no_uuid_import_still_finds_content_duplicate(tmp_path, app):
         db.session.commit()
     c = cand(app, preview(app, pid, bid2, result_dir="R2"))
     assert c.decision == "duplicate"
+
+def test_import_checkout_containment_rejects_sibling_prefix(tmp_path):
+    base = (tmp_path / "checkout").resolve()
+    sibling = (tmp_path / "checkout-evil").resolve()
+    child = (base / "results").resolve()
+    assert importer._within_directory(child, base)
+    assert importer._within_directory(base, base)
+    assert not importer._within_directory(sibling, base)
+

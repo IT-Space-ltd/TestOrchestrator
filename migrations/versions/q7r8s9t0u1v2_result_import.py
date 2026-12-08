@@ -50,10 +50,16 @@ def upgrade() -> None:
     # content_hash is only *evidence*: distinct reruns can produce
     # identical content and must remain insertable, so it is a
     # lookup index, NOT a uniqueness constraint.
+    # The partial predicate applies on BOTH backends: without
+    # postgresql_where, PG enforces uniqueness over empty-string run_uuids
+    # too, so a second CI ingestion (run_uuid always empty) in the same
+    # project would violate the constraint — sqlite-vs-PG divergence found
+    # by the live PG migration proof.
     op.create_index(
         "uq_exec_project_run_uuid", "executions",
         ["project_id", "run_uuid"], unique=True,
-        sqlite_where=sa.text("run_uuid != ''"))
+        sqlite_where=sa.text("run_uuid != ''"),
+        postgresql_where=sa.text("run_uuid != ''"))
     op.create_index(
         "ix_exec_project_content_hash", "executions",
         ["project_id", "content_hash"])

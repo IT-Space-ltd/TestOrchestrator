@@ -23,6 +23,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
 from . import settings as settings_mod
+from .dbcompat import sqlite_database_path
 from .extensions import db
 
 
@@ -138,11 +139,15 @@ def apply_update(app, bundle_dir: Path, payload_dir: Path,
     settings_mod.set("update_lock", True)
     db.session.commit()
     try:
+        db_path = sqlite_database_path(app.config["SQLALCHEMY_DATABASE_URI"])
+        if db_path is None:
+            raise UpdateError(
+                "offline update backup currently requires a file-backed "
+                "SQLite application database; external-database backup/restore "
+                "must be designed and verified before PostgreSQL updates")
         backup = backup_state(
             Path(app.instance_path) / "backups",
-            [Path(app.config["SQLALCHEMY_DATABASE_URI"].replace(
-                "sqlite:///", "")),
-             Path(app.instance_path), app.config["CERT_DIR"]],
+            [db_path, Path(app.instance_path), app.config["CERT_DIR"]],
         )
         stage_dir.mkdir(parents=True, exist_ok=True)
         payload_tar = bundle_dir / "update.tar.gz"
@@ -253,6 +258,29 @@ def recover(backup_tar: Path, target_dir: Path) -> dict:
                 return tarfile.data_filter(member, dest)
 
             tar.extractall(target_dir, filter=_restore_filter)
+
+            # Foreign-WAL defense (owner decision 2026-11-30, option a):
+            # a restored SQLite database must never be shadowed by
+            # -wal/-shm siblings from a different epoch — tar extraction
+            # overwrites the .db but never deletes siblings, and replay
+            # of foreign wal pages surfaces phantom state (the
+            # 2026-11-30 rollback-incident mechanism). For every
+            # database file the archive carries, delete sibling wal/shm
+            # files the archive does NOT carry.
+            for n in names:
+                base = n[:-3] if n.endswith(".db") else None
+                if base is None:
+                    continue
+                for suffix in (".db-wal", ".db-shm"):
+                    sibling_rel = base + suffix
+                    if sibling_rel in member_set:
+                        continue  # the archive's own triplet is kept
+                    stale = target_dir / sibling_rel
+                    if stale.exists():
+                        try:
+                            stale.unlink()
+                        except OSError:
+                            pass
     except (tarfile.TarError, EOFError, OSError) as exc:
         raise UpdateError(
             f"backup archive unreadable/incomplete: {exc}") from exc

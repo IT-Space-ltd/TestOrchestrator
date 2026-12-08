@@ -6,7 +6,7 @@ import json
 from testorchestrator import dispatch
 from testorchestrator.dispatch import utcnow
 from testorchestrator.execution import (Execution, ExecutionState,
-                                        Outcome, Project, Suite)
+                                        Outcome, Project, Runner, Suite)
 from testorchestrator.extensions import db
 
 
@@ -616,6 +616,8 @@ def test_cancel_racing_submission_is_not_resolved(app):
         # cancel lands after assignment (runner + slot recorded) but
         # before the brid is persisted — submission may be in flight
         ex.state = ExecutionState.CANCEL_REQUESTED
+        db.session.add(Runner(id="r1", name="r1"))
+        db.session.flush()
         ex.runner_id = "r1"
         ex.bb_slot = 0
         db.session.commit()
@@ -912,8 +914,11 @@ def test_misfire_skip_policy(app):
             event="schedule.misfire_skipped").all()
         assert ev and "overdue" in ev[0].detail
         # next_run_at advanced — no catch-up
-        assert s.next_run_at is not None and \
-            s.next_run_at > utcnow().replace(tzinfo=None)
+        assert s.next_run_at is not None
+        nra = s.next_run_at
+        if nra.tzinfo is not None:
+            nra = nra.replace(tzinfo=None)
+        assert nra > utcnow().replace(tzinfo=None)
 
 
 def test_execution_snapshot_records_deployed_rev(app):

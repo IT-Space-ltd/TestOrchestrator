@@ -36,6 +36,8 @@
     {% if current_user.role.value == "admin" %}
     <label for="tab-access">Access</label>
     {% endif %}
+    <a class="tsub"
+       href="{{ url_for('portal.ci_integrations', project_id=project.id) }}">CI Integrations</a>
   </nav>
 
 <!-- ============ PLANS ============ -->
@@ -196,6 +198,11 @@
             {% if s.stale_count %}<span class="badge warn"
               title="{{ s.stale_count }} member(s) no longer resolve in the current inventory">stale {{ s.stale_count }}</span>{% endif %}
             {% if not s.selectable %}<span class="badge warn" title="not selectable">not selectable</span>{% endif %}
+            {% if can_run and s.selectable %}
+            <form method="post" action="{{ url_for('portal.run_discovered', item_id=s.id) }}"
+                  class="inline tree-run">{{ plain_form.csrf_token }}<button type="submit"
+                  class="button sm" title="Run this suite through the standard execution pipeline">Run</button></form>
+            {% endif %}
             {% if s.last %}
             <span class="badge {{ 'ok' if s.last.outcome == 'passed' else 'warn' }}"
                   title="Last result {{ s.last.outcome }} · {{ s.last.finished_at }}">{{ s.last.outcome or s.last.state }}</span>
@@ -209,6 +216,34 @@
           </li>
         {%- endmacro %}
         <ul role="presentation" class="tree-root">
+          {% for pc in product_colls %}
+          <li role="treeitem" aria-level="1" aria-expanded="false" class="tree-node">
+            <button type="button" class="tree-toggle" tabindex="-1"
+                    aria-label="Toggle collection {{ pc.name }}"
+                    {% if not pc.entries %}disabled aria-hidden="true"{% endif %}>▸</button>
+            <a class="tree-name" href="{{ url_for('portal.collection_detail', coll_id=pc.id) }}">{{ pc.name }}</a>
+            <span class="badge accent">product collection</span>
+            <span class="badge muted">{{ pc.run_mode }}</span>
+            <span class="muted">{{ pc.entries|length }} member{{ 's' if pc.entries|length != 1 }}</span>
+            {% if can_run and pc.entries %}
+            <form method="post" action="{{ url_for('portal.collection_run', coll_id=pc.id) }}"
+                  class="inline tree-run">{{ plain_form.csrf_token }}<button type="submit"
+                  class="button sm" title="Run all members sequentially through the standard execution pipeline">Run</button></form>
+            {% endif %}
+            {% if pc.entries %}
+            <ul role="group" hidden>
+              {% for e in pc.entries|sort(attribute='order') %}
+              <li role="treeitem" aria-level="2">
+                <span class="tree-leaf" tabindex="-1">
+                  <span class="tree-name">{{ e.suite.name if e.suite else '(unresolved)' }}</span>
+                  <span class="badge muted">{{ 'suite' if e.suite_id else 'repo' }}</span>
+                </span>
+              </li>
+              {% endfor %}
+            </ul>
+            {% endif %}
+          </li>
+          {% endfor %}
           {% for coll in test_tree.collections %}
           <li role="treeitem" aria-level="1" aria-expanded="false" class="tree-node">
             <button type="button" class="tree-toggle" tabindex="-1"
@@ -224,6 +259,11 @@
                   title="Last result {{ coll.last.outcome }} · {{ coll.last.finished_at }}">{{ coll.last.outcome or coll.last.state }}</span>
             {% endif %}
             <code class="muted">{{ coll.path }}</code>
+            {% if can_run %}
+            <form method="post" action="{{ url_for('portal.run_discovered', item_id=coll.id) }}"
+                  class="inline tree-run">{{ plain_form.csrf_token }}<button type="submit"
+                  class="button sm" title="Run this collection through the standard execution pipeline">Run</button></form>
+            {% endif %}
             <ul role="group" hidden>
               {% for s in coll.suites %}{{ suiterow(s, 2) }}{% endfor %}
             </ul>
@@ -238,7 +278,7 @@
             inventory.</li>
           {% endif %}
         </ul>
-        <p class="muted"><small>Read-only repository inventory. Entries
+        <p class="muted"><small>Repository inventory. Entries
           marked <span class="badge">repo</span> are repository-defined and
           refreshed on sync. <span class="badge warn">stale</span> members
           no longer resolve in the current inventory — they are kept, not
@@ -319,6 +359,30 @@
       {% endif %}
 
       {% elif test_subtab == "collections" %}
+      <h3 class="test-sect">Product collections</h3>
+      <table class="data-table test-tbl">
+        <thead><tr><th>Name</th><th>Members</th><th>Run mode</th><th>Created</th><th></th></tr></thead>
+        <tbody>
+          {% for pc in product_colls %}
+          <tr>
+            <td><a href="{{ url_for('portal.collection_detail', coll_id=pc.id) }}"><strong>{{ pc.name }}</strong></a>
+              <span class="badge accent">product</span></td>
+            <td>{{ pc.entries|length }}</td>
+            <td>{{ pc.run_mode }}</td>
+            <td>{{ pc.created_at|localdate }}</td>
+            <td></td>
+          </tr>
+          {% else %}<tr><td colspan="5" class="muted">No product collections yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      {% if can_edit %}
+      <form method="post" action="{{ url_for('portal.collection_new', project_id=project.id) }}" class="inline-form">
+        {{ plain_form.csrf_token }}
+        <label>New collection <input name="name" required placeholder="e.g. Nightly regression"></label>
+        <button type="submit" class="button sm">Create</button>
+      </form>
+      {% endif %}
+      <h3 class="test-sect">Repository collections <span class="badge">repo</span></h3>
       <table class="data-table test-tbl">
         <thead><tr><th>Name</th><th>Path</th><th>Last updated</th>
           <th>Last executed</th><th><span class="st st-p">P</span></th><th><span class="st st-f">F</span></th><th><span class="st st-e">E</span></th><th><span class="st st-i">I</span></th><th><span class="st st-s">S</span></th><th></th></tr></thead>

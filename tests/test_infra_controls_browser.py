@@ -1,6 +1,7 @@
 """Live-browser coverage for the new infrastructure controls:
 remote-runner selector in the runtime-create form, license_slots
 in the runner edit form. Disposable preview at 127.0.0.1:39995."""
+import os
 import pytest
 
 def _preview_reachable():
@@ -33,7 +34,7 @@ def _login(pg):
 @pytest.fixture
 def pg():
     with sync_playwright() as p:
-        b = p.chromium.launch(headless=True)
+        b = getattr(p, os.environ.get('TO_BROWSER', 'chromium')).launch(headless=True)
         page = b.new_page()
         _login(page)
         yield page

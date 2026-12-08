@@ -157,35 +157,80 @@ R=Reports
 mkdir -p "$R"
 L="$R/probe.txt"; : > "$L"
 p() { echo "TO-PROBE $1"; echo "TO-PROBE $1" >> "$L"; }
+# Probe the CONFIGURED toolchain, not whatever unrelated node/npx the
+# service account happens to have on PATH. An absolute npx normally has
+# node/npm siblings; PATH-resolution remains the fallback for the
+# documented empty-executable configuration.
+XE="%EXE%"
+[ -z "$XE" ] && XE=npx
+NODE=node
+NPM=npm
+case "$XE" in
+  */*)
+    XD=$(dirname "$XE")
+    [ -x "$XD/node" ] && NODE="$XD/node"
+    [ -x "$XD/npm" ] && NPM="$XD/npm"
+    ;;
+esac
 p "connectivity=ok"
-node --version >/dev/null 2>&1 \\
-  && p "node=$(node --version)" \\
+"$NODE" --version >/dev/null 2>&1 \\
+  && p "node=$("$NODE" --version)" \\
   || p "node=missing"
-npx --version >/dev/null 2>&1 \\
-  && p "npx=$(npx --version)" \\
+"$XE" --version >/dev/null 2>&1 \\
+  && p "npx=$("$XE" --version)" \\
   || p "npx=missing"
-npm --version >/dev/null 2>&1 \\
-  && p "npm=$(npm --version)" \\
+"$NPM" --version >/dev/null 2>&1 \\
+  && p "npm=$("$NPM" --version)" \\
   || p "npm=missing (needed for pinned project deps)"
 case "%KIND%" in
   playwright)
-    v=$(npx --no-install playwright --version 2>/dev/null)
+    v=$("$XE" --no-install playwright --version 2>/dev/null)
     [ -n "$v" ] && p "playwright=$v" \\
       || p "playwright=missing (npx --no-install playwright --version failed) — install with: npm ci in the project root, or npm install @playwright/test"
+    # Browser-executable compatibility: the playwright version resolvable
+    # HERE names the exact browser build it needs — presence of some
+    # ms-playwright cache is not evidence the REQUIRED one exists
+    # (1148-vs-1255 class mismatch). --dry-run never downloads; it only
+    # prints where the required browser would be installed.
+    if [ -n "$v" ]; then
+      loc=$("$XE" --no-install playwright install --dry-run chromium 2>/dev/null \\
+            | sed -n 's/^  *Install location: *//p' | head -1)
+      if [ -n "$loc" ]; then
+        if [ -d "$loc" ] && [ -n "$(ls "$loc" 2>/dev/null)" ]; then
+          p "playwright_browser=ok ($loc)"
+        else
+          p "playwright_browser=missing-or-incompatible (required: $loc — install with the project-pinned playwright: npx playwright install chromium)"
+        fi
+      else
+        p "playwright_browser=unverified (could not resolve required browser at probe time)"
+      fi
+    else
+      # project-pinned version unknowable until deps_prepare runs — must
+      # not read as an unconditional readiness promise.
+      p "playwright_browser=unverified (playwright not resolvable at probe time — the run-time npm ci selects the version)"
+    fi
     ;;
   cypress)
-    v=$(npx --no-install cypress version 2>/dev/null | head -1)
+    v=$("$XE" --no-install cypress version 2>/dev/null | head -1)
     [ -n "$v" ] && p "cypress=$v" \\
       || p "cypress=missing (npx --no-install cypress version failed) — install with: npm ci in the project root, or npm install cypress"
-    npx --no-install cypress verify >/dev/null 2>&1 \\
-      && p "cypress_binary=ok" \\
-      || p "cypress_binary=unavailable to this account"
+    if [ -n "$v" ]; then
+      "$XE" --no-install cypress verify >/dev/null 2>&1 \\
+        && p "cypress_binary=ok" \\
+        || p "cypress_binary=unavailable to this account"
+    else
+      # Cypress' binary is version-specific and the project-pinned
+      # version is only knowable after the run-time npm ci step. A
+      # pre-dependency probe cannot verify it — say so instead of
+      # misreporting the missing package as a missing binary.
+      p "cypress_binary=unverified (cypress not resolvable at probe time — the run-time npm ci selects the version)"
+    fi
     ;;
   jest)
-    v=$(npx --no-install jest --version 2>/dev/null | head -1)
+    v=$("$XE" --no-install jest --version 2>/dev/null | head -1)
     [ -n "$v" ] && p "jest=$v" \\
       || p "jest=missing (npx --no-install jest --version failed) — not fatal when the npm ci prepare step is on: it installs project deps at run time (lockfile required). Otherwise install with: npm ci in the project root, or npm install jest"
-    npx --no-install jest --listTests --json 2>/dev/null | head -c1 \\
+    "$XE" --no-install jest --listTests --json 2>/dev/null | head -c1 \\
       | grep -q '\\[' && p "jest_listtests=ok" \\
       || p "jest_listtests=unsupported-or-failed"
     ;;
@@ -210,8 +255,6 @@ command -v sftp-server >/dev/null 2>&1 || command -v /usr/lib/sftp-server >/dev/
 # with npx-style flags (--no-install <framework> ...). Probe that exact
 # shape: a runtime mistakenly pointed at `node` passes the PATH checks
 # above but dies at run time with 'bad option: --no-install'.
-XE="%EXE%"
-[ -z "$XE" ] && XE=npx
 if "$XE" --no-install --version >/dev/null 2>&1; then
   p "exec_invocation=ok ($XE)"
 else

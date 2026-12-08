@@ -96,6 +96,15 @@ def remove_owned(ex_id: str, report_dir: str, workspace_path: str
     return {"removed": True, "path": str(target)}
 
 
+def _same_or_within(path: Path, root: Path) -> bool:
+    """Path containment without separator-string assumptions."""
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
 def find_orphans() -> list[Path]:
     """Top-level dirs under managed roots owned by no Execution row.
     Orphans arise when confirm crashes between evidence copy and the
@@ -118,8 +127,7 @@ def find_orphans() -> list[Path]:
             resolved = child.resolve()
             if child.name in live_ids:
                 continue
-            if any(str(d).startswith(str(resolved) + "/") or d == resolved
-                   for d in live_dirs):
+            if any(_same_or_within(d, resolved) for d in live_dirs):
                 continue
             orphans.append(child)
     return sorted(orphans)

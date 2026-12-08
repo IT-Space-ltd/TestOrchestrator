@@ -29,6 +29,12 @@ from conftest import login
 
 
 def _runtime(rt_id="rt1", runner_id="rn1", ref="k", allowed="[]"):
+    # PG enforces runtime_connections_runner_id_fkey — seed the runner
+    # rows the fixture references (sqlite tolerated the dangling ids).
+    for rid in (runner_id,):
+        if db.session.get(Runner, rid) is None:
+            db.session.add(Runner(id=rid, name=rid))
+            db.session.flush()
     return RuntimeConnection(
         id=rt_id, name="t", runner_id=runner_id, transport="local",
         executable_path="/x", credential_ref=ref, runtime_kind="kre",
@@ -290,3 +296,32 @@ def test_secrets_page_renders_names_only(client, app):
     assert "k-page" in body
     assert "SYNTHETIC-PAGE-77" not in body
     assert enc.decode() not in body
+
+
+def test_invalid_secret_kind_visible_rejection_no_persistence(client, app):
+    login(client, "admin")
+    with app.app_context():
+        os.environ["TO_SECRET_KEY_FILE"] = os.path.join(
+            app.instance_path, "s.key")
+    secret_value = "SYNTHETIC-INVALID-KIND-123"
+    resp = client.post("/system/secrets", data={
+        "name": "bad-kind", "kind": "generic",
+        "value": secret_value, "description": ""}, follow_redirects=True)
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "Credential kind must be one of" in body
+    assert secret_value not in body
+    with app.app_context():
+        assert SecretRef.query.filter_by(name="bad-kind").first() is None
+
+    valid_value = "SYNTHETIC-VALID-KIND-456"
+    resp = client.post("/system/secrets", data={
+        "name": "good-kind", "kind": "runtime",
+        "value": valid_value, "description": ""}, follow_redirects=True)
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "Credential good-kind stored." in body
+    assert valid_value not in body
+    with app.app_context():
+        row = SecretRef.query.filter_by(name="good-kind").first()
+        assert row is not None and row.kind == "runtime"

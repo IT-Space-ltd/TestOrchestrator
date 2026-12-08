@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}SSO &amp; authentication · TestOrchestrator{% endblock %}
+{% block content_class %}wide{% endblock %}
+{% block content %}
+<h1>System &rarr; SSO &amp; authentication</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+<p class="muted">External identity providers. Account linkage is by the
+   stable (issuer, subject) pair — never by email. Local users and API
+   tokens keep working unless enforce-SSO is enabled below; exactly one
+   working local admin must always survive.</p>
+
+<section class="card">
+<h2>Providers</h2>
+{% if providers %}
+<table class="audit-table">
+  <thead><tr><th>Name</th><th>Type</th><th>Status</th><th>Working?</th><th class="actions-head">Actions</th></tr></thead>
+  <tbody>
+  {% for p in providers %}
+    <tr>
+      <td><strong>{{ p.name }}</strong></td>
+      <td>{{ kinds[p.type][0] if p.type in kinds else p.type }}</td>
+      <td>{% if p.enabled %}<span class="badge accent">enabled</span>{% else %}<span class="badge">disabled</span>{% endif %}</td>
+      <td>{% if p.type in kinds and kinds[p.type][1] %}<span class="badge accent">working</span>
+          {% else %}<span class="badge warn" title="{{ kinds[p.type][2] if p.type in kinds else '' }}">unfinished</span>
+          <br><small class="muted">{{ kinds[p.type][2] if p.type in kinds else '' }}</small>{% endif %}</td>
+      <td><a class="button secondary sm" href="{{ url_for('sso_admin.edit', provider_id=p.id) }}">Configure</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No providers configured yet.</p>
+{% endif %}
+</section>
+
+<section class="card">
+<h2>Add a provider</h2>
+<form method="post" action="{{ url_for('sso_admin.create') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field">
+    <label for="provider-name">Name</label>
+    <input type="text" id="provider-name" name="name" required
+           placeholder="e.g. Corporate Entra">
+    <small>Display name — shown on the login page button.</small>
+  </div>
+  <div class="field">
+    <label for="provider-type">Type</label>
+    <select id="provider-type" name="type">
+      {% for key, kind in kinds.items() %}
+      <option value="{{ key }}" {% if not kind[1] %}disabled{% endif %}>{{ kind[0] }}{% if not kind[1] %} — not usable yet{% endif %}</option>
+      {% endfor %}
+    </select>
+    <small>{{ kinds['oidc'][2] }}</small>
+  </div>
+  <div class="form-actions">
+    <button type="submit" class="button primary">Create</button>
+  </div>
+</form>
+</section>
+
+<section class="card">
+<h2>Enforce SSO</h2>
+<p class="muted">When enabled, password logins are refused for everyone
+   except the surviving break-glass local admin. The setting refuses to
+   save if it would orphan the installation.</p>
+<form method="post" action="{{ url_for('sso_admin.enforce') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if enforce %}
+  <input type="hidden" name="enforce" value="0">
+  <div class="btn-row">
+    <span class="badge warn">enforce-SSO is ON</span>
+    <button type="submit" class="button secondary sm">Disable enforce-SSO</button>
+  </div>
+  {% else %}
+  <input type="hidden" name="enforce" value="1">
+  <div class="btn-row">
+    <span class="badge">enforce-SSO is OFF</span>
+    <button type="submit" class="button secondary sm">Enable enforce-SSO</button>
+  </div>
+  {% endif %}
+</form>
+</section>
+{% endblock %}

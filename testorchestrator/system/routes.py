@@ -356,7 +356,7 @@ def reporting_page():
     return render_template(
         "system/reporting.html",
         settings=settings_mod.all_settings(),
-    )
+        report_files_use=_report_files_use())
 
 
 @system_bp.route("/integrations")
@@ -559,6 +559,14 @@ def integrations_save():
     return redirect(url_for("system.integrations_page"))
 
 
+
+def _report_files_use():
+    try:
+        from ..reporting.scheduled import generated_reports_disk_use
+        return generated_reports_disk_use()
+    except Exception:
+        return 0
+
 @system_bp.route("/reporting/save", methods=["POST"])
 @role_required(Role.ADMIN)
 def reporting_save():
@@ -567,13 +575,20 @@ def reporting_save():
     from flask import request
     upd = {"reportinglabs_enabled":
            bool(request.form.get("reportinglabs_enabled"))}
-    for key in ("retention_artifact_days", "retention_metadata_days"):
+    for key in ("retention_artifact_days", "retention_metadata_days",
+                "report_files_max_age_days", "report_files_total_cap_bytes"):
         raw = (request.form.get(key) or "").strip()
         try:
             upd[key] = max(0, int(raw or 0))
         except ValueError:
             flash(f"{key} must be a whole number ≥ 0.", "error")
             return redirect(url_for("system.reporting_page"))
+    raw = (request.form.get("report_files_keep_count") or "").strip()
+    try:
+        upd["report_files_keep_count"] = max(1, int(raw or 30))
+    except ValueError:
+        flash("report_files_keep_count must be a whole number ≥ 1.", "error")
+        return redirect(url_for("system.reporting_page"))
     settings_mod.update(upd)
     record_audit(current_user.username, "reporting.config.saved",
                  "reporting settings updated (no values)")
@@ -638,6 +653,140 @@ def _op_filter_qs(filters: dict) -> str:
     return urlencode(pairs)
 
 
+@system_bp.route("/database")
+@role_required(Role.ADMIN)
+def database_status():
+    """Admin → Database — read-only backend status and the supported
+    PostgreSQL setup path. Deliberately NO runtime backend switcher:
+    changing databases without proven migration is data loss, so the
+    honest surface explains the procedure instead of offering a button
+    that would silently bypass migration checks."""
+    from ..config import Config, backend_name
+    from sqlalchemy.engine import make_url
+    url = make_url(Config.SQLALCHEMY_DATABASE_URI)
+    redacted = url.render_as_string(hide_password=True)
+    live_dialect = db.engine.dialect.name
+    from .. import pgmigrate
+    return render_template(
+        "system/database.html",
+        backend=backend_name(),
+        live_dialect=live_dialect,
+        uri_redacted=redacted,
+        host=url.host or "",
+        database=url.database or "",
+        username=url.username or "",
+        port=url.port or "",
+        driver=url.drivername or "",
+        pg_config=pgmigrate.configured_target(),
+        pg_state=pgmigrate.migration_status(current_app._get_current_object()),
+        pg_target_redacted=pgmigrate.redacted_target(current_app._get_current_object()),
+        sslmodes=pgmigrate.SSLMODES,
+    )
+
+
+def _pg_redirect(message, category="info"):
+    flash(message, category)
+    return redirect(url_for("system.database_status"))
+
+
+@system_bp.route("/database/postgresql/save", methods=["POST"])
+@role_required(Role.ADMIN)
+def database_pg_save():
+    from .. import pgmigrate
+    try:
+        pgmigrate.save_target_config(current_app._get_current_object(), request.form)
+        record_audit(current_user.username, "database.postgresql_configured",
+                     pgmigrate.redacted_target(current_app._get_current_object()))
+        return _pg_redirect("PostgreSQL connection configuration saved.", "success")
+    except pgmigrate.MigrationError as exc:
+        return _pg_redirect(str(exc), "error")
+
+
+@system_bp.route("/database/postgresql/test", methods=["POST"])
+@role_required(Role.ADMIN)
+def database_pg_test():
+    from .. import pgmigrate
+    try:
+        result = pgmigrate.test_connection(current_app._get_current_object())
+        record_audit(current_user.username, "database.postgresql_test_passed",
+                     pgmigrate.redacted_target(current_app._get_current_object()))
+        return _pg_redirect(
+            "PostgreSQL connection succeeded as "
+            f"{result['user']} to database {result['database']}.", "success")
+    except pgmigrate.MigrationError as exc:
+        record_audit(current_user.username, "database.postgresql_test_failed",
+                     "target redacted")
+        return _pg_redirect(str(exc), "error")
+
+
+@system_bp.route("/database/postgresql/initialize", methods=["POST"])
+@role_required(Role.ADMIN)
+def database_pg_initialize():
+    from .. import pgmigrate
+    try:
+        result = pgmigrate.initialize_schema(current_app._get_current_object())
+        record_audit(current_user.username, "database.postgresql_initialized",
+                     pgmigrate.redacted_target(current_app._get_current_object()))
+        msg = "PostgreSQL tables are already initialized and empty."             if result.get("already_initialized") else             "PostgreSQL tables initialized through the Alembic migration chain."
+        return _pg_redirect(msg, "success")
+    except pgmigrate.MigrationError as exc:
+        return _pg_redirect(str(exc), "error")
+
+
+@system_bp.route("/database/postgresql/migrate", methods=["POST"])
+@role_required(Role.ADMIN)
+def database_pg_migrate():
+    from .. import pgmigrate
+    if request.form.get("confirm") != "yes":
+        return _pg_redirect(
+            "Migration requires the explicit confirmation checkbox.", "error")
+    try:
+        pgmigrate.start_migration(current_app._get_current_object())
+        record_audit(current_user.username, "database.postgresql_migration_started",
+                     pgmigrate.redacted_target(current_app._get_current_object()))
+        db.session.commit()
+        return _pg_redirect(
+            "Migration started. Application writes, workers, scheduled jobs and "
+            "ingestion are suspended until activation or explicit abandonment.")
+    except pgmigrate.MigrationError as exc:
+        return _pg_redirect(str(exc), "error")
+
+
+@system_bp.route("/database/postgresql/activate", methods=["POST"])
+@role_required(Role.ADMIN)
+def database_pg_activate():
+    from .. import pgmigrate
+    if request.form.get("confirm") != "yes":
+        return _pg_redirect(
+            "Activation requires the explicit confirmation checkbox.", "error")
+    try:
+        pgmigrate.activate(current_app._get_current_object())
+        return _pg_redirect(
+            "PostgreSQL activation staged. Restart the web and worker services; "
+            "the running processes still use SQLite until that restart.", "success")
+    except pgmigrate.MigrationError as exc:
+        return _pg_redirect(str(exc), "error")
+
+
+@system_bp.route("/database/postgresql/abandon", methods=["POST"])
+@role_required(Role.ADMIN)
+def database_pg_abandon():
+    from .. import pgmigrate
+    if request.form.get("confirm") != "yes":
+        return _pg_redirect(
+            "Abandoning the migration requires the explicit confirmation checkbox.", "error")
+    try:
+        pgmigrate.abandon(current_app._get_current_object())
+        record_audit(current_user.username, "database.postgresql_migration_abandoned",
+                     "target preserved")
+        db.session.commit()
+        return _pg_redirect(
+            "Migration abandoned. SQLite remains active; the PostgreSQL target "
+            "was preserved unchanged and is not automatically cleaned.", "success")
+    except pgmigrate.MigrationError as exc:
+        return _pg_redirect(str(exc), "error")
+
+
 @system_bp.route("/logs")
 @role_required(Role.ADMIN)
 def operational_logs():
@@ -685,9 +834,10 @@ def operational_logs_tail():
         logs.OperationalLog.id.desc()).limit(200)
     if after:
         try:
+            from ..dbcompat import datetime_bound
             q = logs.OperationalLog.query.filter(
                 logs.OperationalLog.occurred_at >
-                datetime.fromisoformat(after)).order_by(
+                datetime_bound(datetime.fromisoformat(after))).order_by(
                     logs.OperationalLog.occurred_at)
         except ValueError:
             pass
@@ -1021,6 +1171,16 @@ def create_secret():
         record_audit(current_user.username, "secret.stored",
                      f"{form.name.data.strip()} ({form.kind.data})")
         flash(f"Credential {form.name.data.strip()} stored.", "info")
+    else:
+        valid_kinds = {choice[0] for choice in form.kind.choices}
+        if form.kind.data not in valid_kinds:
+            flash("Credential kind must be one of: "
+                  + ", ".join(sorted(valid_kinds)) + ".", "error")
+        for field, errs in form.errors.items():
+            if field == "kind" and form.kind.data not in valid_kinds:
+                continue
+            for e in errs:
+                flash(str(e), "error")
     return redirect(url_for("system.secrets"))
 
 
@@ -1085,7 +1245,7 @@ def _bb_worker_installer_asset() -> dict | None:
     link (§3 of the replacement contract)."""
     import hashlib
     from pathlib import Path
-    d = (Path(current_app.root_path).parent / "packaging" / "windows")
+    d = (_packaging_root() / "windows")
     for p in sorted(d.glob("TestOrchestrator-Buildbot-Worker-Setup-"
                            "*.exe")):
         h = hashlib.sha256()
@@ -1098,6 +1258,24 @@ def _bb_worker_installer_asset() -> dict | None:
                 "version": ver.group(1) if ver else "?",
                 "sha256": h.hexdigest()}
     return None
+
+
+def _packaging_root():
+    """Locate the packaging/ asset dir across install layouts.
+
+    Source-tree/non-frozen: <payload>/packaging (root_path is
+    <payload>/testorchestrator). Frozen onedir: root_path is
+    <payload>/app/_internal/testorchestrator, so packaging sits two
+    levels further up at <payload>/packaging. Without the upward
+    search frozen installs never render the worker download assets —
+    the portal looked only beside the package directory."""
+    from pathlib import Path as _P
+    base = _P(current_app.root_path).parent
+    candidates = [base, base.parent, base.parent.parent]
+    for cand in candidates:
+        if (cand / "packaging").is_dir():
+            return cand / "packaging"
+    return base / "packaging"
 
 
 @system_bp.route("/infrastructure/buildbot-worker-installer/"
@@ -1113,8 +1291,7 @@ def buildbot_worker_installer_download(filename):
             r"TestOrchestrator-Buildbot-Worker-Setup-"
             r"\d+\.\d+\.\d+(-UNSIGNED)?\.exe", filename):
         abort(404)
-    path = (Path(current_app.root_path).parent
-            / "packaging" / "windows" / filename)
+    path = (_packaging_root() / "windows" / filename)
     if not path.exists():
         abort(404)
     return send_file(path, as_attachment=True,
@@ -1126,7 +1303,7 @@ def _bb_linux_worker_asset() -> dict | None:
     offline wheel closure (py3.10-3.12) in one tarball."""
     import hashlib
     from pathlib import Path
-    d = (Path(current_app.root_path).parent / "packaging" / "windows")
+    d = (_packaging_root() / "windows")
     for p in sorted(d.glob("TestOrchestrator-Buildbot-Worker-*"
                            "-linux-x86_64.tar.gz")):
         h = hashlib.sha256()
@@ -1151,8 +1328,7 @@ def buildbot_worker_linux_download(filename):
             r"TestOrchestrator-Buildbot-Worker-\d+\.\d+\.\d+"
             r"-linux-x86_64\.tar\.gz", filename):
         abort(404)
-    path = (Path(current_app.root_path).parent
-            / "packaging" / "windows" / filename)
+    path = (_packaging_root() / "windows" / filename)
     if not path.exists():
         abort(404)
     return send_file(path, as_attachment=True,
@@ -1164,7 +1340,7 @@ def _bb_sources_asset() -> dict | None:
     GPLv2 §3(a) delivery: source accompanies the binary download."""
     import hashlib
     from pathlib import Path
-    d = (Path(current_app.root_path).parent / "packaging" / "windows")
+    d = (_packaging_root() / "windows")
     for p in sorted(d.glob("TestOrchestrator-Buildbot-Sources-*"
                            ".tar.gz")):
         h = hashlib.sha256(p.read_bytes()).hexdigest()
@@ -1184,8 +1360,7 @@ def buildbot_sources_download(filename):
     if not re.fullmatch(r"TestOrchestrator-Buildbot-Sources-"
                         r"\d+\.\d+\.\d+\.tar\.gz", filename):
         abort(404)
-    path = (Path(current_app.root_path).parent
-            / "packaging" / "windows" / filename)
+    path = (_packaging_root() / "windows" / filename)
     if not path.exists():
         abort(404)
     return send_file(path, as_attachment=True,
@@ -1379,10 +1554,16 @@ def system_health():
             pass
     healthy = (not status["managed"]) or all(
         s["state"] == "active" for s in status["services"])
+    report_files = None
+    try:
+        from ..reporting.scheduled import report_files_cap_state
+        report_files = report_files_cap_state()
+    except Exception:
+        report_files = None
     return render_template(
         "system/health.html", status=status, healthy=healthy,
         active_work=_active_work_count(), last_restart=last_restart,
-        restart_form=ApplyForm())
+        restart_form=ApplyForm(), report_files=report_files)
 
 
 @system_bp.route("/services/restart", methods=["POST"])
@@ -1811,6 +1992,8 @@ def remove_runner(runner_id):
               "error")
         return redirect(url_for("system.infrastructure"))
     name = runner.name
+    Execution.query.filter_by(runner_id=runner.id).update(
+        {"runner_id": None}, synchronize_session=False)
     db.session.delete(runner)
     db.session.commit()
     record_audit(current_user.username, "runner.removed", name)
@@ -2005,7 +2188,8 @@ def create_runtime():
         db.session.add(_runner); db.session.flush()
     _kind = (request.form.get("runtime_kind") or "kre").strip()[:16]
     if _kind not in ("kre", "playwright", "cypress", "robot",
-                     "pytest", "behave", "gtest", "jest"):
+                     "pytest", "behave", "gtest", "jest",
+                     "postman", "bruno"):
         _kind = "kre"
     kre_missing_path = (
         _kind in ("kre", "robot", "pytest", "behave")
@@ -2142,11 +2326,10 @@ def runtime_readiness(runtime_id):
     rt = db.session.get(RuntimeConnection, runtime_id)
     if rt is None:
         abort(404)
-    if (rt.runtime_kind or "kre") == "kre" \
-            or not rt.runner or rt.runner.connection_mode == "local":
-        flash("Runner readiness applies to Playwright/Cypress/Robot "
-              "runtimes on remote targets — KRE uses the local "
-              "executable probe instead.", "error")
+    if (rt.runtime_kind or "kre") == "kre" or not rt.runner:
+        flash("Runner readiness applies to non-KRE framework runtimes "
+              "on the target worker — KRE uses the local executable "
+              "probe instead.", "error")
         return redirect(url_for("system.infrastructure"))
     if runner_readiness.pending(rt):
         flash("A readiness check is already running for this "
@@ -2238,6 +2421,8 @@ def edit_runner(runner_id):
             rt.last_diagnostic = (
                 "re-check required — runner config changed")
     db.session.commit()
+    from .. import buildbot_cfg
+    buildbot_cfg.sync()
     record_audit(current_user.username, "runner.edited", runner.name)
     return redirect(url_for("system.infrastructure"))
 

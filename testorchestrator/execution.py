@@ -133,6 +133,54 @@ class Plan(db.Model):
     project = db.relationship("Project", backref="plans")
 
 
+class Collection(db.Model):
+    """Product-defined collection (2.8.0 slice 1) — framework-neutral
+    composition target, distinct from repo-discovered Katalon .tsc files.
+    Owner decisions: snapshot-at-dispatch reproducibility (no version
+    rows), mixed-framework suites rejected upstream, no nesting."""
+
+    __tablename__ = "collections"
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    project_id = db.Column(db.String(32), db.ForeignKey("projects.id"),
+                           nullable=False)
+    name = db.Column(db.String(128), nullable=False)
+    description = db.Column(db.Text, nullable=False, default="")
+    run_mode = db.Column(db.String(16), nullable=False, default="sequential")
+    content_hash = db.Column(db.String(64), nullable=False, default="")
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow)
+    created_by = db.Column(db.String(64), nullable=False, default="")
+    project = db.relationship("Project", backref="collections")
+
+
+class CollectionEntry(db.Model):
+    """Ordered membership — exactly one of suite_id / repo_item_id set,
+    enforced by CHECK constraint portable across SQLite/PostgreSQL."""
+
+    __tablename__ = "collection_entries"
+    __table_args__ = (
+        db.CheckConstraint(
+            "(suite_id IS NOT NULL AND repo_item_id IS NULL) OR "
+            "(suite_id IS NULL AND repo_item_id IS NOT NULL)",
+            name="ck_collection_entries_exactly_one_target"),
+    )
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    collection_id = db.Column(db.String(32), db.ForeignKey("collections.id"),
+                              nullable=False)
+    order = db.Column(db.Integer, nullable=False, default=0)
+    suite_id = db.Column(db.String(32), db.ForeignKey("suites.id"),
+                         nullable=True)
+    repo_item_id = db.Column(db.String(32),
+                             db.ForeignKey("discovered_items.id"),
+                             nullable=True)
+    config_json = db.Column(db.Text, nullable=False, default="{}")
+    enabled = db.Column(db.Boolean, nullable=False, default=True)
+    collection = db.relationship("Collection", backref=db.backref(
+        "entries", order_by="CollectionEntry.order",
+        cascade="all, delete-orphan"))
+    suite = db.relationship("Suite")
+    repo_item = db.relationship("DiscoveredItem")
+
+
 class PlanEntry(db.Model):
     __tablename__ = "plan_entries"
     id = db.Column(db.String(32), primary_key=True, default=new_id)
@@ -437,6 +485,9 @@ class SyncState(str, enum.Enum):
     NOT_CONFIGURED = "not-configured"
 
 
+TRIGGER_ORIGINS = ("manual", "schedule", "api", "unknown")
+
+
 class Execution(db.Model):
     """Immutable execution snapshot + live state (§4, §8)."""
 
@@ -446,6 +497,9 @@ class Execution(db.Model):
                            nullable=False)
     suite_id = db.Column(db.String(32), db.ForeignKey("suites.id"),
                          nullable=True)
+    collection_id = db.Column(db.String(32),
+                              db.ForeignKey("collections.id"),
+                              nullable=True)
     release_id = db.Column(db.String(32), db.ForeignKey("releases.id"),
                            nullable=True)
     release = db.relationship("Release", foreign_keys=[release_id])
@@ -488,6 +542,12 @@ class Execution(db.Model):
     # links back to the same schedule row.
     schedule_id = db.Column(db.String(32),
                             db.ForeignKey("schedules.id"), nullable=True)
+    # Explicit creation trigger: manual|schedule|api|unknown. This is
+    # deliberately separate from schedule_id because a manual "run now" can
+    # link a schedule row; historical rows stay unknown rather than being
+    # guessed from that overloaded link.
+    trigger_origin = db.Column(db.String(16), nullable=False,
+                               default="unknown")
     dispatch_id = db.Column(db.String(64), nullable=False, default="")
     workspace_path = db.Column(db.String(512), nullable=False, default="")
     report_dir = db.Column(db.String(512), nullable=False, default="")
@@ -586,6 +646,10 @@ class Execution(db.Model):
     # junit evidence per row. NULL = never fingerprinted; "[]" =
     # fingerprinted, nothing found (evidence missing/unreadable).
     suite_keys_json = db.Column(db.Text, nullable=True)
+    # CI-ingest provenance envelope (2.8.0) — JSON with system/job/
+    # build_number/attempt/url/vcs_revision/extra. Empty for live and
+    # repository-imported executions.
+    provenance_json = db.Column(db.Text, nullable=False, default="")
     # Import provenance — empty for live executions.
     source_repo = db.Column(db.String(512), nullable=False, default="")
     source_commit = db.Column(db.String(64), nullable=False, default="")
@@ -658,6 +722,10 @@ class TestResult(db.Model):
     classname = db.Column(db.String(512), nullable=False, default="")
     iteration = db.Column(db.Integer, nullable=False, default=0)
     attempt = db.Column(db.Integer, nullable=False, default=1)
+    # rel_path of the junit/jest report artifact this case was parsed
+    # from — part of the dedup identity. Empty for legacy rows and for
+    # rows produced by import paths that have no report artifact.
+    source_rel = db.Column(db.String(512), nullable=False, default="")
     status = db.Column(db.Enum(CaseStatus), nullable=False)
     duration_s = db.Column(db.Float, nullable=False, default=0.0)
     message = db.Column(db.Text, nullable=False, default="")
@@ -666,6 +734,13 @@ class TestResult(db.Model):
     unresolved = db.Column(db.Boolean, nullable=False, default=False)
     execution = db.relationship("Execution", backref=db.backref(
         "results", cascade="all, delete-orphan"))
+    # Identity is unique by construction within one normalize pass
+    # (`attempt` is the per-pass occurrence counter separating identical
+    # case names from distinct reports) — the constraint only ever
+    # rejects exact double-insertion from replayed/concurrent passes.
+    __table_args__ = (db.UniqueConstraint(
+        "execution_id", "source_rel", "classname", "case_name",
+        "iteration", "attempt", name="uq_testresults_identity"),)
 
 
 class Artifact(db.Model):
@@ -701,6 +776,11 @@ class Artifact(db.Model):
     stored_at = db.Column(db.DateTime(timezone=True), nullable=True)
     execution = db.relationship("Execution", backref=db.backref(
         "artifacts", cascade="all, delete-orphan"))
+    # One logical artifact per (execution, rel_path) — distinct attempts
+    # materialize under the same rel_path only when they ARE the same
+    # logical output; re-insertion is replay, never new evidence.
+    __table_args__ = (db.UniqueConstraint(
+        "execution_id", "rel_path", name="uq_artifacts_exec_rel"),)
 
 
 class ArtifactStore(db.Model):
@@ -831,6 +911,34 @@ class ApiToken(db.Model):
     def project_allowed(self, project_id: str) -> bool:
         allowed = json.loads(self.allowed_projects or "[]")
         return not allowed or project_id in allowed
+
+
+class CiIntegration(db.Model):
+    """Project-bound CI ingestion connection (§integrations). Exactly one
+    ingest-scope ApiToken per integration, locked to the integration's
+    project — the credential cannot submit into any other project, and
+    deleting/rotating the integration revokes it. `system` is one of the
+    eight supported CI systems; ingestion metadata declaring a different
+    system than the integration's is rejected. The token VALUE is never
+    stored or shown again after creation/rotation."""
+    __tablename__ = "ci_integrations"
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    project_id = db.Column(db.String(32), nullable=False, index=True)
+    system = db.Column(db.String(32), nullable=False)
+    name = db.Column(db.String(128), nullable=False)
+    token_id = db.Column(db.String(32), nullable=False)
+    # Optional routing: results pushed through this connection are
+    # associated with this suite in the ingestion record. Empty means
+    # project-level unrouted ingestion.
+    target_suite_id = db.Column(db.String(32), nullable=False, default="")
+    created_by = db.Column(db.String(64), nullable=False, default="")
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow)
+    # Ingestion status — updated by the ingest endpoint on every accepted
+    # or rejected push through this connection's credential.
+    last_receipt_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    last_job = db.Column(db.String(256), nullable=False, default="")
+    last_build = db.Column(db.String(128), nullable=False, default="")
+    last_verdict = db.Column(db.String(32), nullable=False, default="")
 
 
 class WebhookEndpoint(db.Model):

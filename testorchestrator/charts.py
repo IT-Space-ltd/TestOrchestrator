@@ -96,6 +96,125 @@ _OUTCOME_COLOR = {"passed": _PALETTE["passed"],
 _SEQ_SCALE = [[0.0, "#eef3ff"], [0.25, "#c9d9f8"], [0.5, "#8fb0ee"],
               [0.75, "#4a78dd"], [1.0, "#1a56db"]]
 
+
+def logical_outcome_trend(rows) -> str:
+    """rows: [{day, passed, failed, incomplete, none}] — terminal logical
+    runs grouped by final resolved execution outcome."""
+    if not rows:
+        return "null"
+    days = [r["day"] for r in rows]
+    traces = []
+    for key in _OUTCOME_ORDER:
+        if any(r.get(key) for r in rows):
+            traces.append({"type": "bar", "name": _OUTCOME_LABEL[key],
+                           "x": days, "y": [r.get(key, 0) for r in rows],
+                           "marker": {"color": _OUTCOME_COLOR[key]}})
+    if not traces:
+        return "null"
+    return _fig(traces, {"barmode": "stack",
+                         "yaxis": {"title": "Logical runs"}})
+
+
+def failure_kind_bars(rows) -> str:
+    """rows: [{kind, logical_runs}] — non-passed logical-run breakdown."""
+    if not rows:
+        return "null"
+    colors = {"test failure": _PALETTE["failed"],
+              "license": "#6a1b9a", "config": _PALETTE["error"],
+              "infrastructure": _PALETTE["unknown"],
+              "execution": _PALETTE["running"],
+              "uncategorized": _PALETTE["unknown"]}
+    tr = [{"type": "bar", "orientation": "h", "name": "Logical runs",
+           "x": [r["logical_runs"] for r in rows],
+           "y": [r["kind"] for r in rows],
+           "marker": {"color": [colors.get(r["kind"], _PALETTE["unknown"])
+                                for r in rows]}}]
+    return _fig(tr, {"xaxis": {"title": "Logical runs"},
+                     "yaxis": {"automargin": True,
+                               "categoryorder": "total ascending"},
+                     "height": max(215, 34 * len(rows) + 100)})
+
+
+def schedule_reliability_bars(rows) -> str:
+    """rows: [{name, success_rate, runs}] — horizontal schedule success bars."""
+    shown = [r for r in rows if r.get("runs")][:20]
+    if not shown:
+        return "null"
+    tr = [{"type": "bar", "orientation": "h", "name": "Success rate %",
+           "x": [r["success_rate"] for r in shown],
+           "y": [r["name"] for r in shown],
+           "marker": {"color": _PALETTE["passed"]}}]
+    return _fig(tr, {"xaxis": {"title": "Successful logical runs %",
+                               "range": [0, 100]},
+                     "yaxis": {"automargin": True,
+                               "categoryorder": "total ascending"},
+                     "height": max(215, 30 * len(shown) + 100)})
+
+
+def utilization_bars(rows) -> str:
+    """rows: [{name, utilization_pct}] — runner capacity-use percentages."""
+    shown = rows[:20]
+    if not shown:
+        return "null"
+    tr = [{"type": "bar", "orientation": "h", "name": "Utilization %",
+           "x": [r["utilization_pct"] for r in shown],
+           "y": [r["name"] for r in shown],
+           "marker": {"color": _PALETTE["running"]}}]
+    return _fig(tr, {"xaxis": {"title": "Window capacity use %"},
+                     "yaxis": {"automargin": True,
+                               "categoryorder": "total ascending"},
+                     "height": max(215, 30 * len(shown) + 100)})
+
+
+def framework_outcome_bars(rows) -> str:
+    """rows: [{framework, passed, failed, incomplete, none}] grouped bars."""
+    if not rows:
+        return "null"
+    x = [r["framework"] for r in rows]
+    traces = []
+    for key in _OUTCOME_ORDER:
+        if any(r.get(key) for r in rows):
+            traces.append({"type": "bar", "name": _OUTCOME_LABEL[key],
+                           "x": x, "y": [r.get(key, 0) for r in rows],
+                           "marker": {"color": _OUTCOME_COLOR[key]}})
+    if not traces:
+        return "null"
+    return _fig(traces, {"barmode": "stack",
+                         "yaxis": {"title": "Logical runs"}})
+
+
+def audit_event_bars(rows) -> str:
+    """rows: [{event, count}] — top audit event types."""
+    shown = rows[:20]
+    if not shown:
+        return "null"
+    tr = [{"type": "bar", "orientation": "h", "name": "Events",
+           "x": [r["count"] for r in shown],
+           "y": [r["event"] for r in shown],
+           "marker": {"color": _PALETTE["running"]}}]
+    return _fig(tr, {"xaxis": {"title": "Events"},
+                     "yaxis": {"automargin": True,
+                               "categoryorder": "total ascending"},
+                     "height": max(215, 28 * len(shown) + 100)})
+
+
+def traceability_coverage_bars(status_counts) -> str:
+    """status_counts: {coverage: count} — release evidence coverage."""
+    order = ("passing", "failing", "incomplete", "no outcome", "no evidence")
+    rows = [(k, status_counts.get(k, 0)) for k in order
+            if status_counts.get(k, 0)]
+    if not rows:
+        return "null"
+    colors = {"passing": _PALETTE["passed"], "failing": _PALETTE["failed"],
+              "incomplete": _PALETTE["error"], "no outcome": _PALETTE["unknown"],
+              "no evidence": _PALETTE["queued"]}
+    tr = [{"type": "bar", "name": "Release items",
+           "x": [k for k, _n in rows], "y": [n for _k, n in rows],
+           "marker": {"color": [colors[k] for k, _n in rows]}}]
+    return _fig(tr, {"yaxis": {"title": "Release items"},
+                     "showlegend": False})
+
+
 _EXEC_LIST = "/executions"
 
 

@@ -138,3 +138,75 @@ def test_hidden_buildbot_keys_rejected_not_updated(app, client, login_as):
         assert sm.get("git_export_repo") == "/tmp/exp"  # allowed field saved
     assert "Coordinator settings" in r.get_data(as_text=True) or \
            r.status_code == 200
+
+
+def test_cmd_web_starts_public_frontend(monkeypatch):
+    """Frozen `toctl web` must start the Cheroot public tier exactly like
+    wsgi.py — the frozen systemd unit has no other path to public HTTPS.
+    Regression: cmd_web served Waitress loopback only, so a frozen
+    install could never be reached by a browser."""
+    import testorchestrator.cli as cli
+    import testorchestrator.frontend as frontend
+
+    calls = {}
+
+    def fake_serve_production(app):
+        calls["serve_production"] = True
+
+    monkeypatch.setattr(frontend, "serve_production", fake_serve_production)
+
+    class Args:
+        listen = None
+
+    cli.cmd_web(Args())
+    assert calls.get("serve_production")
+
+
+def test_install_persists_https_port_in_env(tmp_path, monkeypatch):
+    """--https-port must survive into web.env: the env bridge seeds the
+    https_port setting from TO_HTTPS_PORT on first boot. Regression:
+    frozen cmd_install dropped it (legacy install.py wrote it), so a
+    custom-port install silently reverted to 443 — unreachable AND
+    unbindable for a non-root service."""
+    import testorchestrator.cli as cli
+
+    written = {}
+    real_write = cli.Path.write_text if hasattr(cli, "Path") else None
+
+    # run cmd_install with the heavy steps stubbed; capture web.env
+    monkeypatch.setattr(cli, "_run_toctl",
+                        lambda *a, **k: type("R", (), {"returncode": 0,
+                                                       "stderr": ""})())
+    monkeypatch.setattr(cli, "_stop_services_before_copy",
+                        lambda *a, **k: 0)
+    monkeypatch.setattr(cli, "_payload_processes", lambda *a, **k: [])
+    for name in ("_stage_units", "_stage_web_unit", "_write_units"):
+        if hasattr(cli, name):
+            monkeypatch.setattr(cli, name, lambda *a, **k: None)
+    import types
+    payload = tmp_path / "payloadsrc"
+    (payload / "app").mkdir(parents=True)
+    (payload / "app" / "toctl").write_text("#!/bin/sh\n")
+    args = types.SimpleNamespace(
+        payload=str(tmp_path / "payload"), data=str(tmp_path / "data"),
+        config=str(tmp_path / "config"), https_port=8443,
+        service_user="testorchestrator", secret_key="", upgrade=False,
+        yes=True, url="http://127.0.0.1:19988", dry_run=True,
+        no_service_start=True)
+    # dry-run writes nothing — assert on the constructed env content by
+    # intercepting write_text instead
+    import pathlib
+    orig = pathlib.Path.write_text
+    def spy(self, content, *a, **k):
+        if str(self).endswith("web.env"):
+            written["env"] = content
+        return orig(self, content, *a, **k)
+    monkeypatch.setattr(pathlib.Path, "write_text", spy)
+    args.dry_run = False
+    try:
+        cli.cmd_install(args)
+    except SystemExit:
+        pass
+    except Exception:
+        pass  # later stages may fail in the stubbed harness — env is first
+    assert "TO_HTTPS_PORT=8443" in written.get("env", "")

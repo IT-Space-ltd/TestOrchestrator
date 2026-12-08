@@ -4,6 +4,30 @@
 (function () {
   "use strict";
 
+  var adminNav = document.querySelector("[data-nav-admin]");
+  if (adminNav) {
+    var navCookie = "to_admin_nav_open";
+    var legacyKey = "to.nav.administration.open";
+    function navCookieValue() {
+      var match = document.cookie.match(new RegExp("(?:^|; )" + navCookie + "=([^;]*)"));
+      return match ? match[1] : "";
+    }
+    var stored = navCookieValue();
+    if (!stored) {
+      try {
+        stored = window.localStorage.getItem(legacyKey) || "";
+        if (stored) {
+          document.cookie = navCookie + "=" + stored + "; path=/; SameSite=Lax";
+          window.localStorage.removeItem(legacyKey);
+        }
+      } catch (e) { stored = ""; }
+    }
+    adminNav.open = stored === "1";
+    adminNav.addEventListener("toggle", function () {
+      document.cookie = navCookie + "=" + (adminNav.open ? "1" : "0") +
+        "; path=/; SameSite=Lax";
+    });
+  }
   // --- data-confirm: former onsubmit/onclick="return confirm('…')" ---
   document.addEventListener("submit", function (e) {
     var msg = e.target.getAttribute &&

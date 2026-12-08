@@ -16,6 +16,8 @@ import hashlib
 import json
 import os
 import posixpath
+import shutil
+import threading
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -44,9 +46,11 @@ from .execution import (ApiToken, Artifact, DiscoveredItem, Execution,
                         OutboxEvent, Outcome, Plan, Project, Release,
                         ResourceReservation, Runner,
                         RuntimeConnection, Schedule, Suite, SyncState,
-                        TestResult, utcnow)
-from sqlalchemy.exc import OperationalError
+                        TestResult, TRIGGER_ORIGINS, utcnow)
+from sqlalchemy.exc import IntegrityError, OperationalError
 
+from .dbcompat import (datetime_bound, is_lock_contention_error,
+                       json_text)
 from .extensions import db
 from .models import record_audit
 from .results import aggregate_outcome, entry_state, parse_junit
@@ -83,6 +87,15 @@ def _fp_item_gate(source_item, rc=None):
     parent project must have VALIDATED discovery for the bound
     revision, the item must be individually selectable, and the
     chosen runtime kind must match the framework's runtime."""
+    if not getattr(source_item, "selectable", True):
+        # Removed-from-source items are retained for collection integrity
+        # but must never execute — applies to legacy kinds too, which
+        # otherwise bypass every gate below.
+        detail = (getattr(source_item, "warnings", "") or "").strip()
+        raise DispatchError(
+            f"{source_item.name!r} is unavailable — it was removed "
+            "from the source repository or is a discovery candidate"
+            + (f" ({detail})" if detail else ""))
     if not getattr(source_item, "framework_project_id", None):
         return                                    # legacy item
     from .execution import FrameworkProject
@@ -243,6 +256,7 @@ def create_execution(username: str, suite: Suite = None,
                      extra_snapshot: dict = None,
                      schedule_id: str = "",
                      source_item=None,
+                     trigger_origin: str = "",
                      role: str = "", parent_id: str = "",
                      unit_index=None, unit_key: str = "",
                      commit: bool = True) -> Execution:
@@ -250,15 +264,24 @@ def create_execution(username: str, suite: Suite = None,
     target: a TO suite OR a repository DiscoveredItem — never both,
     never neither. Repo-def runs snapshot their durable identity
     (binding+kind+path+sha) so history survives inventory replacement."""
-    if (run_config or {}).get("native_collect"):
+    trigger_origin = (trigger_origin or "unknown").strip()
+    if trigger_origin not in TRIGGER_ORIGINS:
+        raise DispatchError("invalid trigger origin")
+    rc0 = run_config or {}
+    if rc0.get("native_collect"):
         pass                    # collection op — no test target
+    elif role == "parent" and rc0.get("collection_run"):
+        pass  # sequential-collection aggregator parent — member
+        # children carry the targets; the parent owns no process.
     elif bool(suite) == bool(source_item):
         raise DispatchError(
             "exactly one execution target required: suite or "
             "source item")
 
     project_id = (binding.project_id
-                  if (run_config or {}).get("native_collect")
+                  if rc0.get("native_collect")
+                  else rc0.get("project_id")
+                  if (role == "parent" and rc0.get("collection_run"))
                   else suite.project_id if suite
                   else source_item.project_id)
     if release_id:
@@ -426,6 +449,8 @@ def create_execution(username: str, suite: Suite = None,
             "name": source_item.name,
             "sha": source_item.sha,
             "framework": source_item.framework,
+            "framework_project_id": source_item.framework_project_id or "",
+            "tags": source_item.tags or "",
             "node_id": source_item.node_id,
             "granularity": source_item.granularity,
         } if source_item is not None else None),
@@ -644,6 +669,7 @@ def create_execution(username: str, suite: Suite = None,
         environment=(rc.get("environment") or None),
         created_by=username,
         schedule_id=schedule_id or None,
+        trigger_origin=trigger_origin,
         role=role, parent_id=parent_id or None,
         unit_index=unit_index, unit_key=(unit_key or "")[:128],
     )
@@ -667,13 +693,19 @@ def create_execution(username: str, suite: Suite = None,
         # Dispatch route: the orchestrator claim is persisted in the
         # same transaction as the execution (§7) — unless the caller
         # is composing a larger atomic unit (create_unit_run).
+        # A seq_hold child (sequential collection member beyond the
+        # first) gets NO dispatch event: it is released by the parent
+        # collector tick clearing the hold, after which the ordinary
+        # QUEUED redrive path submits it with its existing reconciliation
+        # safety. Until release it must remain invisible to dispatch.
         kind = "orchestrator-dispatch"
         if "dispatch_transport" not in snapshot:
             snapshot["dispatch_transport"] = "buildbot"
             execution.snapshot_json = json.dumps(snapshot)
-        db.session.add(OutboxEvent(
-            kind=kind,
-            payload_json=json.dumps({"execution_id": execution.id})))
+        if not snapshot.get("seq_hold"):
+            db.session.add(OutboxEvent(
+                kind=kind,
+                payload_json=json.dumps({"execution_id": execution.id})))
     if commit:
         db.session.commit()
     return execution
@@ -872,6 +904,35 @@ def aggregate_parent_runs() -> int:
         children = Execution.query.filter_by(parent_id=p.id).all()
         if not children or len(children) < p.unit_count:
             continue   # children not all persisted yet
+        # Sequential collection fan-out (U1: ordering via parent
+        # collector tick): release the next held child exactly when
+        # every lower-index sibling is terminal. Release is clearing
+        # seq_hold in the child snapshot — the ordinary QUEUED redrive
+        # then submits it through the standard capacity pipeline with
+        # its existing reconciliation. Terminal means ANY terminal
+        # state including canceled/failed: this is an ordering
+        # guarantee, not a fail-stop gate (the parent's outcome rollup
+        # below already propagates member failure honestly).
+        if p.snapshot().get("collection_sequential"):
+            ordered = sorted(children,
+                             key=lambda c: (c.unit_index is None,
+                                            c.unit_index or 0))
+            changed = False
+            for c in ordered:
+                csnap = c.snapshot()
+                if not csnap.get("seq_hold"):
+                    continue
+                lower = [x for x in ordered
+                         if (x.unit_index or 0) < (c.unit_index or 0)]
+                if all(x.state in _UNIT_TERMINAL for x in lower):
+                    csnap.pop("seq_hold", None)
+                    c.snapshot_json = json.dumps(csnap)
+                    changed = True
+                break   # release at most the first held child per tick —
+            # ordering is proven by one-release-per-termination; a tick
+            # is cheap and the next release happens next tick.
+            if changed:
+                db.session.commit()
         cancel_was_requested = (
             p.state == ExecutionState.CANCEL_REQUESTED)
         if cancel_was_requested and not all(
@@ -925,6 +986,7 @@ def queue_plan_executions(username: str, plan: Plan,
                           entries: list = None,
                           plan_run_id: str = "",
                           schedule_id: str = "",
+                          trigger_origin: str = "",
                           run_config: dict = None) -> tuple:
     """Queue one execution per plan entry under a shared plan_run_id —
     the durable handle that lets summaries, stop-on-failure and
@@ -936,7 +998,7 @@ def queue_plan_executions(username: str, plan: Plan,
             username, entry.suite, binding=binding, source_sha=source_sha,
             plan_id=plan.id, run_config=run_config,
             extra_snapshot={"plan_run_id": run_id},
-            schedule_id=schedule_id))
+            schedule_id=schedule_id, trigger_origin=trigger_origin))
     return run_id, exs
 
 
@@ -984,7 +1046,8 @@ def retry_execution(username: str, ex: Execution) -> Execution:
             "plan_run_id": snap.get("plan_run_id") or "",
             "retry_of": ex.id,
             "attempt": int(snap.get("attempt") or 1) + 1,
-        })
+        },
+        trigger_origin=("api" if username.startswith("api:") else "manual"))
     record_audit(username, "execution.retry_queued",
                  f"{new_ex.id} (retry of {ex.id}, attempt "
                  f"{int(snap.get('attempt') or 1) + 1})")
@@ -1354,15 +1417,14 @@ UNBOUNDED_PROCS = 1 << 20
 
 def _active_procs_subquery(runner: Runner, exclude_id):
     """Sum of requested procs across active executions on the runner.
-    Stored per execution in snapshot_json — SQLite json_extract reads
-    it directly inside the CAS."""
-    from sqlalchemy import func
-    procs = func.coalesce(func.json_extract(
+    Stored per execution in snapshot_json — dialect-aware JSON extraction
+    reads it directly inside the CAS."""
+    from sqlalchemy import Integer, cast, func
+    procs = func.coalesce(cast(json_text(
         Execution.snapshot_json,
-        "$.run_config.parallel"), 0)
-    mode = func.coalesce(func.json_extract(
-        Execution.snapshot_json,
-        "$.run_config.parallel_mode"), "default")
+        "run_config", "parallel", coalesce_empty=False), Integer), 0)
+    mode = json_text(Execution.snapshot_json,
+                     "run_config", "parallel_mode")
     eff = db.case((mode == "parallel", procs), else_=1)
     return (db.session.query(func.coalesce(func.sum(eff), 0))
             .filter(Execution.runner_id == runner.id,
@@ -1416,6 +1478,18 @@ def _assign_runner(ex: Execution, runner: Runner,
     runner's slots. Both the local path (then claims PREPARING) and
     the remote/agent path (agent picks up DISPATCHED) consume the slot
     here — capacity is reserved from assignment, not launch."""
+    # Serialize capacity admission per runner: the conditional UPDATE
+    # below evaluates its active-count subquery against a statement-
+    # start snapshot under READ COMMITTED, so two dispatchers assigning
+    # different executions concurrently both count zero active and
+    # over-subscribe the runner (PostgreSQL failure mode; sqlite's
+    # single-writer lock serialized the statements and masked this).
+    # Locking the runner row FOR UPDATE makes the loser wait for the
+    # winner's commit, then evaluate against committed state.
+    (db.session.query(Runner)
+     .filter(Runner.id == runner.id)
+     .with_for_update()
+     .first())
     conds = [
         Execution.id == ex.id,
         Execution.state == ExecutionState.QUEUED,
@@ -1524,6 +1598,18 @@ def _claim_for_start(ex: Execution,
         Execution.state.in_([ExecutionState.QUEUED,
                              ExecutionState.DISPATCHED]))
     if runner is not None:
+        # Serialize capacity claims per runner: two dispatchers racing
+        # one remaining slot both evaluate the active-count subquery
+        # against pre-commit state under READ COMMITTED and could both
+        # win (sqlite never exposed this — its write lock serializes
+        # whole transactions). Locking the runner row FOR UPDATE makes
+        # the loser wait for the winner's commit and re-evaluate
+        # against committed state. No-op on sqlite (no row locking),
+        # where the file lock already provides the serialization.
+        (db.session.query(Runner)
+         .filter(Runner.id == runner.id)
+         .with_for_update()
+         .first())
         q = q.filter(_active_count_subquery(runner, ex.id)
                      < _runner_cap(runner))
         rt = (db.session.get(RuntimeConnection, ex.runtime_id)
@@ -1823,31 +1909,43 @@ def run_execution(execution_id: str) -> None:
         )
 
         _transition(ex, ExecutionState.RUNNING)
-        # Invocation credential (§5): the VALUE reaches the subprocess via
-        # -apiKey= argv as KRE expects, but is scrubbed from every log/
-        # artifact by run_invocation's redact pass.
+        # Invocation credential (§5): the VALUE reaches KRE through the
+        # documented console.properties mechanism, never -apiKey argv —
+        # Katalon records launcher argv into the engine workspace
+        # .metadata/.log. run_invocation still scrubs every log/artifact.
         creds = _redact_values(runtime)
         # Remote WebDriver URL may embed user:pass@ — scrub the
         # userinfo portion from logs/audit/artifacts like any secret.
         rw_url = rc.get("remote_webdriver_url") or ""
         if "://" in rw_url and "@" in rw_url:
             creds.append(rw_url.split("@", 1)[0].split("://", 1)[1])
+        secure_dir = None
         if creds:
-            args = args + [f"-apiKey={creds[0]}"]
+            try:
+                args, secure_dir = kre_adapter.console_properties_invocation(
+                    args, creds[0], attempt_dir)
+            except kre_adapter.KreError as exc:
+                _fail(ex, "config", str(exc))
+                return
         # Timeout: run_invocation's process-group kill is the same safe
         # path as cancel — a timed-out tree is never left running while
         # its slot reports free (wait/force-kill before release).
-        result = kre_adapter.run_invocation(
-            args, log_dir, cancel_event=_DbCancelEvent(ex.id),
-            timeout_s=int(rc.get("timeout_seconds") or 3600),
-            redact=creds,
-        )
+        try:
+            result = kre_adapter.run_invocation(
+                args, log_dir, cancel_event=_DbCancelEvent(ex.id),
+                timeout_s=int(rc.get("timeout_seconds") or 3600),
+                redact=creds,
+            )
+        finally:
+            if secure_dir is not None:
+                shutil.rmtree(secure_dir, ignore_errors=True)
         ex.exit_status = result.exit_status
         ex.finished_at = utcnow()
 
         # Collection ALWAYS runs — including after failures (§5, §7).
         _transition(ex, ExecutionState.COLLECTING)
-        _collect(ex, report_dir, log_dir)
+        _collect(ex, report_dir, log_dir,
+                 result.exit_status)
 
         _transition(ex, ExecutionState.NORMALIZING)
         _normalize(ex)
@@ -2143,7 +2241,109 @@ def _project_capture_policy(project_id: str) -> dict:
     return p.capture_policy() if p else normalize_policy({})
 
 
-def _collect(ex: Execution, report_dir: Path, log_dir: Path) -> None:
+# Supported input bound for a single junit document (see _normalize):
+# hashing+parsing is one blocking in-memory operation with no intra-op
+# lease renewal — unbounded input could outlive the collection lease
+# and defeat dead-owner recovery, or exhaust memory in the hash read.
+# Larger files are rejected as unsupported input and surfaced, never
+# silently swallowed. Module-level so tests can monkeypatch the bound.
+JUNIT_PARSE_CAP_BYTES = 256 * 1024 * 1024
+
+
+# Slow-parse protection: one junit document within the 256 MiB input
+# bound is still a single blocking parse. Within the bound, parse time
+# is CPU-bound and short for realistic reports, but pathological-yet-
+# valid documents (deep nesting, huge attribute fan-out) can stretch
+# it. Rather than trusting a rate estimate, large-enough files are
+# parsed on a worker thread while the collector thread renews the
+# lease — with two hard safety properties:
+#   1. renewal is cancellation/ownership-aware: it stops the moment the
+#      row leaves the collector's live states, so a cancel or terminal
+#      transition is never masked;
+#   2. renewal is BOUNDED (cap below): past the cap the collector stops
+#      renewing, lease expiry restores dead-owner recovery exactly as
+#      before, and replay idempotence covers the redrive. A wedged
+#      parse can therefore never pin the execution forever.
+PARSE_RENEWAL_THRESHOLD_BYTES = 8 * 1024 * 1024
+PARSE_RENEWAL_CAP_SECONDS = 600
+
+
+class ParseRenewalExpired(Exception):
+    """The parse outlasted even the bounded renewal window — surfaced
+    as unparsable evidence, never silent."""
+
+
+def _parse_junit_with_renewal(ex: Execution, path):
+    """parse_junit with lease renewal for large documents. Small files
+    parse inline (sub-second); files over PARSE_RENEWAL_THRESHOLD_BYTES
+    parse on a daemon thread while the collector renews the lease every
+    fraction of the lease interval, conditioned on the row still being
+    in a live collection state (cancellation/ownership check)."""
+    import threading
+    import time as _time
+    from .results import parse_junit as _pj
+    try:
+        size = path.stat().st_size
+    except OSError:
+        raise
+    if size <= PARSE_RENEWAL_THRESHOLD_BYTES:
+        return _pj(path)
+    box = {}
+
+    def _work():
+        try:
+            box["doc"] = _pj(path)
+        except Exception as exc:  # noqa: BLE001 - re-raised on caller
+            box["err"] = exc
+
+    t = threading.Thread(target=_work, daemon=True)
+    t.start()
+    deadline = _time.monotonic() + PARSE_RENEWAL_CAP_SECONDS
+    interval = max(LEASE_SECONDS / 3.0, 1.0)
+    live_states = (ExecutionState.COLLECTING, ExecutionState.NORMALIZING)
+    while t.is_alive():
+        t.join(timeout=interval)
+        if not t.is_alive():
+            break
+        if _time.monotonic() > deadline:
+            raise ParseRenewalExpired(
+                f"parse exceeded the bounded renewal window "
+                f"({PARSE_RENEWAL_CAP_SECONDS}s) — lease renewal stopped "
+                f"so dead-owner recovery can proceed")
+        # Ownership/cancellation-aware renewal: the conditional update
+        # matches zero rows if the execution left live collection states
+        # (cancel requested, terminal, or otherwise transitioned) —
+        # renewal must never mask a cancel or pin a lost claim.
+        touched = Execution.query.filter(
+            Execution.id == ex.id,
+            Execution.state.in_(live_states)).update(
+            {"lease_expires_at": utcnow() + timedelta(seconds=LEASE_SECONDS),
+             "heartbeat_at": utcnow()}, synchronize_session=False)
+        db.session.commit()
+        if not touched:
+            raise ParseRenewalExpired(
+                "execution left live collection state mid-parse — "
+                "renewal stopped (cancel/ownership safety)")
+    if "err" in box:
+        raise box["err"]
+    return box.get("doc")
+
+
+def _touch_collection_lease(ex: Execution) -> None:
+    """A LIVE collector keeps its lease fresh — reconcile_stale must
+    never redrive an execution whose collector is merely slow (large
+    artifact transfer, big report trees). Lease expiry remains the
+    death signal: only a collector that stops renewing loses the row,
+    so another worker's existence never protects a dead claim, and a
+    live one never loses it to a timeout."""
+    Execution.query.filter(Execution.id == ex.id).update(
+        {"lease_expires_at": utcnow() + timedelta(seconds=LEASE_SECONDS),
+         "heartbeat_at": utcnow()}, synchronize_session=False)
+    db.session.commit()
+
+
+def _collect(ex: Execution, report_dir: Path, log_dir: Path,
+           results_code=None) -> None:
     """Evidence collection: JUnit discovery + manifest with checksums;
     every file is registered, unmapped files stay at run level (§9).
     Runner logs are mirrored INTO the evidence root so every rel_path
@@ -2162,7 +2362,7 @@ def _collect(ex: Execution, report_dir: Path, log_dir: Path) -> None:
         cj = report_dir / "collect.json"
         if cj.exists():
             from .gitsync import apply_native_inventory
-            out = apply_native_inventory(ex, cj)
+            out = apply_native_inventory(ex, cj, outcome_rc=results_code)
             if out.get("error"):
                 ex.error_text = (
                     "collection ingest failed: " + out["error"])[:512]
@@ -2181,9 +2381,15 @@ def _collect(ex: Execution, report_dir: Path, log_dir: Path) -> None:
     policy = normalize_policy(
         (ex.snapshot().get("run_config") or {}).get("capture_policy"))
     excluded = []
+    artifact_conflicts = []
+    import time as _time
+    last_touch = _time.monotonic()
     for item in manifest:
         if item["rel_path"] == "manifest.json":
             continue  # sealed index — rewritten+registered separately
+        if _time.monotonic() - last_touch > 15:
+            _touch_collection_lease(ex)
+            last_touch = _time.monotonic()
         if item["rel_path"].startswith("logs/"):
             item["kind"] = "log"
         allowed, cat = policy_allows(policy, item["rel_path"],
@@ -2194,12 +2400,42 @@ def _collect(ex: Execution, report_dir: Path, log_dir: Path) -> None:
                 "sha256": item["sha256"], "size": item["size"],
             })
             continue
-        db.session.add(Artifact(
-            execution_id=ex.id,
-            kind=item["kind"], rel_path=item["rel_path"],
-            sha256=item["sha256"], size=item["size"], mime=item["mime"],
-            mapped=item["kind"] == "junit",
-        ))
+        # Conflict-tolerant insertion: the collection claim serializes
+        # ownership, but a crash/replay window or a duplicated worker
+        # can still reach insertion twice for the same logical artifact.
+        # The (execution_id, rel_path) uniqueness is enforced at the DB
+        # level — an exact re-insert is skipped, never doubled; distinct
+        # files (distinct rel_path) are never affected.
+        try:
+            with db.session.begin_nested():
+                db.session.add(Artifact(
+                    execution_id=ex.id,
+                    kind=item["kind"], rel_path=item["rel_path"],
+                    sha256=item["sha256"], size=item["size"],
+                    mime=item["mime"],
+                    mapped=item["kind"] == "junit",
+                ))
+                db.session.flush()
+        except IntegrityError:
+            # Replay of the SAME pass is benign — same content. If the
+            # stored row differs meaningfully, this is NOT a duplicate:
+            # the file changed between passes (or identities collided)
+            # and skipping it silently would discard evidence.
+            existing = Artifact.query.filter_by(
+                execution_id=ex.id, rel_path=item["rel_path"]).first()
+            if existing is None or (
+                    existing.kind, existing.sha256, existing.size) != (
+                    item["kind"], item["sha256"], item["size"]):
+                artifact_conflicts.append(item["rel_path"])
+    if artifact_conflicts:
+        record_audit(
+            "system", "artifacts.content_conflict",
+            f"{ex.id}: {len(artifact_conflicts)} artifact row(s) already "
+            "existed with DIFFERENT content — stored originals kept, "
+            "conflicting re-collection discarded: "
+            + ", ".join(artifact_conflicts[:5]))
+        ex.error_text = ((ex.error_text + "\n") if ex.error_text else "")             + ("artifact content conflict on re-collection — stored "
+               "originals kept for: " + ", ".join(artifact_conflicts[:5]))
     db.session.commit()
     if excluded:
         record_audit("system", "artifacts.capture_excluded",
@@ -2298,12 +2534,50 @@ def _same_report_source(a: str, b: str) -> bool:
     return longer[-len(shorter):] == shorter
 
 
+KRE_PREMATURE_SUITE_TERMINATION = (
+    b"The test suite execution ended unexpectedly.")
+
+
+def _katalon_engine_termination_logs(ex: Execution) -> list:
+    """Collected runner logs where Katalon itself reports premature suite
+    termination. The scan is byte-oriented and bounded per read; the exact
+    engine sentence is treated as an execution-completeness signal, never
+    as a test assertion. It does not reject legitimate filtering or skips."""
+    if (ex.framework or "") != "katalon" or not ex.report_dir:
+        return []
+    marker = KRE_PREMATURE_SUITE_TERMINATION
+    hits = []
+    logs = Artifact.query.filter_by(
+        execution_id=ex.id, kind="log").order_by(Artifact.rel_path).all()
+    for artifact in logs:
+        path = Path(ex.report_dir) / artifact.rel_path
+        try:
+            with path.open("rb") as fh:
+                overlap = b""
+                while chunk := fh.read(1024 * 1024):
+                    data = overlap + chunk
+                    if marker in data:
+                        hits.append(artifact.rel_path)
+                        break
+                    overlap = data[-len(marker):]
+        except OSError:
+            continue
+    return hits
+
+
 def _normalize(ex: Execution) -> None:
     """Canonical result rows from actual JUnit output. Discrepant producer
     totals and unmapped cases are surfaced, not guessed away (§8)."""
+    # Deterministic iteration order: occurrence identity must not depend
+    # on database row ordering, or replay/partial-commit windows assign
+    # the same case a different identity in different passes.
     junit_artifacts = Artifact.query.filter_by(
-        execution_id=ex.id, kind="junit").all()
+        execution_id=ex.id, kind="junit").order_by(
+        Artifact.rel_path).all()
     cases = []
+    unparsable = []  # (rel_path, error) — malformed evidence is surfaced,
+                     # never silently dropped (a dropped report can hide
+                     # failures and manufacture a false pass)
     seen_names = {}
     seen_hash = {}  # digest -> first rel_path. Identical bytes only
                     # dedup when the paths resolve to the same source
@@ -2311,9 +2585,24 @@ def _normalize(ex: Execution) -> None:
                     # proj/src/Reports/) — identical reports from
                     # distinct units stay distinct.
     parsed_docs = []  # each artifact parsed once — reused for dedup
+    # Supported input bound: one junit document is hashed+parsed as a
+    # single in-memory blocking operation with no intra-operation lease
+    # renewal — an unbounded document could outlast the collection lease
+    # and defeat dead-owner recovery (or exhaust memory in the whole-file
+    # hash read). The supported bound is explicit: larger result files
+    # are rejected as UNSUPPORTED INPUT — surfaced in the unparsable/
+    # error machinery, never silent — rather than blocking normalize.
+    # 256 MiB is orders above any realistic junit report (large suites
+    # produce tens of MB; even 1M-case reports stay well under it).
     for artifact in junit_artifacts:
         path = Path(ex.report_dir) / artifact.rel_path
         try:
+            if path.stat().st_size > JUNIT_PARSE_CAP_BYTES:
+                unparsable.append((artifact.rel_path,
+                                   "result file exceeds the supported "
+                                   "256 MiB parse bound — split the "
+                                   "report or reduce captured output"))
+                continue
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
         except OSError:
             continue
@@ -2323,14 +2612,30 @@ def _normalize(ex: Execution) -> None:
             continue
         seen_hash.setdefault(digest, artifact.rel_path)
         try:
-            parsed = parse_junit(path)
-        except Exception:
+            parsed = _parse_junit_with_renewal(ex, path)
+        except Exception as exc:
+            # "not JUnit XML" means a well-formed non-junit document was
+            # collected as evidence (e.g. Robot's native output.xml) —
+            # it was never a result report and is skipped quietly.
+            # Anything else (malformed syntax, broken structure) is
+            # corrupted result evidence: surfaced, never silent.
+            if "not JUnit XML" not in str(exc):
+                unparsable.append((artifact.rel_path,
+                                   " ".join(str(exc).split())[:200]))
             continue
         parsed_docs.append(parsed)
+        # Occurrence numbering is PER REPORT FILE, never global: a
+        # case's identity depends only on its source report's content —
+        # discovery order, interrupted passes and partial commits of
+        # OTHER reports cannot shift it. source_rel is recorded so the
+        # same case in two different reports is distinct even when the
+        # per-file counters coincide.
+        per_file = {}
         for case in parsed.cases:
             key = (case.classname, case.name)
-            seen_names[key] = seen_names.get(key, 0) + 1
-            cases.append((case, seen_names[key], parsed))
+            per_file[key] = per_file.get(key, 0) + 1
+            cases.append((case, per_file[key], parsed,
+                          artifact.rel_path))
     # Jest's structured contract is Reports/jest.json, not junit XML —
     # without this its runs ingest zero result rows and a clean pass
     # still verdicts "incomplete".
@@ -2355,31 +2660,80 @@ def _normalize(ex: Execution) -> None:
             seen_hash.setdefault(digest, artifact.rel_path)
             try:
                 parsed = results_mod.parse_jest(path)
-            except Exception:
+            except Exception as exc:
+                unparsable.append((artifact.rel_path,
+                                   " ".join(str(exc).split())[:200]))
                 continue
             parsed_docs.append(parsed)
+            per_file = {}
             for case in parsed.cases:
                 key = (case.classname, case.name)
-                seen_names[key] = seen_names.get(key, 0) + 1
-                cases.append((case, seen_names[key], parsed))
+                per_file[key] = per_file.get(key, 0) + 1
+                cases.append((case, per_file[key], parsed,
+                              artifact.rel_path))
     # ISS-014: an interrupted run (killed step, nonzero exit) may assert
     # observed failures but never a pass — all-pass evidence that
     # survived a kill cannot prove the untested remainder passed.
     completed = (ex.exit_status == 0) or any(
-        c.status in ("failed", "error") for c, _, _ in cases)
-    for case, occurrence, parsed in cases:
-        db.session.add(TestResult(
-            execution_id=ex.id,
-            case_ref=case.classname or case.name,
-            case_name=case.name,
-            classname=case.classname,
-            iteration=case.iteration,
-            attempt=occurrence,
-            status=case.status,
-            duration_s=case.duration_s,
-            message=case.message[:4000],
-            unresolved=parsed.discrepant,
-        ))
+        c.status in ("failed", "error") for c, _, _, _ in cases)
+    result_conflicts = []
+    conflicted_results = False
+    import time as _time
+    last_touch_n = _time.monotonic()
+    for case, occurrence, parsed, source_rel in cases:
+        # A long normalize must not look dead: without renewal here a
+        # report large enough to outlast the lease would be redriven
+        # mid-pass by reconcile_stale even though the collector is alive.
+        if _time.monotonic() - last_touch_n > 15:
+            _touch_collection_lease(ex)
+            last_touch_n = _time.monotonic()
+        # Same conflict tolerance as artifact insertion. The identity
+        # key (execution_id, classname, case_name, iteration, attempt)
+        # is unique by construction within one pass — `attempt` is the
+        # per-pass occurrence counter that keeps identical test names
+        # from DIFFERENT reports distinct — so only an exact re-insert
+        # from a replayed/duplicated pass can ever conflict.
+        try:
+            with db.session.begin_nested():
+                db.session.add(TestResult(
+                    execution_id=ex.id,
+                    case_ref=case.classname or case.name,
+                    case_name=case.name,
+                    classname=case.classname,
+                    iteration=case.iteration,
+                    attempt=occurrence,
+                    source_rel=source_rel,
+                    status=case.status,
+                    duration_s=case.duration_s,
+                    message=case.message[:4000],
+                    unresolved=parsed.discrepant,
+                ))
+                db.session.flush()
+        except IntegrityError:
+            # Same content-comparison rule as artifacts: an exact
+            # replay is benign; DIFFERENT content under the same
+            # identity means the report changed between passes and the
+            # skip discarded real divergence — surfaced, never silent.
+            existing_r = TestResult.query.filter_by(
+                execution_id=ex.id, source_rel=source_rel,
+                classname=case.classname, case_name=case.name,
+                iteration=case.iteration, attempt=occurrence).first()
+            if existing_r is None or (
+                    existing_r.status, existing_r.duration_s,
+                    existing_r.message) != (
+                    case.status, case.duration_s, case.message[:4000]):
+                result_conflicts.append(
+                    f"{source_rel}:{case.classname}.{case.name}"
+                    f"#{occurrence}")
+    if result_conflicts:
+        record_audit(
+            "system", "results.content_conflict",
+            f"{ex.id}: {len(result_conflicts)} result row(s) conflicted "
+            "with different content — stored originals kept: "
+            + ", ".join(result_conflicts[:5]))
+        ex.error_text = ((ex.error_text + "\n") if ex.error_text else "")             + ("result content conflict on re-collection — stored "
+               "originals kept for: " + ", ".join(result_conflicts[:5]))
+        conflicted_results = True
     if (ex.snapshot().get("run_config") or {}).get("native_collect"):
         # A collection op carries no test results — junit aggregation
         # over zero cases would always read INCOMPLETE, even when the
@@ -2392,6 +2746,40 @@ def _normalize(ex: Execution) -> None:
         ex.outcome = Outcome(
             aggregate_outcome([c[0] for c in cases], completed=completed)
         )
+    termination_logs = _katalon_engine_termination_logs(ex)
+    if termination_logs:
+        note = ("Katalon engine reported premature suite termination in "
+                + ", ".join(termination_logs[:3])
+                + " — collected results do not establish a complete pass")
+        ex.error_text = ((ex.error_text + "\n") if ex.error_text else "") + note
+        record_audit(
+            "system", "execution.engine_termination",
+            f"{ex.id}: premature suite termination evidence in "
+            + ", ".join(termination_logs[:5]))
+        if ex.outcome == Outcome.PASSED:
+            # A passing prefix of a suite is only a partial report when the
+            # engine says the suite ended unexpectedly. Never convert it to
+            # a green execution merely because KRE exited zero.
+            ex.outcome = Outcome.INCOMPLETE
+    if conflicted_results and ex.outcome == Outcome.PASSED:
+        # Conflicting re-collection means the stored evidence may not
+        # represent the latest pass content — a clean green would be
+        # misleading. Incomplete, never a cosmetic pass.
+        ex.outcome = Outcome.INCOMPLETE
+    if unparsable:
+        detail = "; ".join(f"{rel}: {err}" for rel, err in unparsable[:5])
+        record_audit(
+            "system", "execution.unparsable_report",
+            f"{ex.id}: {len(unparsable)} report artifact(s) could not be "
+            f"parsed — {detail}")
+        note = (f"{len(unparsable)} report artifact(s) unparsable — "
+                "their results are missing: " + detail)
+        ex.error_text = ((ex.error_text + "\n") if ex.error_text else "") \
+            + note
+        if ex.outcome == Outcome.PASSED:
+            # Missing evidence cannot prove a pass: the dropped report may
+            # have carried failures. Incomplete, never a silent green.
+            ex.outcome = Outcome.INCOMPLETE
     if (ex.outcome == Outcome.INCOMPLETE
             and ex.exit_status not in (None, 0) and cases):
         record_audit(
@@ -2441,30 +2829,96 @@ def _sync_git(ex: Execution) -> None:
 
 # ---------- outbox processing ----------
 
+OUTBOX_PROCESSING_LEASE_S = 600
+
+
+def finalize_event(event, status: str, claim_at=None,
+                   error: str = "") -> bool:
+    """Conditional terminal write — the fencing half of the claim
+    lease. At-least-once delivery means a handler may legitimately run
+    twice (handlers must be idempotent), but a STALE claimant — one
+    whose lease expired and whose event was reclaimed and completed by
+    another worker — must not overwrite the ledger. The write is
+    conditional on the event still being in 'processing' with the same
+    claim timestamp; zero rows means ownership was lost. Returns True
+    when the write landed."""
+    if claim_at is None:
+        # no claim context (legacy caller) — unconditional write
+        event.status = status
+        if status == "done":
+            event.processed_at = utcnow()
+        if error:
+            event.last_error = error[:1000]
+        db.session.commit()
+        return True
+    from .dbcompat import datetime_bound as _db
+    res = db.session.execute(
+        db.text("update outbox_events set status = :st, "
+                "processed_at = :pa, last_error = :le "
+                "where id = :eid and status = 'processing' "
+                "and available_at = :claim"),
+        {"st": status,
+         "pa": utcnow() if status == "done" else None,
+         "le": (error or "")[:1000],
+         "eid": event.id, "claim": claim_at})
+    db.session.commit()
+    if res.rowcount:
+        db.session.expire(event)
+        return True
+    return False
+
+
+
 def process_outbox(limit: int = 10) -> int:
     """Claim and process pending durable events. Status transitions are
     committed before side effects; failures leave a retryable record with
     the error — an ambiguous timeout is reconciled, never blind-duplicated."""
     now = utcnow()
+    # Crash recovery: a worker that dies between claiming an event
+    # ('processing') and committing its outcome strands the event
+    # forever — the pending filter never sees it again (observed live:
+    # watchdog VM stop left a git-sync event in 'processing' for days).
+    # Claims older than the processing lease are stale by definition —
+    # no legitimate handler runs that long — so the claim is released
+    # back to pending with its attempts preserved. Events inside the
+    # lease are left strictly alone: a live worker may be processing
+    # them right now, and double-processing is worse than waiting.
+    lease = timedelta(seconds=OUTBOX_PROCESSING_LEASE_S)
+    stale = OutboxEvent.query.filter(
+        OutboxEvent.status == "processing",
+        OutboxEvent.available_at <= datetime_bound(now - lease),
+    ).all()
+    for event in stale:
+        event.status = "pending"
+        event.last_error = (event.last_error or "") +             " [processing claim expired — released for retry]"
+        db.session.commit()
     events = OutboxEvent.query.filter(
         OutboxEvent.status == "pending",
-        OutboxEvent.available_at <= now,
+        OutboxEvent.available_at <= datetime_bound(now),
     ).order_by(OutboxEvent.created_at).limit(limit).all()
     processed = 0
     for event in events:
         event.status = "processing"
         event.attempts += 1
+        event.available_at = now  # claim timestamp — the stale-claim
+        # lease keys on this, never on created_at: an event that queued
+        # for hours before being claimed must not look stale mid-run.
         db.session.commit()
+        claim_at = event.available_at
         try:
             _handle_event(event)
-            event.status = "done"
-            event.processed_at = utcnow()
+            finalize_event(event, "done", claim_at=claim_at)
         except Exception as exc:
-            event.status = "pending" if event.attempts < 5 else "failed"
-            event.last_error = f"{type(exc).__name__}: {exc}"[:1000]
-            event.available_at = utcnow() + timedelta(
-                seconds=min(300, 2 ** event.attempts))
-        db.session.commit()
+            finalize_event(
+                event,
+                "pending" if event.attempts < 5 else "failed",
+                claim_at=claim_at,
+                error=f"{type(exc).__name__}: {exc}")
+            db.session.refresh(event)
+            if event.status in ("pending", "failed"):
+                event.available_at = utcnow() + timedelta(
+                    seconds=min(300, 2 ** event.attempts))
+                db.session.commit()
         processed += 1
     return processed
 
@@ -2474,8 +2928,271 @@ def _bb_brid(ex: Execution) -> str:
         if ex.dispatch_id.startswith("bb:") else ex.dispatch_id
 
 
+class SubmissionDeferred(Exception):
+    """Another claimant's submission is actively in flight — back off
+    and let the redrive retry. NEVER a failure and never a duplicate:
+    the execution stays QUEUED."""
+
+
+class SubmissionUncertain(Exception):
+    """A previous submission attempt crashed with its remote outcome
+    unknowable and reconciliation found nothing — NOT proof that no
+    submission occurred. The execution must not be blindly
+    resubmitted: it is held QUEUED with an explicit uncertainty
+    diagnostic, and every redrive re-reconciles (adopting the original
+    buildrequest if it ever surfaces). Automatic resubmission on an
+    empty reconcile is exactly the duplication this design exists to
+    prevent."""
+
+
+def _grant_db_path() -> str:
+    """Controller-local submission ledger. Deliberately a SEPARATE
+    sqlite file even when the main backend is PostgreSQL: contenders
+    are same-host controller processes only, and ledger traffic must
+    never block or be blocked by main-db writes. The file location is
+    derived from the instance path the same way in every controller
+    process (portal + flask worker) — verified stable across restarts
+    and upgrades because instance state survives both by design.
+    IMPORTANT: an inaccessible ledger must NEVER silently disable the
+    protection — open failures propagate and prevent submission
+    entirely (fail-safe direction)."""
+    import os
+    from flask import current_app
+    return os.path.join(current_app.instance_path, "submit-grants.db")
+
+
+def _open_grant_db():
+    import sqlite3
+    conn = sqlite3.connect(_grant_db_path(), timeout=10)
+    # CREATE IF NOT EXISTS on every open — never cached: the ledger
+    # file is per-instance and can rotate within one process lifetime
+    # (fresh installs, instance migration); a stale cache would leave
+    # the table missing and masquerade as a deferral. Idempotent and
+    # one roundtrip — correctness over micro-optimization.
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS submit_grant ("
+        "execution_id TEXT PRIMARY KEY, "
+        "state TEXT NOT NULL, "
+        "brid TEXT NOT NULL DEFAULT '', "
+        "created_at REAL NOT NULL, "
+        "updated_at REAL NOT NULL)")
+    conn.commit()
+    return conn
+
+
+# Generous bound over the adapter's 30s-per-operation submit timeout.
+# A 'submitting' row younger than this belongs to a plausibly-live
+# claimant — defer. Older: the holder is dead or pathologically
+# stalled; recovery reconciles instead of deferring forever.
+SUBMIT_ACTIVE_BOUND_S = 120
+
+
+def _grant_classify(conn, execution_id: str):
+    row = conn.execute(
+        "SELECT state, brid, updated_at FROM submit_grant"
+        " WHERE execution_id = ?", (execution_id,)).fetchone()
+    return row
+
+
+def _submit_grant_begin(execution_id: str):
+    """Committed-row state machine — correctness comes from the
+    states, not from holding a lock across the network. NOTHING is
+    ever held over the submission call: every ledger write is a short
+    committed transaction, so unrelated executions never head-of-line
+    block each other (the failed v1 design serialized all submissions
+    behind sqlite's whole-database writer lock).
+
+    Returns (outcome, conn_or_none, info):
+      'owner'     — intent row inserted+committed; we are the sole
+                    submitter. The INSERT race is atomic: exactly one
+                    claimant can ever win it.
+      'adopt'     — a submitted row exists; info carries the brid.
+      'defer'     — a fresh 'submitting' row: another claimant is
+                    plausibly live. Caller backs off.
+      'stale'     — an aged 'submitting' row: the previous holder is
+                    dead or pathological. Caller MUST reconcile the
+                    remote before any decision — an empty reconcile is
+                    uncertainty, never proof of non-delivery.
+    """
+    import sqlite3
+    import time as _time
+    conn = _open_grant_db()
+    now = _time.time()
+    try:
+        conn.execute(
+            "INSERT INTO submit_grant (execution_id, state,"
+            " created_at, updated_at) VALUES (?, 'submitting', ?, ?)",
+            (execution_id, now, now))
+        conn.commit()
+        return "owner", conn, None
+    except sqlite3.IntegrityError:
+        conn.rollback()
+    row = _grant_classify(conn, execution_id)
+    if row is None:  # pragma: no cover — insert raced a delete
+        conn.close()
+        raise SubmissionDeferred(
+            f"grant row for {execution_id} vanished mid-classification")
+    state, brid, updated_at = row
+    if state == "submitted" and brid:
+        conn.close()
+        return "adopt", None, brid
+    if state == "submitting":
+        if now - float(updated_at or 0) < SUBMIT_ACTIVE_BOUND_S:
+            conn.close()
+            return "defer", None, None
+        conn.close()
+        return "stale", None, None
+    conn.close()
+    raise SubmissionDeferred(
+        f"grant row for {execution_id} in unexpected state {state!r}")
+
+
+def _grant_mark_submitted(conn, execution_id: str, brid: str) -> None:
+    import time as _time
+    conn.execute(
+        "UPDATE submit_grant SET state = 'submitted', brid = ?,"
+        " updated_at = ? WHERE execution_id = ?",
+        (brid, _time.time(), execution_id))
+    conn.commit()
+    conn.close()
+
+
+def _grant_abandon(conn, execution_id: str) -> None:
+    """Provable non-delivery (connection never established, or a
+    pre-submission gate failed before any network call): remove the
+    intent row entirely — nothing was or could have been sent, so a
+    later attempt starts clean. NEVER used for ambiguous failures:
+    those keep the row as crash-equivalent evidence."""
+    conn.execute("DELETE FROM submit_grant WHERE execution_id = ?"
+                 " AND state = 'submitting'", (execution_id,))
+    conn.commit()
+    conn.close()
+
+
+def _provably_undelivered(exc: BaseException) -> bool:
+    """True only when the failure proves no request bytes reached the
+    master: connection-establishment failures. Read timeouts and
+    everything after a successful connect are ambiguous — a server may
+    have received and processed the force call."""
+    try:
+        import requests as _req
+    except Exception:  # pragma: no cover
+        return False
+    if isinstance(exc, _req.exceptions.ConnectTimeout):
+        return True
+    if isinstance(exc, _req.exceptions.ConnectionError):
+        text = str(exc).lower()
+        return ("failed to establish a new connection" in text
+                or "connection refused" in text
+                or "name or service not known" in text
+                or "no route to host" in text)
+    return False
+
+
 def _submit_buildbot(ex: Execution, runner: Runner,
                      runtime: RuntimeConnection) -> None:
+    """Submission-ledger wrapper — closes the overlapping-claimant
+    race without serializing unrelated executions. The intent row is
+    committed BEFORE any network call: its absence proves no attempt
+    was ever made; its presence means the remote outcome is unknown
+    until reconciled. No lock is held across the network — correctness
+    comes from the state machine:
+      owner   — sole submitter (atomic INSERT race).
+      adopt   — committed success; never resubmit.
+      defer   — plausibly-live claimant in flight; back off.
+      stale   — crashed/pathological holder: reconcile the master.
+                found → adopt + heal the row. not found → uncertainty
+                is EXPLICIT (SubmissionUncertain) — never treated as
+                proof of non-delivery, never blind-resubmitted."""
+    if ex.dispatch_id:
+        # Submission already recorded for this execution — the
+        # question is permanently settled; never re-enter the
+        # submission body (its force calls are unconditional once
+        # reached).
+        return
+    outcome, conn, info = _submit_grant_begin(ex.id)
+    if outcome == "adopt":
+        ex.dispatch_id = "bb:" + info
+        db.session.commit()
+        record_audit("system", "execution.buildbot_adopted",
+                     f"{ex.id}: brid {ex.dispatch_id} (grant ledger)")
+        return
+    if outcome == "defer":
+        raise SubmissionDeferred(
+            f"submission for {ex.id} actively in flight under another"
+            " claimant — deferring rather than duplicating")
+    if outcome == "stale":
+        adapter = BuildbotAdapter.from_settings()
+        live = [br for br in adapter.find_buildrequests(ex.id)
+                if not br.get("complete")]
+        if live:
+            brid = str(live[0]["buildrequestid"])
+            ex.dispatch_id = "bb:" + brid
+            db.session.commit()
+            conn2 = _open_grant_db()
+            conn2.execute(
+                "UPDATE submit_grant SET state = 'submitted',"
+                " brid = ?, updated_at = ? WHERE execution_id = ?",
+                (brid, __import__("time").time(), ex.id))
+            conn2.commit()
+            conn2.close()
+            record_audit("system", "execution.buildbot_adopted",
+                         f"{ex.id}: brid {ex.dispatch_id} "
+                         "(stale-grant reconcile)")
+            return
+        raise SubmissionUncertain(
+            f"a previous submission attempt for {ex.id} crashed with"
+            " the remote outcome unknowable and reconciliation found"
+            " no buildrequest — NOT proof of non-delivery; held"
+           " against blind resubmission")
+    # owner: sole submitter. Run the inner body; settle the row by
+    # outcome.
+    try:
+        _submit_buildbot_inner(ex, runner, runtime)
+    except Exception as exc:
+        if _provably_undelivered(exc):
+            _grant_abandon(conn, ex.id)
+        else:
+            # ambiguous failure — the force call may have landed.
+            # Keep the row as crash-equivalent evidence; recovery is
+            # the stale-reconcile path, never blind resubmission.
+            conn.close()
+        raise
+    brid = ""
+    if ex.dispatch_id and ex.dispatch_id.startswith("bb:"):
+        brid = ex.dispatch_id.split(":", 1)[1]
+    if brid:
+        _grant_mark_submitted(conn, ex.id, brid)
+    else:
+        # inner finished without submitting (pre-submission gates) —
+        # provably nothing was sent.
+        _grant_abandon(conn, ex.id)
+
+
+def _fp_project_root(rc: dict, st: dict) -> str:
+    """Discovery scopes item paths to binding.subdirectory +
+    fp.project_root (see discovery.resolve_base) — the execution
+    working directory must be rebased the same way or the runner
+    cannot find the selected files ('no result data' from a bare
+    file-not-found exit). Returns the project-root fragment without
+    slashes, '' when the project lives at the checkout root."""
+    from .execution import FrameworkProject as _FP
+    from .execution import DiscoveredItem as _DI
+    fp = None
+    if rc.get("fp_id"):
+        fp = db.session.get(_FP, rc["fp_id"])
+    elif st.get("item_id"):
+        _it = db.session.get(_DI, st["item_id"])
+        if _it is not None and getattr(
+                _it, "framework_project_id", ""):
+            fp = db.session.get(_FP, _it.framework_project_id)
+    if fp is None:
+        return ""
+    return (fp.project_root or "").strip("/")
+
+
+def _submit_buildbot_inner(ex: Execution, runner: Runner,
+                           runtime: RuntimeConnection) -> None:
     """Submit one execution to its per-target builder. The brid is
     persisted as ``bb:<brid>`` dispatch identity; a lost/ambiguous
     submission is reconciled by the execution-id PROPERTY before any
@@ -2772,10 +3489,15 @@ def _submit_buildbot(ex: Execution, runner: Runner,
         win = (runner.os_arch or "").lower().startswith("win")
         py = (runtime.executable_path or "").strip() \
             or ("python.exe" if win else "python3")
+        fp_root = _fp_project_root(rc, st)
+        subdir = "src" + ("/" + fp_root if fp_root else "")
+        if rc.get("native_collect") and fp_root:
+            robot_args[0] = posixpath.relpath(
+                "build/src/.to_collect.py", "build/" + subdir)
         if runner.target_type == "ssh":
             buildbot_cfg.materialize_ssh_key(runner)
-            extra = {"exec_subdir": "src",
-                     "report_rel": "proj/src/Reports"}
+            extra = {"exec_subdir": subdir,
+                     "report_rel": "proj/" + subdir + "/Reports"}
             py_dir = str(Path(py).parent)
             if Path(py).is_absolute() and py_dir != ".":
                 extra["path_prefix"] = py_dir
@@ -2791,7 +3513,8 @@ def _submit_buildbot(ex: Execution, runner: Runner,
                 spec_file=str(spec_file))
         else:
             spec = buildbot_cfg.node_exec_spec(
-                ex, py, robot_args, posix=not win)
+                ex, py, robot_args, posix=not win,
+                workdir="build/" + subdir)
             buildbot_cfg.run_specs_dir().mkdir(parents=True,
                                                exist_ok=True)
             (buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
@@ -2841,10 +3564,15 @@ def _submit_buildbot(ex: Execution, runner: Runner,
         win = (runner.os_arch or "").lower().startswith("win")
         py = (runtime.executable_path or "").strip() \
             or ("python.exe" if win else "python3")
+        fp_root = _fp_project_root(rc, st)
+        subdir = "src" + ("/" + fp_root if fp_root else "")
+        if rc.get("native_collect") and fp_root:
+            pytest_args[0] = posixpath.relpath(
+                "build/src/.to_collect.py", "build/" + subdir)
         if runner.target_type == "ssh":
             buildbot_cfg.materialize_ssh_key(runner)
-            extra = {"exec_subdir": "src",
-                     "report_rel": "proj/src/Reports"}
+            extra = {"exec_subdir": subdir,
+                     "report_rel": "proj/" + subdir + "/Reports"}
             py_dir = str(Path(py).parent)
             if Path(py).is_absolute() and py_dir != ".":
                 extra["path_prefix"] = py_dir
@@ -2860,7 +3588,8 @@ def _submit_buildbot(ex: Execution, runner: Runner,
                 spec_file=str(spec_file))
         else:
             spec = buildbot_cfg.node_exec_spec(
-                ex, py, pytest_args, posix=not win)
+                ex, py, pytest_args, posix=not win,
+                workdir="build/" + subdir)
             buildbot_cfg.run_specs_dir().mkdir(parents=True,
                                                exist_ok=True)
             (buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
@@ -2891,10 +3620,15 @@ def _submit_buildbot(ex: Execution, runner: Runner,
         win = (runner.os_arch or "").lower().startswith("win")
         py = (runtime.executable_path or "").strip() \
             or ("python.exe" if win else "python3")
+        fp_root = _fp_project_root(rc, st)
+        subdir = "src" + ("/" + fp_root if fp_root else "")
+        if rc.get("native_collect") and fp_root:
+            behave_args[0] = posixpath.relpath(
+                "build/src/.to_collect.py", "build/" + subdir)
         if runner.target_type == "ssh":
             buildbot_cfg.materialize_ssh_key(runner)
-            extra = {"exec_subdir": "src",
-                     "report_rel": "proj/src/Reports"}
+            extra = {"exec_subdir": subdir,
+                     "report_rel": "proj/" + subdir + "/Reports"}
             py_dir = str(Path(py).parent)
             if Path(py).is_absolute() and py_dir != ".":
                 extra["path_prefix"] = py_dir
@@ -2910,7 +3644,8 @@ def _submit_buildbot(ex: Execution, runner: Runner,
                 spec_file=str(spec_file))
         else:
             spec = buildbot_cfg.node_exec_spec(
-                ex, py, behave_args, posix=not win)
+                ex, py, behave_args, posix=not win,
+                workdir="build/" + subdir)
             buildbot_cfg.run_specs_dir().mkdir(parents=True,
                                                exist_ok=True)
             (buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
@@ -3049,7 +3784,8 @@ def _submit_buildbot(ex: Execution, runner: Runner,
         # the staged checkout. Settings come from the framework
         # project (fp.settings → rc["postman"] via _fp_item_gate).
         pmc = dict(rc.get("postman") or {})
-        engine = str(pmc.get("engine") or "newman")
+        engine = str(pmc.get("engine")
+                     or runtime.config().get("engine") or "newman")
         if engine not in postmanfw.ENGINES:
             _fail(ex, "config",
                   f"postman engine {engine!r} not supported "
@@ -3082,8 +3818,10 @@ def _submit_buildbot(ex: Execution, runner: Runner,
             capture_bodies=bool(pmc.get("capture_bodies")))
         if runner.target_type == "ssh":
             buildbot_cfg.materialize_ssh_key(runner)
-            extra = {"exec_subdir": "src",
-                     "report_rel": "proj/src/Reports"}
+            _pmroot = _fp_project_root(rc, st)
+            _pmsub = "src" + ("/" + _pmroot if _pmroot else "")
+            extra = {"exec_subdir": _pmsub,
+                     "report_rel": "proj/" + _pmsub + "/Reports"}
             exe_dir = str(Path(exe).parent)
             if Path(exe).is_absolute() and exe_dir != ".":
                 extra["path_prefix"] = exe_dir
@@ -3098,8 +3836,11 @@ def _submit_buildbot(ex: Execution, runner: Runner,
                     / "to_ssh_exec.py"),
                 spec_file=str(spec_file))
         else:
+            _pmroot = _fp_project_root(rc, st)
             spec = buildbot_cfg.node_exec_spec(
-                ex, exe, pm_args, posix=not win)
+                ex, exe, pm_args, posix=not win,
+                workdir="build/src" + ("/" + _pmroot if _pmroot
+                                       else ""))
             buildbot_cfg.run_specs_dir().mkdir(parents=True,
                                                exist_ok=True)
             (buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
@@ -3157,14 +3898,16 @@ def _submit_buildbot(ex: Execution, runner: Runner,
             no_proxy=bool(bs.get("no_proxy")))
         win = (runner.os_arch or "").lower().startswith("win")
         bru_exe = (runtime.executable_path or "").strip() or "bru"
-        col_wd = ("build/src" + ("/" + col_root if col_root else ""))
+        _broot = _fp_project_root(rc, st)
+        _bcol = col_root if col_root not in ("", ".") else ""
+        col_wd = ("build/src" + ("/" + _broot if _broot else "")
+                  + ("/" + _bcol if _bcol else ""))
         if runner.target_type == "ssh":
             buildbot_cfg.materialize_ssh_key(runner)
-            extra = {"exec_subdir": "src" + ("/" + col_root
-                                            if col_root else ""),
-                     "report_rel": "proj/src" + ("/" + col_root
-                                                if col_root else "")
-                     + "/Reports"}
+            _bsub = ("src" + ("/" + _broot if _broot else "")
+                     + ("/" + _bcol if _bcol else ""))
+            extra = {"exec_subdir": _bsub,
+                     "report_rel": "proj/" + _bsub + "/Reports"}
             bru_dir = str(Path(bru_exe).parent)
             if Path(bru_exe).is_absolute() and bru_dir != ".":
                 extra["path_prefix"] = bru_dir
@@ -3272,7 +4015,8 @@ def _submit_buildbot(ex: Execution, runner: Runner,
         spec_file = buildbot_cfg.write_ssh_run_spec(
             ex, runner, runtime, args[1:], cred_file,
             credential_stage=cred_stage,
-            licenses=_lic_install or None)
+            licenses=_lic_install or None,
+            extra={"exec_subdir": "src"})
         import sys as _sys
         spec = buildbot_cfg.ssh_exec_spec(
             ex,
@@ -3406,10 +4150,33 @@ def _buildbot_assign_and_submit(ex: Execution) -> None:
         _submit_buildbot(ex, runner, runtime)
     except Exception as exc:
         import requests as _req
-        if isinstance(exc, (_req.ConnectionError, _req.Timeout)):
-            # Connect-level failure — the request provably never
-            # reached the master (or the reconcile query will adopt
-            # whatever did): release the slot, stay QUEUED, retry.
+        if isinstance(exc, SubmissionUncertain):
+            # CRASH-WINDOW UNCERTAINTY — a previous attempt's remote
+            # outcome is unknowable and reconcile found nothing. NOT
+            # proof of non-delivery: hold QUEUED with an explicit
+            # diagnostic; every redrive re-reconciles and adopts the
+            # original buildrequest if it ever surfaces. Never
+            # blind-resubmitted, never terminally failed.
+            ex.state = ExecutionState.QUEUED
+            ex.runner_id = None
+            ex.runtime_id = None
+            ex.lease_expires_at = None
+            ex.bb_slot = None
+            ex.error_text = (
+                ex.error_text + " | DISPATCH UNCERTAIN: prior attempt"
+                " crashed with remote outcome unknowable; reconcile"
+                " finds nothing — held against blind resubmission,"
+                " re-reconciled on every redrive")[:2000]
+            _release_reservations(ex, "requeued")
+            db.session.commit()
+            return
+        if isinstance(exc, SubmissionDeferred) or isinstance(
+                exc, (_req.ConnectionError, _req.Timeout)):
+            # Deferral / connect-level failure — no submission was
+            # completed by this claimant (the grant path provably
+            # never submitted at all; the connect path's reconcile
+            # adopts whatever did land): release the slot, stay
+            # QUEUED, retry on the redrive.
             ex.state = ExecutionState.QUEUED
             ex.runner_id = None
             ex.runtime_id = None
@@ -3477,6 +4244,245 @@ def _handle_event(event: OutboxEvent) -> None:
         raise DispatchError(f"unknown outbox kind {event.kind!r}")
 
 
+class WebhookDeliveryTimeout(DispatchError):
+    """Total-attempt deadline expired. UNCERTAIN delivery outcome —
+    the recipient may have processed the POST before the cap hit;
+    never treated as proof of non-delivery. The outbox retry owns
+    what happens next under the documented at-least-once contract."""
+
+
+# Documented safety margin: the delivery deadline never exceeds half
+# the 600s outbox claim lease, so even a maximally slow capped
+# attempt leaves the handler time to settle inside its ownership.
+WEBHOOK_DEADLINE_MAX_S = 300.0
+WEBHOOK_DEADLINE_DEFAULT_S = 60.0
+
+
+def _webhook_deadline(raw) -> float:
+    """Validated deadline: finite, positive, and capped below the
+    claim lease with a documented margin. Invalid or excessive values
+    fall back to the default — a misconfigured setting must never
+    silently disable or inflate the protection."""
+    import math
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return WEBHOOK_DEADLINE_DEFAULT_S
+    if not math.isfinite(value) or value <= 0 \
+            or value > WEBHOOK_DEADLINE_MAX_S:
+        return WEBHOOK_DEADLINE_DEFAULT_S
+    return value
+
+
+def _post_with_deadline(url: str, body: bytes, headers: dict,
+                        deadline_s: float, max_redirects: int = 5):
+    """POST with one TOTAL wall-clock deadline covering connect, send,
+    every redirect hop and response handling — replacing urllib's
+    per-operation timeout, which never bounded the whole attempt
+    (redirect chains and slow-drip responses could occupy the handler
+    indefinitely, defeating the outbox claim lease).
+
+    Enforcement is real, not a waiting wrapper: the delivery runs in a
+    worker thread; on expiry the current connection is CLOSED (which
+    actively kills the in-flight socket operation, not just abandons
+    it), a cancel flag stops any further redirect hop, and the thread
+    is joined to confirm termination — no thread or socket left
+    running. TLS uses the platform default trust context exactly as
+    urllib did — security behavior unchanged."""
+    import http.client
+    import ssl
+    import threading
+    from urllib.parse import urljoin, urlparse
+
+    state = {"conn": None, "cancel": False, "error": None,
+             "status": None}
+
+    import time as _time
+    end_at = _time.monotonic() + deadline_s
+
+    def expired() -> bool:
+        return state["cancel"] or _time.monotonic() >= end_at
+
+    def worker():
+        current = url
+        visited = set()
+        try:
+            for _hop in range(max_redirects + 1):
+                if expired():
+                    return
+                parts = urlparse(current)
+                if parts.scheme == "https":
+                    conn = http.client.HTTPSConnection(
+                        parts.netloc, timeout=min(deadline_s, 30),
+                        context=ssl.create_default_context())
+                else:
+                    conn = http.client.HTTPConnection(
+                        parts.netloc, timeout=min(deadline_s, 30))
+                state["conn"] = conn
+                path = parts.path or "/"
+                if parts.query:
+                    path += "?" + parts.query
+                # Phase-controlled connect: resolve explicitly, then
+                # TCP-connect the resolved address, then TLS-wrap —
+                # with a deadline check before EVERY irreversible
+                # network effect. A resolution or handshake completing
+                # after expiry must never produce even a delayed
+                # bare connect, let alone a send.
+                import socket as _socket
+                host = parts.hostname
+                port = parts.port or (443 if parts.scheme == "https"
+                                      else 80)
+                remaining = end_at - _time.monotonic()
+                if remaining <= 0:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                    return
+                infos = _socket.getaddrinfo(
+                    host, port, 0, _socket.SOCK_STREAM)
+                if expired():
+                    # resolution outlived the attempt — stop before
+                    # any network effect at all.
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                    return
+                af, socktype, proto, _canon, sa = infos[0]
+                sock = _socket.socket(af, socktype, proto)
+                state["conn"] = conn  # killer closes via conn
+                conn.sock = sock      # conn.close() now reaches it
+                remaining = end_at - _time.monotonic()
+                if remaining <= 0:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                    return
+                sock.settimeout(min(remaining, 30))
+                sock.connect(sa)
+                if expired():
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                    return
+                if parts.scheme == "https":
+                    remaining = end_at - _time.monotonic()
+                    if remaining <= 0:
+                        try:
+                            conn.close()
+                        except Exception:
+                            pass
+                        return
+                    sock.settimeout(min(remaining, 30))
+                    sock = ssl.create_default_context().wrap_socket(
+                        sock, server_hostname=host)
+                    conn.sock = sock
+                    if expired():
+                        try:
+                            conn.close()
+                        except Exception:
+                            pass
+                        return
+                conn.putrequest("POST", path)
+                for _hk, _hv in headers.items():
+                    conn.putheader(_hk, _hv)
+                conn.putheader("Content-Length", str(len(body)))
+                conn.endheaders(body)
+                resp = conn.getresponse()
+                status = resp.status
+                if status in (301, 302, 303, 307, 308):
+                    loc = resp.getheader("Location")
+                    resp.read()
+                    conn.close()
+                    state["conn"] = None
+                    if not loc:
+                        raise DispatchError(
+                            "webhook redirect without Location")
+                    target = urljoin(current, loc)
+                    # Redirect policy — the notification carries a
+                    # signed, execution-identifying body; it must
+                    # never leak to an unintended recipient:
+                    # - 303 See Other converts to GET per spec, which
+                    #   would drop the notification body — the
+                    #   intended method/body semantics are
+                    #   non-negotiable, so 303 is a delivery error.
+                    # - cross-origin redirects are refused outright:
+                    #   re-sending the signed headers and body to a
+                    #   different host would disclose the delivery to
+                    #   an unintended recipient.
+                    # - HTTPS-to-HTTP downgrades are refused: the
+                    #   signed payload must not traverse plaintext.
+                    # 307/308 and (by webhook intent) 301/302 re-send
+                    #   the identical POST+body same-origin only.
+                    if status == 303:
+                        raise DispatchError(
+                            "webhook redirect 303 would drop the POST"
+                            " body — refused (uncertain outcome)")
+                    op = urlparse(current)
+                    tp = urlparse(target)
+                    if (op.scheme, op.netloc) != (tp.scheme, tp.netloc):
+                        raise DispatchError(
+                            "webhook cross-origin redirect refused —"
+                            " signed delivery must not leak to a"
+                            " different host (uncertain outcome)")
+                    if op.scheme == "https" and tp.scheme == "http":
+                        raise DispatchError(
+                            "webhook HTTPS-to-HTTP redirect refused"
+                            " (uncertain outcome)")
+                    if target in visited or target == current:
+                        raise DispatchError(
+                            "webhook redirect loop refused")
+                    visited.add(current)
+                    current = target
+                    continue
+                resp.read()
+                conn.close()
+                state["conn"] = None
+                state["status"] = status
+                return
+            state["error"] = DispatchError(
+                "webhook redirect chain exceeds limit")
+        except Exception as exc:  # noqa — surfaced to caller below
+            state["error"] = exc
+
+    t = threading.Thread(target=worker, daemon=True)
+    t.start()
+    t.join(deadline_s)
+    if t.is_alive():
+        state["cancel"] = True
+        conn = state.get("conn")
+        if conn is not None:
+            try:
+                # actively kill the in-flight socket operation.
+                # shutdown() FIRST: close() alone neither interrupts a
+                # cross-thread blocking recv nor necessarily frees the
+                # connection while the syscall holds a reference
+                # (Linux) — the FIN would never reach the peer and the
+                # worker could linger. shutdown(SHUT_RDWR) terminates
+                # the connection immediately and errors out the
+                # blocked operation; close() then releases the fd.
+                import socket as _s
+                if conn.sock is not None:
+                    try:
+                        conn.sock.shutdown(_s.SHUT_RDWR)
+                    except Exception:
+                        pass
+                conn.close()
+            except Exception:
+                pass
+        t.join(5)
+        raise WebhookDeliveryTimeout(
+            f"webhook delivery exceeded the {deadline_s}s total-attempt"
+            " deadline — outcome UNCERTAIN (recipient may have"
+            " processed it); connection forcibly closed")
+    if state["error"] is not None:
+        raise state["error"]
+    return state["status"]
+
+
 def _deliver_webhook(endpoint_id: str, execution_id: str) -> None:
     """POST one execution's terminal notification to one subscriber.
     Any failure raises — the outbox retry/backoff owns the record;
@@ -3520,12 +4526,16 @@ def _deliver_webhook(endpoint_id: str, execution_id: str) -> None:
         if key:
             headers["X-TO-Signature"] = "sha256=" + _hmac.new(
                 key.encode("utf-8"), body, hashlib.sha256).hexdigest()
-    req = _req.Request(ep.url, data=body, headers=headers,
-                     method="POST")
-    with _req.urlopen(req, timeout=15) as resp:
-        if resp.status >= 400:
-            raise DispatchError(
-                f"webhook {ep.name!r} returned HTTP {resp.status}")
+    try:
+        from . import settings as _settings
+        deadline = _webhook_deadline(_settings.get(
+            "webhook_delivery_deadline_s", WEBHOOK_DEADLINE_DEFAULT_S))
+    except Exception:
+        deadline = WEBHOOK_DEADLINE_DEFAULT_S
+    status = _post_with_deadline(ep.url, body, headers, deadline)
+    if status >= 400:
+        raise DispatchError(
+            f"webhook {ep.name!r} returned HTTP {status}")
     record_audit("system", "webhook.delivered",
                  f"{ep.name}: {ex.id} {ex.state.value}")
 
@@ -3630,9 +4640,39 @@ def reconcile_stale() -> int:
             ExecutionState.NORMALIZING, ExecutionState.CANCEL_REQUESTED,
         ]),
         Execution.lease_expires_at.isnot(None),
-        Execution.lease_expires_at < now,
+        Execution.lease_expires_at < datetime_bound(now),
     ).all()
     for ex in stale:
+        # Abandoned collection-claim recovery: a collector that dies
+        # after winning the CAS must not strand the execution forever.
+        # Collection is idempotent now (conflict-tolerant insertion over
+        # the uniqueness constraints), so a buildbot-transport execution
+        # interrupted in COLLECTING/NORMALIZING/FINALIZING can safely be
+        # re-driven — another worker re-claims it through the same CAS
+        # and the replay inserts nothing twice. The restart count is
+        # capped: repeated crashes mean corrupt input or a systematic
+        # failure, and the honest terminal state is UNKNOWN, not an
+        # infinite loop. Cancel requests survive the reset because the
+        # claim predicate accepts CANCEL_REQUESTED.
+        snap = ex.snapshot()
+        restarts = int(snap.get("collect_restarts") or 0)
+        collectish = ex.state in (ExecutionState.COLLECTING,
+                                  ExecutionState.NORMALIZING,
+                                  ExecutionState.FINALIZING)
+        if collectish and restarts < 3 and                 snap.get("dispatch_transport") == "buildbot":
+            snap["collect_restarts"] = restarts + 1
+            ex.snapshot_json = json.dumps(snap)
+            ex.state = (ExecutionState.CANCEL_REQUESTED
+                        if ex.cancel_reason else ExecutionState.DISPATCHED)
+            ex.lease_expires_at = utcnow() + timedelta(
+                seconds=LEASE_SECONDS)
+            record_audit(
+                "system", "execution.collect_redriven",
+                f"{ex.id}: collection interrupted after claim — "
+                f"re-driving (restart {restarts + 1}/3); idempotent "
+                "ingestion makes re-collection safe")
+            db.session.commit()
+            continue
         ex.state = ExecutionState.UNKNOWN
         ex.error_kind = "infrastructure"
         # Durable audit trail for ambiguous resolution (§18): every
@@ -3655,7 +4695,7 @@ def fire_due_schedules(now=None) -> int:
     due = Schedule.query.filter(
         Schedule.enabled.is_(True),
         Schedule.next_run_at.isnot(None),
-        Schedule.next_run_at <= now).all()
+        Schedule.next_run_at <= datetime_bound(now)).all()
     fired = 0
     for sched in due:
         # Atomic claim (multi-worker safe): exactly one worker advances
@@ -3682,8 +4722,7 @@ def fire_due_schedules(now=None) -> int:
         except OperationalError as exc:
             # Only expected writer-lock/busy conditions are retried —
             # unrelated DB failures stay visible (raised, not skipped).
-            if "locked" not in str(exc).lower() \
-                    and "busy" not in str(exc).lower():
+            if not is_lock_contention_error(exc):
                 raise
             db.session.rollback()   # session stays usable next tick
             continue
@@ -3765,6 +4804,7 @@ def fire_due_schedules(now=None) -> int:
                                      source_sha=tgt_sha,
                                      run_config=cfg,
                                      schedule_id=sched.id,
+                                     trigger_origin="schedule",
                                      source_item=d_item)
             elif sched.target_type == "plan" and sched.plan_id:
                 plan = db.session.get(Plan, sched.plan_id)
@@ -3773,6 +4813,7 @@ def fire_due_schedules(now=None) -> int:
                 queue_plan_executions(sched.created_by, plan,
                                       binding=binding, source_sha=sha,
                                       schedule_id=sched.id,
+                                      trigger_origin="schedule",
                                       run_config=cfg)
             elif sched.target_type == "suite" and sched.suite_id:
                 suite = db.session.get(Suite, sched.suite_id)
@@ -3780,7 +4821,8 @@ def fire_due_schedules(now=None) -> int:
                     raise DispatchError("scheduled suite no longer exists")
                 create_execution(sched.created_by, suite, binding=binding,
                                  source_sha=sha, run_config=cfg,
-                                 schedule_id=sched.id)
+                                 schedule_id=sched.id,
+                                 trigger_origin="schedule")
             else:
                 raise DispatchError(
                     f"invalid schedule target {sched.target_type!r}")
@@ -3983,7 +5025,12 @@ def _redrive_queued_remote(limit: int = 10) -> int:
             Execution.created_at.asc()).limit(100):
         if n >= limit:
             break
-        transport = ex.snapshot().get("dispatch_transport")
+        snap = ex.snapshot()
+        if snap.get("seq_hold"):
+            continue   # sequential collection member not yet released —
+        # the parent collector tick clears the hold in entry order;
+        # redriving it here would break the agreed sequential semantics.
+        transport = snap.get("dispatch_transport")
         if transport == "buildbot" and not ex.dispatch_id:
             _buildbot_assign_and_submit(ex)
             if ex.state != ExecutionState.QUEUED:
@@ -4026,6 +5073,19 @@ def worker_once() -> int:
           + _release_terminal_reservations() + _expire_queue_deadlines()
           + _enqueue_terminal_notifications()
           + _heartbeat_local_runners() + _redrive_queued_remote())
+    try:
+        from .reporting.scheduled import fire_due_report_schedules
+        n += fire_due_report_schedules()
+    except Exception:
+        pass  # report generation must not starve execution dispatch
+    try:
+        from .reporting.rollup import refresh_report_rollups
+        refresh_report_rollups()
+    except Exception:
+        db.session.rollback()
+        # derived-data refresh must never starve execution dispatch;
+        # the watermark only advances on success, so a failed batch is
+        # retried next tick rather than silently skipped
     return n
 
 
@@ -4033,6 +5093,17 @@ def worker_loop(interval: float = 2.0) -> None:
     while True:
         try:
             worker_once()
+        except Exception:
+            # A forever-loop service must not die from a transient
+            # failure — demonstrably fatal before this guard: a
+            # PostgreSQL restart escaped worker_once and killed the
+            # process permanently in unmanaged (dev-mode) installs, and
+            # even under systemd it meant restart churn plus lost tick
+            # work. The cycle is abandoned; the next tick retries from
+            # durable state. Session release still happens in finally.
+            import logging
+            logging.getLogger("testorchestrator.worker").exception(
+                "worker cycle failed — continuing next tick")
         finally:
             # Release the session/transaction every cycle — a left-open
             # transaction holds the SQLite write lock and starves the
@@ -4132,15 +5203,51 @@ def _collect_buildbot(adapter: BuildbotAdapter, ex: Execution,
     ex.report_dir = str(report_dir)
     ex.exit_status = 0 if results_code == 0 else 1
     ex.finished_at = utcnow()
-    _transition(ex, ExecutionState.COLLECTING)
-    _collect(ex, report_dir, log_dir)
+    # Atomic collection claim: the scan in reconcile_buildbot_runs reads
+    # DISPATCHED/CANCEL_REQUESTED rows, and two concurrent workers (or a
+    # duplicated worker service) can scan the same row in the same tick
+    # window. Only the worker whose compare-and-swap update actually
+    # flips the state owns the collection — a blind transition lets both
+    # proceed and every artifact/result is ingested twice (live evidence:
+    # duplicate rows 30ms apart in identical order, scratch instance
+    # 2026-12-02). The unique constraints on artifacts/test_results are
+    # the second line of defense for crash-replay, not a substitute.
+    claimed = Execution.query.filter(
+        Execution.id == ex.id,
+        Execution.state.in_([ExecutionState.DISPATCHED,
+                             ExecutionState.CANCEL_REQUESTED])).update(
+        {"state": ExecutionState.COLLECTING,
+         "heartbeat_at": utcnow(),
+         "lease_expires_at": utcnow() + timedelta(
+             seconds=LEASE_SECONDS)},
+        synchronize_session=False)
+    db.session.commit()
+    if not claimed:
+        db.session.expire_all()
+        return  # another collector owns this execution
+    ex.state = ExecutionState.COLLECTING
+    _collect(ex, report_dir, log_dir, results_code)
+    _touch_collection_lease(ex)
     _transition(ex, ExecutionState.NORMALIZING)
     _normalize(ex)
+    _touch_collection_lease(ex)
     _transition(ex, ExecutionState.FINALIZING)
     _sync_git(ex)
     buildbot_cfg.clear_staging(ex.id)
     has_results = bool(TestResult.query.filter_by(
         execution_id=ex.id).first())
+    # Cancel intent captured at pipeline start misses a cancel that lands
+    # MID-collection: the pipeline's own transitions consume the
+    # CANCEL_REQUESTED state. cancel_reason is durable, though — re-read
+    # it fresh so a user cancel during collection still governs the
+    # terminal state instead of being silently lost.
+    try:
+        db.session.expire(ex)
+        ex_fresh = db.session.get(Execution, ex.id)
+        if ex_fresh is not None and ex_fresh.cancel_reason:
+            cancel_requested = True
+    except Exception:
+        pass    # fresh read is best-effort; the start-capture still holds
     if results_code == 6 or cancel_requested:
         # CANCELLED — or ANY result after a cancel request: the user
         # intent was recorded and must govern the terminal state. This

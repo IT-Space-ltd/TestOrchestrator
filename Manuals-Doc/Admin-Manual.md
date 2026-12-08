@@ -1273,6 +1273,12 @@ visibility updates immediately.
 
 ## 8. Backup, restore, and upgrades
 
+> **Backend boundary:** the in-product restore is currently supported on
+> the SQLite backend only. PostgreSQL backup/restore must use the verified
+> database-native `pg_dump`/`pg_restore` workflow until the in-product
+> PostgreSQL restore chain is implemented and release-verified. In-product
+> backup *creation* remains available on every backend.
+
 ### 8.1 What to back up
 
 | Path | Why you need it — example |
@@ -1280,6 +1286,21 @@ visibility updates immediately.
 | `data/testorchestrator.db` | The database: executions, results, users, settings, and import bookkeeping. Without it, history is gone. |
 | `data/` (the rest) | Evidence files (`imported-evidence/`, `remote-runs/`), `licence.json`, `certs/`, `secret.key`, and binding worktrees. Example: without `secret.key`, stored credentials cannot be decrypted. |
 | `config/` | `web.env`, Buildbot credentials, and `master.cfg`. Example: without these, services cannot start with the same wiring after a restore. |
+
+> **Invoking toctl on a packaged install:** no `toctl` binary is on
+> PATH. Run it as a module with the installed venv interpreter:
+> `sudo PYTHONPATH=/opt/testorchestrator /opt/testorchestrator/venv/bin/python -m testorchestrator.cli backup --to <dir>`
+> (substitute `recover`, etc.). **SQLite/WAL caution:** since 2.8.0, ``recover`` automatically deletes
+``-wal``/``-shm`` siblings of any database it restores when the archive
+itself does not carry them — foreign write-ahead logs from a different
+epoch can otherwise shadow the restored database and replay phantom
+state. Restores into a directory that already contains a live database
+remain an operator-initiated overwrite: stop the services first. The
+original caution: restore the
+> database as a consistent triplet (`testorchestrator.db` plus any
+> `.db-shm`/`.db-wal` from the same backup) — never mix files from
+> different epochs; quiesced backups (services stopped) contain no
+> live WAL and are the safe default.
 
 `toctl backup --to <dir>` produces `backup-<timestamp>.tar.gz` of the
 instance dir + cert dir (atomic: `.part` renamed on success; newest
@@ -2709,3 +2730,99 @@ certificate mismatch (validate before applying — §B.23), and a
 runtime probing failed because the framework tool is missing on the
 host (the probe output names the exact missing executable).
 
+## Reports operations (2.8.0)
+
+Saved report definitions are private by default or shared with all
+signed-in users; sharing is never anonymous. Admins can edit or delete any
+definition. Runtime project scoping still applies separately for every
+viewer.
+
+Expiring share links store only token hashes, require sign-in, expire after
+a bounded lifetime, can be revoked, and audit creation, access, denial, and
+revocation.
+
+Scheduled report generation produces CSV or XLSX. XLSX output uses native
+Excel charts and does not require Chrome or another browser. Generation runs
+with the definition owner's **current** project scope when the schedule
+fires. If the owner loses project access, output contains only their
+remaining visible scope (possibly zero rows); if the owner is disabled,
+the run is recorded as failed with an explicit error. Generated files are
+retained for the newest ten runs per schedule and a total generated-report
+disk cap of 256 MiB; older files expire while run metadata remains. Run
+downloads are restricted to the owner and Admins because the contents use
+the owner's scope. Text cells beginning with spreadsheet-formula control
+characters are escaped before CSV publication so downloads cannot become
+executable formulas in spreadsheet applications.
+
+Custom report-builder definitions store only a bounded list of section keys in
+the existing definition JSON; no extra schema is required. At generation time
+each section is recomputed with the owner's current role and project scope.
+Admin-only audit sections are omitted if the owner/viewer is not an Admin, so
+sharing a custom definition cannot bypass audit-report authorization.
+
+
+### Generated scheduled-report retention
+
+Generated files from report schedules are pruned by the worker tick with
+admin-configurable limits (Admin → Reporting, defaults in parentheses):
+
+- **Newest files kept per schedule** (30): older files beyond that count
+  are deleted.
+- **Delete files older than — days** (90): older files are deleted;
+  0 disables age-based pruning.
+- **Total disk cap — bytes** (2 GiB): when generated files reach this
+  total, new scheduled generation pauses and System health shows a warning.
+  Files are **never** deleted to make room; raise the cap or remove
+  schedules you no longer need. The first transition into the capped state
+  is audited.
+
+Pruning deletes only generated files and marks their run rows expired —
+saved report definitions and schedules are never touched. Every deletion
+writes an audit event naming the schedule, file, and reason (count or
+age). Expiry is claimed atomically before deletion, so overlapping worker
+ticks cannot double-delete, and a file that cannot be deleted keeps its
+run row with a visible error instead of aborting the remaining pruning.
+Downloading a pruned file shows a clear explanation rather than a 404.
+The Reporting settings page shows current disk use; changes apply at the
+next worker tick — nothing is deleted on save.
+
+### Built-in report chart rendering
+
+Scheduled and on-demand report exports use the same Plotly figure definitions
+as the Reports UI. PDF and DOCX charts are rasterized on the server by the
+built-in Pillow-based renderer using the vendored DejaVu fonts. XLSX uses
+native Excel charts where the chart can be represented natively and embeds the
+same server-rendered PNG only for chart types without a native Excel
+equivalent. CSV remains data-only.
+
+No administrator-installed Kaleido, Chrome, Chromium, Playwright browser, or
+runtime browser download is required or supported for report export. There is
+no separate chart-rendering setup task and no **Scheduled report chart
+rendering** section in System health.
+
+Chart rendering is part of the supported installation. If rendering fails, the
+export fails explicitly and the scheduled run is marked failed with the error;
+TestOrchestrator does not silently substitute a chartless PDF/DOCX. A genuinely
+empty report scope receives a distinct no-data statement while the data table
+remains authoritative.
+
+The renderer is server-side and deterministic. It uses approved pinned Python
+dependencies already present for export (Pillow and font assets), supports the
+bar, line/scatter, heatmap, and box figures used by the product, bounds input
+sizes, and never interprets chart labels as HTML or scripts. Because no browser
+process is launched, browser sandboxing, browser network access, CDN access,
+and browser patch management are not part of the production rendering attack
+surface.
+
+On-demand PDF export uses pinned fpdf2, Pillow, fonttools, and vendored
+DejaVu fonts. On-demand DOCX export uses pinned python-docx and lxml and
+produces macro-free documents without external relationships. On-demand XLSX
+export uses pinned openpyxl and et-xmlfile; workbooks contain no macros,
+always include the canonical data sheet, use native Excel charts where
+representable, and escape spreadsheet-formula control characters in text
+cells. PDF/DOCX chart images are generated on the server from the canonical
+Plotly figure definitions, validated as bounded single-frame PNGs, re-encoded
+before embedding, and are not persisted. Browser-supplied chart images are not
+part of the export trust path. The fpdf2 LGPL-3.0 license text, exact
+corresponding source archive, and permissive license texts for the other
+export dependencies are included under `3rdparty/` in the installers.

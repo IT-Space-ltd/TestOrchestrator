@@ -67,6 +67,13 @@ DEFAULTS = {
     # the sole enhanced backend in 2.0; native-KRE reporting always on.
     "reportinglabs_enabled": True,
     "logs_retention_days": 30,
+    # Generated scheduled-report file retention (worker-tick pruning).
+    # keep_count: newest files kept per schedule; max_age_days: files older
+    # are pruned; total_cap_bytes: hard disk-use ceiling — reaching it stops
+    # new generation with an admin warning, never deletes files for space.
+    "report_files_keep_count": 30,
+    "report_files_max_age_days": 90,
+    "report_files_total_cap_bytes": 2147483648,
     # Evidence retention defaults (M9 §storage-7): days after an
     # execution finishes before its artifact FILES / its metadata
     # row expire. 0 = keep forever. Projects may override per-key.
@@ -89,6 +96,15 @@ DEFAULTS = {
     "git_export_repo": "",
     "git_export_credential_ref": "",
     "git_export_ref": "main",
+    # PostgreSQL migration target metadata. The password itself is never
+    # stored here; it lives in SecretRef postgresql-target. These settings
+    # describe only the administrator-configured migration destination.
+    "pg_target_host": "",
+    "pg_target_port": 5432,
+    "pg_target_database": "",
+    "pg_target_username": "",
+    "pg_target_sslmode": "require",
+    "pg_target_sslrootcert": "",
 }
 
 
@@ -96,7 +112,7 @@ def get(key, default=None):
     row = db.session.get(Setting, key)
     if row is None:
         return DEFAULTS.get(key, default)
-    return json.loads(row.value)
+    return _decode_setting(key, row.value)
 
 
 def set(key, value) -> None:  # noqa: A001 - deliberate settings API name
@@ -111,8 +127,28 @@ def all_settings() -> dict:
     """All settings with schema defaults applied (read-only snapshot)."""
     merged = dict(DEFAULTS)
     for row in Setting.query.all():
-        merged[row.key] = json.loads(row.value)
+        merged[row.key] = _decode_setting(row.key, row.value)
     return merged
+
+
+def _decode_setting(key: str, raw: str):
+    """Decode one stored settings value.
+
+    Every value is JSON per the store contract. Exactly one exception is
+    tolerated: pre-repair PostgreSQL migration builds wrote the
+    ``pg_migration_operation`` marker as a bare hex token without JSON
+    encoding. That row is target-only bookkeeping produced by the
+    migration copy itself — accepting its raw form lets already-migrated
+    installations boot and recover instead of crashing every request.
+    Any other undecodable value still raises, so genuine settings
+    corruption is never silently masked.
+    """
+    try:
+        return json.loads(raw)
+    except (ValueError, TypeError):
+        if key == "pg_migration_operation":
+            return raw
+        raise
 
 
 def update(values: dict) -> None:

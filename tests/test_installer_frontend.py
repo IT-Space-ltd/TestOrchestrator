@@ -114,3 +114,54 @@ def test_web_env_written_with_buildbot_wiring(tmp_path):
             if l.startswith("TO_SECRET_KEY=")][0]
     assert key1 == key2
     assert oct((cfg / "web.env").stat().st_mode & 0o777) == "0o640"
+
+
+def test_web_env_preserves_operator_additions_on_rerun(tmp_path):
+    """Reinstall/upgrade must not silently discard administrator-added
+    environment lines (e.g. SSL_CERT_FILE for custom CA trust) — generated
+    keys refresh, operator keys survive. Regression: acceptance finding —
+    custom CA trust disappeared on reinstall."""
+    cfg = tmp_path / "config"; cfg.mkdir()
+    data = tmp_path / "data"
+    inst._write_web_env(cfg, data)
+    env_file = cfg / "web.env"
+    env_file.write_text(env_file.read_text()
+                        + "SSL_CERT_FILE=/etc/ssl/acceptance-ca.pem\n"
+                        + "REQUESTS_CA_BUNDLE=/etc/ssl/acceptance-ca.pem\n")
+    inst._write_web_env(cfg, data)
+    second = env_file.read_text()
+    assert "SSL_CERT_FILE=/etc/ssl/acceptance-ca.pem" in second
+    assert "REQUESTS_CA_BUNDLE=/etc/ssl/acceptance-ca.pem" in second
+    # generated keys still regenerate coherently (not blindly preserved):
+    assert f"TO_INSTANCE_DIR={data}" in second
+    assert "TO_BUILDBOT_ENDPOINT=http://127.0.0.1:8010" in second
+
+
+def test_web_env_preserves_pb_port_choice_on_rerun(tmp_path):
+    """TO_BUILDBOT_PB_PORT is a first-boot seed: once an install carries a
+    non-default value, rewriting it to the hardcoded default makes the
+    generated file lie about the provisioned master. Preserve the existing
+    per-install value on rerun."""
+    cfg = tmp_path / "config"; cfg.mkdir()
+    data = tmp_path / "data"
+    inst._write_web_env(cfg, data)
+    env_file = cfg / "web.env"
+    env_file.write_text(env_file.read_text().replace(
+        "TO_BUILDBOT_PB_PORT=9989", "TO_BUILDBOT_PB_PORT=19989"))
+    inst._write_web_env(cfg, data)
+    second = env_file.read_text()
+    assert "TO_BUILDBOT_PB_PORT=19989" in second
+    assert "TO_BUILDBOT_PB_PORT=9989" not in second
+
+
+def test_web_env_generated_keys_refresh_to_new_paths(tmp_path):
+    """The inverse guarantee: installer-generated path keys must follow the
+    CURRENT invocation — stale paths must not survive a relocation install."""
+    cfg = tmp_path / "config"; cfg.mkdir()
+    data = tmp_path / "data"
+    inst._write_web_env(cfg, data)
+    data2 = tmp_path / "data-relocated"
+    inst._write_web_env(cfg, data2)
+    second = (cfg / "web.env").read_text()
+    lines = dict(l.split("=", 1) for l in second.splitlines() if "=" in l)
+    assert lines["TO_INSTANCE_DIR"] == str(data2)

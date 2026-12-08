@@ -116,8 +116,10 @@ def checks_for(rt, project) -> list:
                 "(probe evidence)"))
 
     if kind == "cypress":
-        out.append(("plugin",
-                    probe.get("cypress_binary", "ok") == "ok",
+        cb = probe.get("cypress_binary", "")
+        plugin_ok = (not cb) or cb.startswith("ok") or \
+            cb.startswith("unverified")
+        out.append(("plugin", plugin_ok,
                     "Cypress binary not available to the worker "
                     "account"))
 

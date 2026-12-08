@@ -18,8 +18,8 @@ from testorchestrator.dispatch import (_install_licenses_local,
                                        _resolve_license_secrets,
                                        _stage_license_pack,
                                        DispatchError)
-from testorchestrator.execution import (Execution, RuntimeConnection,
-                                        SecretRef)
+from testorchestrator.execution import (Execution, Runner,
+                                        RuntimeConnection, SecretRef)
 from testorchestrator.extensions import db
 from testorchestrator.secrets_store import (store_secret,
                                             update_secret_scope)
@@ -60,6 +60,8 @@ class TestGate:
 
     def test_offline_validates_managed_refs(self, app):
         with app.app_context():
+            db.session.add(Runner(id="rn1", name="rn1"))
+            db.session.flush()
             db.session.add(_rt(mode="offline",
                                refs='["missing-lic"]'))
             db.session.commit()
@@ -181,6 +183,8 @@ class TestResolveSecrets:
         with app.app_context():
             os.environ["TO_SECRET_KEY_FILE"] = os.path.join(
                 app.instance_path, "s.key")
+            db.session.add(Runner(id="rn1", name="rn1"))
+            db.session.flush()
             db.session.add(_rt(mode="offline", refs='["lic1"]'))
             store_secret(app, "lic1", "license", "LIC-BODY")
             update_secret_scope("lic1", {
@@ -197,6 +201,8 @@ class TestResolveSecrets:
         with app.app_context():
             os.environ["TO_SECRET_KEY_FILE"] = os.path.join(
                 app.instance_path, "s.key")
+            db.session.add(Runner(id="rn1", name="rn1"))
+            db.session.flush()
             db.session.add(_rt(mode="offline", refs='["lic1"]'))
             store_secret(app, "lic1", "license", "LIC-BODY")
             update_secret_scope("lic1", {

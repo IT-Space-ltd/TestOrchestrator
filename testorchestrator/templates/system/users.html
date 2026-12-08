@@ -3,6 +3,8 @@
 {% block content_class %}wide{% endblock %}
 {% block content %}
 <h1>System &rarr; Users</h1>
+<p><a class="button secondary" href="{{ url_for('directory.pick') }}">Add from connected directory</a>
+   <small class="muted">import users from a configured SSO directory (SCIM), with role and project assignment</small></p>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}
   <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>

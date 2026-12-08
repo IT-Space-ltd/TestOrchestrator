@@ -241,7 +241,7 @@ def test_bad_replacement_keeps_last_good(frontend, app, caplog):
                 "key material leaked into logs"
         finally:
             fc.write_bytes(saved)
-    fh.stop()
+            fh.stop()
 
 
 def test_cold_start_invalid_tls_material(frontend, app):
@@ -289,3 +289,19 @@ def test_server_header_masked(frontend, app):
         assert "Cheroot" not in server
     finally:
         fh.stop()
+
+
+def test_migration_does_not_disable_frontend_logger(app):
+    """Migration logging setup must not disable already-imported product
+    loggers — fileConfig's default disable_existing_loggers=True otherwise
+    silences cert-reload diagnostics after any migration run."""
+    import logging
+    from pathlib import Path
+    import testorchestrator.frontend as frontend
+
+    migr = str(Path(__file__).resolve().parent.parent / "migrations")
+    with app.app_context():
+        from flask_migrate import stamp, upgrade
+        stamp(directory=migr, revision="head")
+        upgrade(directory=migr)
+    assert not logging.getLogger(frontend.__name__).disabled

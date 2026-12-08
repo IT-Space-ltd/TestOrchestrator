@@ -31,7 +31,21 @@ from pathlib import Path
 import pytest
 
 
+def _publish(payload):
+    """Atomic publication: a partially written collect.json is never
+    visible to the ingestion side — the final file appears only when
+    the document is complete."""
+    import os
+    Path("Reports").mkdir(exist_ok=True)
+    tmp = Path("Reports/collect.json.tmp")
+    tmp.write_text(json.dumps(payload))
+    os.replace(tmp, "Reports/collect.json")
+
+
 class _Collect:
+    def __init__(self):
+        self._items = []
+
     def pytest_collection_finish(self, session):
         items = []
         for it in session.items:
@@ -56,12 +70,19 @@ class _Collect:
                 "tags": markers,
                 "lineno": getattr(it, "lineno", None) or 0,
                 "warnings": ""})
-        Path("Reports").mkdir(exist_ok=True)
-        Path("Reports/collect.json").write_text(json.dumps({
+        self._items = items
+
+    def pytest_sessionfinish(self, session, exitstatus):
+        # complete is true ONLY for an authoritative collection outcome
+        # (0 = tests collected, 5 = legitimately no tests). Collection
+        # errors/interruption publish without completion evidence —
+        # ingestion must preserve inventory on those.
+        _publish({
             "framework": "pytest",
-            "items": items,
+            "complete": exitstatus in (0, 5),
+            "items": self._items,
             "warnings": [],
-        }))
+        })
 
 
 if __name__ == "__main__":
@@ -98,6 +119,17 @@ def _walk(suite, parent=""):
         yield from _walk(sub, suite.name)
 
 
+def _publish(payload):
+    """Atomic publication: a partially written collect.json is never
+    visible to the ingestion side — the final file appears only when
+    the document is complete."""
+    import os
+    Path("Reports").mkdir(exist_ok=True)
+    tmp = Path("Reports/collect.json.tmp")
+    tmp.write_text(json.dumps(payload))
+    os.replace(tmp, "Reports/collect.json")
+
+
 def main():
     from robot.api import TestSuite
     roots = sys.argv[1:] or ["."]
@@ -114,10 +146,11 @@ def main():
                 else "", "tags": [], "warnings": ""})
         except Exception as exc:
             warnings.append(f"{root}: {exc}")
-    Path("Reports").mkdir(exist_ok=True)
-    Path("Reports/collect.json").write_text(json.dumps(
-        {"framework": "robot", "items": items,
-         "warnings": warnings}))
+    # authoritative completion requires every root parsed — a root
+    # that failed to parse means missing inventory, and treating the
+    # result as complete could wrongly retire those rows.
+    _publish({"framework": "robot", "complete": not warnings,
+              "items": items, "warnings": warnings})
 
 
 if __name__ == "__main__":
@@ -130,6 +163,17 @@ localized keywords, Rules, outlines and examples expansion with
 the runner's own parser."""
 import json, subprocess, sys
 from pathlib import Path
+
+
+def _publish(payload):
+    """Atomic publication: a partially written collect.json is never
+    visible to the ingestion side — the final file appears only when
+    the document is complete."""
+    import os
+    Path("Reports").mkdir(exist_ok=True)
+    tmp = Path("Reports/collect.json.tmp")
+    tmp.write_text(json.dumps(payload))
+    os.replace(tmp, "Reports/collect.json")
 
 
 def main():
@@ -171,10 +215,12 @@ def main():
     if out.returncode not in (0, 1):
         warnings.append(f"behave rc={out.returncode}: "
                         f"{out.stderr[-300:]}")
-    Path("Reports").mkdir(exist_ok=True)
-    Path("Reports/collect.json").write_text(json.dumps(
-        {"framework": "behave", "items": items,
-         "warnings": warnings}))
+    # authoritative completion: behave's own parser ran to completion
+    # (rc 0/1 per dry-run semantics) and its JSON output parsed.
+    complete = out.returncode in (0, 1) and not any(
+        w.startswith("behave json parse") for w in warnings)
+    _publish({"framework": "behave", "complete": complete,
+              "items": items, "warnings": warnings})
 
 
 if __name__ == "__main__":
@@ -187,6 +233,17 @@ emits exe-qualified exact selectors: node_id = '<exe>||Suite.Test'.
 Disabled and parametrized instances are surfaced verbatim."""
 import glob, json, subprocess, sys
 from pathlib import Path
+
+
+def _publish(payload):
+    """Atomic publication: a partially written collect.json is never
+    visible to the ingestion side — the final file appears only when
+    the document is complete."""
+    import os
+    Path("Reports").mkdir(exist_ok=True)
+    tmp = Path("Reports/collect.json.tmp")
+    tmp.write_text(json.dumps(payload))
+    os.replace(tmp, "Reports/collect.json")
 
 
 def main():
@@ -243,10 +300,8 @@ def main():
                     "granularity": "test", "parent": suite,
                     "tags": ["disabled"] if disabled else [],
                     "warnings": ""})
-    Path("Reports").mkdir(exist_ok=True)
-    Path("Reports/collect.json").write_text(json.dumps(
-        {"framework": "gtest", "items": items,
-         "warnings": warnings}))
+    _publish({"framework": "gtest", "complete": not warnings,
+              "items": items, "warnings": warnings})
 
 
 if __name__ == "__main__":
@@ -258,6 +313,14 @@ PLAYWRIGHT_COLLECT = r'''// Playwright native collector (node) — `playwright t
 // parameterized instances with the framework's own collector.
 const { execFileSync } = require("child_process");
 const fs = require("fs");
+
+// Atomic publication: collect.json appears only as a complete document —
+// a partial write is never visible to ingestion.
+function publish(payload) {
+  fs.mkdirSync("Reports", { recursive: true });
+  fs.writeFileSync("Reports/collect.json.tmp", JSON.stringify(payload));
+  fs.renameSync("Reports/collect.json.tmp", "Reports/collect.json");
+}
 // win32: npx resolves to npx.cmd, and Node >=20.12 refuses to exec
 // batch files directly (EINVAL without shell:true). Collect skips the
 // deps step by design, so resolve the staged node_modules CLI
@@ -311,14 +374,11 @@ try {
            .filter(Boolean).join(" > "));
   };
   for (const s of doc.suites || []) walk(s, "");
-  fs.mkdirSync("Reports", { recursive: true });
-  fs.writeFileSync("Reports/collect.json", JSON.stringify(
-    { framework: "playwright", items, warnings: [] }));
+  publish({ framework: "playwright", complete: true,
+    items, warnings: [] });
 } catch (e) {
-  fs.mkdirSync("Reports", { recursive: true });
-  fs.writeFileSync("Reports/collect.json", JSON.stringify({
-    framework: "playwright", items: [],
-    warnings: [`playwright --list failed: ${e.message}`] }));
+  publish({ framework: "playwright", complete: false, items: [],
+    warnings: [`playwright --list failed: ${e.message}`] });
 }
 '''
 
@@ -360,9 +420,15 @@ const toRel = (p) => {
 const warnings = [];
 let items = [];
 function emit() {
+  // complete only when enumeration is authoritative: the fallback
+  // (--collectTests unsupported) degrades to file-level inventory —
+  // test-level rows would be missing, so retirement must not follow;
+  // a failed collection likewise. Both surface as warnings.
   fs.mkdirSync("Reports", { recursive: true });
-  fs.writeFileSync("Reports/collect.json",
-    JSON.stringify({ framework: "jest", items, warnings }));
+  fs.writeFileSync("Reports/collect.json.tmp",
+    JSON.stringify({ framework: "jest",
+      complete: warnings.length === 0, items, warnings }));
+  fs.renameSync("Reports/collect.json.tmp", "Reports/collect.json");
 }
 let out = "";
 try {

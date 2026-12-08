@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block content %}
+<p><a class="muted" href="{{ url_for('portal.project_detail', project_id=project.id, tab='test', subtab='collections') }}">&larr; {{ project.name }} — Test Collections</a></p>
+<h2>{{ coll.name }} <span class="badge accent">product collection</span></h2>
+{% if coll.description %}<p class="muted">{{ coll.description }}</p>{% endif %}
+<p class="muted"><small>Run mode: {{ coll.run_mode }} · created {{ coll.created_at|localdate }} by {{ coll.created_by or '—' }}</small></p>
+
+<section class="card">
+  <h3>Members (execution order)</h3>
+  <table class="data-table">
+    <thead><tr><th>#</th><th>Member</th><th>Kind</th>{% if can_edit %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td>{% if r.missing %}<span class="badge warn">{{ r.label }}</span>{% else %}{{ r.label }}{% endif %}</td>
+        <td><span class="badge {{ 'muted' if r.kind == 'repo' }}">{{ r.kind }}</span></td>
+        {% if can_edit %}
+        <td class="nowrap">
+          {% if not loop.first %}<form method="post" class="inline"
+            action="{{ url_for('portal.collection_move_entry', coll_id=coll.id, entry_id=r.entry.id) }}">{{ plain_form.csrf_token }}<input type="hidden" name="direction" value="up"><button class="button ghost sm" type="submit" aria-label="Move up">&uarr;</button></form>{% endif %}
+          {% if not loop.last %}<form method="post" class="inline"
+            action="{{ url_for('portal.collection_move_entry', coll_id=coll.id, entry_id=r.entry.id) }}">{{ plain_form.csrf_token }}<input type="hidden" name="direction" value="down"><button class="button ghost sm" type="submit" aria-label="Move down">&darr;</button></form>{% endif %}
+          <form method="post" class="inline"
+            action="{{ url_for('portal.collection_remove_entry', coll_id=coll.id, entry_id=r.entry.id) }}">{{ plain_form.csrf_token }}<button class="button ghost sm danger" type="submit">Remove</button></form>
+        </td>
+        {% endif %}
+      </tr>
+      {% else %}
+      <tr><td colspan="4" class="muted">No members yet — add suites below.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if can_edit %}
+  <form method="post" action="{{ url_for('portal.collection_add_entry', coll_id=coll.id) }}" class="inline-form">
+    {{ plain_form.csrf_token }}
+    <label>Add suite
+      <select name="suite_id" required>
+        {% for s in suites %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit" class="button sm">Add</button>
+  </form>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h3>Run collection</h3>
+  {% if rows %}
+  <form method="post" action="{{ url_for('portal.collection_run', coll_id=coll.id) }}">
+    {{ plain_form.csrf_token }}
+    <p class="muted">Every member is dispatched in entry order through the
+    standard execution queue — members appear below and in execution
+    history like any other run.</p>
+    <button type="submit" class="button primary">Run all members</button>
+  </form>
+  {% else %}
+  <p class="muted">Add members before running this collection.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h3>Member executions</h3>
+  {% if recent_executions %}
+  <table class="data-table">
+    <thead><tr><th>Execution</th><th>State</th><th>Outcome</th><th>Created</th></tr></thead>
+    <tbody>
+    {% for ex in recent_executions %}
+      <tr>
+        <td><a href="{{ url_for('portal.execution_detail', execution_id=ex.id) }}">{{ ex.id[:12] }}</a></td>
+        <td>{{ ex.state.value if ex.state else ex.state }}</td>
+        <td>{{ ex.outcome.value if ex.outcome else '—' }}</td>
+        <td>{{ ex.created_at.strftime('%Y-%m-%d %H:%M') if ex.created_at else '' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No runs of this collection yet.</p>
+  {% endif %}
+</section>
+
+{% if can_edit %}
+<details class="danger-zone"><summary>Danger zone</summary>
+  <form method="post" action="{{ url_for('portal.collection_delete', coll_id=coll.id) }}"
+        data-confirm="Delete this collection? Membership is lost; past executions are kept.">
+    {{ plain_form.csrf_token }}
+    <button type="submit" class="button danger">Delete collection</button>
+  </form>
+</details>
+{% endif %}
+{% endblock %}

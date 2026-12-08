@@ -1,5 +1,6 @@
 """Browser-level licensing flows — live app + chromium."""
 import base64, json, threading
+import os
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey)
@@ -54,7 +55,7 @@ def live(tmp_path_factory):
 def pg(live):
     url, _ = live
     with sync_playwright() as p:
-        b = p.chromium.launch(headless=True)
+        b = getattr(p, os.environ.get('TO_BROWSER', 'chromium')).launch(headless=True)
         page = b.new_page()
         yield url, page
         b.close()

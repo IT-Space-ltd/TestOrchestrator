@@ -10,9 +10,16 @@ versions, and the exact requirement text this implements).
 
 | mode | invocation | credential requirement |
 |---|---|---|
-| `online` (default) | `-apiKey=<secret>` against admin.katalon.com | `credential_ref` or legacy `credential_file` REQUIRED |
-| `offline` | NO `-apiKey`; KRE verifies .lic files under the execution account's `~/.katalon/license` on every run | managed `license_refs` (license-kind secrets) OR operator-placed .lic files |
-| `private` | `-apiKey=<secret>` + `-serverUrl=<url>` (KRE v8.3.5+) | credential REQUIRED **and** `license_server_url` REQUIRED |
+| `online` (default) | `apiKey=<secret>` in per-run `console.properties` against admin.katalon.com | `credential_ref` or legacy `credential_file` REQUIRED |
+| `offline` | NO API key; KRE verifies .lic files under the execution account's `~/.katalon/license` on every run | managed `license_refs` (license-kind secrets) OR operator-placed .lic files |
+| `private` | `apiKey=<secret>` in per-run `console.properties` + `-serverUrl=<url>` (KRE v8.3.5+) | credential REQUIRED **and** `license_server_url` REQUIRED |
+
+For online/private modes the API key is not emitted as `-apiKey` argv:
+Katalon records launcher argv into `.metadata/.log`. The per-run
+properties file and Eclipse data workspace are confined to a private
+execution directory and removed after engine exit; the bounded residual
+exposure window and hard-kill backstop are documented in
+`docs/integration-contracts.md`.
 
 Existing runtimes keep `online` — their behaviour is identical to
 the pre-change gate. An unrecognised value is gated as `online`

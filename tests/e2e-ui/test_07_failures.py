@@ -16,8 +16,9 @@ VM_HOST = os.environ.get("TO_VM_HOST", "10.97.0.121")
 def test_register_licfail_runtime(admin_page):
     """KRE runtime pointing at the license-fail fixture, registered
     through the UI like any other runtime."""
-    _register_runtime(admin_page, "kre-licfail", "kre", "vm-worker",
-                      "/opt/fake-kre/katalonc-licfail", "")
+    _register_runtime(admin_page, "kre-licfail-offline", "kre", "vm-worker",
+                      "/opt/fake-kre/katalonc-licfail", "",
+                      licensing_mode="offline")
 
 
 def test_failing_case_reports_failure(admin_page):
@@ -32,7 +33,7 @@ def test_failing_case_reports_failure(admin_page):
 def test_license_failure_kind(admin_page):
     """The lic-fail KRE runtime exits with a license error — the run
     must classify and display the license failure kind."""
-    eid = _dispatch(admin_page, "TS1", "kre-licfail")
+    eid = _dispatch(admin_page, "TS1", "kre-licfail-offline")
     body = _exec_outcome(admin_page, eid, r"failed|completed")
     assert "failed" in body.lower()
     assert re.search(r"licen[cs]e", body, re.I), \

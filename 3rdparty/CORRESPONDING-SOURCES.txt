@@ -1,5 +1,5 @@
 Corresponding sources — third-party components bundled with
-TestOrchestrator 2.5.0
+TestOrchestrator 2.8.0
 =================================================================
 
 All components below are shipped as UNMODIFIED upstream builds
@@ -11,7 +11,9 @@ GPL-2.0 / LGPL-2.1+ components — corresponding source offer
 buildbot          4.3.0    GPL-2.0    https://github.com/buildbot/buildbot  (tag v4.3.0; PyPI: buildbot)
 buildbot-worker   4.3.0    GPL-2.0    https://github.com/buildbot/buildbot  (tag v4.3.0; PyPI: buildbot-worker)
 buildbot-www      4.3.0    GPL-2.0    https://github.com/buildbot/buildbot  (tag v4.3.0; PyPI: buildbot-www)
-paramiko          2.12.0   LGPL-2.1+  https://github.com/paramiko/paramiko  (tag v2.12.0; PyPI: paramiko)
+paramiko          3.5.1    LGPL-2.1+  https://github.com/paramiko/paramiko  (tag v3.5.1; PyPI: paramiko)
+fpdf2             2.9.0    LGPL-3.0-only  https://github.com/py-pdf/fpdf2  (tag 2.9.0; PyPI: fpdf2)
+ldap3             2.9.1    LGPL-3.0-only  https://github.com/cannatag/ldap3  (tag v2.9.1; PyPI: ldap3)
 
 ACCOMPANYING SOURCE: the corresponding source for the components
 above is distributed together with the binaries in the archive
@@ -19,7 +21,10 @@ TestOrchestrator-Buildbot-Sources-<ver>.tar.gz — beside the
 controller package, inside the package at packaging/windows/, and
 next to the offline Windows worker installer download in the Admin
 UI. The archive contains the exact upstream sdists plus the build
-and installation scripts that produce the shipped artifacts.
+and installation scripts that produce the shipped artifacts. For fpdf2 and ldap3, the
+exact unmodified PyPI source archives are also shipped in
+3rdparty/corresponding-sources/ (fpdf2-2.9.0.tar.gz, ldap3-2.9.1.tar.gz)
+inside the application installers.
 
 WRITTEN OFFER: for any copy received without that archive, complete
 corresponding machine-readable source for the components above is
@@ -62,6 +67,13 @@ unidiff           0.7.5+   MIT                 PyPI: unidiff
 cbor2             6.3.0    MIT                 PyPI: cbor2
 cheroot           11.1.2   BSD-3-Clause        PyPI: cheroot
 waitress          3.0.2    ZPL-2.1             PyPI: waitress
+Pillow            13.0.0   MIT-CMU             PyPI: pillow
+fonttools         4.68.0   MIT                 PyPI: fonttools
+python-docx       1.2.0    MIT                 PyPI: python-docx
+lxml              6.1.3    BSD-3-Clause        PyPI: lxml
+openpyxl          3.1.5    MIT                 PyPI: openpyxl
+et-xmlfile        2.0.0    MIT                 PyPI: et-xmlfile
+packaging         26.3     Apache-2.0/BSD-2    PyPI: packaging
 
 NOTE — the master dependency set above is from buildbot 4.3.0
 METADATA; wheels marked (pinned) resolve at staging time — amend this

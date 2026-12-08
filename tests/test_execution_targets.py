@@ -13,7 +13,7 @@
 import json
 
 from testorchestrator.execution import (Execution, ExecutionState,
-                                        Runner, RuntimeConnection)
+                                        Project, Runner, RuntimeConnection)
 from testorchestrator.extensions import db
 from testorchestrator.secrets_store import read_secret
 
@@ -106,7 +106,9 @@ def test_toggle_and_remove_semantics(app, client):
         db.session.commit()
     # A live execution also blocks removal — nothing is abandoned.
     with app.app_context():
-        ex = Execution(project_id="p", state=ExecutionState.DISPATCHED,
+        prj = Project(name="live-project")
+        db.session.add(prj); db.session.flush()
+        ex = Execution(project_id=prj.id, state=ExecutionState.DISPATCHED,
                        runner_id=rid, created_by="t")
         db.session.add(ex)
         db.session.commit()
@@ -223,6 +225,27 @@ def test_approve_hostkey_pins_displayed_fingerprint(app, client,
     with app.app_context():
         assert db.session.get(Runner, rid).ssh_host_key_fingerprint \
             == ""
+
+
+def test_runner_edit_syncs_buildbot_capacity(app, client, monkeypatch):
+    login(client, "admin")
+    with app.app_context():
+        r = Runner(name="cap-edit", target_type="buildbot-worker",
+                   connection_mode="remote", os_arch="windows/amd64",
+                   max_slots=1)
+        db.session.add(r)
+        db.session.commit()
+        rid = r.id
+    calls = []
+    from testorchestrator import buildbot_cfg
+    monkeypatch.setattr(buildbot_cfg, "sync",
+                        lambda: calls.append(1) or {})
+    resp = client.post(f"/system/runners/{rid}/edit", data={
+        "name": "cap-edit", "description": "",
+        "os_arch": "windows/amd64", "max_slots": "2",
+        "max_procs": "", "license_slots": ""}, follow_redirects=True)
+    assert resp.status_code == 200
+    assert calls, "capacity edits must reach the Buildbot master config"
 
 
 def test_ssh_identity_edit_requires_reapproval(app, client,

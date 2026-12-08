@@ -9,6 +9,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: sensitive-data reachability guard
+        run: |
+          if git rev-list --objects HEAD | grep -qE '784e3a1a4b9c8df3a6f2033531f6f2385711fcef|fe9ac2845eca6fe6da8a63cd096d9cf9e24ece10'; then
+            echo "FAIL: incident-2026-12-01 sensitive blobs reachable from this commit" >&2; exit 1
+          fi
+          if git ls-files | grep -qE 'owner-incident-2026-12-01/testorchestrator-preserved'; then
+            echo "FAIL: sensitive database evidence paths tracked" >&2; exit 1
+          fi
+          echo "sensitive-data reachability check passed"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

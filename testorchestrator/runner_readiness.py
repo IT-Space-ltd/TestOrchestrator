@@ -140,7 +140,12 @@ def submit(runtime, app_url: str = "",
         builder = buildbot_cfg.builder_for(runner)
         brid = adapter.submit(
             builder, rid,
-            {"exec_spec": BuildbotAdapter.encode_props(spec)})
+            {"exec_spec": BuildbotAdapter.encode_props(spec),
+             # Buildbot may collapse queued requests only within this
+             # logical runtime scope; probes for distinct runtimes are
+             # independent measurements and must never supersede one
+             # another merely because they share a builder.
+             "to_probe_runtime_id": str(runtime.id)})
     except Exception as exc:
         return False, f"readiness submission failed: {exc}"
     runtime.last_diagnostic = json.dumps(
@@ -176,9 +181,25 @@ def _summarize(probe: dict, kind: str) -> str:
         problems.append("configured executable cannot run the "
                         "npx-style invocation dispatch uses — " +
                         ei.split("—", 1)[-1].strip()[:160])
-    if kind == "cypress" and probe.get("cypress_binary", "ok") != "ok":
-        problems.append("Cypress binary not available to the worker "
-                        "account")
+    if kind == "cypress":
+        cb = probe.get("cypress_binary", "")
+        # Missing at probe time means the project package has not been
+        # installed yet; like playwright's browser check, that is an
+        # explicitly unverified runtime property — not a false negative
+        # for a target whose run-time npm ci will provide the package.
+        if cb and not cb.startswith("ok") and                 not cb.startswith("unverified"):
+            problems.append("Cypress binary not available to the worker "
+                            "account")
+    if kind == "playwright":
+        pb = probe.get("playwright_browser", "")
+        if pb.startswith("missing-or-incompatible"):
+            detail = pb.split("(", 1)[-1].rstrip(")")
+            problems.append("playwright browser required by the "
+                            "configured execution is missing or "
+                            "incompatible — " + detail)
+        # "unverified" is deliberately NOT a problem and never a
+        # readiness promise: it surfaces verbatim in the versions
+        # summary so the limitation is visible.
     if probe.get("workspace_write") not in (None, "ok"):
         problems.append("workspace not writable for the run account")
     if probe.get("app_url", "").startswith("UNREACHABLE"):
@@ -264,7 +285,8 @@ def _summarize(probe: dict, kind: str) -> str:
     else:
         versions = ", ".join(
             f"{k}={v}" for k, v in probe.items()
-            if k in ("node", "npx", kind)
+            if k in ("node", "npx", kind, "playwright_browser",
+                   "cypress_binary")
             and not v.startswith("missing"))
     verdict = "ready" if not problems else "not ready"
     parts = [f"{kind} readiness: {verdict}"]
@@ -273,6 +295,11 @@ def _summarize(probe: dict, kind: str) -> str:
     if problems:
         parts.append("; ".join(problems))
     return " — ".join(parts)
+
+
+
+def rt_is_framework(runtime) -> bool:
+    return (runtime.runtime_kind or "kre") != "kre"
 
 
 def poll(runtime) -> bool:
@@ -287,6 +314,34 @@ def poll(runtime) -> bool:
         return False
     if not br.get("complete"):
         return False
+    # Buildbot results: SUCCESS=0 WARNINGS=1 FAILURE=2 SKIPPED=3
+    # EXCEPTION=4 RETRY=5 CANCELLED=6. Results >= SKIPPED mean the probe
+    # never executed authoritatively — typically superseded/collapsed
+    # when a newer probe for the same runtime was submitted before a
+    # worker picked the older one up (observed live: re-probe rounds
+    # mass-skipped the backlog; the skips were consumed as "finished
+    # with no markers" and misclassified healthy targets as
+    # target-unavailable). An inconclusive build authorizes nothing:
+    # keep the pending record so a later settlement or re-probe
+    # reconciles, and leave readiness untouched.
+    if br.get("results") is not None and br.get("results", 0) >= 3:
+        # Inconclusive — the probe never executed. Settlement must not
+        # strand the runtime in 'checking' forever: consume the pending
+        # record, return readiness to a resubmittable non-condemning
+        # state and say why. Nothing was measured, so no negative
+        # classification is authorized; a replacement probe settles
+        # independently (pending() only ever tracks the latest brid,
+        # so an older late-completing build cannot overwrite it).
+        runtime.last_diagnostic = (
+            f"{pend['kind']} readiness: probe build superseded or "
+            "cancelled before execution — nothing was measured; "
+            "re-probe to check this target")
+        if rt_is_framework(runtime) and \
+                runtime.readiness_state == "checking":
+            runtime.readiness_state = "not-checked"
+        db.session.commit()
+        buildbot_cfg.clear_staging(pend["rid"])
+        return True
     # Collect markers: step log over the API + the uploaded probe.txt.
     text = ""
     try:

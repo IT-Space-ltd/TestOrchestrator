@@ -25,3 +25,7 @@ packaging/windows/bb-worker-payload/
 packaging/windows/TestOrchestrator-Buildbot-Sources-*.tar.gz
 packaging/windows/TestOrchestrator-Buildbot-Worker-*.tar.gz
 3rdparty/python/
+
+# local evidence backup copies that are themselves git working trees;
+# preserve them as archives rather than accidental gitlinks
+evidence/**/fixture-provenance/product-bound-ui-repo-*/

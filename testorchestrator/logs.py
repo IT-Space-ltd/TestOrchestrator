@@ -129,9 +129,10 @@ def query(filters: dict):
         q = q.filter_by(correlation_id=v)
     if v := filters.get("q"):
         q = q.filter(OperationalLog.message.contains(v))
+    from .dbcompat import datetime_bound
     if v := filters.get("since"):
-        q = q.filter(OperationalLog.occurred_at >= v)
+        q = q.filter(OperationalLog.occurred_at >= datetime_bound(v))
     if v := filters.get("until"):
-        q = q.filter(OperationalLog.occurred_at <= v)
+        q = q.filter(OperationalLog.occurred_at <= datetime_bound(v))
     return q.order_by(OperationalLog.occurred_at.desc(),
                       OperationalLog.id.desc())

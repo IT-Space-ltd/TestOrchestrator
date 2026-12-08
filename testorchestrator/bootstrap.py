@@ -157,6 +157,35 @@ def install_gates(app) -> None:
         if request.endpoint == "static":
             return None
 
+        # Maintenance write coordination: settings restore and PostgreSQL
+        # migration both use the maintenance flag. Reads remain available,
+        # but mutating portal/API calls are refused so workers, ingestion and
+        # interactive edits cannot race the protected operation. The control
+        # endpoints for those operations remain reachable; login/logout stay
+        # usable so the administrator can recover an expired session.
+        try:
+            from .backup import maintenance_active
+            if (maintenance_active(current_app._get_current_object())
+                    and request.method not in {"GET", "HEAD", "OPTIONS"}):
+                allowed = {
+                    "auth.login", "auth.logout",
+                    "system.database_pg_save", "system.database_pg_test",
+                    "system.database_pg_initialize", "system.database_pg_migrate",
+                    "system.database_pg_activate", "system.database_pg_abandon",
+                }
+                endpoint = request.endpoint or ""
+                if endpoint not in allowed and not endpoint.startswith(
+                        "system.backup_restore"):
+                    if request.path.startswith("/api/"):
+                        from flask import jsonify
+                        return jsonify(
+                            error="maintenance",
+                            message="application writes are suspended for maintenance"), 503
+                    return ("Application writes are suspended while database "
+                            "maintenance is in progress."), 503
+        except Exception:
+            pass  # pre-migration instance: normal schema error path applies
+
         ensure_bootstrap_admin()
         try:
             from .secrets_store import (

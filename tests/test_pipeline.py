@@ -436,14 +436,18 @@ def test_binding_validation_error_preserves_checkbox(client, login_as, app):
 
 def test_runtime_credential_reaches_invocation_redacted(
         app, pipeline_env, tmp_path):
-    """A configured runtime credential reaches the KRE invocation as
-    -apiKey= and is scrubbed from argv log AND captured stdout —
-    the plaintext never lands in evidence."""
+    """A configured runtime credential reaches KRE through
+    console.properties, never -apiKey argv, and is scrubbed from the
+    invocation record AND captured stdout — plaintext not in evidence."""
     from flask import current_app
     from testorchestrator import secrets_store
     secret = "e2e9f1a2-0000-4abc-9def-0123456789ab"
     exe = tmp_path / "echo-kre"
-    exe.write_text('#!/usr/bin/env bash\necho "argv: $@"\nexit 0\n')
+    exe.write_text('#!/usr/bin/env bash\n'
+                   'echo "argv: $@"\n'
+                   'for a in "$@"; do case "$a" in -propertiesFile=*) '
+                   'p=${a#-propertiesFile=};; esac; done\n'
+                   'echo "prop: $(cat "$p" 2>/dev/null)"\nexit 0\n')
     exe.chmod(0o755)
     with app.app_context():
         secrets_store.store_secret(current_app, "kre-key", "runtime",
@@ -459,11 +463,41 @@ def test_runtime_credential_reaches_invocation_redacted(
         db.session.refresh(ex)
         ws = Path(ex.workspace_path)
         inv = (ws / "logs" / "kre-invocation.log").read_text()
-        assert "-apiKey=***REDACTED***" in inv
+        assert "-propertiesFile=" in inv
+        assert "-apiKey=" not in inv
         assert secret not in inv
         out = (ws / "logs" / "kre-stdout.log").read_text()
         assert secret not in out
         assert "***REDACTED***" in out
+        assert not list(ws.glob(".to_kre_run.*"))
+
+
+def test_console_properties_invocation_private_workspace(tmp_path):
+    """The local-path invocation rewrites credential delivery to the
+    documented properties mechanism with restrictive per-run storage."""
+    from testorchestrator.adapters import kre as kre_adapter
+    key = "FAKEKEY-TEST-1234"
+    args, secure = kre_adapter.console_properties_invocation(
+        ["katalonc", "-noSplash", "-runMode=console"], key, tmp_path)
+    assert not any(a.startswith("-apiKey") for a in args)
+    prop_arg = args[1]
+    assert prop_arg.startswith("-propertiesFile=")
+    props = Path(prop_arg.split("=", 1)[1])
+    assert args[2] == "-data"
+    data = Path(args[3])
+    assert props.parent == secure and data.parent == secure
+    assert props.read_text().strip() == f"apiKey={key}"
+    assert (secure.stat().st_mode & 0o777) == 0o700
+    assert (props.stat().st_mode & 0o777) == 0o600
+    assert (data.stat().st_mode & 0o777) == 0o700
+    import shutil
+    shutil.rmtree(secure)
+    try:
+        kre_adapter.console_properties_invocation(
+            ["katalonc"], "bad key with spaces", tmp_path)
+        raise AssertionError("invalid token shape accepted")
+    except kre_adapter.KreError:
+        pass
 
 
 def test_unresolvable_runtime_credential_fails_visibly(
@@ -529,29 +563,36 @@ _WRAP = str(Path(__file__).resolve().parent.parent
             / "scripts" / "kre_cred_exec.sh")
 
 
-def _run_wrapper(cred, exe, extra=None):
+def _run_wrapper(cred, exe, extra=None, cwd=None):
     return subprocess.run(
         ["sh", _WRAP, cred, exe] + (extra or []),
-        capture_output=True, text=True, timeout=20)
+        capture_output=True, text=True, timeout=20,
+        cwd=str(cwd) if cwd else None)
 
 
-def test_wrapper_passes_cred_in_argv_to_child(app, tmp_path):
-    """Child receives -apiKey=<value> via argv — the documented process
-    exposure — while its own echoed argv is scrubbed before capture."""
+def test_wrapper_passes_cred_via_properties_not_argv(app, tmp_path):
+    """Child receives the key through console.properties, never argv;
+    even key-bearing output is scrubbed before capture."""
     cred = tmp_path / "c"; cred.write_bytes(b"FAKEKEY-TEST-1234")
     cred.chmod(0o600)
     out = tmp_path / "argv.txt"
     exe = tmp_path / "fake-kre"
-    exe.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@" > "'
-                   + str(out) + '"\necho "ARGV:$*"\n')
+    exe.write_text('#!/usr/bin/env bash\n'
+                   'printf "%s\\n" "$@" > "' + str(out) + '"\n'
+                   'for a in "$@"; do case "$a" in -propertiesFile=*) '
+                   'p=${a#-propertiesFile=};; esac; done\n'
+                   'echo "PROP:$(cat "$p")"\n')
     exe.chmod(0o755)
-    r = _run_wrapper(str(cred), str(exe), ["-runMode=console"])
-    # the child really received the key in argv (file, not stdout)
-    assert "-apiKey=FAKEKEY-TEST-1234" in out.read_text()
-    # but the captured output carries only the scrubbed form
+    r = _run_wrapper(str(cred), str(exe), ["-runMode=console"],
+                     cwd=tmp_path)
+    argv_text = out.read_text()
+    assert "-apiKey=FAKEKEY-TEST-1234" not in argv_text
+    assert "-propertiesFile=" in argv_text
+    assert "-data" in argv_text
     assert "FAKEKEY-TEST-1234" not in r.stdout
     assert "FAKEKEY-TEST-1234" not in r.stderr
-    assert "-apiKey=***REDACTED***" in r.stdout
+    assert "apiKey=***REDACTED***" in r.stdout
+    assert not list(tmp_path.glob(".to_kre_run.*"))
 
 
 def test_wrapper_rejects_bad_files(app, tmp_path):
@@ -580,7 +621,8 @@ def test_wrapper_dir_escape_rejected(app, tmp_path):
     exe = tmp_path/"x"; exe.write_text("#!/bin/sh\n"); exe.chmod(0o755)
     env = dict(os.environ, KRE_CRED_DIR=str(tmp_path/"inner"))
     r = subprocess.run(["sh", _WRAP, str(out), str(exe)],
-                       capture_output=True, text=True, env=env, timeout=20)
+                       capture_output=True, text=True, env=env, timeout=20,
+                       cwd=str(tmp_path))
     assert "outside permitted directory" in r.stderr
 def test_wrapper_rejects_symlink_and_confines_dir(app, tmp_path):
     """Symlink substitution + confinement: a link inside the cred dir
@@ -600,8 +642,36 @@ def test_wrapper_rejects_presupplied_apikey(app, tmp_path):
     cred = tmp_path / "c"; cred.write_bytes(b"FAKEKEY-TEST-1234")
     cred.chmod(0o600)
     exe = tmp_path / "x"; exe.write_text("#!/bin/sh\n"); exe.chmod(0o755)
-    r = _run_wrapper(str(cred), str(exe), ["-apiKey=OTHER"])
+    r = _run_wrapper(str(cred), str(exe), ["-apiKey=OTHER"], cwd=tmp_path)
     assert r.returncode == 3 and "conflicting credential" in r.stderr
+
+
+def test_wrapper_rejects_presupplied_properties_file(app, tmp_path):
+    cred = tmp_path / "c"; cred.write_bytes(b"FAKEKEY-TEST-1234")
+    cred.chmod(0o600)
+    exe = tmp_path / "x"; exe.write_text("#!/bin/sh\n"); exe.chmod(0o755)
+    r = _run_wrapper(str(cred), str(exe), ["-propertiesFile=other"],
+                     cwd=tmp_path)
+    assert r.returncode == 3 and "conflicting properties" in r.stderr
+def test_wrapper_does_not_force_restrictive_umask_on_child(app, tmp_path):
+    """Credential-file creation is restrictive without changing the
+    umask inherited by KRE — shared installations may be group-writable."""
+    cred = tmp_path / "c"; cred.write_bytes(b"FAKEKEY-TEST-1234")
+    cred.chmod(0o600)
+    exe = tmp_path / "umask-kre"
+    exe.write_text('#!/bin/sh\numask\n')
+    exe.chmod(0o755)
+    launcher = tmp_path / "launch.sh"
+    launcher.write_text(
+        '#!/bin/sh\numask 027\nexec sh "' + _WRAP + '" "'
+        + str(cred) + '" "' + str(exe) + '"\n')
+    launcher.chmod(0o755)
+    r = subprocess.run([str(launcher)], capture_output=True, text=True,
+                       cwd=str(tmp_path), timeout=20)
+    assert r.returncode == 0
+    assert r.stdout.strip() == "0027"
+
+
 def test_wrapper_sigterm_kills_child(app, tmp_path):
     """Supervisor lifecycle: SIGTERM on the wrapper terminates the
     child; no orphan remains; exit is not the child's own code."""
@@ -612,7 +682,8 @@ def test_wrapper_sigterm_kills_child(app, tmp_path):
     exe.write_text('#!/usr/bin/env bash\necho started\nsleep 120\n')
     exe.chmod(0o755)
     p = subprocess.Popen(["sh", _WRAP, str(cred), str(exe)],
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         cwd=str(tmp_path))
     time.sleep(1.0)
     # find the fake child
     kids = subprocess.check_output(
@@ -624,6 +695,7 @@ def test_wrapper_sigterm_kills_child(app, tmp_path):
     except subprocess.TimeoutExpired:
         p.kill(); pytest.fail("wrapper did not exit on SIGTERM")
     time.sleep(0.5)
+    assert not list(tmp_path.glob(".to_kre_run.*"))
     alive = [k for k in kids
              if os.path.exists(f"/proc/{k}")]
     still = subprocess.run(["pgrep", "-f", "sleep 120"],
@@ -651,7 +723,7 @@ def test_wrapper_chunk_boundary_key_split(app, tmp_path):
                    f'printf "%0.sX" $(seq {pad})\n'
                    f'printf "%s" "{KEY}"\n')
     exe.chmod(0o755)
-    r = _run_wrapper(str(cred), str(exe))
+    r = _run_wrapper(str(cred), str(exe), cwd=tmp_path)
     assert KEY not in r.stdout
 
 
@@ -708,6 +780,30 @@ def test_create_runtime_honors_selected_runner(app, client, login_as):
         rt = RuntimeConnection.query.filter_by(name="kre-x").one()
         assert rt.runner_id == r2_id
         assert rt.runner_id == r2_id
+
+
+def test_create_runtime_preserves_postman_bruno_kinds(app, client,
+                                                        login_as):
+    """The runtime-create UI offers postman/bruno kinds — they must
+    survive registration, not be silently coerced to kre (which would
+    dispatch the KRE adapter against a newman/bru executable)."""
+    with app.app_context():
+        r = Runner(name="r-pb", connection_mode="remote")
+        db.session.add(r); db.session.commit()
+        rid = r.id
+    login_as("admin")
+    for kind in ("postman", "bruno"):
+        resp = client.post("/system/infrastructure/runtimes", data={
+            "name": f"rt-{kind}", "exec_location": "remote",
+            "runtime_kind": kind, "runner_id": rid,
+            "executable_path": "/bin/true"})
+        assert resp.status_code in (302, 303)
+    with app.app_context():
+        for kind in ("postman", "bruno"):
+            rt = RuntimeConnection.query.filter_by(
+                name=f"rt-{kind}").one()
+            assert rt.runtime_kind == kind, (
+                f"{kind} runtime coerced to {rt.runtime_kind!r}")
 
 
 def test_create_runtime_rejects_bad_runner(app, client, login_as):

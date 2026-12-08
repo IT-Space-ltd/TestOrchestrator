@@ -50,7 +50,13 @@ from .security import TrustedProxyFix, security_headers
 
 
 def create_app(config_object=Config) -> Flask:
-    app = Flask(__name__, instance_path=str(INSTANCE_DIR))
+    # Instance dir resolves per-call: tests must be able to isolate each
+    # scratch app into its own directory instead of writing migration
+    # state, activation markers or certificates into a shared (or worse,
+    # the owner) instance. Production behavior is unchanged — the env var
+    # is the already-documented override and INSTANCE_DIR the default.
+    app = Flask(__name__, instance_path=os.environ.get(
+        "TO_INSTANCE_DIR", str(INSTANCE_DIR)))
     app.config.from_object(config_object)
 
     if not app.config["SECRET_KEY"]:
@@ -80,6 +86,29 @@ def create_app(config_object=Config) -> Flask:
 
     # Verified bundled release metadata — loaded once at startup (AB04).
     app.config["RELEASE_METADATA"] = load_release_metadata(BASE_DIR)
+    # Source-tree honesty: when the app runs from a git checkout (dev or
+    # review instances), the static bundled build stamp cannot reflect the
+    # running code — it only refreshes at package build time. Detect the
+    # checkout and expose the ACTUAL running commit plus a dev-mode flag
+    # for the About display. Packaged installs ship no .git directory, so
+    # production behavior is byte-identical to before.
+    _git_dir = Path(BASE_DIR) / ".git"
+    if _git_dir.exists():
+        import subprocess as _sp
+        try:
+            commit = _sp.run(
+                ["git", "rev-parse", "--short=8", "HEAD"], cwd=BASE_DIR,
+                capture_output=True, text=True, timeout=5).stdout.strip()
+            dirty = bool(_sp.run(
+                ["git", "status", "--porcelain"], cwd=BASE_DIR,
+                capture_output=True, text=True, timeout=5).stdout.strip())
+        except Exception:
+            commit, dirty = "", False
+        if commit:
+            app.config["RELEASE_METADATA"] = dict(
+                app.config["RELEASE_METADATA"],
+                dev_mode=True, running_commit=commit,
+                tree_dirty=dirty)
     # cache-buster: app.css mtime so the browser refetches on every
     # stylesheet change.
     from datetime import datetime as _dt, timezone as _tz
@@ -115,6 +144,12 @@ def create_app(config_object=Config) -> Flask:
     app.after_request(security_headers)
 
     from . import models  # noqa: F401  (register models with SQLAlchemy)
+    from . import sso  # noqa: F401  (register external_identities)
+    # logs defines OperationalLog — it must register with the shared
+    # metadata HERE, not lazily inside the logs routes: create_all
+    # consumers (dev instances, tests, first-run setup) otherwise miss
+    # the operational_logs table and the admin logs page 500s.
+    from . import logs  # noqa: F401
     from .auth import auth_bp
     from .main import main_bp
     from .system import system_bp
@@ -124,9 +159,21 @@ def create_app(config_object=Config) -> Flask:
     app.register_blueprint(auth_bp)
     app.register_blueprint(main_bp)
     app.register_blueprint(system_bp)
+    from .sso_routes import bp as sso_bp
+    app.register_blueprint(sso_bp)
+    from .ingest import ingest_bp
+    app.register_blueprint(ingest_bp)
+    from . import ci_routes  # noqa: F401 — must import BEFORE
+    # registering portal_bp: its routes attach to that blueprint.
     app.register_blueprint(portal_bp)
     app.register_blueprint(api_bp)
     csrf.exempt(api_bp)
+    from .ingest import ingest_bp as _ingest_bp_csrf
+    csrf.exempt(_ingest_bp_csrf)
+    from .sso_admin import sso_admin_bp
+    app.register_blueprint(sso_admin_bp)
+    from .directory_routes import directory_bp
+    app.register_blueprint(directory_bp)
     from .system.setup_routes import setup_bp
     app.register_blueprint(setup_bp)
 
@@ -149,6 +196,28 @@ def create_app(config_object=Config) -> Flask:
     # external access is enabled; host allowlist; forced password change).
     # Provisioning happens inside the request gate, not here — a CLI/migration
     # invocation must never try to write users before the schema is current.
+    # Migration consistency guard: the unreleased intermediate c5 revision
+    # briefly used project-scoped definitions. That pushed shape must never be
+    # silently reinterpreted as the final private/shared model.
+    with app.app_context():
+        from sqlalchemy import inspect as _inspect
+        try:
+            inspector = _inspect(db.engine)
+            if inspector.has_table("report_definitions"):
+                cols = {c["name"] for c in inspector.get_columns(
+                    "report_definitions")}
+                if "project_id" in cols:
+                    raise RuntimeError(
+                        "Obsolete report_definitions schema detected: this "
+                        "database applied the short-lived unreleased "
+                        "project-scoped c5 migration. Restore the pre-upgrade "
+                        "backup or export/recreate those definitions; the "
+                        "application will not silently reinterpret or drop them.")
+        except RuntimeError:
+            raise
+        except Exception:
+            pass  # pre-initialization/unavailable database: migrations own setup
+
     from .bootstrap import install_gates
 
     install_gates(app)
@@ -172,9 +241,24 @@ def create_app(config_object=Config) -> Flask:
             from . import backup as _backup
             _backup.cleanup_staging(app)
             _backup.ensure_setup_token(app)
-            # A crash mid-restore leaves the SQLite transaction rolled
-            # back by the DB itself — clearing the gate is always safe.
-            _backup._exit_maintenance(app)
+            # A crash mid-settings-restore leaves the SQLite transaction rolled
+            # back by the DB itself — clearing that restore gate is safe. A
+            # PostgreSQL migration gate is different: it must survive until
+            # explicit activation/abandonment so the SQLite source cannot drift.
+            import json as _json
+            operation = ""
+            try:
+                operation = _json.loads(
+                    _backup._maintenance_flag(app).read_text()).get("operation", "")
+            except Exception:
+                operation = "settings-restore"  # legacy unlabeled flag
+            if operation != "postgresql-migration":
+                _backup._exit_maintenance(app)
+            # A PostgreSQL activation is restart-bound. Once the restarted
+            # process is really using the staged PostgreSQL URI, clear the
+            # migration write freeze; before that restart SQLite stays frozen.
+            from . import pgmigrate as _pgmigrate
+            _pgmigrate.complete_activation_if_needed(app)
     except Exception:
         pass
 
@@ -385,7 +469,7 @@ def register_cli(app: Flask) -> None:
         from pathlib import Path
         from .adapters import kre as kre_adapter
         exe = str(Path(executable).resolve())
-        work = Path(INSTANCE_DIR) / "kre-exec"
+        work = Path(app.instance_path) / "kre-exec"
         work.mkdir(parents=True, exist_ok=True)
         report_dir = work / "Reports"
         args = kre_adapter.build_args(

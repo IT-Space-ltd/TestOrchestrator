@@ -119,6 +119,18 @@ def test_downloads_are_usable_and_authorized(client, login_as, app, tmp_path):
         (302, 401)
 
 
+def test_artifacts_zip_does_not_duplicate_registered_manifest(
+        client, login_as, app, tmp_path):
+    files = {"junit.xml": b"<testsuite/>",
+             "manifest.json": b"{\"sealed\":true}"}
+    ex_id = _mk(app, tmp_path, files)
+    _ctx_login(client, login_as)
+    resp = client.get(f"/executions/{ex_id}/artifacts.zip")
+    assert resp.status_code == 200
+    names = zipfile.ZipFile(io.BytesIO(resp.data)).namelist()
+    assert names.count("manifest.json") == 1
+
+
 def test_effective_response_headers(client, login_as, app, tmp_path):
     """Recorded effective headers: report content is sandbox-isolated,
     downloads are attachments, baseline hardening preserved."""

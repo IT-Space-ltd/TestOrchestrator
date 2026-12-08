@@ -14,6 +14,7 @@ flask CLI, no venv. install.sh and systemd units call `toctl`.
 """
 
 import argparse
+import os
 import sys
 
 
@@ -23,9 +24,15 @@ def _app():
 
 
 def cmd_web(args) -> int:
-    from waitress import serve
+    from . import frontend
     app = _app()
-    serve(app, listen=args.listen or app.config["WAITRESS_LISTEN"])
+    if args.listen:
+        # Explicit loopback override: bare Waitress probe listener,
+        # no public tier (internal/diagnostic use).
+        from waitress import serve
+        serve(app, listen=args.listen)
+    else:
+        frontend.serve_production(app)
     return 0
 
 
@@ -57,6 +64,82 @@ def cmd_db_upgrade(args) -> int:
         from flask_migrate import upgrade
         upgrade(directory=_migrations_dir())
     return 0
+
+
+def cmd_migrate_to_pg(args) -> int:
+    """SQLite→PostgreSQL migration using the exact UI implementation.
+
+    The CLI performs connection test + Alembic initialization + verified copy,
+    then leaves the system in maintenance mode awaiting explicit activation.
+    Activation remains a separate operator decision because it is restart-bound.
+    """
+    app = _app()
+    with app.app_context():
+        from sqlalchemy.engine import make_url
+        from . import pgmigrate
+        if not app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite"):
+            print("migration source is not SQLite", file=sys.stderr)
+            return 2
+        try:
+            url = make_url(args.target)
+        except Exception as exc:
+            print(f"invalid target URI: {exc}", file=sys.stderr)
+            return 2
+        if not url.drivername.startswith("postgresql"):
+            print("target must be a postgresql+psycopg URI", file=sys.stderr)
+            return 2
+        query = dict(url.query)
+        form = {
+            "host": url.host or "",
+            "port": str(url.port or 5432),
+            "database": url.database or "",
+            "username": url.username or "",
+            "password": url.password or "",
+            "sslmode": query.get("sslmode", "require"),
+            "sslrootcert": query.get("sslrootcert", ""),
+        }
+        try:
+            pgmigrate.save_target_config(app, form)
+            pgmigrate.test_connection(app)
+            pgmigrate.initialize_schema(app)
+            if not args.yes:
+                print("refusing migration without --yes", file=sys.stderr)
+                return 2
+            from .backup import maintenance_active, _enter_maintenance
+            if maintenance_active(app):
+                print("maintenance mode is already active", file=sys.stderr)
+                return 2
+            _enter_maintenance(app, operation="postgresql-migration")
+            import uuid as _uuid
+            pgmigrate.write_state(app, phase="migrating", error="",
+                                  operation_id=_uuid.uuid4().hex, progress={})
+
+            def progress(**kw):
+                table = kw.get("table", "")
+                copied = kw.get("rows_copied", 0)
+                total = kw.get("total_rows", 0)
+                print(f"migrating {table}: {copied}/{total} rows", flush=True)
+                pgmigrate.write_state(app, progress=kw)
+
+            verification = pgmigrate._copy_data(
+                app, pgmigrate.target_uri(app), progress)
+            pgmigrate.write_state(
+                app, phase="migrated", verification=verification,
+                progress={"rows_copied": verification["row_count"],
+                          "total_rows": verification["row_count"]}, error="")
+            print("migration verified: "
+                  f"{verification['table_count']} tables, "
+                  f"{verification['row_count']} rows")
+            print("maintenance remains active; activate explicitly in System → "
+                  "Database or with the documented restart-bound activation path")
+            if args.activate:
+                pgmigrate.activate(app)
+                print("activation staged — restart web and worker services")
+            return 0
+        except pgmigrate.MigrationError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+
 
 
 def cmd_evidence_prune(args) -> int:
@@ -265,12 +348,21 @@ def _payload_processes(payload) -> list:
             continue
         if not cmd:
             continue
-        hit = needle in cmd
+        inside = needle + os.sep
+        hit = any(tok.startswith(inside) for tok in cmd.split())
         if not hit:
-            try:
-                hit = os.readlink(f"/proc/{pid}/exe").startswith(needle)
-            except (OSError, PermissionError):
-                hit = False
+            for pseudo in ("exe", "cwd"):
+                try:
+                    target = os.readlink(f"/proc/{pid}/{pseudo}")
+                except (OSError, PermissionError):
+                    continue
+                # cwd may sit exactly AT the payload root (a directory can
+                # be a working directory but never an executable/script);
+                # exe matches inside-only.
+                if target.startswith(inside) or (
+                        pseudo == "cwd" and target == needle):
+                    hit = True
+                    break
         if hit:
             found.append((pid, cmd[:160]))
     return found
@@ -339,7 +431,11 @@ def cmd_install(args) -> int:
         # 1) payload copy — rerun-safe (files overwrite, symlinks kept)
         if app_src.is_dir():          # the onedir -> payload/app
             _copy_tree(app_src, payload / "app")
-        for item in ("3rdparty", "deploy"):
+        # packaging/ carries the downloadable worker assets (Windows
+        # .exe, Linux worker tarball, corresponding sources) — without
+        # it every frozen install rendered the not-bundled state and
+        # the Admin-UI worker download 404'd.
+        for item in ("3rdparty", "deploy", "packaging"):
             src = pkg / item
             if src.is_dir():
                 _copy_tree(src, payload / item)
@@ -370,6 +466,11 @@ def cmd_install(args) -> int:
         "TO_SECURE_COOKIES=1",
         f"TO_SECRET_KEY={args.secret_key or os.urandom(24).hex()}",
         f"TO_INSTALL_ID={install_id}",
+        # Persisted unconditionally like the legacy installer: the env
+        # bridge maps these onto the https_port/http_port settings on
+        # first boot — dropping them silently reverts a custom-port
+        # install to 443, which a non-root service cannot even bind.
+        f"TO_HTTPS_PORT={args.https_port}",
     ]
     if not args.dry_run:
         env_file.write_text("\n".join(env_lines) + "\n")
@@ -469,6 +570,17 @@ def _copy_tree(src, dst) -> None:
 
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    # Python-interpreter surrogate: dispatch passes sys.executable as
+    # the "python" for helper scripts (to_ssh_exec.py et al.) — in the
+    # frozen build sys.executable IS this binary, so `toctl script.py
+    # args...` must behave like `python script.py args...` or every
+    # agentless-SSH execution fails with an argparse usage error.
+    if argv and argv[0].endswith(".py") and os.path.isfile(argv[0]):
+        import runpy
+        script = argv[0]
+        sys.argv = [script] + argv[1:]
+        runpy.run_path(script, run_name="__main__")
+        return 0
     extra = []
     if argv and argv[0] == "worker":
         # forwarded verbatim to the flask worker command — argparse
@@ -480,6 +592,16 @@ def main(argv=None) -> int:
     sub.add_parser("worker",
                    help="dispatch/outbox worker (extra args forwarded)")
     sub.add_parser("db-upgrade")
+    p = sub.add_parser(
+        "migrate-to-pg",
+        help="copy SQLite data to an empty PostgreSQL target using the "
+             "same implementation as the administrator UI")
+    p.add_argument("--target", required=True,
+                   help="postgresql+psycopg URI; password is stored in the protected credential store")
+    p.add_argument("--yes", action="store_true",
+                   help="confirm write suspension and data migration")
+    p.add_argument("--activate", action="store_true",
+                   help="stage restart-bound PostgreSQL activation after verification")
     p = sub.add_parser(
         "evidence-prune",
         help="list (dry-run) or remove orphan evidence dirs under "
@@ -513,6 +635,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     args.extra = extra if args.cmd == "worker" else []
     fn = {"web": cmd_web, "worker": cmd_worker, "db-upgrade": cmd_db_upgrade,
+          "migrate-to-pg": cmd_migrate_to_pg,
           "evidence-prune": cmd_evidence_prune,
           "readiness": cmd_readiness, "backup": cmd_backup,
           "recover": cmd_recover, "install-info": cmd_install_info,

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v={{ app_v }}">
   <link rel="icon" type="image/png"
         href="{{ url_for('static', filename='branding/iT-space-logo.png') }}">
+  {% block head_extra %}{% endblock %}
 </head>
 <body>
 <div class="layout">
@@ -22,15 +23,18 @@
         <li><a href="{{ url_for('main.dashboard') }}">Dashboard</a></li>
         <li><a href="{{ url_for('portal.projects') }}">Projects</a></li>
         <li><a href="{{ url_for('portal.executions') }}">Executions</a></li>
+        <li><a href="{{ url_for('portal.reports') }}">Reports</a></li>
         {% if current_user.is_admin %}
         <li>
-          <details class="nav-sub" open>
-            <summary>Admin</summary>
+          <details class="nav-sub" data-nav-admin{% if request.cookies.get('to_admin_nav_open') == '1' %} open{% endif %}>
+            <summary>Administration</summary>
             <ul class="nav-sub-list">
               <li><a href="{{ url_for('system.settings_home') }}">Settings</a></li>
               <li><a href="{{ url_for('system.system_health') }}">Health &amp; services</a></li>
               <li><a href="{{ url_for('system.network') }}">Network &amp; certificates</a></li>
+              <li><a href="{{ url_for('system.database_status') }}">Database</a></li>
               <li><a href="{{ url_for('system.users') }}">Users</a></li>
+              <li><a href="{{ url_for('sso_admin.providers') }}">SSO &amp; authentication</a></li>
               <li><a href="{{ url_for('system.infrastructure') }}">Workers &amp; runtimes</a></li>
               <li><a href="{{ url_for('system.integrations_page') }}">Infrastructure</a></li>
               <li><a href="{{ url_for('system.secrets') }}">Credentials</a></li>

@@ -22,6 +22,7 @@ import shlex
 import shutil
 import signal
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -160,6 +161,35 @@ def build_args(
         # documented KRE argument from v8.3.5 onwards.
         args.append(f"-serverUrl={server_url}")
     return args
+
+
+_APIKEY_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
+
+def console_properties_invocation(args: list, api_key: str,
+                                  parent_dir: Path) -> tuple[list, Path]:
+    """Return KRE argv using console.properties instead of -apiKey argv.
+
+    Katalon's Eclipse workspace .metadata/.log records launcher argv in a
+    group/other-readable file. The returned argv keeps the key out of
+    argv; the properties file and dedicated Eclipse -data workspace are
+    placed in a new 0700 per-run directory beneath ``parent_dir``. The
+    caller removes that dedicated directory only after KRE has exited.
+    """
+    if not api_key or not _APIKEY_TOKEN_RE.fullmatch(api_key):
+        raise KreError("runtime credential is not a valid KRE API-key "
+                       "token shape")
+    runsec = Path(tempfile.mkdtemp(prefix=".to_kre_run.",
+                                   dir=str(parent_dir)))
+    os.chmod(runsec, 0o700)
+    props = runsec / "console.properties"
+    props.write_text(f"apiKey={api_key}\n", encoding="utf-8")
+    os.chmod(props, 0o600)
+    data = runsec / "workspace"
+    data.mkdir(mode=0o700)
+    new_args = [args[0], f"-propertiesFile={props}", "-data", str(data),
+                *args[1:]]
+    return new_args, runsec
 
 
 # Version-gated console options (§5): each flag declares the minimum KRE

@@ -550,7 +550,9 @@ def stage_probe_source(ex_id: str, scripts: dict) -> Path:
     tmpdir = Path(tempfile.mkdtemp(prefix="bb-probe-")) / "src"
     tmpdir.mkdir(parents=True)
     for name, content in scripts.items():
-        (tmpdir / name).write_text(content, encoding="utf-8")
+        # Exact bytes: on Windows text mode would translate LF in POSIX
+        # probe scripts to CRLF, which dash rejects before any marker.
+        (tmpdir / name).write_bytes(content.encode("utf-8"))
     tmp = dest.with_suffix(".tar.tmp")
     with tarfile.open(tmp, "w") as tar:
         tar.add(tmpdir, arcname="src")
@@ -562,7 +564,13 @@ def ssh_exec_spec(ex, python: str, dispatcher_script: str,
                   spec_file: str) -> dict:
     spec = {"python": python, "dispatcher_script": dispatcher_script,
             "spec_file": spec_file}
-    spec.update(_retry_policy(ex))
+    # posix describes the CONTROLLER-side dispatcher worker here, not
+    # the POSIX SSH target protocol. On a Windows controller the worker
+    # cannot run sh/rm prep and has no confirmed orphan-termination
+    # contract, so Windows steps apply and automatic relaunch is blocked.
+    controller_posix = os.name != "nt"
+    spec["posix"] = controller_posix
+    spec.update(_retry_policy(ex, posix=controller_posix))
     return spec
 
 

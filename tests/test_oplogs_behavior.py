@@ -68,8 +68,19 @@ def test_tail_after_returns_newer_only(app, client, login_as):
     with app.app_context():
         rows = logs.OperationalLog.query.order_by(logs.OperationalLog.id).all()
         mid = rows[0].occurred_at.isoformat()
-    data = client.get(f"/system/logs/tail?after={mid}").get_json()
-    assert data["rows"] and all(r["ts"] > mid for r in data["rows"])
+    from urllib.parse import urlencode
+    data = client.get(
+        "/system/logs/tail?" + urlencode({"after": mid})).get_json()
+    from datetime import datetime
+    mid_dt = datetime.fromisoformat(mid)
+    rows_dt = [datetime.fromisoformat(r["ts"]) for r in data["rows"]]
+    if mid_dt.tzinfo is not None:
+        rows_dt = [d if d.tzinfo is not None else d.replace(
+            tzinfo=mid_dt.tzinfo) for d in rows_dt]
+    else:
+        mid_dt = mid_dt.replace(tzinfo=None)
+        rows_dt = [d.replace(tzinfo=None) for d in rows_dt]
+    assert data["rows"] and all(d > mid_dt for d in rows_dt)
     assert any("late-event" in r["message"] for r in data["rows"])
 
 

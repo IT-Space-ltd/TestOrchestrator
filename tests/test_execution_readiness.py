@@ -178,3 +178,30 @@ def test_postman_engine_check(app):
         rt.config_json = json.dumps(cfg)
         failed = execution_readiness.validate_project(rt, p)
         assert failed == []
+
+
+def test_cypress_binary_unverified_before_deps_prepare_is_not_false_negative(app):
+    """A Cypress probe runs before the project npm-ci step, so the
+    project-pinned package/binary cannot be resolved there. That state
+    must remain visibly 'unverified' rather than blocking execution as
+    a missing binary (installed-candidate defect on the genuine worker
+    runtime)."""
+    rid, pid, rtid = _setup(app, kind="cypress", fp_framework="cypress")
+    with app.app_context():
+        _, p, rt = _get(app, rid, pid, rtid)
+        rt.probe_json = json.dumps({
+            "workspace_write": "ok",
+            "cypress": "missing (npx --no-install cypress version failed)",
+            "cypress_binary": "unverified (cypress not resolvable at probe time — the run-time npm ci selects the version)",
+        })
+        failed = execution_readiness.validate_project(rt, p)
+        assert failed == []
+        assert rt.readiness_state == "ready-execution"
+
+        rt.readiness_state = "ready-discovery"
+        rt.probe_json = json.dumps({
+            "workspace_write": "ok",
+            "cypress_binary": "unavailable to this account",
+        })
+        failed = execution_readiness.validate_project(rt, p)
+        assert any(f.startswith("plugin") for f in failed)
