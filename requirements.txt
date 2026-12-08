@@ -8,7 +8,7 @@ Flask-WTF==1.3.0
 argon2-cffi==25.1.0
 waitress==3.0.2
 cheroot==11.1.2
-SQLAlchemy==2.1.9
+SQLAlchemy==2.1.10
 alembic==1.20.1
 Werkzeug==3.1.9
 Jinja2==3.1.6
@@ -22,7 +22,7 @@ argon2-cffi-bindings==26.2.0
 cffi==2.1.1
 pycparser==3.12
 typing_extensions==4.16.0
-cryptography==51.0.0
+cryptography==51.0.1
 # GitPython/gitdb/smmap removed — workflows route through
 # testorchestrator.git_backend (dulwich default; cli backend is the
 # opt-in fallback using bundled/host git via subprocess)
@@ -46,14 +46,14 @@ python-dateutil==2.9.0.post0
 six==1.17.0
 certifi==2026.11.20
 charset-normalizer==3.5.3
-idna==3.20
+idna==3.21
 plotly==7.2.0
 # Plotly runtime transitives — pinned exactly. Windows packaging downloads
 # requirements directly, so leaving these implicit allowed a newly published
 # narwhals wheel to change the executable payload between otherwise identical
 # release builds. Versions match the vendored offline Linux wheelset.
-narwhals==2.28.0
-packaging==26.3
+narwhals==2.30.0
+packaging==26.4
 # IANA zone data for zoneinfo — required on hosts without a system
 # zone database (Windows embed; Linux uses /usr/share/zoneinfo).
 tzdata==2026.6
