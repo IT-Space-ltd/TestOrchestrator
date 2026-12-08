@@ -529,6 +529,15 @@ no such release-specific references remained in the tree.
   archive; it now accurately reflects the shipped set (paramiko 3.5.1,
   ldap3 2.9.1 LGPL-3.0-only, fpdf2) under the correct product version.
 
+- Windows release-build dependency reproducibility: Plotly's runtime
+  transitives `narwhals` and `packaging` are now pinned explicitly in
+  `requirements.txt` at the same versions carried by the vendored offline
+  Linux wheelset. Windows packaging downloads requirements directly; leaving
+  those transitives implicit allowed a newly published upstream wheel to
+  alter executable installer content between otherwise identical release
+  builds. A packaging regression now keeps the direct-download and offline
+  dependency inputs aligned.
+
 - Filter-bar readability at narrow viewports: the advanced-filters grid
   (`.adv-fields`) never collapsed to a single column below the 700px
   breakpoint while the primary filter bar did, leaving advanced controls
