@@ -8,12 +8,14 @@ execution orchestration, Katalon Runtime Engine (KRE) execution via
 managed execution targets, and reporting-labs single-file reports —
 a pure-Python backend with no bundled Node.js.
 
-**Status: 2.7.0 released** ([CHANGELOG](CHANGELOG.md) ·
-[release](https://github.com/IT-Space-ltd/TestOrchestrator/releases/tag/2.7.0)).
-2.7.0 adds repository discovery, execution-level runtime
-readiness, durable artifact stores (local/mounted/S3-compatible), and
-separate artifact/metadata retention. Release evidence is in
-`GATE-LEDGER-2.7.0.md`.
+**Status: 2.8.0 released** ([CHANGELOG](CHANGELOG.md) ·
+[release](https://github.com/IT-Space-ltd/TestOrchestrator/releases/tag/2.8.0)).
+2.8.0 adds single sign-on (OIDC, SAML 2.0, and LDAP/Active Directory),
+collections and the unified Test Tab, server-rendered report exports,
+CI result ingestion, PostgreSQL migration support, and the durable
+artifact-store/retention model introduced in 2.7.0. Release notes,
+manual PDFs, checksums, and platform packages are published on the
+2.8.0 release page.
 
 The published 2.6.0 series added **Playwright Test, Cypress, Robot Framework, and pytest**
 as first-class runtime kinds alongside KRE — all on the same
@@ -197,10 +199,10 @@ SQLite ──> project_dashboard.py ──> charts.py ──> template data-fig
 
 | Platform | Status | Package |
 |---|---|---|
-| Ubuntu x86_64 (central server) | **2.7.0 released** | `testorchestrator-2.7.0-linux-x86_64.tar.gz` / `.run` (GitHub release assets + `SHA256SUMS.txt` + `TestOrchestrator-Buildbot-Sources-4.3.0.tar.gz`) |
-| Windows amd64 (central server) | **2.7.0, unsigned** | `testorchestrator-2.7.0-windows-amd64-setup-UNSIGNED.exe` — Cheroot portal + Buildbot on Scheduled Tasks |
-| Windows amd64 (execution host) | **2.7.0, unsigned** | `TestOrchestrator-Buildbot-Worker-Setup-4.3.0-UNSIGNED.exe` — bundled in the packages + Admin UI |
-| Linux x86_64 (execution host) | **2.7.0** | `TestOrchestrator-Buildbot-Worker-4.3.0-linux-x86_64.tar.gz` — install script + offline wheels, bundled + Admin UI |
+| Ubuntu x86_64 (central server) | **2.8.0 released** | `testorchestrator-2.8.0-linux-x86_64.tar.gz` / `.run` (GitHub release assets + `SHA256SUMS.txt` + `TestOrchestrator-Buildbot-Sources-4.3.0.tar.gz`) |
+| Windows amd64 (central server) | **2.8.0, unsigned** | `testorchestrator-2.8.0-windows-amd64-setup-UNSIGNED.exe` — Cheroot portal + Buildbot on Scheduled Tasks |
+| Windows amd64 (execution host) | **2.8.0, unsigned** | `TestOrchestrator-Buildbot-Worker-Setup-4.3.0-UNSIGNED.exe` — bundled in the packages + Admin UI |
+| Linux x86_64 (execution host) | **2.8.0** | `TestOrchestrator-Buildbot-Worker-4.3.0-linux-x86_64.tar.gz` — install script + offline wheels, bundled + Admin UI |
 The worker installer (`TestOrchestrator-Buildbot-Worker-Setup-`
 `4.3.0-UNSIGNED.exe`) is **bundled inside the packages** — download
 it from the installed portal under **Admin → Workers & runtimes**
@@ -219,14 +221,14 @@ the portal as a runtime connection. Agentless SSH targets need only
 The Windows executable is **unsigned** — expect SmartScreen /
 publisher warnings; verify the SHA-256 from `SHA256SUMS.txt` instead.
 
-**Verification status at publication:** release evidence is recorded in
-`GATE-LEDGER-2.7.0.md` — serial unit/integration suite 1220 passed / 2
-skipped, browser e2e-ui 44 passed / 1 skipped, final Linux artifact
-installed with all controller units active, Windows install/upgrade and
-credential-process cells passed on the same product code, manuals coverage
-green, and the fixed-string licensed-key exposure scan at zero hits. Live
-licensed-KRE acceptance cells were not run by owner decision after the
-license-key exposure incident; the dispatch pre-flight guard ships instead.
+**Verification status at publication:** the 2.8.0 release notes record the
+final acceptance boundary, package hashes, manual hashes, and caveats. Linux
+and Windows release packages were built from the tagged release lineage;
+the Linux package was installed and smoke-tested, Windows installation and
+worker smoke paths were exercised, and LDAP/Active Directory acceptance was
+performed through the Linux product path against an isolated directory
+fixture. See `RELEASE-NOTES-2.8.0.md` on the release page for the exact
+scope and limitations.
 
 ## Installing (Linux)
 
@@ -238,10 +240,10 @@ a matching screenshot (§4.2–§4.4):
 sha256sum -c SHA256SUMS.txt
 
 # 2. extract and install
-tar xzf testorchestrator-2.7.0-linux-x86_64.tar.gz
-cd testorchestrator-2.7.0-linux-x86_64
+tar xzf testorchestrator-2.8.0-linux-x86_64.tar.gz
+cd testorchestrator-2.8.0-linux-x86_64
 sudo ./install.sh            # → toctl install (frozen payload)
-# or: ./testorchestrator-2.7.0-linux-x86_64.run  (self-extracting)
+# or: ./testorchestrator-2.8.0-linux-x86_64.run  (self-extracting)
 
 # 3. open https://<host>/ and sign in as Admin / Admin —
 #    the first sign-in forces a password change
@@ -262,7 +264,7 @@ Buildbot credentials are preserved, data is never deleted.
 
 ## Installing (Windows)
 
-**Controller:** `testorchestrator-2.7.0-windows-amd64-setup-UNSIGNED.exe`
+**Controller:** `testorchestrator-2.8.0-windows-amd64-setup-UNSIGNED.exe`
 installs the complete controller on Windows amd64 — portal (Cheroot
 HTTPS + Waitress loopback), embedded Python, Buildbot 4.3.0 master,
 the two controller workers, and the downloadable remote-worker
@@ -682,14 +684,15 @@ assets, compiles the Windows worker installer, packages, validates,
 and emits checksums + manifest into `dist/release/linux/`.
 Prerequisites and output layout: `docs/build.md`.
 
-## Release assets & checksums (2.7)
+## Release assets & checksums (2.8.0)
 
 Published at
-<https://github.com/IT-Space-ltd/TestOrchestrator/releases/tag/2.7.0>
-— all binaries built from the tagged commit. The release includes the
-Linux tarball and self-extracting installer, the Windows controller
-installer, the Buildbot corresponding-source archive, both manual PDFs,
-and `SHA256SUMS.txt`. Verify downloads with:
+<https://github.com/IT-Space-ltd/TestOrchestrator/releases/tag/2.8.0>
+— all binaries built from the tagged release commit. The release includes
+the Linux tarball and self-extracting installer, the Windows controller
+installer, the Buildbot corresponding-source archive, third-party license
+archive, build manifests, both manual PDFs, release notes, and
+`SHA256SUMS.txt`. Verify downloads with:
 
 ```bash
 sha256sum -c SHA256SUMS.txt --ignore-missing
@@ -699,51 +702,34 @@ The Windows/Linux worker installers are bundled inside the controller
 packages and served by the installed portal; they are not separate release
 assets. `dist/` is never tracked in the repo.
 
-## Validation (2.7.0)
+## Validation and limitations (2.8.0)
 
-Release acceptance evidence is recorded in
-`GATE-LEDGER-2.7.0.md` with exact artifact hashes and caveats:
+The authoritative validation record is the published
+`RELEASE-NOTES-2.8.0.md` asset. In summary:
 
-- Serial unit/integration suite: **1220 passed, 2 skipped**.
-- Browser e2e-ui acceptance on the installed Linux package:
-  **44 passed, 1 skipped** in one clean run.
 - Linux and Windows release builds completed from the tagged release
-  commit; both package-validation manifests pass and `SHA256SUMS.txt`
-  files are present.
-- Linux final `.run` artifact was sha256-verified, installed on the
-  acceptance guest, all five controller units became active, and the
-  HTTPS ping endpoint returned 200.
-- Windows controller install, true 2.6.0→2.7.0 upgrade, credential
-  process-tree kill, and PowerShell probe cells passed on the same
-  product code; the final rebuild changed docs/harness only.
-- Manuals coverage gate: **500/500** inventory items documented,
-  **54/54** tutorial steps screenshot-backed, **116/116** image embeds
-  with alt text, zero missing or orphan screenshot files.
-- Fixed-string licensed-key exposure scan over the final Linux and
-  Windows artifacts, docs, manuals, and gate ledger: **0 hits**.
-- The real-framework matrix and subdirectory/test-level cells are
-  recorded in the gate ledger with execution ids and artifact evidence.
+  lineage, with package manifests and `SHA256SUMS.txt` published.
+- The final Linux `.run` artifact was checksum-verified, installed, and
+  smoke-tested through the HTTPS service path.
+- Windows controller installation, embedded-runtime, worker-restart, and
+  smoke paths were exercised on the final package family.
+- LDAP/Active Directory authentication, directory search, least-privilege
+  bind use, group-to-role mapping, negative credentials, certificate and
+  hostname failures, and outage recovery were acceptance-tested through
+  the Linux product path against an isolated Active Directory fixture.
+- The Administrator and User Manual PDFs are published with SHA-256
+  hashes in `SHA256SUMS.txt` and `RELEASE-NOTES-2.8.0.md`.
 
-## Deferred checks & limitations
+Explicit limitations that are **not** claimed as passed:
 
-Explicitly deferred — **not** passed:
-
-- Windows interactive checklist W1–W18 and the independent Group B
-  review — product-owner items, tracked in
-  `docs/acceptance-2.6.0.md`.
-- Live licensed-KRE acceptance cells were **not run** for the
-  release by owner decision after the license-key exposure incident;
-  the dispatch pre-flight guard ships instead.
-- Azure DevOps repo interoperability — gated on an authorized
-  repository.
-- Import duplicate matching scans per-project history at classify
-  time — correct at current scale; documented for index-backed lookup
-  if needed.
-- Non-KRE JUnit imports land as `framework='unknown'` — correct
-  pending future parsers.
-- KRE options gating thresholds (`retry`, `retryStrategy`,
-  `maxFailedTests` minimum versions) are declared, not verified
-  against a licensed KRE build.
+- Windows-hosted LDAP/LDAPS smoke remains a coverage gap; AD/LDAPS
+  acceptance was performed through the final-source Linux product path.
+- Windows behave execution is not claimed as release acceptance evidence;
+  installed behave acceptance was performed on Linux.
+- PostgreSQL support remains constrained by `docs/postgresql-support-policy.md`;
+  acceptance verification is not a blanket guarantee for every production
+  topology.
+- The login redesign is deferred to 2.8.1 and is not part of 2.8.0.
 
 ## Development
 
