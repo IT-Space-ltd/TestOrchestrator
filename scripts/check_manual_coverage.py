@@ -152,9 +152,8 @@ fail = bool(missing)
 shots_dir_exists = any((m.parent / "shots").is_dir() for m in MANUALS)
 hard_shot_fail = False
 for issue in shot_issues:
-    if "without alt text" in issue or "unreferenced" in issue:
-        hard_shot_fail = True
-    elif shots_dir_exists:
+    if ("without alt text" in issue or "unreferenced" in issue
+            or shots_dir_exists):
         hard_shot_fail = True
 if shot_issues:
     print(f"screenshot/step issues ({'FAILING' if hard_shot_fail else 'pending capture'}):")

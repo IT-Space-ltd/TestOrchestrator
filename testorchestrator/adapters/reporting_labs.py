@@ -46,7 +46,7 @@ def _case_attachments(ex: Execution, root: Path) -> dict:
     unmatched and labelled."""
     by_id = {}
     ambiguous = set()
-    results = [r for r in ex.results]
+    results = list(ex.results)
     for a in Artifact.query.filter_by(execution_id=ex.id).all():
         if a.result_id:
             by_id.setdefault(a.result_id, []).append(a)
@@ -61,7 +61,7 @@ def _case_attachments(ex: Execution, root: Path) -> dict:
                 or (r.case_name or "").lower() == stem}
         # Unambiguous only: one stem -> one case AND that case's name is
         # unique among results (duplicate names can never be resolved).
-        dupes = len([n for n in names if n]) != len(set(n for n in names if n))
+        dupes = len([n for n in names if n]) != len({n for n in names if n})
         if len(hits) == 1 and not dupes:
             by_id.setdefault(hits.pop(), []).append(a)
         else:

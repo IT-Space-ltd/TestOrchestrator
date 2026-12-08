@@ -23,7 +23,7 @@ def _rows_for(html, prefix):
     return out
 
 
-@pytest.fixture()
+@pytest.fixture
 def client(app):
     c = app.test_client()
     c.post("/login", data={"username": "admin", "password": "TestPassword-12345"},

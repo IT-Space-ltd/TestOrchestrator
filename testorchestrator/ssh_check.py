@@ -91,7 +91,7 @@ def check_target(runner, runtimes=None) -> CheckResult:
 
     try:
         alg, fp = probe_host_key(host, port)
-    except (OSError, Exception) as exc:  # noqa: BLE001 — report stage
+    except Exception as exc:  # noqa: BLE001 — report stage
         if isinstance(exc, (socket.timeout, TimeoutError,
                             ConnectionRefusedError, socket.gaierror,
                             OSError)):

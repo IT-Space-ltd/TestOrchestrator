@@ -11,7 +11,7 @@ def _ctx(app):
         yield
 
 
-@pytest.fixture()
+@pytest.fixture
 def provider(app):
     from testorchestrator.sso import SsoProvider
     with app.app_context():

@@ -130,7 +130,7 @@ def _exec(client, cmd: str, timeout: float = 30) -> tuple:
 def _remote_state(client, spec) -> str:
     """resume | fresh — resume when the run dir already has run.sh."""
     wd = spec["remote_workdir"]
-    rc, out, _ = _exec(client, f"test -f {shlex.quote(wd)}/run.sh "
+    _, out, _ = _exec(client, f"test -f {shlex.quote(wd)}/run.sh "
                              f"&& echo yes || echo no")
     return "resume" if out.strip() == "yes" else "fresh"
 
@@ -141,7 +141,7 @@ def _prepare(client, spec) -> None:
     try:
         q = shlex.quote
         _sweep_stale_workdirs(client, spec)
-        rc, out, err = _exec(
+        _, out, err = _exec(
             client,
             f"mkdir -p {q(wd)} && "
             f"touch {q(wd)}/.to_write_test && "
@@ -165,7 +165,7 @@ def _prepare(client, spec) -> None:
             need = os.path.getsize(spec["source_tar"]) * 3 + 32 * 1024 * 1024
         except OSError:
             need = 64 * 1024 * 1024
-        rc, out, err = _exec(
+        _, out, err = _exec(
             client, f"df -k {q(wd)} 2>/dev/null | awk 'NR==2 {{print $4}}'")
         avail_kb = out.strip()
         if rc == 0 and avail_kb.isdigit() and int(avail_kb) * 1024 < need:
@@ -201,7 +201,7 @@ def _prepare(client, spec) -> None:
                 f'{shlex.quote(wd)}')
             for ent in (lic.get("files") or []):
                 name, sha = ent["name"], ent["sha256"]
-                rc, out, err = _exec(
+                _, out, err = _exec(
                     client,
                     f'LDIR="$HOME/.katalon/license"; '
                     f'if [ -f "$LDIR/{name}" ]; then '
@@ -405,7 +405,7 @@ def _launch(client, spec) -> None:
     # itself ($$ inside the setsid'd sh), so it equals the
     # process-group id used for group cancellation — never $! of an
     # intermediate subshell.
-    rc, out, err = _exec(
+    _, out, err = _exec(
         client,
         f"setsid sh -c 'cd {q(wd)} && rm -f exit_code run.pid && "
         f"printf %s \"$$\" > {q(wd)}/run.pid && "
@@ -443,7 +443,7 @@ def _remote_done(client, spec):
         'if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then '
         'echo RUNNING; else echo LOST; fi; '
         'else echo LOST; fi')
-    rc, out, _ = _exec(client, cmd, timeout=15)
+    _, out, _ = _exec(client, cmd, timeout=15)
     out = out.strip()
     if out.startswith("DONE:"):
         return "done", int(out[5:])
@@ -458,7 +458,7 @@ def _kill_remote(client, spec) -> bool:
     wd = spec["remote_workdir"]
     q = shlex.quote
     try:
-        rc, pid, _ = _exec(client, f"cat {q(wd)}/run.pid 2>/dev/null")
+        _, pid, _ = _exec(client, f"cat {q(wd)}/run.pid 2>/dev/null")
         pid = pid.strip()
         if not pid.isdigit():
             return False
@@ -556,7 +556,7 @@ def _kre_reported_exit(run_out: Path):
 def _tail_remote_log(client, spec, lines: int = 200) -> None:
     wd = spec["remote_workdir"]
     try:
-        rc, out, _ = _exec(client, f"tail -n {lines} "
+        _, out, _ = _exec(client, f"tail -n {lines} "
                                  f"{shlex.quote(wd)}/run.out 2>/dev/null")
         if out.strip():
             print("TO-SSH: ---- remote run.out ----")

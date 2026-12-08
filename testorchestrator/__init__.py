@@ -177,7 +177,7 @@ def create_app(config_object=Config) -> Flask:
     from .system.setup_routes import setup_bp
     app.register_blueprint(setup_bp)
 
-    @app.route("/healthz")
+    @app.route("/healthz", methods=["GET"])
     def healthz():
         """Install/instance identity probe — lets the installer verify
         the answering service is THIS install (never a foreign listener)."""
@@ -272,7 +272,7 @@ def create_app(config_object=Config) -> Flask:
     # payload (backup.py enforces its own tighter parse bounds).
     app.config.setdefault("MAX_CONTENT_LENGTH", 8 * 1024 * 1024)
 
-    @app.route("/licence")
+    @app.route("/licence", methods=["GET"])
     def licence_status_page():
         from . import licensing
         from .auth.forms import LicenceActivationForm

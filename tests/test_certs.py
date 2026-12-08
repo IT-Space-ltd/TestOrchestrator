@@ -71,7 +71,7 @@ def _leaf(ca_key, ca_cert, host, days=90, expired=False):
     return key, cert
 
 
-@pytest.fixture()
+@pytest.fixture
 def chain(tmp_path):
     ca_key, ca_cert = _selfsigned_ca()
     leaf_key, leaf = _leaf(ca_key, ca_cert, "tests.example.com")

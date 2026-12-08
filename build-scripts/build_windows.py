@@ -311,7 +311,7 @@ def main() -> int:
                  "worker bundle")
         sources_tar = build_corresponding_sources(
             BUILD_ROOT / "windows", log)
-        linux_worker_tar = build_linux_worker_bundle(
+        build_linux_worker_bundle(
             BUILD_ROOT / "windows", log)
 
         log.step("3/5 stage application payload")

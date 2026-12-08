@@ -39,11 +39,11 @@ def _ctx_trust(ca_pem=None):
     return ctx
 
 
-@pytest.fixture()
+@pytest.fixture
 def frontend(app, monkeypatch):
     from testorchestrator import frontend as fe
     monkeypatch.setenv(fe.FRONTEND_ENV, fe.FRONTEND_CHEROOT)
-    yield fe
+    return fe
 
 
 def test_https_serves_app(frontend, app):

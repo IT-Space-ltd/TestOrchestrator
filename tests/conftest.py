@@ -329,7 +329,7 @@ def _isolated_secret_key(tmp_path, monkeypatch):
     monkeypatch.setenv("TO_SECRET_KEY_FILE", str(tmp_path / "secret.key"))
 
 
-@pytest.fixture()
+@pytest.fixture
 def app(tmp_path):
     application = make_app(tmp_path)
     with application.app_context():
@@ -345,10 +345,10 @@ def app(tmp_path):
                    "buildbot_home": ""})
         _db.session.commit()
     seed_users(application)
-    yield application
+    return application
 
 
-@pytest.fixture()
+@pytest.fixture
 def fresh_app(tmp_path):
     """Simulates a fresh installation: empty DB, setup not completed."""
     from testorchestrator.bootstrap import ensure_bootstrap_admin
@@ -357,7 +357,7 @@ def fresh_app(tmp_path):
     with application.app_context():
         _db.create_all()
         ensure_bootstrap_admin()  # installer provisioning path
-    yield application
+    return application
 
 
 @pytest.fixture(autouse=True)
@@ -370,7 +370,7 @@ def _clear_rate_limiter():
     _attempts.clear()
 
 
-@pytest.fixture()
+@pytest.fixture
 def client(app):
     return app.test_client()
 
@@ -385,7 +385,7 @@ def login(client, username, password="TestPassword-12345", **kwargs):
     )
 
 
-@pytest.fixture()
+@pytest.fixture
 def login_as(client):
     def _login(role_value):
         return login(client, role_value)
@@ -393,7 +393,7 @@ def login_as(client):
     return _login
 
 
-@pytest.fixture()
+@pytest.fixture
 def ready_ops(app):
     """Satisfy launch-time operational prerequisites: an eligible
     worker, a verified engine on it, and a verified publishing repo.

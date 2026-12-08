@@ -12,7 +12,7 @@ import pytest
 from testorchestrator.extensions import db as _db
 
 
-@pytest.fixture()
+@pytest.fixture
 def rig(tmp_path):
     from tests.conftest import make_app
     app = make_app(tmp_path, WTF_CSRF_ENABLED=False)

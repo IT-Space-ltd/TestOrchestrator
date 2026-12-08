@@ -29,7 +29,7 @@ def _save_progress(state: dict) -> None:
     db.session.commit()
 
 
-@setup_bp.route("/")
+@setup_bp.route("/", methods=["GET"])
 @role_required(Role.ADMIN)
 def index():
     comps = readiness.components()
@@ -137,7 +137,7 @@ STEP_DEFS = {
 }
 
 
-@setup_bp.route("/step/<key>")
+@setup_bp.route("/step/<key>", methods=["GET"])
 @role_required(Role.ADMIN)
 def step(key):
     order = [s for s in STEPS if s != "summary"]
@@ -181,7 +181,7 @@ def save(key):
                       "detail": "saved — run verification"}
         _save_progress(state)
         flash(f"{key}: saved", "success")
-    except (ValueError, Exception) as exc:  # noqa: B902 - surfaces to admin
+    except Exception as exc:  # noqa: B902 - surfaces to admin
         state[key] = {"status": "failed", "detail": str(exc)}
         _save_progress(state)
         flash(f"{key}: {exc}", "error")

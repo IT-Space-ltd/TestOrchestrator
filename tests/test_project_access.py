@@ -26,7 +26,7 @@ from testorchestrator.models import AuditEvent, Role, User
 from tests.conftest import login
 
 
-@pytest.fixture()
+@pytest.fixture
 def env(app):
     """Two projects, each with a suite + one finished execution;
     two TESTER users: ta -> p1 only, tb -> p2 only; tn -> nothing."""

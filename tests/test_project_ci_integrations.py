@@ -14,7 +14,7 @@ from testorchestrator.extensions import db as _db
 from tests.conftest import login, make_app, seed_users
 
 
-@pytest.fixture()
+@pytest.fixture
 def app(tmp_path):
     application = make_app(tmp_path, WTF_CSRF_ENABLED=False)
     seed_users(application)

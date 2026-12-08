@@ -158,7 +158,7 @@ def cmd_readiness(args) -> int:
     url = args.url.rstrip("/") + "/login"
     try:
         with urllib.request.urlopen(url, timeout=5):
-            pass
+            pass  # status-only readiness probe; the response body is unused
     except Exception as exc:
         print(f"not ready — {url}: {exc}", file=sys.stderr)
         return 3
@@ -344,7 +344,7 @@ def _payload_processes(payload) -> list:
             with open(f"/proc/{pid}/cmdline", "rb") as fh:
                 cmd = fh.read().replace(b"\0", b" ").decode(
                     "utf-8", "replace").strip()
-        except (OSError, PermissionError):
+        except OSError:
             continue
         if not cmd:
             continue
@@ -354,7 +354,7 @@ def _payload_processes(payload) -> list:
             for pseudo in ("exe", "cwd"):
                 try:
                     target = os.readlink(f"/proc/{pid}/{pseudo}")
-                except (OSError, PermissionError):
+                except OSError:
                     continue
                 # cwd may sit exactly AT the payload root (a directory can
                 # be a working directory but never an executable/script);

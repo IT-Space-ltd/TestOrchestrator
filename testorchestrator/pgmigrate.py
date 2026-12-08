@@ -462,7 +462,6 @@ def content_integrity_check(app, uri: str, tables: list | None = None) -> dict:
     and the PostgreSQL target. This is the content-level integrity proof
     row counts cannot provide: identical counts say nothing about cell
     values. Returns {"checked": N, "mismatches": [...], "error": ""}."""
-    source_uri = current_app.config["SQLALCHEMY_DATABASE_URI"]
     src_engine = db.engine
     dst_engine = _engine(uri)
     src_meta = MetaData()
@@ -503,7 +502,6 @@ def _copy_data(app, uri: str, progress_cb) -> dict:
     all rows in one transaction, so failure or interruption rolls the target back
     instead of leaving a partially populated migration transaction.
     """
-    source_uri = current_app.config["SQLALCHEMY_DATABASE_URI"]
     sqlite_path = sqlite_database_path(source_uri)
     if sqlite_path is None:
         raise MigrationError("migration source must be the active SQLite database")

@@ -228,7 +228,7 @@ def authenticate(server_url: str, bind_dn: str, password: str, base_dn: str,
     # Second bind as the user — failure means bad credentials.
     user_conn = connect(server_url, user_dn, user_password, starttls)
     try:
-        pass
+        pass  # reaching this point proves the user bind succeeded
     finally:
         _unbind(user_conn)
     return {"dn": user_dn, "subject": subject, "username": username,

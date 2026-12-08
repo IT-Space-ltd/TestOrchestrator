@@ -17,8 +17,10 @@ depends_on = None
 
 
 def upgrade():
+    # Merge-only revision: both parent heads already applied their DDL.
     pass
 
 
 def downgrade():
+    # Merge-only revision: branching history is not destructively split.
     pass

@@ -86,12 +86,12 @@ def _png_bytes(submission):
                 raise ValueError("invalid png envelope")
             try:
                 raw = base64.b64decode(payload, validate=True)
-            except (binascii.Error, ValueError):
+            except ValueError:
                 raise ValueError("invalid png base64") from None
         else:
             try:
                 raw = base64.b64decode(text, validate=True)
-            except (binascii.Error, ValueError):
+            except ValueError:
                 raise ValueError("invalid png base64") from None
     if encoded_size > MAX_IMAGE_ENCODED_BYTES:
         raise ValueError("png too large")

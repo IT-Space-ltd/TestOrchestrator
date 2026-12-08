@@ -5491,7 +5491,7 @@ def import_preview(project_id):
             request.form.get("revision", "").strip(),
             request.form.get("result_dir", "").strip(),
             current_user.username)
-    except importer.ImportError_ as exc:
+    except importer.ImportFailure as exc:
         flash(str(exc), "error")
         return redirect(url_for("portal.import_new",
                                 project_id=project.id))
@@ -5532,7 +5532,7 @@ def import_confirm(project_id, session_id):
     try:
         summary = importer.confirm_import(
             session, selected, force, current_user.username)
-    except importer.ImportError_ as exc:
+    except importer.ImportFailure as exc:
         flash(str(exc), "error")
         return redirect(url_for("portal.import_session",
                                 project_id=project.id,

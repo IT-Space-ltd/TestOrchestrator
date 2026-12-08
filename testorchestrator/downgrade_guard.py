@@ -202,8 +202,8 @@ def read_active_stamp(data_dir, venv_python):
         return ("postgresql", r.stdout.strip(), "")
     if uri and not uri.startswith("sqlite"):
         return ("unknown", "",
-                f"database.uri names an unrecognized backend — refusing "
-                f"to guess")
+                "database.uri names an unrecognized backend — refusing "
+                "to guess")
     # SQLite (or no database.uri at all): the legacy artifact path.
     db_path = os.path.join(str(data_dir), "testorchestrator.db")
     if not os.path.exists(db_path):

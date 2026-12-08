@@ -198,9 +198,8 @@ def refresh_report_rollups(batch_size: int = BATCH_SIZE) -> int:
             continue
         seen_roots.add(root.id)
         chains.append((root, members))
-    written = 0
     for root, members in chains:
-        written += _recompute_chain(root, members)
+        _recompute_chain(root, members)
     last = batch[-1]
     settings_mod.set(WATERMARK_KEY, last.finished_at.isoformat())
     settings_mod.set(WATERMARK_ID_KEY, last.id)

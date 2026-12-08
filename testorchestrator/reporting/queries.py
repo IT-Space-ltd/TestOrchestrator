@@ -124,7 +124,7 @@ def collection_key_decode(value):
         binding, encoded = str(value or "").split(".", 1)
         encoded += "=" * (-len(encoded) % 4)
         path = base64.urlsafe_b64decode(encoded.encode()).decode()
-    except (ValueError, UnicodeDecodeError):
+    except ValueError:
         return "", ""
     if not binding or not path or len(path) > 512:
         return "", ""
@@ -1907,7 +1907,7 @@ def _comparison_side(user, filters, tz=None):
     selected = _select_logical_runs(user, filters, tz=tz)
     pairs = selected["selected"]
     ids = [final.id for _run, final in pairs]
-    counts = {key: 0 for key in ("passed", "failed", "incomplete", "none")}
+    counts = dict.fromkeys(("passed", "failed", "incomplete", "none"), 0)
     durations = []
     for _run, final in pairs:
         outcome = _enum_value(final.outcome) or "none"
@@ -1916,7 +1916,7 @@ def _comparison_side(user, filters, tz=None):
             secs = (_aw(final.finished_at) - _aw(final.started_at)).total_seconds()
             if secs >= 0:
                 durations.append(secs)
-    case_counts = {key: 0 for key in ("passed", "failed", "error", "skipped")}
+    case_counts = dict.fromkeys(("passed", "failed", "error", "skipped"), 0)
     for pos in range(0, len(ids), 500):
         chunk = ids[pos:pos + 500]
         rows = (TestResult.query.filter(TestResult.execution_id.in_(chunk))

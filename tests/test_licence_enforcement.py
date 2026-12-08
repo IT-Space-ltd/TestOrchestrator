@@ -42,7 +42,7 @@ def _code(vf="2026-01-01T00:00:00+00:00",
             + "." + base64.urlsafe_b64encode(sig).decode().rstrip("="))
 
 
-@pytest.fixture()
+@pytest.fixture
 def informational(app, monkeypatch):
     """Real licence status — no suite-wide usable() stub."""
     import testorchestrator.licensing as lic
@@ -235,7 +235,7 @@ def test_resume_route_is_harmless_stub(informational, client, login_as):
 # machinery still enforced: signatures, stored-row re-verify, prod key
 # ---------------------------------------------------------------------
 
-@pytest.fixture()
+@pytest.fixture
 def informational_csrf(tmp_path, monkeypatch):
     """Real status + real CSRF enabled (suite disables it)."""
     from tests.conftest import make_app

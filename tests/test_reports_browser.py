@@ -43,7 +43,7 @@ def live(tmp_path_factory):
     srv.shutdown()
 
 
-@pytest.fixture()
+@pytest.fixture
 def page(live):
     url, _ = live
     with sync_playwright() as p:

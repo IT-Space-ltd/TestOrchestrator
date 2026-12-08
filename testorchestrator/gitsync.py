@@ -868,14 +868,14 @@ def apply_native_inventory(ex, collect_path, outcome_rc=None) -> dict:
     # Authoritative results only reach this point (untrusted results
     # returned above) — including the authoritative EMPTY result: the
     # final removed test must retire like any other disappearance.
-    if True:
-        for key, row in existing.items():
-            if key in seen or row.item_type != "native"                     or not row.selectable:
-                continue
-            row.selectable = False
-            row.warnings = ("removed from native collection — no longer "
-                            "present in the source repository")[:512]
-            retired += 1
+    for key, row in existing.items():
+        if (key in seen or row.item_type != "native"
+                or not row.selectable):
+            continue
+        row.selectable = False
+        row.warnings = ("removed from native collection — no longer "
+                        "present in the source repository")[:512]
+        retired += 1
     fp.discovery_status = "ok"
     fp.discovery_error = ""
     fp.discovery_warnings_json = json.dumps(warnings)[:4096]

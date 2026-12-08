@@ -14,7 +14,7 @@ from testorchestrator.extensions import db
 from tests.ssh_test_server import TestSSHServer, generate_client_key
 
 
-@pytest.fixture()
+@pytest.fixture
 def ssh_env(app, tmp_path, monkeypatch):
     server = TestSSHServer(tmp_path / "remote")
     (tmp_path / "remote").mkdir(parents=True)

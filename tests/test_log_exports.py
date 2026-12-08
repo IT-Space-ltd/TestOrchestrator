@@ -445,7 +445,7 @@ def test_redact_details_nested_keys(app):
 # -------------------------------------------------------- JSON output
 
 
-@pytest.fixture()
+@pytest.fixture
 def json_dir(tmp_path, monkeypatch):
     d = tmp_path / "log-json"
     monkeypatch.setenv("TO_LOGS_JSON_DIR", str(d))

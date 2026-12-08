@@ -382,7 +382,7 @@ def poll(runtime) -> bool:
     else:
         runtime.last_diagnostic = _summarize(probe, pend["kind"])
         runtime.probe_json = json.dumps(
-            {k: v for k, v in probe.items()})
+            dict(probe))
         # Structured state (M16): toolchain probe pass = ready for
         # discovery; project-dependent validation is a separate step
         # at collection/dispatch time. A fresh probe result revokes

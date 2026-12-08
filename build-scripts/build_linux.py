@@ -76,14 +76,13 @@ def main() -> int:
             fetch_buildbot_linux_wheels(BUILD_ROOT / "linux", log)
             # self-contained Linux worker bundle: script + offline
             # wheels for py3.10-3.12 — the worker host needs no network
-            bb_linux_worker = build_linux_worker_bundle(
+            build_linux_worker_bundle(
                 BUILD_ROOT / "linux", log)
             # GPLv2 §3(a): corresponding source accompanies the binaries
             bb_sources = build_corresponding_sources(
                 BUILD_ROOT / "linux", log)
         else:
             bb_worker_exe = None
-            bb_linux_worker = None
             bb_sources = None
             log.write("  buildbot worker installer + wheels SKIPPED — "
                       "set TO_BUILDBOT_GPL_APPROVED=1 after GPL "

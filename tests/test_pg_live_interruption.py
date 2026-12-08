@@ -25,7 +25,7 @@ pytestmark = pytest.mark.skipif(
 ADMIN_URI = os.environ.get("TO_TEST_PG_LIVE_URI", "")
 
 
-@pytest.fixture()
+@pytest.fixture
 def scratch_db():
     """Uniquely-named scratch database; teardown drops exactly this one."""
     name = "to_live_" + uuid.uuid4().hex[:16]

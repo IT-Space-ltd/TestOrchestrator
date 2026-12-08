@@ -58,7 +58,7 @@ def _secrets_names():
         return []
 
 
-@sso_admin_bp.route("/")
+@sso_admin_bp.route("/", methods=["GET"])
 @role_required(Role.ADMIN)
 def providers():
     rows = SsoProvider.query.order_by(SsoProvider.created_at).all()
@@ -148,7 +148,6 @@ def edit(provider_id):
                 p.directory_secret_ref = secret_ref
             new_subject_attr = (
                 request.form.get("directory_subject_attr", "").strip() or "objectGUID")
-            new_issuer = p.issuer or request.form.get("ldap_server_url", "").strip()
             correlation_changed = (
                 (p.directory_subject_attr or "") != new_subject_attr)
             if correlation_changed:

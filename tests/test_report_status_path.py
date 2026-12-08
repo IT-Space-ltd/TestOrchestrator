@@ -8,7 +8,7 @@ from testorchestrator.execution import (Execution, Project,
                                         ExecutionState, Outcome)
 
 
-@pytest.fixture()
+@pytest.fixture
 def ex(app, tmp_path):
     rd = str(tmp_path / "rdir")
     with app.app_context():

@@ -58,7 +58,7 @@ def parse(code: str) -> dict | str:
         payload = json.loads(base64.urlsafe_b64decode(
             parts[1] + "==").decode())
         sig = base64.urlsafe_b64decode(parts[2] + "==")
-    except (binascii.Error, ValueError, UnicodeDecodeError):
+    except ValueError:
         return "malformed code"
     if not isinstance(payload, dict):
         return "malformed code"
@@ -71,7 +71,7 @@ def parse(code: str) -> dict | str:
         return "unknown signing key"
     try:
         _VERIFY_KEYS[kid].verify(sig, _canon(
-            {k: v for k, v in payload.items()}))
+            dict(payload)))
     except InvalidSignature:
         return "invalid signature"
     for f in ("licence_id", "customer", "valid_from", "valid_until"):

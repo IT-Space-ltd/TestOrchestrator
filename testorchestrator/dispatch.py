@@ -248,12 +248,12 @@ def _role_may_set_deps_prepare(username: str) -> bool:
     return bool(u and u.role.value in ("admin", "test_manager"))
 
 
-def create_execution(username: str, suite: Suite = None,
-                     binding: GitBinding = None,
+def create_execution(username: str, suite: Suite | None = None,
+                     binding: GitBinding | None = None,
                      plan_id: str = "",
-                     release_id: str = None,
-                     source_sha: str = "", run_config: dict = None,
-                     extra_snapshot: dict = None,
+                     release_id: str | None = None,
+                     source_sha: str = "", run_config: dict | None = None,
+                     extra_snapshot: dict | None = None,
                      schedule_id: str = "",
                      source_item=None,
                      trigger_origin: str = "",
@@ -2282,10 +2282,7 @@ def _parse_junit_with_renewal(ex: Execution, path):
     import threading
     import time as _time
     from .results import parse_junit as _pj
-    try:
-        size = path.stat().st_size
-    except OSError:
-        raise
+    size = path.stat().st_size
     if size <= PARSE_RENEWAL_THRESHOLD_BYTES:
         return _pj(path)
     box = {}
@@ -2578,7 +2575,6 @@ def _normalize(ex: Execution) -> None:
     unparsable = []  # (rel_path, error) — malformed evidence is surfaced,
                      # never silently dropped (a dropped report can hide
                      # failures and manufacture a false pass)
-    seen_names = {}
     seen_hash = {}  # digest -> first rel_path. Identical bytes only
                     # dedup when the paths resolve to the same source
                     # file collected via two layouts (SSH Reports/ +
@@ -3364,7 +3360,6 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
         # deps_prepare=false in the run config turns it off. Lockfile
         # required as a clear early refusal: npm ci without
         # package-lock.json/npm-shrinkwrap.json is nondeterministic.
-        deps_explicit = "deps_prepare" in rc
         # deps_prepare also runs for native collection: collection is
         # the approved repo-code execution path (UI ack), and jest's
         # --listTests enumeration genuinely needs project deps. The

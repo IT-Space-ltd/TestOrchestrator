@@ -71,7 +71,7 @@ def category_for(rel_path: str, kind: str):
 def default_policy() -> dict:
     """All categories enabled — matches the historical
     collect-everything behavior for upgraded installs."""
-    return {k: True for k in CATEGORY_KEYS}
+    return dict.fromkeys(CATEGORY_KEYS, True)
 
 
 def normalize_policy(raw) -> dict:

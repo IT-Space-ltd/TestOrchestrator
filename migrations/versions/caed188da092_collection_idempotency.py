@@ -40,8 +40,6 @@ depends_on = None
 def _conflicts(table, keycols, contentcols):
     """Same-key groups whose meaningful content disagrees."""
     cols = ", ".join(keycols)
-    distincts = ", ".join(
-        f"COUNT(DISTINCT {c})" for c in contentcols)
     having = " OR ".join(
         f"COUNT(DISTINCT {c}) > 1" for c in contentcols)
     rows = op.get_bind().execute(sa.text(

@@ -18,7 +18,7 @@ from .models import Role, User, record_audit
 from .sso import ExternalIdentity, SsoProvider
 
 
-class ImportError_(Exception):
+class ImportFailure(Exception):
     pass
 
 
@@ -78,7 +78,7 @@ def import_users(provider: SsoProvider, entries: list, role: Role,
     try:
         role = Role(role)
     except ValueError as exc:
-        raise ImportError_(f"unknown role {role!r}") from exc
+        raise ImportFailure(f"unknown role {role!r}") from exc
     from .execution import Project
     valid_projects = {p.id for p in Project.query.with_entities(Project.id).all()}
     projects = [pid for pid in (project_ids or []) if pid in valid_projects]
@@ -121,7 +121,7 @@ def import_users(provider: SsoProvider, entries: list, role: Role,
         created.append(username)
     if errors:
         db.session.rollback()
-        raise ImportError_("import refused — resolve every blocked entry: "
+        raise ImportFailure("import refused — resolve every blocked entry: "
                            + "; ".join(errors))
     db.session.commit()
     record_audit(actor, "user.directory_import",

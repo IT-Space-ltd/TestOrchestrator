@@ -2206,9 +2206,8 @@ def create_runtime():
         _lmode = "online"
     _lrefs_json, _lref_err = _license_refs_from_form()
     _lsrv = (request.form.get("license_server_url") or "").strip()
-    if _lmode == "offline":
-        if not _lref_err and cred_ref_err:
-            cred_ref_err = ""  # offline needs no api-key credential
+    if _lmode == "offline" and not _lref_err and cred_ref_err:
+        cred_ref_err = ""  # offline needs no api-key credential
     if _lmode == "private" and not _lsrv:
         _lref_err = (_lref_err
                      or "private licensing mode requires a license "

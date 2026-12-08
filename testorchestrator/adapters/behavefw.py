@@ -28,8 +28,7 @@ def build_args(targets=(), tags=(), dry_run: bool = False) -> list:
         args += ["--dry-run", "--no-skipped", "-f", "plain"]
     for t in tags:
         args += ["--tags", t]
-    for t in targets:
-        args.append(t)
+    args.extend(targets)
     return args
 
 

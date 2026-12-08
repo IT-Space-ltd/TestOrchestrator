@@ -26,7 +26,7 @@ def _provider(provider_id: str) -> SsoProvider:
     return p
 
 
-@bp.route("/<provider_id>")
+@bp.route("/<provider_id>", methods=["GET"])
 def initiate(provider_id: str):
     p = _provider(provider_id)
     doc = discover(p.issuer)
@@ -42,7 +42,7 @@ def initiate(provider_id: str):
         state, nonce, challenge))
 
 
-@bp.route("/callback")
+@bp.route("/callback", methods=["GET"])
 def callback():
     pending = session.pop("sso_pending", None)
     if pending is None:
@@ -108,7 +108,7 @@ def callback():
     return resp
 
 
-@bp.route("/saml/<provider_id>")
+@bp.route("/saml/<provider_id>", methods=["GET"])
 def saml_initiate(provider_id: str):
     """SP-initiated SAML login: build an unsigned AuthnRequest (v1 scope —
     signing optional per SAML-core; IdPs requiring signed requests are a
@@ -230,7 +230,7 @@ def saml_acs():
     return resp
 
 
-@bp.route("/saml/metadata.xml")
+@bp.route("/saml/metadata.xml", methods=["GET"])
 def saml_metadata():
     """SP metadata document (S4 requirement) — the configuration artifact
     an IdP administrator imports. Entity id and ACS URL derive from the
@@ -282,7 +282,7 @@ def ldap_login(provider_id: str):
     from .secrets_store import read_secret, SecretError
     try:
         bind_password = read_secret(_flask_app(), p.secret_ref) if p.secret_ref else ""
-    except (SecretError, Exception):
+    except Exception:
         bind_password = ""
     if p.secret_ref and not bind_password:
         flash("the provider service credential is unavailable — contact an "

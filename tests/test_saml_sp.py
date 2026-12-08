@@ -46,7 +46,7 @@ def idp_keypair():
     return key_pem, cert_pem
 
 
-@pytest.fixture()
+@pytest.fixture
 def config(idp_keypair):
     reset_replay_cache()
     return SamlConfig(sp_entity_id=SP_ENTITY, acs_url=ACS,

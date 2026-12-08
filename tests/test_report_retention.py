@@ -51,7 +51,7 @@ def _mk_run(sched, age_days=0, size=10, status="complete"):
     return run
 
 
-@pytest.fixture()
+@pytest.fixture
 def schedule(app):
     with app.app_context():
         rd = _mk_definition()

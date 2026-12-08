@@ -149,12 +149,10 @@ def main(argv=None):
     os.chmod(home / "run-specs", 0o700)
 
     master_cfg_src = repo / "deploy" / "buildbot" / "master.cfg"
-    if not (home / "master.cfg").is_file():
-        shutil.copy2(master_cfg_src, home / "master.cfg")
-    else:
-        # Rerun: refresh the shipped template but never the JSON data
-        # files — master.cfg itself is generated-only content.
-        shutil.copy2(master_cfg_src, home / "master.cfg")
+    # Install or refresh the shipped template; the JSON data files are
+    # separate state and are never overwritten. master.cfg itself is
+    # generated-only content.
+    shutil.copy2(master_cfg_src, home / "master.cfg")
 
     _secrets = {
         "api_user": "to-api",

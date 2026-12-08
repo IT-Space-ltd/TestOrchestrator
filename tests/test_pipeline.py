@@ -57,7 +57,7 @@ exit 0
 """
 
 
-@pytest.fixture()
+@pytest.fixture
 def fake_kre(tmp_path):
     exe = tmp_path / "fake-kre"
     exe.write_text(FAKE_KRE)
@@ -65,7 +65,7 @@ def fake_kre(tmp_path):
     return str(exe)
 
 
-@pytest.fixture()
+@pytest.fixture
 def pipeline_env(app, tmp_path, fake_kre):
     """Project + binding(source dir) + suite + runner + runtime wiring."""
     source = tmp_path / "source-repo"

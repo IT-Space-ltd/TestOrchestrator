@@ -25,7 +25,7 @@ def NOW():
 
 
 # pytest fixtures can't be shared across modules easily; re-derive locally
-@pytest.fixture()
+@pytest.fixture
 def keypair():
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
@@ -70,7 +70,7 @@ def make_response(keypair, *, audience, acs, destination=None, recipient=None,
     return base64.b64encode(etree.tostring(response)).decode()
 
 
-@pytest.fixture()
+@pytest.fixture
 def saml_provider(app, keypair):
     """A fully-configured SAML provider; cert_pem is public key material."""
     with app.test_request_context():

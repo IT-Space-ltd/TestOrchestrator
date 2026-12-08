@@ -14,7 +14,7 @@ from testorchestrator import updater
 from conftest import sqlite_only
 
 
-@pytest.fixture()
+@pytest.fixture
 def keypair(tmp_path):
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     pub = tmp_path / "pub.pem"

@@ -157,7 +157,7 @@ def test_import_creates_bound_users_with_assignment(app, provider):
             {"subject": "sub-001", "username": "alice", "display_name": "",
              "email": "", "active": True}])
         assert entries2[0]["status"] == "already-imported"
-        with pytest.raises(directory_import.ImportError_):
+        with pytest.raises(directory_import.ImportFailure):
             directory_import.import_users(provider, entries2, Role.TESTER, [], "Admin")
 
 

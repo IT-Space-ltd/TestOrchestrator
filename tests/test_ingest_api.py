@@ -13,7 +13,7 @@ from testorchestrator import create_app
 from testorchestrator.extensions import db as _db
 
 
-@pytest.fixture()
+@pytest.fixture
 def app(tmp_path):
     from tests.conftest import make_app
     app = make_app(tmp_path, WTF_CSRF_ENABLED=False)

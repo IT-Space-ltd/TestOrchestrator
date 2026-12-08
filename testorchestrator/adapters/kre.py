@@ -375,7 +375,7 @@ def _kill_tree(proc, force: bool = False) -> None:
     try:
         pgid = os.getpgid(proc.pid)
         os.killpg(pgid, signal.SIGKILL if force else signal.SIGTERM)
-    except (ProcessLookupError, PermissionError, OSError):
+    except OSError:
         try:
             proc.kill()
         except OSError:

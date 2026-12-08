@@ -112,12 +112,10 @@ def _fmt_time(value: str) -> datetime:
 
 def _check_window(not_before: str | None, not_on_or_after: str | None,
                   label: str, now: datetime) -> None:
-    if not_before:
-        if now + CLOCK_SKEW < _fmt_time(not_before):
-            raise SamlError(f"{label}: not yet valid")
-    if not_on_or_after:
-        if now - CLOCK_SKEW >= _fmt_time(not_on_or_after):
-            raise SamlError(f"{label}: expired")
+    if not_before and now + CLOCK_SKEW < _fmt_time(not_before):
+        raise SamlError(f"{label}: not yet valid")
+    if not_on_or_after and now - CLOCK_SKEW >= _fmt_time(not_on_or_after):
+        raise SamlError(f"{label}: expired")
     if not not_on_or_after:
         raise SamlError(f"{label}: missing NotOnOrAfter")
 

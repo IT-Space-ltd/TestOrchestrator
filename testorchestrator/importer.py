@@ -51,7 +51,7 @@ def _within_directory(path: Path, root: Path) -> bool:
         return False
 
 
-class ImportError_(RuntimeError):
+class ImportFailure(RuntimeError):
     """User-facing import failure — actionable message."""
 
 
@@ -85,7 +85,7 @@ def _looks_junit(path: Path) -> ParsedRun | None:
         return None
     try:
         return parse_junit(path)
-    except (JunitParseError, Exception):
+    except Exception:
         return None
 
 
@@ -96,7 +96,7 @@ def _iter_tree(root: Path):
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         scanned += 1
         if scanned > MAX_DIRS_SCANNED:
-            raise ImportError_(
+            raise ImportFailure(
                 f"scan limit exceeded ({MAX_DIRS_SCANNED} dirs) — "
                 "select a narrower result directory")
         dirnames[:] = [d for d in dirnames
@@ -123,7 +123,7 @@ def detect_run_dirs(root: Path) -> tuple[list[Path], list[str]]:
         if hit:
             run_dirs.append(dirpath)
             if len(run_dirs) > MAX_CANDIDATES:
-                raise ImportError_(
+                raise ImportFailure(
                     f"too many run dirs (>{MAX_CANDIDATES}) — "
                     "select a narrower result directory")
     return sorted(run_dirs), notes
@@ -522,16 +522,16 @@ def create_preview(project: Project, binding: GitBinding,
     classify. Creates bookkeeping rows only — no executions."""
     cleanup_stale_staging()
     if binding.project_id != project.id:
-        raise ImportError_("binding does not belong to this project")
+        raise ImportFailure("binding does not belong to this project")
     worktree = Path(binding.worktree_path or "")
     if not worktree.is_dir():
-        raise ImportError_("binding has no synced checkout — sync "
+        raise ImportFailure("binding has no synced checkout — sync "
                            "the binding first")
     try:
         sha = git_backend.run("resolve", worktree,
                               revision or "HEAD")
     except Exception as exc:
-        raise ImportError_(f"cannot resolve revision "
+        raise ImportFailure(f"cannot resolve revision "
                            f"{revision!r}: {exc}")
     session = ImportSession(
         project_id=project.id, binding_id=binding.id,
@@ -543,21 +543,21 @@ def create_preview(project: Project, binding: GitBinding,
     try:
         git_backend.run("checkout", worktree, sha, staging)
     except Exception as exc:
-        raise ImportError_(f"cannot materialise {sha[:12]}: {exc}")
+        raise ImportFailure(f"cannot materialise {sha[:12]}: {exc}")
     session.staging_path = str(staging)
     base = staging
     if binding.subdirectory:
         base = staging / binding.subdirectory
     root = (base / result_dir).resolve() if result_dir else base
     if not _within_directory(root, base.resolve()) or not root.is_dir():
-        raise ImportError_(f"result directory {result_dir!r} not found "
+        raise ImportFailure(f"result directory {result_dir!r} not found "
                            "inside the checkout")
     run_dirs, _notes = detect_run_dirs(root)
     if not run_dirs:
         session.status = "failed"
         session.error = "no result directories (no parseable JUnit XML)"
         db.session.commit()
-        raise ImportError_(session.error)
+        raise ImportFailure(session.error)
     parsed = [parse_run_dir(rd, str(rd.relative_to(base)), base)
               for rd in run_dirs]
     # A Katalon COLLECTION run produces one report dir per suite, all
@@ -690,7 +690,7 @@ def _create_execution(project, session, cand, pi, user) -> Execution:
     ex.report_dir = str(report_dir)
     ex.workspace_path = str(report_dir.parent)
     # map junit source paths to their copied destinations
-    rel_of = {f: r for f, r in pi.files}
+    rel_of = dict(pi.files)
     junit_dests = {report_dir / rel_of[f] for f, _p in pi.junit_files
                    if f in rel_of}
     manifest = results_mod.build_evidence_manifest(
@@ -821,7 +821,7 @@ def _reparse_candidate(base: Path, cand: ImportCandidate
     parsed = [parse_run_dir(d, str(d.relative_to(base)), base)
               for d in dirs if d.is_dir()]
     if not parsed:
-        raise ImportError_("run dir missing from staging")
+        raise ImportFailure("run dir missing from staging")
     pi = parsed[0]
     for extra in parsed[1:]:
         pi.run_dirs.append(extra.run_dir)
@@ -866,7 +866,7 @@ def _claim_project_import(project_id: str, session_id: str,
             db.session.flush()
         except IntegrityError:
             db.session.rollback()
-            raise ImportError_(
+            raise ImportFailure(
                 "another import confirmation is already running for "
                 "this project — wait for it to finish and retry")
     db.session.commit()                     # claim is visible
@@ -909,7 +909,7 @@ def _confirm_import_inner(session: ImportSession, selected_ids: list,
     if not staging.is_dir() and any(
             c.status in ("pending", "failed")
             for c in session.candidates):
-        raise ImportError_(
+        raise ImportFailure(
             "staging checkout expired — rerun preview to re-materialise "
             "the revision")
     base = staging

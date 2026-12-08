@@ -79,7 +79,7 @@ def _payload_processes(payload: Path) -> list:
             with open(f"/proc/{pid}/cmdline", "rb") as fh:
                 cmd = fh.read().replace(b"\0", b" ").decode(
                     "utf-8", "replace").strip()
-        except (OSError, PermissionError):
+        except OSError:
             continue
         if not cmd:
             continue
@@ -94,7 +94,7 @@ def _payload_processes(payload: Path) -> list:
             for pseudo in ("exe", "cwd"):
                 try:
                     target = os.readlink(f"/proc/{pid}/{pseudo}")
-                except (OSError, PermissionError):
+                except OSError:
                     continue
                 # cwd may sit exactly AT the payload root (a directory can
                 # be a working directory but never an executable/script);

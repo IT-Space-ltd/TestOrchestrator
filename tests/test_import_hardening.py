@@ -64,7 +64,7 @@ def test_confirm_refuses_while_lock_held(tmp_path, app):
                                   claimed_by="someone"))
         db.session.commit()
         s = db.session.get(ImportSession, sid)
-        with pytest.raises(importer.ImportError_, match="already running"):
+        with pytest.raises(importer.ImportFailure, match="already running"):
             importer.confirm_import(s, ["x"], [], "me")
 
 

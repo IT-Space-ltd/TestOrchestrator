@@ -47,10 +47,8 @@ def build_args(suite_path: str = "", keyword: str = "",
         args += ["-k", keyword]
     if markers:
         args += ["-m", markers]
-    for nid in node_ids:
-        args.append(nid)
-    for a in extra:
-        args.append(a)
+    args.extend(node_ids)
+    args.extend(extra)
     if suite_path and not node_ids:
         args.append(suite_path)
     return args

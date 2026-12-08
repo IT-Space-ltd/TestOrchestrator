@@ -90,7 +90,7 @@ def test_artifact_routes_use_componentwise_containment():
 # Hand-built report trees (no generator needed) prove the served path
 # itself resolves on every supported OS.
 
-@pytest.fixture()
+@pytest.fixture
 def served_exec(app, tmp_path):
     def _mk(ex_id="srvx", with_results=True):
         with app.app_context():

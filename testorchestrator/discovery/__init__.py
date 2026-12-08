@@ -82,5 +82,4 @@ def discover(fp, binding) -> Result:
 
 
 def item_kind(r: Result):
-    for it in r.items:
-        yield it
+    yield from r.items

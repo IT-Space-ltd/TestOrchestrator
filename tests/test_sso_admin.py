@@ -11,7 +11,7 @@ from testorchestrator.models import Role, User
 from testorchestrator.sso import SsoProvider
 
 
-@pytest.fixture()
+@pytest.fixture
 def admin_client(tmp_path):
     from tests.conftest import make_app
     app = make_app(tmp_path)

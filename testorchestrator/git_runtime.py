@@ -45,7 +45,7 @@ def _rootfs() -> Path | None:
                if (d / "rootfs").is_dir() and d.name.endswith(arch)]
     if not matches:
         return None
-    return sorted(matches)[-1] / "rootfs"
+    return max(matches) / "rootfs"
 
 
 def bundled_available() -> bool:

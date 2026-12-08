@@ -14,7 +14,7 @@ from flask import (Blueprint, flash, redirect, render_template, request,
                    url_for)
 from flask_login import current_user
 
-from .directory_import import ImportError_, classify_entries, directory_status, import_users
+from .directory_import import ImportFailure, classify_entries, directory_status, import_users
 from .extensions import db
 from .models import Role
 from .scim_client import ScimError, search_users, test_connection as scim_test_connection
@@ -77,7 +77,7 @@ def _search(p: SsoProvider, query: str, start: int):
                         subject_attr=p.directory_subject_attr or "externalId")
 
 
-@directory_bp.route("/")
+@directory_bp.route("/", methods=["GET"])
 @role_required(Role.ADMIN)
 def pick():
     rows = []
@@ -150,7 +150,7 @@ def test(provider_id):
     try:
         if p.directory_type == "ldap":
             from .ldap_client import test_connection as ldap_test_connection
-            server_url, bind_dn, base_dn, starttls = _ldap_settings(p)
+            server_url, bind_dn, _base_dn, starttls = _ldap_settings(p)
             result = ldap_test_connection(
                 server_url, bind_dn, _token_for(p), starttls)
         else:
@@ -163,7 +163,7 @@ def test(provider_id):
     return redirect(url_for("directory.search", provider_id=p.id))
 
 
-@directory_bp.route("/<provider_id>/search")
+@directory_bp.route("/<provider_id>/search", methods=["GET"])
 @role_required(Role.ADMIN)
 def search(provider_id):
     p = _provider(provider_id)
@@ -218,7 +218,7 @@ def preview(provider_id):
     has_rules = bool((mapping or {}).get("role_rules"))
     return render_template(
         "system/directory_preview.html", provider=p, entries=classified,
-        roles=[r for r in Role],
+        roles=list(Role),
         projects=Project.query.order_by(Project.name).all(),
         has_mapping_rules=has_rules)
 
@@ -248,7 +248,7 @@ def confirm(provider_id):
         result = import_users(
             p, classified, Role(request.form.get("role", "tester")),
             request.form.getlist("project_ids"), current_user.username)
-    except ImportError_ as exc:
+    except ImportFailure as exc:
         flash(str(exc), "error")
         return redirect(url_for("directory.search", provider_id=p.id))
     except ValueError:

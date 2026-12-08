@@ -30,10 +30,10 @@ def parse_feature(text, rel=""):
         line = raw.strip()
         i += 1
         if in_doc:
-            if line.startswith('"""') or line.startswith("```"):
+            if line.startswith(('"""', "```")):
                 in_doc = False
             continue
-        if line.startswith('"""') or line.startswith("```"):
+        if line.startswith(('"""', "```")):
             in_doc = True
             continue
         if not line or line.startswith("#"):
