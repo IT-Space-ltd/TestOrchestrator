@@ -49,6 +49,7 @@ is unchanged; the index lists frame provenance.
 - [28. Runner capacity and framework project-root operation](#28-runner-capacity-and-framework-project-root-operation)
 - [29. SSO, LDAP, and Active Directory administration](#29-sso-ldap-and-active-directory-administration)
 - [30. PostgreSQL database operations](#30-postgresql-database-operations)
+- [31. Object-storage artifact stores](#31-object-storage-artifact-stores)
 - [Reports operations (2.8.0)](#reports-operations-280)
 
 ## 1. Architecture and components
@@ -2866,6 +2867,239 @@ PostgreSQL backup and restore must use PostgreSQL-native tools appropriate to
 the deployment. Do not treat the preserved SQLite file as a PostgreSQL backup.
 If activation fails, keep maintenance mode in place, preserve both databases,
 and follow the rollback/runbook instructions rather than manually editing rows.
+
+## 31. Object-storage artifact stores
+
+An object-storage artifact store keeps **result file bytes** durable after a
+worker workspace is removed. Execution state, parsed results, artifact
+metadata, checksums, and store references remain in the TestOrchestrator
+database. Git publication is a separate optional publication path and never
+replaces primary artifact storage.
+
+### 31.1 Behavior and validation boundary
+
+New writes go to the project's first **active**, non-retired destination. Keep
+exactly one destination active for a project unless you have deliberately
+verified the ordering you want. A newly saved or edited destination affects
+**new executions only**; historical artifacts keep their recorded destination
+and object key.
+
+Object keys are execution-scoped and idempotent:
+
+```text
+<optional-prefix>/<project-id>/<execution-id>/<attempt>/<artifact-relative-path>
+```
+
+Writing the same execution again uses the same key, so a retry overwrites the
+same object instead of creating duplicates. After upload the size is checked;
+downloads also verify the recorded SHA-256 before content is served. Object
+retrieval is staged through a bounded temporary file under the instance — not
+in a report directory — and the temporary file is removed after the response.
+
+| Provider choice | Protocol used in 2.8.0 | Validation boundary |
+|---|---|---|
+| Amazon S3 | S3 API through the approved bundled `boto3`/`botocore` dependency; standard AWS endpoint unless an advanced endpoint override is set | **[code/CI]** implemented and dependency-gated; live AWS provider acceptance is **not** claimed in this manual |
+| Microsoft Azure Blob Storage | Azure Blob REST API with account-key Shared Key or SAS authentication — **not** S3 endpoint substitution | emulator-level acceptance was performed with Azurite during development; live Azure acceptance is **not** claimed |
+| Google Cloud Storage | Cloud Storage XML interoperability endpoint through the S3 machinery, path-style, with HMAC `access_key:secret_key` credentials | **[code/CI]** implemented; live Google Cloud acceptance is **not** claimed |
+| Other (Manual) | Explicit S3-compatible endpoint, bucket, addressing, region, credential reference, and optional custom CA | **[doc-env]** demonstrated below against **SeaweedFS 4.55**, the S3 stand-in recorded in the release lineage; this is not universal S3-compatibility proof |
+
+The release-lineage S3 simulation is **SeaweedFS 4.55**. It is a useful
+S3-compatible stand-in because it can run isolated on loopback with a disposable
+CA and synthetic credentials. Passing SeaweedFS does **not** prove every object
+service, every AWS feature, or every vendor-specific authentication policy.
+
+### 31.2 Prerequisites
+
+Before opening the project storage form:
+
+1. Create the bucket or container in the object service. TestOrchestrator does
+   not create buckets, change bucket policy, or manage object-storage accounts.
+2. Give the credential the minimum permissions needed for object write, read,
+   and delete in that bucket/prefix. Do not use cloud administrator keys.
+3. Ensure the TestOrchestrator host can reach the endpoint over HTTPS. The
+   certificate hostname/SAN must match the endpoint hostname.
+4. If the endpoint uses a private or disposable CA, copy the CA **public
+   certificate bundle** (PEM) into an administrator-approved artifact root on
+   the TestOrchestrator host. The CA private key does not belong there.
+5. Store the credential in the secret store. For S3/SeaweedFS the value format
+   is exactly `access_key:secret_key`. In the 2.8.0 credential UI there is no
+   object-storage-specific kind label; the user-managed Git/HTTPS credential
+   kind accepts this colon-separated opaque value. Do not misuse KRE runtime or
+   license entries. The form stores only the reference name — never the value.
+
+![Store the synthetic object credential by reference name](shots/ad28-storage-s3-secret.png)
+
+In this captured example the credential reference is `docs-s3-seaweed` and the
+stored value is a disposable synthetic pair. The dots in the password field are
+browser masking; the value is never displayed after saving.
+
+### 31.3 Field reference — S3-compatible storage
+
+Navigate to **Projects →** open the project **→ Results & Artifacts → Add
+storage**. Select **Object storage (cloud)**, then choose the provider. For an
+S3-compatible simulator or service choose **Other (Manual)**.
+
+| Field | What to enter — example | Operational notes |
+|---|---|---|
+| Display name | `SeaweedFS simulation store` | A UI label only; use a name operators recognize. |
+| Endpoint | `https://s3.storage.example.com` | HTTPS endpoint of the S3-compatible service. Do not embed username/password in the URL. In the isolated capture it was `https://localhost:19443`. |
+| Bucket | `to-docs-artifacts` | Must already exist and be writable by the credential. |
+| Key prefix | `testorchestrator/docs-demo/` | A prefix **inside the bucket**, not a local filesystem path. Use a prefix per system, environment, or tenant when sharing a bucket. |
+| Region | `us-east-1` | Required by some implementations for request signing. Use the value required by the service; SeaweedFS accepted `us-east-1` in the capture. |
+| Credential reference | `docs-s3-seaweed` | Secret-store **name**. The resolved value must be `access_key:secret_key`. Never paste the secret value here. |
+| Path-style addressing | enabled for the SeaweedFS loopback example | Path-style uses `https://endpoint/bucket/key`. Leave it off when the service requires virtual-host style `https://bucket.endpoint/key`. Many loopback/compatible services are easier to reach with path-style because `bucket.localhost` does not resolve. |
+| Custom CA bundle | PEM path inside an approved artifact root | Required only when the endpoint certificate chains to a private/disposable CA. TLS verification is always on; this chooses **which** CA is trusted, never whether verification happens. |
+
+For **Amazon S3**, enter the bucket and region, optional key prefix, credential
+reference, optional endpoint override, and optional custom CA. If the reference
+is blank, the underlying AWS SDK default credential chain may apply; make this
+an explicit deployment decision rather than an accident. For **Google Cloud
+Storage**, the endpoint, path-style addressing, and region are pinned by the
+interoperability implementation; provide the bucket, optional prefix, and an
+HMAC credential reference. For **Azure**, use the Azure endpoint, container,
+authentication mode, and matching account-key or SAS credential reference — do
+not enter an S3 endpoint.
+
+![Choose object storage and enter the SeaweedFS simulation destination](shots/ad28-storage-s3-form.png)
+
+![Credential reference, path-style addressing, custom CA, scope, and test/save controls](shots/ad28-storage-s3-advanced.png)
+
+### 31.4 Step-by-step SeaweedFS 4.55 simulation example **[doc-env]**
+
+The captured example used the verified final 2.8.0 Linux installation and an
+isolated SeaweedFS 4.55 server on loopback. Names, credentials, bucket, and CA
+were synthetic. It demonstrates the same administrator clicks used for a real
+S3-compatible endpoint; it is not a recommendation to run SeaweedFS on the
+portal host in production.
+
+1. In the object service, create bucket `to-docs-artifacts`.
+2. Create a least-privilege synthetic access pair. In the capture the secret
+   value had the form `access_key:secret_key`; it is intentionally not repeated
+   here.
+3. Open **Administration → Credentials**, choose **Store credential**, enter
+   reference name `docs-s3-seaweed`, store the value, and save. Use the
+   user-managed credential kind that accepts colon-separated opaque values as
+   described in §31.2.
+4. Open **Projects → S3 Documentation Demo → Results & Artifacts**.
+5. Choose **Add storage → Object storage (cloud)**.
+6. Leave provider **Other (Manual)** selected.
+7. Enter display name `SeaweedFS simulation store`, endpoint
+   `https://localhost:19443`, bucket `to-docs-artifacts`, prefix
+   `testorchestrator/docs-demo/`, region `us-east-1`, and credential reference
+   `docs-s3-seaweed`.
+8. Enable **path-style addressing**. The isolated simulator endpoint is a
+   loopback host; virtual-host-style addressing would require a resolvable
+   `bucket.localhost`-style name and is not the demonstrated path.
+9. Enter the custom CA bundle path. In the isolated capture it was a PEM file
+   inside that instance's approved artifact root. In production, use your own
+   approved artifact root, for example a root under the configured artifact
+   storage directory — do not copy the example path blindly.
+10. Click **Test connection**. This probes the **unsaved** form values: bucket
+    reachability, authentication, temporary object write, read-back/content
+    verification, and temporary object delete. It does not save the destination,
+    create the bucket, or alter existing artifacts.
+
+![Successful write/read/delete probe against the SeaweedFS simulation](shots/ad28-storage-s3-test.png)
+
+11. If every row is green, click **Save destination**. Saving probes again and
+    then records the destination. Re-enter the form if necessary — the test
+    action intentionally does not retain the unsaved destination.
+12. Confirm the row shows the destination as active, provider **Other
+    (Manual)**, masked credential reference, and a validation timestamp.
+
+![Saved and validated S3-compatible destination](shots/ad28-storage-s3-saved.png)
+
+Successful outcome: the checklist passes, the save message says the probe
+passed, and the destination becomes the effective target for that project's new
+executions. The temporary probe object is deleted. After the next real run,
+confirm artifact download from the execution page; if you inspect the bucket
+externally, object keys must start with the configured prefix followed by the
+project/execution/attempt path. Do not edit those objects outside the product.
+
+### 31.5 TLS, credential scope, and access control
+
+- TLS verification cannot be disabled in the artifact-store backend. A custom
+  CA bundle changes the trusted issuer only; hostname and chain validation
+  still apply.
+- `http://` endpoints are refused by default. The insecure-endpoint override is
+  a test-only configuration escape hatch and is not a production procedure.
+- The CA bundle path must resolve inside the administrator-approved local
+  artifact roots. This prevents a project form from turning the storage backend
+  into an arbitrary local-file probe.
+- The destination is scoped to the project shown in **Step 3 — Access scope**.
+  Only that project's new executions write there. Project/edit authorization is
+  therefore part of the security boundary: do not grant storage-edit rights to
+  users who should not choose where evidence is written.
+- The credential value remains centralized and masked. In 2.8.0 object-store
+  resolution does not add a separate object-storage-specific secret-scope
+  enforcement dimension beyond the project destination boundary. Compensate by
+  using dedicated least-privilege keys per bucket/prefix, restricting project
+  edit access, protecting secret names as operational metadata, and rotating
+  keys when scope is uncertain.
+- Secret rotation is done in the credential store. A blank credential field on
+  destination edit means “keep the existing reference”; entering a different
+  name changes the reference. Existing object keys do not move.
+
+### 31.6 Validation errors and troubleshooting
+
+| Symptom or message | Likely cause | Correct action |
+|---|---|---|
+| `Amazon S3 requires a bucket` / `S3-compatible storage requires a bucket` | Bucket omitted | Enter the existing bucket name; the product does not create it. |
+| `Azure Blob requires a service endpoint and a container` | Required Azure field missing | Enter the Blob service endpoint and container; do not use the manual S3 provider for Azure. |
+| `GCS interoperability requires a credential reference` | HMAC reference omitted | Store `access_key:secret_key` in the secret store and enter its name. |
+| `unknown storage provider` | Forged or unsupported form value | Use one of the four displayed providers. |
+| `non-TLS S3 endpoint refused` | Endpoint starts `http://` | Use HTTPS. Do not use the test-only insecure override in production. |
+| `CA bundle ... is outside the approved local roots` | CA path is not under an approved artifact root | Move/copy only the public PEM bundle into the approved root and update the field. |
+| `CA bundle ... not found` | Wrong path or missing file | Correct the host-local path; verify service account read permission. |
+| TLS unknown CA / certificate verify failed | Endpoint chains to a private/disposable CA not trusted by default | Supply the correct CA bundle. Do not disable verification. |
+| TLS hostname mismatch | Endpoint name does not match certificate SAN | Fix DNS/certificate or use the name covered by the certificate. |
+| `credential ... is not configured` | Reference name typo or deleted secret | Create/reselect the correct secret reference. |
+| Authentication/AccessDenied/SignatureDoesNotMatch | Wrong key pair, wrong clock, insufficient bucket permission, or wrong addressing mode | Verify the external key permissions and service clock; try the addressing style required by the service. |
+| NoSuchBucket / destination reachable fails | Bucket absent or endpoint/account mismatch | Create the bucket in the object service first; verify endpoint and account. |
+| Probe times out | Endpoint or network path unresponsive | Fix network/firewall/service health. Storage operations are bounded so a dead destination does not occupy request handling indefinitely. |
+| Save succeeds but later upload fails | Credential rotated, bucket policy changed, network outage, or object service loss | Read the destination row's error, re-run **Test connection**, correct the service-side cause, then retry/re-run the execution as appropriate. |
+| Download returns a checksum/integrity refusal | Object content changed outside TestOrchestrator | Treat it as evidence tampering or corruption. Preserve the object and investigate; do not “repair” by overwriting evidence. |
+
+### 31.7 Backup, retention, and removal implications
+
+- The portal database backup contains metadata, checksums, destination rows,
+  and object references — **not** the object bytes. Back up/replicate the
+  bucket or container with object-storage-native mechanisms as well.
+- Keep destination configuration and secret-key material restorable. Without
+  the database reference, encryption key, credential, bucket, and objects,
+  historical evidence cannot be reassembled.
+- Provider/object lifecycle deletion outside TestOrchestrator can make
+  historical artifacts unavailable even though database rows remain. External
+  lifecycle policy must match the retention you actually want.
+- TestOrchestrator artifact retention deletes eligible stored object bytes
+  through the destination backend and marks rows expired. Bucket object-lock,
+  legal-hold, permission loss, or service errors can make deletion fail; the
+  sweep reports partial failures instead of silently claiming success.
+- Removing an unreferenced destination deletes the row. Removing a destination
+  still referenced by stored artifacts **retires** it: it becomes inactive and
+  cannot be reactivated, but its configuration remains so historical objects
+  stay retrievable.
+- Editing bucket, endpoint, prefix, region, addressing, or CA affects new
+  writes and future probes. Existing artifact rows keep their original object
+  keys; they are not migrated automatically.
+- Do not manually move, rename, or rewrite objects under the prefix. Keys,
+  sizes, and hashes are part of retrieval integrity.
+
+### 31.8 Limitations in 2.8.0
+
+- One destination is effectively selected for new writes per project. Keep one
+  active row; additional rows should be inactive unless deliberately staged.
+- The provider/API protocol is immutable after creation. Create a new
+  destination rather than converting S3 to Azure/GCS in place.
+- There is no bucket inventory browser, bucket creation wizard, IAM policy
+  editor, object migration tool, or cloud-provider-specific performance tuning
+  UI.
+- SeaweedFS/Azurite evidence is emulator/simulator evidence. It validates the
+  product workflow and protocol path, not a cloud provider's production control
+  plane, availability, or every compatibility edge case.
+- Large-object behavior is bounded by the service and the approved runtime
+  dependencies; do not use object storage as a workaround for broad checkout
+  uploads, which remain prohibited by artifact capture policy.
 
 ## Reports operations (2.8.0)
 

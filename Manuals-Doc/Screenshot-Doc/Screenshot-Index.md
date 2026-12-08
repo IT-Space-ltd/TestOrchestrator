@@ -6,7 +6,9 @@ Captured on the verified final Linux installation reporting version `2.8.0`,
 build/source revision `c16eed15fd38`, using the isolated acceptance instance
 and synthetic demonstration data. The database frame has connection values
 redacted; no password, token, API key, or real organization directory appears
-in any frame. Viewport: 1440×960; some frames are cropped to keep the printed documentation readable.
+in any frame. The S3 frames use a synthetic project, bucket, key pair,
+disposable CA, and an isolated SeaweedFS 4.55 simulation on loopback. Viewport:
+1440×960; some frames are cropped to keep the printed documentation readable.
 
 | File | Shows | SHA-256 |
 |---|---|---|
@@ -18,6 +20,11 @@ in any frame. Viewport: 1440×960; some frames are cropped to keep the printed d
 | `shots/ad28-sso-providers.png` | SSO and authentication provider administration with enforce-SSO control | `4959af96d3111644ee7a960a5d8e6b20f8f3aef71f8a031e71a1b9ca5ad1f7b0` |
 | `shots/ad28-database.png` | Database status after PostgreSQL activation; demo connection values redacted | `39723ed069154d36f4898caa692e7c1ec02f513cea8bccad5dfe3514514b2529` |
 | `shots/ad28-reporting-settings.png` | Reporting settings including retention and generated scheduled-report controls | `4d836bb7b1939e15f06965b06dabbda45daa073f2f9612e8c426dedcba7c1dbd` |
+| `shots/ad28-storage-s3-secret.png` | Synthetic object-storage credential reference being stored; value masked | `75269b107881526452551b150553ab12cb8c56364e52b8eb8fd15eacbb33c885` |
+| `shots/ad28-storage-s3-form.png` | Object-storage type, Other (Manual) provider, endpoint, bucket, prefix, region, and credential reference for the SeaweedFS example | `03de2eeefcabe6f2c9121f4fd806f78392fcfd939cf62bc8b610ebb74ac041bf` |
+| `shots/ad28-storage-s3-advanced.png` | Path-style addressing, custom CA bundle, project scope, and test/save controls for the SeaweedFS example | `f1c240f29f7cc5d54cc29618113155cd662893368b8613824581e0a9e10f5aa6` |
+| `shots/ad28-storage-s3-test.png` | Successful write/read/delete connection-test checklist against the isolated SeaweedFS 4.55 simulation | `3731e6b8aaf353e404b787ace35fd122fc589773cc3740adbc85ba1f84f01048` |
+| `shots/ad28-storage-s3-saved.png` | Saved active S3-compatible destination with validation timestamp and masked credential reference | `7af002756554b7cf9adbac62304eb8cd141d229967a442dbccf8fd35ade49c88` |
 
 Older frames below are retained only where the visible workflow remains
 unchanged; their original provenance is preserved for auditability.
