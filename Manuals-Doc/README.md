@@ -1,6 +1,6 @@
 # TestOrchestrator — Manuals
 
-Documentation for **TestOrchestrator 2.6.0** (release tag `2.6`).
+Documentation for **TestOrchestrator 2.8.0** (release tag `2.8.0`).
 
 | Document | Audience | Contents |
 |---|---|---|
@@ -9,7 +9,19 @@ Documentation for **TestOrchestrator 2.6.0** (release tag `2.6`).
 | [Screenshot-Doc/Screenshot-Index.md](Screenshot-Doc/Screenshot-Index.md) | Anyone | Index of all captured screens with captions and provenance |
 
 Screenshots were captured on a real Linux install and on a seeded
-documentation instance of the 2.6.0 codebase — the index lists each
+documentation instance of the 2.8.0 final installation — the index lists each
 frame's provenance.
 Live-execution captures used a clearly-labelled fixture
 KRE; no real secrets appear in any frame.
+## Building the PDFs
+
+From a Python environment with `markdown`, `playwright`, `pypdf`, and the
+Chromium browser used by Playwright installed, run:
+
+```bash
+python Manuals-Doc/build_manual_pdfs.py --repo . --outdir /path/to/output
+```
+
+The script regenerates the transient `*.print.html` files, writes versioned
+PDFs, validates internal anchors, and adds PDF outline/bookmark entries.
+Generated print HTML is intentionally not committed.

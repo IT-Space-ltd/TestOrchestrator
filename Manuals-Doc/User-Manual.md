@@ -1,11 +1,12 @@
-# TestOrchestrator 2.7.0 — User Manual
+# TestOrchestrator 2.8.0 — User Manual
 
-Applies to **TestOrchestrator 2.7.0** (feature release — repository
-discovery, inventory, and the Node.js frameworks Jest, Postman/Newman
-and Bruno join the existing runners).
+Applies to **TestOrchestrator 2.8.0** — collections and the unified Test tab,
+expanded reporting/export, SSO sign-in support, and the framework/discovery
+workflows introduced in earlier releases.
 
-> Screenshots were captured on the release-candidate build; provenance
-> (head + sha256) is recorded in the Screenshot Index.
+> Screenshots for new 2.8.0 workflows were captured on the verified final
+> 2.8.0 Linux installation. Older frames are retained only where the visible
+> workflow is unchanged; provenance is recorded in the Screenshot Index.
 
 All screenshots were captured from a real Linux install of the
 package or a seeded documentation instance of the same codebase —
@@ -27,15 +28,18 @@ software, that is stated on the screenshot caption and in the text.
 - [3. Frameworks and framework projects](#3-frameworks-and-framework-projects)
 - [4. Discovery and inventory](#4-discovery-and-inventory)
 - [5. Running tests](#5-running-tests)
-- [6. Step by step — suites, releases, and plans](#6-step-by-step--suites-releases-and-plans)
+- [6. Step by step — suites, releases, and plans](#6-step-by-step-suites-releases-and-plans)
 - [7. Connecting runtimes and running tests](#7-connecting-runtimes-and-running-tests)
 - [8. Historical-result import](#8-historical-result-import)
 - [9. Reports and evidence](#9-reports-and-evidence)
 - [10. Fixture-vs-licensed statement for these screenshots](#10-fixture-vs-licensed-statement-for-these-screenshots)
-- [11. Quick-start — your first run in fifteen minutes](#11-quick-start--your-first-run-in-fifteen-minutes)
+- [11. Your first run — step by step](#11-your-first-run-step-by-step)
 - [12. Troubleshooting](#12-troubleshooting)
 - [13. Frequently asked questions](#13-frequently-asked-questions)
 - [14. Glossary](#14-glossary)
+- [15. Unified Test tab and product collections](#15-unified-test-tab-and-product-collections-280)
+- [16. Reports, sharing, schedules, and exports](#16-reports-sharing-schedules-and-exports-280)
+- [17. Signing in with SSO](#17-signing-in-with-sso-when-configured)
 
 ## 1. Introduction
 
@@ -2078,6 +2082,119 @@ folder, file, or individual test.
 **Vendored** — committed into the repository itself (node_modules).
 
 ---
+
+
+---
+
+## 15. Unified Test tab and product collections (2.8.0)
+
+### 15.1 What this is for
+
+The project **Test** tab is the single place for repository-discovered suites,
+product-authored suites, and product collections. A collection is an ordered
+list of runnable members. Running it creates one logical parent execution and
+one child execution for each member, so you can follow the whole campaign and
+still open each member's normal evidence page.
+
+![Unified Test tab](shots/um28-test-tab.png)
+
+### 15.2 Create and run a collection — step by step
+
+1. Open **Projects** and select your project.
+2. Open the **Test** tab. Use the tree or the **Test Collections** sub-tab.
+3. Choose **New collection**. Give it a clear name and optional description.
+4. Add suite or collection members from the same project. Product collections
+   cannot include members from another project.
+5. Put the members in the intended order. In sequential mode the next member
+   is released only after all lower-order members have finished; a failed
+   member does not stop later members.
+6. Save the collection and open its detail page.
+
+![Collection detail](shots/um28-collection-detail.png)
+
+7. Choose **Run**. Select the execution profile, runner/runtime where asked,
+   and optional release.
+8. Submit the run. The portal opens the parent execution.
+9. Watch the parent summary for the ordered campaign and open a child row for
+   per-member tests, logs, and artifacts.
+10. If you cancel the parent, cancellation propagates to children. Members
+    still waiting for ordering release never start; already-running children
+    use the normal cancellation path.
+
+*If you do not see the Run action:* the collection has no runnable members,
+you do not have launch permission, or the selected item is marked
+non-selectable because its source disappeared. Restore the source or remove
+the stale member; do not treat a non-selectable row as executable.
+
+### 15.3 What to check afterwards
+
+- Parent state and outcome are terminal (`COMPLETED`, `FAILED`, `CANCELED`,
+  or a deliberately handled `UNKNOWN`).
+- Each child has its own execution identity and artifact archive.
+- Sequential ordering is visible in child start order when sequential mode was
+  selected.
+- Artifact downloads open only files belonging to that execution.
+
+## 16. Reports, sharing, schedules, and exports (2.8.0)
+
+### 16.1 Saved reports and sharing
+
+Open **Reports**. You can save a report definition privately or share it with
+signed-in users. Sharing never makes a report public anonymously. An expiring
+share link still requires the recipient to sign in, expires automatically, and
+can be revoked. Project scoping is evaluated for the viewer when the report is
+opened.
+
+![Reports workspace](shots/um28-reports.png)
+
+### 16.2 Export a report — step by step
+
+1. Open the report and set the filters you need.
+2. Choose **CSV**, **XLSX**, **PDF**, or **DOCX**.
+3. Wait for the download. PDF and DOCX include server-rendered charts where a
+   chart is part of the report; XLSX uses native workbook charts where Excel
+   can represent them; CSV contains data only.
+4. Open the downloaded file and check the filter summary, data rows, and chart
+   pages before sending it onward.
+
+![Report export controls](shots/um28-report-export.png)
+
+If export fails, the product reports the failure instead of silently creating
+a chartless document. Re-check the report filters and ask an administrator to
+inspect the worker/system logs if the error persists.
+
+### 16.3 Scheduled reports
+
+A report schedule generates files using the definition owner's **current**
+role and project access when the schedule fires. If that access is reduced,
+the output is reduced too; if the owner is disabled, the run fails explicitly.
+Downloads of generated scheduled files are limited to the owner and Admins
+because they were produced with the owner's scope.
+
+Retention is automatic. Older generated files expire according to the
+administrator's count, age, and disk-cap settings. An expired download entry
+explains that the file was pruned; it does not mean the report definition was
+deleted.
+
+## 17. Signing in with SSO (when configured)
+
+Your administrator decides whether password sign-in, OpenID Connect, SAML, or
+LDAP/Active Directory sign-in is available. If SSO is configured, use the
+provider button or your directory username/password exactly as instructed by
+your organization.
+
+- After a successful external sign-in you return to TestOrchestrator already
+  signed in.
+- A first SSO sign-in receives the least-privilege default role unless an
+  administrator or group mapping grants more.
+- A wrong directory password, disabled account, untrusted certificate,
+  hostname mismatch, or directory outage must produce a sign-in failure. Do
+  not retry repeatedly; contact your administrator with the shown error time.
+- If enforce-SSO is enabled, local passwords for normal accounts are not a
+  fallback. Only the protected administrator break-glass path remains for
+  recovery, and its use is audited.
+
+The deferred login-page redesign is **not** part of 2.8.0.
 
 ## Appendix A. Field reference
 

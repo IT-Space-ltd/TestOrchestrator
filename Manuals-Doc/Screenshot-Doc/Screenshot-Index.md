@@ -1,4 +1,27 @@
-# Screenshot Index — TestOrchestrator 2.6.0
+# Screenshot Index — TestOrchestrator 2.8.0
+
+## 2.8.0 final-build additions
+
+Captured on the verified final Linux installation reporting version `2.8.0`,
+build/source revision `c16eed15fd38`, using the isolated acceptance instance
+and synthetic demonstration data. The database frame has connection values
+redacted; no password, token, API key, or real organization directory appears
+in any frame. Viewport: 1440×960; some frames are cropped to keep the printed documentation readable.
+
+| File | Shows | SHA-256 |
+|---|---|---|
+| `shots/um28-test-tab.png` | Unified project Test tab with tree, suites, collections, and run actions | `72e7ea902c818dd58d00d4b4e28e9c1b9cc6b48e08df792b60e80732737930e5` |
+| `shots/um28-collection-detail.png` | Product collection detail, member ordering area, run control, and child executions | `2934044a649f3bda28adcad32b0275a17b836f993b4b9e3dfac3ac71866e7ab2` |
+| `shots/um28-reports.png` | Reports workspace with filters, export controls, saved and shared reports | `6fad9093c697bb9b72575d710fc1bed8a4ba4291c386fc69aeb02ae106d8c651` |
+| `shots/um28-report-export.png` | Reports workspace crop showing CSV/XLSX/PDF/DOCX export controls and report definitions | `00c41d81f5e85e3833da0e5ac5fcfbe97a89580d6fcbb2d71b2a79b911bcb621` |
+| `shots/ad28-infrastructure-capacity.png` | Infrastructure page showing workers/runtimes and runner edit controls used for capacity management | `66c534f872c99cf8574a3779bf63fa552d7b6fc4ab41d8e668d25f563df229ea` |
+| `shots/ad28-sso-providers.png` | SSO and authentication provider administration with enforce-SSO control | `4959af96d3111644ee7a960a5d8e6b20f8f3aef71f8a031e71a1b9ca5ad1f7b0` |
+| `shots/ad28-database.png` | Database status after PostgreSQL activation; demo connection values redacted | `39723ed069154d36f4898caa692e7c1ec02f513cea8bccad5dfe3514514b2529` |
+| `shots/ad28-reporting-settings.png` | Reporting settings including retention and generated scheduled-report controls | `4d836bb7b1939e15f06965b06dabbda45daa073f2f9612e8c426dedcba7c1dbd` |
+
+Older frames below are retained only where the visible workflow remains
+unchanged; their original provenance is preserved for auditability.
+
 
 - **Provenance (2.6.0 recapture):** essentially the full set was
   recaptured from the **2.6.0 codebase** (head `46822493`) — all

@@ -1,6 +1,7 @@
-# TestOrchestrator 2.7.0 — Administrator Manual
+# TestOrchestrator 2.8.0 — Administrator Manual
 
-Applies to **TestOrchestrator 2.7.0**.
+Applies to **TestOrchestrator 2.8.0**. Earlier 2.7.0 upgrade examples are
+retained only where they describe a historical upgrade path.
 
 **How to read the validation markers** — every procedure carries one:
 
@@ -10,8 +11,9 @@ Applies to **TestOrchestrator 2.7.0**.
 | **[code/CI]** | This is documented from installer source and CI evidence, but not interactively validated in this manual. Treat it as checked logic, not a click-by-click witness. |
 | **[doc-env]** | This was demonstrated on the isolated documentation environment with fixture data. The procedure is real; the names and values are examples. |
 
-Screenshots were captured from the 2.7.0 codebase — the
-index lists each frame's provenance.
+Screenshots for new 2.8.0 operations were captured from the verified final
+2.8.0 installation. Older frames are retained only where the visible workflow
+is unchanged; the index lists frame provenance.
 
 ---
 
@@ -22,26 +24,32 @@ index lists each frame's provenance.
 - [3. Package selection and verification](#3-package-selection-and-verification)
 - [4. Linux installation](#4-linux-installation)
 - [5. Windows installation **[verified]**](#5-windows-installation-verified)
-- [6. Execution targets — installation and operation](#6-execution-targets--installation-and-operation)
+- [6. Execution targets — installation and operation](#6-execution-targets-installation-and-operation)
 - [7. Security and administration](#7-security-and-administration)
 - [8. Backup, restore, and upgrades](#8-backup-restore-and-upgrades)
 - [9. Evidence and storage maintenance](#9-evidence-and-storage-maintenance)
 - [10. Troubleshooting](#10-troubleshooting)
 - [11. Demonstrated worker flow used for these docs](#11-demonstrated-worker-flow-used-for-these-docs)
-- [12. Runbooks — step by step](#12-runbooks--step-by-step)
+- [12. Runbooks — step by step](#12-runbooks-step-by-step)
 - [13. Production deployment checklist](#13-production-deployment-checklist)
 - [14. Configuration reference](#14-configuration-reference)
 - [15. Network and authentication matrix](#15-network-and-authentication-matrix)
-- [16. Disaster recovery — full restore](#16-disaster-recovery--full-restore)
+- [16. Disaster recovery — full restore](#16-disaster-recovery-full-restore)
 - [17. Storage lifecycle and capacity](#17-storage-lifecycle-and-capacity)
 - [18. Worker maintenance and failure recovery](#18-worker-maintenance-and-failure-recovery)
 - [19. Credential and certificate lifecycle](#19-credential-and-certificate-lifecycle)
 - [20. Version and upgrade matrix](#20-version-and-upgrade-matrix)
 - [21. Incident runbooks](#21-incident-runbooks)
 - [22. Secrets, credentials and scope settings](#22-secrets-credentials-and-scope-settings)
-- [23. Dependency preparation (`deps_prepare`) — security and operation](#23-dependency-preparation-deps_prepare--security-and-operation)
-- [24. KRE licensing modes — and the licensed-key exposure statement](#24-kre-licensing-modes--and-the-licensed-key-exposure-statement)
-- [25. System operations pages — control reference](#25-system-operations-pages--control-reference)
+- [23. Dependency preparation (`deps_prepare`) — security and operation](#23-dependency-preparation-deps_prepare-security-and-operation)
+- [24. KRE licensing modes — and the licensed-key exposure statement](#24-kre-licensing-modes-and-the-licensed-key-exposure-statement)
+- [25. System operations pages — control reference](#25-system-operations-pages-control-reference)
+- [26. Quick-start — first installation in thirty minutes](#26-quick-start-first-installation-in-thirty-minutes)
+- [27. 2.8.0 installation, upgrade, and payload verification notes](#27-280-installation-upgrade-and-payload-verification-notes)
+- [28. Runner capacity and framework project-root operation](#28-runner-capacity-and-framework-project-root-operation)
+- [29. SSO, LDAP, and Active Directory administration](#29-sso-ldap-and-active-directory-administration)
+- [30. PostgreSQL database operations](#30-postgresql-database-operations)
+- [Reports operations (2.8.0)](#reports-operations-280)
 
 ## 1. Architecture and components
 
@@ -2108,7 +2116,7 @@ example value you could type.
 | `TO_SECRET_KEY` | The secret stamp the server uses to sign login sessions. If it changes, everyone is logged out. Never share it | `TO_SECRET_KEY=9f2c...` (64 random letters) | **yes** | yes |
 | `TO_SECRET_KEY_FILE` | The file that holds the key protecting your stored credentials | `/var/lib/testorchestrator/secret.key` | no (file is 0600) | yes |
 | `TO_DATABASE_URI` | Where the database lives. You almost never change this | `sqlite:////var/lib/testorchestrator/testorchestrator.db` | may contain creds | yes |
-| `TO_ADMIN_PASSWORD` | The very first admin password, used once at install time. After first login you must pick your own | `TO_ADMIN_PASSWORD=correct-horse-29!` | yes | first start only |
+| `TO_ADMIN_PASSWORD` | The very first admin password, used once at install time. After first login you must pick your own | `<unique-install-time-password>` | yes | first start only |
 | `TO_SECURE_COOKIES` | Whether login cookies are only sent over encrypted HTTPS. Keep it `1`; use `0` only on a throwaway dev box | `1` | no | yes |
 | `TO_SESSION_LIFETIME_HOURS` | How many hours a login stays valid before you must sign in again | `8` — sign in once per workday | no | yes |
 | `TO_WAITRESS_LISTEN` | The internal address the application server listens on, behind the HTTPS front end | `127.0.0.1:18080` | no | yes |
@@ -2729,6 +2737,135 @@ problems are port already in use (change ports in network config),
 certificate mismatch (validate before applying — §B.23), and a
 runtime probing failed because the framework tool is missing on the
 host (the probe output names the exact missing executable).
+
+
+---
+
+## 27. 2.8.0 installation, upgrade, and payload verification notes
+
+The supported distribution contains the Linux tarball and `.run` installer,
+the unsigned Windows controller installer, corresponding Buildbot source
+archive, checksums, manifests, licenses, and release notes. Verify every
+download against the published `SHA256SUMS.txt` before installation.
+
+The final 2.8.0 artifacts were installation-verified through the intended
+paths with these required properties:
+
+- installed identity reports version `2.8.0` and the final build revision;
+- existing `web.env` / `testorchestrator.env`, Buildbot `secrets.json`,
+  `targets.json`, and the instance secret key are preserved;
+- the database migrates only through the Alembic chain;
+- web, worker, Buildbot master, and embedded workers start and reconnect
+  after a controlled restart;
+- the Windows embedded Python runtime includes the required pywin32 modules;
+- a bounded real execution completes and its artifact hashes validate.
+
+The Windows installer is **unsigned**. Expect SmartScreen/unknown-publisher
+warnings. Verify the SHA-256 hash; do not disable operating-system protections
+or treat the package as publisher-signed.
+
+For replacement installation, stop the controlled services first. The
+installer refuses to overwrite a busy payload tree and refuses unsafe
+downgrade/replacement when the active database cannot be assessed. Preserve
+the rollback copy and configuration backup until the replacement has passed
+service and execution smoke checks.
+
+## 28. Runner capacity and framework project-root operation
+
+A runner's **maximum slots** control how many concurrent Buildbot slots it may
+use. Editing the value in the portal updates the generated Buildbot target
+configuration; you do not edit generated `targets.json` by hand. After changing
+capacity, open the infrastructure page and confirm the runner row shows the new
+value. Running executions are not killed merely because capacity is reduced;
+new dispatch obeys the generated configuration.
+
+![Runner capacity on the infrastructure page](shots/ad28-infrastructure-capacity.png)
+
+Python-framework discovery and execution use the configured **framework
+project root**, not merely the repository checkout root. This matters for
+nested pytest, pytest-bdd, and behave projects. If tests are discovered but
+cannot run, check that the same relative root is configured, exists in the
+checked-out revision, and is readable on the selected runner. Paths containing
+spaces or non-ASCII characters are supported; do not rename them as a
+workaround.
+
+## 29. SSO, LDAP, and Active Directory administration
+
+Open **Administration → SSO & authentication** to configure providers.
+
+![SSO and authentication administration](shots/ad28-sso-providers.png)
+
+### 29.1 Provider types
+
+- **OpenID Connect** — issuer, client ID, client-secret reference, preset,
+  and claim mapping.
+- **SAML 2.0** — SP-initiated login with IdP SSO URL, entity ID, signing
+  certificate, and assertion validation. IdP-initiated unsolicited responses
+  are rejected in v1; persistent NameID is required.
+- **LDAP / Active Directory** — LDAPS server, bind identity, search base,
+  user attribute, directory type, certificate trust, and optional group-to-role
+  mapping.
+
+Store passwords and client secrets through the secret store references offered
+by the UI. Do not place secret values in description fields, notes, screenshots,
+or ticket text.
+
+### 29.2 LDAP/AD configuration procedure
+
+1. Create the provider disabled.
+2. Enter the LDAPS host, port, base DN, user attribute, and search-bind secret
+   reference. Use a least-privilege search identity; it needs directory search,
+   not domain administration.
+3. Configure certificate trust explicitly. Hostname verification remains
+   enabled; the certificate name or SAN must match the host users connect to.
+4. Save and use the provider's test/search action. Confirm expected users and
+   groups are found before enabling login.
+5. Configure group-to-role mapping only after confirming the exact group DNs
+   or identifiers used by the directory.
+6. Enable the provider, then test a positive login, wrong-password rejection,
+   disabled-account rejection, a user outside the mapped groups, and recovery
+   after a controlled directory outage.
+7. Only consider enforce-SSO after break-glass administrator access and all
+   required user mappings have been verified.
+
+Unknown-CA and hostname-mismatch failures are expected rejection behavior, not
+connectivity bugs. Do not solve them by disabling validation. An unreachable
+directory must fail within the bounded connection timeout; investigate network,
+firewall, or directory health rather than repeatedly retrying logins.
+
+2.8.0 release acceptance covered the final LDAP/AD behavior through the Linux
+product path. A separate Windows-hosted LDAP smoke is an accepted coverage gap
+and is **not** claimed as passed.
+
+## 30. PostgreSQL database operations
+
+Open **System → Database** for backend status and the supported PostgreSQL
+workflow.
+
+![Database administration](shots/ad28-database.png)
+
+The workflow is deliberately staged:
+
+1. **Configure** the PostgreSQL connection and TLS mode. The password is stored
+   in the secret store and redacted from the page and logs.
+2. **Test connection** and correct host, port, certificate, authentication, or
+   database-name errors before continuing.
+3. **Initialize** the target through the real Alembic migration chain. A
+   populated, unmanaged, or incompatible target is refused rather than
+   overwritten.
+4. **Migrate SQLite data** only after a current backup. The copy enters
+   maintenance mode, copies tables in dependency order in one transaction,
+   verifies row counts, and realigns integer sequences. Failure rolls back and
+   preserves diagnostics without exposing the password.
+5. **Activate** PostgreSQL explicitly only after migration verification. The
+   SQLite source is preserved; it is not deleted by activation.
+6. Restart the services through the supported mechanism and verify portal
+   health, worker connectivity, migration revision, and a bounded execution.
+
+PostgreSQL backup and restore must use PostgreSQL-native tools appropriate to
+the deployment. Do not treat the preserved SQLite file as a PostgreSQL backup.
+If activation fails, keep maintenance mode in place, preserve both databases,
+and follow the rollback/runbook instructions rather than manually editing rows.
 
 ## Reports operations (2.8.0)
 
