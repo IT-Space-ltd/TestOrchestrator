@@ -48,6 +48,12 @@ certifi==2026.11.20
 charset-normalizer==3.5.3
 idna==3.20
 plotly==7.2.0
+# Plotly runtime transitives — pinned exactly. Windows packaging downloads
+# requirements directly, so leaving these implicit allowed a newly published
+# narwhals wheel to change the executable payload between otherwise identical
+# release builds. Versions match the vendored offline Linux wheelset.
+narwhals==2.28.0
+packaging==26.3
 # IANA zone data for zoneinfo — required on hosts without a system
 # zone database (Windows embed; Linux uses /usr/share/zoneinfo).
 tzdata==2026.6

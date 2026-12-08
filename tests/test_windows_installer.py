@@ -33,6 +33,18 @@ def test_nsi_exists_and_has_no_legacy_components():
     assert "provision_dagu" not in low
 
 
+def test_plotly_transitives_are_explicitly_pinned_and_vendored():
+    """Windows pip-download packaging must not resolve floating Plotly
+    transitives. The offline Linux wheelset already pins these versions;
+    keep the direct-download Windows path identical and reproducible."""
+    reqs = (REPO / "requirements.txt").read_text().splitlines()
+    for dep in ("narwhals==2.28.0", "packaging==26.3"):
+        assert dep in reqs
+        name, ver = dep.split("==")
+        wheel = f"{name}-{ver}-py3-none-any.whl"
+        assert (REPO / "3rdparty" / "python-wheels" / wheel).is_file()
+
+
 def test_nsi_registers_five_tasks_with_buildbot_topology():
     text = NSI.read_text()
     for task in TASKS:
