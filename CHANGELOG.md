@@ -105,6 +105,11 @@
   semantics.
 
 ### Fixed
+- Corrected Linux installer in-place upgrade/re-run ordering: managed
+  testorchestrator services are stopped before the HTTPS-port preflight, so
+  the service belonging to the installation being upgraded no longer makes
+  every rerun fail as a port conflict. Unrelated port occupants still cause
+  the installer to refuse the installation.
 - Restored the execution-summary report query accidentally dropped during
   reporting cleanup. The Reports menu, comparison rows, CSV/export generation,
   saved reports, scheduled reports, sharing, and report browser routes now

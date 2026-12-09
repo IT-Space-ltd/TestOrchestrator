@@ -513,9 +513,9 @@ def main() -> None:
                              Path(args.config))
     _run_downgrade_guard(args, payload, data)
     _seed_application_license(args)
+    stop_services_before_payload_copy(args, payload)
     _validate_https_port(args)
     _create_install_directories(args, payload, data, config)
-    stop_services_before_payload_copy(args, payload)
     if not args.dry_run:
         _install_payload(args, payload, data, config)
     _report_install_result(args, config)

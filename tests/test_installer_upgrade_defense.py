@@ -116,6 +116,35 @@ def test_stop_orders_units_stop_when_root(monkeypatch, tmp_path):
     assert "testorchestrator-web.service" in stops[0]
 
 
+def test_main_stops_services_before_https_port_validation(monkeypatch, tmp_path):
+    """Upgrade rerun regression: the installed service legitimately occupies
+    the configured HTTPS port. The installer must stop managed units before
+    validating that port; otherwise every in-place upgrade/re-run is refused
+    before the upgrade defense has a chance to stop its own services."""
+    class Args:
+        payload = str(tmp_path / "payload")
+        data = str(tmp_path / "data")
+        config = str(tmp_path / "config")
+        dry_run = True
+
+    calls = []
+    monkeypatch.setattr(inst, "_parse_install_args", lambda: Args())
+    monkeypatch.setattr(inst, "_run_downgrade_guard", lambda *a: None)
+    monkeypatch.setattr(inst, "_seed_application_license", lambda *a: None)
+    monkeypatch.setattr(inst, "_validate_https_port",
+                        lambda a: calls.append("validate-port"))
+    monkeypatch.setattr(inst, "_create_install_directories",
+                        lambda *a: calls.append("create-dirs"))
+    monkeypatch.setattr(inst, "stop_services_before_payload_copy",
+                        lambda *a: calls.append("stop-services"))
+    monkeypatch.setattr(inst, "_install_payload", lambda *a: None)
+    monkeypatch.setattr(inst, "_report_install_result", lambda *a: None)
+
+    inst.main()
+
+    assert calls.index("stop-services") < calls.index("validate-port")
+
+
 # --- frozen toctl path (testorchestrator/cli.py) — same defense ---
 
 def test_cli_payload_processes_detects_holder(tmp_path):
