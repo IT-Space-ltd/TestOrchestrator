@@ -31,15 +31,18 @@ requests==2.34.2
 authlib==1.9.11  # OIDC (2.8.0 SSO) — pinned exactly per owner gate conditions; security churn tracked
 signxml==5.4.0  # SAML SP validation — pure-Python signatures, no xmlsec; owner-chosen
 joserfc==1.8.0   # authlib transitive — pinned exactly for reproducible builds
-psycopg[binary]==3.3.9  # PostgreSQL backend (2.8.0 P-a) — OSV-clean 3.2.13; binary variant bundles libpq (packaging detail in P-d)
-paramiko==3.5.1
+psycopg[binary]==3.3.10  # PostgreSQL backend (2.8.0 P-a) — OSV-clean 3.2.13; binary variant bundles libpq (packaging detail in P-d)
+paramiko==5.1.0
+invoke==3.0.3
+bcrypt==5.1.0
+pynacl==1.6.2
 urllib3==2.8.0
 # S3-compatible durable artifact storage (server-side only — the storage
 # layer runs in the app process, not on workers). _S3Store capability-gates
 # on import; installs without these wheels keep the existing actionable
 # "S3 backend unavailable" readiness failure.
-boto3==1.44.18
-botocore==1.44.18
+boto3==1.44.21
+botocore==1.44.21
 s3transfer==0.19.3
 jmespath==1.1.0
 python-dateutil==2.9.0.post0
@@ -52,7 +55,7 @@ plotly==7.2.0
 # requirements directly, so leaving these implicit allowed a newly published
 # narwhals wheel to change the executable payload between otherwise identical
 # release builds. Versions match the vendored offline Linux wheelset.
-narwhals==2.30.0
+narwhals==2.31.0
 packaging==26.4
 # IANA zone data for zoneinfo — required on hosts without a system
 # zone database (Windows embed; Linux uses /usr/share/zoneinfo).

@@ -15,7 +15,7 @@
     "sha256": "356e0d0de21cdc348c3394084d90939b85e4246c4d14c76aee6ca4f46646ea98"
   },
   "pip_wheel": {
-    "version": "26.2.2",
+    "version": "26.3",
     "note": "bundled into worker wheels/ dirs so `get-pip.py --no-index --find-links` can install pip fully offline"
   }
 }

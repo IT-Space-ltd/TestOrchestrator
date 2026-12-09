@@ -187,25 +187,34 @@ def _project_outcome_rows(runs, projects, since):
             len(rows) > MAX_COMPARISON_PROJECTS)
 
 
+def _append_nonnegative_duration(samples, day, started, created):
+    duration = (_aw(started) - _aw(created)).total_seconds()
+    if duration >= 0:
+        samples.setdefault(day, []).append(duration)
+
+
+def _collect_execution_timing(execution, since, tz,
+                              wait_samples, turnaround_samples):
+    if execution.role not in DISPATCH_ROLES or not execution.created_at:
+        return
+    if _aw(execution.created_at) < since:
+        return
+    day = _day(execution.created_at, tz)
+    if execution.started_at:
+        _append_nonnegative_duration(wait_samples, day,
+                                     execution.started_at,
+                                     execution.created_at)
+    if execution.finished_at:
+        _append_nonnegative_duration(turnaround_samples, day,
+                                     execution.finished_at,
+                                     execution.created_at)
+
 def _timing_samples(executions, since, tz):
     wait_samples: dict[str, list] = {}
     turnaround_samples: dict[str, list] = {}
     for execution in executions:
-        if execution.role not in DISPATCH_ROLES or not execution.created_at:
-            continue
-        if _aw(execution.created_at) < since:
-            continue
-        day = _day(execution.created_at, tz)
-        if execution.started_at:
-            wait = (_aw(execution.started_at) -
-                    _aw(execution.created_at)).total_seconds()
-            if wait >= 0:
-                wait_samples.setdefault(day, []).append(wait)
-        if execution.finished_at:
-            turnaround = (_aw(execution.finished_at) -
-                          _aw(execution.created_at)).total_seconds()
-            if turnaround >= 0:
-                turnaround_samples.setdefault(day, []).append(turnaround)
+        _collect_execution_timing(execution, since, tz,
+                                  wait_samples, turnaround_samples)
     return wait_samples, turnaround_samples
 
 

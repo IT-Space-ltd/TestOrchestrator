@@ -3,13 +3,14 @@
 ## [2.8.1] — 2026-12-09
 
 ### Changed
-- Refreshed selected pinned Linux runtime wheels after the dependency review:
-  SQLAlchemy 2.1.10, cryptography 51.0.1, idna 3.21, narwhals 2.30.0,
-  and packaging 26.4. boto3/botocore 1.44.21, narwhals 2.31.0, and
-  psycopg 3.3.10 were reviewed but deliberately not advanced because those
-  releases were too fresh for a maintenance branch. paramiko 5.1.0 and
-  python-dateutil 4.0.0 were also reviewed but not advanced because both are
-  major-version jumps requiring a separate compatibility assessment.
+- Refreshed pinned Linux runtime wheels after the dependency review:
+  SQLAlchemy 2.1.10, cryptography 51.0.1, idna 3.21, packaging 26.4,
+  boto3/botocore 1.44.21, narwhals 2.31.0, psycopg/psycopg-binary 3.3.10,
+  paramiko 5.1.0, bcrypt 5.1.0, invoke 3.0.3, and PyNaCl 1.6.2. The offline
+  worker pip bootstrap wheel was advanced to pip 26.3. python-dateutil 4.0.0
+  was reviewed but cannot be advanced with the current AWS stack because
+  botocore 1.44.21 still declares `python-dateutil<3.0.0`; it remains pinned
+  at 2.9.0.post0 to keep the dependency closure resolvable.
 - SonarLint maintainability cleanup across production and test code:
   duplicated exception classes and redundant branches removed, modern
   type-annotation/container constructs used where equivalent, unused
@@ -57,6 +58,10 @@
   maintenance cleanup, licence routes, and session-versioned user loading.
 
 ### Fixed
+- Updated SSH key-loading compatibility for paramiko 5.x by removing use of
+  the removed legacy DSA/DSS key class; supported Ed25519/RSA/ECDSA keys
+  continue to load, and the live in-process SSH dispatch/check regression
+  suite passes against paramiko 5.1.0.
 - Corrected SSH dispatcher shell rendering to stringify environment,
   dependency-step, and executable argument values before `shlex.quote`; numeric
   or boolean values in a valid JSON run specification no longer raise `TypeError`

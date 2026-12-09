@@ -1181,7 +1181,7 @@ def _ssh_remote_cancel(ex: Execution) -> "bool | None":
         import paramiko
         pkey = None
         for cls in (paramiko.Ed25519Key, paramiko.RSAKey,
-                    paramiko.ECDSAKey, paramiko.DSSKey):
+                    paramiko.ECDSAKey):
             try:
                 pkey = cls.from_private_key_file(spec["key_file"])
                 break

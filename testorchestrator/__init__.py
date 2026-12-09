@@ -325,9 +325,7 @@ def create_app(config_object=Config) -> Flask:
     return app
 
 
-def register_cli(app: Flask) -> None:
-    """Operational commands (seed, health). Integrations stay outside these."""
-
+def _register_core_cli(app: Flask) -> None:
     import click
     from .models import Role, User
 
@@ -430,6 +428,10 @@ def register_cli(app: Flask) -> None:
         root.mkdir(parents=True, exist_ok=True)
         agent_mod.run(portal, token, root, once=once)
 
+
+def _register_kre_cli(app: Flask) -> None:
+    import click
+
     @app.cli.command("kre-smoke")
     @click.argument("executable")
     @click.option("--timeout", default=30, type=int)
@@ -494,6 +496,10 @@ def register_cli(app: Flask) -> None:
         click.echo(f"reports discovered: {[r.name for r in reports]}")
         click.echo("NOTE: pass/fail verdict requires real JUnit output; "
                    "this smoke run only proves invocation + collection.")
+
+
+def _register_operational_cli(app: Flask) -> None:
+    import click
 
     @app.cli.command("buildbot-config")
     @click.option("--endpoint", default="http://127.0.0.1:8010",
@@ -609,6 +615,10 @@ def register_cli(app: Flask) -> None:
             raise click.ClickException(str(exc))
         click.echo(f"restored: {restored}")
 
+
+def _register_update_cli(app: Flask) -> None:
+    import click
+
     @app.cli.command("update-apply")
     @click.argument("bundle_dir")
     @click.option("--key", "pubkey", default=None,
@@ -656,3 +666,11 @@ def register_cli(app: Flask) -> None:
         from pathlib import Path
         from . import updater
         click.echo(updater.recover(Path(backup_tar), Path(target)))
+
+
+def register_cli(app: Flask) -> None:
+    """Register operational command groups."""
+    _register_core_cli(app)
+    _register_kre_cli(app)
+    _register_operational_cli(app)
+    _register_update_cli(app)

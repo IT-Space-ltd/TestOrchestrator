@@ -90,7 +90,7 @@ def _connect(spec) -> _Client:
     pkey = None
     last_exc = None
     for cls in (paramiko.Ed25519Key, paramiko.RSAKey,
-                paramiko.ECDSAKey, paramiko.DSSKey):
+                paramiko.ECDSAKey):
         try:
             pkey = cls.from_private_key_file(key_file)
             break
