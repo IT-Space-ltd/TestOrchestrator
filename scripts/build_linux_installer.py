@@ -14,7 +14,7 @@ def build(tarball: Path, out: Path) -> Path:
         raise SystemExit(f"missing payload {tarball} — run build_bundle first")
     # self-extracting stub: appends the tarball, extracts to a private
     # temp dir, invokes install.sh, cleans up on exit.
-    stub = f'''#!/bin/sh
+    stub = '''#!/bin/sh
 # Self-extracting TestOrchestrator installer — single file.
 # Extracts its embedded payload to a private dir and runs the
 # application's install step automatically. No manual extraction.
@@ -24,7 +24,7 @@ MARKER="__TO_ARCHIVE_BELOW__"
 # full-line match so this assignment isn't matched
 LINE=$(grep -an -m1 "^$MARKER$" "$SELF" | cut -d: -f1)
 LINE=$((LINE + 1))
-[ -n "$LINE" ] || {{ echo "corrupt installer: no payload" >&2; exit 1; }}
+[ -n "$LINE" ] || { echo "corrupt installer: no payload" >&2; exit 1; }
 # pgrep (procps) is a required host prerequisite for interruption-safe
 # descendant cleanup. Fail before creating any temporary state —
 # nothing is extracted or installed when it is absent.
@@ -33,28 +33,28 @@ if ! command -v pgrep >/dev/null 2>&1; then
        "aborting before extraction" >&2
   exit 1
 fi
-WORK=$(mktemp -d "${{TMPDIR:-/tmp}}/to-install-XXXXXX")
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/to-install-XXXXXX")
 # flags: --dir <target> forces the install destination; else the
 # packaged default (installer-mode) applies.
 tail -n +"$LINE" "$SELF" | tar xzf - -C "$WORK"
 # _collect records descendant pids (children before parents) so the
 # KILL pass still reaches processes reparented when a parent exits on
 # TERM. pgrep required — checked above.
-_collect() {{
+_collect() {
   for _c in $(pgrep -P "$1" 2>/dev/null); do _collect "$_c"; done
   TREE_PIDS="$TREE_PIDS $1"
-}}
-_killtree() {{
+}
+_killtree() {
   TREE_PIDS=""
   _collect "$1"
   kill -TERM $TREE_PIDS 2>/dev/null || :
   sleep 0.2 2>/dev/null || :
   kill -KILL $TREE_PIDS 2>/dev/null || :
-}}
+}
 # the tarball nests one top-level <name>-<ver>-<plat> dir — locate
 # install.sh wherever it landed rather than assuming a flat layout
 INSTALL_SH=$(find "$WORK" -name install.sh -type f | head -1)
-[ -n "$INSTALL_SH" ] || {{ echo "corrupt installer: install.sh missing" >&2; rm -rf -- "$WORK"; exit 1; }}
+[ -n "$INSTALL_SH" ] || { echo "corrupt installer: install.sh missing" >&2; rm -rf -- "$WORK"; exit 1; }
 "$INSTALL_SH" "$@" & CHILD=$!
 trap 'rc=$?; _killtree "$CHILD"; rm -rf -- "$WORK"; exit "$rc"' INT TERM
 wait "$CHILD"; rc=$?

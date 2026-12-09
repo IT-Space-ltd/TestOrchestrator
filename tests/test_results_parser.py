@@ -55,10 +55,12 @@ def test_duplicate_names_counted_as_attempts(tmp_path):
 
 
 def test_malformed_and_non_junit(tmp_path):
+    malformed = _write(tmp_path, "<notxml")
     with pytest.raises(JunitParseError):
-        parse_junit(_write(tmp_path, "<notxml"))
+        parse_junit(malformed)
+    non_junit = _write(tmp_path, "<html><body/></html>")
     with pytest.raises(JunitParseError):
-        parse_junit(_write(tmp_path, "<html><body/></html>"))
+        parse_junit(non_junit)
 
 
 def test_outcome_semantics():

@@ -318,9 +318,11 @@ def test_retry_blocked_line_matches_windows_prep_step(monkeypatch):
     ex = type("Ex", (), {"dispatch_id": "bb:1",
                          "snapshot": lambda self: {}})()
     line = dispatch._retry_blocked_line(adapter, ex)
-    assert line is not None and line.startswith("TO_RETRY_BLOCKED:")
+    assert line is not None
+    assert line.startswith("TO_RETRY_BLOCKED:")
     assert not line.startswith("o"), "stream channel prefix must be stripped"
-    assert "prep_1" in adapter.seen[0] and "prep" in adapter.seen[0]
+    assert "prep_1" in adapter.seen[0]
+    assert "prep" in adapter.seen[0]
 
 
 def test_retry_blocked_line_ignores_script_echo_header():

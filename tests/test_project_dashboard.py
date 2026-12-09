@@ -49,7 +49,8 @@ def test_pass_rate_excludes_skips_from_denominator(app):
         # enter the denominator (passed+failed+error)
         day0 = next(r for r in rows if r["failed"] == 0)
         # day with a skip: denominator is 2 (passed only) not 3
-        assert day0["passed"] == 2 and day0["failed"] == 0
+        assert day0["passed"] == 2
+        assert day0["failed"] == 0
 
 
 def test_executions_vs_test_case_counts_separate(app):
@@ -117,7 +118,8 @@ def test_figures_serializable_json(app):
             if fig == "null":      # legitimately empty figure
                 continue
             j = json.loads(fig)
-            assert "data" in j and "layout" in j
+            assert "data" in j
+            assert "layout" in j
 
 
 def test_source_ref_env_filters_independent_and_combined(app):

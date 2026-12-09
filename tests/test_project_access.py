@@ -65,11 +65,13 @@ def _user(uname):
 def test_projects_list_scopes_and_empty_state(client, env):
     login(client, "ta")
     r = client.get("/projects")
-    assert b"P1" in r.data and b"P2" not in r.data
+    assert b"P1" in r.data
+    assert b"P2" not in r.data
     login(client, "tn")
     r = client.get("/projects")
     assert b"No projects assigned" in r.data
-    assert b"P1" not in r.data and b"P2" not in r.data
+    assert b"P1" not in r.data
+    assert b"P2" not in r.data
 
 
 def test_direct_project_url_denied(client, env):
@@ -138,7 +140,8 @@ def test_revocation_takes_effect_without_logout(client, env):
 def test_admin_retains_all_projects(client, env):
     login(client, "admin")
     r = client.get("/projects")
-    assert b"P1" in r.data and b"P2" in r.data
+    assert b"P1" in r.data
+    assert b"P2" in r.data
     assert client.get(f"/projects/{env['p2']}").status_code == 200
 
 
@@ -171,7 +174,8 @@ def test_token_bounded_by_owner_membership(client, env):
             [env["p1"], env["p2"]]), created_by="ta")
     r = client.get("/api/v1/executions", headers=_hdr(tok))
     ids = {e["id"] for e in r.get_json()["executions"]}
-    assert env["e1"] in ids and env["e2"] not in ids
+    assert env["e1"] in ids
+    assert env["e2"] not in ids
     # direct object access outside owner membership is invisible
     assert client.get(f"/api/v1/executions/{env['e2']}",
                       headers=_hdr(tok)).status_code == 404
@@ -235,7 +239,8 @@ def test_pending_work_blocked_when_access_revoked(app, env):
         assert ex.runner_id is None
         ev = AuditEvent.query.filter_by(
             event="execution.access_blocked").first()
-        assert ev is not None and ex.id in ev.detail
+        assert ev is not None
+        assert ex.id in ev.detail
 
 
 def test_pending_work_dispatches_when_member(app, env):
@@ -282,7 +287,8 @@ def test_user_access_editor_roundtrip_and_audit(client, env):
         uid = _user("ta").id
     r = client.get(f"/system/users/{uid}/access")
     assert r.status_code == 200
-    assert b"Project access" in r.data and b"P2" in r.data
+    assert b"Project access" in r.data
+    assert b"P2" in r.data
     r = client.post(f"/system/users/{uid}/access",
                     data={"project_ids": [env["p1"], env["p2"]]})
     assert r.status_code in (302, 200)
@@ -292,8 +298,9 @@ def test_user_access_editor_roundtrip_and_audit(client, env):
         ev = AuditEvent.query.filter_by(
             event="user.project_access").order_by(
             AuditEvent.id.desc()).first()
-        assert ev is not None and "ta" in ev.detail \
-            and env["p2"] in ev.detail
+        assert ev is not None
+        assert "ta" in ev.detail
+        assert env["p2"] in ev.detail
 
 
 def test_admin_user_shows_role_access_not_checkboxes(client, env):
@@ -309,7 +316,8 @@ def test_project_access_view_roundtrip(client, env):
     login(client, "admin")
     r = client.get(f"/projects/{env['p1']}/access")
     assert r.status_code == 200
-    assert b"ta" in r.data and b"tn" in r.data
+    assert b"ta" in r.data
+    assert b"tn" in r.data
     with client.application.app_context():
         tn_id = _user("tn").id
     client.post(f"/projects/{env['p1']}/access",

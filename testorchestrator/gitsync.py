@@ -387,9 +387,9 @@ def _apply_removal_policy(rows, sha: str) -> dict:
     if not rows:
         return out
     ids = [r.id for r in rows]
-    referenced = set(
+    referenced = {
         x for (x,) in db.session.query(CollectionEntry.repo_item_id)
-        .filter(CollectionEntry.repo_item_id.in_(ids)).all())
+        .filter(CollectionEntry.repo_item_id.in_(ids)).all()}
     for r in rows:
         if r.id in referenced:
             r.selectable = False

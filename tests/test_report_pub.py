@@ -56,7 +56,8 @@ def test_publish_to_repo_root(app, tmp_path):
              f"master:{ex.report_pub_dir}/manifest.json")
         assert out.returncode == 0, out.stderr
         d = json.loads(out.stdout)
-        assert d["execution_id"] == ex.id and d["version"] == 1
+        assert d["execution_id"] == ex.id
+        assert d["version"] == 1
         out2 = gh.cli("-C", str(repo), "show",
              f"master:{ex.report_pub_dir}/report/j.xml")
         assert out2.returncode == 0
@@ -189,7 +190,8 @@ def test_concurrent_publish_different_executions(app, tmp_path):
         db.session.commit()
         r1 = gitsync.publish_report(e1.id)
         r2 = gitsync.publish_report(e2.id)
-        assert r1.get("published") and r2.get("published")
+        assert r1.get("published")
+        assert r2.get("published")
         from tests import git_helpers as gh
         for eid in (e1.id, e2.id):
             out = gh.cli("-C", str(repo), "ls-tree", "master",

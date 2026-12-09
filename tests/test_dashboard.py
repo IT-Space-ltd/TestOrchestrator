@@ -60,7 +60,8 @@ class TestDashboardSnapshot:
             m = d["metrics"]
             assert m["projects_total"] == 2
             assert m["executions_active"] == 1
-            assert m["passed_period"] == 1 and m["failed_period"] == 1
+            assert m["passed_period"] == 1
+            assert m["failed_period"] == 1
             assert m["terminal_period"] == 2   # 40-day-old excluded
             assert m["runners_available"] == 1
             assert m["runners_total"] == 2
@@ -91,7 +92,8 @@ class TestDashboardSnapshot:
             class U:
                 def project_allowed(self, _): return True
             row = dash.snapshot(U())["projects"][0]
-            assert row["pass_total"] == 3 and row["pass_rate"] == 67
+            assert row["pass_total"] == 3
+            assert row["pass_rate"] == 67
 
 
 class TestDashboardEndpoints:
@@ -131,14 +133,17 @@ class TestAuditSearch:
         r = client.get("/system/audit?event=event.odd")
         assert r.data.count(b"event.odd") >= 30
         r2 = client.get("/system/audit?q=detail-42")
-        assert b"detail-42" in r2.data and b"detail-41" not in r2.data
+        assert b"detail-42" in r2.data
+        assert b"detail-41" not in r2.data
         # 30 alice events → one page; filter retained in the form
         r3 = client.get("/system/audit?actor=alice")
-        assert r3.status_code == 200 and b"alice" in r3.data
+        assert r3.status_code == 200
+        assert b"alice" in r3.data
         # pagination exists for the unfiltered set (60 → 2 pages) and
         # carries the query string when filters combine with pages
         r4 = client.get("/system/audit?page=2")
-        assert b"page 2" in r4.data and b"Prev" in r4.data
+        assert b"page 2" in r4.data
+        assert b"Prev" in r4.data
         r5 = client.get("/system/audit?event=event.odd&q=detail")
         assert b"event=event.odd" in r5.data or b"event.odd" in r5.data
 
@@ -160,7 +165,8 @@ class TestProjectsPage:
             _seed_project("Beta")
             db.session.commit()
         body = client.get("/projects?q=alpha").data.decode()
-        assert "Alpha" in body and "Beta" not in body
+        assert "Alpha" in body
+        assert "Beta" not in body
         body2 = client.get("/projects?q=zzz").data.decode()
         assert 'No projects match "zzz"' in body2
 

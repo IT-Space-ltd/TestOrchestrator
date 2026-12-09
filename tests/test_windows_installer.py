@@ -29,7 +29,8 @@ TASKS = ("TestOrchestratorWeb", "TestOrchestratorWorker",
 def test_nsi_exists_and_has_no_legacy_components():
     text = NSI.read_text()
     low = text.lower()
-    assert "dagu" not in low and "caddy" not in low
+    assert "dagu" not in low
+    assert "caddy" not in low
     assert "provision_dagu" not in low
 
 
@@ -322,5 +323,6 @@ def test_setup_worker_recreates_stale_tac():
     src = (REPO / "packaging" / "windows" / "bb-worker-payload-src"
            / "setup-worker.py").read_text()
     assert 'tac.exists()' in src
-    assert 'workername' in src and 'buildmaster_host' in src
+    assert 'workername' in src
+    assert 'buildmaster_host' in src
     assert 'tac.unlink()' in src

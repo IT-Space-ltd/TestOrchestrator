@@ -89,4 +89,5 @@ def test_collection_modal_opens_and_guard_present():
         b.close()
         # dup-submit guard lives in the served JS (btn.disabled on submit)
         src = open("testorchestrator/static/js/test-modal.js").read()
-        assert "btn.disabled = true" in src and "Creating" in src
+        assert "btn.disabled = true" in src
+        assert "Creating" in src

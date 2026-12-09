@@ -95,7 +95,8 @@ def test_admin_creates_integration(app):
     r = _create(c, pid)
     assert r.status_code == 200
     rows = _integration(app, pid)
-    assert len(rows) == 1 and rows[0][1] == "jenkins"
+    assert len(rows) == 1
+    assert rows[0][1] == "jenkins"
 
 
 def test_assigned_test_manager_creates(app):
@@ -394,7 +395,8 @@ def test_client_downloadable_from_installation(app):
     assert r.status_code == 200
     assert "to-ingest" in (r.headers.get("Content-Disposition") or "")
     body = r.get_data(as_text=True)
-    assert "to-ingest" in body and "token-file" in body
+    assert "to-ingest" in body
+    assert "token-file" in body
 
 
 # ---------- end-to-end: distributed client subprocess against live app ----------

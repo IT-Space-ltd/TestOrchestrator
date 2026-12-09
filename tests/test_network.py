@@ -132,7 +132,9 @@ def test_network_page_shows_prerequisites(client, login_as):
     """CERT04: DNS/firewall/NAT prerequisites shown separately from settings."""
     login_as("admin")
     html = client.get("/system/network").data.decode()
-    assert "DNS" in html and "NAT" in html and "firewall" in html
+    assert "DNS" in html
+    assert "NAT" in html
+    assert "firewall" in html
     assert "Internet-accessible" in html
 
 

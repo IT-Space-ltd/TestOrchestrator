@@ -674,7 +674,7 @@ def copy_payload_tree(src: Path, dst: Path) -> None:
             shutil.copy2(member, target)
 
 
-def install_worker_installer_asset(repo: Path, payload: Path) -> Path:
+def install_worker_installer_asset(repo: Path, payload: Path) -> Path | None:
     """Install the bundled Buildbot-worker NSIS installer into the
     payload so the portal's /infrastructure/buildbot-worker-installer/
     download serves it — the package ships it, the installer must not

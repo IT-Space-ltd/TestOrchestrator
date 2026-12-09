@@ -139,7 +139,8 @@ def test_full_pipeline_pass_and_fail_collected(app, pipeline_env):
         # portal-side invocation files.
         artifacts = Artifact.query.filter_by(execution_id=ex_id).all()
         kinds = sorted(a.kind for a in artifacts)
-        assert "junit" in kinds and "screenshot" in kinds
+        assert "junit" in kinds
+        assert "screenshot" in kinds
         assert kinds.count("log") >= 1
         # stderr may legitimately be empty — integrity is the checksum.
         assert all(a.sha256 and a.size is not None for a in artifacts)
@@ -394,7 +395,8 @@ def test_binding_authoring_default_and_toggle(app, client, login_as):
                           "prj_path": "", "credential_ref": ""}, follow_redirects=True)
     with app.app_context():
         b = GitBinding.query.filter_by(name="b-off").first()
-        assert b is not None and b.authoring_writable is False
+        assert b is not None
+        assert b.authoring_writable is False
     # create WITH the checkbox -> True
     r = client.post("/projects/p1/bindings",
                     data={"name": "b-on", "url": "/tmp/repo",
@@ -485,7 +487,8 @@ def test_console_properties_invocation_private_workspace(tmp_path):
     props = Path(prop_arg.split("=", 1)[1])
     assert args[2] == "-data"
     data = Path(args[3])
-    assert props.parent == secure and data.parent == secure
+    assert props.parent == secure
+    assert data.parent == secure
     assert props.read_text().strip() == f"apiKey={key}"
     assert (secure.stat().st_mode & 0o777) == 0o700
     assert (props.stat().st_mode & 0o777) == 0o600
@@ -599,7 +602,8 @@ def test_wrapper_rejects_bad_files(app, tmp_path):
     exe = tmp_path / "x"; exe.write_text("#!/bin/sh\n"); exe.chmod(0o755)
     # missing file
     r = _run_wrapper(str(tmp_path/"nope"), str(exe))
-    assert r.returncode == 3 and "unreadable" in r.stderr
+    assert r.returncode == 3
+    assert "unreadable" in r.stderr
     # empty
     c0 = tmp_path/"c0"; c0.write_bytes(b""); c0.chmod(0o600)
     r = _run_wrapper(str(c0), str(exe)); assert "empty" in r.stderr
@@ -643,7 +647,8 @@ def test_wrapper_rejects_presupplied_apikey(app, tmp_path):
     cred.chmod(0o600)
     exe = tmp_path / "x"; exe.write_text("#!/bin/sh\n"); exe.chmod(0o755)
     r = _run_wrapper(str(cred), str(exe), ["-apiKey=OTHER"], cwd=tmp_path)
-    assert r.returncode == 3 and "conflicting credential" in r.stderr
+    assert r.returncode == 3
+    assert "conflicting credential" in r.stderr
 
 
 def test_wrapper_rejects_presupplied_properties_file(app, tmp_path):
@@ -652,7 +657,8 @@ def test_wrapper_rejects_presupplied_properties_file(app, tmp_path):
     exe = tmp_path / "x"; exe.write_text("#!/bin/sh\n"); exe.chmod(0o755)
     r = _run_wrapper(str(cred), str(exe), ["-propertiesFile=other"],
                      cwd=tmp_path)
-    assert r.returncode == 3 and "conflicting properties" in r.stderr
+    assert r.returncode == 3
+    assert "conflicting properties" in r.stderr
 def test_wrapper_does_not_force_restrictive_umask_on_child(app, tmp_path):
     """Credential-file creation is restrictive without changing the
     umask inherited by KRE — shared installations may be group-writable."""

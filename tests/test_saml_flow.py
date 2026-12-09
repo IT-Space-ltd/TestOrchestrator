@@ -101,7 +101,8 @@ def _client_initiate(client, provider):
     # flask test client exposes it via the transaction.
     with client.session_transaction() as sess:
         pending = sess.get("sso_pending")
-    assert pending and pending.get("saml_request_id")
+    assert pending
+    assert pending.get("saml_request_id")
     return pending["saml_request_id"]
 
 
@@ -319,7 +320,8 @@ def test_flow_cookie_security_attributes(client, saml_provider):
     flow = [c for c in cookies if "saml_flow" in c]
     assert flow, "flow cookie not set"
     c = flow[0]
-    assert "HttpOnly" in c and "Secure" in c
+    assert "HttpOnly" in c
+    assert "Secure" in c
     assert "SameSite=None" in c
     assert "Path=/login/sso/saml" in c
     assert "Max-Age=600" in c

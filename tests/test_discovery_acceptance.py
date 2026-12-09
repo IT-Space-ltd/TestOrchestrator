@@ -51,7 +51,8 @@ def test_oversized_definition_warns_not_crashes(app, tmp_path):
         r = discover_project(b)
         # both .ts files recorded — the oversized one carries a warning
         # (extension-based classification; it is not silently omitted)
-        assert r["cases"] == 1 and r["suites"] == 2
+        assert r["cases"] == 1
+        assert r["suites"] == 2
         assert any("huge.ts" in w and "oversized" in w
                    for w in r["warnings"])
 

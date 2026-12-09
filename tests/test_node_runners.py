@@ -15,11 +15,13 @@ def test_playwright_args_junit_and_project_browser():
 
 def test_cypress_args_unique_junit_per_spec():
     args = nodefw.build_args("cypress", "chrome")
-    assert "cypress" in args and "run" in args
+    assert "cypress" in args
+    assert "run" in args
     ro = args[args.index("--reporter-options") + 1]
     assert "junit-[hash].xml" in ro  # per-spec names — no overwrite
     cfg = args[args.index("--config") + 1]
-    assert "Reports/screenshots" in cfg and "Reports/videos" in cfg
+    assert "Reports/screenshots" in cfg
+    assert "Reports/videos" in cfg
     assert "--browser" in args
 
 
@@ -29,7 +31,8 @@ def test_browser_validation_no_silent_substitution():
     ok, _ = nodefw.validate_browser("playwright", "")
     assert ok  # framework default permitted
     ok, msg = nodefw.validate_browser("cypress", "netscape")
-    assert not ok and "not supported" in msg
+    assert not ok
+    assert "not supported" in msg
     ok2, _ = nodefw.validate_browser("cypress", "chrome")
     assert ok2
 
@@ -65,7 +68,8 @@ def test_node_exec_spec_shape():
 def test_probe_scripts_markers_no_install():
     sh = nodefw.probe_scripts("playwright", "https://app/")["probe.sh"]
     assert "--no-install" in sh          # never installs
-    assert "app_url" in sh and "https://app/" in sh
+    assert "app_url" in sh
+    assert "https://app/" in sh
     cmd = nodefw.probe_scripts("cypress")["probe.cmd"]
     assert "cypress verify" in cmd
 

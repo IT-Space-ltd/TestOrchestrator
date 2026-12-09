@@ -110,7 +110,8 @@ def test_downloads_are_usable_and_authorized(client, login_as, app, tmp_path):
     a = client.get(f"/executions/{ex_id}/artifacts.zip")
     assert a.status_code == 200
     anames = set(zipfile.ZipFile(io.BytesIO(a.data)).namelist())
-    assert "manifest.json" in anames and "R/report.html" in anames
+    assert "manifest.json" in anames
+    assert "R/report.html" in anames
     # Unauthenticated downloads refused (fresh client, no session).
     anon = app.test_client()
     assert anon.get(f"/executions/{ex_id}/report.zip").status_code in \
@@ -185,12 +186,14 @@ def test_git_launcher_scopes_env_and_preserves_os_environ():
     if git_runtime.bundled_available():
         assert "to-git-launch" in exe
         content = Path(exe).read_text()
-        assert "LD_LIBRARY_PATH" in content and "git-core" in content
+        assert "LD_LIBRARY_PATH" in content
+        assert "git-core" in content
         # The launcher execs the vendored binary — runs standalone.
         import subprocess
         out = subprocess.run([exe, "--version"], capture_output=True,
                              text=True, timeout=15)
-        assert out.returncode == 0 and "git version" in out.stdout
+        assert out.returncode == 0
+        assert "git version" in out.stdout
         # Global env untouched — no leakage into unrelated processes.
         import os
         assert "GIT_EXEC_PATH" not in os.environ

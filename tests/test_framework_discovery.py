@@ -108,9 +108,13 @@ def test_probe_scripts_emit_summarize_markers():
     other names and could never pass)."""
     from testorchestrator.adapters import brunofw, postmanfw
     pm = postmanfw.probe_scripts()["probe.sh"]
-    assert 'p "npx=' in pm and 'p "postman=' in pm and 'p "node=' in pm
+    assert 'p "npx=' in pm
+    assert 'p "postman=' in pm
+    assert 'p "node=' in pm
     br = brunofw.probe_scripts()["probe.sh"]
-    assert 'p "npx=' in br and 'p "bruno=' in br and 'p "node=' in br
+    assert 'p "npx=' in br
+    assert 'p "bruno=' in br
+    assert 'p "node=' in br
 
 
 # ---------- pytest adapter ----------
@@ -354,13 +358,15 @@ def test_sync_persists_and_diffs(app, tmp_path):
         p, b, fp = _mk(app, wt, test_roots=["tests"])
         r1 = gitsync.sync_framework_project(fp, b)
         assert fp.discovery_status == "ok"
-        assert r1["items"] == 5 and r1["added"] == 5
+        assert r1["items"] == 5
+        assert r1["added"] == 5
         ids = {i.node_id: i.id for i in DiscoveredItem.query.filter_by(
             framework_project_id=fp.id)}
         # add a file → +2 items (file + test), others keep ids
         (wt / "tests/test_new.py").write_text("def test_x(): pass\n")
         r2 = gitsync.sync_framework_project(fp, b)
-        assert r2["added"] == 2 and r2["kept"] == 5
+        assert r2["added"] == 2
+        assert r2["kept"] == 5
         ids2 = {i.node_id: i.id for i in DiscoveredItem.query.filter_by(
             framework_project_id=fp.id)}
         for k in ids:
@@ -632,7 +638,8 @@ def test_gtest_static_candidates(tmp_path):
         {"build_dir": "build", "executables": ["build/tests"]})
     res = discover(fp, _B(wt))
     exes = [i for i in res.items if i.tags == "executable"]
-    assert exes and exes[0].selectable
+    assert exes
+    assert exes[0].selectable
     tests = {i.name: i for i in res.items if i.kind == "test"}
     assert tests["MathSuite.Adds"].node_id == "MathSuite.Adds"
     assert not tests["MathSuite.Adds"].selectable    # candidate
@@ -668,13 +675,15 @@ def test_gtestfw_driver_script():
         list_tests=True, timeout_s=60)
     assert "sh -c 'cmake --build b'" in s
     assert "'b/t'\\''s'" in s                     # quote escape
-    assert "exit 4" in s and "--gtest_filter=S.*" in s
+    assert "exit 4" in s
+    assert "--gtest_filter=S.*" in s
     assert "--gtest_list_tests" in s
     assert "sha256sum" in s
     # flag-guard: unsupported --gtest_fail_if_no_test_selected must
     # never reach the binary (help text + exit 0 = silent zero-run)
     s2 = gtestfw.build_script([("b/t", "", "x1")], fail_if_no_test=True)
-    assert "--gtest_help" in s2 and "$NZFLAG" in s2
+    assert "--gtest_help" in s2
+    assert "$NZFLAG" in s2
     assert "NO RESULT XML" in s2
     kinds = dict((rc, kind) for rc, (kind, _) in
                  ((0, gtestfw.classify_exit(0)),
@@ -789,7 +798,8 @@ def test_apply_native_inventory_reconciles(app, tmp_path):
         new = DiscoveredItem.query.filter_by(
             framework_project_id=fp.id,
             name="test_param[2]").one()
-        assert new.item_type == "native" and new.selectable
+        assert new.item_type == "native"
+        assert new.selectable
         assert fp.discovery_status == "ok"
         assert fp.discovered_sha == "sha1"
 
@@ -822,7 +832,8 @@ def test_apply_native_inventory_retires_vanished_native_rows(app, tmp_path):
         assert not out.get("error")
         gone = DiscoveredItem.query.filter_by(
             framework_project_id=fp.id, name="test_gone").one()
-        assert gone.selectable and gone.item_type == "native"
+        assert gone.selectable
+        assert gone.item_type == "native"
         cj.write_text(json.dumps({"complete": True, "items": [
             {"kind": "test", "path": "tests/test_math.py",
              "name": "test_param", "parent": "",
@@ -864,7 +875,8 @@ def test_native_retirement_boundary_failed_collection(app, tmp_path):
         gitsync.apply_native_inventory(ex, cj)
         row = DiscoveredItem.query.filter_by(
             framework_project_id=fp.id, name="test_param").one()
-        assert row.selectable and row.item_type == "native"
+        assert row.selectable
+        assert row.item_type == "native"
         # untrustworthy empty collection (interrupted/failed — no
         # completion evidence) — must not retire; an authoritative
         # empty result is the successful-empty case covered in the
@@ -944,10 +956,12 @@ def test_contract_successful_nonempty_reconciles(app, tmp_path):
         cj = tmp_path / "collect.json"
         _write_collect(cj, [_native_item(name="test_param")])
         out = gitsync.apply_native_inventory(ex, cj, outcome_rc=0)
-        assert not out.get("error") and not out.get("untrusted")
+        assert not out.get("error")
+        assert not out.get("untrusted")
         row = DiscoveredItem.query.filter_by(
             framework_project_id=fp.id, name="test_param").one()
-        assert row.selectable and fp.discovery_status == "ok"
+        assert row.selectable
+        assert fp.discovery_status == "ok"
 
 
 def test_contract_successful_empty_retires_including_final_test(app, tmp_path):
@@ -1086,7 +1100,8 @@ def test_contract_static_candidates_untouched_by_empty(app, tmp_path):
         gitsync.sync_framework_project(fp, b)
         cand = DiscoveredItem.query.filter_by(
             framework_project_id=fp.id).first()
-        assert cand is not None and cand.item_type != "native"
+        assert cand is not None
+        assert cand.item_type != "native"
         ex = _ex_for(fp, b)
         cj = tmp_path / "collect.json"
         _write_collect(cj, [])
@@ -1144,7 +1159,8 @@ def test_native_collect_runtime_gate(app, tmp_path):
         rt2 = _runtime(app, "pytest")
         ex = gitsync.request_native_collection(fp, b, rt2, "u")
         rc = ex.snapshot()["run_config"]
-        assert rc["native_collect"] and rc["fp_id"] == fp.id
+        assert rc["native_collect"]
+        assert rc["fp_id"] == fp.id
         assert rc["requested_runtime"] == rt2.id
 
 
@@ -1246,7 +1262,8 @@ def test_postman_v21_collection(tmp_path):
     fp = _fp("postman", test_roots=["api"])
     res = discover(fp, _B(wt))
     col = [i for i in res.items if i.kind == "collection"]
-    assert len(col) == 1 and col[0].selectable
+    assert len(col) == 1
+    assert col[0].selectable
     assert "format:v2.1" in col[0].tags
     folders = [i for i in res.items if i.kind == "folder"]
     assert folders[0].selectable                 # newman --folder
@@ -1288,14 +1305,16 @@ def test_bruno_collection_and_paths(tmp_path):
     assert len(cols) == 2                        # both layouts
     reqs = [i for i in res.items if i.kind == "test"]
     nodes = {r.node_id for r in reqs}
-    assert "ping.bru" in nodes and "admin/create.bru" in nodes
+    assert "ping.bru" in nodes
+    assert "admin/create.bru" in nodes
     assert "get-user.yaml" in nodes              # yaml request
     assert all(r.selectable for r in reqs)       # path selectors
     folders = [i for i in res.items if i.kind == "folder"]
     assert folders[0].node_id == "admin"
     assert "recursion" in folders[0].warnings
     env = [i for i in res.items if i.tags == "environment"]
-    assert env and not env[0].selectable
+    assert env
+    assert not env[0].selectable
     # notes.yaml isn't a request — never an item
     assert not any(i.path.endswith("notes.yaml") for i in res.items)
 
@@ -1307,17 +1326,21 @@ def test_bruno_and_postmanfw_args():
                            include_tags=["smoke"], iterations=3,
                            developer_mode=False)
     assert a[:4] == ["run", "admin", "ping.bru", "-r"]
-    assert "--sandbox" in a and a[a.index("--sandbox") + 1] == "safe"
-    assert "--env" in a and "--tags-include" in a
+    assert "--sandbox" in a
+    assert a[a.index("--sandbox") + 1] == "safe"
+    assert "--env" in a
+    assert "--tags-include" in a
     a2 = brunofw.build_args("api", developer_mode=True)
     assert a2[a2.index("--sandbox") + 1] == "developer"
     p = postmanfw.build_args("newman", "c.json", folder="auth",
                              environment="e.json")
-    assert "--folder" in p and "--reporter-json-no-body" in p
+    assert "--folder" in p
+    assert "--reporter-json-no-body" in p
     p3 = postmanfw.build_args("postman-cli", "colls/orders",
                               paths=["colls/orders/requests/list.yaml"],
                               collection_format="v3")
-    assert "--output" in p3 and "--reporters" not in p3
+    assert "--output" in p3
+    assert "--reporters" not in p3
 
 
 # ---------- ISS-015: playwright --list schema drift ----------
@@ -1409,6 +1432,7 @@ def test_native_collect_noop_preserves_status(app, tmp_path):
             "framework": "cypress", "items": [], "noop": True,
             "warnings": ["cypress has no native list command"]}))
         out = gitsync.apply_native_inventory(ex, cj)
-        assert out.get("noop") and not out.get("error")
+        assert out.get("noop")
+        assert not out.get("error")
         db.session.refresh(fp)
         assert fp.discovery_status == "ok"

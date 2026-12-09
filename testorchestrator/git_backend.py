@@ -398,12 +398,10 @@ def _merge_entries(base: dict, ours: dict, theirs: dict):
         if o == t:
             if o is not None:
                 merged[path] = o
-        elif o == b:
-            if t is not None:
-                merged[path] = t
-        elif t == b:
-            if o is not None:
-                merged[path] = o
+        elif o == b or t == b:
+            winner = t if o == b else o
+            if winner is not None:
+                merged[path] = winner
         else:
             conflicts.append(path)
     return merged, conflicts

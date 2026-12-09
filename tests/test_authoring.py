@@ -36,7 +36,8 @@ def test_roundtrip_preserves_unknown_content(tmp_path):
     unknown nodes — only the member list changes."""
     f = _write_suite(tmp_path)
     parsed = authoring.parse_ts(f)
-    assert parsed["supported"] and parsed["kind"] == "suite"
+    assert parsed["supported"]
+    assert parsed["kind"] == "suite"
     assert len(parsed["members"]) == 2
     authoring.write_ts_members(f, parsed,
                                ["Test Cases/API/tc2",
@@ -58,7 +59,8 @@ def test_dynamic_suite_read_only(tmp_path):
         "<runEnabled>true</runEnabled><testCaseRunType>dataDriven"
         "</testCaseRunType><testCaseRunType>dynamic</testCaseRunType>"))
     parsed = authoring.parse_ts(f)
-    assert parsed["dynamic"] and not parsed["supported"]
+    assert parsed["dynamic"]
+    assert not parsed["supported"]
     assert "dynamic" in parsed["reason"].lower()
 
 
@@ -72,7 +74,8 @@ def test_collection_roundtrip(tmp_path):
 </TestSuiteRunConfiguration></testSuiteRunConfigurations>
 </TestSuiteCollectionEntity>""")
     parsed = authoring.parse_ts(f)
-    assert parsed["kind"] == "collection" and parsed["supported"]
+    assert parsed["kind"] == "collection"
+    assert parsed["supported"]
     authoring.write_ts_members(f, parsed, ["Test Suites/S2"])
     reparsed = authoring.parse_ts(f)
     assert reparsed["members"] == ["Test Suites/S2"]
@@ -128,7 +131,8 @@ def test_cross_user_draft_isolation(app, tmp_path):
             owner="alice", path=item.path).first()
         theirs = AuthoringDraft.query.filter_by(
             owner="bob", path=item.path).first()
-        assert mine is not None and theirs is None
+        assert mine is not None
+        assert theirs is None
 
 
 def test_fixture_publish_then_rediscover(app, tmp_path):
@@ -160,10 +164,12 @@ def test_fixture_publish_then_rediscover(app, tmp_path):
         out = gh.cli("-C", str(repo), "show",
              "master:Test Suites/S1.ts")
         assert out.returncode == 0
-        assert "tc3" in out.stdout and "tc1" in out.stdout
+        assert "tc3" in out.stdout
+        assert "tc1" in out.stdout
         assert "tc2" not in out.stdout
         db.session.refresh(d)
-        assert d.status == "published" and d.published_sha
+        assert d.status == "published"
+        assert d.published_sha
 
 
 def test_upstream_commit_after_draft_blocks_publish(app, tmp_path):
@@ -299,7 +305,8 @@ def test_create_new_suite_draft_publishes(app, tmp_path):
         authoring.write_new_ts(wt / d.path, d.kind, d.name,
                                d.members())
         parsed = authoring.parse_ts(wt / d.path)
-        assert parsed["supported"] and parsed["kind"] == "suite"
+        assert parsed["supported"]
+        assert parsed["kind"] == "suite"
         assert parsed["members"] == ["Test Cases/API/tc1"]
         assert parsed["name"] == "New"
 

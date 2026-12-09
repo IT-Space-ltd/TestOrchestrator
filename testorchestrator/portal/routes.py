@@ -1695,17 +1695,17 @@ def _project_dashboard_ctx(project):
     envs = sorted({x for (x,) in db.session.query(Execution.environment)
                    .filter_by(project_id=project.id)
                    if x})
-    return dict(
-        data=data, days=days,
-        fig_outcomes=outcome_trend(data["outcome_trend"]),
-        fig_passrate=pass_rate_trend(data["pass_rate"]),
-        fig_duration=duration_trend(data["durations"]),
-        fig_failures=failure_breakdown(data["failures"]),
-        suites=Suite.query.filter_by(project_id=project.id).all(),
-        sel_suite=suite, sel_state=state,
-        source_refs=refs, environments=envs,
-        sel_source_ref=source_ref, sel_environment=environment,
-        adv=_proj_adv(project.id, request.args))
+    return {
+        "data": data, "days": days,
+        "fig_outcomes": outcome_trend(data["outcome_trend"]),
+        "fig_passrate": pass_rate_trend(data["pass_rate"]),
+        "fig_duration": duration_trend(data["durations"]),
+        "fig_failures": failure_breakdown(data["failures"]),
+        "suites": Suite.query.filter_by(project_id=project.id).all(),
+        "sel_suite": suite, "sel_state": state,
+        "source_refs": refs, "environments": envs,
+        "sel_source_ref": source_ref, "sel_environment": environment,
+        "adv": _proj_adv(project.id, request.args)}
 
 
 @portal_bp.route("/projects/<project_id>/dashboard")
@@ -3054,7 +3054,7 @@ def collection_run(coll_id):
             int(request.form.get("queue_timeout_seconds") or 0),
     }
     try:
-        parent, children = collections_svc.dispatch_collection(
+        _, children = collections_svc.dispatch_collection(
             coll, current_user.username, run_config)
     except collections_svc.CollectionError as exc:
         db.session.rollback()

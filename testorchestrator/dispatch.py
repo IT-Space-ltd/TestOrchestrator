@@ -4307,9 +4307,12 @@ def _post_with_deadline(url: str, body: bytes, headers: dict,
                     return
                 parts = urlparse(current)
                 if parts.scheme == "https":
+                    tls_context = ssl.create_default_context()
+                    tls_context.check_hostname = True
+                    tls_context.verify_mode = ssl.CERT_REQUIRED
                     conn = http.client.HTTPSConnection(
                         parts.netloc, timeout=min(deadline_s, 30),
-                        context=ssl.create_default_context())
+                        context=tls_context)
                 else:
                     conn = http.client.HTTPConnection(
                         parts.netloc, timeout=min(deadline_s, 30))
@@ -4372,7 +4375,7 @@ def _post_with_deadline(url: str, body: bytes, headers: dict,
                             pass
                         return
                     sock.settimeout(min(remaining, 30))
-                    sock = ssl.create_default_context().wrap_socket(
+                    sock = tls_context.wrap_socket(
                         sock, server_hostname=host)
                     conn.sock = sock
                     if expired():

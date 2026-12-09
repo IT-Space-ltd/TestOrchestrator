@@ -24,13 +24,13 @@ def assert_not_orphaned(local_admin_count: int, enforce_sso: bool) -> None:
             "exactly one working local admin must always survive")
 
 
-def count_local_admins(db_session, User, ExternalIdentity) -> int:
+def count_local_admins(user_model) -> int:
     """Enabled admins whose authentication does not depend on an IdP.
     A user with ONLY external identities is not break-glass; a user
     with a local password is — hybrid users count as local because
     their password still works when the IdP is down."""
-    admins = User.query.filter_by(role="admin", enabled=True).all() \
-        if hasattr(User, 'enabled') else User.query.filter_by(
+    admins = user_model.query.filter_by(role="admin", enabled=True).all() \
+        if hasattr(user_model, 'enabled') else user_model.query.filter_by(
             role="admin").all()
     count = 0
     for admin in admins:
@@ -53,9 +53,8 @@ def set_enforce_sso(value: bool) -> None:
     from . import settings as settings_mod
     from .extensions import db
     from .models import User
-    from .sso import ExternalIdentity
     if value:
-        n = count_local_admins(db.session, User, ExternalIdentity)
+        n = count_local_admins(User)
         assert_not_orphaned(n, True)
     settings_mod.set("sso_enforce", bool(value))
     db.session.commit()

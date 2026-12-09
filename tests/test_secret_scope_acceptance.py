@@ -269,7 +269,8 @@ def test_scope_edit_route_audits_and_role_gates(client, app):
         ev = AuditEvent.query.filter_by(
             event="secret.scope_updated").order_by(
             AuditEvent.id.desc()).first()
-        assert ev is not None and "k-scope" in (ev.detail or "")
+        assert ev is not None
+        assert "k-scope" in (ev.detail or "")
     # Non-admin denied — tester role cannot administer scope.
     login(client, "tester")
     resp = client.post("/system/secrets/k-scope/scope", data={
@@ -324,4 +325,5 @@ def test_invalid_secret_kind_visible_rejection_no_persistence(client, app):
     assert valid_value not in body
     with app.app_context():
         row = SecretRef.query.filter_by(name="good-kind").first()
-        assert row is not None and row.kind == "runtime"
+        assert row is not None
+        assert row.kind == "runtime"

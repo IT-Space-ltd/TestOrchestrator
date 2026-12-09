@@ -87,8 +87,7 @@ def _excluded(rel: Path) -> bool:
         return True
     if rel.parts and rel.parts[0] == "dist":
         return True
-    if any(p.endswith(".pyc") or p.endswith(".egg-info")
-           for p in parts):
+    if any(p.endswith((".pyc", ".egg-info")) for p in parts):
         return True
     # Product-identity allowlist: the full Windows application
     # installer must never ride inside the Linux package. The

@@ -44,7 +44,7 @@ def test_service_status_schtasks_queries_each_task():
             MagicMock(returncode=1, stdout="", stderr="not found"),
         ]
         import shutil
-        with patch.object(shutil, "which", lambda x: "/usr/bin/schtasks"):
+        with patch.object(shutil, "which", return_value="/usr/bin/schtasks"):
             st = routes._service_status()
         assert st["scope"] == "schtasks"
         calls = [c.args[0] for c in m.call_args_list]
@@ -56,8 +56,7 @@ def test_service_status_schtasks_queries_each_task():
 
 def test_service_status_unmanaged_without_manager():
     with _cfg("a.service", "system"), \
-         patch("shutil.which",
-               lambda x: None):
+         patch("shutil.which", return_value=None):
         st = routes._service_status()
         assert st["managed"] is False
         assert all(s["state"] == "unmanaged" for s in st["services"])
@@ -81,7 +80,8 @@ def test_pending_resolution_done_and_failed(tmp_path, app):
     with app.app_context():
         routes._resolve_pending_restart(status_ok, marker)
         d = json.loads(marker.read_text())
-        assert d["result"] == "done" and d["basis"] == "helper_confirmed"
+        assert d["result"] == "done"
+        assert d["basis"] == "helper_confirmed"
         # aged + no evidence -> failed, never done
         rec.update(result="pending", evidence={})
         rec["requested_at"] = (now - timedelta(seconds=90)).isoformat()
@@ -135,7 +135,7 @@ def test_schtasks_create_failure_returns_false():
     """If /Create fails (permissions etc.), /Run must NOT be attempted —
     a stale task under a fixed name could have been relaunched."""
     with patch("subprocess.run") as m, \
-         patch("shutil.which", lambda x: "/usr/bin/schtasks"):
+         patch("shutil.which", return_value="/usr/bin/schtasks"):
         m.side_effect = [
             MagicMock(returncode=1, stderr="access denied"),  # /Create
         ]
@@ -147,7 +147,7 @@ def test_schtasks_create_failure_returns_false():
 def test_schtasks_run_failure_deletes_own_task():
     """/Run failure cleans up only THIS request's task."""
     with patch("subprocess.run") as m, \
-         patch("shutil.which", lambda x: "/usr/bin/schtasks"):
+         patch("shutil.which", return_value="/usr/bin/schtasks"):
         m.side_effect = [
             MagicMock(returncode=0),             # /Create
             MagicMock(returncode=1),             # /Run fails
@@ -156,8 +156,8 @@ def test_schtasks_run_failure_deletes_own_task():
         ok = routes._launch_restart_helper("/tmp/h.py", "schtasks")
     assert ok is False
     delete = m.call_args_list[2].args[0]
-    assert "/Delete" in delete and "TestOrchestrator-RestartHelper-" \
-        in delete[3]
+    assert "/Delete" in delete
+    assert "TestOrchestrator-RestartHelper-" in delete[3]
     # unique name: the TN value carries a uuid suffix
     assert delete[3] != "TestOrchestrator-RestartHelper"
 
@@ -166,7 +166,7 @@ def test_schtasks_spaces_in_paths_quoted():
     """Executable + script paths containing spaces must be quoted in
     /TR — bare join splits them into separate args."""
     with patch("subprocess.run") as m, \
-         patch("shutil.which", lambda x: "/usr/bin/schtasks"):
+         patch("shutil.which", return_value="/usr/bin/schtasks"):
         m.side_effect = [MagicMock(returncode=0),
                          MagicMock(returncode=0)]
         ok = routes._launch_restart_helper(
@@ -174,7 +174,8 @@ def test_schtasks_spaces_in_paths_quoted():
     tr_arg = m.call_args_list[0].args[0]
     idx = tr_arg.index("/TR")
     tr = tr_arg[idx + 1]
-    assert tr.startswith('"') and tr.endswith('"')
+    assert tr.startswith('"')
+    assert tr.endswith('"')
     # the space-containing script path appears fully inside one
     # quoted segment, never split by the join
     assert '"/tmp/dir with space/helper file.py"' in tr
@@ -184,7 +185,7 @@ def test_systemd_launch_is_async_transient_service():
     """systemd-run must NOT use --scope (synchronous); it names a
     unique transient unit and returns on dispatch."""
     with patch("subprocess.run") as m, \
-         patch("shutil.which", lambda x: "/usr/bin/systemd-run"):
+         patch("shutil.which", return_value="/usr/bin/systemd-run"):
         m.return_value = MagicMock(returncode=0, stderr="")
         unit = routes._launch_restart_helper("/tmp/h.py", "user")
     cmd = m.call_args.args[0]
@@ -197,7 +198,7 @@ def test_systemd_launch_is_async_transient_service():
 def test_no_launcher_returns_false_not_popen():
     """With neither systemd-run nor schtasks, there is NO silent Popen
     fallback — the launch reports failure explicitly."""
-    with patch("shutil.which", lambda x: None):
+    with patch("shutil.which", return_value=None):
         assert routes._launch_restart_helper("/tmp/h.py",
                                              "system") is False
 

@@ -94,7 +94,7 @@ SECRET_RE = re.compile(
     r"|credential|authorization|auth_header|cookie|set-cookie"
     r"|x-api-key|bearer)[\"']?\s*[:=]\s*[\"']?\S+")
 
-_BEARER_RE = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}")
+_BEARER_RE = re.compile(r"(?i)\bbearer\s+[a-z0-9._~+/=-]{8,}")
 
 
 def redact(text: str) -> str:

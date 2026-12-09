@@ -195,7 +195,8 @@ def test_undated_release_survives(app, tmp_path):
     pid, rid = _seed(app, tmp_path)
     with app.app_context():
         rel = _rel(rid)
-        assert rel.start_date is None and rel.end_date is None
+        assert rel.start_date is None
+        assert rel.end_date is None
         out = _release_export(rel, [])
         assert out["start_date"] is None
         assert out["end_date"] is None

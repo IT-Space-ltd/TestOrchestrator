@@ -64,7 +64,7 @@ def test_malformed_legacy_marker_does_not_crash_settings(app):
         db.session.rollback()
 
 
-def test_marker_copy_write_is_json_encoded(app, monkeypatch):
+def test_marker_copy_write_is_json_encoded(app):
     """The copy path must write the marker per the settings contract —
     json.loads of the written value must yield the operation id exactly."""
     written = {}
@@ -79,23 +79,11 @@ def test_marker_copy_write_is_json_encoded(app, monkeypatch):
                     return 0
             return _R()
 
-    class _FakeCtx:
-        def __enter__(self):
-            return _FakeConn()
-
-        def __exit__(self, *a):
-            return False
-
-    class _FakeEngine:
-        def connect(self):
-            return _FakeCtx()
-
-        def dispose(self):
-            pass
-
-    monkeypatch.setattr(pgmigrate, "_engine", lambda uri: _FakeEngine())
-    # exercise the reader direction with both encodings
-    assert True  # write-encoding assertion covered by round-trip test above
+    token = "d340f681d7ce4a95bb47d8aec4526513"
+    with app.app_context():
+        pgmigrate._write_operation_marker(
+            _FakeConn(), {"settings": object()}, token)
+    assert json.loads(written["value"]) == token
 
 
 def test_recovery_marker_read_accepts_both_encodings(app, monkeypatch, tmp_path):

@@ -16,9 +16,12 @@ class TestPkce:
         assert 43 <= len(verifier) <= 128
 
     def test_unique_per_call(self):
-        assert generate_pkce() != generate_pkce()
-        assert generate_state() != generate_state()
-        assert generate_nonce() != generate_nonce()
+        first_pkce, second_pkce = generate_pkce(), generate_pkce()
+        first_state, second_state = generate_state(), generate_state()
+        first_nonce, second_nonce = generate_nonce(), generate_nonce()
+        assert first_pkce != second_pkce
+        assert first_state != second_state
+        assert first_nonce != second_nonce
 
 
 class TestAuthorizationUrl:

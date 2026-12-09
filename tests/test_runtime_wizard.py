@@ -75,7 +75,8 @@ def test_create_profile_pytest(app, client):
         cfg = rt.config()
         assert cfg["python_env"] == "/opt/env/bin/python"
         assert cfg["env"] == "A=1"
-        assert "engine" not in cfg and "sandbox" not in cfg
+        assert "engine" not in cfg
+        assert "sandbox" not in cfg
         assert rt.executable_path == "/opt/env/bin/python"
 
 

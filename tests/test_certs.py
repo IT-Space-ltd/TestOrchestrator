@@ -94,16 +94,19 @@ def test_cert01_valid_import(chain, tmp_path):
 
 
 def test_cert01_mismatched_key_rejected(chain, tmp_path):
+    mismatched_key_pem = _pem_key(_key())
     with pytest.raises(CertificateError, match="does not match"):
-        import_pem(chain["cert_pem"], _pem_key(_key()), chain["host"],
+        import_pem(chain["cert_pem"], mismatched_key_pem, chain["host"],
                    cert_dir=tmp_path)
 
 
 def test_cert01_expired_rejected(tmp_path):
     ca_key, ca_cert = _selfsigned_ca()
     leaf_key, leaf = _leaf(ca_key, ca_cert, "tests.example.com", expired=True)
+    chain_pem = _pem_cert(leaf) + _pem_cert(ca_cert)
+    leaf_key_pem = _pem_key(leaf_key)
     with pytest.raises(CertificateError, match="expired"):
-        import_pem(_pem_cert(leaf) + _pem_cert(ca_cert), _pem_key(leaf_key),
+        import_pem(chain_pem, leaf_key_pem,
                    "tests.example.com", cert_dir=tmp_path)
 
 
@@ -122,8 +125,10 @@ def test_cert01_incomplete_chain_rejected(tmp_path):
     """Leaf alone (missing issuing CA) is an incomplete chain."""
     ca_key, ca_cert = _selfsigned_ca()
     leaf_key, leaf = _leaf(ca_key, ca_cert, "tests.example.com")
+    leaf_pem = _pem_cert(leaf)
+    leaf_key_pem = _pem_key(leaf_key)
     with pytest.raises(CertificateError, match="incomplete chain"):
-        import_pem(_pem_cert(leaf), _pem_key(leaf_key), "tests.example.com",
+        import_pem(leaf_pem, leaf_key_pem, "tests.example.com",
                    cert_dir=tmp_path)
 
 

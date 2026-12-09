@@ -31,7 +31,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-MIRROR = "http://archive.ubuntu.com/ubuntu"
+MIRROR = "https://archive.ubuntu.com/ubuntu"
 KEYRING = "/usr/share/keyrings/ubuntu-archive-keyring.gpg"
 # Packages satisfying these are part of the debootstrap/base image on any
 # supported Ubuntu install — recorded as the declared host boundary, not

@@ -133,22 +133,20 @@ def ensure_certificates(app, settings: dict) -> tuple:
     its CA untouched (different directories)."""
     cert_dir = Path(app.config["CERT_DIR"])
     fullchain, key = cert_dir / "fullchain.pem", cert_dir / "private-key.pem"
-    if fullchain.exists() and key.exists():
-        return fullchain, key
-
-    hosts = sorted({settings["local_host"], "localhost"} - {""})
-    if settings["external_enabled"] and settings["external_host"]:
-        hosts.append(settings["external_host"])
-    cert_dir.mkdir(parents=True, exist_ok=True)
-    os.chmod(cert_dir, 0o700)
-    from .certs import generate_local
-    meta = generate_local(hosts, cert_dir)
-    log.info(
-        "frontend: generated local CA + leaf for internal mode "
-        "(sans=%s, fingerprint=%s)",
-        ",".join(meta.get("sans", hosts)),
-        str(meta.get("fingerprint_sha256", "?"))[:16],
-    )
+    if not (fullchain.exists() and key.exists()):
+        hosts = sorted({settings["local_host"], "localhost"} - {""})
+        if settings["external_enabled"] and settings["external_host"]:
+            hosts.append(settings["external_host"])
+        cert_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(cert_dir, 0o700)
+        from .certs import generate_local
+        meta = generate_local(hosts, cert_dir)
+        log.info(
+            "frontend: generated local CA + leaf for internal mode "
+            "(sans=%s, fingerprint=%s)",
+            ",".join(meta.get("sans", hosts)),
+            str(meta.get("fingerprint_sha256", "?"))[:16],
+        )
     return fullchain, key
 
 

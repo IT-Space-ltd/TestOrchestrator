@@ -27,7 +27,8 @@ def test_json_text_compiles_sqlite_and_postgresql_shapes(monkeypatch):
     monkeypatch.setattr(dbcompat, "dialect_name", lambda: "postgresql")
     pg_expr = json_text(Execution.snapshot_json, "source_target", "framework")
     pg_sql = _compiled(pg_expr, postgresql.dialect())
-    assert "CAST" in pg_sql and "JSONB" in pg_sql
+    assert "CAST" in pg_sql
+    assert "JSONB" in pg_sql
     assert "-> 'source_target'" in pg_sql
     assert "->> 'framework'" in pg_sql
     assert "json_extract" not in pg_sql
@@ -47,8 +48,10 @@ def test_dispatch_capacity_json_compiles_for_postgresql(app, monkeypatch):
         subquery = _active_procs_subquery(Runner(id="r1", name="r1"), "excluded")
         sql = str(subquery.compile(dialect=postgresql.dialect(),
                                    compile_kwargs={"literal_binds": True}))
-    assert "run_config" in sql and "parallel" in sql
-    assert "JSONB" in sql and "CAST" in sql
+    assert "run_config" in sql
+    assert "parallel" in sql
+    assert "JSONB" in sql
+    assert "CAST" in sql
     assert "json_extract" not in sql
 
 
@@ -168,7 +171,8 @@ def test_migration_chain_completes_on_live_postgresql(tmp_path):
         conn.close()
         assert stamp  # at head — exact head verified by chain-integrity tests
         assert n_tables > 30
-        assert ei and ei[0] == "integer"
+        assert ei
+        assert ei[0] == "integer"
     finally:
         conn = psycopg.connect(host=url.host, port=url.port or 5432,
                                dbname=url.database, user=url.username,
@@ -289,8 +293,9 @@ with app.app_context():
         row = conn.execute(
             "SELECT indexdef FROM pg_indexes WHERE indexname='uq_exec_project_run_uuid'"
         ).fetchone()
-        assert row and "WHERE" in row[0].upper() and "run_uuid" in row[0], (
-            f"index not repaired: {row}")
+        assert row, f"index not repaired: {row}"
+        assert "WHERE" in row[0].upper(), f"index not repaired: {row}"
+        assert "run_uuid" in row[0], f"index not repaired: {row}"
         stamp = conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]
         from testorchestrator import pgmigrate
         assert stamp == pgmigrate.migration_head(), stamp

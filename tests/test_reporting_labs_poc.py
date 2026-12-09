@@ -63,9 +63,11 @@ def test_generate_single_file_report(app, tmp_path):
         out = rl.generate_for(ex)
         html = Path(ex.report_dir) / ex.rl_path
         assert out["status"] == "ready", out
-        assert out["cases"] == 4 and out["attached"] == 1
+        assert out["cases"] == 4
+        assert out["attached"] == 1
         assert out["unmapped"] == 1
-        assert html.exists() and html.stat().st_size > 100_000
+        assert html.exists()
+        assert html.stat().st_size > 100_000
         body = html.read_text(encoding="utf-8", errors="replace")
         for needle in ("ok", "bad", "unmatched"):
             assert needle in body, needle
@@ -105,7 +107,8 @@ def test_regenerate_idempotent(app, tmp_path):
         first = (Path(ex.report_dir) / ex.rl_path).read_bytes()
         assert rl.generate_for(ex)["status"] == "ready"
         again = (Path(ex.report_dir) / ex.rl_path).read_bytes()
-        assert len(again) > 100_000 and len(first) > 100_000
+        assert len(again) > 100_000
+        assert len(first) > 100_000
 
 
 def test_missing_when_no_results(app, tmp_path):
@@ -179,9 +182,11 @@ def test_rlabs_routes_authz(client, login_as, app, tmp_path):
     for url in (f"/executions/{ex_id}/rlabs",
                 f"/executions/{ex_id}/rlabs.zip"):
         r = anon.get(url)
-        assert r.status_code == 302 and "/login" in r.headers["Location"]
+        assert r.status_code == 302
+        assert "/login" in r.headers["Location"]
     r = anon.post(f"/executions/{ex_id}/rlabs/generate")
-    assert r.status_code == 302 and "/login" in r.headers["Location"]
+    assert r.status_code == 302
+    assert "/login" in r.headers["Location"]
 
     login_as("admin")
     # generate through the portal action
@@ -201,7 +206,8 @@ def test_rlabs_routes_authz(client, login_as, app, tmp_path):
     z = client.get(f"/executions/{ex_id}/rlabs.zip")
     assert z.status_code == 200
     names = zipfile.ZipFile(io.BytesIO(z.data)).namelist()
-    assert "index.html" in names and "manifest.json" in names
+    assert "index.html" in names
+    assert "manifest.json" in names
 
 
 def _mk_big_asset(ex):
@@ -369,7 +375,8 @@ def test_simultaneous_regeneration_consistent(app, tmp_path,
             assert st["status"] in ("ready", "failed"), st
         # whichever writer won, the published artifact is COMPLETE
         html = Path(ex.report_dir) / ex.rl_path
-        assert html.exists() and html.stat().st_size > 100_000
+        assert html.exists()
+        assert html.stat().st_size > 100_000
         body = html.read_text(encoding="utf-8", errors="replace")
         assert "pass" in body
         assert ex.rl_status in ("ready", "failed")
@@ -456,7 +463,8 @@ def test_unresolved_banner_on_execution_page(client, login_as, app,
     login_as("admin")
     body = client.get(f"/executions/{ex_id}").data.decode()
     assert "1 unresolved" in body
-    assert "displayed as" in body and "skipped" in body
+    assert "displayed as" in body
+    assert "skipped" in body
 
 
 def test_generations_are_distinguishable_and_not_mixed(app, tmp_path,
@@ -487,7 +495,8 @@ def test_generations_are_distinguishable_and_not_mixed(app, tmp_path,
         root = Path(ex.report_dir)
         g1 = Path(ex.rl_path).parent.name
         body1 = (root / ex.rl_path).read_text(encoding="utf-8")
-        assert "GENMARK-1" in body1 and g1.startswith("gen-")
+        assert "GENMARK-1" in body1
+        assert g1.startswith("gen-")
         out2 = rl.generate_for(ex)
         assert out2["status"] == "ready", out2
         g2 = Path(ex.rl_path).parent.name
@@ -522,7 +531,8 @@ def test_publish_failure_midway_keeps_last_generation(app, tmp_path,
             raise OSError("simulated pointer-swap failure")
         monkeypatch.setattr(rl.os, "replace", boom)
         out = rl.generate_for(ex)
-        assert out["status"] == "failed" and "publish" in out["error"]
+        assert out["status"] == "failed"
+        assert "publish" in out["error"]
         # nothing visible changed
         assert ex.rl_path == good_path
         assert (root / ex.rl_path).read_bytes() == good_bytes
@@ -531,4 +541,5 @@ def test_publish_failure_midway_keeps_last_generation(app, tmp_path,
         # no orphan gen dirs beyond current+previous retention policy
         gens = [d.name for d in
                 (root / "reporting-labs").glob("gen-*")]
-        assert cur in gens and len(gens) <= 2
+        assert cur in gens
+        assert len(gens) <= 2

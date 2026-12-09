@@ -45,9 +45,11 @@ def test_providers_page_renders(admin_client):
     r = admin_client.get("/system/sso/")
     assert r.status_code == 200
     body = r.get_data(as_text=True)
-    assert "OpenID Connect" in body and "working" in body
+    assert "OpenID Connect" in body
+    assert "working" in body
     # SAML login wiring landed in 2.8.0 S4 — no longer "not usable yet"
-    assert "SAML" in body and "not usable yet" not in body
+    assert "SAML" in body
+    assert "not usable yet" not in body
     assert "LDAP" in body
 
 
@@ -90,7 +92,8 @@ def test_oidc_create_edit_enable_flow(admin_client):
     assert _create_oidc(admin_client).status_code == 200
     with admin_client.application.app_context():
         p = SsoProvider.query.filter_by(name="corp-idp").first()
-        assert p is not None and not p.enabled
+        assert p is not None
+        assert not p.enabled
         pid = p.id
     # enabling with empty connection fields is refused honestly
     r = admin_client.post(f"/system/sso/{pid}/toggle", follow_redirects=True)

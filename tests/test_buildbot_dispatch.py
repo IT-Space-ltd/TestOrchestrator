@@ -655,7 +655,8 @@ def test_kre_cred_helper_source_is_portable():
     sh_src = buildbot_cfg.kre_cred_helper_source(False)
     assert sh_src.is_file()
     text = sh_src.read_text(encoding="utf-8")
-    assert "setsid" in text and "REDACTED" in text
+    assert "setsid" in text
+    assert "REDACTED" in text
     assert _sp.run(["sh", "-n", str(sh_src)]).returncode == 0
     ps_src = buildbot_cfg.kre_cred_helper_source(True)
     assert ps_src.is_file()

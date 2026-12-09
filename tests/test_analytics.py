@@ -396,7 +396,8 @@ class TestDrillDownExactness:
             fig = json.loads(project_outcome_bars(
                 d["project_outcomes"], "count"))
             url = fig["data"][0]["customdata"][0]
-            assert "final=1" in url and f"project_id={p.id}" in url
+            assert "final=1" in url
+            assert f"project_id={p.id}" in url
 
 
 class TestRevocation:
@@ -447,10 +448,12 @@ class TestActivityHeatmap:
             sub = sum(r["count"] for r in d["activity_submitted"])
             st = sum(r["count"] for r in d["activity_started"])
             # 2 logical runs (chain counts once; parent+unit counts once)
-            assert sub == 2 and st == 2
+            assert sub == 2
+            assert st == 2
             # started buckets keyed on the member's earliest start
             for r in d["activity_started"]:
-                assert 0 <= r["dow"] <= 6 and 0 <= r["hour"] <= 23
+                assert 0 <= r["dow"] <= 6
+                assert 0 <= r["hour"] <= 23
 
     def test_never_started_excluded_from_started(self, app):
         with app.app_context():
@@ -677,7 +680,8 @@ class TestGroupBEndpoints:
         r = client.get("/dashboard/analytics?format=csv"
                        "&chart=activity")
         assert r.status_code == 200
-        assert b"dow" in r.data and b"hour" in r.data
+        assert b"dow" in r.data
+        assert b"hour" in r.data
 
     def test_project_json_new_sections_and_csv(self, app, client):
         with app.app_context():

@@ -51,7 +51,9 @@ def test_embedded_build_mismatch_fails(tmp_path, monkeypatch):
                         _fake_repo(tmp_path, emb_build="OLD",
                                    repo_build="NEW"))
     err = build_bundle.check_frozen_fresh()
-    assert err and "stale" in err and "OLD" in err
+    assert err
+    assert "stale" in err
+    assert "OLD" in err
 
 
 def test_fresh_onedir_passes_and_reads_payload(tmp_path, monkeypatch):
@@ -78,7 +80,8 @@ def test_integrations_page_sections(client, login_as, app):
     for field in ("git_export_repo",
                   "git_export_ref"):
         assert f'name="{field}"' in body
-    assert "Example" in body and "user:password content" in body
+    assert "Example" in body
+    assert "user:password content" in body
 
 
 def test_integrations_save_persists(client, login_as, app):

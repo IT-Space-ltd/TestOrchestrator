@@ -308,7 +308,8 @@ def test_credential_wrapper_staged_and_scrubs(tmp_path):
     # launcher runs under `sh`, not a PATH-resolved python3
     run_sh = (wd / "run.sh").read_text()
     assert secret not in run_sh
-    assert "sh " in run_sh and "kre_cred_exec.sh" in run_sh
+    assert "sh " in run_sh
+    assert "kre_cred_exec.sh" in run_sh
     # child saw the resolved key in console.properties; the key is not
     # in argv/run.sh and key-bearing output is scrubbed at source.
     run_out = (work / "remote-artifacts" / "run.out").read_text()

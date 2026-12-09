@@ -58,7 +58,7 @@ def main():
                     description="seeded remote runner for browser tests",
                     connection_mode="remote",
                     os_arch="linux-x86_64",
-                    workspace_root="/tmp",
+                    workspace_root="/var/lib/testorchestrator-runner",
                     max_slots=2))
         db.session.commit()
         print("seeded: Admin user + rem-1/rem-2 runners")

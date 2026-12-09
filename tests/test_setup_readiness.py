@@ -210,7 +210,8 @@ def test_source_detail_distinguishes_remote_capability(app):
             _s(f"verified_fp_binding_{b.id}", _fp(_binding_fp(b), combo))
         db.session.commit()
         det = readiness._source_detail([b1, b2], [b1, b2])
-        assert "ssh" in det and "remote-capable" in det
+        assert "ssh" in det
+        assert "remote-capable" in det
         assert "portal-side only" in det
 
 
@@ -266,6 +267,7 @@ def test_setup_step_navigation_resumable(app, client, login_as):
     login_as("admin")
     r = client.get("/system/setup/step/publishing")
     assert b"Publishing repository URL" in r.data
-    assert b"Back" in r.data and b"Next" in r.data
+    assert b"Back" in r.data
+    assert b"Next" in r.data
     r2 = client.get("/system/setup/")
     assert b"Report publishing repository" in r2.data

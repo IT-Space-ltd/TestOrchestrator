@@ -536,7 +536,7 @@ p "exec_home=${HOME:-unset}"
 LDIR="${TO_LIC_DIR:-$HOME/.katalon/license}"
 if [ "$LM" = "offline" ]; then
   if [ -d "$LDIR" ]; then
-    cnt=$(ls -1 "$LDIR" 2>/dev/null | grep -c '\.lic$')
+    cnt=$(ls -1 "$LDIR" 2>/dev/null | grep -c '\\.lic$')
     p "license_dir=present ($LDIR)"
     p "license_files=$cnt"
     for f in "$LDIR"/*.lic; do

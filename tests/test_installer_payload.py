@@ -202,7 +202,8 @@ def test_remove_buildbot_venv_unlinks_symlink_never_follows(tmp_path):
 
     inst._remove_buildbot_venv(payload, bb_venv)
 
-    assert not bb_venv.exists() and not bb_venv.is_symlink()
+    assert not bb_venv.exists()
+    assert not bb_venv.is_symlink()
     assert marker.read_text() == "important"          # target untouched
     assert outside.is_dir()
 

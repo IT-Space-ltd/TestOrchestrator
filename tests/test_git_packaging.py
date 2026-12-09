@@ -54,7 +54,8 @@ def test_closure_resolves_alternatives_any_and_base():
     bundle, boundary = acquire_git.resolve_closure("git", pkgs)
     names = {p.name for p in bundle}
     assert names == {"git", "libcurl3t64-gnutls"}  # | alt picked, [s390x] skipped
-    assert "libc6" in boundary and "perl" in boundary  # base-priority
+    assert "libc6" in boundary  # base-priority
+    assert "perl" in boundary  # base-priority
     assert not any(b.startswith("MISSING:") for b in boundary)
 
 
@@ -80,10 +81,12 @@ def test_acquire_deb_verifies_digest(tmp_path, monkeypatch):
                         hashlib.sha256(payload).hexdigest())
     monkeypatch.setattr(acquire_git, "fetch", lambda url: payload)
     r = acquire_git.acquire_deb("m://m", p, tmp_path / "g.deb")
-    assert r["verified"] and (tmp_path / "g.deb").exists()
+    assert r["verified"]
+    assert (tmp_path / "g.deb").exists()
     p.sha256 = "0" * 64
     r = acquire_git.acquire_deb("m://m", p, tmp_path / "g2.deb")
-    assert not r["verified"] and not (tmp_path / "g2.deb").exists()
+    assert not r["verified"]
+    assert not (tmp_path / "g2.deb").exists()
 
 
 def test_symlink_fixup_stays_inside_rootfs(tmp_path):

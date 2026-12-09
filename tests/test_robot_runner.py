@@ -8,7 +8,8 @@ from testorchestrator.results import parse_junit
 def test_build_args_reports_layout():
     a = robotfw.build_args()
     assert a[:4] == ["-m", "robot", "--outputdir", "Reports"]
-    assert "--xunit" in a and "junit.xml" in a
+    assert "--xunit" in a
+    assert "junit.xml" in a
     # xunit resolves relative to outputdir -> Reports/junit.xml
     assert a[-1] != "--xunit"
 
@@ -21,7 +22,8 @@ def test_build_args_selection_and_tags():
     for flag, val in (("--test", "Valid login"),
                       ("--suite", "Login"),
                       ("--include", "smoke"), ("--exclude", "slow")):
-        assert flag in a and val in a
+        assert flag in a
+        assert val in a
     assert a.count("--include") == 2
 
 
@@ -73,8 +75,10 @@ def test_robot_xunit_normalizes(tmp_path: Path):
 
 def test_probe_scripts_present():
     s = robotfw.probe_scripts("http://x")
-    assert "probe.sh" in s and "probe.cmd" in s
-    assert "PYBIN" in s["probe.sh"] and "robot" in s["probe.cmd"]
+    assert "probe.sh" in s
+    assert "probe.cmd" in s
+    assert "PYBIN" in s["probe.sh"]
+    assert "robot" in s["probe.cmd"]
 
 
 def test_build_args_pabot():
@@ -82,10 +86,12 @@ def test_build_args_pabot():
     a = robotfw.build_args(suite_path="tests/", pabot_processes=3)
     assert a[:2] == ["-m", "pabot.pabot"]
     assert a[a.index("--processes") + 1] == "3"
-    assert "--xunit" in a and "junit.xml" in a
+    assert "--xunit" in a
+    assert "junit.xml" in a
 
 
 def test_build_args_no_pabot_by_default():
     from testorchestrator.adapters import robotfw
     a = robotfw.build_args(suite_path="tests/")
-    assert a[:2] == ["-m", "robot"] and "--processes" not in a
+    assert a[:2] == ["-m", "robot"]
+    assert "--processes" not in a

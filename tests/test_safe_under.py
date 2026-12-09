@@ -131,7 +131,8 @@ def test_native_report_served_authenticated(client, login_as, served_exec):
     served_exec = served_exec()
     login_as("admin")
     r = client.get(f"/executions/{served_exec}/report")
-    assert r.status_code == 200 and b"native" in r.data
+    assert r.status_code == 200
+    assert b"native" in r.data
     a = client.get(f"/executions/{served_exec}/report/files/shot.png")
     assert a.status_code == 200
 
@@ -140,7 +141,8 @@ def test_rlabs_report_and_assets_served(client, login_as, served_exec):
     served_exec = served_exec()
     login_as("admin")
     idx = client.get(f"/executions/{served_exec}/rlabs")
-    assert idx.status_code == 200 and b"rlabs" in idx.data
+    assert idx.status_code == 200
+    assert b"rlabs" in idx.data
     assert b'<base href="/executions/%s/rlabs/gen-aaaaaaaaaaaa/">' \
         % served_exec.encode() in idx.data
     for rel in ("report.json", "assets/a.png"):
@@ -165,7 +167,8 @@ def test_anonymous_report_requests_redirect(client, served_exec):
                 f"/executions/{served_exec}/rlabs/gen-aaaaaaaaaaaa/report.json",
                 f"/executions/{served_exec}/rlabs.zip"):
         r = client.get(url)
-        assert r.status_code == 302 and "/login" in r.headers["Location"]
+        assert r.status_code == 302
+        assert "/login" in r.headers["Location"]
 
 
 def test_route_traversal_rejected(client, login_as, served_exec):
@@ -191,13 +194,15 @@ def test_failed_regen_preserves_usable_report(client, login_as, app,
     login_as("admin")
     r = client.post(f"/executions/{ex_id}/rlabs/generate",
                     follow_redirects=True)
-    assert r.status_code == 200 and b"generator exploded" in r.data
+    assert r.status_code == 200
+    assert b"generator exploded" in r.data
     with app.app_context():
         ex = db.session.get(Execution, ex_id)
         ex.rl_status = "failed"
         db.session.commit()
     idx = client.get(f"/executions/{ex_id}/rlabs")
-    assert idx.status_code == 200 and b"rlabs" in idx.data
+    assert idx.status_code == 200
+    assert b"rlabs" in idx.data
     assert client.get(
         f"/executions/{ex_id}/rlabs.zip").status_code == 200
 
@@ -214,7 +219,8 @@ def test_missing_inputs_do_not_downgrade_usable_report(
         ex = db.session.get(Execution, ex_id)
         assert ex.rl_status == "ready"
     idx = client.get(f"/executions/{ex_id}/rlabs")
-    assert idx.status_code == 200 and b"rlabs" in idx.data
+    assert idx.status_code == 200
+    assert b"rlabs" in idx.data
 
 
 def test_failed_status_requires_valid_contained_files(

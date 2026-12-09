@@ -102,7 +102,8 @@ class TestSubprocessIsolation:
              "import sys; sys.path.insert(0, %r);"
              "from testorchestrator.config import INSTANCE_DIR" % str(REPO)],
             capture_output=True, text=True, env=env)
-        assert r.returncode != 0 and "test safeguard" in r.stderr
+        assert r.returncode != 0
+        assert "test safeguard" in r.stderr
 
 
 
@@ -137,7 +138,8 @@ class TestSubprocessInheritance:
         assert before == after, (
             f"owner instance contents changed: {after - before}")
         scratch = Path(env.get("TO_INSTANCE_DIR", ""))
-        assert scratch.exists() and "to-pytest-session-instance-" in str(scratch)
+        assert scratch.exists()
+        assert "to-pytest-session-instance-" in str(scratch)
 
 
 class TestClearedEnvironment:
@@ -219,7 +221,9 @@ class TestClearedEnvironment:
                  "import testorchestrator.config; print('ok')" % str(REPO)],
                 capture_output=True, text=True,
                 env={"PATH": os.environ.get("PATH", "")})
-            assert r.returncode == 0 and "ok" in r.stdout, (
+            assert r.returncode == 0, (
+                f"stale sentinel broke normal operation: {r.stderr[-200:]}")
+            assert "ok" in r.stdout, (
                 f"stale sentinel broke normal operation: {r.stderr[-200:]}")
         finally:
             stale.unlink(missing_ok=True)
@@ -245,7 +249,8 @@ class TestOverlappingSessions:
         try:
             foreign.write_text("1")
             r = self._probe()
-            assert r.returncode != 0 and "test safeguard" in r.stderr
+            assert r.returncode != 0
+            assert "test safeguard" in r.stderr
         finally:
             foreign.unlink(missing_ok=True)
 

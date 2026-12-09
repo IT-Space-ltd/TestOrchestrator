@@ -86,9 +86,8 @@ def test_ab03_static_assets_are_local():
             text = path.read_text(encoding="utf-8")
             # xmlns namespace identifiers are not resource fetches.
             text = text.replace('xmlns="http://www.w3.org/2000/svg"', "")
-            assert "http://" not in text and "https://" not in text, (
-                f"external reference in {path}"
-            )
+            assert "http://" not in text, f"external reference in {path}"
+            assert "https://" not in text, f"external reference in {path}"
 
 
 # AB04 — version/build come from bundled release metadata.

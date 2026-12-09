@@ -134,7 +134,8 @@ def test_schedule_fire_failure_rolls_back_claim(app, monkeypatch):
         monkeypatch.setattr(dispatch, "create_execution", _fail_fire)
         assert dispatch.fire_due_schedules() == 0   # fire failed
         db.session.refresh(sched)
-        assert sched.enabled and sched.next_run_at is not None  # still due
+        assert sched.enabled
+        assert sched.next_run_at is not None  # still due
 
 
 # ---------- schedule claim under real contention (item 3) ----------

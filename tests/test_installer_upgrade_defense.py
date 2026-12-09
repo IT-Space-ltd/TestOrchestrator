@@ -72,8 +72,9 @@ def test_stop_refuses_busy_tree(tmp_path, monkeypatch):
     proc = _spawn_holder(payload)
     try:
         time.sleep(0.3)
+        args = _Args()
         with pytest.raises(SystemExit) as exc:
-            inst.stop_services_before_payload_copy(_Args(), payload)
+            inst.stop_services_before_payload_copy(args, payload)
         assert "refusing to overwrite a busy tree" in str(exc.value)
         assert str(proc.pid) in str(exc.value)
     finally:

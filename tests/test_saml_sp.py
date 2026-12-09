@@ -166,10 +166,10 @@ def test_rejects_replay(config, idp_keypair):
 
 
 def test_rejects_wrong_audience(config, idp_keypair):
+    payload = valid_payload(
+        idp_keypair, audience="https://other-sp.example.com")
     with pytest.raises(SamlError, match="audience"):
-        validate_response(
-            valid_payload(idp_keypair, audience="https://other-sp.example.com"),
-            config, expected_in_response_to=REQUEST_ID)
+        validate_response(payload, config, expected_in_response_to=REQUEST_ID)
 
 
 def test_rejects_missing_audience(config, idp_keypair):
@@ -182,46 +182,45 @@ def test_rejects_missing_audience(config, idp_keypair):
     idx = parent.index(assertion)
     parent.remove(assertion)
     parent.insert(idx, sign_assertion(assertion, *idp_keypair))
+    payload = etree.tostring(response)
     with pytest.raises(SamlError, match="AudienceRestriction"):
-        validate_response(etree.tostring(response), config,
+        validate_response(payload, config,
                           expected_in_response_to=REQUEST_ID)
 
 
 def test_rejects_wrong_destination(config, idp_keypair):
+    payload = valid_payload(
+        idp_keypair, destination="https://evil.example.com/acs")
     with pytest.raises(SamlError, match="destination"):
-        validate_response(
-            valid_payload(idp_keypair, destination="https://evil.example.com/acs"),
-            config, expected_in_response_to=REQUEST_ID)
+        validate_response(payload, config, expected_in_response_to=REQUEST_ID)
 
 
 def test_rejects_wrong_recipient(config, idp_keypair):
+    payload = valid_payload(
+        idp_keypair, recipient="https://evil.example.com/acs")
     with pytest.raises(SamlError, match="recipient"):
-        validate_response(
-            valid_payload(idp_keypair, recipient="https://evil.example.com/acs"),
-            config, expected_in_response_to=REQUEST_ID)
+        validate_response(payload, config, expected_in_response_to=REQUEST_ID)
 
 
 def test_rejects_wrong_in_response_to(config, idp_keypair):
+    payload = valid_payload(
+        idp_keypair, in_response_to="_somebody-elses-request")
     with pytest.raises(SamlError, match="InResponseTo"):
-        validate_response(
-            valid_payload(idp_keypair, in_response_to="_somebody-elses-request"),
-            config, expected_in_response_to=REQUEST_ID)
+        validate_response(payload, config, expected_in_response_to=REQUEST_ID)
 
 
 def test_rejects_expired_assertion(config, idp_keypair):
+    payload = valid_payload(
+        idp_keypair, not_on_or_after=NOW() - timedelta(minutes=10))
     with pytest.raises(SamlError, match="expired"):
-        validate_response(
-            valid_payload(idp_keypair,
-                          not_on_or_after=NOW() - timedelta(minutes=10)),
-            config, expected_in_response_to=REQUEST_ID)
+        validate_response(payload, config, expected_in_response_to=REQUEST_ID)
 
 
 def test_rejects_not_yet_valid(config, idp_keypair):
+    payload = valid_payload(
+        idp_keypair, not_before=NOW() + timedelta(minutes=10))
     with pytest.raises(SamlError, match="not yet valid"):
-        validate_response(
-            valid_payload(idp_keypair,
-                          not_before=NOW() + timedelta(minutes=10)),
-            config, expected_in_response_to=REQUEST_ID)
+        validate_response(payload, config, expected_in_response_to=REQUEST_ID)
 
 
 def test_rejects_tampered_content(config, idp_keypair):
@@ -257,14 +256,14 @@ def test_rejects_encrypted_assertion(config):
     enc = E(f"{{{SAML_NS}}}EncryptedAssertion")
     response.insert(0, enc)
     response.remove(response.find(f"{{{SAML_NS}}}Assertion"))
+    payload = etree.tostring(response)
     with pytest.raises(SamlError, match="encrypted"):
-        validate_response(etree.tostring(response), config,
+        validate_response(payload, config,
                           expected_in_response_to=REQUEST_ID)
 
 
 def test_rejects_expired_subject_confirmation(config, idp_keypair):
+    payload = valid_payload(
+        idp_keypair, scd_not_on_or_after=NOW() - timedelta(minutes=10))
     with pytest.raises(SamlError, match="expired"):
-        validate_response(
-            valid_payload(idp_keypair,
-                          scd_not_on_or_after=NOW() - timedelta(minutes=10)),
-            config, expected_in_response_to=REQUEST_ID)
+        validate_response(payload, config, expected_in_response_to=REQUEST_ID)

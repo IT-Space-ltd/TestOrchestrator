@@ -162,7 +162,8 @@ def test_collection_run_dispatches_members_through_pipeline(app, client,
         assert len(exs) == 3
         parent = [e for e in exs if e.role == "parent"]
         children = [e for e in exs if e.role == "unit"]
-        assert len(parent) == 1 and len(children) == 2
+        assert len(parent) == 1
+        assert len(children) == 2
         parent = parent[0]
         assert parent.unit_count == 2
         assert parent.snapshot().get("collection_sequential") is True

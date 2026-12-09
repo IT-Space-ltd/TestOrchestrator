@@ -64,8 +64,10 @@ def test_first_discovery_counts_and_types(app, tmp_path):
     with app.app_context():
         b = _binding(app, wt)
         r = discover_project(b)
-        assert r["cases"] == 2 and r["suites"] == 1
-        assert r["collections"] == 1 and r["profiles"] == 1
+        assert r["cases"] == 2
+        assert r["suites"] == 1
+        assert r["collections"] == 1
+        assert r["profiles"] == 1
         assert b.discovery_status == "ok"
         assert b.project_root == "."
         # noise excluded
@@ -107,7 +109,8 @@ def test_nested_subdirectory_root(app, tmp_path):
     with app.app_context():
         b = _binding(app, wt, subdirectory="sub")
         r = discover_project(b)
-        assert r["cases"] == 1 and b.project_root == "."
+        assert r["cases"] == 1
+        assert b.project_root == "."
 
 
 def test_multiple_prj_requires_selection(app, tmp_path):
@@ -116,7 +119,8 @@ def test_multiple_prj_requires_selection(app, tmp_path):
     with app.app_context():
         b = _binding(app, wt)
         r = discover_project(b)
-        assert r.get("error") and "multiple" in r["error"]
+        assert r.get("error")
+        assert "multiple" in r["error"]
         assert b.discovery_status == "failed"
 
 

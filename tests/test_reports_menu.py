@@ -41,7 +41,8 @@ def test_reports_menu_page_and_csv_are_project_scoped(app, client, login_as):
     resp = client.get(f"/reports?project_id={p2id}&format=csv")
     assert resp.status_code == 200
     text = resp.data.decode()
-    assert e1 not in text and e2 not in text
+    assert e1 not in text
+    assert e2 not in text
     assert "execution_id,project_id" in text
 
 
@@ -75,7 +76,8 @@ def test_reports_csv_neutralizes_spreadsheet_formulas(app, client, login_as):
     login_as("admin")
     resp = client.get("/reports?format=csv")
     text = resp.data.decode()
-    assert "'=cmd" in text and "'+prod" in text
+    assert "'=cmd" in text
+    assert "'+prod" in text
 
 
 def test_reports_trend_type_charts_table_csv(app, client, login_as):
@@ -102,7 +104,8 @@ def test_reports_trend_type_charts_table_csv(app, client, login_as):
     import html
     import re
     match = re.search(r'data-plotly-fig="([^"]+)"', body)
-    assert match and json.loads(html.unescape(match.group(1)))["data"]
+    assert match
+    assert json.loads(html.unescape(match.group(1)))["data"]
     assert "50.0" in body  # one passed of two non-skipped cases
     csv_resp = client.get("/reports?report_type=trends&format=csv")
     text = csv_resp.data.decode()
@@ -142,8 +145,10 @@ def test_trend_report_counts_retry_chain_once_by_final_outcome(app):
         assert report["total"] == 1
         row = report["rows"][0]
         assert row["logical_runs"] == 1
-        assert row["passed_runs"] == 1 and row["failed_runs"] == 0
-        assert row["case_passed"] == 1 and row["case_failed"] == 0
+        assert row["passed_runs"] == 1
+        assert row["failed_runs"] == 0
+        assert row["case_passed"] == 1
+        assert row["case_failed"] == 0
         assert row["case_pass_rate"] == 100.0
         assert trend_report(user, {"days": "30", "outcome": "failed"})["total"] == 0
         assert trend_report(user, {"days": "30", "outcome": "passed"})["total"] == 1
@@ -186,7 +191,8 @@ def test_trend_report_includes_partitioned_unit_results_once(app):
         assert report["total"] == 1       # units never become logical runs
         row = report["rows"][0]
         assert row["logical_runs"] == 1
-        assert row["case_passed"] == 1 and row["case_failed"] == 1
+        assert row["case_passed"] == 1
+        assert row["case_failed"] == 1
         assert row["case_pass_rate"] == 50.0
 
 
@@ -305,9 +311,11 @@ def test_failure_report_ranks_top_failing_and_flaky_cases(app):
         assert report["total"] == 6
         assert [r["case_name"] for r in report["top_failing"]] == ["always", "flaky"]
         always, flaky = report["top_failing"]
-        assert always["failure_count"] == 3 and always["failure_rate"] == 100.0
+        assert always["failure_count"] == 3
+        assert always["failure_rate"] == 100.0
         assert always["flaky_candidate"] is False
-        assert flaky["failure_count"] == 1 and flaky["passed"] == 2
+        assert flaky["failure_count"] == 1
+        assert flaky["passed"] == 2
         assert flaky["executed_runs"] == 3
         assert flaky["instability_score"] == 66.7
         assert flaky["flaky_candidate"] is True
@@ -601,17 +609,21 @@ def test_schedule_reliability_counts_logical_runs_audit_events_and_zero_runs(app
         assert report["total_schedules"] == 2
         row = next(r for r in report["rows"] if r["name"] == "nightly")
         # retry chain contributes one logical run and passes under final outcome
-        assert row["runs"] == 1 and row["passed"] == 1
-        assert row["failed"] == 0 and row["success_rate"] == 100.0
+        assert row["runs"] == 1
+        assert row["passed"] == 1
+        assert row["failed"] == 0
+        assert row["success_rate"] == 100.0
         assert row["misfire_skips"] == 1
         assert row["overlap_skips"] == 1
         assert row["fire_failures"] == 1
         assert row["latest_outcome"] == "passed"
         zero = next(r for r in report["rows"] if r["name"] == "silent")
-        assert zero["runs"] == 0 and zero["success_rate"] is None
+        assert zero["runs"] == 0
+        assert zero["success_rate"] is None
         text = schedule_reliability_csv(report)
         assert "schedule_id,schedule,project" in text
-        assert "nightly" in text and "silent" in text
+        assert "nightly" in text
+        assert "silent" in text
         assert "total_logical_runs" in text
 
 
@@ -700,8 +712,10 @@ def test_utilization_report_is_attempt_level_and_capacity_aware(app):
         assert "retries/units included" in report["counting"]
         text = utilization_csv(report)
         assert "resource_type,resource_id,name" in text
-        assert "runner," in text and "runtime," in text
-        assert "util-runner" in text and "util-runtime" in text
+        assert "runner," in text
+        assert "runtime," in text
+        assert "util-runner" in text
+        assert "util-runtime" in text
 
 
 def test_utilization_report_scope_hides_hidden_only_unused_infrastructure(app):
@@ -743,14 +757,16 @@ def test_reports_utilization_page_chart_tables_and_csv(app, client, login_as):
     body = resp.data.decode()
     assert resp.status_code == 200
     assert "Runner/runtime utilization" in body
-    assert "ui-util-runner" in body and "ui-util-runtime" in body
+    assert "ui-util-runner" in body
+    assert "ui-util-runtime" in body
     assert "data-plotly-fig" in body
     assert "terminal execution attempts" in body
     csv_resp = client.get("/reports?report_type=utilization&format=csv")
     assert csv_resp.status_code == 200
     text = csv_resp.data.decode()
     assert "resource_type,resource_id,name" in text
-    assert "ui-util-runner" in text and "ui-util-runtime" in text
+    assert "ui-util-runner" in text
+    assert "ui-util-runtime" in text
 
 
 def _merge_snapshot(ex, **values):
@@ -791,20 +807,24 @@ def test_target_results_groups_plan_suite_collection_and_omits_direct_tests(app)
         by_type = {(r["target_type"], r["name"]): r for r in report["rows"]}
         plan_row = by_type[("plan", "release-plan")]
         assert plan_row["runs"] == 2
-        assert plan_row["passed"] == 1 and plan_row["failed"] == 1
+        assert plan_row["passed"] == 1
+        assert plan_row["failed"] == 1
         assert plan_row["success_rate"] == 50.0
         suite_row = by_type[("suite", "app-suite")]
         # Direct suite run + plan-member rows remain distinct targets even
         # though plan members also belong to the app suite definition.
-        assert suite_row["runs"] == 1 and suite_row["passed"] == 1
+        assert suite_row["runs"] == 1
+        assert suite_row["passed"] == 1
         coll = by_type[("collection", "regression")]
-        assert coll["runs"] == 1 and coll["incomplete"] == 1
+        assert coll["runs"] == 1
+        assert coll["incomplete"] == 1
         assert coll["path"] == "collections/regression.ts"
         assert report["omitted_logical_runs"] == 1
         assert report["total"] == 4
         text = target_results_csv(report)
         assert "target_type,target,project" in text
-        assert "release-plan" in text and "regression" in text
+        assert "release-plan" in text
+        assert "regression" in text
         assert "omitted_logical_runs" in text
 
 
@@ -827,7 +847,8 @@ def test_target_results_retry_chain_counts_only_final_attempt(app):
         report = target_results_report(user, {"days": "30"})
         row = next(r for r in report["rows"] if r["name"] == "repo-suite")
         assert row["runs"] == 1
-        assert row["passed"] == 1 and row["failed"] == 0
+        assert row["passed"] == 1
+        assert row["failed"] == 0
         assert row["success_rate"] == 100.0
 
 
@@ -898,7 +919,8 @@ def test_framework_comparison_attributes_counts_cases_and_excludes_collect(app):
         assert report["total"] == 2
         text = framework_comparison_csv(report)
         assert "framework,logical_runs,passed" in text
-        assert "pytest" in text and "katalon" in text
+        assert "pytest" in text
+        assert "katalon" in text
 
 
 def test_framework_comparison_partitioned_unit_results_count_once(app):
@@ -971,7 +993,8 @@ def test_audit_compliance_aggregates_window_and_neutralizes_csv(app, client, log
         assert report["export_count"] >= 2
         text = audit_compliance_csv(report)
         assert "audit_id,occurred_at_utc,username" in text
-        assert "'=admin" in text and "'+details" in text
+        assert "'=admin" in text
+        assert "'+details" in text
     login_as("admin")
     resp = client.get("/reports?report_type=audit-compliance")
     body = resp.data.decode()
@@ -1037,14 +1060,16 @@ def test_traceability_matches_exact_source_target_and_retry_final_once(app):
         assert row["release"] == "release-1"
         assert row["link_state"] == "linked"
         assert row["runs"] == 1       # retry chain resolves to final attempt
-        assert row["passed"] == 1 and row["failed"] == 0
+        assert row["passed"] == 1
+        assert row["failed"] == 0
         assert row["coverage"] == "passing"
         assert row["case_pass_rate"] == 100.0
         assert report["evidence_runs"] == 1
         assert report["status_counts"]["passing"] == 1
         text = traceability_csv(report)
         assert "release,release_status,project" in text
-        assert "release-1" in text and "suites/regression.ts" in text
+        assert "release-1" in text
+        assert "suites/regression.ts" in text
 
 
 def test_traceability_never_conflates_ambiguous_same_path_bindings(app):
@@ -1272,8 +1297,10 @@ def test_reports_custom_range_inputs_render_and_save(app, client, login_as):
     resp = client.get("/reports?from_date=2026-01-01&to_date=2026-01-02")
     body = resp.data.decode()
     assert resp.status_code == 200
-    assert 'name="from_date"' in body and 'name="to_date"' in body
-    assert 'value="2026-01-01"' in body and 'value="2026-01-02"' in body
+    assert 'name="from_date"' in body
+    assert 'name="to_date"' in body
+    assert 'value="2026-01-01"' in body
+    assert 'value="2026-01-02"' in body
     with app.app_context():
         saved = SavedReportFilter(username="admin", name="range",
                                   filters_json=json.dumps({
@@ -1570,9 +1597,12 @@ def test_side_by_side_comparison_independent_scoped_sets_and_csv(app, client, lo
     assert resp.status_code == 200
     assert "Side-by-side comparison" in body
     assert "Run pass rate" in body
-    assert 'name="a_key"' in body and 'name="a_value"' in body
-    assert 'name="b_key"' in body and 'name="b_value"' in body
-    assert 'name="compare_a"' not in body and 'name="compare_b"' not in body
+    assert 'name="a_key"' in body
+    assert 'name="a_value"' in body
+    assert 'name="b_key"' in body
+    assert 'name="b_value"' in body
+    assert 'name="compare_a"' not in body
+    assert 'name="compare_b"' not in body
     assert "unknown dimensions are ignored" in body.lower()
     assert "report-filter-builder.js" in body
     csv_resp = client.get("/reports?report_type=comparison&format=csv"
@@ -1611,7 +1641,8 @@ def test_reports_disclose_unknown_trigger_and_missing_tag_snapshots(app, client,
     assert "1 matching repository-target rows have no immutable tag snapshot" in body
     assert "trigger origin is an explicit legacy/unattributed bucket" in body
     assert "repository-target rows without tag snapshots" in body
-    assert legacy_id[:8] in body and manual_id[:8] in body
+    assert legacy_id[:8] in body
+    assert manual_id[:8] in body
     assert ">unknown</span>" in body
     assert ">missing</td>" in body
     assert ">present</td>" in body
@@ -1625,8 +1656,10 @@ def test_reports_disclose_unknown_trigger_and_missing_tag_snapshots(app, client,
     assert "tag_snapshot_state" in csv_text
     assert "trigger_origin_disclosure" in csv_text
     assert "tag_snapshot_disclosure" in csv_text
-    assert f"{legacy_id}" in csv_text and ",unknown,missing," in csv_text
-    assert f"{manual_id}" in csv_text and ",manual,present," in csv_text
+    assert f"{legacy_id}" in csv_text
+    assert ",unknown,missing," in csv_text
+    assert f"{manual_id}" in csv_text
+    assert ",manual,present," in csv_text
     assert "not treated as manual" in csv_text
     assert "do not match tag filters" in csv_text
 
@@ -1795,13 +1828,16 @@ def test_saved_reports_private_isolation_shared_visibility_and_crud(app, client,
         shared_id = shared.id
     login_as("tester")
     page = client.get("/reports").data.decode()
-    assert "team shared" in page and "Shared reports" in page
+    assert "team shared" in page
+    assert "Shared reports" in page
     resp = client.get(f"/reports/definitions/{shared_id}/apply")
     assert resp.status_code == 302
     loc = resp.headers["Location"]
     assert "report_type=comparison" in loc
-    assert "a_key=trigger" in loc and "a_value=manual" in loc
-    assert "b_key=trigger" in loc and "b_value=api" in loc
+    assert "a_key=trigger" in loc
+    assert "a_value=manual" in loc
+    assert "b_key=trigger" in loc
+    assert "b_value=api" in loc
     assert "definition_id=" in loc
     assert client.get(loc).status_code == 200
 
@@ -2127,10 +2163,13 @@ def test_scheduled_report_generation_download_security_and_migration(tmp_path, a
         from testorchestrator.reporting.scheduled import fire_due_report_schedules
         assert fire_due_report_schedules() == 1
         run = ReportRun.query.filter_by(schedule_id=sid).one()
-        assert run.status == "complete" and run.row_count >= 0 and run.file_path
+        assert run.status == "complete"
+        assert run.row_count >= 0
+        assert run.file_path
         runid=run.id
     resp=client.get(f"/reports/runs/{runid}/download")
-    assert resp.status_code==200 and b"generated_at_utc" in resp.data
+    assert resp.status_code==200
+    assert b"generated_at_utc" in resp.data
     login_as("tester")
     assert client.get(f"/reports/runs/{runid}/download").status_code==404
     login_as("admin")
@@ -2222,7 +2261,8 @@ def test_scheduled_report_scope_disabled_owner_retention_and_csv_safety(tmp_path
         db.session.commit()
         assert fire_due_report_schedules() == 1
         run = ReportRun.query.filter_by(schedule_id=sid).order_by(ReportRun.created_at.desc()).first()
-        assert run.status == "complete" and run.row_count == 1
+        assert run.status == "complete"
+        assert run.row_count == 1
     # CSV content uses the same spreadsheet-formula escaping as on-demand export.
     with app.app_context():
         run = ReportRun.query.filter_by(schedule_id=sid).order_by(ReportRun.created_at.desc()).first()
@@ -2236,7 +2276,8 @@ def test_scheduled_report_scope_disabled_owner_retention_and_csv_safety(tmp_path
         sched.next_run_at = datetime.now(timezone.utc) - timedelta(minutes=1); db.session.commit()
         assert fire_due_report_schedules() == 1
         run = ReportRun.query.filter_by(schedule_id=sid).order_by(ReportRun.created_at.desc()).first()
-        assert run.status == "complete" and run.row_count == 0
+        assert run.status == "complete"
+        assert run.row_count == 0
     # Disabled owner is a durable explained failure, never generation with stale authority.
     with app.app_context():
         po = User.query.filter_by(username="po").one(); po.is_active=False; db.session.commit()
@@ -2244,7 +2285,8 @@ def test_scheduled_report_scope_disabled_owner_retention_and_csv_safety(tmp_path
         sched.next_run_at = datetime.now(timezone.utc) - timedelta(minutes=1); db.session.commit()
         assert fire_due_report_schedules() == 1
         run = ReportRun.query.filter_by(schedule_id=sid).order_by(ReportRun.created_at.desc()).first()
-        assert run.status == "failed" and "disabled" in run.error_text
+        assert run.status == "failed"
+        assert "disabled" in run.error_text
         po.is_active=True; db.session.commit()
     # Keep newest ten files per schedule while preserving run metadata
     # (configured explicitly here; the shipped default is thirty).
@@ -2375,19 +2417,23 @@ def test_report_pdf_export_server_renders_charts_and_audits_same_csv_numbers(app
     # Outcome bars carry the semantic pass/fail colors; the pass-rate and
     # duration exports contain their respective line colors. These assertions
     # decode the actual PDF image streams rather than trusting file signatures.
-    assert green in images[0][2] and red in images[0][2]
+    assert green in images[0][2]
+    assert red in images[0][2]
     assert green in images[1][2]
     assert blue in images[2][2]
     with app.app_context():
         events = [e.detail for e in AuditEvent.query.filter_by(
             event="report.export").all() if "trends-pdf" in e.detail]
-        assert events and "rows=1" in events[-1] and "charts=3" in events[-1]
+        assert events
+        assert "rows=1" in events[-1]
+        assert "charts=3" in events[-1]
     # Compare the canonical CSV rows for the same scoped request: exactly one
     # logical run is visible even though a hidden project also has one.
     csv_resp = client.get("/reports?report_type=trends&days=30&format=csv")
     assert csv_resp.status_code == 200
     csv_text = csv_resp.data.decode()
-    assert str(visible) not in csv_text and str(hidden) not in csv_text
+    assert str(visible) not in csv_text
+    assert str(hidden) not in csv_text
     from testorchestrator.reporting.exports import csv_table
     table = csv_table(csv_text)
     assert table["row_count"] == 1
@@ -2495,18 +2541,22 @@ def test_report_docx_export_valid_docx_audit_and_scope(app, client, login_as):
     import zipfile
     from docx import Document
     doc = Document(io.BytesIO(resp.data))
-    assert doc.tables and len(doc.tables[0].rows) == 1  # headers only: hidden scope widened to zero rows
+    assert doc.tables
+    assert len(doc.tables[0].rows) == 1  # headers only: hidden scope widened to zero rows
     assert len(doc.inline_shapes) == 0
     with zipfile.ZipFile(io.BytesIO(resp.data)) as zf:
         names = set(zf.namelist())
         assert not any(name.endswith("vbaProject.bin") for name in names)
         rels = zf.read("word/_rels/document.xml.rels").decode()
         assert "TargetMode=\"External\"" not in rels
-    assert visible not in str(resp.data) and hidden not in str(resp.data)
+    assert visible not in str(resp.data)
+    assert hidden not in str(resp.data)
     with app.app_context():
         details = [e.detail for e in AuditEvent.query.filter_by(event="report.export").all()
                    if "execution-summary-docx" in e.detail]
-        assert details and "rows=0" in details[-1] and "charts=0" in details[-1]
+        assert details
+        assert "rows=0" in details[-1]
+        assert "charts=0" in details[-1]
 
 
 def test_docx_builder_same_csv_numbers_and_rejected_images():
@@ -2616,8 +2666,10 @@ def test_report_xlsx_export_native_charts_audit_scope_and_csv_numbers(app, clien
     with app.app_context():
         details = [e.detail for e in AuditEvent.query.filter_by(event="report.export").all()
                    if "trends-xlsx" in e.detail]
-        assert details and "rows=1" in details[-1]
-        assert "native_charts=3" in details[-1] and "chart_images=0" in details[-1]
+        assert details
+        assert "rows=1" in details[-1]
+        assert "native_charts=3" in details[-1]
+        assert "chart_images=0" in details[-1]
 
 
 def test_xlsx_builder_formula_escaping_same_numbers_and_png_fallback():
@@ -2747,7 +2799,8 @@ def test_scheduled_xlsx_generation_native_charts_download_and_ui(app, client, lo
     page = client.get(f"/reports/definitions/{rid}/edit")
     assert page.status_code == 200
     assert b"Scheduled generation" in page.data
-    assert b"XLSX" in page.data and b"native charts" in page.data
+    assert b"XLSX" in page.data
+    assert b"native charts" in page.data
     assert client.post(f"/reports/definitions/{rid}/schedules/create", data={
         "interval_minutes": "15", "format": "xlsx"}).status_code == 302
     with app.app_context():
@@ -2758,7 +2811,8 @@ def test_scheduled_xlsx_generation_native_charts_download_and_ui(app, client, lo
         db.session.commit(); sid = sched.id
         assert fire_due_report_schedules() == 1
         run = ReportRun.query.filter_by(schedule_id=sid).one()
-        assert run.status == "complete" and run.file_path.endswith(".xlsx")
+        assert run.status == "complete"
+        assert run.file_path.endswith(".xlsx")
         from flask import current_app
         from pathlib import Path
         payload = (Path(current_app.instance_path) / run.file_path).read_bytes()
@@ -2767,7 +2821,8 @@ def test_scheduled_xlsx_generation_native_charts_download_and_ui(app, client, lo
     import io
     from openpyxl import load_workbook
     wb = load_workbook(io.BytesIO(payload))
-    assert "Report data" in wb.sheetnames and "Chart data" in wb.sheetnames
+    assert "Report data" in wb.sheetnames
+    assert "Chart data" in wb.sheetnames
     assert len(wb["Charts"]._charts) == 3
     assert not wb["Charts"]._images
     resp = client.get(f"/reports/runs/{runid}/download")
@@ -2823,9 +2878,11 @@ def test_scheduled_pdf_docx_include_server_rendered_charts(app, client, login_as
         media = [name for name in zf.namelist() if name.startswith("word/media/")]
         assert len(media) == 3
     resp = client.get(f"/reports/runs/{pdf_run}/download")
-    assert resp.status_code == 200 and resp.mimetype == "application/pdf"
+    assert resp.status_code == 200
+    assert resp.mimetype == "application/pdf"
     resp = client.get(f"/reports/runs/{docx_run}/download")
-    assert resp.status_code == 200 and "wordprocessingml.document" in resp.mimetype
+    assert resp.status_code == 200
+    assert "wordprocessingml.document" in resp.mimetype
 
 
 def test_scheduled_chart_rendering_failure_is_explicit(app, client, login_as, monkeypatch):
@@ -2897,7 +2954,8 @@ def test_custom_report_builder_selection_saved_definition_and_scope(app, client,
     assert "Outcome trend chart" in body
     assert "Daily trend rows" in body
     assert 'data-chart-key="custom__outcome_trend_chart"' in body
-    assert "BuilderHidden" not in body and hidden_exec[:8] not in body
+    assert "BuilderHidden" not in body
+    assert hidden_exec[:8] not in body
 
     marker = 'name="config_json" value="'
     assert marker in body
@@ -2972,7 +3030,8 @@ def test_custom_report_csv_pdf_docx_xlsx_share_canonical_rows(app, client, login
     assert csv_resp.status_code == 200
     text = csv_resp.data.decode()
     assert text.startswith("section,")
-    assert "outcome-trend-chart" in text and "trend-table" in text
+    assert "outcome-trend-chart" in text
+    assert "trend-table" in text
     from testorchestrator.reporting.exports import csv_table
     canonical = csv_table(text)
     assert canonical["row_count"] == 2
@@ -2983,11 +3042,14 @@ def test_custom_report_csv_pdf_docx_xlsx_share_canonical_rows(app, client, login
     assert all(row["logical_runs"] == "1" for row in canonical["rows"])
 
     pdf = client.post("/reports/export/pdf", data=form)
-    assert pdf.status_code == 200 and pdf.data.startswith(b"%PDF-")
+    assert pdf.status_code == 200
+    assert pdf.data.startswith(b"%PDF-")
     docx = client.post("/reports/export/docx", data=form)
-    assert docx.status_code == 200 and docx.data.startswith(b"PK")
+    assert docx.status_code == 200
+    assert docx.data.startswith(b"PK")
     xlsx = client.post("/reports/export/xlsx", data=form)
-    assert xlsx.status_code == 200 and xlsx.data.startswith(b"PK")
+    assert xlsx.status_code == 200
+    assert xlsx.data.startswith(b"PK")
     import io
     from openpyxl import load_workbook
     wb = load_workbook(io.BytesIO(xlsx.data))
@@ -3030,7 +3092,8 @@ def test_scheduled_custom_xlsx_generation_uses_saved_builder_sections(app, clien
         db.session.commit(); sid = sched.id
         assert fire_due_report_schedules() == 1
         run = ReportRun.query.filter_by(schedule_id=sid).one()
-        assert run.status == "complete" and run.file_path.endswith(".xlsx")
+        assert run.status == "complete"
+        assert run.file_path.endswith(".xlsx")
         from flask import current_app
         from pathlib import Path
         payload_bytes = (Path(current_app.instance_path) / run.file_path).read_bytes()
@@ -3039,7 +3102,8 @@ def test_scheduled_custom_xlsx_generation_uses_saved_builder_sections(app, clien
     wb = load_workbook(io.BytesIO(payload_bytes))
     ws = wb["Report data"]
     headers = [cell.value for cell in ws[1]]
-    assert "section" in headers and "logical_runs" in headers
+    assert "section" in headers
+    assert "logical_runs" in headers
     assert ws.max_row == 3
     assert len(wb["Charts"]._charts) == 1
 

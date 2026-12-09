@@ -34,8 +34,10 @@ def test_source_target_identity_in_snapshot(app):
         snap = ex.snapshot()
         st = snap["source_target"]
         assert st["binding_id"] == item.binding_id
-        assert st["kind"] == "suite" and st["path"] == item.path
-        assert ex.suite_id is None and ex.source_item_id == item.id
+        assert st["kind"] == "suite"
+        assert st["path"] == item.path
+        assert ex.suite_id is None
+        assert ex.source_item_id == item.id
         assert snap["suite_name"] == item.name
         rc = snap["run_config"]
         assert rc["suite_path"] == item.path
@@ -129,9 +131,11 @@ def test_discovered_detail_lists_workers_and_releases(
     resp = client.get(f"/discovered/{item_id}")
     body = resp.get_data(as_text=True)
     assert resp.status_code == 200
-    assert 'name="runner_id"' in body and "ops-worker" in body
+    assert 'name="runner_id"' in body
+    assert "ops-worker" in body
     assert 'name="release_id"' in body
-    assert "R-active" in body and "R-done" not in body
+    assert "R-active" in body
+    assert "R-done" not in body
 
 
 def test_run_discovered_route_accepts_supported_form(
@@ -335,7 +339,8 @@ def test_infrastructure_renders_new_controls(app, client, login_as):
                               license_slots=3))
         db.session.commit()
     r = client.get("/system/infrastructure")
-    assert b'name="runner_id"' in r.data and b'rem-2' in r.data
+    assert b'name="runner_id"' in r.data
+    assert b'rem-2' in r.data
     assert b'name="license_slots"' in r.data
 
 
@@ -358,7 +363,8 @@ def test_install_py_cli_entrypoint():
     import subprocess, sys
     r = subprocess.run([sys.executable, "scripts/install.py", "--help"],
                        capture_output=True, text=True)
-    assert r.returncode == 0 and "usage" in r.stdout.lower()
+    assert r.returncode == 0
+    assert "usage" in r.stdout.lower()
 
 
 def test_install_py_invalid_args_nonzero():
@@ -398,7 +404,8 @@ def test_retry_of_discovered_item_execution(app):
         assert retry.source_item_id == item.id
         snap = retry.snapshot()
         assert snap["source_target"]["item_id"] == item.id
-        assert snap["retry_of"] == ex.id and snap["attempt"] == 2
+        assert snap["retry_of"] == ex.id
+        assert snap["attempt"] == 2
 
 
 def test_retry_preserves_requested_runtime_and_transport(app):

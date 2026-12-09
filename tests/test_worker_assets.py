@@ -133,8 +133,9 @@ class TestPackageWorkerAssetsGate:
         kw = {"exes": 0 if fault == "no_exe"
                       else 2 if fault == "two_exes" else 1,
               "wheels": fault != "no_wheels"}
+        pkg = self._pkg(tmp_path, **kw)
         with pytest.raises(AssertionError):
-            self._gate()(self._pkg(tmp_path, **kw))
+            self._gate()(pkg)
 
 
 # ------------------------------------------------------------------

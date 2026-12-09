@@ -64,7 +64,8 @@ def test_dot_size_bounded_by_quarter():
     mid = size - size // 8
     colored = [x for x in range(size)
                if img.getpixel((x, mid))[:3] == tray._GREEN[:3]]
-    assert colored and max(colored) - min(colored) + 1 <= size // 4 + 2
+    assert colored
+    assert max(colored) - min(colored) + 1 <= size // 4 + 2
 
 
 def test_dot_has_outline():
@@ -84,7 +85,9 @@ def test_transitions():
     img_again = tray._dot_icon(_BASE, running=True)
     r, s, a = (img.getpixel(_dot_center(64))[:3]
                for img in (img_running, img_stopped, img_again))
-    assert r == tray._GREEN[:3] and s == tray._RED[:3] and a == tray._GREEN[:3]
+    assert r == tray._GREEN[:3]
+    assert s == tray._RED[:3]
+    assert a == tray._GREEN[:3]
 
 
 def test_state_unknown_on_schtasks_error():

@@ -277,7 +277,9 @@ def test_delete_retires_referenced_store(tmp_path):
     client.post(f"/artifact-stores/{sid}/delete")
     with app.app_context():
         s = db.session.get(ArtifactStore, sid)
-        assert s is not None and s.retired and not s.active
+        assert s is not None
+        assert s.retired
+        assert not s.active
         # retired store never selected for new transfers
         assert ArtifactStore.query.filter_by(
             project_id=pid, active=True).first() is None
@@ -494,7 +496,8 @@ def test_obj_download_staged_and_cleaned(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "backend_for",
                         lambda st: _ObjBackend(b"<testsuite/>"))
     r = c.get(f"/executions/{ex_id}/artifacts/{a_id}")
-    assert r.status_code == 200 and r.data == b"<testsuite/>"
+    assert r.status_code == 200
+    assert r.data == b"<testsuite/>"
     d = Path(app.instance_path) / ".dl-staging"
     assert d.parent == Path(app.instance_path)
     assert list(d.iterdir()) == []            # cleaned on close
@@ -751,7 +754,8 @@ def test_store_edit_reopens_and_preserves_provider(tmp_path):
         "kind": "local", "name": "S3", "root": "/x"})
     with app.app_context():
         st = db.session.get(ArtifactStore, sid)
-        assert st.kind == "azure" and st.name == "S2"
+        assert st.kind == "azure"
+        assert st.name == "S2"
 
 
 def test_store_edit_legacy_s3_reopens_as_manual(tmp_path):

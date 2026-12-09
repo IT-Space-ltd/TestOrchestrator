@@ -136,7 +136,8 @@ def test_import_creates_execution_results_artifacts(tmp_path, app):
         assert len(ex.results) == 2
         assert {r.status for r in ex.results} == {"passed", "failed"}
         kinds = {a.kind for a in ex.artifacts}
-        assert "junit" in kinds and "html" in kinds
+        assert "junit" in kinds
+        assert "html" in kinds
         # evidence is durable, outside the staging checkout
         assert not Path(ex.report_dir).is_relative_to(
             Path(app.instance_path) / "import-staging")
@@ -152,7 +153,8 @@ def test_repeat_import_is_duplicate(tmp_path, app):
     s2 = preview(app, pid, bid)
     assert cand(app, s2).decision == "duplicate"
     out = confirm(app, s2)
-    assert len(out["imported"]) == 0 and len(out["skipped"]) == 1
+    assert len(out["imported"]) == 0
+    assert len(out["skipped"]) == 1
     with app.app_context():
         assert Execution.query.filter_by(project_id=pid).count() == 1
 
@@ -405,7 +407,8 @@ def test_imported_execution_visible_in_history(client, tmp_path, app):
         db.session.commit()
     login(client, "po")
     r = client.get(f"/executions?project_id={pid}&origin=imported")
-    assert r.status_code == 200 and b"imported" in r.data
+    assert r.status_code == 200
+    assert b"imported" in r.data
     with app.app_context():
         ex = Execution.query.filter_by(project_id=pid).first()
         r = client.get(f"/executions/{ex.id}")
@@ -431,7 +434,8 @@ def test_import_persists_across_reopen(tmp_path, app):
     with app2.app_context():
         _db2.create_all()
         ex = Execution.query.filter_by(project_id=pid).first()
-        assert ex is not None and ex.origin == "imported"
+        assert ex is not None
+        assert ex.origin == "imported"
         assert len(ex.results) == 2
 
 

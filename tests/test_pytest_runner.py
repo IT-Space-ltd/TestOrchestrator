@@ -8,7 +8,8 @@ from testorchestrator.results import parse_junit
 def test_build_args_junit_layout():
     a = pytestfw.build_args()
     assert a[:2] == ["-m", "pytest"]
-    assert "--junitxml" in a and "Reports/junit.xml" in a
+    assert "--junitxml" in a
+    assert "Reports/junit.xml" in a
 
 
 def test_build_args_selection():
@@ -16,8 +17,10 @@ def test_build_args_selection():
                             keyword="login and not slow",
                             markers="smoke")
     assert a[-1] == "tests/test_login.py"
-    assert "-k" in a and "login and not slow" in a
-    assert "-m" in a and "smoke" in a
+    assert "-k" in a
+    assert "login and not slow" in a
+    assert "-m" in a
+    assert "smoke" in a
 
 
 def test_build_args_node_ids_override_path():
@@ -96,7 +99,9 @@ def test_build_args_xdist():
     from testorchestrator.adapters import pytestfw
     a = pytestfw.build_args(suite_path="tests/", numprocesses=4)
     i = a.index("-n")
-    assert a[i + 1] == "4" and "-m" in a and "pytest" in a
+    assert a[i + 1] == "4"
+    assert "-m" in a
+    assert "pytest" in a
 
 
 def test_build_args_no_xdist_by_default():

@@ -61,8 +61,8 @@ def test_schedule_contention_independent_processes(tmp_path, workers):
         assert rc == 0, p.stderr.read().decode()[-500:]
     results = [(tmp_path / f"result-{i}").read_text()
                for i in range(workers)]
-    assert "TIMEOUT" not in results and not any(
-        r.startswith("ERR") for r in results), results
+    assert "TIMEOUT" not in results, results
+    assert not any(r.startswith("ERR") for r in results), results
     assert sum(int(r) for r in results) == 1, results
     with app.app_context():
         assert Execution.query.count() == 1
@@ -90,7 +90,8 @@ def test_injected_failure_before_creation_stays_due(app):
         finally:
             dispatch.create_execution = orig
         db.session.refresh(sc)
-        assert sc.enabled and sc.next_run_at is not None
+        assert sc.enabled
+        assert sc.next_run_at is not None
         assert Execution.query.count() == 0
         # Recovered on the next tick.
         assert dispatch.fire_due_schedules() == 1
@@ -247,7 +248,8 @@ def test_kre_reject_launches_no_process(app, tmp_path):
         # Evidence: registered artifact + accessible file.
         art = Artifact.query.filter_by(
             execution_id=ex.id, rel_path="logs/kre-gating.log").one()
-        assert art.sha256 and art.size > 0
+        assert art.sha256
+        assert art.size > 0
         assert (ws / "logs" / "kre-gating.log").exists()
 
 
@@ -415,7 +417,8 @@ def test_browser_validation_and_remote_override(app, tmp_path):
     a remote WebDriver URL overrides -browserType entirely."""
     from testorchestrator.adapters import kre
     ok, v = kre.validate_browser("Firefox", "linux/amd64")
-    assert ok and v == "Firefox"
+    assert ok
+    assert v == "Firefox"
     ok, v = kre.validate_browser("Safari", "linux/amd64")
     assert not ok                      # platform-incompatible
     ok, v = kre.validate_browser("Netscape", "linux/amd64")
@@ -469,7 +472,8 @@ def test_cancel_kills_process_tree(app, tmp_path):
             dispatch.run_execution(eid); done.append(True)
     t = threading.Thread(target=worker); t.start()
     time.sleep(1.5)                          # parent+child running
-    assert child_pid.exists() and marker.exists()
+    assert child_pid.exists()
+    assert marker.exists()
     with app.app_context():
         dispatch.request_cancel(eid, "admin", "stop tree")
     t.join(timeout=30)
@@ -492,9 +496,9 @@ def test_cancel_kills_process_tree(app, tmp_path):
     with app.app_context():
         ex = db.session.get(Execution, eid)
         assert ex.state == ExecutionState.CANCELED
-        assert (ex.workspace_path and
-                (Path(ex.workspace_path) / "logs"
-                 / "kre-invocation.log").exists())
+        assert ex.workspace_path
+        assert (Path(ex.workspace_path) / "logs"
+                / "kre-invocation.log").exists()
 
 
 def test_timeout_kills_after_limit(app, tmp_path):
@@ -557,7 +561,8 @@ def test_capacity_race_one_slot(app, tmp_path):
         r1 = dispatch._claim_for_start(e1, r)
         db.session.refresh(e2)
         r2 = dispatch._claim_for_start(e2, r)
-        assert r1 and not r2
+        assert r1
+        assert not r2
         assert e2.state == ExecutionState.QUEUED   # safely queued
         # Release: after e1 finishes, e2's claim succeeds.
         e1.state = ExecutionState.COMPLETED; db.session.commit()

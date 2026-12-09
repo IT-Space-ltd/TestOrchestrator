@@ -51,7 +51,7 @@ def sanitize_figure_text(value):
     import html
     import re
     if not isinstance(value, str) or not re.search(
-            r"</?[a-zA-Z]|javascript\s*:|data\s*:", value, re.IGNORECASE):
+            r"</?[a-z]|javascript\s*:|data\s*:", value, re.IGNORECASE):
         return value
     value = re.sub(r"(?i)(javascript|data)\s*:", r"\1 :", value)
     return html.escape(value, quote=True)

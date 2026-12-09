@@ -314,7 +314,8 @@ def test_large_parse_renews_lease_and_completes(tmp_path, app, monkeypatch):
         # parse is exact — renewal timing itself is proven by the
         # cancellation test, which forces renewal cycles with a slow
         # parse and verifies the conditional-update safety.
-        assert doc is not None and len(doc.cases) == 2
+        assert doc is not None
+        assert len(doc.cases) == 2
         names = sorted(c.name for c in doc.cases)
         assert names == ["case-a", "case-b"]
 

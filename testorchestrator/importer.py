@@ -30,7 +30,7 @@ from .execution import (Artifact, Execution, ExecutionState,
                         GitBinding, ImportCandidate, ImportSession,
                         Outcome, Project, Suite, TestResult, utcnow)
 from .extensions import db
-from .results import JunitParseError, parse_junit
+from .results import ParsedRun, parse_junit
 
 PARSER_VERSION = "kre-junit/1"
 
@@ -69,7 +69,7 @@ class ParsedImport:
     suite_keys: list = field(default_factory=list)   # (id|name, timestamp)
     timestamps: list = field(default_factory=list)
     run_uuid: str = ""
-    framework: str = "unknown"          # producer; format is junit
+    framework: str = "unknown"          # producer hint; serialization is junit
     properties: dict = field(default_factory=dict)
     warnings: list = field(default_factory=list)
     malformed: bool = False

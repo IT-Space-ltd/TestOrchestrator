@@ -223,7 +223,8 @@ def test_removed_legacy_suite_blocked_in_collection_dispatch(app, tmp_path):
         discover_project(b)
         item = DiscoveredItem.query.filter_by(
             binding_id=b.id, kind="suite").first()
-        assert item is not None and item.selectable
+        assert item is not None
+        assert item.selectable
         coll, _e = _collection_with(app, item)
         iid = item.id
         # remove the suite source file, rediscover through the normal path
@@ -233,7 +234,8 @@ def test_removed_legacy_suite_blocked_in_collection_dispatch(app, tmp_path):
         r = discover_project(b, sha="sha2")
         assert not r.get("error")
         item = db.session.get(DiscoveredItem, iid)
-        assert item is not None and not item.selectable,             "removed suite must be retained-but-unavailable"
+        assert item is not None, "removed suite must be retained"
+        assert not item.selectable, "removed suite must be unavailable"
         try:
             collections_svc.dispatch_collection(coll, "tester", {})
             assert False, "dispatch with unavailable member must not succeed"

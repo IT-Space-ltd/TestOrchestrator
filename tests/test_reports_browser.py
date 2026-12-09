@@ -214,7 +214,8 @@ def test_filter_bar_uniform_readable_layout(page):
         };
     })()""")
     widths = groups["primary"] + groups["advanced"]
-    assert widths and len(widths) >= 8, "filter controls must exist"
+    assert widths, "filter controls must exist"
+    assert len(widths) >= 8, "filter controls must exist"
     assert groups["primary"], "primary filter controls must be measurable"
     for name, ws in groups.items():
         if not ws:
@@ -252,8 +253,8 @@ def test_filter_bar_uniform_readable_layout(page):
         const cs = getComputedStyle(document.querySelector('#tags'));
         return cs.outlineWidth + ' ' + cs.outlineStyle;
     })()""")
-    assert "0px" not in outline and "none" not in outline, \
-        f"focus must be visible (got {outline})"
+    assert "0px" not in outline, f"focus must be visible (got {outline})"
+    assert "none" not in outline, f"focus must be visible (got {outline})"
 
 
 def test_filter_bar_narrow_layout_single_column(page):

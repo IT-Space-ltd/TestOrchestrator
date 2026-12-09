@@ -46,7 +46,8 @@ def test_create_buildbot_worker_issues_credentials(app, client,
         # carries only the ref, and the value lives in the secrets
         # store as ciphertext.
         pw = read_secret(app, r.bb_credential_ref)
-        assert pw and pw.encode() in resp.data
+        assert pw
+        assert pw.encode() in resp.data
         assert not hasattr(r, "bb_password")
         raw = db.session.execute(
             db.text("SELECT encrypted FROM secret_refs "
@@ -69,7 +70,8 @@ def test_create_ssh_requires_host_user_credential(app, client,
     with app.app_context():
         r = Runner.query.filter_by(name="ssh-h1").one()
         assert r.target_type == "ssh"
-        assert r.ssh_host == "10.0.0.5" and r.ssh_port == 22
+        assert r.ssh_host == "10.0.0.5"
+        assert r.ssh_port == 22
         assert r.ssh_username == "to-runner"
         assert r.ssh_credential_ref
         # Key material is in the secrets store — never on the row.

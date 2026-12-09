@@ -258,9 +258,9 @@ def test_cold_start_invalid_tls_material(frontend, app):
         try:
             fc.write_bytes(b"not a cert")
             key.write_bytes(b"not a key")
+            settings = _settings(https_port=hp, http_port=_free_port())
             with _p.raises(Exception):
-                frontend.serve(
-                    app, _settings(https_port=hp, http_port=_free_port()))
+                frontend.serve(app, settings)
             # nothing bound on the HTTPS port — no plain-HTTP fallback
             with _p.raises(OSError):
                 socket.create_connection(("127.0.0.1", hp), timeout=2)

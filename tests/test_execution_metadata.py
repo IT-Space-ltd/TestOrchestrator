@@ -44,7 +44,8 @@ def test_nullable_historical(app):
         _mk()
         ex = Execution(project_id="p1", suite_id="s1", source_sha="")
         db.session.add(ex); db.session.commit()
-        assert ex.source_ref is None and ex.environment is None
+        assert ex.source_ref is None
+        assert ex.environment is None
 
 
 def test_source_sha_matches_staged_content(tmp_path):

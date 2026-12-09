@@ -73,7 +73,8 @@ def test_push_and_restore_roundtrip(app, tmp_path):
         counts = gitsync.restore_definitions(pid)
         assert counts["suites"] == 1
         restored = db.session.get(Suite, sid)
-        assert restored.name == "SuiteA" and restored.version == 3
+        assert restored.name == "SuiteA"
+        assert restored.version == 3
 
 
 def test_conflict_surfaces_no_force_push(app, tmp_path):
@@ -135,7 +136,8 @@ def test_disjoint_divergence_merges_and_pushes(app, tmp_path):
         assert (tmp_path / "work" / "remote-file.txt").exists()
         assert (tmp_path / "work" / "local-file.txt").exists()
         files = _remote_files(remote)
-        assert "remote-file.txt" in files and "local-file.txt" in files
+        assert "remote-file.txt" in files
+        assert "local-file.txt" in files
 
 
 def test_binding_clone_update_and_index(app, tmp_path):

@@ -61,9 +61,12 @@ def test_pdf_export_lgpl_font_licenses_and_corresponding_source():
     assert source.is_file()
     assert _sha256(source) == "af2e7e06a5a2f9e32e24b146b56f58166142dfff45f55370ab03bfac9c8e3e21"
     notices = (licenses / "THIRD-PARTY-NOTICES.txt").read_text()
-    assert "fpdf2 2.9.0" in notices and "LGPL-3.0-only" in notices
-    assert "python-docx 1.2.0" in notices and "lxml 6.2.1" in notices
-    assert "openpyxl 3.1.5" in notices and "et-xmlfile 2.0.0" in notices
+    assert "fpdf2 2.9.0" in notices
+    assert "LGPL-3.0-only" in notices
+    assert "python-docx 1.2.0" in notices
+    assert "lxml 6.2.1" in notices
+    assert "openpyxl 3.1.5" in notices
+    assert "et-xmlfile 2.0.0" in notices
     assert "DejaVu Sans" in notices
 
 
@@ -124,10 +127,14 @@ def test_linux_and_windows_builds_include_export_compliance_assets():
     assert '"3rdparty/corresponding-sources"' in windows
     assert "3rdparty/corresponding-sources/fpdf2-2.9.0.tar.gz" in windows
     spec = (REPO / "packaging" / "pyinstaller" / "app.spec").read_text()
-    assert '"fpdf"' in spec and '"PIL"' in spec and '"fontTools"' in spec
+    assert '"fpdf"' in spec
+    assert '"PIL"' in spec
+    assert '"fontTools"' in spec
     assert "testorchestrator/export_assets" in spec
-    assert '"docx"' in spec and '"lxml"' in spec
-    assert '"openpyxl"' in spec and '"et_xmlfile"' in spec
+    assert '"docx"' in spec
+    assert '"lxml"' in spec
+    assert '"openpyxl"' in spec
+    assert '"et_xmlfile"' in spec
 
 
 def test_frozen_controller_excludes_server_browser_automation_driver():

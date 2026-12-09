@@ -43,7 +43,8 @@ def test_jsonl_export_shape_and_redaction(app, client, login_as):
     login_as("admin")
     body = client.get("/system/logs/export?format=jsonl").get_data(as_text=True)
     lines = [json.loads(l) for l in body.strip().splitlines() if l.strip()]
-    assert lines and all(isinstance(r, dict) for r in lines)
+    assert lines
+    assert all(isinstance(r, dict) for r in lines)
     assert "SECRET" not in body
 
 
@@ -53,7 +54,8 @@ def test_combined_filters_and_pagination(app, client, login_as):
     # severity=error filter returns only error rows
     r = client.get("/system/logs?severity=error")
     body = r.get_data(as_text=True)
-    assert "event-1" in body and "event-0" not in body
+    assert "event-1" in body
+    assert "event-0" not in body
     # pagination cap honoured (per_page=50 -> page 2 exists only if >50)
     r2 = client.get("/system/logs?page=2")
     assert r2.status_code == 200
@@ -80,7 +82,8 @@ def test_tail_after_returns_newer_only(app, client, login_as):
     else:
         mid_dt = mid_dt.replace(tzinfo=None)
         rows_dt = [d.replace(tzinfo=None) for d in rows_dt]
-    assert data["rows"] and all(d > mid_dt for d in rows_dt)
+    assert data["rows"]
+    assert all(d > mid_dt for d in rows_dt)
     assert any("late-event" in r["message"] for r in data["rows"])
 
 

@@ -141,7 +141,7 @@ def _prepare(client, spec) -> None:
     try:
         q = shlex.quote
         _sweep_stale_workdirs(client, spec)
-        _, out, err = _exec(
+        rc, out, err = _exec(
             client,
             f"mkdir -p {q(wd)} && "
             f"touch {q(wd)}/.to_write_test && "
@@ -165,7 +165,7 @@ def _prepare(client, spec) -> None:
             need = os.path.getsize(spec["source_tar"]) * 3 + 32 * 1024 * 1024
         except OSError:
             need = 64 * 1024 * 1024
-        _, out, err = _exec(
+        rc, out, err = _exec(
             client, f"df -k {q(wd)} 2>/dev/null | awk 'NR==2 {{print $4}}'")
         avail_kb = out.strip()
         if rc == 0 and avail_kb.isdigit() and int(avail_kb) * 1024 < need:
@@ -201,7 +201,7 @@ def _prepare(client, spec) -> None:
                 f'{shlex.quote(wd)}')
             for ent in (lic.get("files") or []):
                 name, sha = ent["name"], ent["sha256"]
-                _, out, err = _exec(
+                rc, out, err = _exec(
                     client,
                     f'LDIR="$HOME/.katalon/license"; '
                     f'if [ -f "$LDIR/{name}" ]; then '
@@ -466,7 +466,7 @@ def _kill_remote(client, spec) -> bool:
                       f"kill -KILL -{pid} 2>/dev/null; true")
         # A killed run must not leave delivered secret material.
         _exec(client, f"rm -f {q(wd)}/.to_kre_cred 2>/dev/null; true")
-        rc, out, _ = _exec(client, f"kill -0 {pid} 2>/dev/null "
+        _, out, _ = _exec(client, f"kill -0 {pid} 2>/dev/null "
                                    f"&& echo alive || echo dead")
         return out.strip() == "dead"
     except Exception:

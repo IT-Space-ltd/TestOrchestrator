@@ -110,8 +110,8 @@ def test_api_create_poll_and_idempotency(app):
     # Poll detail
     r3 = c.get(f"/api/v1/executions/{ex_id}", headers=_auth(tok))
     d = r3.get_json()["execution"]
-    assert d["state"] == ExecutionState.QUEUED.value and \
-        d["client_ref"] == "build-42"
+    assert d["state"] == ExecutionState.QUEUED.value
+    assert d["client_ref"] == "build-42"
     with app.app_context():
         assert db.session.get(Execution, ex_id).trigger_origin == "api"
     # client_ref filter
@@ -186,7 +186,8 @@ def test_api_cases_and_artifacts(app):
         eid = ex.id
     r = c.get(f"/api/v1/executions/{eid}/cases", headers=_auth(tok))
     cases = r.get_json()["cases"]
-    assert len(cases) == 1 and cases[0]["case_name"] == "a"
+    assert len(cases) == 1
+    assert cases[0]["case_name"] == "a"
     r = c.get(f"/api/v1/executions/{eid}/artifacts", headers=_auth(tok))
     assert r.get_json()["count"] == 0
 
@@ -284,7 +285,8 @@ def test_webhook_delivery_failure_retries(app, monkeypatch):
         # event is never silently dropped.
         dispatch.process_outbox()
         ev = OutboxEvent.query.filter_by(kind="webhook").one()
-        assert ev.status == "pending" and ev.attempts == 1
+        assert ev.status == "pending"
+        assert ev.attempts == 1
         assert "connection refused" in ev.last_error
 
 
@@ -316,7 +318,9 @@ def test_reconciliation_queue_view(app, client):
     r = client.get("/reconciliation")
     assert r.status_code == 200
     body = r.get_data(as_text=True)
-    assert eid in body and "slot:0" in body and "UNKNOWN" in body
+    assert eid in body
+    assert "slot:0" in body
+    assert "UNKNOWN" in body
     # tester (run role, not operator) is denied the queue view
     client.post("/logout")
     login(client, "tester")
@@ -455,7 +459,8 @@ def test_suite_matrix_flake_and_persist(app, client):
     r = client.get(f"/suites/{sid}/matrix")
     assert r.status_code == 200
     body = r.get_data(as_text=True)
-    assert "flaky case" in body and "broken case" in body
+    assert "flaky case" in body
+    assert "broken case" in body
     assert 'class="flaky"' in body or "flaky" in body
 
 
@@ -563,7 +568,8 @@ def test_api_token_expired_denied_and_audited(app):
         ev = AuditEvent.query.filter_by(
             event="api.auth.denied").order_by(
             AuditEvent.id.desc()).first()
-        assert ev is not None and "expired" in (ev.detail or "")
+        assert ev is not None
+        assert "expired" in (ev.detail or "")
 
 
 def test_api_token_unexpired_and_never_expire_accepted(app):
@@ -621,7 +627,9 @@ def test_integrations_page_renders_expiry_states(app, client):
     r = client.get("/system/integrations")
     body = r.get_data(as_text=True)
     assert r.status_code == 200
-    assert "expired" in body and "4d left" in body and "never" in body
+    assert "expired" in body
+    assert "4d left" in body
+    assert "never" in body
 
 
 def test_api_retry_unknown_is_chained_audited_never_silent(app):
@@ -663,4 +671,5 @@ def test_api_retry_unknown_is_chained_audited_never_silent(app):
         from testorchestrator.models import AuditEvent
         ev = AuditEvent.query.filter_by(
             event="api.execution.retried").first()
-        assert ev is not None and eid in (ev.detail or "")
+        assert ev is not None
+        assert eid in (ev.detail or "")

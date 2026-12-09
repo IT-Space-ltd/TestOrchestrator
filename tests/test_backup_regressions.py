@@ -129,7 +129,8 @@ def test_retention_keeps_newest_pattern_only(tmp_path):
     (bd / "keepme.txt").write_text("mine")
     removed = _prune_backups(bd)
     survivors = sorted(bd.glob("backup-*.tar.gz"))
-    assert removed == 4 and len(survivors) == BACKUP_RETENTION
+    assert removed == 4
+    assert len(survivors) == BACKUP_RETENTION
     assert (bd / "keepme.txt").exists()  # never a pattern-miss casualty
     assert survivors[-1].name == "backup-20260113T000000Z.tar.gz"
     assert survivors[0].name == "backup-20260104T000000Z.tar.gz"

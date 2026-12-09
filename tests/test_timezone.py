@@ -213,7 +213,8 @@ class TestPreference:
             ev = AuditEvent.query.filter_by(
                 event="user.timezone").order_by(
                 AuditEvent.id.desc()).first()
-            assert ev and "UTC -> Asia/Kolkata" in (ev.detail or "")
+            assert ev
+            assert "UTC -> Asia/Kolkata" in (ev.detail or "")
 
     def test_users_list_inline_save_redirects_back(self, app, client):
         """The per-row selector on the Users list saves and returns
@@ -270,7 +271,8 @@ class TestPreference:
             assert u.timezone == "Europe/Budapest"
             ev = AuditEvent.query.filter_by(event="user.timezone") \
                 .order_by(AuditEvent.id.desc()).first()
-            assert ev and "self:" in (ev.detail or "")
+            assert ev
+            assert "self:" in (ev.detail or "")
 
     def test_self_service_invalid_zone_rejected(self, app, client):
         login(client, "tester")

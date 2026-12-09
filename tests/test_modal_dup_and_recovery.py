@@ -57,7 +57,8 @@ def test_held_pending_blocks_second_submit():
             "f.dispatchEvent(new Event('submit',{bubbles:true,"
             "cancelable:true}));return {d1:d1,d2:b.disabled};})()")
         pg.wait_for_timeout(500)
-        assert res["d1"] is True and res["d2"] is True   # held disabled
+        assert res["d1"] is True   # held disabled
+        assert res["d2"] is True   # held disabled
         assert len(calls) == 1    # exactly one in-flight request
         b.close()
 

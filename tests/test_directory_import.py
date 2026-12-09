@@ -146,12 +146,14 @@ def test_import_creates_bound_users_with_assignment(app, provider):
         assert alice.assigned_project_ids() == [proj.id]
         assert not alice.must_change_password
         ei = ExternalIdentity.query.filter_by(subject="sub-001").first()
-        assert ei is not None and ei.user_id == alice.id
+        assert ei is not None
+        assert ei.user_id == alice.id
         assert ei.issuer == provider.issuer
         # audit record exists
         from testorchestrator.models import AuditEvent
         row = AuditEvent.query.filter_by(event="user.directory_import").first()
-        assert row is not None and "alice" in row.detail
+        assert row is not None
+        assert "alice" in row.detail
         # repeat import of same entries hard-refuses (nothing importable)
         entries2 = directory_import.classify_entries(provider, [
             {"subject": "sub-001", "username": "alice", "display_name": "",
@@ -172,7 +174,8 @@ def test_imported_user_signin_finds_same_account(app, provider):
         directory_import.import_users(provider, entries, Role.TESTER, [], "Admin")
         from testorchestrator.sso_linking import find_user_by_identity
         user = find_user_by_identity(provider.issuer, "sub-001")
-        assert user is not None and user.username == "alice"
+        assert user is not None
+        assert user.username == "alice"
         count = User.query.filter_by(username="alice").count()
         assert count == 1
 

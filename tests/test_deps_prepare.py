@@ -33,7 +33,8 @@ def test_static_discovery_and_preview_never_execute():
     from testorchestrator import gitsync, discovery
     # static discovery path contains no deps/prepare machinery at all
     src = inspect.getsource(gitsync.discover_project)
-    assert "deps_prepare" not in src and "npm ci" not in src
+    assert "deps_prepare" not in src
+    assert "npm ci" not in src
     assert "deps_argv" not in src
 
 
@@ -80,7 +81,8 @@ def test_audit_event_wired():
 
 def test_timeout_cap_wired():
     src = open("scripts/to_ssh_exec.py").read()
-    assert "deps_timeout" in src and "timeout " in src
+    assert "deps_timeout" in src
+    assert "timeout " in src
     from testorchestrator import buildbot_cfg
     import inspect
     assert "deps_timeout" in inspect.getsource(buildbot_cfg)

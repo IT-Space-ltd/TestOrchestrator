@@ -33,7 +33,8 @@ def test_enabled_units_are_buildbot_only():
         "testorchestrator-buildbot-ssh",
     )
     for u in units:
-        assert "dagu" not in u and "caddy" not in u
+        assert "dagu" not in u
+        assert "caddy" not in u
 
 
 def test_web_unit_template_ships_in_repo():
@@ -66,7 +67,8 @@ def test_buildbot_units_execstart_entrypoints(tmp_path):
               if ln.startswith("ExecStart=")]
         assert len(es) == 1
         cmd = es[0][len("ExecStart="):]
-        assert cmd and cmd == cmd.lstrip()       # no leading space
+        assert cmd
+        assert cmd == cmd.lstrip()       # no leading space
         exe = cmd.split()[0]
         assert exe.startswith("/")
         assert exe.endswith(("/buildbot", "/buildbot-worker"))
@@ -84,9 +86,12 @@ def test_stage_web_unit_writes_canonical_name(tmp_path):
     text = unit.read_text()
     # requested dirs replace the deploy template's production paths,
     # and the unit re-migrates before every start
-    assert str(payload) in text and str(data) in text and str(cfg) in text
+    assert str(payload) in text
+    assert str(data) in text
+    assert str(cfg) in text
     assert "/opt/testorchestrator" not in text
-    assert "ExecStartPre=" in text and "db-upgrade" in text
+    assert "ExecStartPre=" in text
+    assert "db-upgrade" in text
 
 
 def test_web_env_written_with_buildbot_wiring(tmp_path):
@@ -100,7 +105,8 @@ def test_web_env_written_with_buildbot_wiring(tmp_path):
     first = (cfg / "web.env").read_text()
     assert f"TO_INSTANCE_DIR={data}" in first
     assert f"TO_CONFIG_DIR={cfg}" in first
-    assert "TO_SECRET_KEY=" in first and "TO_INSTALL_ID=" in first
+    assert "TO_SECRET_KEY=" in first
+    assert "TO_INSTALL_ID=" in first
     # Buildbot loopback wiring — no backend switch required.
     assert "TO_BUILDBOT_ENDPOINT=http://127.0.0.1:8010" in first
     assert f"TO_BUILDBOT_HOME={data}/buildbot" in first

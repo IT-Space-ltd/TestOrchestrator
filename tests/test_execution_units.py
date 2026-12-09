@@ -43,14 +43,16 @@ def test_unit_run_parent_and_children(app):
     pid, kids = _mk_units(app, sid, 3)
     with app.app_context():
         p = db.session.get(Execution, pid)
-        assert p.role == "parent" and p.unit_count == 3
+        assert p.role == "parent"
+        assert p.unit_count == 3
         assert p.state == ExecutionState.QUEUED
         kids_db = sorted(
             Execution.query.filter_by(parent_id=pid).all(),
             key=lambda e: e.unit_index)
         assert [e.id for e in kids_db] == kids
         for i, e in enumerate(kids_db):
-            assert e.role == "unit" and e.unit_index == i
+            assert e.role == "unit"
+            assert e.unit_index == i
             assert e.unit_key == f"shard {i + 1}/3"
             snap = e.snapshot()
             assert snap["parent_id"] == pid
@@ -65,7 +67,8 @@ def test_parent_never_dispatched(app):
         # it owns no process.
         dispatch._redrive_queued_remote()
         p = db.session.get(Execution, pid)
-        assert p.state == ExecutionState.QUEUED and not p.dispatch_id
+        assert p.state == ExecutionState.QUEUED
+        assert not p.dispatch_id
 
 
 def _finish(app, eid, outcome, state=ExecutionState.COMPLETED):
@@ -354,7 +357,8 @@ def test_parallel_persisted_in_snapshot(app):
     with app.app_context():
         e = db.session.get(Execution, eid)
         rc = e.snapshot()["run_config"]
-        assert rc["parallel_mode"] == "parallel" and rc["parallel"] == 4
+        assert rc["parallel_mode"] == "parallel"
+        assert rc["parallel"] == 4
 
 
 # ---------- partitioning ----------
@@ -366,7 +370,8 @@ def test_partition_units_exact_assignment(app):
         units = dispatch.partition_units(specs, 3, "spec group", "specs")
         flat = [s for u in units for s in u["specs"]]
         assert sorted(flat) == sorted(specs)     # each spec exactly once
-        assert len(units) == 3 and all(u["specs"] for u in units)
+        assert len(units) == 3
+        assert all(u["specs"] for u in units)
         import pytest as _pt
         with _pt.raises(dispatch.DispatchError, match="at most"):
             dispatch.partition_units(specs, 8, "x", "specs")
@@ -734,7 +739,8 @@ def test_buildbot_attempts_recorded_distinctly(app):
         from testorchestrator.models import AuditEvent
         ev = AuditEvent.query.filter_by(
             event="execution.buildbot_retry_attempt").all()
-        assert ev and "build #4" in ev[0].detail
+        assert ev
+        assert "build #4" in ev[0].detail
         # idempotent: a second poll records no duplicates
         dispatch._record_buildbot_attempts(_FakeAdapter(builds), ex)
         db.session.commit()
@@ -756,7 +762,8 @@ def test_buildbot_attempt_completion_updates_entry(app):
         dispatch._record_buildbot_attempts(_FakeAdapter(b), ex)
         db.session.commit()
         att = db.session.get(Execution, ex.id).snapshot()["bb_attempts"]
-        assert att[0]["results"] == 0 and att[0]["complete_at"] == "t9"
+        assert att[0]["results"] == 0
+        assert att[0]["complete_at"] == "t9"
 
 
 def test_artifact_dir_resolves_newest_attempt(app, tmp_path):
@@ -912,7 +919,8 @@ def test_misfire_skip_policy(app):
         from testorchestrator.models import AuditEvent
         ev = AuditEvent.query.filter_by(
             event="schedule.misfire_skipped").all()
-        assert ev and "overdue" in ev[0].detail
+        assert ev
+        assert "overdue" in ev[0].detail
         # next_run_at advanced — no catch-up
         assert s.next_run_at is not None
         nra = s.next_run_at

@@ -52,7 +52,8 @@ def test_ops_export_all_matching_with_filters(client, login_as, app):
     out = client.get(
         "/system/logs/export?format=csv&severity=error").data.decode()
     rows = _csv_rows(out)
-    assert len(rows) == 1 and "Ünïcode" in rows[0]["message"]
+    assert len(rows) == 1
+    assert "Ünïcode" in rows[0]["message"]
 
 
 def test_ops_export_time_range(client, login_as, app):
@@ -100,7 +101,8 @@ def test_export_stable_order_and_cutoff(client, login_as, app):
     with app.app_context():
         mode, job, count, cutoff, max_id = logexport.request_export(
             "operational", {}, "admin")
-        assert mode == "inline" and count == 3
+        assert mode == "inline"
+        assert count == 3
         # a row emitted AFTER the cutoff must not appear in the export
         logs.emit("dispatch", "after-cutoff")
         # ...and neither may a row inserted late but carrying an OLDER
@@ -153,7 +155,8 @@ def test_audit_export_uses_audit_rows_only(client, login_as, app):
     login_as("admin")                       # login itself audits events
     out = client.get("/system/audit/export").data.decode()
     rows = _csv_rows(out)
-    assert rows and all(r["log_type"] == "audit" for r in rows)
+    assert rows
+    assert all(r["log_type"] == "audit" for r in rows)
     assert all(r["event_id"].startswith("audit-") for r in rows)
     assert any("page.audit" in r["event_name"] or
                "login" in r["event_name"] for r in rows)
@@ -167,7 +170,8 @@ def test_audit_export_filters(client, login_as, app):
     out = client.get(
         "/system/audit/export?event=evt.target").data.decode()
     rows = _csv_rows(out)
-    assert len(rows) == 1 and rows[0]["event_name"] == "evt.target"
+    assert len(rows) == 1
+    assert rows[0]["event_name"] == "evt.target"
     out = client.get(
         "/system/audit/export?actor=admin&related=target detail") \
         .data.decode()
@@ -254,7 +258,8 @@ def test_large_export_runs_as_job_and_downloads(client, login_as, app):
         jid = job.id
     # status page shows scope + count
     body = client.get(f"/system/log-exports/{jid}").data.decode()
-    assert "Matching rows" in body and "operational" in body
+    assert "Matching rows" in body
+    assert "operational" in body
     dl = client.get(f"/system/log-exports/{jid}/download")
     assert dl.status_code == 200
     assert len(_csv_rows(dl.data.decode())) == 3
@@ -336,7 +341,8 @@ def test_interrupted_job_marked_failed(app):
         db.session.commit()
         logexport.purge_expired()
         db.session.refresh(job)
-        assert job.status == "failed" and "interrupted" in job.error
+        assert job.status == "failed"
+        assert "interrupted" in job.error
 
 
 def test_export_over_hard_cap_refused(client, login_as, app):
@@ -367,7 +373,8 @@ def test_export_requests_and_downloads_are_audited(client, login_as,
         ev = AuditEvent.query.filter_by(event="logs.export") \
             .order_by(AuditEvent.id.desc()).first()
         assert ev is not None
-        assert "1 rows" in ev.detail and "severity" in ev.detail
+        assert "1 rows" in ev.detail
+        assert "severity" in ev.detail
     with app.app_context():
         job = _complete_job(app)
         jid = job.id
@@ -398,8 +405,9 @@ def test_secrets_redacted_before_persistence_everywhere(client,
                 "/system/logs/export?format=jsonl",
                 "/system/audit/export"):
         out = client.get(url).data.decode()
-        assert "hunter2" not in out and "sekrit99" not in out \
-            and "AKIA9999" not in out
+        assert "hunter2" not in out
+        assert "sekrit99" not in out
+        assert "AKIA9999" not in out
 
 
 def test_redaction_mixed_case_and_free_text(app):
@@ -416,7 +424,8 @@ def test_redaction_mixed_case_and_free_text(app):
         for secret in ("abcdef123456", "QWERTY42", "zzz999"):
             assert secret not in op.message, secret
         au = AuditEvent.query.order_by(AuditEvent.id.desc()).first()
-        assert "hunter" not in au.detail and "kk" not in au.detail
+        assert "hunter" not in au.detail
+        assert "kk" not in au.detail
 
 
 def test_redaction_jsonl_and_csv_same_barrier(client, login_as, app):
@@ -437,9 +446,11 @@ def test_redact_details_nested_keys(app):
         d = logschema.redact_details(
             {"password": "p", "nested": {"api_key": "k", "ok": "v"},
              "list": [{"token": "t"}, "safe"]})
-        assert d["password"] == "•••" and d["nested"]["api_key"] == "•••"
+        assert d["password"] == "•••"
+        assert d["nested"]["api_key"] == "•••"
         assert d["nested"]["ok"] == "v"
-        assert d["list"][0]["token"] == "•••" and d["list"][1] == "safe"
+        assert d["list"][0]["token"] == "•••"
+        assert d["list"][1] == "safe"
 
 
 # -------------------------------------------------------- JSON output
@@ -477,10 +488,13 @@ def test_json_output_writes_schema_events(app, json_dir):
     op = next(e for e in evs if e["log_type"] == "operational")
     assert op["schema_version"] == "to.log.event/1.0"
     assert op["severity"] == "warning"
-    assert op["execution_id"] == "e-77" and op["target_id"] == "w-9"
+    assert op["execution_id"] == "e-77"
+    assert op["target_id"] == "w-9"
     assert op["request_id"] == "req-3"
-    assert op["timestamp_utc"].endswith("Z") and "T" in op["timestamp_utc"]
-    assert op["host"] and op["instance"]
+    assert op["timestamp_utc"].endswith("Z")
+    assert "T" in op["timestamp_utc"]
+    assert op["host"]
+    assert op["instance"]
     au = next(e for e in evs if e["log_type"] == "audit")
     assert au["event_name"] == "page.audit"
     assert au["actor_name"] == "admin"
@@ -637,8 +651,10 @@ def test_health_counters_are_per_process(app, json_dir):
         log_output.reset_config_cache()
         logs.emit("t", "count me")
         st = log_output.status()
-        assert st["written"] >= 1 and "dropped" in st \
-            and "rotated" in st and "last_error" in st
+        assert st["written"] >= 1
+        assert "dropped" in st
+        assert "rotated" in st
+        assert "last_error" in st
         s.set("logs_json_enabled", False)
         db.session.commit()
         log_output.reset_config_cache()
@@ -703,7 +719,8 @@ def test_local_test_collector_ingests(app, json_dir):
             assert ev["severity"] in logs.SEVERITIES
             parsed.append(ev)
     op = next(e for e in parsed if e["log_type"] == "operational")
-    assert op["execution_id"] == "e-1" and op["request_id"] == "req-9"
+    assert op["execution_id"] == "e-1"
+    assert op["request_id"] == "req-9"
     au = next(e for e in parsed if e["log_type"] == "audit")
     assert au["event_name"] == "user.login"
 
@@ -720,7 +737,9 @@ def test_schema_rejects_bad_type_and_unknown_fields():
 
 def test_schema_trace_fields_only_when_supplied():
     ev = logschema.event(log_type="operational", message="m")
-    assert "trace_id" not in ev and "span_id" not in ev
+    assert "trace_id" not in ev
+    assert "span_id" not in ev
     ev = logschema.event(log_type="operational", message="m",
                          trace_id="t1", span_id="s1")
-    assert ev["trace_id"] == "t1" and ev["span_id"] == "s1"
+    assert ev["trace_id"] == "t1"
+    assert ev["span_id"] == "s1"

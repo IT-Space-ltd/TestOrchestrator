@@ -69,7 +69,8 @@ def test_second_runner_selected_persists(pg):
     pg.wait_for_timeout(1200)
     # the runtime row should show the second runner's name
     body = pg.locator("body").inner_text()
-    assert "rt-sel2" in body and "rem-2" in body
+    assert "rt-sel2" in body
+    assert "rem-2" in body
 
 
 def test_runner_selection_survives_validation_error(pg):

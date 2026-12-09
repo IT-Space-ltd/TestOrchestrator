@@ -120,7 +120,8 @@ def test_create_writes_marker_and_audit(app):
     with app.app_context():
         from testorchestrator.models import AuditEvent
         ev = AuditEvent.query.filter_by(event="backup.created").first()
-        assert ev is not None and ev.username == "admin"
+        assert ev is not None
+        assert ev.username == "admin"
         assert PASS not in (ev.detail or "")   # passphrase never audited
 
 
@@ -186,9 +187,11 @@ def test_fresh_install_restore_via_setup_token(app, tmp_path):
     token = bk._setup_token_path(fresh).read_text().split("|")[0]
     fc = fresh.test_client()
     stage = _stage(fc, data, token)
-    assert stage.status_code == 200 and b"Backup verified" in stage.data
+    assert stage.status_code == 200
+    assert b"Backup verified" in stage.data
     resp = _apply(fc, _staged_id(stage), token, mode="fresh")
-    assert resp.status_code == 200 and b"Restore applied" in resp.data
+    assert resp.status_code == 200
+    assert b"Restore applied" in resp.data
     # token is one-time — consumed
     assert not bk._setup_token_path(fresh).exists()
     # restored credentials work on the new system
@@ -215,7 +218,8 @@ def test_replace_mode_safety_backup_and_revocation(app, tmp_path):
     # safety backup exists in the protected dir
     d = bk.safety_backup_dir(app)
     safety = [p for p in d.iterdir() if "pre-restore" in p.name]
-    assert safety and safety[0].read_bytes()[:4] == b"TOBK"
+    assert safety
+    assert safety[0].read_bytes()[:4] == b"TOBK"
     with app.app_context():
         from testorchestrator.execution import ApiToken
         assert all(t.revoked_at is not None
@@ -237,7 +241,8 @@ def test_restore_runners_marked_needs_verification(app):
     with app.app_context():
         from testorchestrator.execution import Runner
         r = Runner.query.filter_by(name="w1").one()
-        assert r.health == "unknown" and r.check_status == "pending"
+        assert r.health == "unknown"
+        assert r.check_status == "pending"
 
 
 @sqlite_only
@@ -321,4 +326,5 @@ def test_backup_creation_not_backend_gated(app, monkeypatch):
     with app.app_context():
         monkeypatch.setattr(dbcompat, "dialect_name", lambda: "postgresql")
         data = bk.create_backup(app, PASS)
-        assert data and len(data) > 100
+        assert data
+        assert len(data) > 100

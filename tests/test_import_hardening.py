@@ -174,7 +174,8 @@ def test_orphan_evidence_after_commit_failure(tmp_path, app,
         orphans = evidence.find_orphans()
         assert len(orphans) == 1
         dry = evidence.prune_orphans(dry_run=True)
-        assert dry["removed"] == [] and len(dry["orphans"]) == 1
+        assert dry["removed"] == []
+        assert len(dry["orphans"]) == 1
         assert orphans[0].is_dir()          # dry-run deletes nothing
         applied = evidence.prune_orphans(dry_run=False)
         assert len(applied["removed"]) == 1
@@ -256,8 +257,8 @@ def test_delete_never_removes_shared_evidence(tmp_path, app):
     with app.app_context():
         res = evidence.remove_owned(e1_id, str(shared / "Reports"),
                                     str(shared))
-        assert res["removed"] is False and res["reason"] == (
-            "still referenced")
+        assert res["removed"] is False
+        assert res["reason"] == "still referenced"
         assert shared.is_dir()
 
 

@@ -560,7 +560,8 @@ def test_analytics_page_and_export(admin_page):
         re.compile(r"dashboard|analytics|activity", re.I))
     head = _get_csv(page, "/dashboard/analytics?format=csv"
                     "&chart=project_outcomes")
-    assert "project" in head and "tz" in head, head[:200]
+    assert "project" in head, head[:200]
+    assert "tz" in head, head[:200]
 
 
 def test_audit_and_logs_exports(admin_page):

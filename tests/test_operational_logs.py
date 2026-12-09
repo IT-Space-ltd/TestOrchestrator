@@ -46,7 +46,8 @@ def test_tail_returns_rows_after_timestamp(client, login_as, app):
     _seed(app)
     login_as("admin")
     d = client.get("/system/logs/tail").get_json()
-    assert "rows" in d and "generated_at" in d
+    assert "rows" in d
+    assert "generated_at" in d
     assert any(r["message"] == "execution dispatched"
                for r in d["rows"])
 
@@ -61,7 +62,8 @@ def test_export_csv_and_jsonl(client, login_as, app):
     assert jl.status_code == 200
     import json
     row = json.loads(jl.data.decode().splitlines()[0])
-    assert "severity" in row and "message" in row
+    assert "severity" in row
+    assert "message" in row
 
 
 def test_export_redacts_secrets(client, login_as, app):

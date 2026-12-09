@@ -29,19 +29,22 @@ class TestCreateCollection:
     def test_sequential_default(self):
         from testorchestrator.collections_svc import create_collection
         c = create_collection(_project().id, "nightly")
-        assert c.run_mode == "sequential" and c.content_hash
+        assert c.run_mode == "sequential"
+        assert c.content_hash
 
     def test_parallel_rejected_in_slice1(self):
         from testorchestrator.collections_svc import (CollectionError,
                                                       create_collection)
+        project = _project()
         with pytest.raises(CollectionError, match="parallel"):
-            create_collection(_project().id, "x", run_mode="parallel")
+            create_collection(project.id, "x", run_mode="parallel")
 
     def test_empty_name_rejected(self):
         from testorchestrator.collections_svc import (CollectionError,
                                                       create_collection)
+        project = _project()
         with pytest.raises(CollectionError, match="name"):
-            create_collection(_project().id, "  ")
+            create_collection(project.id, "  ")
 
 
 class TestAddEntry:
@@ -50,7 +53,8 @@ class TestAddEntry:
         p = _project()
         c = create_collection(p.id, "c")
         e = add_entry(c, suite_id=_suite(p).id)
-        assert e.order == 0 and e.suite_id
+        assert e.order == 0
+        assert e.suite_id
 
     def test_neither_target_rejected(self):
         from testorchestrator.collections_svc import (CollectionError,
@@ -66,8 +70,9 @@ class TestAddEntry:
                                                       create_collection)
         p = _project()
         c = create_collection(p.id, "c")
+        suite = _suite(p)
         with pytest.raises(CollectionError, match="exactly one"):
-            add_entry(c, suite_id=_suite(p).id, repo_item_id="x")
+            add_entry(c, suite_id=suite.id, repo_item_id="x")
 
     def test_cross_project_suite_rejected(self):
         from testorchestrator.collections_svc import (CollectionError,
@@ -77,8 +82,9 @@ class TestAddEntry:
         db.session.add(p2)
         db.session.flush()
         c = create_collection(p1.id, "c")
+        suite = _suite(p2)
         with pytest.raises(CollectionError, match="different project"):
-            add_entry(c, suite_id=_suite(p2).id)
+            add_entry(c, suite_id=suite.id)
 
     def test_unknown_suite_rejected(self):
         from testorchestrator.collections_svc import (CollectionError,

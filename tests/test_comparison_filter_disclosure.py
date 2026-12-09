@@ -72,4 +72,5 @@ def test_rendered_rows_match_applied_filters(client):
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
     rows = [r for r in _rows_for(html, "a") if r != ("", "")]
-    assert ("state", "FAILED") in rows and ("days", "30") in rows
+    assert ("state", "FAILED") in rows
+    assert ("days", "30") in rows

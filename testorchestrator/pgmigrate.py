@@ -343,6 +343,16 @@ def initialize_schema(app) -> dict:
         raise MigrationError(f"PostgreSQL schema initialization failed: {msg}") from exc
 
 
+
+
+def _write_operation_marker(dconn, dst_tables, operation_id: str) -> None:
+    """Write the recovery binding marker in the settings-table JSON form."""
+    if operation_id and "settings" in dst_tables:
+        dconn.execute(text(
+            'INSERT INTO settings ("key", "value") VALUES (:k, :v)'),
+            {"k": "pg_migration_operation",
+             "v": json.dumps(operation_id)})
+
 def _source_rows(conn, table, chunk_size=500):
     result = conn.execute(table.select())
     while True:
@@ -502,6 +512,7 @@ def _copy_data(app, uri: str, progress_cb) -> dict:
     all rows in one transaction, so failure or interruption rolls the target back
     instead of leaving a partially populated migration transaction.
     """
+    source_uri = current_app.config["SQLALCHEMY_DATABASE_URI"]
     sqlite_path = sqlite_database_path(source_uri)
     if sqlite_path is None:
         raise MigrationError("migration source must be the active SQLite database")
@@ -591,11 +602,7 @@ def _copy_data(app, uri: str, progress_cb) -> dict:
                 # uses it to distinguish this migration's target from an
                 # unrelated database that merely coincides in row counts.
                 operation_id = read_state(app).get("operation_id", "")
-                if operation_id and "settings" in dst_meta.tables:
-                    dconn.execute(text(
-                        'INSERT INTO settings ("key", "value") VALUES (:k, :v)'),
-                        {"k": "pg_migration_operation",
-                         "v": json.dumps(operation_id)})
+                _write_operation_marker(dconn, dst_meta.tables, operation_id)
 
                 mismatches = {
                     name: counts for name, counts in row_counts.items()

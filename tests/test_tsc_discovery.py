@@ -66,8 +66,8 @@ def test_real_ts_suite_not_misclassified(tmp_path):
     by_path = {i.path: i for i in res.items}
     suite = by_path.get("Test Suites/API-TS.ts")
     coll = by_path.get("Test Suites/Test Suite Collection v1.ts")
-    assert suite is not None and suite.kind == "suite", \
-        f"suite misclassified: {suite and suite.kind}"
-    assert coll is not None and coll.kind == "collection", \
-        f"collection misclassified: {coll and coll.kind}"
+    assert suite is not None, f"suite missing: {suite}"
+    assert suite.kind == "suite", f"suite misclassified: {suite.kind}"
+    assert coll is not None, f"collection missing: {coll}"
+    assert coll.kind == "collection", f"collection misclassified: {coll.kind}"
     assert len(coll.members) == 2

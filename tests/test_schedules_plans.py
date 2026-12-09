@@ -30,7 +30,8 @@ def test_schedule_fires_once_then_disables(app):
         db.session.add(sched); db.session.commit()
         assert dispatch.fire_due_schedules() == 1
         db.session.refresh(sched)
-        assert sched.enabled is False and sched.next_run_at is None
+        assert sched.enabled is False
+        assert sched.next_run_at is None
         ex = Execution.query.filter_by(suite_id=s.id).one()
         assert ex.created_by == "manager"
         assert ex.state == ExecutionState.QUEUED
@@ -52,7 +53,8 @@ def test_interval_schedule_reschedules(app):
         nxt = sched.next_run_at
         if nxt.tzinfo is None:
             nxt = nxt.replace(tzinfo=timezone.utc)
-        assert sched.enabled and nxt > utcnow()
+        assert sched.enabled
+        assert nxt > utcnow()
         # Not due again yet.
         assert dispatch.fire_due_schedules() == 0
 
@@ -96,7 +98,8 @@ def test_plan_run_id_groups_entries(app):
         db.session.add(PlanEntry(plan_id=plan.id, order=0, suite_id=s.id))
         db.session.commit()
         rid, exs = dispatch.queue_plan_executions("manager", plan)
-        assert rid and len(exs) == 1
+        assert rid
+        assert len(exs) == 1
         assert exs[0].snapshot()["plan_run_id"] == rid
         assert exs[0].snapshot()["plan_id"] == plan.id
 
@@ -135,7 +138,8 @@ def test_retry_creates_linked_attempt(app):
         db.session.commit()
         retry = dispatch.retry_execution("manager", ex)
         snap = retry.snapshot()
-        assert snap["retry_of"] == ex.id and snap["attempt"] == 2
+        assert snap["retry_of"] == ex.id
+        assert snap["attempt"] == 2
         assert retry.state == ExecutionState.QUEUED
         retry.state = ExecutionState.FAILED
         db.session.commit()
@@ -155,13 +159,17 @@ def test_retry_rejects_non_terminal(app):
 def test_kre_option_gating():
     from testorchestrator.adapters import kre
     flags, dropped = kre.gated_flags("10.1.0", {"retry": 2})
-    assert flags == ["-retry=2"] and not dropped
+    assert flags == ["-retry=2"]
+    assert not dropped
     flags, dropped = kre.gated_flags("8.5.0", {"retryStrategy": "x"})
-    assert not flags and "retryStrategy" in dropped[0]
+    assert not flags
+    assert "retryStrategy" in dropped[0]
     flags, dropped = kre.gated_flags("", {"retry": 1})
-    assert not flags and dropped          # unknown version -> conservative
+    assert not flags
+    assert dropped          # unknown version -> conservative
     flags, dropped = kre.gated_flags("10.0", {"bogusOpt": 1})
-    assert not flags and "allowlisted" in dropped[0]
+    assert not flags
+    assert "allowlisted" in dropped[0]
 
 
 def _gating_env(tmp_path):
@@ -194,7 +202,8 @@ def test_gating_rejects_unsupported_option(app, tmp_path):
         assert "option gating rejected" in ex.error_text
         gating = tmp_path / ex.id / "logs" / "kre-gating.log"
         text = gating.read_text()
-        assert "retryStrategy" in text and "reject" in text
+        assert "retryStrategy" in text
+        assert "reject" in text
 
 
 def test_gating_allow_drop_acknowledges_and_runs(app, tmp_path):

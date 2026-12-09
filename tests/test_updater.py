@@ -113,7 +113,8 @@ def test_checkpoint_resume_reports_prior_stage(app, tmp_path, keypair):
                                    tmp_path / "staged")
         assert res["version"] == "2.0"
         resumed = updater.resume_from_checkpoint(app)
-        assert resumed and resumed["checkpoint"]["status"] == "staged"
+        assert resumed
+        assert resumed["checkpoint"]["status"] == "staged"
         assert "backup" in resumed["checkpoint"]
 
 

@@ -50,7 +50,8 @@ def test_explicit_runner_and_runtime_used(app, tmp_path):
         assert snap["requested_runtime"] == rt_id
         dispatch.run_execution(ex.id)
         db.session.refresh(ex)
-        assert ex.runner_id == r_id and ex.runtime_id == rt_id
+        assert ex.runner_id == r_id
+        assert ex.runtime_id == rt_id
 
 
 def test_explicit_unavailable_runner_rejects_no_fallback(app):
@@ -498,7 +499,9 @@ def test_outbox_active_claim_not_reclaimed_prematurely(app):
         ev = db.session.get(OutboxEvent, eid)
         dispatch.process_outbox()
         db.session.refresh(ev)
-        assert ev.status == "processing" and ev.attempts == 1, \
+        assert ev.status == "processing", \
+            "active claim was reclaimed or reprocessed inside the lease"
+        assert ev.attempts == 1, \
             "active claim was reclaimed or reprocessed inside the lease"
 
 
@@ -613,7 +616,8 @@ def test_outbox_stale_claimant_full_sequence(app, monkeypatch):
         ok = dispatch.finalize_event(ev, "done", claim_at=a_claim)
         assert not ok, "stale success-finalization crossed the fence"
         db.session.refresh(ev)
-        assert ev.status == "done" and ev.processed_at == b_terminal
+        assert ev.status == "done"
+        assert ev.processed_at == b_terminal
         # 3b. A attempts failed finalization with its stale token
         ok = dispatch.finalize_event(ev, "failed", claim_at=a_claim,
                                      error="A late failure")
@@ -765,7 +769,8 @@ def test_overlapping_submitters_cannot_duplicate(app, monkeypatch):
     release_a.set()
     ta.join(timeout=20)
     tb.join(timeout=20)
-    assert not ta.is_alive() and not tb.is_alive(), "deadlock"
+    assert not ta.is_alive(), "deadlock"
+    assert not tb.is_alive(), "deadlock"
     assert not errors, f"unexpected errors: {errors}"
     assert len(submissions) == 1,         f"overlapping claimants created {len(submissions)} independent "         f"submissions for one logical execution"
 

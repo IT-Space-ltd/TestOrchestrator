@@ -89,7 +89,8 @@ def test_missing_licence_shows_exact_notice(informational):
     assert "Activate" not in html
     assert "Acme" not in html
     # login form still fully rendered + usable
-    assert 'name="username"' in html and 'name="password"' in html
+    assert 'name="username"' in html
+    assert 'name="password"' in html
 
 
 def test_valid_licence_suppresses_notice(informational):
@@ -157,7 +158,8 @@ def test_status_error_non_blocking_and_sanitised(informational,
     assert r.status_code == 200
     html = r.get_data(as_text=True)
     assert NOTICE in html
-    assert "SECRET" not in html and "diagnostic" not in html
+    assert "SECRET" not in html
+    assert "diagnostic" not in html
 
 
 # ---------------------------------------------------------------------
@@ -196,7 +198,8 @@ def test_protected_routes_auth_gated_not_licence_gated(informational):
     never redirects to /licence or 403s."""
     c = informational.test_client()
     r = c.get("/projects")
-    assert r.status_code == 302 and "/login" in r.headers["Location"]
+    assert r.status_code == 302
+    assert "/login" in r.headers["Location"]
     assert "/licence" not in r.headers["Location"]
     r = c.get("/licence")
     assert r.status_code == 200  # informational page stays reachable
@@ -346,7 +349,8 @@ def test_pubkey_shipped_in_package():
     pub = Path("release/licence_pubkey.pem")
     assert pub.is_file(), "verification key missing from source tree"
     body = pub.read_text()
-    assert "PUBLIC KEY" in body and "PRIVATE" not in body
+    assert "PUBLIC KEY" in body
+    assert "PRIVATE" not in body
 
 
 def test_forged_stored_row_rejected(tmp_path, monkeypatch):
