@@ -75,7 +75,7 @@ def saml_provider(app, keypair):
     """A fully-configured SAML provider; cert_pem is public key material."""
     with app.test_request_context():
         acs = "http://localhost/login/sso/saml/acs"  # _external under test ctx
-    p = SsoProvider(id=str(uuid.uuid4()), type="saml", name="test-saml", enabled=True,
+    p = SsoProvider(id=uuid.uuid4().hex, type="saml", name="test-saml", enabled=True,
                     issuer="https://sp.example.com/saml",
                     saml_idp_sso_url="http://test-idp/sso",
                     saml_sp_entity_id="https://sp.example.com/saml",

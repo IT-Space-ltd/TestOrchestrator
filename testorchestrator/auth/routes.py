@@ -27,14 +27,18 @@ def _enabled_sso_providers():
         from ..sso import SsoProvider
         return SsoProvider.query.filter_by(enabled=True).all()
     except _saexc.OperationalError as exc:
-        msg = str(exc).lower()
-        if "no such table" in msg or "undefinedtable" in msg or \
-                "does not exist" in msg:
+        from ..settings import is_missing_table_error
+        if is_missing_table_error(exc):
+            from ..extensions import db
+            db.session.rollback()
             return []
         raise
     except _saexc.ProgrammingError as exc:
         # postgresql undefined-table surfaces as ProgrammingError
-        if "does not exist" in str(exc).lower():
+        from ..settings import is_missing_table_error
+        if is_missing_table_error(exc):
+            from ..extensions import db
+            db.session.rollback()
             return []
         raise
 
@@ -45,6 +49,8 @@ def _licence_unsupported() -> bool:
     try:
         return licensing.current_status()[0] != "valid"
     except Exception:
+        from ..extensions import db
+        db.session.rollback()
         return True
 
 

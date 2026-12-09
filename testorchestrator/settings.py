@@ -108,6 +108,22 @@ DEFAULTS = {
 }
 
 
+def is_missing_table_error(exc) -> bool:
+    """True only for an undefined-table backend error.
+
+    PostgreSQL uses SQLSTATE 42P01; SQLite has no SQLSTATE, so match its
+    stable "no such table" message. Do not treat arbitrary "does not exist"
+    text as missing-table — a missing column in a partially migrated schema
+    is a different defect and must not be silently hidden.
+    """
+    orig = getattr(exc, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", "") or getattr(orig, "pgcode", "")
+    if sqlstate == "42P01":
+        return True
+    msg = str(exc).lower()
+    return "no such table" in msg or "undefinedtable" in msg
+
+
 def get(key, default=None):
     row = db.session.get(Setting, key)
     if row is None:

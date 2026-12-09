@@ -121,6 +121,16 @@
   dependency-step, and executable argument values before `shlex.quote`; numeric
   or boolean values in a valid JSON run specification no longer raise `TypeError`
   or prevent remote run staging.
+- Corrected PostgreSQL fresh/pre-migration login recovery: missing-table probes
+  now recognize PostgreSQL SQLSTATE 42P01 precisely, roll back the invalidated
+  transaction before subsequent recovery-path queries, and do not mask partial-
+  schema column errors as missing tables. `/login` remains usable as the recovery
+  path on an unmigrated PostgreSQL instance instead of failing with
+  `InFailedSqlTransaction`.
+- Corrected the SAML flow verification data to use the product's canonical
+  32-character hexadecimal provider IDs; PostgreSQL's enforcing `varchar(32)`
+  contract exposed that the tests were creating non-canonical hyphenated UUID
+  strings even though SQLite accepted them.
 - Corrected schedule target choices to use the same lowercase `repo:`/`plan:`
   prefixes accepted by the schedule target parser; mixed-case choice values
   could otherwise make valid repository or plan targets fail form validation.

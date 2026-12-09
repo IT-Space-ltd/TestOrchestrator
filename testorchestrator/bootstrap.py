@@ -16,7 +16,7 @@ from ipaddress import ip_address
 
 from flask import abort, current_app, redirect, request, url_for
 from flask_login import current_user
-from sqlalchemy.exc import OperationalError, SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError
 
 from . import settings as settings_mod
 from .extensions import db
@@ -183,7 +183,7 @@ def _bootstrap_runtime_state():
         ensure_coordinator_credential(current_app)
         ensure_internal_worker_credentials(current_app)
     except Exception:
-        pass  # pre-migration; retry on next request
+        db.session.rollback()  # pre-migration; retry on next request
 
 
 def _host_access_gate():
@@ -191,8 +191,11 @@ def _host_access_gate():
         completed = settings_mod.setup_completed()
         external_enabled = bool(settings_mod.get("external_enabled"))
         allowed = effective_allowed_hosts(settings_mod.all_settings())
-    except OperationalError:
-        return False  # Pre-migration; let the request fail naturally.
+    except SQLAlchemyError as exc:
+        if settings_mod.is_missing_table_error(exc):
+            db.session.rollback()
+            return False  # Pre-migration; the login recovery path may render.
+        raise
 
     # 1. Host allowlist (v1.8 §3): configured aliases only. The request
     #    Host is never trusted into redirects or share links.
