@@ -344,6 +344,7 @@ def test_native_collect_outcome_reflects_operation(app, monkeypatch,
     stub = _BBProbe()
     stub.br_state["7"] = {"complete": True, "results": 0, "claimed": True}
     stub.br_state["8"] = {"complete": True, "results": 0, "claimed": True}
+    stub.br_state["9"] = {"complete": True, "results": 0, "claimed": True}
     with app.app_context():
         monkeypatch.setattr(buildbot_cfg, "home", lambda: tmp_path)
         rid, rtid, diid = _env(app, monkeypatch, stub)
@@ -385,16 +386,31 @@ def test_native_collect_outcome_reflects_operation(app, monkeypatch,
         src2 = buildbot_cfg.artifacts_dir() / ex2.id
         src2.mkdir(parents=True)
         (src2 / "collect.json").write_text("{not json")
+        # SSH artifact layout preserves the remote report path; it is
+        # the same collect document and must ingest identically.
+        ex3 = _mkex("9")
+        src3 = buildbot_cfg.artifacts_dir() / ex3.id
+        nested = src3 / "proj" / "src" / "jest" / "Reports"
+        nested.mkdir(parents=True)
+        (nested / "collect.json").write_text(_json.dumps({
+            "framework": fp.framework, "items": [
+                {"kind": "test", "path": di.path, "name": "t1",
+                 "node_id": di.path + "::t1", "granularity": "test",
+                 "tags": []}], "warnings": []}))
 
         d.reconcile_buildbot_runs()
         db.session.refresh(ex)
         db.session.refresh(ex2)
+        db.session.refresh(ex3)
         assert ex.state == ExecutionState.COMPLETED, ex.error_text
         assert ex.outcome == Outcome.PASSED, \
             f"collect outcome: {ex.outcome} err={ex.error_text}"
         assert not ex.error_text
         assert ex2.outcome == Outcome.INCOMPLETE
         assert "ingest failed" in (ex2.error_text or "").lower()
+        assert ex3.state == ExecutionState.COMPLETED, ex3.error_text
+        assert ex3.outcome == Outcome.PASSED, ex3.error_text
+        assert not ex3.error_text
 
 
 def test_kre_buildbot_failure_classifies_license(
@@ -1297,8 +1313,8 @@ def _fp_env(app, monkeypatch, stub, framework, project_root,
         db.session.add(r)
         db.session.flush()
         kind = {"postman": "postman", "bruno": "bruno",
-                "pytest": "pytest", "robot": "robot",
-                "behave": "behave"}[framework]
+                "pytest": "pytest", "robot": "robot", "jest": "jest",
+                "behave": "behave", "gtest": "gtest"}[framework]
         rt = RuntimeConnection(name=f"{kind}-rt", runner_id=r.id,
                                executable_path="/opt/tc/bin",
                                enabled=True, runtime_kind=kind)
@@ -1495,3 +1511,104 @@ def test_postman_cli_engine_from_runtime_config(app, monkeypatch, tmp_path):
             "postman-cli v2.1 junit export path expected")
         assert "newman" not in joined, (
             "newman invocation must not reach a postman-cli runtime")
+
+
+def test_node_native_collect_uses_configured_toolchain_siblings():
+    """Native collection executes the collector with the node binary
+    beside the configured npx while npm ci still uses the sibling npm;
+    substituting PATH-provided tools loses the pinned toolchain."""
+    rt = RuntimeConnection(
+        name="node-rt", executable_path="/opt/tc/bin/npx",
+        runtime_kind="jest")
+    node, npm = d._node_npm_paths(rt, False, True)
+    assert node == "/opt/tc/bin/node"
+    assert npm == "/opt/tc/bin/npm"
+
+
+def test_gtest_native_collect_rebased_to_project_root(app, monkeypatch,
+                                                      tmp_path):
+    """Regression: gtest executable patterns are project-root-relative.
+    Native collection must run from build/src/<project_root> (and use
+    the collector staged at the source root), or build/* never matches
+    in a monorepo layout."""
+    stub = _BBProbe()
+    with app.app_context():
+        monkeypatch.setattr(buildbot_cfg, "home", lambda: tmp_path)
+        _rid, rtid, diid = _fp_env(app, monkeypatch, stub, "gtest",
+                                   "gtest", "build/to_gtest.exe",
+                                   tmp_path)
+        di = db.session.get(DiscoveredItem, diid)
+        ex = d.create_execution(
+            "u", None, binding=db.session.get(GitBinding, di.binding_id),
+            run_config={"runtime_id": rtid, "framework": "gtest",
+                        "fp_id": di.framework_project_id,
+                        "native_collect": True,
+                        "gtest": {"executables": ["build/to_gtest*.exe"]}})
+        d._handle_event(_event_for(ex))
+        assert len(stub.submits) == 1
+        spec = _decode_spec(stub.submits[0][2] or {})
+        assert spec["exec_workdir"] == "build/src/gtest"
+        assert spec["report_src"] == "src/gtest/Reports"
+        assert spec["args"][0] == "../.to_collect.py"
+        assert spec["args"][1] == "build/to_gtest*.exe"
+
+
+def test_gtest_native_collect_ssh_rebased_to_project_root(
+        app, monkeypatch, tmp_path):
+    """SSH native gtest collection must use the same project-root cwd
+    and report layout as worker execution; previously it was submitted
+    as a worker-local spec even for an SSH runtime."""
+    stub = _BBProbe()
+    with app.app_context():
+        monkeypatch.setattr(buildbot_cfg, "home", lambda: tmp_path)
+        _rid, rtid, diid = _fp_env(app, monkeypatch, stub, "gtest",
+                                   "gtest", "build/to_gtest.exe",
+                                   tmp_path, target_type="ssh")
+        di = db.session.get(DiscoveredItem, diid)
+        ex = d.create_execution(
+            "u", None, binding=db.session.get(GitBinding, di.binding_id),
+            run_config={"runtime_id": rtid, "framework": "gtest",
+                        "fp_id": di.framework_project_id,
+                        "native_collect": True,
+                        "gtest": {"executables": ["build/to_gtest*.exe"]}})
+        d._handle_event(_event_for(ex))
+        spec = json.loads((tmp_path / "run-specs" / f"{ex.id}.json")
+                          .read_text())
+        assert spec["exec_subdir"] == "src/gtest"
+        assert spec["report_rel"] == "proj/src/gtest/Reports"
+        assert spec["args"][0] == "../.to_collect.py"
+        assert spec["args"][1] == "build/to_gtest*.exe"
+
+
+def test_node_native_collect_ssh_uses_node_and_toolchain_npm(
+        app, monkeypatch, tmp_path):
+    """Regression: native node collection must execute .to_collect.js
+    with the node sibling of the configured npx, while dependency
+    preparation still uses the sibling npm. Passing the collector to
+    npx made npm treat the script path as a package on SSH targets."""
+    stub = _BBProbe()
+    with app.app_context():
+        monkeypatch.setattr(buildbot_cfg, "home", lambda: tmp_path)
+        _rid, rtid, diid = _fp_env(app, monkeypatch, stub, "jest",
+                                   "jest", "smoke.test.js", tmp_path,
+                                   target_type="ssh")
+        (tmp_path / "wt" / "jest" / "package-lock.json").write_text("{}")
+        rt = db.session.get(RuntimeConnection, rtid)
+        rt.executable_path = "/opt/tc/bin/npx"
+        db.session.commit()
+        di = db.session.get(DiscoveredItem, diid)
+        ex = d.create_execution(
+            "u", None, binding=db.session.get(GitBinding, di.binding_id),
+            run_config={"runtime_id": rtid, "framework": "jest",
+                        "fp_id": di.framework_project_id,
+                        "native_collect": True,
+                        "collect_roots": ["jest"]})
+        d._handle_event(_event_for(ex))
+        spec = json.loads((tmp_path / "run-specs" / f"{ex.id}.json")
+                          .read_text())
+        assert spec["executable"] == "/opt/tc/bin/node"
+        assert spec["deps_argv"][0] == "/opt/tc/bin/npm"
+        assert spec["path_prefix"] == "/opt/tc/bin"
+        assert spec["args"][0] == "../.to_collect.js"
+        assert spec["exec_subdir"] == "src/jest"
+        assert spec["report_rel"] == "proj/src/jest/Reports"

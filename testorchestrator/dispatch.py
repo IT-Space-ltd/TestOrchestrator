@@ -2574,6 +2574,15 @@ def _ingest_native_collection(ex: Execution, report_dir: Path,
         return
     cj = report_dir / "collect.json"
     if not cj.exists():
+        # SSH evidence preserves the remote report path below
+        # proj/src/<framework>/Reports; Buildbot workers upload the
+        # report directory contents at the artifact root. Both layouts
+        # are valid transport representations of the same report.
+        nested = sorted(report_dir.glob(
+            "proj/src/**/Reports/collect.json"))
+        if nested:
+            cj = nested[0]
+    if not cj.exists():
         ex.error_text = (
             "native collection produced no collect.json")[:512]
         return
@@ -3605,17 +3614,21 @@ def _node_exec_args(node_kind: str, browser_val: str, rc, specs,
 
 def _node_npm_paths(runtime: RuntimeConnection, win: bool,
                     native_collect: bool):
-    # npm sits next to npx — an explicit executable_path resolves
-    # the sibling, otherwise PATH does. Native collection runs
-    # the .js collector under `node` directly.
+    # npm and node sit next to npx — an explicit executable_path
+    # resolves the siblings, otherwise PATH does. Native collection
+    # executes the .js collector under node directly, but dependency
+    # preparation must still use the configured toolchain's npm.
+    configured = runtime.executable_path or (
+        "npx.cmd" if win else "npx")
     if native_collect:
-        npx_path = "node"
+        node_name = "node.exe" if win else "node"
+        npx_path = str(Path(configured).with_name(node_name)) \
+            if Path(configured).parent != Path(".") else node_name
     else:
-        npx_path = runtime.executable_path or (
-            "npx.cmd" if win else "npx")
+        npx_path = configured
     npm_name = "npm.cmd" if win else "npm"
-    if Path(npx_path).parent != Path("."):
-        npm = str(Path(npx_path).with_name(npm_name))
+    if Path(configured).parent != Path("."):
+        npm = str(Path(configured).with_name(npm_name))
     else:
         npm = npm_name
     return npx_path, npm
@@ -3707,7 +3720,8 @@ def _node_ssh_spec(ex: Execution, runner: Runner,
     if Path(npx_path).is_absolute() and npx_dir != ".":
         extra["path_prefix"] = npx_dir
     spec_file = buildbot_cfg.write_ssh_run_spec(
-        ex, runner, runtime, node_args, extra=extra)
+        ex, runner, runtime, node_args, extra=extra,
+        executable=npx_path)
     import sys as _sys
     return buildbot_cfg.ssh_exec_spec(
         ex, python=_sys.executable,
@@ -3955,9 +3969,18 @@ def _submit_gtest_collection(ctx, py: str, win: bool, g) -> None:
     # tree-scanning frameworks and are meaningless here
     # (a "." root would be exec'd as a binary).
     exe_items = [e for e in gexes if e]
-    spec = buildbot_cfg.node_exec_spec(
-        ex, py, [TO_COLLECT_PY] + exe_items, posix=not win)
-    _write_local_run_spec(ex, spec)
+    fp_root = _fp_project_root(ctx.rc, ctx.st)
+    subdir = "src" + ("/" + fp_root if fp_root else "")
+    args = [TO_COLLECT_PY] + exe_items
+    _adjust_native_collect_script(args, ctx.rc, fp_root, subdir)
+    if ctx.runner.target_type == "ssh":
+        spec = _python_framework_ssh_spec(
+            ex, ctx.runner, ctx.runtime, args, py, subdir)
+    else:
+        spec = buildbot_cfg.node_exec_spec(
+            ex, py, args, posix=not win,
+            workdir=BUILD + subdir)
+        _write_local_run_spec(ex, spec)
     builder = buildbot_cfg.builder_for(ctx.runner, ctx.slot)
     _submit_buildbot_spec(ctx, spec, builder, " (gtest-collect)")
 

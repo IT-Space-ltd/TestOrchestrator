@@ -1436,3 +1436,77 @@ def test_native_collect_noop_preserves_status(app, tmp_path):
         assert not out.get("error")
         db.session.refresh(fp)
         assert fp.discovery_status == "ok"
+
+
+def test_behave_collect_accepts_runner_banner_and_array_schema(tmp_path):
+    """Current behave writes a USING RUNNER banner before a top-level
+    JSON feature array. Native collection must parse the framework's
+    real output instead of publishing an empty untrusted document."""
+    import os, subprocess, sys
+    from testorchestrator import collectors
+    features = [{
+        "keyword": "Feature", "name": "passing", "tags": [],
+        "location": "features/pass.feature:1", "status": "untested",
+        "elements": [{
+            "type": "scenario", "keyword": "Scenario",
+            "name": "passes", "tags": [],
+            "location": "features/pass.feature:2"}]}]
+    fake = tmp_path / "fakepy" / "behave"
+    fake.mkdir(parents=True)
+    (fake / "__init__.py").write_text("")
+    (fake / "__main__.py").write_text(
+        "import json\n"
+        "print('USING RUNNER: behave.runner:Runner')\n"
+        "print(json.dumps(" + repr(features) + "))\n")
+    work = tmp_path / "work"
+    work.mkdir()
+    script = work / ".to_collect.py"
+    script.write_text(collectors.COLLECT_SCRIPTS["behave"])
+    env = dict(os.environ, PYTHONPATH=str(tmp_path / "fakepy"))
+    subprocess.run([sys.executable, str(script), "features"],
+                   cwd=work, env=env, check=True, timeout=60)
+    doc = json.loads((work / "Reports" / "collect.json").read_text())
+    assert doc["complete"] is True, doc
+    scenario = next(i for i in doc["items"] if i["kind"] == "scenario")
+    assert scenario["path"] == "features/pass.feature"
+    assert scenario["node_id"] == "features/pass.feature:2"
+
+
+def test_robot_collect_paths_are_project_relative(tmp_path):
+    """Robot exposes absolute source paths; collected inventory must
+    remain framework-project-relative so native rows reconcile with
+    statically discovered rows instead of duplicating them."""
+    import os, subprocess, sys
+    from testorchestrator import collectors
+    pkg = tmp_path / "fakerobot" / "robot"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    (pkg / "api.py").write_text(
+        "class _Test:\n"
+        "    name = 'Smoke Passes'\n"
+        "    tags = []\n"
+        "    template = None\n"
+        "    def __init__(self, source):\n"
+        "        self.source = source\n"
+        "class _Suite:\n"
+        "    name = 'Smoke'\n"
+        "    suites = []\n"
+        "    def __init__(self, source):\n"
+        "        self.tests = [_Test(source)]\n"
+        "class TestSuite:\n"
+        "    @staticmethod\n"
+        "    def from_file_system(root):\n"
+        "        import os\n"
+        "        return _Suite(os.path.abspath(root))\n")
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "smoke.robot").write_text("*** Test Cases ***\n")
+    script = work / ".to_collect.py"
+    script.write_text(collectors.COLLECT_SCRIPTS["robot"])
+    env = dict(os.environ, PYTHONPATH=str(tmp_path / "fakerobot"))
+    subprocess.run([sys.executable, str(script), "smoke.robot"],
+                   cwd=work, env=env, check=True, timeout=60)
+    doc = json.loads((work / "Reports" / "collect.json").read_text())
+    case = next(i for i in doc["items"] if i["kind"] == "test")
+    assert case["path"] == "smoke.robot"
+    assert not Path(case["path"]).is_absolute()

@@ -105,6 +105,25 @@
   semantics.
 
 ### Fixed
+- Corrected native framework collection across monorepo and agentless-SSH
+  layouts: Node native collection now executes the collector with the node
+  binary sibling of the configured npx (while dependency preparation uses
+  the sibling npm), SSH node collection passes that node executable to the
+  remote dispatcher instead of invoking the collector through npx, and
+  gTest native collection now runs from the framework project root on both
+  worker and SSH transports so project-relative executable globs resolve.
+- Corrected native-collection report ingestion for agentless SSH evidence:
+  collect.json is now accepted both at the worker artifact root and in the
+  preserved remote `proj/src/<framework>/Reports` layout instead of being
+  reported missing solely because of transport-specific artifact paths.
+- Corrected Behave native collection parsing for current Behave output:
+  the collector accepts the runner banner before the JSON document and the
+  top-level feature-array schema, so valid collections are authoritative
+  instead of empty untrusted inventory.
+- Corrected Robot native collection path identity: Robot's absolute source
+  paths are normalized to framework-project-relative portable paths before
+  inventory reconciliation, preventing duplicate native rows that could not
+  match statically discovered tests.
 - Corrected framework monorepo execution during installed acceptance:
   Node framework dispatch now honors the documented FrameworkProject
   `project_root` when selecting the npm-ci/working directory (while keeping

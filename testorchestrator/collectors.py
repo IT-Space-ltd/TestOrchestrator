@@ -97,8 +97,20 @@ ROBOT_COLLECT = r'''
 """Robot native collector — uses the framework's own suite model
 (TestSuite.from_file_system) so native GWT cases, templates, tags
 and localization are parsed by Robot itself."""
-import json, sys
+import json, os, sys
 from pathlib import Path
+
+
+def _rel_source(path):
+    """Robot exposes absolute source paths; inventory is rooted at the
+    framework project working directory and uses portable separators."""
+    if not path:
+        return ""
+    try:
+        rel = os.path.relpath(str(path), os.getcwd())
+    except (OSError, ValueError):
+        rel = str(path)
+    return rel.replace(os.sep, "/")
 
 
 def _walk(suite, parent=""):
@@ -110,7 +122,7 @@ def _walk(suite, parent=""):
                     "with the template keyword; data rows are not "
                     "separate executable tests")
         yield {
-            "kind": "test", "path": str(t.source or ""),
+            "kind": "test", "path": _rel_source(t.source),
             "name": t.name,
             "node_id": t.name,      # --test 'name' in this suite
             "granularity": "test", "parent": suite.name,
@@ -185,9 +197,19 @@ def main():
     items = []
     warnings = []
     try:
-        doc = json.loads(out.stdout or "{}")
-        for feat in doc.get("elements", []) or doc.get(
-                "features", []) or []:
+        # behave may print a runner banner ("USING RUNNER: ...")
+        # before the JSON document on stdout. Parse from the first
+        # JSON delimiter; the document itself is a feature array on
+        # current behave versions (older versions used an object).
+        text = out.stdout or ""
+        start = min([pos for pos in (text.find("["), text.find("{"))
+                     if pos >= 0], default=-1)
+        if start < 0:
+            raise ValueError("no JSON document in behave output")
+        doc = json.loads(text[start:] or "{}")
+        features = doc if isinstance(doc, list) else (
+            doc.get("elements", []) or doc.get("features", []) or [])
+        for feat in features:
             loc = feat.get("location", "")
             fpath = loc.split(":")[0]
             items.append({
@@ -197,7 +219,8 @@ def main():
                 "parent": "", "tags": feat.get("tags", []),
                 "warnings": ""})
             for el in feat.get("elements", []):
-                if el.get("keyword", "") not in (
+                if el.get("type") not in ("scenario", "scenario_outline") \
+                        and el.get("keyword", "") not in (
                         "Scenario", "Scenario Outline"):
                     continue
                 line = (el.get("location") or "").split(":")
