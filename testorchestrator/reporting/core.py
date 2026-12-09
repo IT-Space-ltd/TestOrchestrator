@@ -87,7 +87,7 @@ def refresh_report_status(ex: Execution) -> str:
     return ex.report_status
 
 
-def refresh_failed(ex: Execution, exc: Exception) -> None:
+def refresh_failed(ex: Execution, _exc: Exception) -> None:
     ex.report_status = "failed"
     ex.report_path = ""
     db.session.commit()

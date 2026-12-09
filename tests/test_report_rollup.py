@@ -100,7 +100,7 @@ def test_parent_final_includes_same_project_unit_results(app):
 def _trend(user, filters, rollup_allowed):
     if not rollup_allowed:
         from unittest.mock import patch
-        with patch.object(queries, "_rollup_compatible", lambda f: False):
+        with patch.object(queries, "_rollup_compatible", return_value=False):
             return queries.trend_report(user, filters)
     return queries.trend_report(user, filters)
 

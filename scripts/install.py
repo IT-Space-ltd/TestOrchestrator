@@ -540,7 +540,7 @@ def _stage_web_unit(config: Path, payload: Path, data: Path) -> None:
     (config / "testorchestrator-web.service").write_text(text)
 
 
-def _enabled_units(args) -> tuple:
+def _enabled_units(_args) -> tuple:
     """The shipped unit set: web + dispatch worker + buildbot
     master/local/ssh workers."""
     return UNITS + BB_UNITS
@@ -634,9 +634,9 @@ def readiness_check(args) -> str:
                 return f"app returned {r.status} on 18080"
     except Exception as exc:
         return f"app not answering on 18080: {exc}"
-    ctx = ssl.create_default_context()
-    ctx.check_hostname = False  # NOSONAR — localhost readiness probe must accept the install's self-signed certificate
-    ctx.verify_mode = ssl.CERT_NONE     # NOSONAR — readiness only; configured trust is validated separately
+    local_ca = Path(args.data) / "certs" / "local-ca.pem"
+    ctx = ssl.create_default_context(
+        cafile=str(local_ca)) if local_ca.is_file() else ssl.create_default_context()
     url = f"https://localhost:{args.https_port}/login" \
         if args.https_port != 443 else "https://localhost/login"
     try:

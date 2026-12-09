@@ -403,7 +403,7 @@ def _apply_removal_policy(rows, sha: str) -> dict:
     return out
 
 
-def _reconcile_scope(binding, scope_rows, new_items, sha: str,
+def _reconcile_scope(_binding, scope_rows, new_items, sha: str,
                      key_fields) -> dict:
     """Key-based reconciliation within one discovery scope: unchanged
     rows keep their id (collection references survive), new rows are

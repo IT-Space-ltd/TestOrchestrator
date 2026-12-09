@@ -31,7 +31,7 @@ _SNAPSHOT_KEYS = (
 )
 
 
-def apply_config(app, settings: dict) -> dict:
+def apply_config(_app, settings: dict) -> dict:
     """Record the new network configuration as applied.
 
     Returns a result dict for the UI/audit log. ``restart_required``
@@ -64,7 +64,7 @@ def apply_config(app, settings: dict) -> dict:
     }
 
 
-def rollback_config(app) -> dict:
+def rollback_config(_app) -> dict:
     """Restore the last known good snapshot — takes effect on the next
     service start, same as any other network change."""
     prev = settings_mod.get("previous_good_config") or {}

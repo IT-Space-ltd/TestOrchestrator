@@ -428,7 +428,7 @@ def _canonical_value(value, column_type) -> str:
     return "val:" + str(value)
 
 
-def _table_content_hash(conn, table, dialect: str) -> str:
+def _table_content_hash(conn, table, _dialect: str) -> str:
     """Order-independent-of-insert-order, deterministic content hash of one
     table: rows sorted by primary key, values canonically serialized by
     target column type. Any single-cell difference changes the hash."""
@@ -467,7 +467,7 @@ def _table_content_hash(conn, table, dialect: str) -> str:
     return h.hexdigest()
 
 
-def content_integrity_check(app, uri: str, tables: list | None = None) -> dict:
+def content_integrity_check(_app, uri: str, tables: list | None = None) -> dict:
     """Compare per-table content hashes between the frozen SQLite source
     and the PostgreSQL target. This is the content-level integrity proof
     row counts cannot provide: identical counts say nothing about cell

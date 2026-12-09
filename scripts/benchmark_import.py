@@ -85,7 +85,7 @@ def kre_files(suite="TS_A", ts="2026-11-10T09:30:00", n_cases=5,
     return out
 
 
-def seed_history(app, project_id, n, stamped_frac=1.0, tmp_path=None):
+def seed_history(_app, project_id, n, stamped_frac=1.0, tmp_path=None):
     """Create n past executions in the project; stamped_frac of them
     carry run_uuid+content_hash, the rest are legacy-unstamped rows
     with real report dirs + junit artifacts."""
@@ -127,7 +127,7 @@ def seed_history(app, project_id, n, stamped_frac=1.0, tmp_path=None):
     db.session.commit()
 
 
-def preview_one(app, project_id, binding_id, result_dir="Reports"):
+def preview_one(_app, project_id, binding_id, result_dir="Reports"):
     from testorchestrator import importer
     from testorchestrator.execution import GitBinding, Project
     from testorchestrator.extensions import db

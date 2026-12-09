@@ -2210,7 +2210,7 @@ def _native_collect_targets(fp) -> list:
 
 # ---------- Results & Artifacts storage (M9–M11) ----------
 
-def _store_form_fields(project_id, existing_ref: str = ""):
+def _store_form_fields(_project_id, existing_ref: str = ""):
     """Parse the Add-Storage form. Only fields relevant to the
     selected kind/provider are read — hidden incompatible settings
     are never persisted even if submitted (§Storage UI 9).

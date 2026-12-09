@@ -415,7 +415,7 @@ def _bar_extents(series, stacked):
     return vals
 
 
-def _render_bars(img, draw, traces, layout, plot):
+def _render_bars(_img, draw, traces, layout, plot):
     left, right, top, bottom = plot
     horizontal, cats, series = _prepare_bar_data(traces)
     if not cats or not series:
@@ -497,7 +497,7 @@ def _render_bars(img, draw, traces, layout, plot):
     return True
 
 
-def _render_scatter(img, draw, traces, layout, plot):
+def _render_scatter(_img, draw, traces, layout, plot):
     left, right, top, bottom = plot
     first = traces[0]
     cats = [str(c) for c in (first.get("x") or [])]
@@ -626,7 +626,7 @@ def _contrast_text(color):
     return "#111827" if luminance > 0.58 else "#ffffff"
 
 
-def _render_heatmap(img, draw, trace, layout, plot):
+def _render_heatmap(_img, draw, trace, _layout, plot):
     left, right, top, bottom = plot
     zrows = trace.get("z") or []
     if not zrows:
@@ -733,7 +733,7 @@ def _quartiles(values):
             "values": vals}
 
 
-def _render_box(img, draw, traces, layout, plot):
+def _render_box(_img, draw, traces, layout, plot):
     left, right, top, bottom = plot
     boxes = []
     values = []

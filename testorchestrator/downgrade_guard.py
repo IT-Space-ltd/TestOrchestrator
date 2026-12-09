@@ -55,12 +55,14 @@ def _payload_chain(migrations_dir) -> tuple:
         except OSError:
             continue
         rev = re.search(r"^revision\s*=\s*['\"](\w+)['\"]", body, re.M)
-        down = re.search(r"^down_revision\s*=\s*([^\r\n]+)$", body, re.M)
+        down_line = next(
+            (ln.strip() for ln in body.splitlines()
+             if ln.strip().startswith("down_revision")), "")
         if not rev:
             continue
         downs = []
-        if down:
-            d = down.group(1).strip()
+        if down_line:
+            d = down_line.split("=", 1)[1].strip()
             if d.startswith(("(", "[")):
                 downs = re.findall(r"['\"](\w+)['\"]", d)
             elif d not in ("None", ""):

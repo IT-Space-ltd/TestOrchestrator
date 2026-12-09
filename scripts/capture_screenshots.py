@@ -22,6 +22,7 @@ alt text target, capture time. The coverage gate reads it.
 """
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -50,9 +51,10 @@ def release_sha(base_url):
     the status API if reachable, else empty (recorded as unknown)."""
     import urllib.request
     import ssl
-    ctx = ssl.create_default_context()
-    ctx.check_hostname = False  # NOSONAR — documentation capture targets temporary self-signed instances
-    ctx.verify_mode = ssl.CERT_NONE  # NOSONAR — documentation capture targets temporary self-signed instances
+    cert_dir = Path(os.environ.get("TO_CERT_DIR", "instance/certs"))
+    local_ca = cert_dir / "local-ca.pem"
+    ctx = ssl.create_default_context(
+        cafile=str(local_ca)) if local_ca.is_file() else ssl.create_default_context()
     try:
         with urllib.request.urlopen(
                 base_url.rstrip("/") + "/api/v1/system/release",
@@ -64,7 +66,7 @@ def release_sha(base_url):
 
 # Capture plan: (file, path, viewport, wait_for, notes). Extended as
 # chapters are written — one entry per referenced screenshot.
-def plan(base):
+def plan(_base):
     P = []
     def add(name, path, note="", vw=(1280, 900), wait="networkidle"):
         P.append({"file": f"shots/{name}", "path": path, "viewport": vw,

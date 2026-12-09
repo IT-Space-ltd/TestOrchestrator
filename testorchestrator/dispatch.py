@@ -2155,7 +2155,7 @@ def _lic_dir_home() -> str:
     return str(Path.home() / ".katalon" / "license")
 
 
-def _install_licenses_local(runtime: RuntimeConnection,
+def _install_licenses_local(_runtime: RuntimeConnection,
                             items: list) -> list:
     """Install managed .lic bodies into ~/.katalon/license on the
     controller host (local target) — the same to-<sha>.lic ownership

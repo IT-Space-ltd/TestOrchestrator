@@ -19,7 +19,7 @@ SECTIONS = ("*** test cases ***", "*** tasks ***",
 GWT = ("given ", "when ", "then ", "and ", "but ")
 
 
-def _parse_robot(text, rel, res):
+def _parse_robot(text, _rel, _res):
     """Yield (name, line, tags, templated, gwt) per test."""
     in_tests = False
     cur = None

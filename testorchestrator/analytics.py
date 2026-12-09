@@ -138,7 +138,7 @@ def resolve_logical_runs(executions: list) -> list:
     return runs
 
 
-def _visible_executions(user, days: int):
+def _visible_executions(user, _days: int):
     """Executions in the user's visible projects (same scope as the
     Executions list — project_allowed, never post-filtered)."""
     from .execution import Project as _P

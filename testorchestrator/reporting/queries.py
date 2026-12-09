@@ -1109,7 +1109,7 @@ def traceability_csv(report):
     return out.getvalue()
 
 
-def audit_compliance_report(user, filters, tz=None):
+def audit_compliance_report(_user, filters, tz=None):
     """Admin-only audit/compliance summary and bounded event rows.
 
     Event-type aggregates are computed in SQL over the full selected window;

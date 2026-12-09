@@ -174,7 +174,7 @@ class GenerationOverflowError(Exception):
     loudly rather than emitting a silently truncated file."""
 
 
-def csv_lines(kind: str, q, cutoff, hard_limit=None, tz_name="UTC"):
+def csv_lines(kind: str, q, _cutoff, hard_limit=None, tz_name="UTC"):
     """Yield CSV text — header first, then one chunk per row batch.
     Caller passes a query already ordered + selection-bounded.
     ``hard_limit`` re-enforces the row cap during generation (the
@@ -244,7 +244,7 @@ def stream_csv(app, kind: str, filters: dict, cutoff, max_id: int,
     return gen()
 
 
-def stream_jsonl(app, kind: str, filters: dict, cutoff, max_id: int):
+def stream_jsonl(app, kind: str, filters: dict, _cutoff, max_id: int):
     def gen():
         with app.app_context():
             from . import logschema

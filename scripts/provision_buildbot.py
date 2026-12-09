@@ -59,7 +59,7 @@ def _existing_passwords(secrets_path: Path) -> dict:
                 "worker_passwords": {}}
 
 
-def _unit(name: str, desc: str, exec_cmd: str,
+def _unit(_name: str, desc: str, exec_cmd: str,
           workdir: Path, env: dict = None, user: str = "") -> str:
     lines = [f"[Unit]\nDescription={desc}\nAfter=network.target\n",
              "[Service]\nType=simple\n"]

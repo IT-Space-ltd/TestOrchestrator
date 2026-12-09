@@ -36,7 +36,7 @@ def probe_write_access(repo) -> dict:
 
 def _test_iface(repo):  # test shim: FakeRepo.write() takes no ref arg
     class W:
-        def write(self, ref, token): return repo.write(token)
-        def read(self, ref): return repo.read()
-        def delete(self, ref): return repo.delete()
+        def write(self, _ref, token): return repo.write(token)
+        def read(self, _ref): return repo.read()
+        def delete(self, _ref): return repo.delete()
     return W()

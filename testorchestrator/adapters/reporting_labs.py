@@ -36,7 +36,7 @@ def _stem_tokens(stem: str) -> set:
 
 
 
-def _case_attachments(ex: Execution, root: Path) -> dict:
+def _case_attachments(ex: Execution, _root: Path) -> dict:
     """Artifact -> test_result mapping. Authoritative `result_id` wins
     when populated. The filename heuristic is an explicitly LIMITED
     fallback: attach only when the artifact stem contains the case name

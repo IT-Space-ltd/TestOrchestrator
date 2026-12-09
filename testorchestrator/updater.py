@@ -125,7 +125,7 @@ def _prune_backups(target_dir: Path) -> int:
     return removed
 
 
-def apply_update(app, bundle_dir: Path, payload_dir: Path,
+def apply_update(app, bundle_dir: Path, _payload_dir: Path,
                  pubkey_path: Path, stage_dir: Path) -> dict:
     """Preflight -> backup -> stage -> health check. Migration applies on
     next service start via `flask db upgrade` in the service unit."""
@@ -191,7 +191,7 @@ def drain(timeout_s: int = 120) -> bool:
     return False
 
 
-def health_check(app, timeout_s: int = 30) -> bool:
+def health_check(app, _timeout_s: int = 30) -> bool:
     """Post-apply health: DB reachable + release metadata present."""
     try:
         db.session.execute(db.text("SELECT 1"))
@@ -288,7 +288,7 @@ def recover(backup_tar: Path, target_dir: Path) -> dict:
             "members": len(names)}
 
 
-def resume_from_checkpoint(app) -> dict:
+def resume_from_checkpoint(_app) -> dict:
     """Resume a recorded update checkpoint (§14)."""
     cp = settings_mod.get("update_checkpoint") or {}
     if not cp:

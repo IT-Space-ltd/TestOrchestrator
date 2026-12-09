@@ -28,7 +28,6 @@ bail, insecure, developer_mode (requires explicit approval —
 developer mode widens script capabilities; safe sandbox is the
 default), module_cache (never enabled by default).
 """
-import json
 import re
 from .base import (Item, Result, glob_match, iter_files,
                    read_text_bounded, rel_posix, setting)
@@ -37,12 +36,19 @@ KIND = "bruno"
 _ROOT_MARKERS = ("bruno.json", "opencollection.yml")
 _REQ_EXT = (".bru",)
 _YAML_REQ_KEYS = ("type:", "request:", "name:")   # opencollection
-_META_NAME = re.compile(r'^\s*name:\s*([^\r\n]+)$', re.M)
-_META_TYPE = re.compile(r'^\s*type:\s*([^\r\n]+)$', re.M)
 _TAGS_RE = re.compile(r'^\s*tags?\s*:\s*\[?([^\]\n]*)', re.M)
 _SCRIPT_RE = re.compile(
     r'^\s*(script(?::[\w-]+)?|tests|assert|vars(?::[\w-]+)?)\s*{',
     re.M)
+
+
+def _meta_value(text, key):
+    prefix = key + ":"
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith(prefix):
+            return stripped[len(prefix):].strip()
+    return ""
 
 
 def _collection_roots(base, configured, warnings):
@@ -79,12 +85,12 @@ def _bru_request_meta(text):
     """Name/type/tags/script-presence from a .bru file — the meta
     block is what bru displays; blocks like script:* / tests /
     assert mean repository code runs at execution."""
-    name = _META_NAME.search(text)
-    rtype = _META_TYPE.search(text)
+    name = _meta_value(text, "name")
+    rtype = _meta_value(text, "type")
     tags = _TAGS_RE.search(text)
     script = bool(_SCRIPT_RE.search(text))
-    return (name.group(1).strip() if name else "",
-            rtype.group(1).strip() if rtype else "",
+    return (name,
+            rtype,
             [t.strip() for t in tags.group(1).split(",")
              if t.strip()] if tags else [],
             script)
@@ -96,10 +102,10 @@ def _yaml_request(text):
     head = text[:2000]
     if not any(k in head for k in _YAML_REQ_KEYS):
         return None
-    name = _META_NAME.search(text)
-    rtype = _META_TYPE.search(text)
-    return (name.group(1).strip() if name else "",
-            rtype.group(1).strip() if rtype else "")
+    name = _meta_value(text, "name")
+    rtype = _meta_value(text, "type")
+    return (name,
+            rtype)
 
 
 def parse(ctx) -> Result:

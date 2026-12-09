@@ -140,7 +140,7 @@ def _worker_secret(runner: Runner) -> str:
             if runner.bb_credential_ref else "")
 
 
-def write_targets_config(app=None) -> dict:
+def write_targets_config(_app=None) -> dict:
     """Enumerate portal targets -> targets.json + secrets.json. Called
     after every target create/edit/enable/disable/remove."""
     targets, workers = [], {}

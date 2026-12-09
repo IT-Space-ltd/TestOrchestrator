@@ -16,6 +16,7 @@ flask CLI, no venv. install.sh and systemd units call `toctl`.
 import argparse
 import os
 import sys
+from pathlib import Path
 
 
 def _app():
@@ -271,7 +272,6 @@ def _run_toctl(cmd: list, env: dict, timeout: int = 900):
     at the CHILD's import time (module constants bind at import).
     Frozen: sys.executable IS toctl. Source: python toctl.py."""
     import subprocess
-    from pathlib import Path
     if getattr(sys, "frozen", False):
         argv = [sys.executable, *cmd]
     else:
