@@ -26,7 +26,7 @@ Engineering boundaries:
 KIND = "bruno"
 
 
-def build_args(collection_root: str, paths=(), recurse: bool = False,
+def build_args(collection_root: str, paths=(), recurse: bool = False,  # NOSONAR — mirrors the Bruno CLI option surface
                environment: str = "", environment_file: str = "",
                global_environment: str = "",
                workspace_path: str = "",

@@ -36,11 +36,11 @@ def _runtime(rt_id="rt1", runner_id="rn1", ref="k"):
         executable_path="/x", credential_ref=ref, runtime_kind="kre")
 
 
-def test_scope_default_deny_and_grant_match(tmp_path):
+def test_scope_default_deny_and_grant_match(tmp_path, monkeypatch):
     app = _app(tmp_path)
     with app.app_context():
         db.create_all()
-        os.environ["TO_SECRET_KEY_FILE"] = str(tmp_path / "s.key")
+        monkeypatch.setenv('TO_SECRET_KEY_FILE', str(tmp_path / "s.key"))
         store_secret(app, "k", "runtime", "v")
         assert not scope_allows("k", project_id="p1", runtime_id="rt1")
         update_secret_scope("k", {
@@ -55,11 +55,11 @@ def test_scope_default_deny_and_grant_match(tmp_path):
                                 runtime_id="rt2", runner_id="rn1")
 
 
-def test_pending_never_bypasses(tmp_path):
+def test_pending_never_bypasses(tmp_path, monkeypatch):
     app = _app(tmp_path)
     with app.app_context():
         db.create_all()
-        os.environ["TO_SECRET_KEY_FILE"] = str(tmp_path / "s.key")
+        monkeypatch.setenv('TO_SECRET_KEY_FILE', str(tmp_path / "s.key"))
         store_secret(app, "k", "runtime", "v")
         record_pending_association("k", "rt9", "rn1")
         record_pending_association("k", "rt9", "rn1")  # idempotent
@@ -69,12 +69,12 @@ def test_pending_never_bypasses(tmp_path):
         assert not scope_allows("k", runtime_id="rt9", runner_id="rn1")
 
 
-def test_dispatch_denies_unscoped(tmp_path):
+def test_dispatch_denies_unscoped(tmp_path, monkeypatch):
     app = _app(tmp_path)
     with app.app_context():
         db.create_all()
         mark_setup_complete()
-        os.environ["TO_SECRET_KEY_FILE"] = str(tmp_path / "s.key")
+        monkeypatch.setenv('TO_SECRET_KEY_FILE', str(tmp_path / "s.key"))
         store_secret(app, "k", "runtime", "v")
         rt = _runtime()
         db.session.add(Runner(id="rn1", name="r"))

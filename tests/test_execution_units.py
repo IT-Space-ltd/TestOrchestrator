@@ -882,7 +882,7 @@ def test_queue_deadline_expires_to_failed(app):
         assert "deadline" in ex.error_text
 
 
-def test_redrive_fifo_order(app):
+def test_redrive_fifo_order(app, monkeypatch):
     """Queued executions are redriven oldest-first — deterministic
     fair ordering, not arbitrary DB order."""
     sid = _env(app)
@@ -891,13 +891,9 @@ def test_redrive_fifo_order(app):
             "u", db.session.get(Suite, sid), source_sha="x",
             run_config={}) for _ in range(3)]
         calls = []
-        orig = dispatch._buildbot_assign_and_submit
-        dispatch._buildbot_assign_and_submit = \
-            lambda e: calls.append(e.id)
-        try:
-            dispatch._redrive_queued_remote()
-        finally:
-            dispatch._buildbot_assign_and_submit = orig
+        monkeypatch.setattr(dispatch, "_buildbot_assign_and_submit",
+                            lambda e: calls.append(e.id))
+        dispatch._redrive_queued_remote()
         assert calls == [e.id for e in exs]
 
 

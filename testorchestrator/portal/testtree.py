@@ -152,16 +152,16 @@ def build_tree(items, last_results):
             "stale": total_stale}
 
 
-def rollup_last_results(db, Execution, project_id):
+def rollup_last_results(db, execution_model, project_id):
     """ONE rollup query — latest finished execution per source item.
     Returns {source_item_id: {"outcome", "finished_at", "state"}}."""
     rows = (db.session.query(
-        Execution.source_item_id, Execution.outcome, Execution.state,
-        Execution.finished_at)
-        .filter(Execution.project_id == project_id,
-                Execution.source_item_id.isnot(None),
-                Execution.finished_at.isnot(None))
-        .order_by(Execution.finished_at.desc()).all())
+        execution_model.source_item_id, execution_model.outcome,
+        execution_model.state, execution_model.finished_at)
+        .filter(execution_model.project_id == project_id,
+                execution_model.source_item_id.isnot(None),
+                execution_model.finished_at.isnot(None))
+        .order_by(execution_model.finished_at.desc()).all())
     out = {}
     for item_id, outcome, state, fin in rows:
         if item_id in out:          # rows are newest-first

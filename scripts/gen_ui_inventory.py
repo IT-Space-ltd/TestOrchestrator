@@ -15,6 +15,14 @@ REPO = Path(__file__).resolve().parent.parent
 TPL = REPO / "testorchestrator" / "templates"
 
 
+def _input_type(tag, typ):
+    if typ:
+        return typ.group(1)
+    if tag == "textarea":
+        return "textarea"
+    return "text"
+
+
 def scan_template(path: Path):
     src = path.read_text(encoding="utf-8", errors="replace")
     rel = str(path.relative_to(TPL))
@@ -22,17 +30,17 @@ def scan_template(path: Path):
              "links": []}
     # input / textarea fields
     for m in re.finditer(
-            r'<(input|textarea)\b[^>]*?name="([^"]+)"[^>]*>', src):
+            r'<(input|textarea)\b[^>]*?name="([^"]+)"[^>]*>', src):  # NOSONAR — bounded trusted templates
         tag = m.group(0)
         typ = re.search(r'type="([^"]+)"', tag)
         entry["fields"].append({
             "name": m.group(2),
-            "type": typ.group(1) if typ else ("textarea" if m.group(1) == "textarea" else "text"),
+            "type": _input_type(m.group(1), typ),
         })
     # select elements + their static options
-    for m in re.finditer(r'<select\b[^>]*?name="([^"]+)"[^>]*>(.*?)</select>',
+    for m in re.finditer(r'<select\b[^>]*?name="([^"]+)"[^>]*>(.*?)</select>',  # NOSONAR — bounded trusted templates
                          src, re.S):
-        opts = re.findall(r'<option\b[^>]*?value="([^"]*)"[^>]*>(.*?)</option>',
+        opts = re.findall(r'<option\b[^>]*?value="([^"]*)"[^>]*>(.*?)</option>',  # NOSONAR — bounded trusted templates
                           m.group(2), re.S)
         entry["selects"].append({
             "name": m.group(1),

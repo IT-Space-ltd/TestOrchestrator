@@ -52,12 +52,12 @@ def _err_kind(fn):
         return f"{type(exc).__name__}:{exc}"
 
 
-def test_listing_never_discloses_material(app):
+def test_listing_never_discloses_material(app, monkeypatch):
     """Secrets listing (API + admin page) exposes names/kinds/scope —
     never ciphertext or plaintext."""
     with app.app_context():
-        os.environ["TO_SECRET_KEY_FILE"] = os.path.join(
-            app.instance_path, "s.key")
+        monkeypatch.setenv('TO_SECRET_KEY_FILE', os.path.join(
+            app.instance_path, "s.key"))
         store_secret(app, "k-vis", "runtime", "SYNTHETIC-VALUE-99")
         meta = list_secret_meta()
         assert any(m["name"] == "k-vis" for m in meta)
@@ -68,12 +68,12 @@ def test_listing_never_discloses_material(app):
         assert not any("encrypted" in m or "value" in m for m in meta)
 
 
-def test_forged_reference_denials(app):
+def test_forged_reference_denials(app, monkeypatch):
     """Forged/unusable refs deny as config before any decryption:
     nonexistent name, wrong-kind secret."""
     with app.app_context():
-        os.environ["TO_SECRET_KEY_FILE"] = os.path.join(
-            app.instance_path, "s.key")
+        monkeypatch.setenv('TO_SECRET_KEY_FILE', os.path.join(
+            app.instance_path, "s.key"))
         db.session.add(_runtime(ref="no-such"))
         db.session.add(_runtime(rt_id="rt2", ref="bb"))
         store_secret(app, "bb", "buildbot", "x", internal=True)
@@ -86,12 +86,12 @@ def test_forged_reference_denials(app):
                 db.session.get(RuntimeConnection, "rt2")))
 
 
-def test_project_restriction_effective_not_copied(app):
+def test_project_restriction_effective_not_copied(app, monkeypatch):
     """A grant carrying project_ids actually denies other projects —
     migrated allowed_projects restrictions remain *effective*."""
     with app.app_context():
-        os.environ["TO_SECRET_KEY_FILE"] = os.path.join(
-            app.instance_path, "s.key")
+        monkeypatch.setenv('TO_SECRET_KEY_FILE', os.path.join(
+            app.instance_path, "s.key"))
         db.session.add(_runtime())
         store_secret(app, "k", "runtime", "v")
         update_secret_scope("k", {
@@ -106,11 +106,11 @@ def test_project_restriction_effective_not_copied(app):
         assert "credential-scope" in err
 
 
-def test_runner_restriction_effective(app):
+def test_runner_restriction_effective(app, monkeypatch):
     """Grant runner_ids binds the credential to that runner only."""
     with app.app_context():
-        os.environ["TO_SECRET_KEY_FILE"] = os.path.join(
-            app.instance_path, "s.key")
+        monkeypatch.setenv('TO_SECRET_KEY_FILE', os.path.join(
+            app.instance_path, "s.key"))
         db.session.add(_runtime())
         db.session.add(_runtime(rt_id="rt2", runner_id="rn-other"))
         store_secret(app, "k", "runtime", "v")
@@ -126,12 +126,12 @@ def test_runner_restriction_effective(app):
                 db.session.get(RuntimeConnection, "rt2")))
 
 
-def test_claim_time_revocation(app):
+def test_claim_time_revocation(app, monkeypatch):
     """Revoking the grant denies the NEXT resolve — enforcement is
     re-evaluated at claim time, not cached."""
     with app.app_context():
-        os.environ["TO_SECRET_KEY_FILE"] = os.path.join(
-            app.instance_path, "s.key")
+        monkeypatch.setenv('TO_SECRET_KEY_FILE', os.path.join(
+            app.instance_path, "s.key"))
         db.session.add(_runtime())
         store_secret(app, "k", "runtime", "v")
         update_secret_scope("k", {
@@ -146,13 +146,13 @@ def test_claim_time_revocation(app):
             lambda: _resolve_runtime_secret(rt))
 
 
-def test_denial_before_decryption(app):
+def test_denial_before_decryption(app, monkeypatch):
     """Scope denial precedes decryption: a corrupt ciphertext on a
     denied secret still reports credential-scope (not a decrypt
     failure) — delivery/decryption never happens after denial."""
     with app.app_context():
-        os.environ["TO_SECRET_KEY_FILE"] = os.path.join(
-            app.instance_path, "s.key")
+        monkeypatch.setenv('TO_SECRET_KEY_FILE', os.path.join(
+            app.instance_path, "s.key"))
         db.session.add(_runtime())
         store_secret(app, "k", "runtime", "v")
         row = SecretRef.query.filter_by(name="k").first()
@@ -172,12 +172,12 @@ def test_denial_before_decryption(app):
         assert "credential-scope" not in err
 
 
-def test_pending_association_never_grants(app):
+def test_pending_association_never_grants(app, monkeypatch):
     """Recording a pending association (the association-time action)
     does NOT authorize use — denial stands until an admin grant."""
     with app.app_context():
-        os.environ["TO_SECRET_KEY_FILE"] = os.path.join(
-            app.instance_path, "s.key")
+        monkeypatch.setenv('TO_SECRET_KEY_FILE', os.path.join(
+            app.instance_path, "s.key"))
         db.session.add(_runtime())
         store_secret(app, "k", "runtime", "v")
         db.session.commit()
@@ -189,13 +189,13 @@ def test_pending_association_never_grants(app):
                                 runner_id="rn1")
 
 
-def test_manual_runtime_create_records_pending(client, app):
+def test_manual_runtime_create_records_pending(client, app, monkeypatch):
     """Manual creation path: saving a credential_ref on a runtime
     records a pending association — never an implicit grant."""
     login(client, "admin")
     with app.app_context():
-        os.environ["TO_SECRET_KEY_FILE"] = os.path.join(
-            app.instance_path, "s.key")
+        monkeypatch.setenv('TO_SECRET_KEY_FILE', os.path.join(
+            app.instance_path, "s.key"))
         store_secret(app, "k-man", "runtime", "v")
         r = Runner(name="loc", connection_mode="local",
                    os_arch="local", max_slots=4)
@@ -221,13 +221,13 @@ def test_manual_runtime_create_records_pending(client, app):
             lambda: _resolve_runtime_secret(rt))
 
 
-def test_runtime_edit_records_pending(client, app):
+def test_runtime_edit_records_pending(client, app, monkeypatch):
     """Runtime edit path (third save site): assigning a credential_ref
     to an existing runtime records pending, not a grant."""
     login(client, "admin")
     with app.app_context():
-        os.environ["TO_SECRET_KEY_FILE"] = os.path.join(
-            app.instance_path, "s.key")
+        monkeypatch.setenv('TO_SECRET_KEY_FILE', os.path.join(
+            app.instance_path, "s.key"))
         store_secret(app, "k-edit", "runtime", "v")
         db.session.add(_runtime(ref=""))
         db.session.commit()
@@ -245,13 +245,13 @@ def test_runtime_edit_records_pending(client, app):
         assert scope["grants"] == []
 
 
-def test_scope_edit_route_audits_and_role_gates(client, app):
+def test_scope_edit_route_audits_and_role_gates(client, app, monkeypatch):
     """Admin scope edit is audited; non-admin roles are denied; saving
     clears the migration-review flag."""
     login(client, "admin")
     with app.app_context():
-        os.environ["TO_SECRET_KEY_FILE"] = os.path.join(
-            app.instance_path, "s.key")
+        monkeypatch.setenv('TO_SECRET_KEY_FILE', os.path.join(
+            app.instance_path, "s.key"))
         store_secret(app, "k-scope", "runtime", "v")
         row = SecretRef.query.filter_by(name="k-scope").first()
         row.migration_pending = True
@@ -281,13 +281,13 @@ def test_scope_edit_route_audits_and_role_gates(client, app):
         assert scope_allows("k-scope", project_id="p1")  # unchanged
 
 
-def test_secrets_page_renders_names_only(client, app):
+def test_secrets_page_renders_names_only(client, app, monkeypatch):
     """GET /secrets (admin) lists names/kinds — the page body never
     embeds ciphertext or plaintext material."""
     login(client, "admin")
     with app.app_context():
-        os.environ["TO_SECRET_KEY_FILE"] = os.path.join(
-            app.instance_path, "s.key")
+        monkeypatch.setenv('TO_SECRET_KEY_FILE', os.path.join(
+            app.instance_path, "s.key"))
         store_secret(app, "k-page", "runtime", "SYNTHETIC-PAGE-77")
         enc = SecretRef.query.filter_by(
             name="k-page").first().encrypted
@@ -299,11 +299,11 @@ def test_secrets_page_renders_names_only(client, app):
     assert enc.decode() not in body
 
 
-def test_invalid_secret_kind_visible_rejection_no_persistence(client, app):
+def test_invalid_secret_kind_visible_rejection_no_persistence(client, app, monkeypatch):
     login(client, "admin")
     with app.app_context():
-        os.environ["TO_SECRET_KEY_FILE"] = os.path.join(
-            app.instance_path, "s.key")
+        monkeypatch.setenv('TO_SECRET_KEY_FILE', os.path.join(
+            app.instance_path, "s.key"))
     secret_value = "SYNTHETIC-INVALID-KIND-123"
     resp = client.post("/system/secrets", data={
         "name": "bad-kind", "kind": "generic",

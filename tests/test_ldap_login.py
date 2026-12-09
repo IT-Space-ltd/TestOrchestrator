@@ -181,7 +181,7 @@ def test_imported_user_login_lands_on_imported_account(client, provider, app):
         assert user.assigned_project_ids() == [proj.id]
 
 
-def test_directory_username_change_does_not_transfer_or_duplicate(client, provider, app):
+def test_directory_username_change_does_not_transfer_or_duplicate(client, provider, app, monkeypatch):
     """Stable subject unchanged + renamed username: the SAME account keeps
     working — identity is the subject, never the username."""
     with app.app_context():
@@ -193,7 +193,7 @@ def test_directory_username_change_does_not_transfer_or_duplicate(client, provid
         # directory admin renames the user; subject is stable
         rec = make_directory()["alice"]
         rec["sAMAccountName"] = "alice-renamed"
-        FakeConn.directory = {"alice-renamed": rec}
+        monkeypatch.setattr(FakeConn, "directory", {"alice-renamed": rec})
         r = _ldap_login(client, provider, username="alice-renamed")
         assert r.status_code == 200
         # no duplicate, no new account — still exactly one user row for alice
@@ -219,8 +219,8 @@ def test_empty_password_refused_before_bind(client, provider):
     assert not any(b[0] and b[0].startswith("cn=") for b in FakeConn.binds)
 
 
-def test_unknown_user_not_duplicated_after_failed_login(client, provider, app):
-    FakeConn.directory = {}
+def test_unknown_user_not_duplicated_after_failed_login(client, provider, app, monkeypatch):
+    monkeypatch.setattr(FakeConn, "directory", {})
     with app.app_context():
         r = _ldap_login(client, provider, username="nobody")
         assert r.status_code == 401
@@ -235,7 +235,7 @@ def test_objectGUID_normalization_identical_import_and_login(app):
     assert ldap_client.normalize_subject(GUID_TEXT) == GUID_TEXT
 
 
-def test_correlation_change_after_import_refuses_duplicate(client, provider, app):
+def test_correlation_change_after_import_refuses_duplicate(client, provider, app, monkeypatch):
     """Admin changes subject attr after import → the old binding no longer
     matches; login must REFUSE rather than silently provision a duplicate."""
     with app.app_context():
@@ -251,7 +251,7 @@ def test_correlation_change_after_import_refuses_duplicate(client, provider, app
         prov.directory_subject_attr = "employeeID"
         rec = make_directory()["alice"]
         rec["employeeID"] = "emp-999"
-        FakeConn.directory = {"alice": rec}
+        monkeypatch.setattr(FakeConn, "directory", {"alice": rec})
         db.session.commit()
         r = _ldap_login(client, provider)
         assert r.status_code == 403

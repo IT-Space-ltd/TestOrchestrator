@@ -93,10 +93,15 @@ def classify_exit(rc: int) -> tuple:
         255: "unexpected framework error",
     }
     if rc in labels:
-        return ("tests" if rc == 250
-                else "interrupted" if rc == 253
-                else "internal" if rc == 255
-                else "config"), labels[rc]
+        if rc == 250:
+            category = "tests"
+        elif rc == 253:
+            category = "interrupted"
+        elif rc == 255:
+            category = "internal"
+        else:
+            category = "config"
+        return category, labels[rc]
     return "internal", f"unexpected exit status {rc}"
 
 

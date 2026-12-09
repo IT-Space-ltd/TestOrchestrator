@@ -50,7 +50,7 @@ def test_foreign_listener_blocks_fresh_install(tmp_path, monkeypatch):
         srv.shutdown()
 
 
-def test_verify_install_full_matrix(tmp_path):
+def test_verify_install_full_matrix(tmp_path, monkeypatch):
     """Readiness requires THIS install's id AND the installed build:
     the whole identity matrix, never just 'something answers'."""
     args = type("A", (), {"url": "http://127.0.0.1:9"})  # closed port
@@ -70,14 +70,11 @@ def test_verify_install_full_matrix(tmp_path):
         ({"install_id": "abc123"}, 4, "missing build -> not ready"),
         ({"status": "ok"}, 4, "no identity fields -> not ready"),
     ]
-    orig = cli._install_health
-    try:
-        for health, rc, scenario in cases:
-            cli._install_health = lambda url, h=health: h
-            got = cli._verify_install(args, "abc123", "b1")
-            assert got == rc, f"{scenario}: expected {rc}, got {got}"
-    finally:
-        cli._install_health = orig
+    for health, rc, scenario in cases:
+        monkeypatch.setattr(
+            cli, "_install_health", lambda url, h=health: h)
+        got = cli._verify_install(args, "abc123", "b1")
+        assert got == rc, f"{scenario}: expected {rc}, got {got}"
 
 
 def test_install_id_persists_across_upgrade(tmp_path, monkeypatch):

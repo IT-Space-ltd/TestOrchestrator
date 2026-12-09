@@ -91,10 +91,10 @@ def test_harness():
     assert out["vcs_revision"] == "cc"
 
 
-def test_envelope_matches_server_validation():
+def test_envelope_matches_server_validation(monkeypatch):
     """Every builder output must pass the server's envelope validation."""
     import sys
-    sys.path.insert(0, ".")
+    monkeypatch.syspath_prepend(".")
     from testorchestrator.ingest import _validate_envelope
     fixtures = [
         ("azure-devops", {"TF_BUILD": "1", "SYSTEM_DEFINITIONNAME": "p",

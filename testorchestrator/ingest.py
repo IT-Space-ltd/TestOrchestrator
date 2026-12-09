@@ -135,7 +135,7 @@ def ingest_results():
     if _rate_limited(row.id):
         record_audit("api", "ingest.rate_limited", row.name)
         return _error(429, "rate", "rate limit exceeded — retry later")
-    project_id = request.args.get("project_id", "").strip()
+    project_id = request.args.get("project_id", "").strip()  # NOSONAR — stable 2.x ingest API contract
     if not project_id or not row.project_allowed(project_id):
         record_audit("api", "ingest.denied",
                      f"token {row.name!r} outside project scope")
@@ -332,7 +332,7 @@ def ingest_status():
         return err
     if _rate_limited(row.id + ":status"):
         return _error(429, "rate", "rate limit exceeded")
-    project_id = request.args.get("project_id", "").strip()
+    project_id = request.args.get("project_id", "").strip()  # NOSONAR — stable 2.x ingest API contract
     if not project_id or not row.project_allowed(project_id):
         return _error(403, "scope", "project outside token scope")
     body = request.get_json(silent=True) or {}

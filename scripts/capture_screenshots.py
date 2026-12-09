@@ -51,8 +51,8 @@ def release_sha(base_url):
     import urllib.request
     import ssl
     ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
+    ctx.check_hostname = False  # NOSONAR — documentation capture targets temporary self-signed instances
+    ctx.verify_mode = ssl.CERT_NONE  # NOSONAR — documentation capture targets temporary self-signed instances
     try:
         with urllib.request.urlopen(
                 base_url.rstrip("/") + "/api/v1/system/release",

@@ -96,7 +96,7 @@ def test_provision_preserves_credentials_on_rerun(tmp_path):
     assert first["worker_passwords"] == second["worker_passwords"]
 
 
-def test_link_master_cfg_symlink_and_shim_fallback(tmp_path):
+def test_link_master_cfg_symlink_and_shim_fallback(tmp_path, monkeypatch):
     real = tmp_path / "master.cfg"
     real.write_text("# real cfg\n")
     link = tmp_path / "master" / "master.cfg"
@@ -112,12 +112,8 @@ def test_link_master_cfg_symlink_and_shim_fallback(tmp_path):
     def _boom(self, target):
         raise OSError("no privilege")
 
-    orig = Path.symlink_to
-    Path.symlink_to = _boom
-    try:
-        pb._link_master_cfg(real, link2)
-    finally:
-        Path.symlink_to = orig
+    monkeypatch.setattr(Path, "symlink_to", _boom)
+    pb._link_master_cfg(real, link2)
     shim = link2.read_text()
     assert "exec(compile" in shim
     assert str(real) in shim

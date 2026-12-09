@@ -290,10 +290,14 @@ def preview(provider_id):
         "provider_id": p.id, "mapping": mapping, "claims": claims,
         "token": token,
     }
-    outcome = ("DENIED" if result.denied else
-               f"role {result.role!r}" +
-               (f" via rule {result.matched_rule!r}" if result.matched_rule
-                else " (default)"))
+    if result.denied:
+        outcome = "DENIED"
+    else:
+        outcome = f"role {result.role!r}"
+        if result.matched_rule:
+            outcome += f" via rule {result.matched_rule!r}"
+        else:
+            outcome += " (default)"
     flash(f"preview outcome for the sample claims: {outcome}"
           + (f" — {result.note}" if result.note else "")
           + ". Review it; only this exact mapping can now be saved.",

@@ -248,7 +248,23 @@ def _role_may_set_deps_prepare(username: str) -> bool:
     return bool(u and u.role.value in ("admin", "test_manager"))
 
 
-def create_execution(username: str, suite: Suite | None = None,
+def _snapshot_suite_name(source_item, suite):
+    if source_item is not None:
+        return source_item.name
+    if suite is not None:
+        return suite.name
+    return "native-collection"
+
+
+def _snapshot_binding_id(binding, source_item):
+    if binding:
+        return binding.id
+    if source_item:
+        return source_item.binding_id
+    return None
+
+
+def create_execution(username: str, suite: Suite | None = None,  # NOSONAR — stable internal construction API
                      binding: GitBinding | None = None,
                      plan_id: str = "",
                      release_id: str | None = None,
@@ -278,12 +294,14 @@ def create_execution(username: str, suite: Suite | None = None,
             "exactly one execution target required: suite or "
             "source item")
 
-    project_id = (binding.project_id
-                  if rc0.get("native_collect")
-                  else rc0.get("project_id")
-                  if (role == "parent" and rc0.get("collection_run"))
-                  else suite.project_id if suite
-                  else source_item.project_id)
+    if rc0.get("native_collect"):
+        project_id = binding.project_id
+    elif role == "parent" and rc0.get("collection_run"):
+        project_id = rc0.get("project_id")
+    elif suite:
+        project_id = suite.project_id
+    else:
+        project_id = source_item.project_id
     if release_id:
         rel = db.session.get(Release, release_id)
         if rel is None or rel.project_id != project_id:
@@ -455,9 +473,7 @@ def create_execution(username: str, suite: Suite | None = None,
             "granularity": source_item.granularity,
         } if source_item is not None else None),
         "suite_id": suite.id if suite else "",
-        "suite_name": (source_item.name if source_item is not None
-                       else suite.name if suite is not None
-                       else "native-collection"),
+        "suite_name": _snapshot_suite_name(source_item, suite),
         "suite_version": suite.version if suite else 0,
         "suite_hash": suite.content_hash if suite else "",
         "entries": ([
@@ -659,8 +675,7 @@ def create_execution(username: str, suite: Suite | None = None,
         suite_id=suite.id if suite else None,
         release_id=release_id or None,
         source_item_id=source_item.id if source_item else None,
-        binding_id=(binding.id if binding else
-                    (source_item.binding_id if source_item else None)),
+        binding_id=_snapshot_binding_id(binding, source_item),
         snapshot_json=json.dumps(snapshot),
         source_sha=source_sha,
         # source_ref = the SELECTED ref (selector), distinct from the
@@ -3280,9 +3295,12 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
             _fail(ex, "config", browser_val)
             return
         _pmode = rc.get("parallel_mode") or "default"
-        _pw_workers = (1 if _pmode == "sequential"
-                       else int(rc.get("parallel") or 0)
-                       if _pmode == "parallel" else 0)
+        if _pmode == "sequential":
+            _pw_workers = 1
+        elif _pmode == "parallel":
+            _pw_workers = int(rc.get("parallel") or 0)
+        else:
+            _pw_workers = 0
         if node_kind == "cypress" and _pw_workers:
             raise DispatchError(
                 "parallel is not supported for cypress — use spec "
@@ -3348,13 +3366,16 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
         # npm sits next to npx — an explicit executable_path resolves
         # the sibling, otherwise PATH does. Native collection runs
         # the .js collector under `node` directly.
-        npx_path = ("node" if rc.get("native_collect")
-                    else runtime.executable_path or (
-                        "npx.cmd" if win else "npx"))
-        npm = str(Path(npx_path).with_name("npm.cmd" if win
-                                           else "npm")) \
-            if Path(npx_path).parent != Path(".") else (
-                "npm.cmd" if win else "npm")
+        if rc.get("native_collect"):
+            npx_path = "node"
+        else:
+            npx_path = runtime.executable_path or (
+                "npx.cmd" if win else "npx")
+        npm_name = "npm.cmd" if win else "npm"
+        if Path(npx_path).parent != Path("."):
+            npm = str(Path(npx_path).with_name(npm_name))
+        else:
+            npm = npm_name
         # deps_prepare defaults ON (2.7.0 behaviour preserved — existing
         # projects keep the visible prepare step); an explicit
         # deps_prepare=false in the run config turns it off. Lockfile

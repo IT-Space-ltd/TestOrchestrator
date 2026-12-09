@@ -55,8 +55,8 @@ def setup_function():
     FakeConn.fail_search = None
 
 
-def test_search_normalizes_entries():
-    FakeConn.users = [AD_USER]
+def test_search_normalizes_entries(monkeypatch):
+    monkeypatch.setattr(FakeConn, "users", [AD_USER])
     result = ldap_client.search_users(
         "ldaps://ad.example.com", "cn=svc,dc=example,dc=com", "secret",
         "dc=example,dc=com", _connect_fn=fake_connect)
@@ -67,8 +67,8 @@ def test_search_normalizes_entries():
     assert e["email"] == "alice@example.com"
 
 
-def test_authenticate_binds_as_user_and_returns_subject():
-    FakeConn.users = [AD_USER]
+def test_authenticate_binds_as_user_and_returns_subject(monkeypatch):
+    monkeypatch.setattr(FakeConn, "users", [AD_USER])
     identity = ldap_client.authenticate(
         "ldaps://ad.example.com", "cn=svc,dc=example,dc=com", "secret",
         "dc=example,dc=com", "alice", "user-password",
@@ -86,17 +86,17 @@ def test_authenticate_refuses_empty_password():
             "alice", "", _connect_fn=fake_connect)
 
 
-def test_authenticate_refuses_missing_subject():
-    FakeConn.users = [FakeEntry("cn=NoGuid,dc=x", {
-        "sAMAccountName": "noguid", "objectGUID": "", "cn": "NoGuid"})]
+def test_authenticate_refuses_missing_subject(monkeypatch):
+    monkeypatch.setattr(FakeConn, "users", [FakeEntry("cn=NoGuid,dc=x", {
+        "sAMAccountName": "noguid", "objectGUID": "", "cn": "NoGuid"})])
     with pytest.raises(ldap_client.LdapError, match="stable identity"):
         ldap_client.authenticate(
             "ldaps://ad.example.com", "cn=svc", "secret", "dc=x",
             "noguid", "pw", _connect_fn=fake_connect)
 
 
-def test_authenticate_refuses_ambiguous_or_unknown():
-    FakeConn.users = []
+def test_authenticate_refuses_ambiguous_or_unknown(monkeypatch):
+    monkeypatch.setattr(FakeConn, "users", [])
     with pytest.raises(ldap_client.LdapError, match="unknown or ambiguous"):
         ldap_client.authenticate(
             "ldaps://ad.example.com", "cn=svc", "secret", "dc=x",

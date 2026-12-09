@@ -25,6 +25,14 @@ _INST_RE = re.compile(
 _SRC_EXT = (".cc", ".cpp", ".cxx", ".c++")
 
 
+def _gtest_tags(name, is_typed):
+    if name.startswith("DISABLED_"):
+        return "disabled"
+    if is_typed:
+        return "typed/param"
+    return ""
+
+
 def parse(ctx) -> Result:
     res = Result(method="static")
     base = ctx.base
@@ -109,8 +117,7 @@ def parse(ctx) -> Result:
                     parent=p.stem,
                     node_id=f"{suite}.{name}",
                     granularity="test", selectable=False,
-                    tags="disabled" if name.startswith("DISABLED_")
-                    else ("typed/param" if is_typed else ""),
+                    tags=_gtest_tags(name, is_typed),
                     warnings=("typed/parametrized — native "
                               "--gtest_list_tests resolves the "
                               "instantiated identity"

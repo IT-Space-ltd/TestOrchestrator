@@ -36,8 +36,10 @@ def parse(ctx) -> Result:
     base = ctx.base
     roots = ctx.fp.feature_roots() or ctx.fp.test_roots() or \
         ["features"]
-    src = ("override" if ctx.fp.feature_roots()
-           else "override" if ctx.fp.test_roots() else "default")
+    if ctx.fp.feature_roots() or ctx.fp.test_roots():
+        src = "override"
+    else:
+        src = "default"
     res.effective["feature_roots"] = setting(roots, src)
     exc = ctx.fp.exclude()
     res.effective["exclude"] = setting(

@@ -70,6 +70,14 @@ def _read_config(base, cfg_rel, warnings):
     return {}, ""
 
 
+def _setting_source(override_value, config_value):
+    if override_value:
+        return "override"
+    if config_value:
+        return "config"
+    return "default"
+
+
 def parse(ctx) -> Result:
     res = Result(method="static")
     base = ctx.base
@@ -83,23 +91,24 @@ def parse(ctx) -> Result:
 
     roots = ctx.fp.test_roots() or cfg.get("roots") or ["."]
     res.effective["roots"] = setting(
-        roots, "override" if ctx.fp.test_roots()
-        else "config" if cfg.get("roots") else "default")
+        roots, _setting_source(ctx.fp.test_roots(), cfg.get("roots")))
     match = ctx.fp.include() or cfg.get("testMatch") or DEFAULT_MATCH
     res.effective["testMatch"] = setting(
-        match, "override" if ctx.fp.include()
-        else "config" if cfg.get("testMatch") else "default")
+        match, _setting_source(ctx.fp.include(), cfg.get("testMatch")))
     ignore = ctx.fp.exclude() or cfg.get("testPathIgnorePatterns",
                                          [])
     res.effective["ignore"] = setting(
-        ignore, "override" if ctx.fp.exclude()
-        else "config" if cfg.get("testPathIgnorePatterns")
-        else "default")
+        ignore, _setting_source(ctx.fp.exclude(),
+                                cfg.get("testPathIgnorePatterns")))
     projects = cfg.get("projects") or \
         ctx.fp.settings().get("projects", [])
-    res.effective["projects"] = setting(
-        projects, "config" if cfg.get("projects")
-        else "override" if projects else "default")
+    if cfg.get("projects"):
+        projects_src = "config"
+    elif projects:
+        projects_src = "override"
+    else:
+        projects_src = "default"
+    res.effective["projects"] = setting(projects, projects_src)
     res.effective["testEnvironment"] = setting(
         cfg.get("testEnvironment") or "node",
         "config" if cfg.get("testEnvironment") else "default")

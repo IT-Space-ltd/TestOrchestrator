@@ -107,7 +107,7 @@ def test_lock_released_on_confirm_failure(tmp_path, app, monkeypatch):
 
 # ---------- interruption / recovery ----------
 
-def test_failed_candidate_retryable(tmp_path, app):
+def test_failed_candidate_retryable(tmp_path, app, monkeypatch):
     """One failing candidate in a multi-candidate batch fails alone;
     a later confirm retries it successfully."""
     files = {f"Reports/20261110_093000/{k}": v
@@ -130,12 +130,9 @@ def test_failed_candidate_retryable(tmp_path, app):
             if calls["n"] == 1:
                 raise OSError("simulated evidence disk failure")
             return orig(*a, **k)
-        importer._create_execution = flaky
-        try:
-            out1 = importer.confirm_import(
-                s, [c.id for c in s.candidates], [], "u")
-        finally:
-            importer._create_execution = orig
+        monkeypatch.setattr(importer, "_create_execution", flaky)
+        out1 = importer.confirm_import(
+            s, [c.id for c in s.candidates], [], "u")
         assert len(out1["failed"]) == 1
         assert len(out1["imported"]) == 1
         failed_c = db.session.get(
@@ -325,13 +322,10 @@ def test_lazy_fingerprint_persisted_once(tmp_path, app,
         if str(path).startswith(str(rd)):
             stored_reads["n"] += 1
         return orig(path)
+    monkeypatch.setattr(importer, "_looks_junit", counting)
     with app.app_context():
-        importer._looks_junit = counting
-        try:
-            importer.classify(
-                pid, importer.parse_run_dir(cand_dir, "r2", cand_dir))
-        finally:
-            importer._looks_junit = orig
+        importer.classify(
+            pid, importer.parse_run_dir(cand_dir, "r2", cand_dir))
     assert stored_reads["n"] == 0
 
 

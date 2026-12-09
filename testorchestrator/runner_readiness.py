@@ -122,14 +122,18 @@ def submit(runtime, app_url: str = "",
                     / "to_ssh_exec.py"),
                 spec_file=str(spec_file))
         else:
-            argv = (kre_adapter.probe_argv(runner.os_arch) if kfw
-                    else robotfw.probe_argv(runner.os_arch) if pyfw
-                    else gtestfw.probe_argv(runner.os_arch) if gtw
-                    else postmanfw.probe_argv(runner.os_arch)
-                    if kind == "postman"
-                    else brunofw.probe_argv(runner.os_arch)
-                    if kind == "bruno"
-                    else nodefw.probe_argv(runner.os_arch))
+            if kfw:
+                argv = kre_adapter.probe_argv(runner.os_arch)
+            elif pyfw:
+                argv = robotfw.probe_argv(runner.os_arch)
+            elif gtw:
+                argv = gtestfw.probe_argv(runner.os_arch)
+            elif kind == "postman":
+                argv = postmanfw.probe_argv(runner.os_arch)
+            elif kind == "bruno":
+                argv = brunofw.probe_argv(runner.os_arch)
+            else:
+                argv = nodefw.probe_argv(runner.os_arch)
             spec = {"executable": argv[0], "args": argv[1:],
                     "exec_workdir": "build/src",
                     "report_src": "src/Reports",

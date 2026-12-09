@@ -159,6 +159,33 @@ def components() -> list:
     resolved = [b for b in bindings if _binding_resolved(b)]
     pub_url = _get("publish_repo_url", "")
     pub_ok = _verified_fp("publishing", _pub_fp()) if pub_url else False
+    if eligible_w:
+        worker_status = "verified"
+        worker_detail = f"{len(eligible_w)} connected (heartbeat fresh)"
+    elif workers:
+        worker_status = "configured"
+        worker_detail = f"{len(workers)} registered — no fresh heartbeat"
+    else:
+        worker_status = "missing"
+        worker_detail = "no workers connected"
+    if eligible:
+        engine_status = "verified"
+    elif verified_rt or runtimes:
+        engine_status = "configured"
+    else:
+        engine_status = "missing"
+    if resolved:
+        source_status = "verified"
+    elif bindings:
+        source_status = "configured"
+    else:
+        source_status = "missing"
+    if pub_ok:
+        publishing_status = "verified"
+    elif pub_url:
+        publishing_status = "configured"
+    else:
+        publishing_status = "missing"
     return [
         {"key": "admin", "label": "Admin credential",
          "status": "verified" if _admin_set() else "missing",
@@ -170,27 +197,20 @@ def components() -> list:
          "detail": "health check bound to endpoint+credential",
          "link": "system.integrations_page"},
         {"key": "worker", "label": "Worker",
-         "status": "verified" if eligible_w else
-                  "configured" if workers else "missing",
-         "detail": (f"{len(eligible_w)} connected (heartbeat fresh)"
-                    if eligible_w else
-                    f"{len(workers)} registered — no fresh heartbeat"
-                    if workers else "no workers connected"),
+         "status": worker_status,
+         "detail": worker_detail,
          "link": "system.infrastructure"},
         {"key": "engine", "label": "Execution engine (KRE)",
-         "status": "verified" if eligible else
-                  "configured" if verified_rt or runtimes else "missing",
+         "status": engine_status,
          "detail": ("verified on eligible worker" if eligible else
                     "not verified on a connected worker"),
          "link": "system.infrastructure"},
         {"key": "source", "label": "Source binding",
-         "status": "verified" if resolved else
-                  "configured" if bindings else "missing",
+         "status": source_status,
          "detail": _source_detail(resolved, bindings),
          "link": "portal.projects"},
         {"key": "publishing", "label": "Report publishing repository",
-         "status": "verified" if pub_ok else
-                  "configured" if pub_url else "missing",
+         "status": publishing_status,
          "detail": "write probe bound to repo+credential" if pub_url
                   else "required — local-only is not a ready system",
          "link": "system.reporting_page"},

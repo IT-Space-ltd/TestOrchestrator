@@ -1599,8 +1599,12 @@ def restart_services():
     units = [s["unit"] for s in status["services"]]
     scope = _managed_config()["scope"]
     pre_inv = _unit_invocations(units, scope)
-    ctl = ["schtasks"] if scope == "schtasks" else \
-        (["systemctl", "--user"] if scope == "user" else ["systemctl"])
+    if scope == "schtasks":
+        ctl = ["schtasks"]
+    elif scope == "user":
+        ctl = ["systemctl", "--user"]
+    else:
+        ctl = ["systemctl"]
     marker.write_text(_j.dumps({
         "requested_by": current_user.username,
         "requested_at": datetime.now(timezone.utc).isoformat(),

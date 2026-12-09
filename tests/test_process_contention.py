@@ -68,7 +68,7 @@ def test_schedule_contention_independent_processes(tmp_path, workers):
         assert Execution.query.count() == 1
 
 
-def test_injected_failure_before_creation_stays_due(app):
+def test_injected_failure_before_creation_stays_due(app, monkeypatch):
     """Failure before execution creation rolls the claim back — the
     schedule stays due and fires once the cause is fixed."""
     with app.app_context():
@@ -84,21 +84,19 @@ def test_injected_failure_before_creation_stays_due(app):
         orig = dispatch.create_execution
         def boom(*a, **k):
             raise RuntimeError("injected pre-creation failure")
-        dispatch.create_execution = boom
-        try:
-            assert dispatch.fire_due_schedules() == 0
-        finally:
-            dispatch.create_execution = orig
+        monkeypatch.setattr(dispatch, "create_execution", boom)
+        assert dispatch.fire_due_schedules() == 0
         db.session.refresh(sc)
         assert sc.enabled
         assert sc.next_run_at is not None
         assert Execution.query.count() == 0
+        monkeypatch.undo()
         # Recovered on the next tick.
         assert dispatch.fire_due_schedules() == 1
         assert Execution.query.count() == 1
 
 
-def test_injected_failure_after_commit_no_duplicate(app):
+def test_injected_failure_after_commit_no_duplicate(app, monkeypatch):
     """A failure after the claim+execution commit (e.g. audit write)
     cannot produce a duplicate fire on the next tick."""
     with app.app_context():
@@ -116,11 +114,8 @@ def test_injected_failure_after_commit_no_duplicate(app):
             if event == "schedule.fired":
                 raise RuntimeError("injected post-commit failure")
             return orig(user, event, detail)
-        dispatch.record_audit = boom
-        try:
-            assert dispatch.fire_due_schedules() == 0
-        finally:
-            dispatch.record_audit = orig
+        monkeypatch.setattr(dispatch, "record_audit", boom)
+        assert dispatch.fire_due_schedules() == 0
         # The execution WAS created (claim committed with it).
         assert Execution.query.count() == 1
         # Next tick must not duplicate it.
@@ -271,7 +266,7 @@ def _fixture_env(tmp_path):
     return s
 
 
-def test_cancel_between_claim_and_launch_aborts(app, tmp_path):
+def test_cancel_between_claim_and_launch_aborts(app, tmp_path, monkeypatch):
     """Synchronized interleave: dispatcher has entered run_execution
     (event claimed), cancellation lands mid-flight, and the atomic
     QUEUED|DISPATCHED->PREPARING claim then fails — the cancelled entry
@@ -293,7 +288,7 @@ def test_cancel_between_claim_and_launch_aborts(app, tmp_path):
         proceed.wait(timeout=10)
         return rt
 
-    dispatch.pick_runtime = blocking_pick
+    monkeypatch.setattr(dispatch, "pick_runtime", blocking_pick)
     done = []
     def worker():
         with app.app_context():
@@ -308,7 +303,6 @@ def test_cancel_between_claim_and_launch_aborts(app, tmp_path):
         assert dispatch.request_cancel(ex_id, "admin", "race cancel")
     proceed.set()
     t.join(timeout=30)
-    dispatch.pick_runtime = orig
     assert done
     with app.app_context():
         ex = db.session.get(Execution, ex_id)
@@ -341,7 +335,7 @@ def test_launch_boundary_commit_wins_over_cancel(app, tmp_path):
         assert ex.state == ExecutionState.PREPARING
 
 
-def test_non_lock_operational_error_propagates(app):
+def test_non_lock_operational_error_propagates(app, monkeypatch):
     """Only sqlite lock/busy contention is retried — unrelated DB
     failures must surface, never be silently skipped."""
     import sqlalchemy.exc as exc_mod
@@ -364,24 +358,19 @@ def test_non_lock_operational_error_propagates(app):
                     raise exc_mod.OperationalError(
                         "UPDATE schedules", {}, Exception("disk full"))
             return Exploding()
-        db.session.query = boom
-        try:
-            import pytest as _p
-            with _p.raises(exc_mod.OperationalError):
-                dispatch.fire_due_schedules()
-        finally:
-            db.session.query = orig
+        monkeypatch.setattr(db.session, "query", boom)
+        import pytest as _p
+        with _p.raises(exc_mod.OperationalError):
+            dispatch.fire_due_schedules()
         # Lock phrasing IS swallowed (retried next tick) — assert narrow.
         class Locked:
             def filter(self, *x): return self
             def update(self, *x, **y):
                 raise exc_mod.OperationalError(
                     "UPDATE schedules", {}, Exception("database is locked"))
-        db.session.query = lambda *a, **k: Locked()
-        try:
-            assert dispatch.fire_due_schedules() == 0   # skipped, not raised
-        finally:
-            db.session.query = orig
+        monkeypatch.setattr(
+            db.session, "query", lambda *a, **k: Locked())
+        assert dispatch.fire_due_schedules() == 0   # skipped, not raised
 
 
 def test_scheduled_firefox_reaches_kre_args(app, tmp_path):

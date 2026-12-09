@@ -554,7 +554,12 @@ def _render_scatter(img, draw, traces, layout, plot):
         if ci % label_every:
             continue
         x = left + (ci * step if len(cats) > 1 else (right - left) / 2)
-        label_width = 112 if len(cats) <= 8 else (100 if len(cats) <= 15 else 92)
+        if len(cats) <= 8:
+            label_width = 112
+        elif len(cats) <= 15:
+            label_width = 100
+        else:
+            label_width = 92
         label = _fit(draw, cat, label_width, font)
         _draw_centered_label(draw, label, x, bottom + 10, font)
     return True

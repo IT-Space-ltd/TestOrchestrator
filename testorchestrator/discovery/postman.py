@@ -172,6 +172,15 @@ def _walk_items(items, prefix, out_items, req_names, var_names,
         _var_names(it, var_names)
 
 
+def _folder_warning(selectable, dup, engine):
+    if selectable:
+        return ""
+    if dup:
+        return ("duplicate folder name — --folder is name-based; "
+                "select at collection level")
+    return f"folder selection not verified for engine {engine!r}"
+
+
 def parse(ctx) -> Result:
     res = Result(method="static")
     base = ctx.base
@@ -266,12 +275,7 @@ def parse(ctx) -> Result:
                         granularity="folder",
                         selectable=selectable,
                         tags=f"in:{rel}",
-                        warnings=("" if selectable else
-                                  ("duplicate folder name — "
-                                   "--folder is name-based; select "
-                                   "at collection level" if dup else
-                                   f"folder selection not verified "
-                                   f"for engine {engine!r}"))))
+                        warnings=_folder_warning(selectable, dup, engine)))
                 else:  # request — display-only, never executable
                     res.items.append(Item(
                         kind="test", path=rel, name=name,

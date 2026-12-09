@@ -58,7 +58,7 @@ class TestGate:
             rt = _rt(mode="offline")
             assert _kre_licensing_gate(rt) == ""
 
-    def test_offline_validates_managed_refs(self, app):
+    def test_offline_validates_managed_refs(self, app, monkeypatch):
         with app.app_context():
             db.session.add(Runner(id="rn1", name="rn1"))
             db.session.flush()
@@ -69,8 +69,8 @@ class TestGate:
                 db.session.get(RuntimeConnection, "r1"))
             assert "does not exist" in err
             # wrong-kind secret is equally a config error
-            os.environ["TO_SECRET_KEY_FILE"] = os.path.join(
-                app.instance_path, "s.key")
+            monkeypatch.setenv('TO_SECRET_KEY_FILE', os.path.join(
+                app.instance_path, "s.key"))
             store_secret(app, "a-git", "git", "u:t")
             rt = db.session.get(RuntimeConnection, "r1")
             rt.license_refs = '["a-git"]'
@@ -179,10 +179,10 @@ class TestLocalInstall:
 
 
 class TestResolveSecrets:
-    def test_scope_denied_before_decrypt(self, app):
+    def test_scope_denied_before_decrypt(self, app, monkeypatch):
         with app.app_context():
-            os.environ["TO_SECRET_KEY_FILE"] = os.path.join(
-                app.instance_path, "s.key")
+            monkeypatch.setenv('TO_SECRET_KEY_FILE', os.path.join(
+                app.instance_path, "s.key"))
             db.session.add(Runner(id="rn1", name="rn1"))
             db.session.flush()
             db.session.add(_rt(mode="offline", refs='["lic1"]'))
@@ -197,10 +197,10 @@ class TestResolveSecrets:
                 _resolve_license_secrets(rt, project_id="p-mine")
             assert "credential-scope" in str(ei.value)
 
-    def test_granted_resolves_bytes(self, app):
+    def test_granted_resolves_bytes(self, app, monkeypatch):
         with app.app_context():
-            os.environ["TO_SECRET_KEY_FILE"] = os.path.join(
-                app.instance_path, "s.key")
+            monkeypatch.setenv('TO_SECRET_KEY_FILE', os.path.join(
+                app.instance_path, "s.key"))
             db.session.add(Runner(id="rn1", name="rn1"))
             db.session.flush()
             db.session.add(_rt(mode="offline", refs='["lic1"]'))

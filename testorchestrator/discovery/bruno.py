@@ -37,8 +37,8 @@ KIND = "bruno"
 _ROOT_MARKERS = ("bruno.json", "opencollection.yml")
 _REQ_EXT = (".bru",)
 _YAML_REQ_KEYS = ("type:", "request:", "name:")   # opencollection
-_META_NAME = re.compile(r'^\s*name:\s*(.+?)\s*$', re.M)
-_META_TYPE = re.compile(r'^\s*type:\s*(.+?)\s*$', re.M)
+_META_NAME = re.compile(r'^\s*name:\s*([^\r\n]+)$', re.M)
+_META_TYPE = re.compile(r'^\s*type:\s*([^\r\n]+)$', re.M)
 _TAGS_RE = re.compile(r'^\s*tags?\s*:\s*\[?([^\]\n]*)', re.M)
 _SCRIPT_RE = re.compile(
     r'^\s*(script(?::[\w-]+)?|tests|assert|vars(?::[\w-]+)?)\s*{',
@@ -83,8 +83,8 @@ def _bru_request_meta(text):
     rtype = _META_TYPE.search(text)
     tags = _TAGS_RE.search(text)
     script = bool(_SCRIPT_RE.search(text))
-    return (name.group(1) if name else "",
-            rtype.group(1) if rtype else "",
+    return (name.group(1).strip() if name else "",
+            rtype.group(1).strip() if rtype else "",
             [t.strip() for t in tags.group(1).split(",")
              if t.strip()] if tags else [],
             script)
@@ -98,8 +98,8 @@ def _yaml_request(text):
         return None
     name = _META_NAME.search(text)
     rtype = _META_TYPE.search(text)
-    return (name.group(1) if name else "",
-            rtype.group(1) if rtype else "")
+    return (name.group(1).strip() if name else "",
+            rtype.group(1).strip() if rtype else "")
 
 
 def parse(ctx) -> Result:

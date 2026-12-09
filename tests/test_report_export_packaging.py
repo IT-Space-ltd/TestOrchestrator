@@ -116,9 +116,9 @@ def test_windows_payload_contains_pdf_export_dependencies():
     assert "et-xmlfile==2.0.0" in requirements
 
 
-def test_linux_and_windows_builds_include_export_compliance_assets():
+def test_linux_and_windows_builds_include_export_compliance_assets(monkeypatch):
     import sys
-    sys.path.insert(0, str(REPO / "scripts"))
+    monkeypatch.syspath_prepend(str(REPO / "scripts"))
     import build_bundle
     assert ("3rdparty/corresponding-sources", "docs") in build_bundle.INCLUDE
     assert "3rdparty/corresponding-sources/fpdf2-2.9.0.tar.gz" in \
@@ -150,9 +150,9 @@ def test_kaleido_is_not_shipped_or_required_for_report_exports():
     assert "kaleido==" not in requirements
 
 
-def test_linux_and_windows_builds_do_not_ship_optional_kaleido():
+def test_linux_and_windows_builds_do_not_ship_optional_kaleido(monkeypatch):
     import sys
-    sys.path.insert(0, str(REPO / "scripts"))
+    monkeypatch.syspath_prepend(str(REPO / "scripts"))
     import build_bundle
     assert ("3rdparty/optional-wheels", "optional-python-deps") not in build_bundle.INCLUDE
     assert "scripts/install_optional_kaleido.py" not in build_bundle.REQUIRED

@@ -301,10 +301,19 @@ def _compute_report(report_type, filters, source=None):
                                    tz=_utz.user_zone(current_user))
         csv_body = execution_csv(report)
         csv_name = "testorchestrator-execution-summary.csv"
-    cmp_dropped = {"a": dropped_a if report_type == "comparison" else [],
-                   "b": dropped_b if report_type == "comparison" else []} \
-        if report_type == "comparison" else {"a": [], "b": []}
+    if report_type == "comparison":
+        cmp_dropped = {"a": dropped_a, "b": dropped_b}
+    else:
+        cmp_dropped = {"a": [], "b": []}
     return ReportBundle(report, csv_body, csv_name, figs, filters_a, filters_b, cmp_dropped)
+
+
+def _release_category(total, counts, pending):
+    if total == 0:
+        return "empty"
+    if counts.get("passed") and not pending:
+        return "ready"
+    return "not_ready"
 
 
 @portal_bp.route("/reports")
@@ -1556,9 +1565,7 @@ def project_detail(project_id):
         dur = sum((e.finished_at - e.started_at).total_seconds()
                   for e in _runs if e.started_at and e.finished_at)
         rel_summary[rel.id] = {
-            "category": ("empty" if tot == 0 else
-                         "ready" if counts.get("passed") and not pending
-                         else "not_ready"),
+            "category": _release_category(tot, counts, pending),
             "test_cases": tot, "test_runs": len(_runs),
             "duration_s": int(dur),
             "failed": counts.get("failed", 0), "counts": counts,
@@ -3119,7 +3126,12 @@ def collection_move_entry(coll_id, entry_id):
     idx = next((i for i, e in enumerate(entries) if e.id == entry_id), None)
     if idx is None:
         abort(404)
-    swap = idx - 1 if direction == "up" else idx + 1 if direction == "down" else None
+    if direction == "up":
+        swap = idx - 1
+    elif direction == "down":
+        swap = idx + 1
+    else:
+        swap = None
     if swap is not None and 0 <= swap < len(entries):
         entries[idx].order, entries[swap].order = (
             entries[swap].order, entries[idx].order)

@@ -124,8 +124,12 @@ def parse(ctx) -> Result:
                 for k in ("python_files", "python_classes",
                           "python_functions")}
     for k, v in fn_match.items():
-        src = ("override" if k in ctx.fp.settings()
-               else "config" if k in cfg else "default")
+        if k in ctx.fp.settings():
+            src = "override"
+        elif k in cfg:
+            src = "config"
+        else:
+            src = "default"
         res.effective[k] = setting(v, src)
     if cfg_src:
         res.effective["config_file"] = setting(cfg_src, "config")
@@ -134,8 +138,12 @@ def parse(ctx) -> Result:
             f"configured config file {ctx.fp.config_file!r} not found")
     roots = ctx.fp.test_roots() or cfg.get("testpaths") or \
         DEFAULTS["testpaths"]
-    roots_src = ("override" if ctx.fp.test_roots()
-                 else "config" if "testpaths" in cfg else "default")
+    if ctx.fp.test_roots():
+        roots_src = "override"
+    elif "testpaths" in cfg:
+        roots_src = "config"
+    else:
+        roots_src = "default"
     res.effective["test_roots"] = setting(roots, roots_src)
     inc = ctx.fp.include() or fn_match["python_files"]
     exc = ctx.fp.exclude()

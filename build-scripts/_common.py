@@ -170,7 +170,7 @@ def venv_python(build_dir: Path, log: Log) -> Path:
         log.write(f"  creating build venv at {vp}")
         try:
             venv.EnvBuilder(with_pip=True, clear=False).create(vp)
-        except (Exception, SystemExit):
+        except (Exception, SystemExit):  # NOSONAR — Debian ensurepip uses SystemExit; fallback is deliberate
             # Debian/Ubuntu without python3-venv: the patched ensurepip
             # calls sys.exit(1) — SystemExit, not Exception.
             log.write("  ensurepip unavailable — venv without pip "

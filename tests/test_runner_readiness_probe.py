@@ -183,8 +183,8 @@ def test_poll_skipped_probe_settles_inconclusive_not_checking(
     measured), and the diagnostic says why. A replacement probe can
     then be submitted and settle normally."""
     rtid = _pending_runtime(app, monkeypatch, tmp_path)
-    _PollAdapter.br = {"complete": True, "results": 3}  # SKIPPED
-    _PollAdapter.log = ""
+    monkeypatch.setattr(_PollAdapter, "br", {"complete": True, "results": 3})  # SKIPPED
+    monkeypatch.setattr(_PollAdapter, "log", "")
     with app.app_context():
         rt = db.session.get(RuntimeConnection, rtid)
         rt.readiness_state = "checking"
@@ -209,7 +209,7 @@ def test_poll_older_result_cannot_overwrite_newer_probe(
     rtid = _pending_runtime(app, monkeypatch, tmp_path)
     # the pending record points at brid 99; buildrequest() is only ever
     # called with that brid — an older brid is structurally invisible.
-    _PollAdapter.br = {"complete": False, "results": None}
+    monkeypatch.setattr(_PollAdapter, "br", {"complete": False, "results": None})
     with app.app_context():
         rt = db.session.get(RuntimeConnection, rtid)
         assert not runner_readiness.poll(rt)
@@ -230,8 +230,8 @@ def test_poll_superseded_probe_is_not_target_unavailable(
     settlement or re-probe can reconcile."""
     rtid = _pending_runtime(app, monkeypatch, tmp_path)
     for skipped in (3, 4, 5, 6):  # SKIPPED EXCEPTION RETRY CANCELLED
-        _PollAdapter.br = {"complete": True, "results": skipped}
-        _PollAdapter.log = ""
+        monkeypatch.setattr(_PollAdapter, "br", {"complete": True, "results": skipped})
+        monkeypatch.setattr(_PollAdapter, "log", "")
         with app.app_context():
             rt = db.session.get(RuntimeConnection, rtid)
             rt.last_diagnostic = json.dumps({"_probe": {
@@ -254,8 +254,8 @@ def test_poll_failure_without_markers_classifies_negative(
     markers is a genuine anomaly — the negative classification is
     intended and unchanged."""
     rtid = _pending_runtime(app, monkeypatch, tmp_path)
-    _PollAdapter.br = {"complete": True, "results": 2}
-    _PollAdapter.log = ""
+    monkeypatch.setattr(_PollAdapter, "br", {"complete": True, "results": 2})
+    monkeypatch.setattr(_PollAdapter, "log", "")
     with app.app_context():
         rt = db.session.get(RuntimeConnection, rtid)
         runner_readiness.poll(rt)

@@ -329,11 +329,8 @@ def main() -> None:
 
         # Offline venv from the bundled runtime + vendored wheels —
         # no host python/pip and no network required.
-        try:
-            venv = create_venv_offline(payload)
-            print(f"[install] venv: {venv}")
-        except SystemExit as exc:
-            print(f"[install] WARNING: {exc} — venv step skipped")
+        venv = create_venv_offline(payload)
+        print(f"[install] venv: {venv}")
 
         # Buildbot orchestrator (docs/orchestration-replacement.md) —
         # the sole execution backend. The stack needs its own
@@ -638,8 +635,8 @@ def readiness_check(args) -> str:
     except Exception as exc:
         return f"app not answering on 18080: {exc}"
     ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE     # readiness only — trust config is separate
+    ctx.check_hostname = False  # NOSONAR — localhost readiness probe must accept the install's self-signed certificate
+    ctx.verify_mode = ssl.CERT_NONE     # NOSONAR — readiness only; configured trust is validated separately
     url = f"https://localhost:{args.https_port}/login" \
         if args.https_port != 443 else "https://localhost/login"
     try:

@@ -708,7 +708,7 @@ class TestUsersCellToggle:
                 ZoneInfoNotFoundError(name)))
         # env.py's fileConfig() resets root handlers and disables
         # existing loggers mid-suite — re-enable + attach caplog.
-        usertz.log.disabled = False
+        monkeypatch.setattr(usertz.log, "disabled", False)
         usertz.log.addHandler(caplog.handler)
         try:
             z = usertz.coerce_zone("Europe/Budapest")
@@ -727,7 +727,7 @@ class TestUsersCellToggle:
             usertz, "ZoneInfo",
             lambda name: (_ for _ in ()).throw(
                 ZoneInfoNotFoundError(name)))
-        usertz.log.disabled = False
+        monkeypatch.setattr(usertz.log, "disabled", False)
         usertz.log.addHandler(caplog.handler)
         try:
             with app.app_context():

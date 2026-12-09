@@ -99,12 +99,9 @@ def test_parent_final_includes_same_project_unit_results(app):
 
 def _trend(user, filters, rollup_allowed):
     if not rollup_allowed:
-        orig = queries._rollup_compatible
-        queries._rollup_compatible = lambda f: False
-        try:
+        from unittest.mock import patch
+        with patch.object(queries, "_rollup_compatible", lambda f: False):
             return queries.trend_report(user, filters)
-        finally:
-            queries._rollup_compatible = orig
     return queries.trend_report(user, filters)
 
 
@@ -178,7 +175,7 @@ def test_incompatible_filters_fall_back_to_live_path(app):
         assert queries._rollup_compatible({})
 
 
-def test_viewer_timezone_day_bucketing_parity(app):
+def test_viewer_timezone_day_bucketing_parity(app, monkeypatch):
     from zoneinfo import ZoneInfo
     with app.app_context():
         p = _project()
@@ -196,12 +193,8 @@ def test_viewer_timezone_day_bucketing_parity(app):
         live = _trend(admin, filters, rollup_allowed=False)
         rolled = _trend(admin, filters, rollup_allowed=True)
         live_tz = queries.trend_report(admin, filters, tz=tz)
-        orig = queries._rollup_compatible
-        queries._rollup_compatible = lambda f: False
-        try:
-            live_tz_forced = queries.trend_report(admin, filters, tz=tz)
-        finally:
-            queries._rollup_compatible = orig
+        monkeypatch.setattr(queries, "_rollup_compatible", lambda f: False)
+        live_tz_forced = queries.trend_report(admin, filters, tz=tz)
         assert [r["day"] for r in live_tz["rows"]] == \
                [r["day"] for r in live_tz_forced["rows"]]
         assert rolled["rows"] == live["rows"]

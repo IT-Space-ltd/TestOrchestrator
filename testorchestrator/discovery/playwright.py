@@ -24,6 +24,14 @@ def _projects(text):
     return re.findall(r"name\s*:\s*[\"']([^\"']+)[\"']", m.group(1))
 
 
+def _setting_source(override_value, config_value):
+    if override_value:
+        return "override"
+    if config_value:
+        return "config"
+    return "default"
+
+
 def parse(ctx) -> Result:
     res = Result(method="static")
     base = ctx.base
@@ -66,8 +74,7 @@ def parse(ctx) -> Result:
 
     roots = ctx.fp.test_roots() or ([test_dir] if test_dir else ["."])
     res.effective["testDir"] = setting(
-        roots, "override" if ctx.fp.test_roots()
-        else "config" if test_dir else "default")
+        roots, _setting_source(ctx.fp.test_roots(), test_dir))
     if not match:
         match = DEFAULT_MATCH
         match_src = "default"

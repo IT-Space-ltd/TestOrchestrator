@@ -138,9 +138,12 @@ def _read_properties(run_dir: Path, warnings: list) -> dict:
         try:
             for line in p.read_text(
                     encoding="utf-8", errors="replace").splitlines():
-                m = re.match(r"^\s*([^#=][^=]*)=(.*)$", line)
-                if m:
-                    props[m.group(1).strip()] = m.group(2).strip()
+                if "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                key = key.strip()
+                if key and not key.startswith("#"):
+                    props[key] = value.strip()
         except OSError:
             warnings.append(f"{name}: unreadable")
     return props

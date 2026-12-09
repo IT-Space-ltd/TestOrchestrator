@@ -528,10 +528,14 @@ def duration_regression_bars(rows, mode: str = "seconds") -> str:
         hov.append("%s — %s | %s%s" % (cur, base,
                    ("Δ %+.*f" % (1, v) if v is not None else "N/A"),
                    unit))
-        text.append(("insufficient (n<%d)" %
-                     (r["current_n"] if r["current_n"] < 3 else
-                      r["baseline_n"])) if r["insufficient"]
-                    else ("N/A" if v is None else ""))
+        if r["insufficient"]:
+            insufficient_n = (r["current_n"] if r["current_n"] < 3
+                              else r["baseline_n"])
+            text.append("insufficient (n<%d)" % insufficient_n)
+        elif v is None:
+            text.append("N/A")
+        else:
+            text.append("")
     trace = {"type": "bar", "orientation": "h",
              "y": y, "x": x,
              "marker": {"color": colors},
