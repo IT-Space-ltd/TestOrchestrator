@@ -40,6 +40,35 @@ class Assessment:
     detail: str = ""
 
 
+def _parse_down_revisions(re, down_line):
+    if not down_line:
+        return []
+    d = down_line.split("=", 1)[1].strip()
+    if d.startswith(("(", "[")):
+        return re.findall(r"['\"](\w+)['\"]", d)
+    if d in ("None", ""):
+        return []
+    m = re.search(r"['\"](\w+)['\"]", d)
+    return [m.group(1)] if m else []
+
+
+def _migration_revisions(re, migrations_dir):
+    revs = {}
+    for f in Path(migrations_dir).glob("versions/*.py"):
+        try:
+            body = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        rev = re.search(r"^revision\s*=\s*['\"](\w+)['\"]", body, re.M)
+        if not rev:
+            continue
+        down_line = next(
+            (ln.strip() for ln in body.splitlines()
+             if ln.strip().startswith("down_revision")), "")
+        revs[rev.group(1)] = _parse_down_revisions(re, down_line)
+    return revs
+
+
 def _payload_chain(migrations_dir) -> tuple:
     """(head, set-of-all-revisions) from the payload migration scripts.
 
@@ -48,28 +77,7 @@ def _payload_chain(migrations_dir) -> tuple:
     database driver stack being importable in the installer context.
     """
     import re
-    revs = {}
-    for f in Path(migrations_dir).glob("versions/*.py"):
-        try:
-            body = f.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        rev = re.search(r"^revision\s*=\s*['\"](\w+)['\"]", body, re.M)
-        down_line = next(
-            (ln.strip() for ln in body.splitlines()
-             if ln.strip().startswith("down_revision")), "")
-        if not rev:
-            continue
-        downs = []
-        if down_line:
-            d = down_line.split("=", 1)[1].strip()
-            if d.startswith(("(", "[")):
-                downs = re.findall(r"['\"](\w+)['\"]", d)
-            elif d not in ("None", ""):
-                m = re.search(r"['\"](\w+)['\"]", d)
-                if m:
-                    downs = [m.group(1)]
-        revs[rev.group(1)] = downs
+    revs = _migration_revisions(re, migrations_dir)
     if not revs:
         raise RuntimeError(
             f"no migration revisions found under {migrations_dir}")
@@ -162,6 +170,41 @@ _PG_PROBE = (
 )
 
 
+def _read_database_uri(data_dir):
+    uri_file = os.path.join(str(data_dir), "database.uri")
+    if not os.path.exists(uri_file):
+        return "", ""
+    try:
+        return open(uri_file).read().strip(), ""
+    except OSError as exc:
+        return "", f"database.uri unreadable: {exc}"
+
+
+def _probe_postgres_stamp(uri, venv_python):
+    import subprocess
+    if not venv_python or not os.path.exists(str(venv_python)):
+        return ("postgresql", "",
+                "active database is PostgreSQL but no existing payload "
+                "venv python is available to query it — the active "
+                "database revision is unverifiable")
+    try:
+        r = subprocess.run([str(venv_python), "-c", _PG_PROBE, uri],
+                           capture_output=True, text=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        return ("postgresql", "",
+                "active PostgreSQL database did not answer within "
+                "timeout — revision unverifiable")
+    if r.returncode != 0:
+        # stderr may paraphrase connection detail; strip anything after
+        # the first line and never echo the URI.
+        err = (r.stderr or "").strip().splitlines()
+        reason = err[-1][:120] if err else "probe failed"
+        return ("postgresql", "",
+                f"active PostgreSQL database unreachable or probe failed: "
+                f"{reason}")
+    return "postgresql", r.stdout.strip(), ""
+
+
 def read_active_stamp(data_dir, venv_python):
     """Read the alembic stamp from the database the install ACTUALLY uses.
 
@@ -171,37 +214,11 @@ def read_active_stamp(data_dir, venv_python):
     unverifiable — never as license to fall back to the stale artifact.
     Credentials are never included in the error text.
     """
-    import subprocess
-    uri_file = os.path.join(str(data_dir), "database.uri")
-    uri = ""
-    if os.path.exists(uri_file):
-        try:
-            uri = open(uri_file).read().strip()
-        except OSError as exc:
-            return ("unknown", "", f"database.uri unreadable: {exc}")
+    uri, error = _read_database_uri(data_dir)
+    if error:
+        return "unknown", "", error
     if uri.startswith("postgresql"):
-        if not venv_python or not os.path.exists(str(venv_python)):
-            return ("postgresql", "",
-                    "active database is PostgreSQL but no existing payload "
-                    "venv python is available to query it — the active "
-                    "database revision is unverifiable")
-        try:
-            r = subprocess.run(
-                [str(venv_python), "-c", _PG_PROBE, uri],
-                capture_output=True, text=True, timeout=30)
-        except subprocess.TimeoutExpired:
-            return ("postgresql", "",
-                    "active PostgreSQL database did not answer within "
-                    "timeout — revision unverifiable")
-        if r.returncode != 0:
-            # stderr may paraphrase connection detail; strip anything
-            # after the first line and never echo the URI.
-            err = (r.stderr or "").strip().splitlines()
-            reason = err[-1][:120] if err else "probe failed"
-            return ("postgresql", "",
-                    f"active PostgreSQL database unreachable or probe "
-                    f"failed: {reason}")
-        return ("postgresql", r.stdout.strip(), "")
+        return _probe_postgres_stamp(uri, venv_python)
     if uri and not uri.startswith("sqlite"):
         return ("unknown", "",
                 "database.uri names an unrecognized backend — refusing "

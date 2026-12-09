@@ -148,6 +148,22 @@ def _storage_state() -> str:
         return "failed"
 
 
+def _worker_readiness(workers, eligible):
+    if eligible:
+        return "verified", f"{len(eligible)} connected (heartbeat fresh)"
+    if workers:
+        return "configured", f"{len(workers)} registered — no fresh heartbeat"
+    return "missing", "no workers connected"
+
+
+def _readiness_state(verified, configured):
+    if verified:
+        return "verified"
+    if configured:
+        return "configured"
+    return "missing"
+
+
 def components() -> list:
     workers = _workers()
     eligible_w = _eligible_workers()
@@ -159,33 +175,10 @@ def components() -> list:
     resolved = [b for b in bindings if _binding_resolved(b)]
     pub_url = _get("publish_repo_url", "")
     pub_ok = _verified_fp("publishing", _pub_fp()) if pub_url else False
-    if eligible_w:
-        worker_status = "verified"
-        worker_detail = f"{len(eligible_w)} connected (heartbeat fresh)"
-    elif workers:
-        worker_status = "configured"
-        worker_detail = f"{len(workers)} registered — no fresh heartbeat"
-    else:
-        worker_status = "missing"
-        worker_detail = "no workers connected"
-    if eligible:
-        engine_status = "verified"
-    elif verified_rt or runtimes:
-        engine_status = "configured"
-    else:
-        engine_status = "missing"
-    if resolved:
-        source_status = "verified"
-    elif bindings:
-        source_status = "configured"
-    else:
-        source_status = "missing"
-    if pub_ok:
-        publishing_status = "verified"
-    elif pub_url:
-        publishing_status = "configured"
-    else:
-        publishing_status = "missing"
+    worker_status, worker_detail = _worker_readiness(workers, eligible_w)
+    engine_status = _readiness_state(eligible, verified_rt or runtimes)
+    source_status = _readiness_state(resolved, bindings)
+    publishing_status = _readiness_state(pub_ok, pub_url)
     return [
         {"key": "admin", "label": "Admin credential",
          "status": "verified" if _admin_set() else "missing",
@@ -229,6 +222,22 @@ def components() -> list:
     ]
 
 
+def _source_resolution_counts(resolved):
+    remote_ok, remote_cfg, portal_only = 0, 0, 0
+    wids = {w.id for w in _eligible_workers()}
+    infra_ok = any(r.runner_id in wids and _engine_verified(r)
+                   for r in _runtimes())
+    for b in resolved:
+        url = (b.url or "").lower()
+        if not url.startswith(("ssh://", "git@")):
+            portal_only += 1
+        elif infra_ok:
+            remote_ok += 1
+        else:
+            remote_cfg += 1
+    return remote_ok, remote_cfg, portal_only
+
+
 def _source_detail(resolved, bindings) -> str:
     """Distinguish portal-side resolution from remote-execution
     capability: ssh://+worker key path is remote-capable; https+portal
@@ -236,22 +245,7 @@ def _source_detail(resolved, bindings) -> str:
     if not resolved:
         return ("not resolved through the dispatch path"
                 if bindings else "none registered")
-    remote_ok, remote_cfg, portal_only = 0, 0, 0
-    wids = {w.id for w in _eligible_workers()}
-    infra_ok = any(r.runner_id in wids and _engine_verified(r)
-                   for r in _runtimes())
-    for b in resolved:
-        url = (b.url or "").lower()
-        if url.startswith(("ssh://", "git@")):
-            # ssh syntax + eligible worker/engine = CAPABLE; actual
-            # key access on the worker is launch-time config + a
-            # worker-side fact the portal can't prove alone
-            if infra_ok:
-                remote_ok += 1
-            else:
-                remote_cfg += 1
-        else:
-            portal_only += 1
+    remote_ok, remote_cfg, portal_only = _source_resolution_counts(resolved)
     parts = [f"{len(resolved)} resolved (portal-side)"]
     if remote_ok:
         parts.append(f"{remote_ok} ssh — remote-capable "

@@ -40,6 +40,25 @@ MAX_FRESHNESS_SUITES = 12
 MAX_FRESHNESS_ENVS = 8
 
 
+def _empty_first_final_day(day):
+    return {"day": day, "total": 0, "first_passed": 0,
+            "final_passed": 0, "retried": 0, "excluded": 0}
+
+
+def _first_final_row(by_day, day):
+    return by_day.setdefault(day, _empty_first_final_day(day))
+
+
+def _count_first_final_run(r, row):
+    head = r["head"]
+    row["total"] += 1
+    if head.outcome == Outcome.PASSED:
+        row["first_passed"] += 1
+    if r["final"] and r["final"].outcome == Outcome.PASSED:
+        row["final_passed"] += 1
+    row["retried"] += 1 if r["retries"] else 0
+
+
 def _first_final_rows(runs: list, since, tz=None) -> list:
     """First-attempt vs final pass-rate cohort (Group A/B shared).
 
@@ -54,25 +73,13 @@ def _first_final_rows(runs: list, since, tz=None) -> list:
             # exists, so attribute the exclusion to the submission day
             # (disclosed in the counting doc).
             if head.created_at and _aw(head.created_at) >= since:
-                d = _day(head.created_at, tz)
-                by_day.setdefault(
-                    d, {"day": d, "total": 0, "first_passed": 0,
-                        "final_passed": 0, "retried": 0,
-                        "excluded": 0})["excluded"] += 1
+                _first_final_row(by_day, _day(head.created_at, tz))[
+                    "excluded"] += 1
             continue
         if _aw(head.finished_at) < since:
             continue
-        row = by_day.setdefault(_day(head.finished_at, tz),
-                                {"day": _day(head.finished_at, tz),
-                                 "total": 0, "first_passed": 0,
-                                 "final_passed": 0, "retried": 0,
-                                 "excluded": 0})
-        row["total"] += 1
-        if head.outcome == Outcome.PASSED:
-            row["first_passed"] += 1
-        if r["final"] and r["final"].outcome == Outcome.PASSED:
-            row["final_passed"] += 1
-        row["retried"] += 1 if r["retries"] else 0
+        _count_first_final_run(
+            r, _first_final_row(by_day, _day(head.finished_at, tz)))
     return [by_day[k] for k in sorted(by_day)]
 
 
@@ -273,13 +280,8 @@ def main_analytics(user, days: int, tz=None) -> dict:
 # ------------------------------------------------------------- project
 
 
-def _project_executions_range(project_id: str, since, until,
-                              suite: str = "", state: str = "",
-                              source_ref: str = "",
-                              environment: str = ""):
-    """Terminal executions finished in [since, until) for a project
-    under the page's filters. `since=None`/`until=None` = unbounded
-    on that side."""
+def _project_execution_query(project_id, suite, state,
+                             source_ref, environment):
     q = Execution.query.filter_by(project_id=project_id)
     if suite:
         q = q.filter_by(suite_id=suite)
@@ -293,17 +295,29 @@ def _project_executions_range(project_id: str, since, until,
         q = q.filter(Execution.environment.is_(None)
                      if environment == "__none__" else
                      Execution.environment == environment)
-    out = []
-    for e in q.all():
-        if e.state not in TERMINAL or not e.finished_at:
-            continue
-        f = _aw(e.finished_at)
-        if since is not None and f < since:
-            continue
-        if until is not None and f >= until:
-            continue
-        out.append(e)
-    return out
+    return q
+
+
+def _finished_in_range(e, since, until):
+    if e.state not in TERMINAL or not e.finished_at:
+        return False
+    finished = _aw(e.finished_at)
+    if since is not None and finished < since:
+        return False
+    return until is None or finished < until
+
+
+def _project_executions_range(project_id: str, since, until,
+                              suite: str = "", state: str = "",
+                              source_ref: str = "",
+                              environment: str = ""):
+    """Terminal executions finished in [since, until) for a project
+    under the page's filters. `since=None`/`until=None` = unbounded
+    on that side."""
+    q = _project_execution_query(project_id, suite, state,
+                                 source_ref, environment)
+    return [e for e in q.all()
+            if _finished_in_range(e, since, until)]
 
 
 def _project_executions(project_id: str, days: int, suite: str = "",

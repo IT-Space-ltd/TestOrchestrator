@@ -65,6 +65,36 @@ def _load_cached() -> bytes:
     return data
 
 
+def _validate_roles(rules, default_role):
+    for r in rules:
+        if r.get("role") not in VALID_ROLES:
+            raise MappingError(
+                f"invalid role {r.get('role')!r} in mapping rule")
+    if default_role not in VALID_ROLES:
+        raise MappingError(f"invalid default role {default_role!r}")
+
+
+def _claim_groups(claims, groups_claim):
+    groups = claims.get(groups_claim)
+    note = ""
+    if groups is None:
+        return [], f"groups claim {groups_claim!r} absent in token"
+    if isinstance(groups, str):
+        groups = [groups]
+    if not isinstance(groups, list):
+        raise MappingError("groups claim is not a list or string")
+    return groups, note
+
+
+def _matching_rule(rules, groups):
+    for r in rules:
+        pat = r.get("match", "")
+        if any(fnmatch.fnmatchcase(str(g).lower(), pat.lower())
+               for g in groups):
+            return r
+    return None
+
+
 def evaluate_mapping(mapping: dict, claims: dict) -> MappingResult:
     """Evaluate a mapping draft against a claims set. Pure function —
     used identically by the preview and the real login path, which is
@@ -74,29 +104,13 @@ def evaluate_mapping(mapping: dict, claims: dict) -> MappingResult:
     unmatched = (mapping or {}).get("unmatched", "default")
     rules = (mapping or {}).get("role_rules", []) or []
 
-    for r in rules:
-        if r.get("role") not in VALID_ROLES:
-            raise MappingError(
-                f"invalid role {r.get('role')!r} in mapping rule")
-    if default_role not in VALID_ROLES:
-        raise MappingError(f"invalid default role {default_role!r}")
-
-    groups = claims.get(groups_claim)
-    note = ""
-    if groups is None:
-        groups = []
-        note = f"groups claim {groups_claim!r} absent in token"
-    elif isinstance(groups, str):
-        groups = [groups]
-    if not isinstance(groups, list):
-        raise MappingError("groups claim is not a list or string")
-
-    for r in rules:
-        pat = r.get("match", "")
-        if any(fnmatch.fnmatchcase(str(g).lower(), pat.lower())
-               for g in groups):
-            return MappingResult(role=r["role"], matched_rule=pat,
-                                 denied=False, note=note)
+    _validate_roles(rules, default_role)
+    groups, note = _claim_groups(claims, groups_claim)
+    matched = _matching_rule(rules, groups)
+    if matched is not None:
+        return MappingResult(role=matched["role"],
+                             matched_rule=matched.get("match", ""),
+                             denied=False, note=note)
     if unmatched == "deny":
         return MappingResult(role="", matched_rule=None, denied=True,
                              note=note or "no rule matched; access denied")

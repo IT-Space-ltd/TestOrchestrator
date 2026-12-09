@@ -208,6 +208,33 @@ class _FSStore:
         return False, f"{bad[0]}: {bad[2]}"
 
 
+def _s3_credential(credential_ref):
+    if not credential_ref:
+        return ""
+    from .secrets_store import SecretError, read_secret
+    try:
+        return read_secret(current_app._get_current_object(), credential_ref)
+    except SecretError as exc:
+        raise StoreError(f"credential {credential_ref!r}: {exc}") from exc
+
+
+def _s3_verify_option(cfg):
+    # Custom CA: a PEM bundle path, constrained to the administrator-
+    # approved roots (same boundary as artifact roots — user-supplied
+    # paths never probe arbitrary files). TLS verification is always on;
+    # there is no config that disables it.
+    ca = (cfg.get("ca_bundle") or "").strip()
+    if not ca:
+        return True
+    ca_path = Path(ca)
+    if not _under(ca_path, approved_local_roots()):
+        raise StoreError(
+            f"CA bundle {ca_path} is outside the approved local roots")
+    if not ca_path.is_file():
+        raise StoreError(f"CA bundle {ca_path} not found")
+    return str(ca_path)
+
+
 class _S3Store:
     """boto3-backed S3/S3-compatible store — capability-gated: the
     dependency is separately approved, so absence is an honest
@@ -234,31 +261,8 @@ class _S3Store:
         # The ref is a SecretRef NAME — resolve through the secrets
         # store; credentials are never stored in config, URLs, or
         # logs. Expected format 'access_key:secret_key'.
-        credential = ""
-        if credential_ref:
-            from .secrets_store import SecretError, read_secret
-            try:
-                credential = read_secret(
-                    current_app._get_current_object(), credential_ref)
-            except SecretError as exc:
-                raise StoreError(
-                    f"credential {credential_ref!r}: {exc}") from exc
-        # Custom CA: a PEM bundle path, constrained to the
-        # administrator-approved roots (same boundary as artifact
-        # roots — user-supplied paths never probe arbitrary files).
-        # TLS verification is always on; there is no config that
-        # disables it.
-        verify = True
-        ca = (cfg.get("ca_bundle") or "").strip()
-        if ca:
-            ca_path = Path(ca)
-            if not _under(ca_path, approved_local_roots()):
-                raise StoreError(
-                    f"CA bundle {ca_path} is outside the approved "
-                    "local roots")
-            if not ca_path.is_file():
-                raise StoreError(f"CA bundle {ca_path} not found")
-            verify = str(ca_path)
+        credential = _s3_credential(credential_ref)
+        verify = _s3_verify_option(cfg)
         from botocore.config import Config
         self._client = boto3.client(
             "s3",
@@ -597,34 +601,36 @@ class _AzureStore:
         return False, f"{bad[0]}: {bad[2]}"
 
 
+def _filesystem_backend(store, cfg):
+    root = Path(cfg.get("root") or "")
+    roots = (approved_local_roots() if store.kind == "local"
+             else approved_mount_roots())
+    if not roots:
+        raise StoreError(
+            f"no approved {store.kind} roots configured — administrator "
+            "must set the root list first")
+    if not _under(root, roots):
+        raise StoreError(
+            f"root {root} is outside the approved {store.kind} roots")
+    # Share-absence guard (§storage-4): a mounted destination whose mount
+    # is gone must NOT silently write into the underlying mount-point
+    # directory and report network storage. The configured root must be
+    # the mount point itself — additional layout lives in `subdir`.
+    if store.kind == "mounted" and not os.path.ismount(root):
+        raise StoreError(
+            f"mounted store root {root} is not a mount point — the "
+            "configured share appears absent; refusing to write to the "
+            "underlying directory")
+    return _FSStore(root, cfg.get("subdir") or "")
+
+
 def backend_for(store) -> object:
     """Materialize the backend for an ArtifactStore row. Roots are
     checked against the administrator-approved lists on EVERY use —
     a saved config cannot wander outside policy."""
     cfg = store.config()
     if store.kind in ("local", "mounted"):
-        root = Path(cfg.get("root") or "")
-        roots = (approved_local_roots() if store.kind == "local"
-                 else approved_mount_roots())
-        if not roots:
-            raise StoreError(
-                f"no approved {store.kind} roots configured — "
-                "administrator must set the root list first")
-        if not _under(root, roots):
-            raise StoreError(
-                f"root {root} is outside the approved "
-                f"{store.kind} roots")
-        # Share-absence guard (§storage-4): a mounted destination
-        # whose mount is gone must NOT silently write into the
-        # underlying mount-point directory and report network
-        # storage. The configured root must be the mount point
-        # itself — additional layout lives in `subdir`.
-        if store.kind == "mounted" and not os.path.ismount(root):
-            raise StoreError(
-                f"mounted store root {root} is not a mount point — "
-                "the configured share appears absent; refusing to "
-                "write to the underlying directory")
-        return _FSStore(root, cfg.get("subdir") or "")
+        return _filesystem_backend(store, cfg)
     if store.kind == "s3":
         if not cfg.get("bucket"):
             raise StoreError("s3 store requires a bucket")

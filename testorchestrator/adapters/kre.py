@@ -382,6 +382,72 @@ def _kill_tree(proc, force: bool = False) -> None:
             pass
 
 
+CREDENTIAL_INFRA_MARKERS = (
+    "credential file not found", "credential file unreadable",
+    "credential file must not be a link", "cannot stat credential",
+    "cannot read credential", "not owned by the invoking",
+    "group/other permission", "outside permitted directory",
+    "cannot create private run dir", "cannot create output fifo",
+    "executable not found", "failed to start")
+LICENSE_DELIVERY_INFRA_MARKERS = (
+    "cannot create license dir", "mkdir failed",
+    "cannot write license file", "permission denied", "cannot stat",
+    "delivery failed", "sftp", "cannot update managed marker")
+ACTIVATION_FAILURE_MARKERS = (
+    "failed to activate with katalon runtime engine",
+    "failed to activate with api key", "license quota exceeded",
+    "cannot find a license", "license has expired",
+    "trial license has expired", "cannot execute the activation request",
+    "invalid api key", "incorrect api key", "no license available",
+    "insufficient license", "there is no katalon runtime engine")
+CONFIG_FAILURE_MARKERS = (
+    "no such file", "cannot find project", "project not found",
+    "invalid project")
+KRE_ACTIVATED = "activated successfully with katalon runtime engine license"
+
+
+def _credential_failure_kind(text):
+    if "kre_cred_exec:" not in text:
+        return ""
+    return ("infrastructure"
+            if any(m in text for m in CREDENTIAL_INFRA_MARKERS)
+            else "config")
+
+
+def _license_delivery_failure_kind(text):
+    if "to_license:" not in text:
+        return ""
+    return ("infrastructure"
+            if any(m in text for m in LICENSE_DELIVERY_INFRA_MARKERS)
+            else "config")
+
+
+def _activation_failure_kind(text):
+    if KRE_ACTIVATED in text:
+        return ""
+    if any(m in text for m in ACTIVATION_FAILURE_MARKERS):
+        return "license"
+    return ""
+
+
+def _project_config_failure_kind(text):
+    if any(m in text for m in CONFIG_FAILURE_MARKERS):
+        return "config"
+    if "projectpath" in text and "projectpath=" not in text:
+        return "config"
+    if re.search(r"test suite(?: collection)? '[^']*' not found", text):
+        return "config"
+    return ""
+
+
+def _generic_license_failure_kind(text):
+    if KRE_ACTIVATED in text:
+        return ""
+    if any(m in text for m in ("license", "licence", "activation")):
+        return "license"
+    return ""
+
+
 def classify_error(result: InvocationResult, stdout_tail: str = "") -> str:
     """Distinguish licence/configuration/infrastructure errors from test
     failures (§5). Missing results never masquerade as a passed run."""
@@ -402,29 +468,16 @@ def classify_error(result: InvocationResult, stdout_tail: str = "") -> str:
     # failed launch is a target infrastructure problem; only a bad
     # credential VALUE (empty/malformed token, conflicting source,
     # usage errors) is a config error.
-    if "kre_cred_exec:" in text:
-        if any(s in text for s in (
-                "credential file not found", "credential file unreadable",
-                "credential file must not be a link",
-                "cannot stat credential", "cannot read credential",
-                "not owned by the invoking", "group/other permission",
-                "outside permitted directory", "cannot create private run dir",
-                "cannot create output fifo", "executable not found",
-                "failed to start")):
-            return "infrastructure"
-        return "config"
+    kind = _credential_failure_kind(text)
+    if kind:
+        return kind
     # Offline-license provisioning/delivery failures carry the
     # to_license: marker — split by layer like the credential
     # launcher: transport/filesystem problems are infrastructure,
     # content/ownership conflicts are config for the admin.
-    if "to_license:" in text:
-        if any(s in text for s in (
-                "cannot create license dir", "mkdir failed",
-                "cannot write license file", "permission denied",
-                "cannot stat", "delivery failed", "sftp",
-                "cannot update managed marker")):
-            return "infrastructure"
-        return "config"
+    kind = _license_delivery_failure_kind(text)
+    if kind:
+        return kind
     # Fatal license failures — specific markers only. KRE logs a
     # benign "Failed to activate with TestCloud license" fallback in
     # every run before acquiring the KRE license; matching on the bare
@@ -435,22 +488,9 @@ def classify_error(result: InvocationResult, stdout_tail: str = "") -> str:
     # real katalonc: "Failed to activate with API key" followed by
     # "Cannot find project"), so activation-failure evidence outranks
     # the config markers below whenever activation never succeeded.
-    activation_ok = (
-        "activated successfully with katalon runtime engine license"
-        in text)
-    if not activation_ok and any(s in text for s in (
-            "failed to activate with katalon runtime engine",
-            "failed to activate with api key",
-            "license quota exceeded", "cannot find a license",
-            "license has expired", "trial license has expired",
-            "cannot execute the activation request",
-            "invalid api key", "incorrect api key",
-            "no license available", "insufficient license",
-            # Offline path: no valid .lic for this machine/account —
-            # "Cannot execute this test suite. There is no Katalon
-            # Runtime Engine and TestCloud license available."
-            "there is no katalon runtime engine")):
-        return "license"
+    kind = _activation_failure_kind(text)
+    if kind:
+        return kind
     # Bad project/config markers — but never the argv echo: the
     # logged invocation always carries "-projectPath=<dir>", which is
     # data, not an error. Real KRE complaints phrase the path problem
@@ -460,21 +500,15 @@ def classify_error(result: InvocationResult, stdout_tail: str = "") -> str:
     # license text below — a truncated tail can lose the
     # "Activated successfully" line while keeping stray
     # "Failed to activate with TestCloud" noise.
-    if any(s in text for s in ("no such file", "cannot find project",
-                               "project not found", "invalid project")) \
-            or ("projectpath" in text and "projectpath=" not in text) \
-            or re.search(
-                r"test suite(?: collection)? '[^']*' not found",
-                text) is not None:
-        return "config"
+    kind = _project_config_failure_kind(text)
+    if kind:
+        return kind
     # Generic license text only counts when the KRE license was never
     # acquired — a successful activation proves licensing was not the
     # failure.
-    if ("activated successfully with katalon runtime engine license"
-            not in text and any(
-                s in text for s in ("license", "licence",
-                                    "activation"))):
-        return "license"
+    kind = _generic_license_failure_kind(text)
+    if kind:
+        return kind
     if result.exit_status not in (0, 1):
         return "infrastructure"
     return ""

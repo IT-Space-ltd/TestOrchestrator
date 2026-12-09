@@ -41,6 +41,39 @@ from _common import (ASSETS, BUILD_ROOT, BuildError, Log, REPO,
                      run, safe_extract, venv_python)
 
 
+def _validate_release_package(vpy, log, tb, run_sh):
+    checks = []
+    with tempfile.TemporaryDirectory() as td:
+        with tarfile.open(tb, "r:gz") as tar:
+            safe_extract(tar, Path(td))
+        pkg = next(Path(td).glob("testorchestrator-*"))
+        run([vpy, "scripts/validate_package.py", str(pkg)], log)
+    checks.append({"name": "validate_package",
+                   "detail": "offline deps install + vendored "
+                             "reporting-labs + worker assets "
+                             "assets checksum-verified, "
+                             "worker installer aligned)",
+                   "ok": True})
+    # .run round-trip: payload behind the marker must untar to the
+    # same top-level dir as the tarball.
+    data = run_sh.read_bytes()
+    marker = b"__TO_ARCHIVE_BELOW__\n"
+    idx = data.find(marker)
+    if idx < 0:
+        raise BuildError(".run missing __TO_ARCHIVE_BELOW__ marker")
+    with tempfile.TemporaryDirectory() as td:
+        with tarfile.open(fileobj=io.BytesIO(
+                data[idx + len(marker):]), mode="r:gz") as tar:
+            names = {m.name.split("/")[0] for m in tar}
+            safe_extract(tar, Path(td))
+        if names != {tb.stem.replace(".tar", "")}:
+            raise BuildError(f".run payload root mismatch: {names}")
+    checks.append({"name": "run-payload-roundtrip",
+                   "detail": ".run embedded tarball extracts the "
+                             "same package root", "ok": True})
+    return checks
+
+
 def main() -> int:
     log = Log("linux")
     try:
@@ -103,35 +136,7 @@ def main() -> int:
              str(run_sh)], log)
 
         log.step("4/5 validate the assembled package")
-        checks = []
-        with tempfile.TemporaryDirectory() as td:
-            with tarfile.open(tb, "r:gz") as tar:
-                safe_extract(tar, Path(td))
-            pkg = next(Path(td).glob("testorchestrator-*"))
-            run([vpy, "scripts/validate_package.py", str(pkg)], log)
-        checks.append({"name": "validate_package",
-                       "detail": "offline deps install + vendored "
-                                 "reporting-labs + worker assets "
-                                 "assets checksum-verified, "
-                                 "worker installer aligned)",
-                       "ok": True})
-        # .run round-trip: payload behind the marker must untar to the
-        # same top-level dir as the tarball.
-        data = run_sh.read_bytes()
-        marker = b"__TO_ARCHIVE_BELOW__\n"
-        idx = data.find(marker)
-        if idx < 0:
-            raise BuildError(".run missing __TO_ARCHIVE_BELOW__ marker")
-        with tempfile.TemporaryDirectory() as td:
-            with tarfile.open(fileobj=io.BytesIO(
-                    data[idx + len(marker):]), mode="r:gz") as tar:
-                names = {m.name.split("/")[0] for m in tar}
-                safe_extract(tar, Path(td))
-            if names != {tb.stem.replace(".tar", "")}:
-                raise BuildError(f".run payload root mismatch: {names}")
-        checks.append({"name": "run-payload-roundtrip",
-                       "detail": ".run embedded tarball extracts the "
-                                 "same package root", "ok": True})
+        checks = _validate_release_package(vpy, log, tb, run_sh)
 
         log.step("5/5 publish release outputs")
         manifest_extra = {

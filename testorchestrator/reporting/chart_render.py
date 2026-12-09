@@ -589,13 +589,7 @@ def _lerp_color(c1, c2, frac):
         int(a[i] + (b[i] - a[i]) * frac) for i in range(3))
 
 
-def _scale_color(scale, value, zmin, zmax):
-    if value is None:
-        return "#f4f5f7"
-    if zmax == zmin:
-        frac = 0.5
-    else:
-        frac = max(0.0, min(1.0, (value - zmin) / (zmax - zmin)))
+def _scale_points(scale):
     points = []
     for item in scale or [[0.0, "#eef3ff"], [1.0, "#1a56db"]]:
         try:
@@ -604,7 +598,10 @@ def _scale_color(scale, value, zmin, zmax):
             continue
     if not points:
         points = [(0.0, "#eef3ff"), (1.0, "#1a56db")]
-    points.sort()
+    return sorted(points)
+
+
+def _interpolate_scale(points, frac):
     if frac <= points[0][0]:
         return _color(points[0][1], "#eef3ff")
     if frac >= points[-1][0]:
@@ -614,6 +611,14 @@ def _scale_color(scale, value, zmin, zmax):
             local = 0.0 if p2 == p1 else (frac - p1) / (p2 - p1)
             return _lerp_color(c1, c2, local)
     return _color(points[-1][1], "#1a56db")
+
+
+def _scale_color(scale, value, zmin, zmax):
+    if value is None:
+        return "#f4f5f7"
+    frac = (0.5 if zmax == zmin else
+            max(0.0, min(1.0, (value - zmin) / (zmax - zmin))))
+    return _interpolate_scale(_scale_points(scale), frac)
 
 
 def _blend_with_white(color, amount=0.86):

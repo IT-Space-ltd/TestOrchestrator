@@ -88,31 +88,29 @@ def _marks(fn) -> list:
     return out
 
 
+def _append_test_item(ch, rel, prefix, res):
+    marks = _marks(ch)
+    nid = nodeid_for(rel, prefix + [ch.name])
+    parametrized = _is_parametrized(ch)
+    if parametrized:
+        res.needs_native = True
+    res.items.append(Item(
+        kind="test", path=rel, name=ch.name,
+        parent="/".join(prefix) or "", node_id=nid,
+        granularity="test", selectable=not parametrized,
+        tags=",".join(marks),
+        warnings=("parametrized — native collection required to resolve "
+                  "case IDs") if parametrized else ""))
+
+
 def _walk_node(node, rel, prefix, res, fn_match):
     for ch in getattr(node, "body", []):
         if isinstance(ch, ast.ClassDef):
             if glob_match(ch.name, fn_match["python_classes"]):
                 _walk_node(ch, rel, prefix + [ch.name], res, fn_match)
         elif isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            if not glob_match(ch.name, fn_match["python_functions"]):
-                continue
-            marks = _marks(ch)
-            nid = nodeid_for(rel, prefix + [ch.name])
-            if _is_parametrized(ch):
-                res.items.append(Item(
-                    kind="test", path=rel, name=ch.name,
-                    parent="/".join(prefix) or "", node_id=nid,
-                    granularity="test", selectable=False,
-                    tags=",".join(marks),
-                    warnings="parametrized — native collection "
-                             "required to resolve case IDs"))
-                res.needs_native = True
-            else:
-                res.items.append(Item(
-                    kind="test", path=rel, name=ch.name,
-                    parent="/".join(prefix) or "", node_id=nid,
-                    granularity="test", selectable=True,
-                    tags=",".join(marks)))
+            if glob_match(ch.name, fn_match["python_functions"]):
+                _append_test_item(ch, rel, prefix, res)
 
 
 def parse(ctx) -> Result:

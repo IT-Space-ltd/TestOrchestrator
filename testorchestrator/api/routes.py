@@ -173,29 +173,23 @@ def ping():
                    module_path=rev.get("module_path", ""))
 
 
-@api_bp.route("/executions")
-@api_token_required()
-def list_executions():
-    q = Execution.query
-    allowed = _api_project_ids()
-    if allowed or getattr(g, "api_token_owner", None) is not None:
-        q = q.filter(Execution.project_id.in_(allowed))
-    args = request.args
+def _execution_filters(q, args):
+    """Apply execution-list query filters. Returns (query, error)."""
     if args.get("project_id"):
         pid = args["project_id"]
         if not _api_project_allowed(pid):
-            return _error(403, "scope", "project outside token scope")
+            return q, _error(403, "scope", "project outside token scope")
         q = q.filter(Execution.project_id == pid)
     if args.get("state"):
         try:
             q = q.filter(Execution.state == ExecutionState(args["state"]))
         except ValueError:
-            return _error(400, "param", f"bad state {args['state']!r}")
+            return q, _error(400, "param", f"bad state {args['state']!r}")
     if args.get("outcome"):
         try:
             q = q.filter(Execution.outcome == Outcome(args["outcome"]))
         except ValueError:
-            return _error(400, "param", f"bad outcome {args['outcome']!r}")
+            return q, _error(400, "param", f"bad outcome {args['outcome']!r}")
     if args.get("client_ref"):
         q = q.filter(Execution.client_ref == args["client_ref"][:128])
     if args.get("since"):
@@ -205,7 +199,21 @@ def list_executions():
             q = q.filter(Execution.created_at >= datetime_bound(
                 datetime.fromisoformat(args["since"]).astimezone(timezone.utc)))
         except ValueError:
-            return _error(400, "param", "bad since timestamp")
+            return q, _error(400, "param", "bad since timestamp")
+    return q, None
+
+
+@api_bp.route("/executions")
+@api_token_required()
+def list_executions():
+    q = Execution.query
+    allowed = _api_project_ids()
+    if allowed or getattr(g, "api_token_owner", None) is not None:
+        q = q.filter(Execution.project_id.in_(allowed))
+    q, error = _execution_filters(q, request.args)
+    if error is not None:
+        return error
+    args = request.args
     limit = min(max(int(args.get("limit", 50) or 50), 1), 200)
     rows = (q.order_by(Execution.created_at.desc())
             .limit(limit).all())

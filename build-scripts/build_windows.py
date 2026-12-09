@@ -189,84 +189,83 @@ def stage_app_payload(vpy: Path, dl: Path, log: Log) -> None:
         shutil.copy2(src, bb_python / dll)
 
 
-def check_payload(log: Log) -> dict:
-    """Completeness gate before makensis — the controller payload must
-    contain every runtime the installer registers."""
-    missing = []
+REQUIRED_PAYLOAD_PATHS = (
+    "python/python.exe",
+    "testorchestrator/templates", "testorchestrator/static",
+    "migrations", "wsgi.py", "run_worker.py", REQUIREMENTS_TXT,
+    "release/release.json", "scripts/provision_buildbot.py",
+    "scripts/init_env.py", "scripts/to_ssh_exec.py",
+    "deploy/buildbot/master.cfg", "3rdparty/reporting_labs/__init__.py",
+    "3rdparty/reporting_labs/LICENSE", "3rdparty/CORRESPONDING-SOURCES.txt",
+    "3rdparty/corresponding-sources/fpdf2-2.9.0.tar.gz",
+    "3rdparty/licenses/fpdf2-2.9.0-LICENSE.txt",
+    "3rdparty/licenses/python-docx-1.2.0-LICENSE.txt",
+    "3rdparty/licenses/lxml-6.2.1-LICENSE.txt",
+    "3rdparty/licenses/openpyxl-3.1.5-LICENSE.txt",
+    "3rdparty/licenses/et-xmlfile-2.0.0-LICENSE.txt",
+    "testorchestrator/export_assets/fonts/DejaVuSans.ttf",
+    "testorchestrator/export_assets/fonts/DejaVuSans-Bold.ttf",
+    "buildbot-py/python/python.exe",
+    "buildbot-py/python/pythoncom312.dll",
+    "buildbot-py/python/pywintypes312.dll",
+    "buildbot-py/site-packages/win32/win32api.pyd",
+    "buildbot-py/site-packages/win32/win32security.pyd")
 
-    def need(rel: str) -> None:
-        if not (PAYLOAD / rel).exists():
-            missing.append(rel)
+REQUIRED_PAYLOAD_PATTERNS = (
+    "packaging/windows/TestOrchestrator-Buildbot-Worker-Setup-*.exe",
+    "packaging/windows/TestOrchestrator-Buildbot-Worker-*-linux-x86_64.tar.gz",
+    "packaging/windows/TestOrchestrator-Buildbot-Sources-*.tar.gz")
 
-    for rel in ("python/python.exe",
-                "testorchestrator/templates", "testorchestrator/static",
-                "migrations", "wsgi.py", "run_worker.py",
-                REQUIREMENTS_TXT,
-                "release/release.json",
-                "scripts/provision_buildbot.py",
-                "scripts/init_env.py",
-                "scripts/to_ssh_exec.py",
-                "deploy/buildbot/master.cfg",
-                "3rdparty/reporting_labs/__init__.py",
-                "3rdparty/reporting_labs/LICENSE",
-                "3rdparty/CORRESPONDING-SOURCES.txt",
-                "3rdparty/corresponding-sources/fpdf2-2.9.0.tar.gz",
-                "3rdparty/licenses/fpdf2-2.9.0-LICENSE.txt",
-                "3rdparty/licenses/python-docx-1.2.0-LICENSE.txt",
-                "3rdparty/licenses/lxml-6.2.1-LICENSE.txt",
-                "3rdparty/licenses/openpyxl-3.1.5-LICENSE.txt",
-                "3rdparty/licenses/et-xmlfile-2.0.0-LICENSE.txt",
-                "testorchestrator/export_assets/fonts/DejaVuSans.ttf",
-                "testorchestrator/export_assets/fonts/DejaVuSans-Bold.ttf",
-                "buildbot-py/python/python.exe",
-                "buildbot-py/python/pythoncom312.dll",
-                "buildbot-py/python/pywintypes312.dll",
-                "buildbot-py/site-packages/win32/win32api.pyd",
-                "buildbot-py/site-packages/win32/win32security.pyd"):
-        need(rel)
-    for pattern in (
-            "packaging/windows/"
-            "TestOrchestrator-Buildbot-Worker-Setup-*.exe",
-            "packaging/windows/"
-            "TestOrchestrator-Buildbot-Worker-*-linux-x86_64.tar.gz",
-            "packaging/windows/"
-            "TestOrchestrator-Buildbot-Sources-*.tar.gz"):
-        if not list(PAYLOAD.glob(pattern)):
-            missing.append(pattern)
-    # the buildbot runtime dir must carry the console-entry-point
-    # packages the .cmd launchers invoke
-    bb_sp = {p.name.lower()
-             for p in (PAYLOAD / "buildbot-py" / "site-packages")
-             .iterdir()} if (PAYLOAD / "buildbot-py" / "site-packages") \
-        .exists() else set()
-    for pkg in ("buildbot", "buildbot_worker", "buildbot_www",
-                "paramiko"):
-        if not any(d == pkg or d.startswith(pkg + "-")
-                   or d.startswith(pkg + "_") for d in bb_sp):
-            missing.append(f"buildbot-py/site-packages:{pkg}")
 
+def _requirement_names():
     # extras syntax (`psycopg[binary]==x`) is an install-time selector,
     # not part of the installed module name — strip it or the verifier
     # never matches the psycopg/ directory the extra pulls in.
-    req_names = [l.split("[")[0].split("==")[0].split(">=")[0].strip()
-                 for l in (PAYLOAD / REQUIREMENTS_TXT).read_text()
-                 .splitlines()
-                 if l.strip() and not l.startswith(("#", "-"))]
+    return [l.split("[")[0].split("==")[0].split(">=")[0].strip()
+            for l in (PAYLOAD / REQUIREMENTS_TXT).read_text().splitlines()
+            if l.strip() and not l.startswith(("#", "-"))]
+
+
+def _site_package_names(path):
+    return ({p.name.lower() for p in path.iterdir()}
+            if path.exists() else set())
+
+
+def _missing_python_packages(sitepack, names, prefix=""):
+    missing = []
+    for name in names:
+        norm = name.lower().replace("-", "_")
+        if not any(d == norm or d.startswith(
+                (norm + "-", norm + "_", norm + ".")) for d in sitepack):
+            missing.append(prefix + name)
+    return missing
+
+
+def check_payload(log: Log) -> dict:
+    """Completeness gate before makensis — the controller payload must
+    contain every runtime the installer registers."""
+    missing = [rel for rel in REQUIRED_PAYLOAD_PATHS
+               if not (PAYLOAD / rel).exists()]
+    missing += [pattern for pattern in REQUIRED_PAYLOAD_PATTERNS
+                if not list(PAYLOAD.glob(pattern))]
+    # the buildbot runtime dir must carry the console-entry-point
+    # packages the .cmd launchers invoke
+    bb_sp = _site_package_names(PAYLOAD / "buildbot-py" / "site-packages")
+    missing += _missing_python_packages(
+        bb_sp, ("buildbot", "buildbot_worker", "buildbot_www", "paramiko"),
+        prefix="buildbot-py/site-packages:")
+
+    req_names = _requirement_names()
     # match package dirs, dist-info dirs, and single-module .py files —
     # dist names normalise to underscores but installed names vary
     # (argon2-cffi -> argon2/, typing_extensions -> typing_extensions.py).
-    sp = {p.name.lower() for p in (PAYLOAD / "site-packages").iterdir()}
-    for name in req_names:
-        norm = name.lower().replace("-", "_")
-        if not any(d == norm or d.startswith(
-                (norm + "-", norm + "_", norm + ".")) for d in sp):
-            missing.append(f"site-packages:{name}")
+    sp = _site_package_names(PAYLOAD / "site-packages")
+    missing += _missing_python_packages(sp, req_names,
+                                        prefix="site-packages:")
 
     # no legacy orchestrator/proxy component may ride along
-    stale = [str(p.relative_to(PAYLOAD)) for p in PAYLOAD.rglob("*")
-             if any(tok in p.name.lower()
-                    for tok in ("dagu", "caddy"))]
-    missing += stale
+    missing += [str(p.relative_to(PAYLOAD)) for p in PAYLOAD.rglob("*")
+                if any(tok in p.name.lower() for tok in ("dagu", "caddy"))]
     if missing:
         raise BuildError("app payload incomplete:\n  "
                          + "\n  ".join(missing))

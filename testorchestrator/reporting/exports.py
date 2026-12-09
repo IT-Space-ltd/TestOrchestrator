@@ -75,6 +75,19 @@ def _multi_cell(pdf, width, height, text):
                    new_y=YPos.NEXT)
 
 
+def _decode_png_text(text):
+    if text.startswith("data:"):
+        prefix, sep, payload = text.partition(",")
+        if (not sep or not prefix.startswith("data:image/png")
+                or ";base64" not in prefix):
+            raise ValueError("invalid png envelope")
+        text = payload
+    try:
+        return base64.b64decode(text, validate=True)
+    except ValueError:
+        raise ValueError("invalid png base64") from None
+
+
 def _png_bytes(submission):
     """Decode either a PNG data URL or raw PNG bytes/str input."""
     if isinstance(submission, bytes):
@@ -83,25 +96,40 @@ def _png_bytes(submission):
     else:
         text = str(submission or "").strip()
         encoded_size = len(text.encode("utf-8", "replace"))
-        if text.startswith("data:"):
-            prefix, sep, payload = text.partition(",")
-            if not sep or not prefix.startswith("data:image/png") or \
-                    ";base64" not in prefix:
-                raise ValueError("invalid png envelope")
-            try:
-                raw = base64.b64decode(payload, validate=True)
-            except ValueError:
-                raise ValueError("invalid png base64") from None
-        else:
-            try:
-                raw = base64.b64decode(text, validate=True)
-            except ValueError:
-                raise ValueError("invalid png base64") from None
+        raw = _decode_png_text(text)
     if encoded_size > MAX_IMAGE_ENCODED_BYTES:
         raise ValueError("png too large")
     if len(raw) > MAX_IMAGE_DECODED_BYTES:
         raise ValueError("png decoded too large")
     return raw
+
+
+def _validated_png(raw):
+    if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("not a png")
+    try:
+        probe = Image.open(io.BytesIO(raw))
+        if probe.format != "PNG":
+            raise ValueError("not a png")
+        if getattr(probe, "n_frames", 1) != 1:
+            raise ValueError("animated png rejected")
+        width, height = probe.size
+        if (width <= 0 or height <= 0 or width > MAX_IMAGE_WIDTH
+                or height > MAX_IMAGE_HEIGHT
+                or width * height > MAX_IMAGE_PIXELS):
+            raise ValueError("png dimensions rejected")
+        probe.verify()
+        image = Image.open(io.BytesIO(raw))
+        image.load()
+    except ValueError:
+        raise
+    except Exception:
+        raise ValueError("invalid png") from None
+    if image.mode not in ("RGB", "RGBA"):
+        image = image.convert("RGBA")
+    out = io.BytesIO()
+    image.save(out, format="PNG", optimize=True)
+    return {"bytes": out.getvalue(), "width": width, "height": height}
 
 
 def validate_chart_pngs(submissions):
@@ -121,31 +149,7 @@ def validate_chart_pngs(submissions):
         total += len(raw)
         if total > MAX_TOTAL_IMAGE_BYTES:
             raise ValueError("image total too large")
-        if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
-            raise ValueError("not a png")
-        try:
-            probe = Image.open(io.BytesIO(raw))
-            if probe.format != "PNG":
-                raise ValueError("not a png")
-            if getattr(probe, "n_frames", 1) != 1:
-                raise ValueError("animated png rejected")
-            width, height = probe.size
-            if width <= 0 or height <= 0 or width > MAX_IMAGE_WIDTH or \
-                    height > MAX_IMAGE_HEIGHT or width * height > MAX_IMAGE_PIXELS:
-                raise ValueError("png dimensions rejected")
-            probe.verify()
-            image = Image.open(io.BytesIO(raw))
-            image.load()
-        except ValueError:
-            raise
-        except Exception:
-            raise ValueError("invalid png") from None
-        if image.mode not in ("RGB", "RGBA"):
-            image = image.convert("RGBA")
-        out = io.BytesIO()
-        image.save(out, format="PNG", optimize=True)
-        accepted.append({"bytes": out.getvalue(), "width": width,
-                         "height": height})
+        accepted.append(_validated_png(raw))
     return accepted
 
 

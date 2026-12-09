@@ -382,6 +382,44 @@ class BusyError(Exception):
     pass
 
 
+def _stored_job_filters(job):
+    stored = json.loads(job.filters_json)
+    max_id = stored.pop("__max_id", None)
+    job_tz = stored.pop("__tz", "UTC")
+    filters = stored
+    # Date bounds round-trip through JSON as strings — restore datetimes
+    # so DB comparisons stay typed.
+    for bound in ("since", "until"):
+        if isinstance(filters.get(bound), str):
+            try:
+                filters[bound] = datetime.fromisoformat(filters[bound])
+            except ValueError:
+                filters.pop(bound)
+    return filters, max_id, job_tz
+
+
+def _job_query(job, filters, max_id):
+    if max_id is not None:
+        return bounded_query(job.kind, filters, max_id)
+    # Jobs recorded before the id bound existed — bound by their own
+    # request time as a fallback.
+    return query_for(job.kind, filters).filter(
+        _id_col(job.kind) <= _max_id(job.kind))
+
+
+def _write_job_export(job, query, job_tz):
+    tmp = _export_dir() / (job.file_name + PARTIAL_FILE_SUFFIX)
+    written = 0
+    with open(tmp, "w", encoding="utf-8", newline="") as fh:
+        for chunk in csv_lines(job.kind, query, job.cutoff_utc,
+                               hard_limit=job.row_count, tz_name=job_tz):
+            fh.write(chunk)
+            written += 1
+    protect_file(tmp)
+    tmp.rename(_export_dir() / job.file_name)
+    return written
+
+
 def _run_job(app, job_id: str) -> None:
     try:
         with app.app_context():
@@ -391,36 +429,9 @@ def _run_job(app, job_id: str) -> None:
             try:
                 job.status = "running"
                 db.session.commit()
-                stored = json.loads(job.filters_json)
-                max_id = stored.pop("__max_id", None)
-                job_tz = stored.pop("__tz", "UTC")
-                filters = stored
-                # Date bounds round-trip through JSON as strings —
-                # restore datetimes so DB comparisons stay typed.
-                for bound in ("since", "until"):
-                    if isinstance(filters.get(bound), str):
-                        try:
-                            filters[bound] = datetime.fromisoformat(
-                                filters[bound])
-                        except ValueError:
-                            filters.pop(bound)
-                if max_id is not None:
-                    q = bounded_query(job.kind, filters, max_id)
-                else:
-                    # Jobs recorded before the id bound existed — bound
-                    # by their own request time as a fallback.
-                    q = query_for(job.kind, filters).filter(
-                        _id_col(job.kind) <= _max_id(job.kind))
-                tmp = _export_dir() / (job.file_name + PARTIAL_FILE_SUFFIX)
-                written = 0
-                with open(tmp, "w", encoding="utf-8", newline="") as fh:
-                    for chunk in csv_lines(job.kind, q, job.cutoff_utc,
-                                           hard_limit=job.row_count,
-                                           tz_name=job_tz):
-                        fh.write(chunk)
-                        written += 1
-                protect_file(tmp)
-                tmp.rename(_export_dir() / job.file_name)
+                filters, max_id, job_tz = _stored_job_filters(job)
+                q = _job_query(job, filters, max_id)
+                written = _write_job_export(job, q, job_tz)
                 job.status = "done"
                 job.row_count = written - 1  # minus header chunk
                 db.session.commit()

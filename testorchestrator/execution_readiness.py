@@ -58,6 +58,19 @@ def _probe(rt) -> dict:
         return {}
 
 
+def _engine_mismatch(kind, rt, matching):
+    if kind not in _ENGINE_KINDS:
+        return ""
+    engines = _ENGINE_KINDS[kind]
+    for fp in matching:
+        engine = ((fp.settings() or {}).get("engine")
+                  or rt.config().get("engine") or "")
+        if engine not in engines:
+            return (f"{fp.name}: engine {engine or 'unset'!r} — "
+                    f"supported: {', '.join(engines)}")
+    return ""
+
+
 def checks_for(rt, project) -> list:
     """Evaluate the pair checks. Returns [(name, ok, detail)]."""
     kind = rt.runtime_kind or "kre"
@@ -93,20 +106,8 @@ def checks_for(rt, project) -> list:
                 "framework project configuration has not been "
                 "validated by discovery"))
 
-    engine_ok = True
-    engine_detail = ""
-    if kind in _ENGINE_KINDS:
-        engines = _ENGINE_KINDS[kind]
-        for fp in matching:
-            engine = (fp.settings() or {}).get("engine") or \
-                rt.config().get("engine") or ""
-            if engine not in engines:
-                engine_ok = False
-                engine_detail = (f"{fp.name}: engine "
-                                 f"{engine or 'unset'!r} — supported: "
-                                 f"{', '.join(engines)}")
-                break
-    if not engine_ok:
+    engine_detail = _engine_mismatch(kind, rt, matching)
+    if engine_detail:
         out.append(("engine", False, engine_detail))
 
     probe = _probe(rt)

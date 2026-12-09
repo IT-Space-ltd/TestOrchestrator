@@ -556,6 +556,23 @@ def _trend_rows_from_inputs(inputs, days, total, bounded_count, filters,
         "counting": "logical runs; final resolved attempt; case pass-rate excludes skipped",
     }
 
+def _trend_input_item(final, sources_by_final, result_counts):
+    item = {"day_instant": _aw(final.finished_at),
+            "outcome": _enum_value(final.outcome) or "none",
+            "duration_s": None,
+            "case_passed": 0, "case_failed": 0,
+            "case_error": 0, "case_skipped": 0}
+    for source in sources_by_final[final.id]:
+        counts = result_counts.get(source.id, {})
+        for st in ("passed", "failed", "error", "skipped"):
+            item["case_" + st] += counts.get(st, 0)
+    if final.started_at and final.finished_at:
+        secs = (_aw(final.finished_at) - _aw(final.started_at)).total_seconds()
+        if secs >= 0:
+            item["duration_s"] = secs
+    return item
+
+
 def trend_report(user, filters, tz=None):
     """Pass-rate/duration trends using logical-run semantics.
 
@@ -588,22 +605,8 @@ def trend_report(user, filters, tz=None):
     sources_by_final, result_execution_ids = _logical_result_sources(selected)
     result_counts = _result_status_counts(result_execution_ids)
 
-    inputs = []
-    for _run, final in selected:
-        item = {"day_instant": _aw(final.finished_at),
-                "outcome": _enum_value(final.outcome) or "none",
-                "duration_s": None,
-                "case_passed": 0, "case_failed": 0,
-                "case_error": 0, "case_skipped": 0}
-        for source in sources_by_final[final.id]:
-            counts = result_counts.get(source.id, {})
-            for st in ("passed", "failed", "error", "skipped"):
-                item["case_" + st] += counts.get(st, 0)
-        if final.started_at and final.finished_at:
-            secs = (_aw(final.finished_at) - _aw(final.started_at)).total_seconds()
-            if secs >= 0:
-                item["duration_s"] = secs
-        inputs.append(item)
+    inputs = [_trend_input_item(final, sources_by_final, result_counts)
+              for _run, final in selected]
     return _trend_rows_from_inputs(inputs, days, total, bounded_count,
                                    filters, tz=tz)
 
@@ -1903,10 +1906,7 @@ _COMPARISON_METRICS = (
 )
 
 
-def _comparison_side(user, filters, tz=None):
-    selected = _select_logical_runs(user, filters, tz=tz)
-    pairs = selected["selected"]
-    ids = [final.id for _run, final in pairs]
+def _comparison_outcomes_and_durations(pairs):
     counts = dict.fromkeys(("passed", "failed", "incomplete", "none"), 0)
     durations = []
     for _run, final in pairs:
@@ -1916,6 +1916,10 @@ def _comparison_side(user, filters, tz=None):
             secs = (_aw(final.finished_at) - _aw(final.started_at)).total_seconds()
             if secs >= 0:
                 durations.append(secs)
+    return counts, durations
+
+
+def _comparison_case_counts(ids):
     case_counts = dict.fromkeys(("passed", "failed", "error", "skipped"), 0)
     for pos in range(0, len(ids), 500):
         chunk = ids[pos:pos + 500]
@@ -1925,6 +1929,15 @@ def _comparison_side(user, filters, tz=None):
         for status, count in rows:
             case_counts[_enum_value(status)] = case_counts.get(
                 _enum_value(status), 0) + count
+    return case_counts
+
+
+def _comparison_side(user, filters, tz=None):
+    selected = _select_logical_runs(user, filters, tz=tz)
+    pairs = selected["selected"]
+    ids = [final.id for _run, final in pairs]
+    counts, durations = _comparison_outcomes_and_durations(pairs)
+    case_counts = _comparison_case_counts(ids)
     executed = counts["passed"] + counts["failed"]
     case_executed = sum(case_counts[key] for key in ("passed", "failed", "error"))
     import statistics

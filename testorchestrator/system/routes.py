@@ -1476,33 +1476,40 @@ def _active_work_count() -> int:
         ExecutionState.NORMALIZING])).count()
 
 
+def _schtasks_invocation(unit):
+    import subprocess
+    r = subprocess.run(
+        ["schtasks", "/Query", "/TN", unit, "/FO", "LIST", "/V"],
+        capture_output=True, text=True, timeout=10)
+    ident = "missing"
+    for line in r.stdout.splitlines():
+        if "Last Run Time" in line:
+            ident = line.split(":", 1)[1].strip()
+    return ident
+
+
+def _systemd_invocation(unit, scope):
+    import subprocess
+    cmd = ["systemctl", "--user"] if scope == "user" else ["systemctl"]
+    r = subprocess.run([*cmd, "show", unit, "-p", "MainPID", "--value"],
+                       capture_output=True, text=True, timeout=10)
+    return r.stdout.strip() or "0"
+
+
+def _unit_invocation(unit, scope):
+    try:
+        if scope == "schtasks":
+            return _schtasks_invocation(unit)
+        return _systemd_invocation(unit, scope)
+    except Exception:
+        return "error"
+
+
 def _unit_invocations(units: list, scope: str) -> dict:
     """Pre-request invocation identity per service — systemd MainPID,
     schtasks last-run timestamp — so a restart is proven by a NEW
     invocation, not merely by the service being active."""
-    import subprocess
-    out = {}
-    for u in units:
-        try:
-            if scope == "schtasks":
-                r = subprocess.run(
-                    ["schtasks", "/Query", "/TN", u, "/FO", "LIST", "/V"],
-                    capture_output=True, text=True, timeout=10)
-                ident = "missing"
-                for line in r.stdout.splitlines():
-                    if "Last Run Time" in line:
-                        ident = line.split(":", 1)[1].strip()
-                out[u] = ident
-            else:
-                cmd = ["systemctl", "--user"] if scope == "user" \
-                    else ["systemctl"]
-                r = subprocess.run([*cmd, "show", u, "-p", "MainPID",
-                                    "--value"], capture_output=True,
-                                   text=True, timeout=10)
-                out[u] = r.stdout.strip() or "0"
-        except Exception:
-            out[u] = "error"
-    return out
+    return {u: _unit_invocation(u, scope) for u in units}
 
 
 def _resolve_pending_restart(status: dict, marker) -> None:

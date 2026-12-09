@@ -13,8 +13,10 @@
   type-annotation/container constructs used where equivalent, unused
   locals/imports/assignments removed, route HTTP methods made explicit,
   nested conditionals replaced with explicit control flow, repeated string
-  literals consolidated into named constants, and repeated manual
-  global-state restoration in tests replaced with pytest-managed patching.
+  literals consolidated into named constants, cognitively complex
+  orchestration/parsing/reporting functions decomposed into focused helpers,
+  and repeated manual global-state restoration in tests replaced with
+  pytest-managed patching.
 
 ### Fixed
 - Corrected static-analysis correctness findings in execution, import,

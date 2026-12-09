@@ -51,34 +51,40 @@ def _meta_value(text, key):
     return ""
 
 
+def _configured_collection_roots(base, configured, warnings):
+    found = []
+    for rel in configured:
+        rd = base / rel
+        if not rd.is_dir():
+            warnings.append(f"collection root {rel!r} not found")
+            continue
+        if not any((rd / m).is_file() for m in _ROOT_MARKERS):
+            warnings.append(
+                f"{rel}: no bruno.json / opencollection.yml — "
+                "not a Bruno collection root")
+            continue
+        found.append((rel, rd))
+    return found
+
+
+def _is_collection_candidate(rd, base):
+    if not rd.is_dir():
+        return False
+    parts = rd.relative_to(base).parts
+    if any(s in ("node_modules", ".git", "__pycache__") for s in parts):
+        return False
+    return any((rd / m).is_file() for m in _ROOT_MARKERS)
+
+
 def _collection_roots(base, configured, warnings):
     """Every directory carrying a Bruno root marker is a collection
     — arbitrarily nested, multiple per repo."""
-    found = []
     if configured:
-        for rel in configured:
-            rd = base / rel
-            if not rd.is_dir():
-                warnings.append(f"collection root {rel!r} not found")
-                continue
-            if not any((rd / m).is_file() for m in _ROOT_MARKERS):
-                warnings.append(
-                    f"{rel}: no bruno.json / opencollection.yml — "
-                    "not a Bruno collection root")
-                continue
-            found.append((rel, rd))
-        return found
+        return _configured_collection_roots(base, configured, warnings)
     # scan: walk, prune node_modules/.git
-    for rd in sorted(base.rglob("*")):
-        if not rd.is_dir():
-            continue
-        parts = rd.relative_to(base).parts
-        if any(s in ("node_modules", ".git", "__pycache__")
-               for s in parts):
-            continue
-        if any((rd / m).is_file() for m in _ROOT_MARKERS):
-            found.append((rel_posix(rd, base), rd))
-    return found
+    return [(rel_posix(rd, base), rd)
+            for rd in sorted(base.rglob("*"))
+            if _is_collection_candidate(rd, base)]
 
 
 def _bru_request_meta(text):

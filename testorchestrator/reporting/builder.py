@@ -57,6 +57,22 @@ def _is_metadata_column(key):
     return key in _METADATA_EXACT or str(key).startswith("total_")
 
 
+def _builder_section_key(value, selected, include_admin):
+    key = str(value or "").strip()[:80]
+    if not key:
+        return "", ""
+    if len(selected) >= MAX_CUSTOM_SECTIONS:
+        return "", "overflow"
+    spec = CUSTOM_SECTIONS.get(key)
+    if spec is None:
+        return "", key
+    if spec[4] and not include_admin:
+        return "", key + " (admin only)"
+    if key in selected:
+        return "", ""
+    return key, ""
+
+
 def normalize_builder_sections(values, include_admin=True):
     """Return a bounded ordered unique section selection plus dropped keys."""
     if values is None:
@@ -71,20 +87,12 @@ def normalize_builder_sections(values, include_admin=True):
     dropped = []
     overflow = 0
     for value in raw:
-        key = str(value or "").strip()[:80]
-        if not key:
-            continue
-        if len(selected) >= MAX_CUSTOM_SECTIONS:
+        key, drop = _builder_section_key(value, selected, include_admin)
+        if drop == "overflow":
             overflow += 1
-            continue
-        spec = CUSTOM_SECTIONS.get(key)
-        if spec is None:
-            dropped.append(key)
-            continue
-        if spec[4] and not include_admin:
-            dropped.append(key + " (admin only)")
-            continue
-        if key not in selected:
+        elif drop:
+            dropped.append(drop)
+        elif key:
             selected.append(key)
     if overflow:
         dropped.append(f"{overflow} section(s) beyond the {MAX_CUSTOM_SECTIONS}-section limit")

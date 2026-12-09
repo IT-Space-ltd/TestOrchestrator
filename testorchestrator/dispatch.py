@@ -1038,6 +1038,30 @@ def new_plan_run_id() -> str:
     return uuid.uuid4().hex
 
 
+def _retry_source_item(ex):
+    if ex.suite is not None:
+        return None
+    source_item = (db.session.get(DiscoveredItem, ex.source_item_id)
+                   if ex.source_item_id else None)
+    if source_item is None:
+        raise DispatchError(
+            "the repository item this execution ran is no longer present "
+            "in discovery — re-run it from the Discovered page instead of "
+            "retrying")
+    return source_item
+
+
+def _retry_run_config(rc):
+    # The snapshot stores normalized keys; create_execution consumes
+    # the raw request keys — translate back so the retried execution
+    # keeps its requested runner/runtime (and thus its transport).
+    if rc.get("requested_runtime") and not rc.get("runtime_id"):
+        rc["runtime_id"] = rc["requested_runtime"]
+    if rc.get("requested_runner") and not rc.get("runner_id"):
+        rc["runner_id"] = rc["requested_runner"]
+    return rc
+
+
 def retry_execution(username: str, ex: Execution) -> Execution:
     """Queue the NEXT attempt as a new immutable execution (§10):
     retry_of links the chain, attempt increments, plan_run_id is kept so
@@ -1051,23 +1075,8 @@ def retry_execution(username: str, ex: Execution) -> Execution:
     snap = ex.snapshot()
     binding = (db.session.get(GitBinding, ex.binding_id)
                if ex.binding_id else None)
-    source_item = None
-    if ex.suite is None:
-        source_item = (db.session.get(DiscoveredItem, ex.source_item_id)
-                       if ex.source_item_id else None)
-        if source_item is None:
-            raise DispatchError(
-                "the repository item this execution ran is no longer "
-                "present in discovery — re-run it from the Discovered "
-                "page instead of retrying")
-    rc = dict(snap.get("run_config") or {})
-    # The snapshot stores normalized keys; create_execution consumes
-    # the raw request keys — translate back so the retried execution
-    # keeps its requested runner/runtime (and thus its transport).
-    if rc.get("requested_runtime") and not rc.get("runtime_id"):
-        rc["runtime_id"] = rc["requested_runtime"]
-    if rc.get("requested_runner") and not rc.get("runner_id"):
-        rc["runner_id"] = rc["requested_runner"]
+    source_item = _retry_source_item(ex)
+    rc = _retry_run_config(dict(snap.get("run_config") or {}))
     new_ex = create_execution(
         username, ex.suite, binding=binding, source_sha=ex.source_sha,
         source_item=source_item,
@@ -1271,6 +1280,16 @@ def _runtime_probe_blocked(rt) -> bool:
                                   "target-unavailable")
 
 
+def _exec_readiness_detail(state):
+    if state == "project-validation-required":
+        return "project validation is required and incomplete"
+    if state in ("ready-discovery", "not-checked", "checking",
+                 "evidence-stale"):
+        return (f"toolchain state is {state} — execution needs a "
+                "positive probe plus per-project validation")
+    return f"state is {state}"
+
+
 def _exec_ready_block(rt, project_id: str, rc: dict) -> str:
     """Error string when an EXECUTION may not launch on this runtime
     for this project. Repository-discovery/collection operations
@@ -1283,43 +1302,45 @@ def _exec_ready_block(rt, project_id: str, rc: dict) -> str:
     from . import execution_readiness
     if execution_readiness.execution_ready(rt, project_id):
         return ""
-    if rt.readiness_state == "project-validation-required":
-        detail = "project validation is required and incomplete"
-    elif rt.readiness_state in ("ready-discovery", "not-checked",
-                                "checking", "evidence-stale"):
-        detail = (f"toolchain state is {rt.readiness_state} — "
-                  "execution needs a positive probe plus per-project "
-                  "validation")
-    else:
-        detail = f"state is {rt.readiness_state}"
+    detail = _exec_readiness_detail(rt.readiness_state)
     return (f"runtime {rt.name!r} is not ready-execution for this "
             f"project ({detail}) — run 'Validate for project' on "
             "the infrastructure page")
+
+
+def _runtime_at_capacity(runner, rt, execution) -> bool:
+    rt_cap = _runtime_cap(rt)
+    if rt_cap is None:
+        return False
+    used = int(db.session.execute(
+        db.select(_runtime_active_subquery(runner, rt, execution.id))
+    ).scalar() or 0)
+    return used >= rt_cap
+
+
+def _runtime_candidate(rt, execution, runner, rc):
+    if not rt.enabled or _runtime_probe_blocked(rt):
+        return "ineligible"
+    if _exec_ready_block(rt, execution.project_id, rc):
+        return "ineligible"
+    allowed = json.loads(rt.allowed_projects or "[]")
+    if allowed and execution.project_id not in allowed:
+        return "ineligible"
+    return "busy" if _runtime_at_capacity(runner, rt, execution) else "eligible"
 
 
 def pick_runtime(execution: Execution, runner: Runner):
     rc = execution.snapshot().get("run_config") or {}
     eligible, busy = [], []
     for rt in runner.runtimes:
-        if not rt.enabled or _runtime_probe_blocked(rt):
-            continue
-        if _exec_ready_block(rt, execution.project_id, rc):
-            continue
-        allowed = json.loads(rt.allowed_projects or "[]")
-        if allowed and execution.project_id not in allowed:
-            continue
-        rt_cap = _runtime_cap(rt)
-        if rt_cap is not None:
-            used = int(db.session.execute(
-                db.select(_runtime_active_subquery(
-                    runner, rt, execution.id))).scalar() or 0)
-            if used >= rt_cap:
-                # A full runtime is still eligible — the execution queues
-                # on the capacity claim. Prefer a runtime with headroom,
-                # never report "no compatible runtime" just for being busy.
-                busy.append(rt)
-                continue
-        eligible.append(rt)
+        candidate = _runtime_candidate(rt, execution, runner, rc)
+        if candidate == "eligible":
+            eligible.append(rt)
+        elif candidate == "busy":
+            # A full runtime is still eligible — the execution queues on
+            # the capacity claim. Prefer a runtime with headroom, never
+            # report "no compatible runtime" just for being busy.
+            busy.append(rt)
     return (eligible or busy or [None])[0]
 
 
@@ -1574,6 +1595,35 @@ def _assign_runner(ex: Execution, runner: Runner,
     return bool(n)
 
 
+def _runtime_capacity_block(runner: Runner, ex: Execution,
+                            rt: RuntimeConnection) -> str | None:
+    rt_cap = _runtime_cap(rt)
+    if rt_cap is None:
+        return None
+    used = int(db.session.execute(
+        db.select(_runtime_active_subquery(runner, rt, ex.id))).scalar() or 0)
+    if used < rt_cap:
+        return None
+    return (f"capacity: runtime '{rt.name}' parallel-session limit reached "
+            f"({used}/{rt_cap} concurrent on this executable — raise the "
+            "runtime's 'Max parallel sessions' or wait for a session to "
+            "finish)")
+
+
+def _process_budget_block(runner: Runner, ex: Execution) -> str | None:
+    if not runner.max_procs:
+        return None
+    used = int(db.session.execute(
+        db.select(_active_procs_subquery(runner, ex.id))).scalar() or 0)
+    need = requested_procs(ex)
+    if used + need <= runner.max_procs:
+        return None
+    free = max(0, runner.max_procs - used)
+    return (f"capacity: '{runner.name}' process budget "
+            f"{used}/{runner.max_procs} in use; this run requests {need} "
+            f"(only {free} free)")
+
+
 def _capacity_block_reason(runner: Runner, ex: Execution,
                            runtime: RuntimeConnection = None) -> str:
     """Why this runner could not admit the execution — the actionable
@@ -1591,27 +1641,12 @@ def _capacity_block_reason(runner: Runner, ex: Execution,
     rt = runtime or (db.session.get(RuntimeConnection, ex.runtime_id)
                      if ex.runtime_id else None)
     if rt is not None:
-        rt_cap = _runtime_cap(rt)
-        if rt_cap is not None:
-            used = int(db.session.execute(
-                db.select(_runtime_active_subquery(
-                    runner, rt, ex.id))).scalar() or 0)
-            if used >= rt_cap:
-                return (f"capacity: runtime '{rt.name}' parallel-"
-                        f"session limit reached ({used}/{rt_cap} "
-                        "concurrent on this executable — raise the "
-                        "runtime's 'Max parallel sessions' or wait "
-                        "for a session to finish)")
-    if runner.max_procs:
-        used = int(db.session.execute(
-            db.select(_active_procs_subquery(runner, ex.id))
-        ).scalar() or 0)
-        need = requested_procs(ex)
-        if used + need > runner.max_procs:
-            free = max(0, runner.max_procs - used)
-            return (f"capacity: '{runner.name}' process budget "
-                    f"{used}/{runner.max_procs} in use; this run "
-                    f"requests {need} (only {free} free)")
+        reason = _runtime_capacity_block(runner, ex, rt)
+        if reason:
+            return reason
+    reason = _process_budget_block(runner, ex)
+    if reason:
+        return reason
     return f"capacity: assignment race on '{runner.name}' — retrying"
 
 
@@ -1723,6 +1758,18 @@ def _select_runner_runtime(ex: Execution):
     return runner, runtime, ""
 
 
+def _api_creator_allowed(token_name, project_id, user_model):
+    toks = ApiToken.query.filter_by(name=token_name, revoked_at=None).all()
+    for tok in toks:
+        if not tok.project_allowed(project_id):
+            continue
+        owner = user_model.query.filter_by(username=tok.created_by).first()
+        if owner is None or (owner.is_active and
+                             owner.project_allowed(project_id)):
+            return True
+    return False
+
+
 def _creator_still_allowed(ex: Execution) -> bool:
     """Dispatch-time authorization recheck for pending work.
 
@@ -1740,17 +1787,7 @@ def _creator_still_allowed(ex: Execution) -> bool:
     from .models import User
     uname = ex.created_by or ""
     if uname.startswith("api:"):
-        toks = ApiToken.query.filter_by(
-            name=uname[4:], revoked_at=None).all()
-        for tok in toks:
-            if not tok.project_allowed(ex.project_id or ""):
-                continue
-            owner = User.query.filter_by(username=tok.created_by).first()
-            if owner is None or (owner.is_active and
-                                 owner.project_allowed(
-                                     ex.project_id or "")):
-                return True
-        return False
+        return _api_creator_allowed(uname[4:], ex.project_id or "", User)
     u = User.query.filter_by(username=uname).first()
     if u is None:
         return True

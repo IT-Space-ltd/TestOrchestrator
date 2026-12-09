@@ -91,22 +91,22 @@ def parse(code: str) -> dict | str:
     return payload
 
 
+def _current_license(payloads, now):
+    for payload in payloads:
+        if payload["_from"] <= now < payload["_until"]:
+            return payload
+    return None
+
+
 def status(payloads: list[dict], now=None) -> tuple[str, dict | None]:
     """Best state across stored licences — future renewal never blocks
     a currently valid licence; a gap stays a gap."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     if not payloads:
         return "missing", None
-    best = None
-    for p in payloads:
-        if p["_from"] <= now < p["_until"]:
-            return "valid", p
-        if now < p["_from"]:
-            best = best or p if (best is None or
-                                 p["_from"] < best["_from"]) else best
-        elif best is None or p["_until"] > best.get("_until",
-                                                   now - datetime.timedelta(1)):
-            best = best if best and best.get("_from") else best or p
+    current = _current_license(payloads, now)
+    if current is not None:
+        return "valid", current
     # classify: all expired vs all future
     if all(now >= p["_until"] for p in payloads):
         return "expired", max(payloads, key=lambda p: p["_until"])

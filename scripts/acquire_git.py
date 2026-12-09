@@ -271,6 +271,40 @@ def verify_runtime(out: Path, args) -> dict:
         return {"verified": False, "error": str(exc)[:200]}
 
 
+def _load_verified_package_index(args, work):
+    body = verify_inrelease(
+        fetch(f"{args.mirror}/dists/{args.suite}/InRelease"), work)
+    digests = parse_release_digests(body)
+    rel = f"{args.component}/binary-{args.arch}/Packages.xz"
+    if rel not in digests:
+        raise SystemExit(f"{rel} not in Release digests")
+    pkgs_raw = fetch(f"{args.mirror}/dists/{args.suite}/{rel}")
+    if hashlib.sha256(pkgs_raw).hexdigest() != digests[rel]:
+        raise SystemExit("Packages index digest mismatch")
+    return parse_packages(lzma.decompress(pkgs_raw))
+
+
+def _perform_acquire(args, out, bundle, manifest):
+    debs = out / "debs"
+    debs.mkdir(parents=True, exist_ok=True)
+    results = [acquire_deb(args.mirror, p, debs / Path(p.filename).name)
+               for p in bundle]
+    bad = [r for r in results if not r["verified"]]
+    manifest["downloads"] = results
+    if bad:
+        manifest["status"] = "FAILED: digest mismatches"
+        return
+    extract_rootfs(list(debs.iterdir()), out)
+    manifest["symlinks_fixed"] = fixup_rootfs_symlinks(out / "rootfs")
+    manifest["licences"] = collect_licenses(out / "rootfs", out)
+    manifest["acquired"] = True
+    manifest["status"] = "acquired+verified"
+    if args.verify_runtime:
+        rv = verify_runtime(out, args)
+        manifest["runtime_check"] = rv
+        manifest["runtime_verified"] = rv["verified"]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default="git",
@@ -297,17 +331,7 @@ def main() -> None:
     out = Path(args.out or f"3rdparty/git/{target}")
 
     with tempfile.TemporaryDirectory() as td:
-        work = Path(td)
-        body = verify_inrelease(
-            fetch(f"{args.mirror}/dists/{args.suite}/InRelease"), work)
-        digests = parse_release_digests(body)
-        rel = f"{args.component}/binary-{args.arch}/Packages.xz"
-        if rel not in digests:
-            raise SystemExit(f"{rel} not in Release digests")
-        pkgs_raw = fetch(f"{args.mirror}/dists/{args.suite}/{rel}")
-        if hashlib.sha256(pkgs_raw).hexdigest() != digests[rel]:
-            raise SystemExit("Packages index digest mismatch")
-        pkgs = parse_packages(lzma.decompress(pkgs_raw))
+        pkgs = _load_verified_package_index(args, Path(td))
 
     if args.root not in pkgs:
         raise SystemExit(f"{args.root} not found in target Packages index")
@@ -334,26 +358,7 @@ def main() -> None:
     }
 
     if args.acquire and not missing:
-        debs = out / "debs"
-        debs.mkdir(parents=True, exist_ok=True)
-        results = [acquire_deb(args.mirror, p,
-                               debs / Path(p.filename).name)
-                   for p in bundle]
-        bad = [r for r in results if not r["verified"]]
-        manifest["downloads"] = results
-        if bad:
-            manifest["status"] = "FAILED: digest mismatches"
-        else:
-            extract_rootfs(list(debs.iterdir()), out)
-            manifest["symlinks_fixed"] = fixup_rootfs_symlinks(
-                out / "rootfs")
-            manifest["licences"] = collect_licenses(out / "rootfs", out)
-            manifest["acquired"] = True
-            manifest["status"] = "acquired+verified"
-            if args.verify_runtime:
-                rv = verify_runtime(out, args)
-                manifest["runtime_check"] = rv
-                manifest["runtime_verified"] = rv["verified"]
+        _perform_acquire(args, out, bundle, manifest)
     elif args.acquire and missing:
         manifest["status"] = f"FAILED: unresolved deps {missing}"
     else:

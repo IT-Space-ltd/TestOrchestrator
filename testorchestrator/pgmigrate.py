@@ -124,19 +124,7 @@ def configured_target() -> dict:
     return _target_settings()
 
 
-def save_target_config(app, form) -> None:
-    # Reconfiguring the target while a migration operation is unresolved
-    # would rewrite the recovery state (operation id, progress, target
-    # fingerprint) that interruption recovery, retry and abandon depend on
-    # — the exact deadlock this guard prevents. Refuse with the supported
-    # resolution paths instead of silently discarding recovery information.
-    from .backup import maintenance_active
-    if maintenance_active(app):
-        raise MigrationError(
-            "a migration or maintenance operation is still active; changing "
-            "the target now would discard its recovery state. Resolve the "
-            "operation first: activate and restart if migration completed, "
-            "or abandon it explicitly to return to SQLite.")
+def _validated_target_fields(form):
     host = (form.get("host") or "").strip()
     database = (form.get("database") or "").strip()
     username = (form.get("username") or "").strip()
@@ -152,17 +140,38 @@ def save_target_config(app, form) -> None:
         raise MigrationError("PostgreSQL port must be between 1 and 65535")
     if sslmode not in SSLMODES:
         raise MigrationError("unsupported sslmode")
-    password = form.get("password") or ""
+    return host, database, username, sslmode, sslrootcert, port
+
+
+def _store_target_password(app, password):
     if password:
         from .secrets_store import store_secret
         store_secret(app, SECRET_REF, "database", password,
                      {"purpose": "PostgreSQL migration target"}, internal=True)
-    else:
-        # Saving connection metadata must not silently erase the credential.
-        from .execution import SecretRef
-        if SecretRef.query.filter_by(name=SECRET_REF).first() is None:
-            raise MigrationError(
-                "password is required the first time the target is saved")
+        return
+    # Saving connection metadata must not silently erase the credential.
+    from .execution import SecretRef
+    if SecretRef.query.filter_by(name=SECRET_REF).first() is None:
+        raise MigrationError(
+            "password is required the first time the target is saved")
+
+
+def save_target_config(app, form) -> None:
+    # Reconfiguring the target while a migration operation is unresolved
+    # would rewrite the recovery state (operation id, progress, target
+    # fingerprint) that interruption recovery, retry and abandon depend on
+    # — the exact deadlock this guard prevents. Refuse with the supported
+    # resolution paths instead of silently discarding recovery information.
+    from .backup import maintenance_active
+    if maintenance_active(app):
+        raise MigrationError(
+            "a migration or maintenance operation is still active; changing "
+            "the target now would discard its recovery state. Resolve the "
+            "operation first: activate and restart if migration completed, "
+            "or abandon it explicitly to return to SQLite.")
+    host, database, username, sslmode, sslrootcert, port = \
+        _validated_target_fields(form)
+    _store_target_password(app, form.get("password") or "")
     settings_mod.update({
         "pg_target_host": host,
         "pg_target_port": port,

@@ -2668,6 +2668,22 @@ def fp_delete(fp_id):
                             tab="bindings"))
 
 
+def _browse_entries(target, out, skip_dirs):
+    try:
+        for e in sorted(target.iterdir())[:500]:
+            if e.name.startswith(".") or e.name in skip_dirs:
+                continue
+            if e.is_dir() and not e.is_symlink():
+                out["dirs"].append(e.name)
+            elif e.is_file():
+                out["files"].append(e.name)
+            if len(out["dirs"]) + len(out["files"]) >= 400:
+                out["truncated"] = True
+                break
+    except OSError:
+        pass
+
+
 @portal_bp.route("/bindings/<binding_id>/browse")
 @role_required(*EDIT_ROLES)
 def binding_browse(binding_id):
@@ -2686,19 +2702,7 @@ def binding_browse(binding_id):
         return out
     if not target.is_dir():
         return out
-    try:
-        for e in sorted(target.iterdir())[:500]:
-            if e.name.startswith(".") or e.name in SKIP_DIRS:
-                continue
-            if e.is_dir() and not e.is_symlink():
-                out["dirs"].append(e.name)
-            elif e.is_file():
-                out["files"].append(e.name)
-            if len(out["dirs"]) + len(out["files"]) >= 400:
-                out["truncated"] = True
-                break
-    except OSError:
-        pass
+    _browse_entries(target, out, SKIP_DIRS)
     return out
 
 
@@ -3240,6 +3244,35 @@ def run_discovered(item_id):
     return redirect(url_for(PORTAL_EXECUTION_DETAIL, execution_id=ex.id))
 
 
+def _partition_run_config(rt, item):
+    return {
+        "runtime_id": rt.id,
+        "runner_id": request.form.get("runner_id", "").strip(),
+        "browser": request.form.get("browser_type", "").strip(),
+        "timeout_seconds": int(request.form.get("timeout_seconds") or 0),
+        "queue_timeout_seconds":
+            int(request.form.get("queue_timeout_seconds") or 0),
+        "suite_path": item.path,
+        "collection": item.kind == "collection",
+    }
+
+
+def _partition_units(kind, binding, count):
+    if kind == "cypress":
+        specs = dispatch.discover_cypress_specs(
+            binding, sha=binding.last_synced_sha or "",
+            spec_pattern=request.form.get("spec_pattern", ""),
+            exclude_pattern=request.form.get("exclude_pattern", ""),
+            selection=[x for x in request.form.get(
+                "selected_specs", "").splitlines() if x.strip()])
+        return dispatch.partition_units(specs, count, "spec group", "specs")
+    if kind == "playwright":
+        return dispatch.playwright_shard_units(count)
+    raise dispatch.DispatchError(
+        f"partitioned runs support playwright and cypress runtimes "
+        f"(got {kind!r})")
+
+
 @portal_bp.route("/discovered/<item_id>/partition", methods=["POST"])
 @role_required(*RUN_ROLES)
 def partition_discovered(item_id):
@@ -3265,32 +3298,8 @@ def partition_discovered(item_id):
     kind = rt.runtime_kind or "kre"
     try:
         n = int(request.form.get("unit_count") or 0)
-        run_config = {
-            "runtime_id": rt.id,
-            "runner_id": request.form.get("runner_id", "").strip(),
-            "browser": request.form.get("browser_type", "").strip(),
-            "timeout_seconds":
-                int(request.form.get("timeout_seconds") or 0),
-            "queue_timeout_seconds":
-                int(request.form.get("queue_timeout_seconds") or 0),
-            "suite_path": item.path,
-            "collection": item.kind == "collection",
-        }
-        if kind == "cypress":
-            specs = dispatch.discover_cypress_specs(
-                binding, sha=binding.last_synced_sha or "",
-                spec_pattern=request.form.get("spec_pattern", ""),
-                exclude_pattern=request.form.get("exclude_pattern", ""),
-                selection=[x for x in request.form.get(
-                    "selected_specs", "").splitlines() if x.strip()])
-            units = dispatch.partition_units(specs, n, "spec group",
-                                             "specs")
-        elif kind == "playwright":
-            units = dispatch.playwright_shard_units(n)
-        else:
-            raise dispatch.DispatchError(
-                f"partitioned runs support playwright and cypress "
-                f"runtimes (got {kind!r})")
+        run_config = _partition_run_config(rt, item)
+        units = _partition_units(kind, binding, n)
         if request.form.get("mode") == "preview":
             return render_template(
                 "portal/partition_preview.html", item=item,
@@ -3836,6 +3845,37 @@ def prune_orphan_evidence():
     return redirect(url_for("portal.reconciliation"))
 
 
+def _bulk_cancel_one(eid, results):
+    ex = db.session.get(Execution, eid)
+    if ex is None:
+        results["failed"].append(eid[:8])
+        return
+    if not current_user.project_allowed(ex.project_id):
+        results["denied"].append(eid[:8])
+        return
+    if (current_user.role == Role.TESTER
+            and ex.created_by != current_user.username):
+        results["denied"].append(eid[:8])
+        return
+    try:
+        ok = dispatch.request_cancel(ex.id, current_user.username,
+                                     "bulk-cancel")
+        results["canceled" if ok else "skipped"].append(eid[:8])
+    except Exception:
+        results["failed"].append(eid[:8])
+
+
+def _bulk_cancel_return_filters():
+    try:
+        raw = json.loads(request.form.get("ret", "{}") or "{}")
+        return {k: str(v)[:128] for k, v in raw.items()
+                if k in ("q", "project_id", "state", "outcome",
+                         "runner_id", "schedule_id", "from_date",
+                         "to_date", "page") and isinstance(v, str)}
+    except Exception:
+        return {}
+
+
 @portal_bp.route("/executions/bulk-cancel", methods=["POST"])
 @role_required(*RUN_ROLES)
 def bulk_cancel_executions():
@@ -3849,20 +3889,7 @@ def bulk_cancel_executions():
         return redirect(url_for("portal.executions"))
     results = {"canceled": [], "skipped": [], "denied": [], "failed": []}
     for eid in ids[:50]:                        # bounded selection
-        ex = db.session.get(Execution, eid)
-        if ex is None:
-            results["failed"].append(eid[:8]); continue
-        if not current_user.project_allowed(ex.project_id):
-            results["denied"].append(eid[:8]); continue
-        if (current_user.role == Role.TESTER
-                and ex.created_by != current_user.username):
-            results["denied"].append(eid[:8]); continue
-        try:
-            ok = dispatch.request_cancel(ex.id, current_user.username,
-                                         "bulk-cancel")
-            results["canceled" if ok else "skipped"].append(eid[:8])
-        except Exception:
-            results["failed"].append(eid[:8])
+        _bulk_cancel_one(eid, results)
     record_audit(current_user.username, "execution.bulk_cancel",
                  f"{len(ids)} selected: "
                  f"{len(results['canceled'])} accepted")
@@ -3873,16 +3900,8 @@ def bulk_cancel_executions():
     # Return to the SAME filtered view the user selected from —
     # caller-controlled ret is whitelisted to known filter keys and
     # string values only; anything else falls back to the plain page.
-    ret = {}
-    try:
-        _r = json.loads(request.form.get("ret", "{}") or "{}")
-        ret = {k: str(v)[:128] for k, v in _r.items()
-               if k in ("q", "project_id", "state", "outcome",
-                        "runner_id", "schedule_id", "from_date",
-                        "to_date", "page") and isinstance(v, str)}
-    except Exception:
-        pass
-    return redirect(url_for("portal.executions", **ret))
+    return redirect(url_for("portal.executions",
+                            **_bulk_cancel_return_filters()))
 
 
 @portal_bp.route("/projects/<project_id>/releases", methods=["POST"])
@@ -4556,6 +4575,45 @@ def _dl_staging_dir() -> Path:
     return d
 
 
+def _sweep_stale_downloads(directory, now):
+    for f in directory.iterdir():
+        try:
+            if f.stat().st_mtime < now - _DL_STAGE_MAX_AGE_S:
+                f.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _copy_object_to_temp(directory, body, artifact):
+    import errno
+    import tempfile
+    fd, tmp_path = tempfile.mkstemp(dir=directory, prefix=".dl-")
+    try:
+        with os.fdopen(fd, "wb") as out:
+            remaining = (artifact.size or 0) + 1
+            while remaining > 0:
+                chunk = body.read(min(65536, remaining))
+                if not chunk:
+                    break
+                out.write(chunk)
+                remaining -= len(chunk)
+        oversize = bool(body.read(1))
+    except OSError as exc:
+        Path(tmp_path).unlink(missing_ok=True)
+        if exc.errno == errno.ENOSPC:
+            abort(503)
+        abort(500)
+    except Exception:                                    # noqa: BLE001
+        Path(tmp_path).unlink(missing_ok=True)
+        abort(503)
+    if oversize:
+        # Object exceeds the registered size — refuse, never buffer
+        # unbounded content.
+        Path(tmp_path).unlink(missing_ok=True)
+        abort(409)
+    return Path(tmp_path)
+
+
 def _stage_object_download(backend, artifact):
     """Object-store durable copy → bounded temp file for checksum
     verification; returns (path, reader-factory). The reader deletes
@@ -4566,54 +4624,20 @@ def _stage_object_download(backend, artifact):
     (an oversized object is refused, not trusted); ENOSPC maps to a
     clean 503; any staging error removes the partial file; a stale
     sweep removes files abandoned by process termination."""
-    import errno
     import time
     if not _DL_STAGE_SEM.acquire(timeout=30):
         abort(503)
-    tmp_path = None
     try:
         d = _dl_staging_dir()
         # Crash cleanup: staged files are response-ephemeral; anything
         # older than the bound is abandoned by definition.
         now = time.time()
-        for f in d.iterdir():
-            try:
-                if f.stat().st_mtime < now - _DL_STAGE_MAX_AGE_S:
-                    f.unlink(missing_ok=True)
-            except OSError:
-                pass
+        _sweep_stale_downloads(d, now)
         try:
             body = backend.open(artifact.storage_ref)
         except Exception:                                # noqa: BLE001
             abort(404)
-        import tempfile
-        fd, tmp_path = tempfile.mkstemp(dir=d, prefix=".dl-")
-        try:
-            with os.fdopen(fd, "wb") as out:
-                remaining = (artifact.size or 0) + 1
-                while remaining > 0:
-                    chunk = body.read(min(65536, remaining))
-                    if not chunk:
-                        break
-                    out.write(chunk)
-                    remaining -= len(chunk)
-            oversize = bool(body.read(1))
-        except OSError as exc:
-            Path(tmp_path).unlink(missing_ok=True)
-            tmp_path = None
-            if exc.errno == errno.ENOSPC:
-                abort(503)
-            abort(500)
-        except Exception:                                # noqa: BLE001
-            Path(tmp_path).unlink(missing_ok=True)
-            tmp_path = None
-            abort(503)
-        if oversize:
-            # Object exceeds the registered size — refuse, never
-            # buffer unbounded content.
-            Path(tmp_path).unlink(missing_ok=True)
-            abort(409)
-        return Path(tmp_path)
+        return _copy_object_to_temp(d, body, artifact)
     finally:
         _DL_STAGE_SEM.release()
 

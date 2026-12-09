@@ -475,6 +475,26 @@ def _kill_remote(client, spec) -> bool:
         return False
 
 
+def _remove_if_present(sftp, path):
+    try:
+        sftp.remove(path)
+    except OSError:
+        pass
+
+
+def _remove_run_staging(sftp, wd, spec):
+    # Delivered credentials live only for the execution's window —
+    # remove once results are pulled (helper already consumed it).
+    _remove_if_present(sftp, f"{wd}/.to_kre_cred")
+    # The license pack + extracted copies are per-run staging — the
+    # INSTALLED copies under ~/.katalon/license persist.
+    names = [".to_licpack.tar"]
+    names += [e["name"] for e in
+              (spec.get("license_install") or {}).get("files") or []]
+    for rel in names:
+        _remove_if_present(sftp, f"{wd}/{rel}")
+
+
 def _collect(client, spec, local_dir: Path) -> None:
     """SFTP-pull run.out + exit_code + the report tree."""
     wd = spec["remote_workdir"]
@@ -509,22 +529,7 @@ def _collect(client, spec, local_dir: Path) -> None:
         # dir (dispatch passes <wd>/<report_rel>) — collect from there.
         report_rel = (spec.get("report_rel") or "Reports").strip("/")
         _walk(f"{wd}/{report_rel}", report_rel)
-        # Delivered credentials live only for the execution's window —
-        # remove once results are pulled (helper already consumed it).
-        try:
-            sftp.remove(f"{wd}/.to_kre_cred")
-        except OSError:
-            pass
-        # The license pack + extracted copies are per-run staging —
-        # the INSTALLED copies under ~/.katalon/license persist.
-        for rel in (".to_licpack.tar",
-                    *((e["name"]) for e in
-                      (spec.get("license_install") or {})
-                      .get("files") or [])):
-            try:
-                sftp.remove(f"{wd}/{rel}")
-            except OSError:
-                pass
+        _remove_run_staging(sftp, wd, spec)
     finally:
         sftp.close()
 

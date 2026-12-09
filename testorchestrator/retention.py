@@ -85,45 +85,54 @@ def _metadata_targets(policy, now, project_id=None):
             < cutoff]
 
 
+def _execution_policy_cutoff(ex, now, key):
+    project = db.session.get(Project, ex.project_id)
+    days = effective_policy(project).get(key) or 0
+    if days <= 0:
+        return None
+    return now - timedelta(days=days)
+
+
+def _artifact_preview(policy, now, project_id):
+    art = {"executions": 0, "files": 0, "bytes": 0}
+    for ex in _expired_targets(policy, now, project_id):
+        # Project policy differs per execution's project — compute each
+        # execution's own effective artifact cutoff.
+        cutoff = _execution_policy_cutoff(ex, now, "artifact_days")
+        if cutoff is None or ex.finished_at.replace(tzinfo=timezone.utc) >= cutoff:
+            continue
+        rows = [a for a in ex.artifacts
+                if a.storage_state in DELETABLE_STATES and a.storage_ref]
+        if not rows:
+            continue
+        art["executions"] += 1
+        art["files"] += len(rows)
+        art["bytes"] += sum(a.size or 0 for a in rows)
+    return art
+
+
+def _metadata_preview_count(policy, now, project_id):
+    count = 0
+    for ex in _metadata_targets(policy, now, project_id):
+        cutoff = _execution_policy_cutoff(ex, now, "metadata_days")
+        if (cutoff is not None and
+                ex.finished_at.replace(tzinfo=timezone.utc) < cutoff):
+            count += 1
+    return count
+
+
 def preview(project_id=None) -> dict:
     """Non-destructive counts shown BEFORE a sweep — files/bytes for
     artifact expiry + executions/rows for metadata expiry."""
     now = datetime.now(timezone.utc)
-    art = {"executions": 0, "files": 0, "bytes": 0}
     meta = {"executions": 0}
     if project_id:
         project = db.session.get(Project, project_id)
         policy = effective_policy(project)
     else:
         policy = effective_policy(None)
-    for ex in _expired_targets(policy, now, project_id):
-        # Project policy differs per execution's project — compute
-        # each execution's own effective artifact cutoff.
-        p = db.session.get(Project, ex.project_id)
-        pol = effective_policy(p)
-        days = pol.get("artifact_days") or 0
-        if days <= 0:
-            continue
-        if ex.finished_at.replace(tzinfo=timezone.utc) >= \
-                now - timedelta(days=days):
-            continue
-        rows = [a for a in ex.artifacts
-                if a.storage_state in DELETABLE_STATES
-                and a.storage_ref]
-        if not rows:
-            continue
-        art["executions"] += 1
-        art["files"] += len(rows)
-        art["bytes"] += sum(a.size or 0 for a in rows)
-    for ex in _metadata_targets(policy, now, project_id):
-        p = db.session.get(Project, ex.project_id)
-        pol = effective_policy(p)
-        days = pol.get("metadata_days") or 0
-        if days <= 0:
-            continue
-        if ex.finished_at.replace(tzinfo=timezone.utc) < \
-                now - timedelta(days=days):
-            meta["executions"] += 1
+    art = _artifact_preview(policy, now, project_id)
+    meta["executions"] = _metadata_preview_count(policy, now, project_id)
     return {"artifacts": art, "metadata": meta,
             "policies": {pid: effective_policy(db.session.get(Project, pid))
                          for pid in {e.project_id for e in

@@ -69,6 +69,39 @@ def classify_entries(provider: SsoProvider, entries: list) -> list:
     return out
 
 
+def _import_one_user(provider, e, role, projects):
+    if e.get("status") != "importable":
+        return ("error", f"{e.get('username') or e.get('subject')}: "
+                         f"{e.get('status')} — {e.get('detail')}")
+    username = e["username"][:64]
+    # Race-safe re-check at write time.
+    if ExternalIdentity.query.filter_by(
+            issuer=provider.issuer, subject=e["subject"]).first():
+        return "skipped", username
+    if User.query.filter_by(username=username).first():
+        return "error", f"{username}: local username appeared during import"
+    user = User(
+        username=username,
+        display_name=(e.get("display_name") or "")[:128],
+        role=role,
+        must_change_password=False,
+        is_active=bool(e.get("active", True)),
+    )
+    # Imported SSO users authenticate through their provider; the local
+    # password is a random unusable secret, never a known value.
+    import secrets as _secrets
+    user.set_password(_secrets.token_urlsafe(32))
+    if user.role != Role.ADMIN:
+        user.set_assigned_projects(set(projects))
+    db.session.add(user)
+    db.session.flush()
+    db.session.add(ExternalIdentity(
+        user_id=user.id, issuer=provider.issuer, subject=e["subject"],
+        email=(e.get("email") or "")[:256],
+        display_name=(e.get("display_name") or "")[:256]))
+    return "created", username
+
+
 def import_users(provider: SsoProvider, entries: list, role: Role,
                  project_ids, actor: str) -> dict:
     """Create local users + external-identity bindings for the confirmed
@@ -86,39 +119,13 @@ def import_users(provider: SsoProvider, entries: list, role: Role,
     created, skipped = [], []
     errors = []
     for e in entries:
-        if e.get("status") != "importable":
-            errors.append(f"{e.get('username') or e.get('subject')}: "
-                          f"{e.get('status')} — {e.get('detail')}")
-            continue
-        username = e["username"][:64]
-        # Race-safe re-check at write time.
-        if ExternalIdentity.query.filter_by(
-                issuer=provider.issuer, subject=e["subject"]).first():
-            skipped.append(username)
-            continue
-        if User.query.filter_by(username=username).first():
-            errors.append(f"{username}: local username appeared during import")
-            continue
-        user = User(
-            username=username,
-            display_name=(e.get("display_name") or "")[:128],
-            role=role,
-            must_change_password=False,
-            is_active=bool(e.get("active", True)),
-        )
-        # Imported SSO users authenticate through their provider; the local
-        # password is a random unusable secret, never a known value.
-        import secrets as _secrets
-        user.set_password(_secrets.token_urlsafe(32))
-        if user.role != Role.ADMIN:
-            user.set_assigned_projects(set(projects))
-        db.session.add(user)
-        db.session.flush()
-        db.session.add(ExternalIdentity(
-            user_id=user.id, issuer=provider.issuer, subject=e["subject"],
-            email=(e.get("email") or "")[:256],
-            display_name=(e.get("display_name") or "")[:256]))
-        created.append(username)
+        outcome = _import_one_user(provider, e, role, projects)
+        if outcome[0] == "created":
+            created.append(outcome[1])
+        elif outcome[0] == "skipped":
+            skipped.append(outcome[1])
+        elif outcome[0] == "error":
+            errors.append(outcome[1])
     if errors:
         db.session.rollback()
         raise ImportFailure("import refused — resolve every blocked entry: "
