@@ -3,6 +3,18 @@
 ## [2.8.1] — 2026-12-09
 
 ### Changed
+- Restyled the login page as a modern split-panel layout in IT-Space
+  colours: the enlarged form sits in a focused left panel with shorter,
+  more legible username/password inputs and a larger sign-in action, while
+  the right panel presents the TestOrchestrator name above the IT-Space
+  logo rather than the banner artwork. Large Full HD viewports use a
+  proportionally larger card, typography, controls, and logo rather than
+  leaving a small fixed-size dialog in the centre. The existing mosaic
+  background, enterprise SSO entries, and unsupported-version notice remain
+  intact. The login page now uses the same versioned stylesheet URL as the
+  authenticated shell so the redesign is not hidden by a stale cache. No
+  third-party social-buttons, signup copy, or password-recovery copy were
+  introduced.
 - Refreshed pinned Linux runtime wheels after the dependency review:
   SQLAlchemy 2.1.10, cryptography 51.0.1, idna 3.21, packaging 26.4,
   boto3/botocore 1.44.21, narwhals 2.31.0, psycopg/psycopg-binary 3.3.10,
@@ -11,6 +23,11 @@
   was reviewed but cannot be advanced with the current AWS stack because
   botocore 1.44.21 still declares `python-dateutil<3.0.0`; it remains pinned
   at 2.9.0.post0 to keep the dependency closure resolvable.
+- Updated the vendored reporting-labs package from 0.1.14 to the upstream
+  0.1.17 wheel. The update carries the upstream report-comparison fixes and
+  Behave support while preserving the offline vendoring model and verbatim
+  MIT licence; installer payload validation, packaging references, and
+  version assertions now require 0.1.17.
 - SonarLint maintainability cleanup across production and test code:
   duplicated exception classes and redundant branches removed, modern
   type-annotation/container constructs used where equivalent, unused

@@ -4,44 +4,49 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sign in · TestOrchestrator</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v={{ app_v }}">
 </head>
 <body class="login-page">
-<main class="login-card">
-  <img src="{{ url_for('static', filename='branding/iT-space-logo.png') }}"
-       alt="IT-Space Kft. logo" class="login-logo">
-  <h1>TestOrchestrator</h1>
-  <form method="post" novalidate>
-    {{ form.csrf_token }}
-    <div class="field">
-      {{ form.username.label }}
-      {{ form.username(autocomplete="username", autofocus=True) }}
+<main class="login-card" aria-labelledby="login-title">
+  <section class="login-form-panel">
+    <h1 id="login-title">Sign in</h1>
+    <form method="post" novalidate>
+      {{ form.csrf_token }}
+      <div class="field">
+        {{ form.username.label(class="visually-hidden") }}
+        {{ form.username(autocomplete="username", autofocus=True, placeholder="Username") }}
+      </div>
+      <div class="field">
+        {{ form.password.label(class="visually-hidden") }}
+        {{ form.password(autocomplete="current-password", placeholder="Password") }}
+      </div>
+      {% for error in form.password.errors %}
+      <p class="form-error" role="alert">{{ error }}</p>
+      {% endfor %}
+      <button type="submit" class="button login-submit">Sign in</button>
+    </form>
+    {% if sso_providers %}
+    <div class="sso-options">
+      {% for sp in sso_providers %}
+        {% if sp.type == 'oidc' %}
+        <p><a class="button secondary" href="{{ url_for('sso.initiate', provider_id=sp.id) }}">Sign in with {{ sp.name }}</a></p>
+        {% elif sp.type == 'ldap' %}
+        <p><a class="button secondary" href="{{ url_for('sso.ldap_login', provider_id=sp.id) }}">Sign in with {{ sp.name }} (directory)</a></p>
+        {% elif sp.type == 'saml' %}
+        <p><a class="button secondary" href="{{ url_for('sso.saml_initiate', provider_id=sp.id) }}">Sign in with {{ sp.name }}</a></p>
+        {% endif %}
+      {% endfor %}
     </div>
-    <div class="field">
-      {{ form.password.label }}
-      {{ form.password(autocomplete="current-password") }}
-    </div>
-    {% for error in form.password.errors %}
-    <p class="form-error" role="alert">{{ error }}</p>
-    {% endfor %}
-    <button type="submit" class="button">Sign in</button>
-  </form>
-  {% if sso_providers %}
-  <div class="sso-options">
-    {% for sp in sso_providers %}
-      {% if sp.type == 'oidc' %}
-      <p><a class="button secondary" href="{{ url_for('sso.initiate', provider_id=sp.id) }}">Sign in with {{ sp.name }}</a></p>
-      {% elif sp.type == 'ldap' %}
-      <p><a class="button secondary" href="{{ url_for('sso.ldap_login', provider_id=sp.id) }}">Sign in with {{ sp.name }} (directory)</a></p>
-      {% elif sp.type == 'saml' %}
-      <p><a class="button secondary" href="{{ url_for('sso.saml_initiate', provider_id=sp.id) }}">Sign in with {{ sp.name }}</a></p>
-      {% endif %}
-    {% endfor %}
-  </div>
-  {% endif %}
-{% if licence_unsupported %}
-<p role="note">This version is not supported</p>
-{% endif %}
+    {% endif %}
+    {% if licence_unsupported %}
+    <p role="note" class="login-licence-note">This version is not supported</p>
+    {% endif %}
+  </section>
+  <aside class="login-brand-panel">
+    <p class="login-brand-app">TestOrchestrator</p>
+    <img src="{{ url_for('static', filename='branding/iT-space-logo.png') }}"
+         alt="IT-Space Kft. logo" class="login-logo">
+  </aside>
 </main>
 </body>
 </html>

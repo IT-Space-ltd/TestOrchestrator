@@ -34,7 +34,7 @@ OUT = REPO / "dist"
 # (repo path, category) — the complete inclusion policy.
 INCLUDE = [
     ("testorchestrator", "app"),
-    ("3rdparty/reporting_labs", "app"),  # vendored reporting-labs 0.1.14 (MIT)
+    ("3rdparty/reporting_labs", "app"),  # vendored reporting-labs 0.1.17 (MIT)
     ("wsgi.py", "app"),
     ("tools/ingest-client", "app"),  # distributed ingestion client —
     # /system/integrations/client 404s without it on venv-layout installs

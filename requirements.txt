@@ -60,7 +60,7 @@ packaging==26.4
 # IANA zone data for zoneinfo — required on hosts without a system
 # zone database (Windows embed; Linux uses /usr/share/zoneinfo).
 tzdata==2026.6
-# reporting-labs==0.1.14 is vendored in-repo at 3rdparty/reporting_labs
+# reporting-labs==0.1.17 is vendored in-repo at 3rdparty/reporting_labs
 # (MIT) — imported from the source tree via the app's vendored-source
 # bootstrap, never downloaded at install time.
 # Report PDF export (2.8.0) — approved pinned dependencies. Wheel SHA-256:

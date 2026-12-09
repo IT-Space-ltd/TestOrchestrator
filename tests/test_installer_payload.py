@@ -75,7 +75,7 @@ def test_copied_payload_resolves_reporting_labs(tmp_path):
          str(payload)],
         capture_output=True, text=True, cwd=payload)
     assert r.returncode == 0, r.stderr
-    assert r.stdout.strip() == "0.1.14"
+    assert r.stdout.strip() == "0.1.17"
 
 
 def test_bootstrap_resolves_vendored_source():

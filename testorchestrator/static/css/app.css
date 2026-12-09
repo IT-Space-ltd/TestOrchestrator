@@ -199,14 +199,25 @@ a { color: var(--accent); }
 .dialog-actions { margin-top: 1.25rem; text-align: right; }
 
 /* Login */
-.login-page { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+.login-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 1rem;
+}
 .login-card {
   background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  padding: 2rem;
+  border: 1px solid rgba(16, 31, 48, 0.14);
+  border-radius: 1.5rem;
   width: 100%;
-  max-width: 22rem;
+  max-width: 58rem;
+  min-height: 32rem;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  overflow: hidden;
+  box-shadow: 0 2rem 5rem rgba(8, 24, 48, 0.24);
 }
 .field { margin-bottom: 1rem; }
 .btn-row { display: flex; flex-direction: row; gap: 0.6rem;
@@ -350,8 +361,182 @@ a { color: var(--accent); }
 /* Branding — official logo (square RGBA source; ratio preserved) */
 .brand-logo { width: 28px; height: 28px; object-fit: contain; }
 .sidebar-brand { display: flex; align-items: center; gap: 0.5rem; }
-.login-logo { width: 96px; height: 96px; object-fit: contain;
-              display: block; margin: 0 auto 0.75rem; }
+.login-form-panel {
+  --login-input-bg: #edf0f3;
+  --login-input-text: #17202c;
+  --login-input-focus-bg: #ffffff;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(2rem, 5vw, 4rem);
+  position: relative;
+  z-index: 2;
+}
+.login-form-panel h1 {
+  margin: 0 0 2.2rem;
+  font-size: clamp(2.4rem, 4vw, 3rem);
+  line-height: 1.1;
+  text-align: center;
+}
+.login-form-panel form {
+  width: min(100%, 19rem);
+  margin: 0 auto;
+}
+.login-form-panel .field { margin-bottom: 0.9rem; }
+.login-form-panel .field input:not([type=radio]):not([type=checkbox]):not([type=file]) {
+  padding: 1rem 1.1rem;
+  font-size: 1.05rem;
+  background: var(--login-input-bg);
+  color: var(--login-input-text);
+  border: 1px solid transparent;
+  border-radius: 0.55rem;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+.login-form-panel .field input:focus {
+  outline: none;
+  background: var(--login-input-focus-bg);
+  border-color: #e6c767;
+  box-shadow: 0 0 0 0.2rem rgba(230, 199, 103, 0.24);
+}
+.login-form-panel .form-error {
+  margin: 0.35rem 0 0;
+  font-size: 1rem;
+  text-align: center;
+}
+.login-form-panel .login-submit {
+  display: block;
+  width: min(100%, 13rem);
+  margin: 1.6rem auto 0;
+  padding: 0.9rem 1.2rem;
+  border-radius: 0.55rem;
+  background: #10243a;
+  color: #ffffff;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+  transition: background 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+.login-form-panel .login-submit:hover,
+.login-form-panel .login-submit:focus-visible {
+  background: #1b3b5a;
+  box-shadow: 0 0.5rem 1.3rem rgba(8, 24, 48, 0.2);
+  transform: translateY(-1px);
+}
+.login-form-panel .login-submit:focus-visible {
+  outline: 0.18rem solid #e6c767;
+  outline-offset: 0.16rem;
+}
+.login-brand-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+  margin-left: -5rem;
+  padding: 3rem 2.5rem 3rem 7rem;
+  background:
+    radial-gradient(circle at 72% 24%, rgba(240, 232, 192, 0.14), transparent 28%),
+    linear-gradient(145deg, #17324c 0%, #081a30 62%, #061425 100%);
+  border-radius: 11rem 1.5rem 1.5rem 11rem / 16rem 1.5rem 1.5rem 16rem;
+  box-shadow: -1.5rem 0 3rem rgba(8, 24, 48, 0.16);
+}
+.login-brand-app {
+  margin: 0;
+  color: #ffffff;
+  font-size: clamp(1.8rem, 3vw, 2.35rem);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
+  text-align: center;
+  text-shadow: 0 0.15rem 0.8rem rgba(0, 0, 0, 0.3);
+}
+.login-logo {
+  width: min(22rem, 100%);
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+  object-position: center 62%;
+  display: block;
+  margin: 0;
+  background: #edf0f3;
+  border-radius: 1.25rem;
+  box-shadow: 0 1.5rem 3rem rgba(0, 0, 0, 0.28);
+}
+.sso-options {
+  width: min(100%, 19rem);
+  margin: 1rem auto 0;
+  text-align: center;
+}
+.sso-options p { margin: 0.5rem 0; }
+.sso-options .button.secondary {
+  display: block;
+  width: 100%;
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--border);
+  text-decoration: none;
+}
+.login-licence-note {
+  width: min(100%, 19rem);
+  margin: 1rem auto 0;
+  color: #9a5b00;
+  font-size: 1rem;
+  text-align: center;
+}
+@media (min-width: 100rem) and (min-height: 50rem) {
+  .login-card {
+    max-width: 72rem;
+    min-height: 40rem;
+  }
+  .login-form-panel h1 {
+    margin-bottom: 2.6rem;
+    font-size: clamp(3rem, 3vw, 3.6rem);
+  }
+  .login-form-panel form,
+  .sso-options,
+  .login-licence-note { width: min(100%, 20rem); }
+  .login-form-panel .field { margin-bottom: 1rem; }
+  .login-form-panel .field input:not([type=radio]):not([type=checkbox]):not([type=file]) {
+    padding: 1.1rem 1.2rem;
+    font-size: 1.15rem;
+  }
+  .login-form-panel .login-submit {
+    width: min(100%, 14rem);
+    margin-top: 1.8rem;
+    padding: 1rem 1.3rem;
+    font-size: 1.1rem;
+  }
+  .login-brand-app { font-size: clamp(2.3rem, 2.4vw, 3rem); }
+  .login-logo { width: min(26rem, 100%); }
+  .login-licence-note { font-size: 1.05rem; }
+}
+@media (prefers-color-scheme: dark) {
+  .login-form-panel {
+    --login-input-bg: #101923;
+    --login-input-text: #e6eaf0;
+    --login-input-focus-bg: #0d141d;
+  }
+  .login-form-panel .login-submit { background: #e6c767; color: #10243a; }
+  .login-form-panel .login-submit:hover,
+  .login-form-panel .login-submit:focus-visible { background: #f0d67f; }
+  .login-licence-note { color: #e6c767; }
+}
+@media (max-width: 48rem) {
+  .login-card {
+    grid-template-columns: 1fr;
+    min-height: 0;
+  }
+  .login-brand-panel {
+    order: -1;
+    margin-left: 0;
+    padding: 2rem 1.5rem;
+    border-radius: 1.5rem 1.5rem 0 0;
+    box-shadow: none;
+  }
+  .login-logo { width: min(18rem, 88%); }
+  .login-form-panel { padding: 2rem 1.5rem 2.5rem; }
+}
 
 /* ---- dashboard & list UI (unreleased) ---- */
 .metric-grid {

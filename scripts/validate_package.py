@@ -74,7 +74,7 @@ def main():
             "print(reporting_labs.__version__)"],
             capture_output=True,text=True,cwd=pkg)
         assert r.returncode==0,f"reporting_labs import failed: {r.stderr}"
-        assert r.stdout.strip()=="0.1.14",r.stdout
+        assert r.stdout.strip()=="0.1.17",r.stdout
         _worker_assets(pkg)
         print("GATE OK")
 if __name__=="__main__":

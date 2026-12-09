@@ -178,7 +178,7 @@ SQLite ──> project_dashboard.py ──> charts.py ──> template data-fig
   server. Execution counts and test-case counts are never mixed; pass
   rate excludes skips.
 - **reporting-labs** (sole enhanced report backend since 2.0,
-  `reporting-labs==0.1.14` vendored with its LICENSE):
+  `reporting-labs==0.1.17` vendored with its LICENSE):
   `adapters/reporting_labs.py` converts canonical
   Execution/TestResult/Artifact rows into a self-contained interactive
   report served under `sandbox allow-scripts allow-same-origin` with

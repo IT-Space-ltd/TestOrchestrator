@@ -54,6 +54,12 @@ def _assert_labeled(html, page):
     assert not bad, f"{page}: unlabeled controls {bad}"
 
 
+def test_login_page_controls_labeled(client):
+    r = client.get("/login")
+    assert r.status_code == 200
+    _assert_labeled(r.get_data(as_text=True), "login")
+
+
 def test_infrastructure_page_all_controls_labeled(app, client, login_as):
     """Workers + runtime tables, edit forms, manual add-runtime —
     the KRE/manual runtime surface."""

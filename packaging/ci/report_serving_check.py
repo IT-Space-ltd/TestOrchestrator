@@ -122,7 +122,7 @@ def seed():
         ex.report_path = "kre/report.html"
         ex.rl_status = "ready"
         ex.rl_path = "reporting-labs/gen-aaaaaaaaaaaa/index.html"
-        ex.rl_version = "0.1.14"
+        ex.rl_version = "0.1.17"
         db.session.commit()
     print(f"PASS seeded sanitised execution {EX_ID} into {rd}")
 

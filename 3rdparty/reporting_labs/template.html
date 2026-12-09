@@ -595,9 +595,9 @@ html,body{-webkit-font-smoothing:antialiased}
 .chg .seg:hover,.chg .seg[aria-expanded=true]{border-bottom-color:currentColor}
 .chg .seg.nf{color:var(--fail)} .chg .seg.fx{color:var(--pass)} .chg .seg.sf{color:var(--ink)} .chg .seg.sl{color:var(--flaky-ink)} .chg .seg.nt{color:var(--accent-2)}
 .chg .same{color:var(--ink-3)} .chg .spacer{flex:1}
-.chg-list[hidden]{display:none} .chg-list{flex-basis:100%;list-style:none;margin:2px 0 0;padding:8px 0 0;border-top:1px solid var(--line);display:grid;gap:2px}
+.chg-list[hidden]{display:none} .chg-list{flex-basis:100%;min-width:0;max-height:396px;overflow-y:auto;list-style:none;margin:2px 0 0;padding:8px 0 0;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr);gap:2px} .chg-list li{min-width:0}
 .chg-list button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:4px 6px;border-radius:6px;color:var(--ink);font:inherit;cursor:pointer;min-width:0} .chg-list button:hover{background:var(--surface-2)}
-.chg-list .st{width:8px;height:8px;border-radius:50%;flex:none} .chg-list .n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .chg-list .f{margin-left:auto;flex:none;color:var(--ink-3);font-size:12px} .chg-list .more{color:var(--ink-3);font-size:12px;padding:4px 6px}
+.chg-list .st{width:8px;height:8px;border-radius:50%;flex:none} .chg-list .n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .chg-list .f{margin-left:auto;flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-3);font-size:12px} .chg-list .more{color:var(--ink-3);font-size:12px;padding:4px 6px}
 .rerun{display:flex;align-items:center;gap:10px;margin:12px 0;padding:5px 5px 5px 12px;background:var(--surface-2);border-radius:6px;min-width:0}
 .rerun .k{flex:none;font-size:12px;color:var(--ink-3)} .rerun code{flex:1;min-width:0;font:12px var(--mono);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .rerun .btn{flex:none;background:var(--surface)}
 @media print{.chg,.rerun{display:none}}
@@ -1238,11 +1238,18 @@ function initials(name){ return (name||'').split(/[\s\-–—·]+/).filter(Boole
 function prevRun(){
   const H=data.history||[]; if(H.length<2) return null;
   const cur=H[H.length-1], n=cur.total||0;
-  const comparable=e=> isSmallRun(cur) ? (e.total||0)>=n/2 && (e.total||0)<=n*2 : !isSmallRun(e);
+  // a pass rate is only compared with a run of a similar size: never a full run with a debug run of a few specs,
+  // nor a re-run of the failed tests with the full run
+  const comparable=e=> (e.total||0)>=n/2 && (e.total||0)<=n*2;
   let fallback=null;
   for(let i=H.length-2;i>=0;i--){ if(!comparable(H[i])) continue; if(!cur.label||H[i].label!==cur.label) return H[i]; if(!fallback) fallback=H[i]; }
   return fallback;
 }
+
+/* "Since last run" compares every test with the last run that test was in, the same rule as new vs known
+   and "got slower": no run has to be picked, so a debug run of a few specs or a re-run of the failed tests never
+   turns the rest of the suite into "new tests". */
+function lastResult(t){ for(let i=PREV.length-1;i>=0;i--){ const r=t.key&&PREV[i].tests[t.key]; if(r) return r; } return null; }
 
 /* ---------- since last run, and the command to run tests again ---------- */
 /* The command that runs these tests again. The runner gives the shape in data.rerun ({pre, sep, post}) and each test
@@ -1257,12 +1264,12 @@ function rerunCmd(ts){
 /* One line under the cards: what changed against the previous comparable run, each part opens its tests.
    Without history it still offers the command for the failed tests. */
 function changesLine(){
-  const p=prevRun(), base=p&&p.tests? p : null;
+  const base=PREV.length>0;
   const failed=data.tests.filter(t=>isFail(t.outcome)), cmd=rerunCmd(failed);
   if(!base&&!cmd) return null;
   const segs=[];
   if(base){
-    const was=t=>{ const r=base.tests[t.key]; return r? r[0] : null; };
+    const was=t=>{ const r=lastResult(t); return r? r[0] : null; };
     const nf=[], fx=[], sf=[], nt=[];
     for(const t of data.tests){ const w=was(t), f=isFail(t.outcome);
       if(!w) nt.push(t);
@@ -1276,10 +1283,11 @@ function changesLine(){
   const toggle=(k,ts,btn)=>{ el.querySelectorAll('.seg').forEach(b=>b.setAttribute('aria-expanded','false'));
     if(open===k){ open=null; list.hidden=true; return; }
     open=k; btn.setAttribute('aria-expanded','true'); list.hidden=false; list.innerHTML='';
-    list.append(...ts.slice(0,12).map(t=>h('li',{}, h('button',{onclick:()=>select(t.id)}, h('span',{class:'st '+t.outcome}), h('span',{class:'n'},t.title), h('span',{class:'f'},t.file.split('/').pop()+(data.projects.length>1&&t.project?' · '+t.project:''))))));
-    if(ts.length>12) list.append(h('li',{class:'more'},'and '+(ts.length-12)+' more'));
+    // every test the number counts: past about 12 rows the list scrolls inside the card
+    list.append(...ts.map(t=>h('li',{}, h('button',{onclick:()=>select(t.id),title:t.title}, h('span',{class:'st '+t.outcome}), h('span',{class:'n'},t.title), h('span',{class:'f'},t.file.split('/').pop()+(data.projects.length>1&&t.project?' · '+t.project:''))))));
+    list.scrollTop=0;
   };
-  if(base) el.append(h('span',{class:'lead'},'Since last run', h('small',{},runLabel(base))));
+  if(base) el.append(h('span',{class:'lead',title:'Every test is compared with the last run it was in'},'Since last run', h('small',{},'each test vs its last run')));
   else el.append(h('span',{class:'lead'}, failed.length+' failed'));
   if(base&&!shown.length) el.append(h('span',{class:'same'},'Same results, nothing changed.'));
   for(const [k,ts,txt] of shown){ const b=h('button',{class:'seg '+k,'aria-expanded':'false',onclick:()=>toggle(k,ts,b)}, h('b',{},ts.length),' '+txt); el.append(b); }
@@ -1461,7 +1469,7 @@ function hero(){
   for(const [k,n,c] of parts){ const len=n/total*C; arcs+='<circle cx="42" cy="42" r="34" fill="none" stroke="'+c+'" stroke-width="9" stroke-dasharray="'+Math.max(0,len-2)+' '+(C-Math.max(0,len-2))+'" stroke-dashoffset="'+(-off)+'" transform="rotate(-90 42 42)"><title>'+label[k]+': '+n+'</title></circle>'; off+=len; }
   const ring=h('div',{class:'ring','aria-hidden':'true',html:'<svg viewBox="0 0 84 84">'+arcs+'<text x="42" y="47" text-anchor="middle">'+rate+'%</text></svg>'});
   const prev=prevRun(); let delta='';
-  if(prev){ const pr=prev.total-prev.skipped, prate=pr?Math.round(prev.passed/pr*100):0, d=rate-prate; delta=(d===0?'Same as':d>0?'Up '+d+' pts from':'Down '+Math.abs(d)+' pts from')+' '+(prev.label||'last run'); }
+  if(prev){ const pr=prev.total-prev.skipped, prate=pr?Math.round(prev.passed/pr*100):0, d=rate-prate; delta=(d===0?'Same as':d>0?'Up '+d+' pts from':'Down '+Math.abs(d)+' pts from')+' '+runLabel(prev)+(prev.total?' ('+prev.total+' tests)':''); }
   else delta=ok? 'Nothing to worry about.' : failed+' failed'+(s.flaky?', '+s.flaky+' flaky':'')+(s.skipped?', '+s.skipped+' skipped':'');
   return h('button',{class:'pill kpi hero','aria-pressed':state.status==='all','data-k':'all',title:'Show all tests',onclick:()=>{state.status='all';refresh();showView('tests');}},
     spark(hseries(e=>{ const rn=e.total-e.skipped; return rn?Math.round(e.passed/rn*100):0; }),'#fff'),

@@ -1,10 +1,10 @@
-# Vendored: reporting-labs 0.1.14
+# Vendored: reporting-labs 0.1.17
 
-Upstream package : reporting-labs == 0.1.14 (PyPI, `reporting_labs` import name)
+Upstream package : reporting-labs == 0.1.17 (PyPI, `reporting_labs` import name)
 Upstream project : https://reportinglabs.dev (author: Naveen Khunteta)
 Licence          : MIT — see LICENSE in this directory (retained verbatim)
-Vendored on      : 2026-11-16, branch feature/2.0-reporting-labs
-Reason           : Offline, reproducible installer — TestOrchestrator 2.0 must
+Vendored on      : 2026-12-09, branch feature/2.8.1
+Reason           : Offline, reproducible installer — TestOrchestrator must
                    not download reporting-labs from PyPI at install time.
 
 Contents are the unmodified upstream wheel source (py3-none-any) plus this

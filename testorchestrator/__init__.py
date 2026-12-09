@@ -20,7 +20,7 @@ from pathlib import Path
 from flask import Flask, render_template
 
 
-# Vendored reporting-labs (MIT, 0.1.14) lives at
+# Vendored reporting-labs (MIT, 0.1.17) lives at
 # <package-root>/3rdparty/reporting_labs in BOTH the source checkout and
 # the installed payload (the installer copies 3rdparty/ wholesale). A
 # scoped meta-path finder resolves only the ``reporting_labs`` name from
