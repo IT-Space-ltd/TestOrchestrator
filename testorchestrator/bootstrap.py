@@ -144,6 +144,85 @@ def reset_attempts(username: str) -> None:
         _attempts.pop(username, None)
 
 
+def _maintenance_write_gate():
+    """Reject mutating requests while backup/migration maintenance runs."""
+    try:
+        from .backup import maintenance_active
+        if not maintenance_active(current_app._get_current_object()):
+            return None
+        if request.method in {"GET", "HEAD", "OPTIONS"}:
+            return None
+        allowed = {
+            "auth.login", "auth.logout",
+            "system.database_pg_save", "system.database_pg_test",
+            "system.database_pg_initialize", "system.database_pg_migrate",
+            "system.database_pg_activate", "system.database_pg_abandon",
+        }
+        endpoint = request.endpoint or ""
+        if endpoint in allowed or endpoint.startswith(
+                "system.backup_restore"):
+            return None
+        if request.path.startswith("/api/"):
+            from flask import jsonify
+            return jsonify(
+                error="maintenance",
+                message="application writes are suspended for maintenance"), 503
+        return ("Application writes are suspended while database "
+                "maintenance is in progress."), 503
+    except Exception:
+        return None  # pre-migration instance: normal schema error path applies
+
+
+def _bootstrap_runtime_state():
+    ensure_bootstrap_admin()
+    try:
+        from .secrets_store import (
+            ensure_coordinator_credential,
+            ensure_internal_worker_credentials)
+        ensure_orchestrator_settings()
+        ensure_coordinator_credential(current_app)
+        ensure_internal_worker_credentials(current_app)
+    except Exception:
+        pass  # pre-migration; retry on next request
+
+
+def _host_access_gate():
+    try:
+        completed = settings_mod.setup_completed()
+        external_enabled = bool(settings_mod.get("external_enabled"))
+        allowed = effective_allowed_hosts(settings_mod.all_settings())
+    except OperationalError:
+        return False  # Pre-migration; let the request fail naturally.
+
+    # 1. Host allowlist (v1.8 §3): configured aliases only. The request
+    #    Host is never trusted into redirects or share links.
+    host = (request.host or "").split(":")[0].strip("[]").lower()
+    if host and host not in {h.lower() for h in allowed}:
+        abort(403)
+
+    # 2. Until the Admin password is replaced and external access is
+    #    explicitly enabled, only loopback clients may proceed. The real
+    #    client address (trusted XFF via the local proxy, or the direct
+    #    peer) is checked — a client-supplied header cannot forge it.
+    if not (completed and external_enabled):
+        if not is_loopback(request.remote_addr):
+            record_audit(
+                "<unauthenticated>", "access.remote_blocked", request.path
+            )
+            abort(403)
+    return None
+
+
+def _forced_password_change_gate():
+    if (
+        current_user.is_authenticated
+        and current_user.must_change_password
+        and request.endpoint not in _PASSWORD_CHANGE_ALLOWLIST
+    ):
+        return redirect(url_for("auth.change_password"))
+    return None
+
+
 def install_gates(app) -> None:
     """before_request gates, in order:
 
@@ -156,78 +235,13 @@ def install_gates(app) -> None:
     def _gates():
         if request.endpoint == "static":
             return None
-
-        # Maintenance write coordination: settings restore and PostgreSQL
-        # migration both use the maintenance flag. Reads remain available,
-        # but mutating portal/API calls are refused so workers, ingestion and
-        # interactive edits cannot race the protected operation. The control
-        # endpoints for those operations remain reachable; login/logout stay
-        # usable so the administrator can recover an expired session.
-        try:
-            from .backup import maintenance_active
-            if (maintenance_active(current_app._get_current_object())
-                    and request.method not in {"GET", "HEAD", "OPTIONS"}):
-                allowed = {
-                    "auth.login", "auth.logout",
-                    "system.database_pg_save", "system.database_pg_test",
-                    "system.database_pg_initialize", "system.database_pg_migrate",
-                    "system.database_pg_activate", "system.database_pg_abandon",
-                }
-                endpoint = request.endpoint or ""
-                if endpoint not in allowed and not endpoint.startswith(
-                        "system.backup_restore"):
-                    if request.path.startswith("/api/"):
-                        from flask import jsonify
-                        return jsonify(
-                            error="maintenance",
-                            message="application writes are suspended for maintenance"), 503
-                    return ("Application writes are suspended while database "
-                            "maintenance is in progress."), 503
-        except Exception:
-            pass  # pre-migration instance: normal schema error path applies
-
-        ensure_bootstrap_admin()
-        try:
-            from .secrets_store import (
-                ensure_coordinator_credential,
-                ensure_internal_worker_credentials)
-            ensure_orchestrator_settings()
-            ensure_coordinator_credential(current_app)
-            ensure_internal_worker_credentials(current_app)
-        except Exception:
-            pass  # pre-migration; retry on next request
-
-        try:
-            completed = settings_mod.setup_completed()
-            external_enabled = bool(settings_mod.get("external_enabled"))
-            allowed = effective_allowed_hosts(settings_mod.all_settings())
-        except OperationalError:
-            return None  # Pre-migration; let the request fail naturally.
-
-        # 1. Host allowlist (v1.8 §3): configured aliases only. The request
-        #    Host is never trusted into redirects or share links.
-        host = (request.host or "").split(":")[0].strip("[]").lower()
-        if host and host not in {h.lower() for h in allowed}:
-            abort(403)
-
-        # 2. Until the Admin password is replaced and external access is
-        #    explicitly enabled, only loopback clients may proceed. The real
-        #    client address (trusted XFF via the local proxy, or the direct
-        #    peer) is checked — a client-supplied header cannot forge it.
-        if not (completed and external_enabled):
-            if not is_loopback(request.remote_addr):
-                record_audit(
-                    "<unauthenticated>", "access.remote_blocked", request.path
-                )
-                abort(403)
-
-        # 3. Forced password change: a bootstrap session is restricted to
-        #    the change form until a strong password replaces Admin/Admin.
-        if (
-            current_user.is_authenticated
-            and current_user.must_change_password
-            and request.endpoint not in _PASSWORD_CHANGE_ALLOWLIST
-        ):
-            return redirect(url_for("auth.change_password"))
-
-        return None
+        maintenance_response = _maintenance_write_gate()
+        if maintenance_response is not None:
+            return maintenance_response
+        _bootstrap_runtime_state()
+        access_response = _host_access_gate()
+        if access_response is False:
+            return None
+        if access_response is not None:
+            return access_response
+        return _forced_password_change_gate()

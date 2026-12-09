@@ -199,6 +199,56 @@ def _claim_for_expiry(run_id):
     return bool(updated)
 
 
+def _run_expiry_reasons(run, idx, limits, cutoff, now):
+    reasons = []
+    if idx >= limits["keep"]:
+        reasons.append("count")
+    created = run.created_at
+    if created is not None and created.tzinfo is None:
+        created = created.replace(tzinfo=now.tzinfo)
+    if cutoff is not None and created is not None and created < cutoff:
+        reasons.append("age")
+    return reasons
+
+
+def _prune_schedule_runs(sched, limits, cutoff, now):
+    pruned = 0
+    runs = ReportRun.query.filter_by(
+        schedule_id=sched.id, status="complete").order_by(
+            ReportRun.created_at.desc()).all()
+    for idx, run in enumerate(runs):
+        reasons = _run_expiry_reasons(run, idx, limits, cutoff, now)
+        if not reasons:
+            continue
+        fname = Path(run.file_path).name if run.file_path else "(no file)"
+        if not _claim_for_expiry(run.id):
+            continue  # an overlapping tick owns this run
+        label = "+".join(reasons)
+        if _expire_file(run, f"retention pruning: {label} limit"):
+            record_audit("system", "report_schedule.retention_pruned",
+                         f"schedule={sched.id} file={fname} reason={label}")
+            db.session.commit()
+            pruned += 1
+    return pruned
+
+
+def _update_cap_warning() -> None:
+    # Cap warning: audited once per transition into the capped state, never
+    # silently, and cleared when usage drops below the cap again.
+    from .. import settings as settings_mod
+    state = report_files_cap_state()
+    warned = bool(settings_mod.get("report_files_cap_warned", False))
+    if state["capped"] and not warned:
+        record_audit("system", "report_schedule.retention_cap_warning",
+                     f"generated reports use {state['use_bytes']} bytes, "
+                     f"cap {state['cap_bytes']} — scheduled generation paused")
+        settings_mod.set("report_files_cap_warned", True)
+        db.session.commit()
+    elif not state["capped"] and warned:
+        settings_mod.set("report_files_cap_warned", False)
+        db.session.commit()
+
+
 def prune_generated_report_files(now=None):
     """Worker-tick retention pruning for generated report files.
 
@@ -219,43 +269,8 @@ def prune_generated_report_files(now=None):
     cutoff = (now - timedelta(days=limits["age"])) if limits["age"] > 0 else None
     pruned = 0
     for sched in ReportSchedule.query.all():
-        runs = ReportRun.query.filter_by(
-            schedule_id=sched.id, status="complete").order_by(
-                ReportRun.created_at.desc()).all()
-        for idx, run in enumerate(runs):
-            reasons = []
-            if idx >= limits["keep"]:
-                reasons.append("count")
-            created = run.created_at
-            if created is not None and created.tzinfo is None:
-                created = created.replace(tzinfo=now.tzinfo)
-            if cutoff is not None and created is not None and created < cutoff:
-                reasons.append("age")
-            if not reasons:
-                continue
-            fname = Path(run.file_path).name if run.file_path else "(no file)"
-            if not _claim_for_expiry(run.id):
-                continue  # an overlapping tick owns this run
-            label = "+".join(reasons)
-            if _expire_file(run, f"retention pruning: {label} limit"):
-                record_audit("system", "report_schedule.retention_pruned",
-                             f"schedule={sched.id} file={fname} reason={label}")
-                db.session.commit()
-                pruned += 1
-    # Cap warning: audited once per transition into the capped state, never
-    # silently, and cleared when usage drops below the cap again.
-    from .. import settings as settings_mod
-    state = report_files_cap_state()
-    warned = bool(settings_mod.get("report_files_cap_warned", False))
-    if state["capped"] and not warned:
-        record_audit("system", "report_schedule.retention_cap_warning",
-                     f"generated reports use {state['use_bytes']} bytes, "
-                     f"cap {state['cap_bytes']} — scheduled generation paused")
-        settings_mod.set("report_files_cap_warned", True)
-        db.session.commit()
-    elif not state["capped"] and warned:
-        settings_mod.set("report_files_cap_warned", False)
-        db.session.commit()
+        pruned += _prune_schedule_runs(sched, limits, cutoff, now)
+    _update_cap_warning()
     return pruned
 
 

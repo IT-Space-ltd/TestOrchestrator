@@ -1202,6 +1202,41 @@ def _ssh_remote_cancel(ex: Execution) -> "bool | None":
         return False
 
 
+def _request_buildbot_cancel(ex: Execution, reason: str) -> str:
+    if not ex.dispatch_id:
+        return reason
+    try:
+        transport = ex.snapshot().get("dispatch_transport")
+        if transport != "buildbot":
+            return reason
+        # One call covers queued AND running (verified 4.3.0):
+        # a claimed buildrequest's cancel stops the build and
+        # the worker kills the remote process tree. A refused
+        # call is surfaced — _redrive_cancels re-issues it each
+        # tick until the buildrequest completes.
+        if BuildbotAdapter.from_settings().cancel(_bb_brid(ex)):
+            return reason
+        return (reason + " " if reason else "") \
+            + "[buildrequest cancel unconfirmed]"
+    except Exception:
+        return reason  # flag + lease expiry still bound the run
+
+
+def _append_ssh_cancel_reason(reason: str, ssh_kill) -> str:
+    prefix = (reason + " " if reason else "")
+    if ssh_kill is True:
+        return prefix + "[ssh remote group terminated]"
+    if ssh_kill is False:
+        return prefix + "[ssh remote kill UNCONFIRMED]"
+    return reason
+
+
+def _cancel_unit_children(ex: Execution, username: str) -> None:
+    for c in Execution.query.filter_by(parent_id=ex.id).all():
+        if c.state not in _UNIT_TERMINAL:
+            request_cancel(c.id, username, "parent run cancelled")
+
+
 def request_cancel(execution_id: str, username: str, reason: str = "") -> bool:
     """Cancel targets the actual process tree (§6); stays CANCEL_REQUESTED
     until termination is acknowledged — uncertainty is surfaced."""
@@ -1211,32 +1246,12 @@ def request_cancel(execution_id: str, username: str, reason: str = "") -> bool:
     if ex.state in (ExecutionState.COMPLETED, ExecutionState.FAILED,
                     ExecutionState.CANCELED):
         return False
-    if ex.dispatch_id:
-        try:
-            transport = ex.snapshot().get("dispatch_transport")
-            if transport == "buildbot":
-                # One call covers queued AND running (verified 4.3.0):
-                # a claimed buildrequest's cancel stops the build and
-                # the worker kills the remote process tree. A refused
-                # call is surfaced — _redrive_cancels re-issues it each
-                # tick until the buildrequest completes.
-                if not BuildbotAdapter.from_settings().cancel(
-                        _bb_brid(ex)):
-                    reason = (reason + " " if reason else "") \
-                        + "[buildrequest cancel unconfirmed]"
-        except Exception:
-            pass  # flag + lease expiry still bound the run
+    reason = _request_buildbot_cancel(ex, reason)
     # Agentless-SSH runs detach via setsid and the buildbot worker
     # SIGKILLs the dispatcher step (to_ssh_exec's SIGTERM handler never
     # runs) — the remote group survives unless the portal kills it
     # itself. CANCELED is only honest after remote death is confirmed.
-    ssh_kill = _ssh_remote_cancel(ex)
-    if ssh_kill is True:
-        reason = (reason + " " if reason else "") \
-            + "[ssh remote group terminated]"
-    elif ssh_kill is False:
-        reason = (reason + " " if reason else "") \
-            + "[ssh remote kill UNCONFIRMED]"
+    reason = _append_ssh_cancel_reason(reason, _ssh_remote_cancel(ex))
     ex.state = ExecutionState.CANCEL_REQUESTED
     ex.cancel_reason = reason[:256]
     db.session.commit()
@@ -1246,9 +1261,7 @@ def request_cancel(execution_id: str, username: str, reason: str = "") -> bool:
     # blocked from ever launching). aggregate_parent_runs repeats this
     # sweep each tick, so propagation is restart-safe.
     if ex.role == "parent":
-        for c in Execution.query.filter_by(parent_id=ex.id).all():
-            if c.state not in _UNIT_TERMINAL:
-                request_cancel(c.id, username, "parent run cancelled")
+        _cancel_unit_children(ex, username)
     return True
 
 
@@ -5598,6 +5611,47 @@ def _record_buildbot_attempts(adapter: BuildbotAdapter,
     ex.snapshot_json = json.dumps(snap)
 
 
+def _reconcile_buildbot_execution(adapter, ex) -> bool:
+    try:
+        br = adapter.buildrequest(_bb_brid(ex))
+    except Exception:
+        return False    # transient — lease expiry bounds the ambiguity
+    if not br:
+        return False
+    try:
+        _record_buildbot_attempts(adapter, ex)
+    except Exception:
+        pass    # attempt audit is best-effort, never blocks reconcile
+    if not br.get("complete"):
+        ex.lease_expires_at = utcnow() + timedelta(
+            seconds=LEASE_SECONDS)
+        db.session.commit()
+        return False
+    _collect_buildbot(adapter, ex, int(br.get("results") or 0))
+    return True
+
+
+def _refresh_buildbot_worker_liveness(adapter) -> None:
+    # Runner liveness from the worker registry: a registered-but-
+    # unconnected worker is distinguishable from an unreachable SSH
+    # host (different mechanism, different UI state).
+    if adapter is None:
+        return
+    try:
+        online = {w.get("name") for w in adapter.workers()
+                  if w.get("connected_to")}
+        for r in Runner.query.filter(
+                Runner.target_type == "buildbot-worker",
+                Runner.enabled.is_(True)).all():
+            live = r.bb_worker_name in online
+            r.health = "ok" if live else "unreachable"
+            if live:
+                r.heartbeat_at = utcnow()
+        db.session.commit()
+    except Exception:
+        pass
+
+
 def reconcile_buildbot_runs() -> int:
     """Poll DISPATCHED buildbot executions (parallel to
     the orchestrator reconcile): finished-without-result -> UNKNOWN is NOT
@@ -5613,40 +5667,8 @@ def reconcile_buildbot_runs() -> int:
                 or not ex.dispatch_id:
             continue
         adapter = adapter or BuildbotAdapter.from_settings()
-        try:
-            br = adapter.buildrequest(_bb_brid(ex))
-        except Exception:
-            continue    # transient — lease expiry bounds the ambiguity
-        if not br:
-            continue
-        try:
-            _record_buildbot_attempts(adapter, ex)
-        except Exception:
-            pass    # attempt audit is best-effort, never blocks reconcile
-        if not br.get("complete"):
-            ex.lease_expires_at = utcnow() + timedelta(
-                seconds=LEASE_SECONDS)
-            db.session.commit()
-            continue
-        _collect_buildbot(adapter, ex, int(br.get("results") or 0))
-        fixed += 1
-    # Runner liveness from the worker registry: a registered-but-
-    # unconnected worker is distinguishable from an unreachable SSH
-    # host (different mechanism, different UI state).
-    if adapter is not None:
-        try:
-            online = {w.get("name") for w in adapter.workers()
-                      if w.get("connected_to")}
-            for r in Runner.query.filter(
-                    Runner.target_type == "buildbot-worker",
-                    Runner.enabled.is_(True)).all():
-                live = r.bb_worker_name in online
-                r.health = "ok" if live else "unreachable"
-                if live:
-                    r.heartbeat_at = utcnow()
-            db.session.commit()
-        except Exception:
-            pass
+        fixed += int(_reconcile_buildbot_execution(adapter, ex))
+    _refresh_buildbot_worker_liveness(adapter)
     _sweep_stale_staging()
     try:
         from .authoring import cleanup_abandoned

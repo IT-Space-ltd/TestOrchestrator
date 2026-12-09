@@ -102,6 +102,26 @@ def _walk_entry(e, base, warnings, stack, lvl, count):
     return e, count + 1
 
 
+def _walk_dir_entries(d, lvl, depth, base_r, seen, warnings):
+    if lvl > depth:
+        warnings.append(f"{d}: depth limit {depth} exceeded")
+        return None
+    try:
+        rd = d.resolve()
+        if rd in seen:
+            return None                    # symlink cycle
+        seen.add(rd)
+        if not rd.is_relative_to(base_r):
+            warnings.append(f"{d}: symlink escape skipped")
+            return None
+    except OSError:
+        return None
+    try:
+        return sorted(d.iterdir())
+    except OSError:
+        return None
+
+
 def iter_files(root: Path, base: Path, warnings: list,
                max_files: int = MAX_FILES, depth: int = MAX_DEPTH):
     """Bounded, contained, cycle-safe file walk under `root` (which
@@ -114,22 +134,8 @@ def iter_files(root: Path, base: Path, warnings: list,
     base_r = base.resolve()
     while stack:
         d, lvl = stack.pop()
-        if lvl > depth:
-            warnings.append(f"{d}: depth limit {depth} exceeded")
-            continue
-        try:
-            rd = d.resolve()
-            if rd in seen:
-                continue                    # symlink cycle
-            seen.add(rd)
-            if not rd.is_relative_to(base_r):
-                warnings.append(f"{d}: symlink escape skipped")
-                continue
-        except OSError:
-            continue
-        try:
-            entries = sorted(d.iterdir())
-        except OSError:
+        entries = _walk_dir_entries(d, lvl, depth, base_r, seen, warnings)
+        if entries is None:
             continue
         for e in entries:
             if count >= max_files:
@@ -219,6 +225,36 @@ def _plain_segment_piece(seg: str, i: int, re):
     return re.escape(c), i + 1
 
 
+def _extglob_open(seg: str, i: int, n: int):
+    c = seg[i]
+    if c in "?*+@!" and i + 1 < n and seg[i + 1] == "(":
+        return c, "(?:" if c != "!" else "(?:(?!", i + 2
+    return None
+
+
+def _structural_segment_piece(seg: str, i: int, depth):
+    c = seg[i]
+    if c == "(" and depth:
+        return "(", i + 1
+    if c == ")" and depth:
+        return _extglob_close(depth.pop()), i + 1
+    if c == "|" and depth:
+        return "|", i + 1
+    return None
+
+
+def _segment_piece(seg: str, i: int, n: int, depth, re):
+    opened = _extglob_open(seg, i, n)
+    if opened is not None:
+        op, piece, new_i = opened
+        depth.append(op)
+        return piece, new_i
+    structural = _structural_segment_piece(seg, i, depth)
+    if structural is not None:
+        return structural
+    return _plain_segment_piece(seg, i, re)
+
+
 def _seg_re(seg: str) -> str:
     """One path segment → regex. Supports the minimatch extglobs
     config files actually carry (playwright/jest `testMatch` values
@@ -228,25 +264,7 @@ def _seg_re(seg: str) -> str:
     out, i, n = [], 0, len(seg)
     depth = []  # stack of extglob opener offsets
     while i < n:
-        c = seg[i]
-        if c in "?*+@!" and i + 1 < n and seg[i + 1] == "(":
-            depth.append(c)
-            out.append("(?:" if c != "!" else "(?:(?!")
-            i += 2
-            continue
-        if c == "(" and depth:
-            out.append("(")
-            i += 1
-            continue
-        if c == ")" and depth:
-            out.append(_extglob_close(depth.pop()))
-            i += 1
-            continue
-        if c == "|" and depth:
-            out.append("|")
-            i += 1
-            continue
-        piece, i = _plain_segment_piece(seg, i, re)
+        piece, i = _segment_piece(seg, i, n, depth, re)
         out.append(piece)
     return "^" + "".join(out) + "$"
 

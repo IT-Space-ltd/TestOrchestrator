@@ -5428,20 +5428,7 @@ def edit_schedule(schedule_id):
                           project_id=sched.project_id))
 
 
-@portal_bp.route("/schedules/<schedule_id>/run-now", methods=["POST"])
-@role_required(*RUN_ROLES)
-def run_schedule_now(schedule_id):
-    """Manual trigger of a saved schedule — same config as a scheduled
-    firing, new immutable snapshot, actor recorded. Disabled schedules
-    cannot be run-now'd (enable first); overlap 'skip' still applies
-    when the previous run is active. Does NOT advance next_run_at,
-    consume a 'once' schedule, or alter recurrence — the next due fire
-    still happens as scheduled."""
-    sched = db.session.get(Schedule, schedule_id)
-    if sched is None:
-        abort(404)
-    _project_or_404(sched.project_id)
-    PlainForm().validate_on_submit()
+def _manual_schedule_validation_error(sched):
     if not sched.enabled:
         flash("Schedule is disabled — enable it before triggering "
               "manually.", "error")
@@ -5456,68 +5443,108 @@ def run_schedule_now(schedule_id):
               "error")
         return redirect(url_for(PORTAL_PROJECT_DETAIL,
                               project_id=sched.project_id))
+    return None
+
+
+def _prior_schedule_submission(sched, tok):
     # Submission idempotency: each form render carries a unique token;
     # a repeated submission of the SAME token maps back to the SAME
     # execution — never a second launch. The unique constraint is the
     # only race-safe barrier (concurrent requests serialize on it).
+    if not tok:
+        return None
     from ..execution import SubmitToken
-    tok = (request.form.get("submit_token") or "").strip()
-    if tok:
-        prior = SubmitToken.query.filter_by(
-            schedule_id=sched.id, username=current_user.username,
-            token=tok).first()
-        if prior and prior.execution_id:
-            flash("This submission was already processed — showing the "
-                  "same execution.", "info")
-            return redirect(url_for(PORTAL_EXECUTION_DETAIL,
-                                  execution_id=prior.execution_id))
-    cfg = sched.run_config()
+    prior = SubmitToken.query.filter_by(
+        schedule_id=sched.id, username=current_user.username,
+        token=tok).first()
+    if prior and prior.execution_id:
+        flash("This submission was already processed — showing the "
+              "same execution.", "info")
+        return redirect(url_for(PORTAL_EXECUTION_DETAIL,
+                              execution_id=prior.execution_id))
+    return None
+
+
+def _create_manual_schedule_execution(sched, cfg):
     binding = GitBinding.query.filter_by(
         project_id=sched.project_id).first()
     sha = binding.last_synced_sha if binding else ""
+    if sched.target_type == "suite" and sched.suite_id:
+        suite = db.session.get(Suite, sched.suite_id)
+        if suite is None:
+            raise dispatch.DispatchError("scheduled suite no longer exists")
+        return dispatch.create_execution(
+            current_user.username, suite, binding=binding,
+            source_sha=sha, run_config=cfg, schedule_id=sched.id,
+            trigger_origin="manual")
+    if sched.target_type == "plan" and sched.plan_id:
+        plan = db.session.get(Plan, sched.plan_id)
+        if plan is None:
+            raise dispatch.DispatchError("scheduled plan no longer exists")
+        _, exs = dispatch.queue_plan_executions(
+            current_user.username, plan, binding=binding,
+            source_sha=sha, schedule_id=sched.id,
+            trigger_origin="manual")
+        return exs[0] if exs else None
+    raise dispatch.DispatchError(
+        f"invalid schedule target {sched.target_type!r}")
+
+
+def _record_schedule_submit_token(sched, tok, ex):
+    if not tok or not ex:
+        return None
+    from ..execution import SubmitToken
     try:
-        if sched.target_type == "suite" and sched.suite_id:
-            suite = db.session.get(Suite, sched.suite_id)
-            if suite is None:
-                raise dispatch.DispatchError("scheduled suite no longer exists")
-            ex = dispatch.create_execution(
-                current_user.username, suite, binding=binding,
-                source_sha=sha, run_config=cfg, schedule_id=sched.id,
-                trigger_origin="manual")
-        elif sched.target_type == "plan" and sched.plan_id:
-            plan = db.session.get(Plan, sched.plan_id)
-            if plan is None:
-                raise dispatch.DispatchError("scheduled plan no longer exists")
-            _, exs = dispatch.queue_plan_executions(
-                current_user.username, plan, binding=binding,
-                source_sha=sha, schedule_id=sched.id,
-                trigger_origin="manual")
-            ex = exs[0] if exs else None
-        else:
-            raise dispatch.DispatchError(
-                f"invalid schedule target {sched.target_type!r}")
+        db.session.add(SubmitToken(
+            schedule_id=sched.id, username=current_user.username,
+            token=tok, execution_id=ex.id))
+        db.session.commit()
+        return None
+    except Exception:
+        db.session.rollback()
+        # Concurrent identical submission won the unique key — its
+        # token row already points at the same new execution.
+        prior = SubmitToken.query.filter_by(
+            schedule_id=sched.id,
+            username=current_user.username, token=tok).first()
+        if prior and prior.execution_id != ex.id:
+            # Lost to a DIFFERENT execution — report the winner.
+            return redirect(url_for(
+                PORTAL_EXECUTION_DETAIL,
+                execution_id=prior.execution_id))
+    return None
+
+
+@portal_bp.route("/schedules/<schedule_id>/run-now", methods=["POST"])
+@role_required(*RUN_ROLES)
+def run_schedule_now(schedule_id):
+    """Manual trigger of a saved schedule — same config as a scheduled
+    firing, new immutable snapshot, actor recorded. Disabled schedules
+    cannot be run-now'd (enable first); overlap 'skip' still applies
+    when the previous run is active. Does NOT advance next_run_at,
+    consume a 'once' schedule, or alter recurrence — the next due fire
+    still happens as scheduled."""
+    sched = db.session.get(Schedule, schedule_id)
+    if sched is None:
+        abort(404)
+    _project_or_404(sched.project_id)
+    PlainForm().validate_on_submit()
+    error_response = _manual_schedule_validation_error(sched)
+    if error_response is not None:
+        return error_response
+    tok = (request.form.get("submit_token") or "").strip()
+    prior_response = _prior_schedule_submission(sched, tok)
+    if prior_response is not None:
+        return prior_response
+    try:
+        ex = _create_manual_schedule_execution(sched, sched.run_config())
     except dispatch.DispatchError as exc:
         flash(str(exc), "error")
         return redirect(url_for(PORTAL_PROJECT_DETAIL,
                               project_id=sched.project_id))
-    if tok and ex:
-        try:
-            db.session.add(SubmitToken(
-                schedule_id=sched.id, username=current_user.username,
-                token=tok, execution_id=ex.id))
-            db.session.commit()
-        except Exception:
-            db.session.rollback()
-            # Concurrent identical submission won the unique key — its
-            # token row already points at the same new execution.
-            prior = SubmitToken.query.filter_by(
-                schedule_id=sched.id,
-                username=current_user.username, token=tok).first()
-            if prior and prior.execution_id != ex.id:
-                # Lost to a DIFFERENT execution — report the winner.
-                return redirect(url_for(
-                    PORTAL_EXECUTION_DETAIL,
-                    execution_id=prior.execution_id))
+    token_response = _record_schedule_submit_token(sched, tok, ex)
+    if token_response is not None:
+        return token_response
     record_audit(current_user.username, "schedule.run_now", sched.id)
     flash("Schedule triggered manually — execution queued. The next "
           "scheduled fire is unchanged.", "info")

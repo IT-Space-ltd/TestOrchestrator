@@ -2905,7 +2905,7 @@ def _runtime_cfg_from_form(prof):
     return cfg
 
 
-def _validated_engine_choice(prof, framework, cfg):
+def _validated_engine_choice(prof, cfg):
     ef = prof.get("engine_field")
     if not ef:
         return True
@@ -2963,7 +2963,7 @@ def add_runtime_create():
     if framework == "katalon":
         return _add_runtime_create_kre(request, runner)
     cfg = _runtime_cfg_from_form(prof)
-    if not _validated_engine_choice(prof, framework, cfg):
+    if not _validated_engine_choice(prof, cfg):
         return redirect(url_for(
             SYSTEM_ADD_RUNTIME_WIZARD, framework=framework))
     rt = _runtime_from_wizard_form(runner, framework, cfg)

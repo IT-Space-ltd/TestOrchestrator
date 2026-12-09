@@ -188,77 +188,100 @@ def save(key):
     return redirect(url_for("setup.step", key=key))
 
 
+def _save_admin_step(f) -> None:
+    pw = f.get("password", "")
+    if len(pw) < 12:
+        raise ValueError("password must be at least 12 characters")
+    from ..bootstrap import BOOTSTRAP_USERNAME
+    from ..models import User
+    # bootstrap account when present, else the admin doing setup
+    admin = (User.query.filter_by(username=BOOTSTRAP_USERNAME)
+             .first() or db.session.get(User, current_user.id))
+    if admin is None:
+        raise ValueError("no admin account to update")
+    admin.set_password(pw)
+    admin.must_change_password = False
+    admin.session_version += 1
+    if pw != "Admin":
+        _set("admin_bootstrap_replaced", "yes")
+    db.session.commit()
+
+
+def _save_worker_step(f) -> None:
+    name = (f.get("worker_name") or "").strip()
+    if not name:
+        return  # remote workers register themselves
+    from ..execution import Runner
+    if Runner.query.filter_by(name=name).first():
+        raise ValueError(f"worker {name!r} already exists")
+    db.session.add(Runner(name=name,
+                          connection_mode="local",
+                          os_arch="linux/amd64", enabled=True))
+    db.session.commit()
+
+
+def _save_engine_step(f) -> None:
+    path = f.get("kre_path", "").strip()
+    wid = f.get("worker_id", "").strip()
+    if not path or not wid:
+        raise ValueError("KRE path and target worker are required")
+    from ..execution import RuntimeConnection, Runner
+    if Runner.query.get(wid) is None:
+        raise ValueError("unknown worker")
+    rt = RuntimeConnection(name=f"kre-{wid[:6]}",
+                           runner_id=wid, executable_path=path,
+                           enabled=True)
+    db.session.add(rt)
+    db.session.commit()
+
+
+def _save_source_step(f) -> None:
+    url = f.get("repo_url", "").strip()
+    ref = f.get("repo_ref", "").strip() or "main"
+    cred = f.get("cred_ref", "").strip()
+    if not url:
+        raise ValueError("repository URL is required")
+    from ..execution import GitBinding, Project
+    p = Project.query.first() or Project(name="default")
+    db.session.add(p); db.session.flush()
+    db.session.add(GitBinding(project_id=p.id,
+                              name=url.rsplit("/", 1)[-1],
+                              url=url, ref=ref,
+                              credential_ref=cred))
+    db.session.commit()
+
+
+def _save_publishing_step(f) -> None:
+    url = f.get("publish_repo_url", "").strip()
+    cred = f.get("publish_cred", "").strip()
+    if not url:
+        raise ValueError("publishing repository URL is required")
+    _set("publish_repo_url", url)
+    _set("publish_repo_credential_ref", cred)
+    db.session.commit()
+
+
+def _save_security_step(f) -> None:
+    addr = f.get("bind_addr", "").strip() or "127.0.0.1"
+    _set("bind_addr", addr)
+    db.session.commit()
+
+
+_SAVE_HANDLERS = {
+    "admin": _save_admin_step,
+    "worker": _save_worker_step,
+    "engine": _save_engine_step,
+    "source": _save_source_step,
+    "publishing": _save_publishing_step,
+    "security": _save_security_step,
+}
+
+
 def _save_step(key: str) -> None:
-    f = request.form
-    if key == "admin":
-        pw = f.get("password", "")
-        if len(pw) < 12:
-            raise ValueError("password must be at least 12 characters")
-        from ..bootstrap import BOOTSTRAP_USERNAME
-        from ..models import User
-        # bootstrap account when present, else the admin doing setup
-        admin = (User.query.filter_by(username=BOOTSTRAP_USERNAME)
-                 .first() or db.session.get(User, current_user.id))
-        if admin is None:
-            raise ValueError("no admin account to update")
-        admin.set_password(pw)
-        admin.must_change_password = False
-        admin.session_version += 1
-        if pw != "Admin":
-            _set("admin_bootstrap_replaced", "yes")
-        db.session.commit()
-    elif key == "worker":
-        name = (f.get("worker_name") or "").strip()
-        if not name:
-            return  # remote workers register themselves
-        from ..execution import Runner
-        if Runner.query.filter_by(name=name).first():
-            raise ValueError(f"worker {name!r} already exists")
-        db.session.add(Runner(name=name,
-                              connection_mode="local",
-                              os_arch="linux/amd64", enabled=True))
-        db.session.commit()
-    elif key == "engine":
-        path = f.get("kre_path", "").strip()
-        wid = f.get("worker_id", "").strip()
-        if not path or not wid:
-            raise ValueError("KRE path and target worker are required")
-        from ..execution import RuntimeConnection, Runner
-        if Runner.query.get(wid) is None:
-            raise ValueError("unknown worker")
-        rt = RuntimeConnection(name=f"kre-{wid[:6]}",
-                               runner_id=wid, executable_path=path,
-                               enabled=True)
-        db.session.add(rt)
-        db.session.commit()
-    elif key == "source":
-        url = f.get("repo_url", "").strip()
-        ref = f.get("repo_ref", "").strip() or "main"
-        cred = f.get("cred_ref", "").strip()
-        if not url:
-            raise ValueError("repository URL is required")
-        from ..execution import GitBinding, Project
-        p = Project.query.first() or Project(name="default")
-        db.session.add(p); db.session.flush()
-        db.session.add(GitBinding(project_id=p.id,
-                                  name=url.rsplit("/", 1)[-1],
-                                  url=url, ref=ref,
-                                  credential_ref=cred))
-        db.session.commit()
-    elif key == "publishing":
-        url = f.get("publish_repo_url", "").strip()
-        cred = f.get("publish_cred", "").strip()
-        if not url:
-            raise ValueError("publishing repository URL is required")
-        _set("publish_repo_url", url)
-        _set("publish_repo_credential_ref", cred)
-        db.session.commit()
-    elif key == "security":
-        addr = f.get("bind_addr", "").strip() or "127.0.0.1"
-        _set("bind_addr", addr)
-        db.session.commit()
-    else:
+    handler = _SAVE_HANDLERS.get(key)
+    if handler is None:
         raise ValueError(f"no inline form for {key}")
+    handler(request.form)
 
 
 def _run_check(key: str) -> dict:

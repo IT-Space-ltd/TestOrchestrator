@@ -80,7 +80,7 @@ def _unit(_name: str, desc: str, exec_cmd: str,
     return "".join(lines)
 
 
-def main(argv=None):
+def _provision_args(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--home", required=True,
                     help="buildbot dir (master.cfg/state/staging/etc.)")
@@ -102,34 +102,22 @@ def main(argv=None):
                     help="skip systemd unit staging (Windows installs "
                          "use Task Scheduler launchers instead)")
     ap.add_argument("--dry-run", action="store_true")
-    a = ap.parse_args(argv)
+    return ap.parse_args(argv)
 
-    home = Path(a.home).resolve()
-    master_dir = home / "master"
-    local_dir = home / "local"
-    disp_dir = home / "dispatcher"
-    units_dir = home / "units"
-    secrets_path = home / "secrets.json"
-    targets_path = home / "targets.json"
-    repo = Path(a.repo_root).resolve()
-    # NOT .resolve() — a venv python is a symlink to the interpreter;
-    # units must invoke the venv (which has buildbot/paramiko), not
-    # the system binary it points at.
-    py = str(Path(a.python).absolute())
 
-    print(f"[buildbot] home -> {home}")
-    print(f"[buildbot] python -> {py} (user {getpass.getuser()})")
-
+def _provision_credentials(secrets_path, explicit_password):
     creds = _existing_passwords(secrets_path)
     source = "preserved" if creds["api_password"] else "generated"
-    api_password = a.api_password or creds["api_password"] \
+    api_password = explicit_password or creds["api_password"] \
         or "bb-" + secrets.token_urlsafe(24)
     wpw = creds["worker_passwords"]
     for name in (LOCAL_WORKER, SSH_WORKER):
         wpw.setdefault(name, "bb-" + secrets.token_urlsafe(24))
-    print(f"[buildbot] credentials: {source} "
-          f"(api + {len(wpw)} worker passwords)")
+    return api_password, wpw, source
 
+
+def _print_provision_plan(a, home, master_dir, local_dir, disp_dir,
+                          units_dir, secrets_path, targets_path):
     steps = [
         ("dirs", home, master_dir, local_dir, disp_dir,
          home / "staging", home / "artifacts", home / "run-specs"),
@@ -142,9 +130,11 @@ def main(argv=None):
     for s in steps:
         print(f"[buildbot] {s[0]} -> "
               + ", ".join(str(x) for x in s[1:]))
-    if a.dry_run:
-        return
 
+
+def _write_provision_state(a, home, master_dir, local_dir, disp_dir,
+                           units_dir, secrets_path, targets_path, repo,
+                           api_password, wpw):
     for d in (home, master_dir, local_dir, disp_dir, units_dir,
               home / "staging", home / "artifacts", home / "run-specs"):
         d.mkdir(parents=True, exist_ok=True)
@@ -175,6 +165,8 @@ def main(argv=None):
             "www_port": f"tcp:{a.www_port}:interface=127.0.0.1",
         }, indent=1))
 
+
+def _stage_units(a, py, master_dir, local_dir, disp_dir, units_dir):
     # systemd unit staging — Type=simple nodaemon; activation needs the
     # service manager (user-scope for tests, system scope for installs).
     # NOTE: `python -m buildbot.scripts.runner` imports the module but
@@ -183,62 +175,105 @@ def main(argv=None):
     pydir = str(Path(py).parent)
     if a.no_units:
         print("[buildbot] units skipped (--no-units)")
-    else:
-        units = {
-            "testorchestrator-buildbot-master.service": _unit(
-                "testorchestrator-buildbot-master",
-                "TestOrchestrator Buildbot master",
-                f"{pydir}/buildbot start --nodaemon {master_dir}",
-                master_dir, user=a.service_user),
-            "testorchestrator-buildbot-local.service": _unit(
-                "testorchestrator-buildbot-local",
-                "TestOrchestrator Buildbot local worker",
-                f"{pydir}/buildbot-worker start --nodaemon "
-                f"{local_dir}", local_dir, user=a.service_user),
-            "testorchestrator-buildbot-ssh.service": _unit(
-                "testorchestrator-buildbot-ssh",
-                "TestOrchestrator Buildbot SSH dispatcher",
-                f"{pydir}/buildbot-worker start --nodaemon "
-                f"{disp_dir}", disp_dir, user=a.service_user),
-        }
-        for name, text in units.items():
-            (units_dir / name).write_text(text)
-        print(f"[buildbot] units staged under {units_dir}")
+        return
+    units = {
+        "testorchestrator-buildbot-master.service": _unit(
+            "testorchestrator-buildbot-master",
+            "TestOrchestrator Buildbot master",
+            f"{pydir}/buildbot start --nodaemon {master_dir}",
+            master_dir, user=a.service_user),
+        "testorchestrator-buildbot-local.service": _unit(
+            "testorchestrator-buildbot-local",
+            "TestOrchestrator Buildbot local worker",
+            f"{pydir}/buildbot-worker start --nodaemon "
+            f"{local_dir}", local_dir, user=a.service_user),
+        "testorchestrator-buildbot-ssh.service": _unit(
+            "testorchestrator-buildbot-ssh",
+            "TestOrchestrator Buildbot SSH dispatcher",
+            f"{pydir}/buildbot-worker start --nodaemon "
+            f"{disp_dir}", disp_dir, user=a.service_user),
+    }
+    for name, text in units.items():
+        (units_dir / name).write_text(text)
+    print(f"[buildbot] units staged under {units_dir}")
+
+
+def _setup_console_commands(py):
+    # Console scripts (<pydir>/buildbot) only exist in a real
+    # venv; the embeddable Windows Python has none, so invoke the
+    # console entry points through `python -c` there.
+    if sys.platform == "win32":
+        return ([py, "-c",
+                 "from buildbot.scripts.runner import run; run()"],
+                [py, "-c",
+                 "from buildbot_worker.scripts.runner import run; run()"])
+    return ([str(Path(py).parent / "buildbot")],
+            [str(Path(py).parent / "buildbot-worker")])
+
+
+def _run_buildbot_setup(py, home, master_dir, local_dir, disp_dir,
+                        pb_port, wpw):
+    bb, bw = _setup_console_commands(py)
+    if not (master_dir / "buildbot.tac").is_file():
+        print("[buildbot] create-master")
+        subprocess.run(bb + ["create-master", str(master_dir)],
+                       check=True)
+        tac_cfg = master_dir / MASTER_CFG
+        if tac_cfg.exists() or tac_cfg.is_symlink():
+            tac_cfg.unlink()
+        _link_master_cfg(home / MASTER_CFG, tac_cfg)
+    print("[buildbot] upgrade-master")
+    subprocess.run(bb + ["upgrade-master", str(master_dir)],
+                   check=True)
+    for name, d in ((LOCAL_WORKER, local_dir),
+                    (SSH_WORKER, disp_dir)):
+        if (d / "buildbot.tac").is_file():
+            continue
+        print(f"[buildbot] create-worker {name}")
+        subprocess.run(
+            bw + ["create-worker", str(d),
+                  f"127.0.0.1:{pb_port}", name, wpw[name]],
+            check=True)
+
+
+def main(argv=None):
+    a = _provision_args(argv)
+    home = Path(a.home).resolve()
+    master_dir = home / "master"
+    local_dir = home / "local"
+    disp_dir = home / "dispatcher"
+    units_dir = home / "units"
+    secrets_path = home / "secrets.json"
+    targets_path = home / "targets.json"
+    repo = Path(a.repo_root).resolve()
+    # NOT .resolve() — a venv python is a symlink to the interpreter;
+    # units must invoke the venv (which has buildbot/paramiko), not
+    # the system binary it points at.
+    py = str(Path(a.python).absolute())
+
+    print(f"[buildbot] home -> {home}")
+    print(f"[buildbot] python -> {py} (user {getpass.getuser()})")
+
+    api_password, wpw, source = _provision_credentials(
+        secrets_path, a.api_password)
+    print(f"[buildbot] credentials: {source} "
+          f"(api + {len(wpw)} worker passwords)")
+
+    _print_provision_plan(a, home, master_dir, local_dir, disp_dir,
+                          units_dir, secrets_path, targets_path)
+    if a.dry_run:
+        return
+
+    _write_provision_state(
+        a, home, master_dir, local_dir, disp_dir, units_dir,
+        secrets_path, targets_path, repo, api_password, wpw)
+    _stage_units(a, py, master_dir, local_dir, disp_dir, units_dir)
     print(f"[buildbot] master REST http://127.0.0.1:{a.www_port} "
           f"(loopback only); PB :{a.pb_port}")
 
     if a.setup:
-        # Console scripts (<pydir>/buildbot) only exist in a real
-        # venv; the embeddable Windows Python has none, so invoke the
-        # console entry points through `python -c` there.
-        if sys.platform == "win32":
-            bb = [py, "-c",
-                  "from buildbot.scripts.runner import run; run()"]
-            bw = [py, "-c",
-                  "from buildbot_worker.scripts.runner import run; run()"]
-        else:
-            bb = [str(Path(py).parent / "buildbot")]
-            bw = [str(Path(py).parent / "buildbot-worker")]
-        if not (master_dir / "buildbot.tac").is_file():
-            print("[buildbot] create-master")
-            subprocess.run(bb + ["create-master", str(master_dir)],
-                           check=True)
-            tac_cfg = master_dir / MASTER_CFG
-            if tac_cfg.exists() or tac_cfg.is_symlink():
-                tac_cfg.unlink()
-            _link_master_cfg(home / MASTER_CFG, tac_cfg)
-        print("[buildbot] upgrade-master")
-        subprocess.run(bb + ["upgrade-master", str(master_dir)],
-                       check=True)
-        for name, d in ((LOCAL_WORKER, local_dir),
-                        (SSH_WORKER, disp_dir)):
-            if (d / "buildbot.tac").is_file():
-                continue
-            print(f"[buildbot] create-worker {name}")
-            subprocess.run(
-                bw + ["create-worker", str(d),
-                      f"127.0.0.1:{a.pb_port}", name, wpw[name]],
-                check=True)
+        _run_buildbot_setup(py, home, master_dir, local_dir, disp_dir,
+                            a.pb_port, wpw)
     else:
         print("[buildbot] run again with --setup to create the "
               "master + worker basedirs (installer performs this)")

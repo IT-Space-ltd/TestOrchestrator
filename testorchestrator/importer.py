@@ -428,28 +428,36 @@ def _content_match_decision(pi: ParsedImport, ex: Execution,
         "required"])
 
 
+def _residual_execution_match(ex, pi, chash, suite_ts, warnings):
+    eu, eh = fingerprint_live(ex)
+    if pi.run_uuid and eu:
+        if pi.run_uuid == eu:
+            return _same_uuid_decision(pi, ex, warnings), True
+        return None, True                  # producer: different runs
+    if chash and eh and chash == eh:
+        return _content_match_decision(pi, ex, warnings), True
+    ex_keys = ex.suite_keys()
+    countable = bool(eu or eh or ex_keys)
+    if ex_keys and suite_ts \
+            and (suite_ts <= set(ex_keys)
+                 or set(ex_keys) <= suite_ts):
+        return (DECISION_AMBIGUOUS, ex.id, warnings + [
+            "same suite and start time but differing case set — "
+            "review required (possible partial copy or distinct "
+            "run)"]), countable
+    return None, countable
+
+
 def _residual_classify_scan(project_id: str, pi: ParsedImport,
                             chash: str, suite_ts: set,
                             warnings: list):
     unmatchable = 0
     for ex in Execution.query.filter_by(project_id=project_id):
-        eu, eh = fingerprint_live(ex)
-        if pi.run_uuid and eu:
-            if pi.run_uuid == eu:
-                return _same_uuid_decision(pi, ex, warnings), unmatchable
-            continue                        # producer: different runs
-        if chash and eh and chash == eh:
-            return _content_match_decision(pi, ex, warnings), unmatchable
-        ex_keys = ex.suite_keys()
-        if not eu and not eh and not ex_keys:
-            unmatchable += 1                # no readable evidence
-        if ex_keys and suite_ts \
-                and (suite_ts <= set(ex_keys)
-                     or set(ex_keys) <= suite_ts):
-            return (DECISION_AMBIGUOUS, ex.id, warnings + [
-                "same suite and start time but differing case set — "
-                "review required (possible partial copy or distinct "
-                "run)"]), unmatchable
+        decision, countable = _residual_execution_match(
+            ex, pi, chash, suite_ts, warnings)
+        if decision is not None:
+            return decision, unmatchable
+        unmatchable += int(not countable)
     return None, unmatchable
 
 
@@ -545,6 +553,89 @@ def cleanup_stale_staging() -> None:
             shutil.rmtree(d, ignore_errors=True)
 
 
+def _materialize_import_checkout(binding, revision, staging):
+    try:
+        sha = git_backend.run("resolve", binding.worktree_path,
+                              revision or "HEAD")
+    except Exception as exc:
+        raise ImportFailure(f"cannot resolve revision "
+                           f"{revision!r}: {exc}")
+    try:
+        git_backend.run("checkout", binding.worktree_path, sha, staging)
+    except Exception as exc:
+        raise ImportFailure(f"cannot materialise {sha[:12]}: {exc}")
+    return sha
+
+
+def _preview_scan_root(staging, binding, result_dir):
+    base = staging
+    if binding.subdirectory:
+        base = staging / binding.subdirectory
+    root = (base / result_dir).resolve() if result_dir else base
+    if not _within_directory(root, base.resolve()) or not root.is_dir():
+        raise ImportFailure(f"result directory {result_dir!r} not found "
+                           "inside the checkout")
+    return base, root
+
+
+def _merge_collection_run(group, pi):
+    group.run_dirs.append(pi.run_dir)
+    group.files.extend(pi.files)
+    group.junit_files.extend(pi.junit_files)
+    group.cases.extend(pi.cases)
+    group.suite_keys.extend(pi.suite_keys)
+    group.timestamps.extend(pi.timestamps)
+    group.warnings.extend(pi.warnings)
+    group.unsupported = group.unsupported and pi.unsupported
+    group.malformed = group.malformed or pi.malformed
+    if pi.framework != "unknown":
+        group.framework = pi.framework
+
+
+def _group_collection_runs(parsed):
+    # A Katalon COLLECTION run produces one report dir per suite, all
+    # sharing the same execution.uuid — one actual run, one candidate.
+    groups = {}
+    ordered = []
+    for pi in parsed:
+        key = pi.run_uuid or f"dir:{pi.rel_dir}"
+        if key not in groups:
+            groups[key] = pi
+            ordered.append(key)
+        else:
+            _merge_collection_run(groups[key], pi)
+    return groups, ordered
+
+
+def _collection_run_dir(pi, base):
+    if len(pi.run_dirs) <= 1:
+        return
+    pi.warnings.append(
+        f"{len(pi.run_dirs)} report dirs share "
+        f"execution.uuid — imported as one collection run")
+    rels = [str(d.relative_to(base)) for d in pi.run_dirs]
+    pi.rel_dir = str(Path(__import__("os").path.commonpath(
+        rels))) or "."
+
+
+def _add_import_candidate(session, project_id, seq, pi, base):
+    _collection_run_dir(pi, base)
+    decision, match_id, warnings = classify(project_id, pi)
+    ru, ch = fingerprint(pi) if not pi.unsupported else ("", "")
+    db.session.add(ImportCandidate(
+        session_id=session.id, seq=seq, run_dir=pi.rel_dir,
+        run_dirs_json=json.dumps(
+            [str(d.relative_to(base)) for d in pi.run_dirs]),
+        decision=decision, match_execution_id=match_id,
+        run_uuid=ru, content_hash=ch,
+        suite_name=(pi.suite_keys[0][0] if pi.suite_keys
+                    else pi.run_dir.name),
+        started_at=_parse_ts(
+            min(pi.timestamps) if pi.timestamps else ""),
+        case_count=pi.case_count,
+        warnings_json=json.dumps(warnings)))
+
+
 def create_preview(project: Project, binding: GitBinding,
                    revision: str, result_dir: str,
                    user: str) -> ImportSession:
@@ -557,31 +648,17 @@ def create_preview(project: Project, binding: GitBinding,
     if not worktree.is_dir():
         raise ImportFailure("binding has no synced checkout — sync "
                            "the binding first")
-    try:
-        sha = git_backend.run("resolve", worktree,
-                              revision or "HEAD")
-    except Exception as exc:
-        raise ImportFailure(f"cannot resolve revision "
-                           f"{revision!r}: {exc}")
     session = ImportSession(
         project_id=project.id, binding_id=binding.id,
-        revision_input=revision, resolved_sha=sha,
+        revision_input=revision, resolved_sha="",
         result_dir=result_dir, created_by=user)
     db.session.add(session)
     db.session.flush()                    # id for staging path
     staging = staging_root() / session.id
-    try:
-        git_backend.run("checkout", worktree, sha, staging)
-    except Exception as exc:
-        raise ImportFailure(f"cannot materialise {sha[:12]}: {exc}")
+    session.resolved_sha = _materialize_import_checkout(
+        binding, revision, staging)
     session.staging_path = str(staging)
-    base = staging
-    if binding.subdirectory:
-        base = staging / binding.subdirectory
-    root = (base / result_dir).resolve() if result_dir else base
-    if not _within_directory(root, base.resolve()) or not root.is_dir():
-        raise ImportFailure(f"result directory {result_dir!r} not found "
-                           "inside the checkout")
+    base, root = _preview_scan_root(staging, binding, result_dir)
     run_dirs, _notes = detect_run_dirs(root)
     if not run_dirs:
         session.status = "failed"
@@ -590,51 +667,9 @@ def create_preview(project: Project, binding: GitBinding,
         raise ImportFailure(session.error)
     parsed = [parse_run_dir(rd, str(rd.relative_to(base)), base)
               for rd in run_dirs]
-    # A Katalon COLLECTION run produces one report dir per suite, all
-    # sharing the same execution.uuid — one actual run, one candidate.
-    groups = {}
-    ordered = []
-    for pi in parsed:
-        key = pi.run_uuid or f"dir:{pi.rel_dir}"
-        if key not in groups:
-            groups[key] = pi
-            ordered.append(key)
-        else:
-            g = groups[key]
-            g.run_dirs.append(pi.run_dir)
-            g.files.extend(pi.files)
-            g.junit_files.extend(pi.junit_files)
-            g.cases.extend(pi.cases)
-            g.suite_keys.extend(pi.suite_keys)
-            g.timestamps.extend(pi.timestamps)
-            g.warnings.extend(pi.warnings)
-            g.unsupported = g.unsupported and pi.unsupported
-            g.malformed = g.malformed or pi.malformed
-            if pi.framework != "unknown":
-                g.framework = pi.framework
+    groups, ordered = _group_collection_runs(parsed)
     for i, key in enumerate(ordered):
-        pi = groups[key]
-        if len(pi.run_dirs) > 1:
-            pi.warnings.append(
-                f"{len(pi.run_dirs)} report dirs share "
-                f"execution.uuid — imported as one collection run")
-            rels = [str(d.relative_to(base)) for d in pi.run_dirs]
-            pi.rel_dir = str(Path(__import__("os").path.commonpath(
-                rels))) or "."
-        decision, match_id, warnings = classify(project.id, pi)
-        ru, ch = fingerprint(pi) if not pi.unsupported else ("", "")
-        db.session.add(ImportCandidate(
-            session_id=session.id, seq=i, run_dir=pi.rel_dir,
-            run_dirs_json=json.dumps(
-                [str(d.relative_to(base)) for d in pi.run_dirs]),
-            decision=decision, match_execution_id=match_id,
-            run_uuid=ru, content_hash=ch,
-            suite_name=(pi.suite_keys[0][0] if pi.suite_keys
-                        else pi.run_dir.name),
-            started_at=_parse_ts(
-                min(pi.timestamps) if pi.timestamps else ""),
-            case_count=pi.case_count,
-            warnings_json=json.dumps(warnings)))
+        _add_import_candidate(session, project.id, i, groups[key], base)
     db.session.commit()
     return session
 

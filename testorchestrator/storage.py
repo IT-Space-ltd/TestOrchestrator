@@ -377,6 +377,28 @@ class _AzureStore:
         import requests  # pinned runtime dep
         self._requests = requests
         self.cfg = cfg
+        self.base = self._validated_account_url(cfg)
+        self.container = (cfg.get("container") or "").strip()
+        if not self.container:
+            raise StoreError("Azure store requires a container")
+        self.prefix = (cfg.get("prefix") or "").strip("/")
+        self.auth_mode = (cfg.get("auth_mode") or "account_key")
+        if self.auth_mode not in ("account_key", "sas"):
+            raise StoreError(
+                f"unknown Azure auth mode {self.auth_mode!r}")
+        from urllib.parse import urlparse
+        self.account = urlparse(self.base).hostname.split(".")[0] \
+            if urlparse(self.base).hostname else ""
+        credential = self._read_credential(credential_ref)
+        self._key = ""
+        self._sas = ""
+        if self.auth_mode == "account_key":
+            self._configure_account_key(credential)
+        else:
+            self._configure_sas(credential)
+
+    @staticmethod
+    def _validated_account_url(cfg: dict) -> str:
         url = (cfg.get("account_url") or "").strip().rstrip("/")
         if url.startswith(INSECURE_HTTP_SCHEME) and not current_app.config.get(
                 "TO_S3_ALLOW_INSECURE_ENDPOINTS"):
@@ -390,47 +412,39 @@ class _AzureStore:
             raise StoreError(
                 "Azure store requires a service endpoint URL "
                 "(https://<account>.blob.core.windows.net)")
-        self.base = url
-        self.container = (cfg.get("container") or "").strip()
-        if not self.container:
-            raise StoreError("Azure store requires a container")
-        self.prefix = (cfg.get("prefix") or "").strip("/")
-        self.auth_mode = (cfg.get("auth_mode") or "account_key")
-        if self.auth_mode not in ("account_key", "sas"):
+        return url
+
+    @staticmethod
+    def _read_credential(credential_ref: str) -> str:
+        if not credential_ref:
+            return ""
+        from .secrets_store import SecretError, read_secret
+        try:
+            return read_secret(
+                current_app._get_current_object(), credential_ref)
+        except SecretError as exc:
             raise StoreError(
-                f"unknown Azure auth mode {self.auth_mode!r}")
-        from urllib.parse import urlparse
-        self.account = urlparse(url).hostname.split(".")[0] \
-            if urlparse(url).hostname else ""
-        credential = ""
-        if credential_ref:
-            from .secrets_store import SecretError, read_secret
-            try:
-                credential = read_secret(
-                    current_app._get_current_object(), credential_ref)
-            except SecretError as exc:
-                raise StoreError(
-                    f"credential {credential_ref!r}: {exc}") from exc
-        self._key = ""
-        self._sas = ""
-        if self.auth_mode == "account_key":
-            # Accept 'key' or 'account:key' forms.
-            if ":" in credential:
-                acct, _, k = credential.partition(":")
-                if acct and "=" not in acct and "/" not in acct:
-                    self.account = acct
-                    credential = k
-            self._key = credential.strip()
-            if not self._key:
-                raise StoreError(
-                    "Azure account-key authentication requires a "
-                    "credential reference holding the account key")
-        else:
-            self._sas = credential.strip().lstrip("?")
-            if not self._sas:
-                raise StoreError(
-                    "Azure SAS authentication requires a credential "
-                    "reference holding a SAS token")
+                f"credential {credential_ref!r}: {exc}") from exc
+
+    def _configure_account_key(self, credential: str) -> None:
+        # Accept 'key' or 'account:key' forms.
+        if ":" in credential:
+            acct, _, k = credential.partition(":")
+            if acct and "=" not in acct and "/" not in acct:
+                self.account = acct
+                credential = k
+        self._key = credential.strip()
+        if not self._key:
+            raise StoreError(
+                "Azure account-key authentication requires a "
+                "credential reference holding the account key")
+
+    def _configure_sas(self, credential: str) -> None:
+        self._sas = credential.strip().lstrip("?")
+        if not self._sas:
+            raise StoreError(
+                "Azure SAS authentication requires a credential "
+                "reference holding a SAS token")
 
     # ---- Shared Key signing ----
 

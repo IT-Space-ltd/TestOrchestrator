@@ -624,17 +624,7 @@ def _display_case(case_ref, case_name, classname):
     return case_name or case_ref or classname or "(unnamed case)"
 
 
-def failure_report(user, filters, tz=None):
-    """Top-failing and flaky test-case report over terminal logical runs.
-
-    A test case contributes at most one status per logical run. Multiple
-    iterations/rows in that run collapse by severity: error, failed, passed,
-    then skipped. Flaky candidate heuristic: at least FLAKY_MIN_EXECUTED_RUNS
-    executed logical runs (passed+failed+error, skips excluded), with at least
-    one passed and one failed/error run. Instability is
-    2*min(passed, failed+error)/executed, so perfectly balanced alternation
-    approaches 100 while a rare one-off failure approaches zero.
-    """
+def _failure_selection(user, filters, tz):
     selection = _select_logical_runs(user, filters, tz=tz)
     selected = selection["selected"]
     sources_by_final, result_execution_ids = _logical_result_sources(selected)
@@ -647,23 +637,46 @@ def failure_report(user, filters, tz=None):
     if project_ids:
         projects = {p.id: p.name for p in Project.query.filter(
             Project.id.in_(project_ids)).all()}
+    return (selection, result_execution_ids, finals_by_id,
+            source_to_final, projects)
 
-    grouped_rows = []
-    if result_execution_ids:
-        grouped_rows = (TestResult.query
-                        .with_entities(TestResult.execution_id,
-                                       TestResult.case_ref,
-                                       TestResult.case_name,
-                                       TestResult.classname,
-                                       TestResult.status,
-                                       func.count(TestResult.id))
-                        .filter(TestResult.execution_id.in_(result_execution_ids))
-                        .group_by(TestResult.execution_id,
-                                  TestResult.case_ref,
-                                  TestResult.case_name,
-                                  TestResult.classname,
-                                  TestResult.status)
-                        .yield_per(1000))
+
+def _failure_grouped_rows(result_execution_ids):
+    if not result_execution_ids:
+        return []
+    return (TestResult.query
+            .with_entities(TestResult.execution_id,
+                           TestResult.case_ref,
+                           TestResult.case_name,
+                           TestResult.classname,
+                           TestResult.status,
+                           func.count(TestResult.id))
+            .filter(TestResult.execution_id.in_(result_execution_ids))
+            .group_by(TestResult.execution_id,
+                      TestResult.case_ref,
+                      TestResult.case_name,
+                      TestResult.classname,
+                      TestResult.status)
+            .yield_per(1000))
+
+
+def _failure_case_metadata(key, final, projects, suite, case_ref,
+                           case_name, classname):
+    return {
+        "_key": key,
+        "project_id": final.project_id,
+        "project": projects.get(final.project_id, final.project_id),
+        "suite": suite,
+        "case_ref": case_ref or "",
+        "case_name": case_name or "",
+        "classname": classname or "",
+        "display_case": _display_case(case_ref or "", case_name or "",
+                                      classname or ""),
+    }
+
+
+def _count_failure_rows(grouped_rows, source_to_final, finals_by_id,
+                        projects):
     case_run_counts = {}
     case_meta = {}
     for execution_id, case_ref, case_name, classname, status, count in grouped_rows:
@@ -674,21 +687,15 @@ def failure_report(user, filters, tz=None):
         suite = final.snapshot().get("suite_name") or "(no suite)"
         key = (final.project_id, suite, case_ref or "",
                case_name or "", classname or "")
-        case_meta.setdefault(key, {
-            "_key": key,
-            "project_id": final.project_id,
-            "project": projects.get(final.project_id, final.project_id),
-            "suite": suite,
-            "case_ref": case_ref or "",
-            "case_name": case_name or "",
-            "classname": classname or "",
-            "display_case": _display_case(case_ref or "", case_name or "",
-                                          classname or ""),
-        })
+        case_meta.setdefault(key, _failure_case_metadata(
+            key, final, projects, suite, case_ref, case_name, classname))
         st = _enum_value(status)
         counts = case_run_counts.setdefault((final_id, key), {})
         counts[st] = counts.get(st, 0) + count
+    return case_run_counts, case_meta
 
+
+def _failure_run_stats(case_run_counts, case_meta):
     stats = {}
     for (final_id, key), counts in case_run_counts.items():
         status = _case_run_status(counts)
@@ -696,30 +703,34 @@ def failure_report(user, filters, tz=None):
                                          failed=0, error=0, skipped=0))
         row["runs"] += 1
         row[status] += 1
+    return stats
 
-    rows = []
-    for row in stats.values():
-        executed = row["passed"] + row["failed"] + row["error"]
-        failures = row["failed"] + row["error"]
-        row["executed_runs"] = executed
-        row["failure_count"] = failures
-        row["failure_rate"] = round(100 * failures / executed, 1) if executed else None
-        row["instability_score"] = (round(200 * min(row["passed"], failures) / executed, 1)
-                                    if executed else 0.0)
-        row["flaky_candidate"] = (executed >= FLAKY_MIN_EXECUTED_RUNS
-                                  and row["passed"] > 0 and failures > 0)
-        rows.append(row)
 
-    def case_sort(row):
-        return (row["project"].lower(), row["suite"].lower(),
-                row["display_case"].lower())
+def _case_sort(row):
+    return (row["project"].lower(), row["suite"].lower(),
+            row["display_case"].lower())
 
+
+def _finalize_failure_row(row):
+    executed = row["passed"] + row["failed"] + row["error"]
+    failures = row["failed"] + row["error"]
+    row["executed_runs"] = executed
+    row["failure_count"] = failures
+    row["failure_rate"] = round(100 * failures / executed, 1) if executed else None
+    row["instability_score"] = (round(200 * min(row["passed"], failures) / executed, 1)
+                                if executed else 0.0)
+    row["flaky_candidate"] = (executed >= FLAKY_MIN_EXECUTED_RUNS
+                              and row["passed"] > 0 and failures > 0)
+    return row
+
+
+def _rank_failure_rows(rows):
     top_all = [r for r in rows if r["failure_count"]]
     top_all.sort(key=lambda r: (-r["failure_count"], -(r["failure_rate"] or 0),
-                                *case_sort(r)))
+                                *_case_sort(r)))
     flaky_all = [r for r in rows if r["flaky_candidate"]]
     flaky_all.sort(key=lambda r: (-r["instability_score"], -r["executed_runs"],
-                                  *case_sort(r)))
+                                  *_case_sort(r)))
     top_rows = top_all[:MAX_CASE_ROWS]
     flaky_rows = flaky_all[:MAX_CASE_ROWS]
     for rank, row in enumerate(top_rows, 1):
@@ -729,6 +740,29 @@ def failure_report(user, filters, tz=None):
     for row in rows:
         row.setdefault("top_failing_rank", None)
         row.setdefault("flaky_rank", None)
+    return top_all, flaky_all, top_rows, flaky_rows
+
+
+def failure_report(user, filters, tz=None):
+    """Top-failing and flaky test-case report over terminal logical runs.
+
+    A test case contributes at most one status per logical run. Multiple
+    iterations/rows in that run collapse by severity: error, failed, passed,
+    then skipped. Flaky candidate heuristic: at least FLAKY_MIN_EXECUTED_RUNS
+    executed logical runs (passed+failed+error, skips excluded), with at least
+    one passed and one failed/error run. Instability is
+    2*min(passed, failed+error)/executed, so perfectly balanced alternation
+    approaches 100 while a rare one-off failure approaches zero.
+    """
+    (selection, result_execution_ids, finals_by_id,
+     source_to_final, projects) = _failure_selection(
+         user, filters, tz)
+    grouped_rows = _failure_grouped_rows(result_execution_ids)
+    case_run_counts, case_meta = _count_failure_rows(
+        grouped_rows, source_to_final, finals_by_id, projects)
+    stats = _failure_run_stats(case_run_counts, case_meta)
+    rows = [_finalize_failure_row(row) for row in stats.values()]
+    top_all, flaky_all, top_rows, flaky_rows = _rank_failure_rows(rows)
 
     return {
         "generated_at": datetime.now(timezone.utc),
