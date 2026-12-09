@@ -1,5 +1,52 @@
 # Changelog
 
+## [2.8.1] — 2026-12-09
+
+### Changed
+- Refreshed selected pinned Linux runtime wheels after the dependency review:
+  SQLAlchemy 2.1.10, cryptography 51.0.1, idna 3.21, narwhals 2.30.0,
+  and packaging 26.4. boto3/botocore 1.44.21 and psycopg 3.3.10 were
+  reviewed but deliberately not advanced because those releases were too
+  fresh for a maintenance branch.
+- SonarLint maintainability cleanup across production and test code:
+  duplicated exception classes and redundant branches removed, modern
+  type-annotation/container constructs used where equivalent, unused
+  locals/imports/assignments removed, route HTTP methods made explicit,
+  nested conditionals replaced with explicit control flow, and repeated
+  manual global-state restoration in tests replaced with pytest-managed
+  patching.
+
+### Fixed
+- Corrected static-analysis correctness findings in execution, import,
+  discovery, reporting, SSO, migration, installer, and packaging paths:
+  invariant conditions, identical branches, dead assignments, imprecise
+  exception handling, incorrect type annotations, accidental tuple
+  unpacking in loops, redundant exception classes, and ambiguous regular
+  expressions.
+- Hardened service/install readiness: the HTTPS probe now verifies the
+  endpoint through the generated local CA when present (or normal system
+  trust otherwise) instead of disabling certificate and hostname
+  validation. An incomplete installer payload that cannot create the
+  application virtual environment now fails instead of continuing with a
+  warning.
+- Replaced insecure/plaintext or weak defaults identified by the scan:
+  the Ubuntu git package mirror uses HTTPS, seeded runner workspaces no
+  longer default to world-writable `/tmp`, and browser automation uses an
+  explicit secure headless default.
+- PostgreSQL migration/import internals: restored required source-URI
+  binding in the copy path, removed false unused-code findings without
+  changing migration semantics, simplified bounded revision parsing, and
+  retained content-integrity checking behavior.
+- Import/discovery robustness: import failure naming no longer shadows
+  Python's built-in `ImportError`, Bruno metadata parsing avoids
+  backtracking-prone regular expressions, and framework discovery source
+  attribution is explicit rather than nested conditional expressions.
+- Test-suite reliability: composite assertions were split so failures
+  identify the actual mismatch; exception assertions now contain only the
+  invocation expected to raise; monkeypatch/scoped patching is used for
+  environment, module, class, and path mutation; and installer/discovery/
+  reporting regressions introduced during cleanup were corrected.
+
 ## [2.8.0] — 2026-12-08
 
 Note: early 2.8.0 development commits accidentally used `(2.0)` in their
