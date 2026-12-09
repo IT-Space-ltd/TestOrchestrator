@@ -120,75 +120,61 @@ def _check_window(not_before: str | None, not_on_or_after: str | None,
         raise SamlError(f"{label}: missing NotOnOrAfter")
 
 
-def validate_response(payload: bytes, config: SamlConfig,
-                      expected_in_response_to: str | None = None,
-                      now: datetime | None = None) -> ValidatedAssertion:
-    """Validate a base64-decoded SAML response document. Returns the
-    verified assertion contents or raises SamlError — there is no
-    partial-success path."""
-    now = now or datetime.now(timezone.utc)
-    root = _parse_xml(payload)
-
+def _single_assertion(root):
     if not root.tag.endswith("}Response"):
         raise SamlError("root element is not a SAML Response")
-
     # Encrypted assertions are out of scope for v1 — fail closed.
     if root.find(f"{{{SAML_NS}}}EncryptedAssertion") is not None:
         raise SamlError("encrypted assertions unsupported")
-
     # Exactly one assertion — ambiguous multiplicity is a wrapping
     # vector; we never guess which one to trust.
     assertions = root.findall(f"{{{SAML_NS}}}Assertion")
     if len(assertions) != 1:
         raise SamlError("response must contain exactly one assertion")
-    assertion = assertions[0]
+    return assertions[0]
 
-    # --- cryptographic verification of THE ASSERTION ITSELF ---
+
+def _verify_assertion_signature(assertion, config):
     # Verifying the assertion node (not the wrapping response) is the
     # anti-wrapping control: any unsigned sibling or parent content is
     # structurally outside the verified object and is never read.
-    sig = assertion.find(f"{{{DS_NS}}}Signature")
-    if sig is None:
+    if assertion.find(f"{{{DS_NS}}}Signature") is None:
         raise SamlError("unsigned assertion")
     try:
-        verifier = XMLVerifier()
-        verified = verifier.verify(
+        verified = XMLVerifier().verify(
             assertion, x509_cert=config.idp_cert_pem,
             expect_references=1)
     except InvalidSignature:
         raise SamlError("invalid assertion signature") from None
     except Exception:
         raise SamlError("assertion signature verification failed") from None
-
-    # The verified signed XML must be the same node we consume — belt
-    # and braces over signxml's reference resolution.
     signed_node = verified.signed_xml
     if signed_node is not assertion and signed_node.get("ID") != assertion.get("ID"):
         raise SamlError("signed content does not match consumed assertion")
 
-    # --- identity and freshness ---
+
+def _assertion_subject(assertion):
     assertion_id = assertion.get("ID") or ""
     if not assertion_id:
         raise SamlError("assertion missing ID")
-
     issuer = assertion.find(f"{{{SAML_NS}}}Issuer")
     if issuer is None or not (issuer.text or "").strip():
         raise SamlError("assertion missing Issuer")
-
     subject = assertion.find(f"{{{SAML_NS}}}Subject")
     if subject is None:
         raise SamlError("assertion missing Subject")
     name_id = subject.find(f"{{{SAML_NS}}}NameID")
     if name_id is None or not (name_id.text or "").strip():
         raise SamlError("assertion missing NameID")
+    return assertion_id, subject, name_id
 
-    # --- conditions: audience + temporal validity ---
+
+def _check_assertion_conditions(assertion, config, now):
     conditions = assertion.find(f"{{{SAML_NS}}}Conditions")
     if conditions is None:
         raise SamlError("assertion missing Conditions")
     _check_window(conditions.get("NotBefore"),
                   conditions.get("NotOnOrAfter"), "conditions", now)
-
     audiences = conditions.findall(
         f"{{{SAML_NS}}}AudienceRestriction/{{{SAML_NS}}}Audience")
     if not audiences:
@@ -196,12 +182,8 @@ def validate_response(payload: bytes, config: SamlConfig,
     if config.sp_entity_id not in [a.text for a in audiences]:
         raise SamlError("audience mismatch")
 
-    # --- destination binding on the response ---
-    destination = root.get("Destination")
-    if destination != config.acs_url:
-        raise SamlError("destination mismatch")
 
-    # --- bearer subject confirmation: recipient + in-response-to ---
+def _check_subject_confirmation(subject, config, expected_in_response_to, now):
     scd = subject.find(
         f"{{{SAML_NS}}}SubjectConfirmation/"
         f"{{{SAML_NS}}}SubjectConfirmationData")
@@ -216,20 +198,40 @@ def validate_response(payload: bytes, config: SamlConfig,
         raise SamlError("missing InResponseTo")
     _check_window(scd.get("NotBefore"), scd.get("NotOnOrAfter"),
                   "subject confirmation", now)
+    return scd_irt
 
-    # --- replay cache — only AFTER all other checks pass ---
-    _reject_seen_assertion(assertion_id, now)
 
+def _assertion_attributes(assertion):
     attributes = {}
     for attr in assertion.findall(
             f"{{{SAML_NS}}}AttributeStatement/{{{SAML_NS}}}Attribute"):
         values = [v.text or "" for v in
                   attr.findall(f"{{{SAML_NS}}}AttributeValue")]
         attributes[attr.get("Name")] = values
+    return attributes
 
+
+def validate_response(payload: bytes, config: SamlConfig,
+                      expected_in_response_to: str | None = None,
+                      now: datetime | None = None) -> ValidatedAssertion:
+    """Validate a base64-decoded SAML response document. Returns the
+    verified assertion contents or raises SamlError — there is no
+    partial-success path."""
+    now = now or datetime.now(timezone.utc)
+    root = _parse_xml(payload)
+    assertion = _single_assertion(root)
+    _verify_assertion_signature(assertion, config)
+    assertion_id, subject, name_id = _assertion_subject(assertion)
+    _check_assertion_conditions(assertion, config, now)
+    if root.get("Destination") != config.acs_url:
+        raise SamlError("destination mismatch")
+    scd_irt = _check_subject_confirmation(
+        subject, config, expected_in_response_to, now)
+    # replay cache — only AFTER all other checks pass
+    _reject_seen_assertion(assertion_id, now)
     return ValidatedAssertion(
         subject=name_id.text.strip(),
-        attributes=attributes,
+        attributes=_assertion_attributes(assertion),
         assertion_id=assertion_id,
         in_response_to=scd_irt,
     )

@@ -31,62 +31,74 @@ def _stepdefs(base, roots, warnings):
     return n
 
 
+def _feature_roots(ctx, res):
+    roots = ctx.fp.feature_roots() or ctx.fp.test_roots() or \
+        ["features"]
+    src = "override" if ctx.fp.feature_roots() or ctx.fp.test_roots() \
+        else "default"
+    res.effective["feature_roots"] = setting(roots, src)
+    return roots
+
+
+def _scenario_item(rel, feat, scenario):
+    tags = ",".join(scenario["tags"])
+    warnings = ""
+    if scenario["outline"]:
+        warnings = ("outline — examples expansion "
+                    "needs native dry-run")
+    return Item(
+        kind="scenario", path=rel, name=scenario["name"],
+        parent=feat["title"] or Path(rel).stem,
+        node_id=f"{rel}:{scenario['line']}",
+        granularity="scenario", selectable=True,
+        tags=tags, warnings=warnings)
+
+
+def _parse_feature_file(p, base, rel, res):
+    text = read_text_bounded(p, res.warnings, rel)
+    if text is None:
+        return False
+    feat = gherkin.parse_feature(text, rel)
+    res.warnings += feat["warnings"]
+    res.items.append(Item(
+        kind="suite", path=rel,
+        name=feat["title"] or p.stem,
+        parent=str(p.parent.relative_to(base)),
+        node_id=rel, granularity="file", selectable=True,
+        tags=",".join(feat["tags"])))
+    for sc in feat["scenarios"]:
+        res.items.append(_scenario_item(rel, feat, sc))
+        if sc["outline"]:
+            res.needs_native = True
+    return True
+
+
+def _scan_feature_root(root, base, exc, res):
+    found = False
+    rd = base / root
+    if not rd.is_dir():
+        res.warnings.append(f"feature root {root!r} not found")
+        return False
+    for p in iter_files(rd, base, res.warnings):
+        if p.suffix != ".feature":
+            continue
+        rel = rel_posix(p, base)
+        if exc and glob_match(rel, exc):
+            continue
+        found = _parse_feature_file(p, base, rel, res) or found
+    return found
+
+
 def parse(ctx) -> Result:
     res = Result(method="static")
     base = ctx.base
-    roots = ctx.fp.feature_roots() or ctx.fp.test_roots() or \
-        ["features"]
-    if ctx.fp.feature_roots() or ctx.fp.test_roots():
-        src = "override"
-    else:
-        src = "default"
-    res.effective["feature_roots"] = setting(roots, src)
+    roots = _feature_roots(ctx, res)
     exc = ctx.fp.exclude()
     res.effective["exclude"] = setting(
         exc, "override" if exc else "default")
     found = False
     for root in roots:
-        rd = base / root
-        if not rd.is_dir():
-            res.warnings.append(f"feature root {root!r} not found")
-            continue
-        for p in iter_files(rd, base, res.warnings):
-            if p.suffix != ".feature":
-                continue
-            rel = rel_posix(p, base)
-            if exc and glob_match(rel, exc):
-                continue
-            text = read_text_bounded(p, res.warnings, rel)
-            if text is None:
-                continue
-            found = True
-            feat = gherkin.parse_feature(text, rel)
-            res.warnings += feat["warnings"]
-            res.items.append(Item(
-                kind="suite", path=rel,
-                name=feat["title"] or p.stem,
-                parent=str(p.parent.relative_to(base)),
-                node_id=rel, granularity="file", selectable=True,
-                tags=",".join(feat["tags"])))
-            for s in feat["scenarios"]:
-                tags = ",".join(s["tags"])
-                if s["outline"]:
-                    res.items.append(Item(
-                        kind="scenario", path=rel, name=s["name"],
-                        parent=feat["title"] or p.stem,
-                        node_id=f"{rel}:{s['line']}",
-                        granularity="scenario", selectable=True,
-                        tags=tags,
-                        warnings="outline — examples expansion "
-                                 "needs native dry-run"))
-                    res.needs_native = True
-                else:
-                    res.items.append(Item(
-                        kind="scenario", path=rel, name=s["name"],
-                        parent=feat["title"] or p.stem,
-                        node_id=f"{rel}:{s['line']}",
-                        granularity="scenario", selectable=True,
-                        tags=tags))
+        found = _scan_feature_root(root, base, exc, res) or found
     sd = ctx.fp.stepdef_roots()
     res.effective["stepdef_roots"] = setting(
         sd, "override" if sd else "default")

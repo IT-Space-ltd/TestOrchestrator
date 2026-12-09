@@ -129,135 +129,123 @@ def _record_receipt(binding, meta, verdict):
         db.session.rollback()
 
 
-@ingest_bp.route("/results", methods=["POST"])
-def ingest_results():
-    row, err = _auth()
-    if err:
-        return err
-    if _rate_limited(row.id):
-        record_audit("api", "ingest.rate_limited", row.name)
-        return _error(429, "rate", "rate limit exceeded — retry later")
-    project_id = request.args.get("project_id", "").strip()  # NOSONAR — stable 2.x ingest API contract
+def _ingest_project(row):
+    project_id = request.args.get("project_id", "").strip()
     if not project_id or not row.project_allowed(project_id):
         record_audit("api", "ingest.denied",
                      f"token {row.name!r} outside project scope")
-        return _error(403, "scope", "project outside token scope")
+        return None, _error(403, "scope", "project outside token scope")
     from .execution import Project
     if db.session.get(Project, project_id) is None:
-        return _error(404, "not-found", "unknown project")
+        return None, _error(404, "not-found", "unknown project")
+    return project_id, None
 
+
+def _read_metadata():
     meta_file = request.files.get("metadata")
     if meta_file is None:
-        return _error(400, "shape", "metadata part required")
+        return None, _error(400, "shape", "metadata part required")
     meta_raw = meta_file.read(MAX_METADATA_BYTES + 1)
     if len(meta_raw) > MAX_METADATA_BYTES:
-        return _error(400, "shape", "metadata exceeds size cap")
+        return None, _error(400, "shape", "metadata exceeds size cap")
     try:
         meta = json.loads(meta_raw)
     except ValueError:
-        return _error(400, "shape", "metadata is not valid JSON")
-    verr = _validate_envelope(meta)
-    if verr:
-        record_audit("api", INGEST_REJECTED, verr)
-        return _error(400, "shape", verr)
+        return None, _error(400, "shape", "metadata is not valid JSON")
+    validation_error = _validate_envelope(meta)
+    if validation_error:
+        record_audit("api", INGEST_REJECTED, validation_error)
+        return None, _error(400, "shape", validation_error)
+    return meta, None
 
-    # Integration binding: a token minted through Project → Settings → CI
-    # Integrations is bound to exactly one connection. Pushes through it
-    # must target the connection's project and declare the connection's
-    # CI system — a credential must never route results into a different
-    # project or misattribute the system. Tokens without an integration
-    # (legacy mints) keep the project-scope check above only.
+
+def _check_integration_binding(row, project_id, meta):
     binding = CiIntegration.query.filter_by(token_id=row.id).first()
-    if binding is not None:
-        if binding.project_id != project_id:
-            record_audit("api", "ingest.denied",
-                         f"token {row.name!r} bound to project "
-                         f"{binding.project_id}, push attempted into "
-                         f"{project_id}")
-            return _error(403, "scope",
-                          "credential is bound to a different project")
-        if meta["system"] != binding.system:
-            record_audit("api", INGEST_REJECTED,
-                         f"system mismatch: token bound to "
-                         f"{binding.system}, push declared "
-                         f"{meta['system']}")
-            return _error(403, "scope",
-                          f"credential is bound to {binding.system}; "
-                          f"declared system {meta['system']!r} rejected")
+    if binding is None:
+        return binding, None
+    if binding.project_id != project_id:
+        record_audit("api", "ingest.denied",
+                     f"token {row.name!r} bound to project "
+                     f"{binding.project_id}, push attempted into {project_id}")
+        return binding, _error(403, "scope",
+                               "credential is bound to a different project")
+    if meta["system"] != binding.system:
+        record_audit("api", INGEST_REJECTED,
+                     f"system mismatch: token bound to {binding.system}, "
+                     f"push declared {meta['system']}")
+        return binding, _error(
+            403, "scope",
+            f"credential is bound to {binding.system}; declared system "
+            f"{meta['system']!r} rejected")
+    return binding, None
 
+
+def _read_results_xml():
     results_file = request.files.get("results")
     if results_file is None:
-        return _error(400, "shape", "results part required")
+        return None, _error(400, "shape", "results part required")
     xml_bytes = results_file.read(MAX_XML_BYTES + 1)
     if len(xml_bytes) > MAX_XML_BYTES:
         record_audit("api", INGEST_REJECTED, "xml size cap")
-        return _error(400, "shape", "results file exceeds size cap")
+        return None, _error(400, "shape", "results file exceeds size cap")
+    return xml_bytes, None
 
-    # identity + dedup BEFORE parsing: exact re-push of the same
-    # identity must never create a second execution.
+
+def _ingest_envelope(meta):
     envelope = {k: meta.get(k) for k in
                 ("system", "job", "build_number", "attempt", "url",
                  "vcs_revision", "extra")}
     envelope["attempt"] = int(meta.get("attempt", 1))
+    return envelope
+
+
+def _find_prior_execution(project_id, envelope):
     matches = Execution.query.filter_by(
         project_id=project_id, origin="imported").all()
-    prior = None
-    for ex in matches:
-        if not ex.provenance_json:
+    for execution in matches:
+        if not execution.provenance_json:
             continue
         try:
-            prov = json.loads(ex.provenance_json)
+            provenance = json.loads(execution.provenance_json)
         except ValueError:
             continue
-        if _same_envelope(prov, envelope):
-            prior = ex
-            break
+        if _same_envelope(provenance, envelope):
+            return execution
+    return None
 
-    content_hash = hashlib.sha256(xml_bytes).hexdigest()
-    if prior is not None:
-        if prior.content_hash == content_hash:
-            record_audit("api", "ingest.duplicate",
-                         f"{meta['system']}/{meta['job']}#{meta['build_number']}")
-            _record_receipt(binding, meta, "duplicate")
-            return jsonify(verdict="duplicate", execution_id=prior.id)
-        return _error(409, "ambiguous",
-                      "same identity with different content — ambiguous, "
-                      "needs review (push a new attempt instead)")
+
+def _parse_pushed_xml(xml_bytes):
+    import tempfile
+    import os
+    fd, temporary = tempfile.mkstemp(suffix=".xml")
     try:
-        import tempfile, os
-        fd, tmp = tempfile.mkstemp(suffix=".xml")
-        try:
-            os.write(fd, xml_bytes)
-        finally:
-            os.close(fd)
-        try:
-            from pathlib import Path as _P
-            parsed = parse_junit(_P(tmp))
-        finally:
-            os.unlink(tmp)
-    except JunitParseError as exc:
-        record_audit("api", INGEST_REJECTED, f"junit parse: {exc}")
-        return _error(400, "shape", f"results are not valid junit: {exc}")
-    except Exception as exc:
-        record_audit("api", INGEST_REJECTED, f"junit error: {exc}")
-        return _error(400, "shape", "results could not be parsed")
+        os.write(fd, xml_bytes)
+    finally:
+        os.close(fd)
+    try:
+        from pathlib import Path as _Path
+        return parse_junit(_Path(temporary))
+    finally:
+        os.unlink(temporary)
 
-    # Materialize EXACTLY like the import pipeline's confirm path: an
-    # ingested junit is a finished run, not a queued husk. The earlier
-    # shape dropped the parse on the floor — executions stayed
-    # QUEUED/NONE with no cases and reports counted nothing (the
-    # owner-visible empty-charts defect).
-    from .results import aggregate_outcome, build_evidence_manifest
+
+def _junit_timestamps(parsed):
     timestamps = []
     for suite in parsed.suites:
-        ts = (suite or {}).get("timestamp", "")
-        if ts:
+        value = (suite or {}).get("timestamp", "")
+        if value:
             from .importer import _parse_ts
-            parsed_ts = _parse_ts(ts)
+            parsed_ts = _parse_ts(value)
             if parsed_ts is not None:
                 timestamps.append(parsed_ts)
+    return timestamps
+
+
+def _new_ingested_execution(project_id, row, envelope, content_hash, parsed):
+    from .results import aggregate_outcome
+    timestamps = _junit_timestamps(parsed)
     now = utcnow()
-    ex = Execution(
+    return Execution(
         project_id=project_id, origin="imported", framework="ci-push",
         result_format="junit", content_hash=content_hash,
         provenance_json=json.dumps(envelope),
@@ -277,17 +265,11 @@ def ingest_results():
                      if (s or {}).get("name")}),
             }}),
     )
-    db.session.add(ex)
-    db.session.flush()  # id before evidence write
-    # Backfill guard: junit timestamps are build-time, not arrival-time —
-    # a delayed push may finish earlier than the rollup watermark, which
-    # must rewind or reports would silently never count this run.
-    from .reporting.rollup import rewind_watermark_for
-    rewind_watermark_for(ex.finished_at)
 
-    # evidence: the pushed xml IS the evidence — write it into durable
-    # storage and manifest it exactly like copied import evidence.
+
+def _write_ingest_evidence(ex, xml_bytes):
     from .importer import _evidence_dir_for
+    from .results import build_evidence_manifest
     report_dir = _evidence_dir_for(ex.id)
     report_dir.mkdir(parents=True, exist_ok=True)
     xml_dest = report_dir / "results.xml"
@@ -301,7 +283,8 @@ def ingest_results():
             size=item["size"], mime=item["mime"],
             mapped=item["kind"] == "junit"))
 
-    # per-case rows — the report rankings read these
+
+def _write_ingest_cases(ex, parsed):
     seen = {}
     for case in parsed.cases:
         key = (case.classname, case.name)
@@ -313,6 +296,63 @@ def ingest_results():
             status=case.status, duration_s=case.duration_s,
             message=(case.message or "")[:4000],
             unresolved=parsed.discrepant))
+
+
+@ingest_bp.route("/results", methods=["POST"])
+def ingest_results():
+    row, err = _auth()
+    if err:
+        return err
+    if _rate_limited(row.id):
+        record_audit("api", "ingest.rate_limited", row.name)
+        return _error(429, "rate", "rate limit exceeded — retry later")
+    project_id, err = _ingest_project(row)
+    if err:
+        return err
+    meta, err = _read_metadata()
+    if err:
+        return err
+    binding, err = _check_integration_binding(row, project_id, meta)
+    if err:
+        return err
+    xml_bytes, err = _read_results_xml()
+    if err:
+        return err
+
+    # identity + dedup BEFORE parsing: exact re-push of the same
+    # identity must never create a second execution.
+    envelope = _ingest_envelope(meta)
+    prior = _find_prior_execution(project_id, envelope)
+    content_hash = hashlib.sha256(xml_bytes).hexdigest()
+    if prior is not None:
+        if prior.content_hash == content_hash:
+            record_audit("api", "ingest.duplicate",
+                         f"{meta['system']}/{meta['job']}#{meta['build_number']}")
+            _record_receipt(binding, meta, "duplicate")
+            return jsonify(verdict="duplicate", execution_id=prior.id)
+        return _error(409, "ambiguous",
+                      "same identity with different content — ambiguous, "
+                      "needs review (push a new attempt instead)")
+    try:
+        parsed = _parse_pushed_xml(xml_bytes)
+    except JunitParseError as exc:
+        record_audit("api", INGEST_REJECTED, f"junit parse: {exc}")
+        return _error(400, "shape", f"results are not valid junit: {exc}")
+    except Exception as exc:
+        record_audit("api", INGEST_REJECTED, f"junit error: {exc}")
+        return _error(400, "shape", "results could not be parsed")
+
+    # Materialize exactly like the import pipeline's confirm path: an
+    # ingested junit is a finished run, not a queued husk.
+    ex = _new_ingested_execution(
+        project_id, row, envelope, content_hash, parsed)
+    db.session.add(ex)
+    db.session.flush()  # id before evidence write
+    # Backfill guard: junit timestamps are build-time, not arrival-time.
+    from .reporting.rollup import rewind_watermark_for
+    rewind_watermark_for(ex.finished_at)
+    _write_ingest_evidence(ex, xml_bytes)
+    _write_ingest_cases(ex, parsed)
     db.session.flush()
     try:
         from . import reporting

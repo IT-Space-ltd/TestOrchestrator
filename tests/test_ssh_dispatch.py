@@ -688,3 +688,22 @@ def test_execution_deadline_remains_bounded(tmp_path):
         pidf = tmp_path / "rd-status-deadline" / "run.pid"
         if pidf.exists():
             subprocess.run(f"kill -KILL -$(cat {pidf}) 2>/dev/null || true", shell=True)
+
+
+def test_ssh_script_rendering_quotes_nonstring_values():
+    """JSON run specs may carry numeric env/argv/dependency values;
+    shell quoting must normalize them instead of raising TypeError."""
+    spec = {
+        "remote_workdir": "/tmp/to run",
+        "env": {"NUMERIC": 7, "FLAG": True},
+        "deps_argv": ["npm", "ci", "--maxsockets", 3],
+        "args": ["-runMode=console", "-retry", 2],
+        "executable": "/opt/katalon/katalonc",
+        "exec_subdir": "src",
+        "report_rel": "proj/src/Reports",
+    }
+    script = ssh_exec._remote_run_script(spec, "")
+    assert "export NUMERIC=7" in script
+    assert "export FLAG=True" in script
+    assert "--maxsockets 3" in script
+    assert "-retry 2" in script

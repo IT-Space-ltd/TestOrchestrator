@@ -86,66 +86,88 @@ def _v3_request_name(text):
     return ""
 
 
-def _v3_scan(rd, base, rel_root, engine, res):
-    """v3 native-git collection: definition.yaml marks the root;
-    request YAML files are individually path-selectable for
-    postman-cli (the documented v3 selector); folders hold their own
-    definition.yaml. Newman CANNOT run v3 — compatibility gate."""
-    col_path = rel_root
+def _v3_collection_name(rd, base, res):
     cname = rd.name
     txt = read_text_bounded(rd / _V3_MARKER, res.warnings,
                             rel_posix(rd / _V3_MARKER, base)) or ""
     for line in txt.splitlines()[:80]:
         if line.strip().startswith(YAML_NAME_KEY):
-            cname = line.split(":", 1)[1].strip().strip("'\"") \
+            return line.split(":", 1)[1].strip().strip("'\"") \
                 or cname
-            break
-    v3_cli = engine == "postman-cli"
-    res.items.append(Item(
+    return cname
+
+
+def _v3_collection_item(rd, base, cname, v3_cli):
+    return Item(
         kind="collection", path=rel_posix(rd, base), name=cname,
         parent="", node_id=rel_posix(rd, base) if v3_cli else "",
         granularity="file", selectable=v3_cli,
         tags="format:v3",
         warnings="" if v3_cli else
         "collection v3 (YAML) — Newman is unmaintained and cannot "
-        "execute it; select the postman-cli engine"))
+        "execute it; select the postman-cli engine")
+
+
+def _v3_folder_item(p, base, parts, cname, col_path, v3_cli):
+    folder_dir = rel_posix(p.parent, base)
+    return Item(
+        kind="folder" if len(parts) > 1 else "asset",
+        path=rel_posix(p, base), name=p.parent.name,
+        parent=cname,
+        node_id=(folder_dir if (len(parts) > 1
+                                and v3_cli) else ""),
+        granularity="folder" if len(parts) > 1 else "file",
+        selectable=len(parts) > 1 and v3_cli,
+        tags=f"in:{col_path}",
+        warnings="" if v3_cli else
+        "v3 folder — postman-cli only")
+
+
+def _v3_request_item(p, rd, rel, name, col_path, v3_cli):
+    return Item(
+        kind="test", path=rel, name=name or p.stem,
+        parent=str(p.parent.relative_to(rd)),
+        node_id=rel if v3_cli else "",
+        granularity="request",
+        selectable=v3_cli,
+        tags=f"in:{col_path};format:v3",
+        warnings="" if v3_cli else
+        "v3 request — postman-cli required (newman cannot "
+        "execute collection v3)")
+
+
+def _scan_v3_file(p, rd, base, col_path, cname, v3_cli, res):
+    rel = rel_posix(p, base)
+    parts = p.relative_to(rd).parts
+    if any(part in _V3_RESERVED for part in parts[:-1]):
+        return
+    if p.name == _V3_MARKER:
+        res.items.append(_v3_folder_item(
+            p, base, parts, cname, col_path, v3_cli))
+        return
+    if p.suffix.lower() not in (".yaml", ".yml"):
+        return
+    text = read_text_bounded(p, res.warnings, rel)
+    if text is None:
+        return
+    name = _v3_request_name(text)
+    if name is not None:
+        res.items.append(_v3_request_item(
+            p, rd, rel, name, col_path, v3_cli))
+
+
+def _v3_scan(rd, base, rel_root, engine, res):
+    """v3 native-git collection: definition.yaml marks the root;
+    request YAML files are individually path-selectable for
+    postman-cli (the documented v3 selector); folders hold their own
+    definition.yaml. Newman CANNOT run v3 — compatibility gate."""
+    col_path = rel_root
+    cname = _v3_collection_name(rd, base, res)
+    v3_cli = engine == "postman-cli"
+    res.items.append(_v3_collection_item(
+        rd, base, cname, v3_cli))
     for p in iter_files(rd, base, res.warnings):
-        rel = rel_posix(p, base)
-        parts = p.relative_to(rd).parts
-        if any(part in _V3_RESERVED for part in parts[:-1]):
-            continue
-        if p.name == _V3_MARKER:
-            folder_dir = rel_posix(p.parent, base)
-            res.items.append(Item(
-                kind="folder" if len(parts) > 1 else "asset",
-                path=rel, name=p.parent.name,
-                parent=cname,
-                node_id=(folder_dir if (len(parts) > 1
-                                        and v3_cli) else ""),
-                granularity="folder" if len(parts) > 1 else "file",
-                selectable=len(parts) > 1 and v3_cli,
-                tags=f"in:{col_path}",
-                warnings="" if v3_cli else
-                "v3 folder — postman-cli only"))
-            continue
-        if p.suffix.lower() not in (".yaml", ".yml"):
-            continue
-        text = read_text_bounded(p, res.warnings, rel)
-        if text is None:
-            continue
-        name = _v3_request_name(text)
-        if name is None:
-            continue
-        res.items.append(Item(
-            kind="test", path=rel, name=name or p.stem,
-            parent=str(p.parent.relative_to(rd)),
-            node_id=rel if v3_cli else "",
-            granularity="request",
-            selectable=v3_cli,
-            tags=f"in:{col_path};format:v3",
-            warnings="" if v3_cli else
-            "v3 request — postman-cli required (newman cannot "
-            "execute collection v3)"))
+        _scan_v3_file(p, rd, base, col_path, cname, v3_cli, res)
 
 
 def _script_events(item, has_scripts):
@@ -187,33 +209,193 @@ def _folder_warning(selectable, dup, engine):
     return f"folder selection not verified for engine {engine!r}"
 
 
-def parse(ctx) -> Result:
-    res = Result(method="static")
-    base = ctx.base
-    st = ctx.fp.settings()
-    engine = st.get("engine") or "newman"
+def _engine_setting(ctx, res):
+    settings = ctx.fp.settings()
+    engine = settings.get("engine") or "newman"
     if engine not in ENGINES:
         res.warnings.append(
             f"unknown engine {engine!r} — expected one of "
             f"{', '.join(ENGINES)}; falling back to newman")
         engine = "newman"
     res.effective["engine"] = setting(
-        engine, "override" if st.get("engine") else "default")
+        engine, "override" if settings.get("engine") else "default")
+    return settings, engine
 
+
+def _scan_v3_roots(rd, base, root, engine, seen_v3, res):
+    found = 0
+    # depth-first ordering: shallow roots scan before nested
+    # definition.yaml dirs so folders never become roots
+    for marker in sorted(rd.rglob(_V3_MARKER), key=lambda p: len(p.parts)):
+        directory = marker.parent
+        if directory in seen_v3 or any(
+                ancestor in seen_v3 for ancestor in directory.parents):
+            continue
+        seen_v3.add(directory)
+        found += 1
+        _v3_scan(directory, base, rel_posix(directory, base), engine, res)
+    if (rd / _V3_MARKER).is_file() and rd not in seen_v3:
+        seen_v3.add(rd)
+        found += 1
+        _v3_scan(rd, base, root if root not in (".", "") else ".",
+                 engine, res)
+    return found
+
+
+def _folder_counts(out_items):
+    counts = {}
+    for kind, _name, path in out_items:
+        if kind == "folder":
+            leaf = path.split("/")[-1]
+            counts[leaf] = counts.get(leaf, 0) + 1
+    return counts
+
+
+def _postman_folder_item(rel, path, cname, counts, engine):
+    leaf = path.split("/")[-1]
+    duplicate = counts.get(leaf, 0) > 1
+    selectable = engine == "newman" and not duplicate
+    return Item(
+        kind="folder", path=rel, name=path,
+        parent=cname,
+        node_id=path if selectable else "",
+        granularity="folder",
+        selectable=selectable,
+        tags=f"in:{rel}",
+        warnings=_folder_warning(selectable, duplicate, engine))
+
+
+def _postman_request_item(rel, name, path):
+    return Item(
+        kind="test", path=rel, name=name,
+        parent=path.rsplit("/", 1)[0],
+        node_id="", granularity="request",
+        selectable=False,
+        tags=f"in:{rel}",
+        warnings="request — executed via its collection/folder; "
+                 "assertions are report outcomes, not tests")
+
+
+def _collection_items(doc, rel, cname, engine, res):
+    out, req_names, var_names, scripts = [], [], set(), []
+    _var_names(doc, var_names)
+    _walk_items(doc.get("item"), "", out, req_names, var_names, scripts)
+    counts = _folder_counts(out)
+    for kind, name, path in out:
+        if kind == "folder":
+            res.items.append(_postman_folder_item(
+                rel, path, cname, counts, engine))
+        else:
+            res.items.append(_postman_request_item(rel, name, path))
+    if scripts:
+        res.warnings.append(
+            f"{rel}: contains {sorted(set(scripts))} scripts "
+            "— repository code, runs only on the isolated "
+            "target; requests may execute indirectly through "
+            "collection workflow logic")
+    return var_names
+
+
+def _process_v2_collection(path, base, rel, engine, res):
+    text = read_text_bounded(path, res.warnings, rel)
+    if text is None:
+        return False
+    doc = _collection_doc(text, rel, res.warnings)
+    if doc is None:
+        return False
+    cname = str((doc.get("info") or {}).get("name") or path.stem)
+    collection_item = Item(
+        kind="collection", path=rel, name=cname,
+        parent=str(path.parent.relative_to(base)),
+        node_id=rel, granularity="file", selectable=True,
+        tags=f"format:v2.1;engine:{engine}")
+    res.items.append(collection_item)
+    var_names = _collection_items(doc, rel, cname, engine, res)
+    # variable names attach to the collection item (never the values)
+    if var_names:
+        collection_item.tags = (collection_item.tags + ";vars:" +
+                                ",".join(sorted(var_names)[:16]))
+    return True
+
+
+def _scan_v2_files(rd, base, patterns, exc, engine, res):
+    found = 0
+    for path in iter_files(rd, base, res.warnings):
+        if path.suffix.lower() != ".json":
+            continue
+        rel = rel_posix(path, base)
+        if exc and glob_match(rel, exc):
+            continue
+        if not glob_match(rel, patterns):
+            continue
+        found += int(_process_v2_collection(path, base, rel, engine, res))
+    return found
+
+
+def _json_variable_asset(path, rel, label, res):
+    text = read_text_bounded(path, res.warnings, rel)
+    if not text:
+        return False
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        res.warnings.append(f"{label} file {rel!r} is not valid JSON")
+        return False
+    names = [str(value.get("key")) for value in doc.get("values") or []
+             if isinstance(value, dict) and value.get("key")]
+    res.items.append(Item(
+        kind="asset", path=rel, name=path.name,
+        node_id="", granularity="file",
+        selectable=False,
+        tags=f"{label};vars:{','.join(names[:16])}",
+        warnings=f"{label} file — {len(names)} variables (names only, "
+                 "values never surfaced)"))
+    return True
+
+
+def _asset_item(base, rel, label, res):
+    path = base / rel
+    exists = path.is_file()
+    if exists and label != "dataset" and _json_variable_asset(
+            path, rel, label, res):
+        return
+    res.items.append(Item(
+        kind="asset", path=rel, name=rel.rsplit("/", 1)[-1],
+        node_id="", granularity="file", selectable=False,
+        tags=label,
+        warnings=(f"{label} file" if exists else
+                  f"{label} file {rel!r} NOT FOUND — runs "
+                  "referencing it will fail")))
+
+
+def _scan_assets(base, settings, res):
+    # Environment / globals / dataset assets — discovered, displayed,
+    # never selectable.
+    for key, label in (("environment_file", "environment"),
+                       ("globals_file", "globals"),
+                       ("data_file", "dataset")):
+        rel = settings.get(key) or ""
+        if rel:
+            _asset_item(base, rel, label, res)
+
+
+def parse(ctx) -> Result:
+    res = Result(method="static")
+    base = ctx.base
+    settings, engine = _engine_setting(ctx, res)
     roots = ctx.fp.test_roots() or ["."]
-    pats = ctx.fp.include() or ["**/*.json"]
+    patterns = ctx.fp.include() or ["**/*.json"]
     exc = ctx.fp.exclude()
     res.effective["collection_roots"] = setting(
         roots, "override" if ctx.fp.test_roots() else "default")
     res.effective["collection_patterns"] = setting(
-        pats, "override" if ctx.fp.include() else "default")
-    for k in ("environment_file", "globals_file", "data_file"):
-        v = st.get(k) or ""
-        res.effective[k] = setting(v, "override" if v else "default")
+        patterns, "override" if ctx.fp.include() else "default")
+    for key in ("environment_file", "globals_file", "data_file"):
+        value = settings.get(key) or ""
+        res.effective[key] = setting(value, "override" if value else "default")
 
     # Collection discovery: every JSON file under roots is a v2.1
-    # candidate; every directory with definition.yaml is a v3
-    # collection root. Only schema-validated docs become collections.
+    # candidate; every directory with definition.yaml is a v3 root.
     seen_collections = 0
     seen_v3 = set()
     for root in roots:
@@ -221,128 +403,11 @@ def parse(ctx) -> Result:
         if not rd.is_dir():
             res.warnings.append(f"collection root {root!r} not found")
             continue
-        # depth-first ordering: shallow roots scan before nested
-        # definition.yaml dirs so folders never become roots
-        for d in sorted(rd.rglob(_V3_MARKER),
-                        key=lambda p: len(p.parts)):
-            dd = d.parent
-            if dd in seen_v3 or any(
-                    anc in seen_v3 for anc in dd.parents):
-                continue
-            seen_v3.add(dd)
-            seen_collections += 1
-            _v3_scan(dd, base, rel_posix(dd, base), engine, res)
-        if (rd / _V3_MARKER).is_file() and rd not in seen_v3:
-            seen_v3.add(rd)
-            seen_collections += 1
-            _v3_scan(rd, base, root if root not in (".", "")
-                     else ".", engine, res)
-        for p in iter_files(rd, base, res.warnings):
-            if p.suffix.lower() != ".json":
-                continue
-            rel = rel_posix(p, base)
-            if exc and glob_match(rel, exc):
-                continue
-            if not glob_match(rel, pats):
-                continue
-            text = read_text_bounded(p, res.warnings, rel)
-            if text is None:
-                continue
-            doc = _collection_doc(text, rel, res.warnings)
-            if doc is None:
-                continue
-            seen_collections += 1
-            cname = str((doc.get("info") or {}).get("name")
-                        or p.stem)
-            res.items.append(Item(
-                kind="collection", path=rel, name=cname,
-                parent=str(p.parent.relative_to(base)),
-                node_id=rel, granularity="file", selectable=True,
-                tags=f"format:v2.1;engine:{engine}"))
-            out, req_names, var_names, scripts = [], [], set(), []
-            _var_names(doc, var_names)
-            _walk_items(doc.get("item"), "", out, req_names,
-                        var_names, scripts)
-            folder_counts = {}
-            for kind, name, fpath in out:
-                if kind == "folder":
-                    folder_counts[fpath.split("/")[-1]] = \
-                        folder_counts.get(
-                            fpath.split("/")[-1], 0) + 1
-            for kind, name, fpath in out:
-                if kind == "folder":
-                    leaf = fpath.split("/")[-1]
-                    dup = folder_counts.get(leaf, 0) > 1
-                    selectable = engine == "newman" and not dup
-                    res.items.append(Item(
-                        kind="folder", path=rel, name=fpath,
-                        parent=cname,
-                        node_id=fpath if selectable else "",
-                        granularity="folder",
-                        selectable=selectable,
-                        tags=f"in:{rel}",
-                        warnings=_folder_warning(selectable, dup, engine)))
-                else:  # request — display-only, never executable
-                    res.items.append(Item(
-                        kind="test", path=rel, name=name,
-                        parent=fpath.rsplit("/", 1)[0],
-                        node_id="", granularity="request",
-                        selectable=False,
-                        tags=f"in:{rel}",
-                        warnings="request — executed via its "
-                                 "collection/folder; assertions are "
-                                 "report outcomes, not tests"))
-            if scripts:
-                res.warnings.append(
-                    f"{rel}: contains {sorted(set(scripts))} scripts "
-                    "— repository code, runs only on the isolated "
-                    "target; requests may execute indirectly through "
-                    "collection workflow logic")
-            # variable names attach to the collection item (never
-            # the values)
-            col_item = res.items[-(len(out) + 1)]
-            if var_names:
-                col_item.tags = (col_item.tags +
-                                 ";vars:" +
-                                 ",".join(sorted(var_names)[:16]))
-
-    # Environment / globals / dataset assets — discovered, displayed,
-    # never selectable.
-    for key, label in (("environment_file", "environment"),
-                       ("globals_file", "globals"),
-                       ("data_file", "dataset")):
-        rel = st.get(key) or ""
-        if not rel:
-            continue
-        p = base / rel
-        ok = p.is_file()
-        if ok and key != "data_file":
-            text = read_text_bounded(p, res.warnings, rel)
-            if text:
-                try:
-                    doc = json.loads(text)
-                    names = [str(v.get("key")) for v in
-                             doc.get("values") or []
-                             if isinstance(v, dict) and v.get("key")]
-                    res.items.append(Item(
-                        kind="asset", path=rel, name=p.name,
-                        node_id="", granularity="file",
-                        selectable=False,
-                        tags=f"{label};vars:{','.join(names[:16])}",
-                        warnings=f"{label} file — {len(names)} "
-                                 "variables (names only, values "
-                                 "never surfaced)"))
-                    continue
-                except ValueError:
-                    res.warnings.append(
-                        f"{label} file {rel!r} is not valid JSON")
-        res.items.append(Item(
-            kind="asset", path=rel, name=rel.rsplit("/", 1)[-1],
-            node_id="", granularity="file", selectable=False,
-            tags=label,
-            warnings=(f"{label} file" if ok else
-                      f"{label} file {rel!r} NOT FOUND — runs "
-                      "referencing it will fail")))
+        seen_collections += _scan_v3_roots(
+            rd, base, root, engine, seen_v3, res)
+        seen_collections += _scan_v2_files(
+            rd, base, patterns, exc, engine, res)
+    _scan_assets(base, settings, res)
     if not seen_collections:
         res.warnings.append(
             "no valid Postman collections under the configured "

@@ -126,76 +126,85 @@ def parse_packages(data: bytes) -> dict:
     return pkgs
 
 
+def _provides_index(pkgs):
+    provides = {}
+    for package in pkgs.values():
+        for alternative in package.provides.split(","):
+            name = re.split(r"[ (\[]", alternative.strip())[0]
+            if name:
+                provides.setdefault(name, package.name)
+    return provides
+
+
+def _arch_applicable(alternative, arch):
+    match = re.search(r"\[([^\]]+)\]", alternative)
+    if not match:
+        return True
+    qualifiers = match.group(1).split()
+    positive = {q for q in qualifiers if not q.startswith("!")}
+    negative = {q[1:] for q in qualifiers if q.startswith("!")}
+    if positive and arch not in positive:
+        return False
+    return arch not in negative
+
+
+def _choose_alternative(group, pkgs, provides, arch):
+    chosen = None
+    any_applicable = False
+    for alternative in group.split("|"):
+        alternative = alternative.strip()
+        if not _arch_applicable(alternative, arch):
+            continue
+        any_applicable = True
+        name = re.split(r"[ (\[:]", alternative)[0]
+        if name in pkgs:
+            chosen = name
+            break
+        if name in provides:
+            chosen = provides[name]
+            break
+    return chosen, any_applicable
+
+
+def _dependency_names(depends, pkgs, provides, arch, missing):
+    names = []
+    for group in depends.split(","):
+        group = group.strip()
+        if not group:
+            continue
+        chosen, any_applicable = _choose_alternative(
+            group, pkgs, provides, arch)
+        if chosen:
+            names.append(chosen)
+        elif any_applicable:
+            missing.append(group)
+    return names
+
+
 def resolve_closure(root: str, pkgs: dict,
                     arch: str = "amd64") -> tuple[list, list]:
-    """Recursive Depends closure. Returns (bundle_set, base_satisfied).
-
-    Alternatives: first alternative present in the index wins; a
-    version-qualified or virtual name resolves via Provides. Missing
-    entries are recorded and fail loudly in the manifest.
-    Arch-restricted deps (`libx [s390x]`): alternatives whose qualifier
-    excludes `arch` are inapplicable — a group with no applicable
-    alternative is skipped silently, not reported missing.
-    """
-    provides = {}
-    for p in pkgs.values():
-        for alt in p.provides.split(","):
-            name = re.split(r"[ (\[]", alt.strip())[0]
-            if name:
-                provides.setdefault(name, p.name)
-
+    """Recursive Depends closure. Returns (bundle_set, base_satisfied)."""
+    provides = _provides_index(pkgs)
     bundle, base, missing = [], [], []
-
-    def dep_names(depends: str) -> list:
-        out = []
-        for group in depends.split(","):
-            group = group.strip()
-            if not group:
-                continue
-            chosen = None
-            any_applicable = False
-            for alt in group.split("|"):
-                alt = alt.strip()
-                am = re.search(r"\[([^\]]+)\]", alt)
-                if am:  # arch-restricted alternative
-                    quals = am.group(1).split()
-                    pos = {q for q in quals if not q.startswith("!")}
-                    neg = {q[1:] for q in quals if q.startswith("!")}
-                    if pos and arch not in pos:
-                        continue  # restricted to other arches
-                    if arch in neg:
-                        continue  # excluded on this arch
-                any_applicable = True
-                name = re.split(r"[ (\[:]", alt)[0]
-                if name in pkgs:
-                    chosen = name
-                    break
-                if name in provides:
-                    chosen = provides[name]
-                    break
-            if chosen:
-                out.append(chosen)
-            elif any_applicable:
-                missing.append(group)
-        return out
-
     seen = {root}
     stack = [root]
     while stack:
         name = stack.pop()
-        p = pkgs.get(name)
-        if p is None:
+        package = pkgs.get(name)
+        if package is None:
             missing.append(name)
             continue
-        if (p.essential.lower() == "yes") or (p.priority in BASE_PRIORITIES):
+        if (package.essential.lower() == "yes") or \
+                (package.priority in BASE_PRIORITIES):
             base.append(name)
         else:
-            bundle.append(p)
-        for dep in dep_names(p.depends):
-            if dep not in seen:
-                seen.add(dep)
-                stack.append(dep)
-    return bundle, base + [f"MISSING:{m}" for m in missing]
+            bundle.append(package)
+        for dependency in _dependency_names(
+                package.depends, pkgs, provides, arch, missing):
+            if dependency not in seen:
+                seen.add(dependency)
+                stack.append(dependency)
+    return bundle, base + [f"MISSING:{name}" for name in missing]
 
 
 def acquire_deb(mirror: str, p: Pkg, dest: Path) -> dict:

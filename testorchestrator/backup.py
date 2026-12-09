@@ -437,10 +437,7 @@ def _rearm_schedule(row: dict, now: datetime) -> str:
     return "disabled — its single fire time passed during the outage"
 
 
-def apply_restore(app, payload: dict, mode: str,
-                  actor: str) -> dict:
-    """Row-level restore in ONE transaction — evidence/history tables are
-    never touched; a failure rolls everything back atomically."""
+def _validate_restore_mode(mode):
     if mode not in ("fresh", "replace"):
         raise BackupError("unknown restore mode")
     from .dbcompat import dialect_name
@@ -451,18 +448,9 @@ def apply_restore(app, payload: dict, mode: str,
             "for backup and restore. Backup creation remains available; "
             "restore on foreign-key-enforcing backends is refused rather "
             "than risking a partially-applied transaction.")
-    from . import execution as ex
-    from .models import User, record_audit
-    now = datetime.now(timezone.utc)
-    report = {"restored": {}, "skipped": [], "attention": []}
-    sections = payload["sections"]
-    valid_names = {n for n, _ in _config_models()}
-    unknown = [n for n in sections if n not in valid_names]
-    if unknown:
-        report["skipped"].append(
-            f"unrecognized sections ignored: {', '.join(unknown)}")
 
-    users = sections.get("users", [])
+
+def _require_active_admin(users):
     if not any((u.get("role") == "admin" or
                 (isinstance(u.get("role"), dict) and
                  u["role"].get("__enum__") == "admin"))
@@ -472,56 +460,98 @@ def apply_restore(app, payload: dict, mode: str,
             "restore must leave at least one working admin. Break-glass: "
             "reinstall to bootstrap a fresh admin instead.")
 
+
+def _restore_row_cells(raw_row, cols):
+    return {key: _restore_cell(value, cols[key].type)
+            for key, value in raw_row.items() if key in cols}
+
+
+def _prepare_restored_row(name, raw_row, cols, now, report):
+    clean = _restore_row_cells(raw_row, cols)
+    if name == "schedules":
+        note = _rearm_schedule(raw_row, now)
+        if note:
+            report["attention"].append(
+                f"schedule {raw_row.get('name', '?')}: {note}")
+            # re-arm already mutated raw_row — re-serialize
+            clean = _restore_row_cells(raw_row, cols)
+    if name == "users" and "timezone" in clean:
+        # Older backups lack the key → model default UTC applies silently.
+        # A present-but-invalid identifier warns and falls back safely.
+        from .usertz import valid_zone
+        if not valid_zone(clean.get("timezone") or ""):
+            report["attention"].append(
+                f"user {raw_row.get('username', '?')}: invalid time zone "
+                f"{clean.get('timezone')!r} — reset to UTC")
+            clean["timezone"] = "UTC"
+    return clean
+
+
+def _restore_section(name, model, rows, now, report):
+    model.query.delete()
+    cols = {c.name: c for c in model.__table__.columns}
+    inserted = 0
+    for raw_row in rows[:MAX_ROWS_PER_SECTION]:
+        clean = _prepare_restored_row(name, raw_row, cols, now, report)
+        db.session.add(model(**clean))
+        inserted += 1
+    report["restored"][name] = inserted
+
+
+def _restore_sections(sections, now, report):
+    for name, model in _config_models():
+        rows = sections.get(name)
+        if rows is None:
+            report["skipped"].append(f"{name}: absent in backup")
+            continue
+        _restore_section(name, model, rows, now, report)
+
+
+def _revoke_restored_environment(now):
+    from . import execution as ex
+    from .models import User
+    for user in User.query.all():
+        user.session_version += 1          # every restored session dies
+    ex.ApiToken.query.update({ex.ApiToken.revoked_at: now})
+    ex.SubmitToken.query.delete()
+    ex.ResourceReservation.query.delete()
+    for runner in ex.Runner.query.all():
+        runner.health = "unknown"          # environment may differ →
+        runner.check_status = "pending"    # needs verification, not
+        runner.check_error = ""            # "healthy"
+        runner.check_at = None
+
+
+def _write_restored_secret_key(app, payload):
+    key_b64 = payload.get("files", {}).get(SECRET_KEY)
+    if not key_b64:
+        return
+    key_path = _fernet_key_path(app)
+    fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(base64.b64decode(key_b64))
+
+
+def apply_restore(app, payload: dict, mode: str,
+                  actor: str) -> dict:
+    """Row-level restore in ONE transaction — evidence/history tables are
+    never touched; a failure rolls everything back atomically."""
+    _validate_restore_mode(mode)
+    from .models import record_audit
+    now = datetime.now(timezone.utc)
+    report = {"restored": {}, "skipped": [], "attention": []}
+    sections = payload["sections"]
+    valid_names = {n for n, _ in _config_models()}
+    unknown = [n for n in sections if n not in valid_names]
+    if unknown:
+        report["skipped"].append(
+            f"unrecognized sections ignored: {', '.join(unknown)}")
+    _require_active_admin(sections.get("users", []))
+
     _enter_maintenance(app)
     try:
-        for name, model in _config_models():
-            rows = sections.get(name)
-            if rows is None:
-                report["skipped"].append(f"{name}: absent in backup")
-                continue
-            model.query.delete()
-            cols = {c.name: c for c in model.__table__.columns}
-            inserted = 0
-            for raw_row in rows[:MAX_ROWS_PER_SECTION]:
-                clean = {}
-                for k, v in raw_row.items():
-                    if k in cols:
-                        clean[k] = _restore_cell(v, cols[k].type)
-                if name == "schedules":
-                    note = _rearm_schedule(raw_row, now)
-                    if note:
-                        report["attention"].append(
-                            f"schedule {raw_row.get('name', '?')}: {note}")
-                        # re-arm already mutated raw_row — re-serialize
-                        clean = {k: _restore_cell(v, cols[k].type)
-                                 for k, v in raw_row.items() if k in cols}
-                if name == "users" and "timezone" in clean:
-                    # Older backups lack the key → model default UTC
-                    # applies silently. A present-but-invalid identifier
-                    # is an explicit warning + safe UTC fallback —
-                    # never a broken login.
-                    from .usertz import valid_zone
-                    if not valid_zone(clean.get("timezone") or ""):
-                        report["attention"].append(
-                            f"user {raw_row.get('username', '?')}: "
-                            f"invalid time zone "
-                            f"{clean.get('timezone')!r} — reset to UTC")
-                        clean["timezone"] = "UTC"
-                db.session.add(model(**clean))
-                inserted += 1
-            report["restored"][name] = inserted
-
-        # ---- explicit revocation & environment handling -----------------
-        for u in User.query.all():
-            u.session_version += 1          # every restored session dies
-        ex.ApiToken.query.update({ex.ApiToken.revoked_at: now})
-        ex.SubmitToken.query.delete()
-        ex.ResourceReservation.query.delete()
-        for r in ex.Runner.query.all():
-            r.health = "unknown"            # environment may differ →
-            r.check_status = "pending"      # needs verification, not
-            r.check_error = ""              # "healthy"
-            r.check_at = None
+        _restore_sections(sections, now, report)
+        _revoke_restored_environment(now)
         record_audit(actor, "backup.restore_applied",
                      f"mode={mode} sections={len(report['restored'])}")
         db.session.commit()
@@ -536,12 +566,7 @@ def apply_restore(app, payload: dict, mode: str,
         raise
 
     # secret.key last — only after the DB commit succeeded.
-    key_b64 = payload.get("files", {}).get(SECRET_KEY)
-    if key_b64:
-        kp = _fernet_key_path(app)
-        fd = os.open(kp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "wb") as f:
-            f.write(base64.b64decode(key_b64))
+    _write_restored_secret_key(app, payload)
     _exit_maintenance(app)
     return report
 

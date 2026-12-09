@@ -33,108 +33,138 @@ def _gtest_tags(name, is_typed):
     return ""
 
 
-def parse(ctx) -> Result:
-    res = Result(method="static")
-    base = ctx.base
-    st = ctx.fp.settings()
-    roots = ctx.fp.test_roots() or ["test", "tests"]
-    src = ("override" if ctx.fp.test_roots() else "default")
-    res.effective["test_roots"] = setting(roots, src)
-    exc = ctx.fp.exclude()
-    res.effective["exclude"] = setting(
-        exc, "override" if exc else "default")
-    build_dir = st.get("build_dir") or ""
-    exe_pats = st.get("executables") or []
-    res.effective["build_dir"] = setting(
-        build_dir, "override" if build_dir else "default")
-    res.effective["executables"] = setting(
-        exe_pats, "override" if exe_pats else "default")
-    for k in ("prepare_cmd", "configure_cmd", "build_cmd"):
-        v = st.get(k) or ""
-        res.effective[k] = setting(
-            v or "—", "override" if v else "default")
+def _scan_executables(base, build_dir, exe_pats, res):
+    found = False
+    if not (build_dir and (base / build_dir).is_dir()):
+        return found
+    import os
+    for path in iter_files(base / build_dir, base, res.warnings):
+        if not path.is_file():
+            continue
+        rel = rel_posix(path, base)
+        if exe_pats and not glob_match(rel, exe_pats):
+            continue
+        if not os.access(path, os.X_OK):
+            continue
+        found = True
+        res.items.append(Item(
+            kind="suite", path=rel, name=path.name,
+            parent=build_dir, node_id=rel,
+            granularity="file", selectable=True,
+            tags="executable"))
+    return found
 
-    # 1. Executable candidates present in the checkout (prebuilt
-    #    workflow) — they become file-level selectable items.
-    found_exe = False
-    if build_dir and (base / build_dir).is_dir():
-        for p in iter_files(base / build_dir, base, res.warnings):
-            if not p.is_file():
-                continue
-            rel = rel_posix(p, base)
-            if exe_pats and not glob_match(rel, exe_pats):
-                continue
-            import os
-            if not os.access(p, os.X_OK):
-                continue
-            found_exe = True
-            res.items.append(Item(
-                kind="suite", path=rel, name=p.name,
-                parent=build_dir, node_id=rel,
-                granularity="file", selectable=True,
-                tags="executable"))
-    if build_dir and not found_exe:
-        res.warnings.append(
-            f"no executables matching {exe_pats or '*'} found under "
-            f"{build_dir!r} — binary discovery requires native "
-            "collection after a worker-side build")
+
+def _source_test_items(path, rel, text):
+    for match in _TEST_RE.finditer(text):
+        suite, name = match.group(1), match.group(2)
+        is_typed = "_P(" in match.group(0)
+        yield Item(
+            kind="test", path=rel, name=f"{suite}.{name}",
+            parent=path.stem,
+            node_id=f"{suite}.{name}",
+            granularity="test", selectable=False,
+            tags=_gtest_tags(name, is_typed),
+            warnings=("typed/parametrized — native "
+                      "--gtest_list_tests resolves the "
+                      "instantiated identity"
+                      if is_typed else
+                      "candidate — executable identity "
+                      "needs native listing"))
+
+
+def _instantiation_items(path, rel, text):
+    for inst in _INST_RE.findall(text):
+        yield Item(
+            kind="test", path=rel, name=f"{inst}/*",
+            parent=path.stem, node_id="",
+            granularity="test", selectable=False,
+            tags="instantiation",
+            warnings="INSTANTIATE_TEST_SUITE_P — "
+                     "instantiations resolve via native "
+                     "listing")
+
+
+def _source_text(path, base, exc, res):
+    if path.suffix not in _SRC_EXT:
+        return None, ""
+    rel = rel_posix(path, base)
+    if exc and glob_match(rel, exc):
+        return None, rel
+    return read_text_bounded(path, res.warnings, rel), rel
+
+
+def _scan_source_file(path, base, exc, found_exe, exe_pats, res):
+    text, rel = _source_text(path, base, exc, res)
+    if text is None:
+        return
+    tests = list(_TEST_RE.finditer(text))
+    if not tests:
+        return
+    res.items.append(Item(
+        kind="suite", path=rel, name=path.stem,
+        parent=str(path.parent.relative_to(base)),
+        node_id=rel, granularity="file",
+        selectable=bool(exe_pats) and found_exe,
+        warnings="" if found_exe else
+        "source-level unit — select via its executable",
+        tags=f"{len(tests)} TESTs"))
+    res.items.extend(_source_test_items(path, rel, text))
+    instantiations = list(_instantiation_items(path, rel, text))
+    res.items.extend(instantiations)
+    if instantiations:
         res.needs_native = True
+    res.needs_native = True
 
-    # 2. TEST() names in sources — candidates (the real selector is
-    #    exe + --gtest_filter which needs the built binary).
+
+def _scan_sources(base, roots, exc, build_dir, found_exe, exe_pats, res):
     for root in roots:
         rd = base / root
         if not rd.is_dir():
             if not build_dir:
                 res.warnings.append(f"test root {root!r} not found")
             continue
-        for p in iter_files(rd, base, res.warnings):
-            if p.suffix not in _SRC_EXT:
-                continue
-            rel = rel_posix(p, base)
-            if exc and glob_match(rel, exc):
-                continue
-            text = read_text_bounded(p, res.warnings, rel)
-            if text is None:
-                continue
-            tests = list(_TEST_RE.finditer(text))
-            insts = _INST_RE.findall(text)
-            if not tests:
-                continue
-            res.items.append(Item(
-                kind="suite", path=rel, name=p.stem,
-                parent=str(p.parent.relative_to(base)),
-                node_id=rel, granularity="file",
-                selectable=bool(exe_pats) and found_exe,
-                warnings="" if found_exe else
-                "source-level unit — select via its executable",
-                tags=f"{len(tests)} TESTs"))
-            for m in tests:
-                suite, name = m.group(1), m.group(2)
-                is_typed = "_P(" in m.group(0)
-                res.items.append(Item(
-                    kind="test", path=rel, name=f"{suite}.{name}",
-                    parent=p.stem,
-                    node_id=f"{suite}.{name}",
-                    granularity="test", selectable=False,
-                    tags=_gtest_tags(name, is_typed),
-                    warnings=("typed/parametrized — native "
-                              "--gtest_list_tests resolves the "
-                              "instantiated identity"
-                              if is_typed else
-                              "candidate — executable identity "
-                              "needs native listing")))
-            for inst in insts:
-                res.needs_native = True
-                res.items.append(Item(
-                    kind="test", path=rel, name=f"{inst}/*",
-                    parent=p.stem, node_id="",
-                    granularity="test", selectable=False,
-                    tags="instantiation",
-                    warnings="INSTANTIATE_TEST_SUITE_P — "
-                             "instantiations resolve via native "
-                             "listing"))
-            res.needs_native = True
+        for path in iter_files(rd, base, res.warnings):
+            _scan_source_file(path, base, exc, found_exe, exe_pats, res)
+
+
+def _gtest_effective_settings(ctx, res):
+    settings = ctx.fp.settings()
+    roots = ctx.fp.test_roots() or ["test", "tests"]
+    res.effective["test_roots"] = setting(
+        roots, "override" if ctx.fp.test_roots() else "default")
+    exc = ctx.fp.exclude()
+    res.effective["exclude"] = setting(
+        exc, "override" if exc else "default")
+    build_dir = settings.get("build_dir") or ""
+    exe_pats = settings.get("executables") or []
+    res.effective["build_dir"] = setting(
+        build_dir, "override" if build_dir else "default")
+    res.effective["executables"] = setting(
+        exe_pats, "override" if exe_pats else "default")
+    for key in ("prepare_cmd", "configure_cmd", "build_cmd"):
+        value = settings.get(key) or ""
+        res.effective[key] = setting(
+            value or "—", "override" if value else "default")
+    return roots, exc, build_dir, exe_pats
+
+
+def parse(ctx) -> Result:
+    res = Result(method="static")
+    base = ctx.base
+    roots, exc, build_dir, exe_pats = _gtest_effective_settings(ctx, res)
+    # Executable candidates present in the checkout become file-level
+    # selectable items.
+    found_exe = _scan_executables(base, build_dir, exe_pats, res)
+    if build_dir and not found_exe:
+        res.warnings.append(
+            f"no executables matching {exe_pats or '*'} found under "
+            f"{build_dir!r} — binary discovery requires native "
+            "collection after a worker-side build")
+        res.needs_native = True
+    # TEST() names in sources are candidates; the real selector is
+    # exe + --gtest_filter, which needs the built binary.
+    _scan_sources(base, roots, exc, build_dir, found_exe, exe_pats, res)
     if not res.items:
         res.warnings.append(
             "no test sources or executables discovered")

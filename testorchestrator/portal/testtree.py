@@ -49,106 +49,122 @@ def product_collection_nodes(collections):
     return out
 
 
+def _tree_members(item):
+    try:
+        return json.loads(item.members_json or "[]")
+    except (TypeError, ValueError):
+        return []
+
+
+def _framework_case_children(suite, items):
+    out = []
+    for item in items:
+        if item.id == suite.id or item.kind in ("suite", "collection"):
+            continue
+        if item.binding_id != suite.binding_id:
+            continue
+        if item.node_id and (item.path == suite.path or
+                             item.parent == suite.path):
+            out.append(item)
+    return out
+
+
+def _case_children(suite, items, by_path):
+    """Resolve member refs, or fall back to framework node-id items
+    sharing the suite file path."""
+    out, stale = [], 0
+    member_paths = set(_tree_members(suite))
+    for ref in sorted(member_paths):
+        node = by_path.get((suite.binding_id, ref))
+        if node is not None:
+            out.append(node)
+        else:
+            stale += 1
+    if not member_paths:
+        out = _framework_case_children(suite, items)
+    return out, stale
+
+
+def _suite_tree_node(suite, items, by_path, last_results):
+    cases, stale_cases = _case_children(suite, items, by_path)
+    framework = suite.framework or "katalon"
+    return {
+        "id": suite.id, "name": suite.name or suite.path,
+        "path": suite.path, "framework": framework,
+        "granularity": granularity_label(framework),
+        "cases": [{"id": c.id, "name": c.name or c.path,
+                   "path": c.path,
+                   "last": last_results.get(c.id)} for c in cases],
+        "case_count": len(cases),
+        "stale_count": stale_cases,
+        "selectable": bool(suite.selectable),
+        "last": last_results.get(suite.id),
+        "repo": True,
+    }
+
+
+def _collection_member_suites(coll, by_path):
+    member_suites = []
+    stale_members = 0
+    for ref in _tree_members(coll):
+        node = by_path.get((coll.binding_id, ref))
+        if node is not None and node.kind == "suite":
+            member_suites.append(node)
+        else:
+            stale_members += 1
+    return member_suites, stale_members
+
+
+def _collection_tree_node(coll, items, by_path, last_results):
+    member_suites, stale_members = _collection_member_suites(coll, by_path)
+    suite_ids = {node.id for node in member_suites}
+    runmode = next((t[8:] for t in (coll.tags or "").split(";")
+                    if t.startswith("runmode:")), "")
+    suite_nodes = [_suite_tree_node(s, items, by_path, last_results)
+                   for s in member_suites]
+    suite_stale = sum(s["stale_count"] for s in suite_nodes)
+    return {
+        "id": coll.id, "name": coll.name or coll.path,
+        "path": coll.path, "framework": coll.framework or "katalon",
+        "runmode": runmode or "sequential",
+        "suites": suite_nodes,
+        "suite_count": len(suite_nodes),
+        "case_count": sum(s["case_count"] for s in suite_nodes),
+        "stale_count": stale_members + suite_stale,
+        "last": last_results.get(coll.id),
+        "repo": True,
+    }, suite_ids, stale_members + suite_stale
+
+
 def build_tree(items, last_results):
     """items: DiscoveredItem rows for the project (current inventory).
     last_results: {source_item_id: {"outcome": str, "finished_at": str}}
     Returns {"collections": [...], "suites": [...], "stale": int}.
     Every node carries escaped-by-template fields only — no HTML here.
     """
-    by_path = {}          # (binding_id, path) -> item  (suites/cases)
-    suites, colls = [], []
-    for it in items:
-        by_path[(it.binding_id, it.path)] = it
-        if it.kind == "suite":
-            suites.append(it)
-        elif it.kind == "collection":
-            colls.append(it)
-
-    def members_of(item):
-        try:
-            return json.loads(item.members_json or "[]")
-        except (TypeError, ValueError):
-            return []
-
-    def last(item):
-        return last_results.get(item.id)
-
-    def case_children(suite):
-        """Test cases under a suite: member refs that resolve in the
-        current inventory, plus test-level items whose file path is
-        the suite path (pytest/robot/etc. node-id items)."""
-        out, stale = [], 0
-        member_paths = set(members_of(suite))
-        for ref in sorted(member_paths):
-            node = by_path.get((suite.binding_id, ref))
-            if node is not None:
-                out.append(node)
-            else:
-                stale += 1
-        if not member_paths:
-            # framework discovery: test-level items sharing the file
-            for it in items:
-                if it.id == suite.id or it.kind in ("suite",
-                                                    "collection"):
-                    continue
-                if it.binding_id != suite.binding_id:
-                    continue
-                if (it.node_id and (it.path == suite.path or
-                                    it.parent == suite.path)):
-                    out.append(it)
-        return out, stale
-
-    def suite_node(suite):
-        cases, stale_cases = case_children(suite)
-        fw = suite.framework or "katalon"
-        return {
-            "id": suite.id, "name": suite.name or suite.path,
-            "path": suite.path, "framework": fw,
-            "granularity": granularity_label(fw),
-            "cases": [{"id": c.id, "name": c.name or c.path,
-                       "path": c.path,
-                       "last": last(c)} for c in cases],
-            "case_count": len(cases),
-            "stale_count": stale_cases,
-            "selectable": bool(suite.selectable),
-            "last": last(suite),
-            "repo": True,
-        }
+    by_path = {}
+    suites, collections = [], []
+    for item in items:
+        by_path[(item.binding_id, item.path)] = item
+        if item.kind == "suite":
+            suites.append(item)
+        elif item.kind == "collection":
+            collections.append(item)
 
     suite_ids_in_colls = set()
-    coll_nodes = []
+    collection_nodes = []
     total_stale = 0
-    for coll in sorted(colls, key=lambda c: c.path):
-        member_suites, stale_members = [], 0
-        for ref in members_of(coll):
-            node = by_path.get((coll.binding_id, ref))
-            if node is not None and node.kind == "suite":
-                member_suites.append(node)
-                suite_ids_in_colls.add(node.id)
-            else:
-                stale_members += 1
-        total_stale += stale_members
-        runmode = next((t[8:] for t in (coll.tags or "").split(";")
-                        if t.startswith("runmode:")), "")
-        snodes = [suite_node(s) for s in member_suites]
-        total_stale += sum(s["stale_count"] for s in snodes)
-        coll_nodes.append({
-            "id": coll.id, "name": coll.name or coll.path,
-            "path": coll.path, "framework": coll.framework or "katalon",
-            "runmode": runmode or "sequential",
-            "suites": snodes,
-            "suite_count": len(snodes),
-            "case_count": sum(s["case_count"] for s in snodes),
-            "stale_count": stale_members + sum(
-                s["stale_count"] for s in snodes),
-            "last": last(coll),
-            "repo": True,
-        })
-
-    loose = [suite_node(s) for s in sorted(suites, key=lambda x: x.path)
+    for collection in sorted(collections, key=lambda c: c.path):
+        node, suite_ids, stale = _collection_tree_node(
+            collection, items, by_path, last_results)
+        collection_nodes.append(node)
+        suite_ids_in_colls.update(suite_ids)
+        total_stale += stale
+    loose = [_suite_tree_node(s, items, by_path, last_results)
+             for s in sorted(suites, key=lambda x: x.path)
              if s.id not in suite_ids_in_colls]
     total_stale += sum(s["stale_count"] for s in loose)
-    return {"collections": coll_nodes, "suites": loose,
+    return {"collections": collection_nodes, "suites": loose,
             "stale": total_stale}
 
 

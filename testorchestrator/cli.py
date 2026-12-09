@@ -411,104 +411,83 @@ def _stop_services_before_copy(payload, dry_run: bool) -> int:
     return 0
 
 
-def cmd_install(args) -> int:
-    """Install the frozen package — payload copy, dirs, web.env,
-    migrations, unit staging/enable, readiness.
-
-    NO external python, pip, flask CLI, or venv anywhere in this path.
-    """
-    import os, shutil, subprocess
-    from pathlib import Path
-    payload = Path(args.payload).resolve()
-    data = Path(args.data).resolve()
-    config = Path(args.config).resolve()
-    app_src = _app_dir()              # the frozen onedir (or app/)
-    pkg = app_src.parent              # package root: 3rdparty/deploy here
-    toctl = payload / "app" / "toctl"
-
-    # 0) Pre-flight: an occupied app port means a fresh install cannot
-    #    come up — only an explicit --upgrade may reuse it. This blocks
-    #    the "stale listener returns 200" false-success class entirely.
+def _install_preflight(args, payload) -> int:
     if not args.dry_run and _port_occupied(args.url) and not args.upgrade:
         print(f"[install] FAILED — {args.url} already answers; a fresh "
               "install cannot start its service there. If this is an "
               "in-place upgrade pass --upgrade (its readiness is then "
               "verified against this install's id).", file=sys.stderr)
         return 2
+    return _stop_services_before_copy(payload, args.dry_run)
 
-    rc = _stop_services_before_copy(payload, args.dry_run)
-    if rc:
-        return rc
 
-    if not args.dry_run:
-        # 1) payload copy — rerun-safe (files overwrite, symlinks kept)
-        if app_src.is_dir():          # the onedir -> payload/app
-            _copy_tree(app_src, payload / "app")
-        # packaging/ carries the downloadable worker assets (Windows
-        # .exe, Linux worker tarball, corresponding sources) — without
-        # it every frozen install rendered the not-bundled state and
-        # the Admin-UI worker download 404'd.
-        for item in ("3rdparty", "deploy", "packaging"):
-            src = pkg / item
-            if src.is_dir():
-                _copy_tree(src, payload / item)
-        if args.upgrade:
-            # 2.0 removes Allure/Node — delete ONLY the app-owned
-            # runtime dirs the old payload staged. Never touch
-            # system-wide node or stored customer reports.
-            for stale in (payload / "3rdparty" / "nodejs",
-                          payload / "3rdparty" / "allure3"):
-                shutil.rmtree(stale, ignore_errors=True)
-        data.mkdir(parents=True, exist_ok=True)
-        config.mkdir(parents=True, exist_ok=True)
+def _copy_install_payload(args, payload, data, config, app_src, pkg):
+    import shutil
+    if args.dry_run:
+        return
+    if app_src.is_dir():
+        _copy_tree(app_src, payload / "app")
+    for item in ("3rdparty", "deploy", "packaging"):
+        src = pkg / item
+        if src.is_dir():
+            _copy_tree(src, payload / item)
+    if args.upgrade:
+        for stale in (payload / "3rdparty" / "nodejs",
+                      payload / "3rdparty" / "allure3"):
+            shutil.rmtree(stale, ignore_errors=True)
+    data.mkdir(parents=True, exist_ok=True)
+    config.mkdir(parents=True, exist_ok=True)
 
-    # 2) web.env — app-scoped config; writable data lives outside payload
+
+def _existing_install_id(env_file, upgrade):
+    if not (upgrade and env_file.exists()):
+        return ""
+    for line in env_file.read_text().splitlines():
+        if line.startswith("TO_INSTALL_ID="):
+            return line.split("=", 1)[1].strip()
+    return ""
+
+
+def _write_install_env(args, data, config):
+    import os
     env_file = config / "web.env"
-    # install_id persists across upgrades (it identifies the install
-    # LOCATION, not the build) — an upgraded service must answer with
-    # the same id but the NEW build; a stale old-build process is
-    # detected via the build mismatch instead.
-    install_id = ""
-    if args.upgrade and env_file.exists():
-        for line in env_file.read_text().splitlines():
-            if line.startswith("TO_INSTALL_ID="):
-                install_id = line.split("=", 1)[1].strip()
-    install_id = install_id or os.urandom(12).hex()
+    install_id = (_existing_install_id(env_file, args.upgrade)
+                  or os.urandom(12).hex())
+    secret = args.secret_key or os.urandom(24).hex()
     env_lines = [
         f"TO_INSTANCE_DIR={data}",
         "TO_SECURE_COOKIES=1",
-        f"TO_SECRET_KEY={args.secret_key or os.urandom(24).hex()}",
+        f"TO_SECRET_KEY={secret}",
         f"TO_INSTALL_ID={install_id}",
-        # Persisted unconditionally like the legacy installer: the env
-        # bridge maps these onto the https_port/http_port settings on
-        # first boot — dropping them silently reverts a custom-port
-        # install to 443, which a non-root service cannot even bind.
         f"TO_HTTPS_PORT={args.https_port}",
     ]
     if not args.dry_run:
         env_file.write_text("\n".join(env_lines) + "\n")
         os.chmod(env_file, 0o640)
-
-    # 3+4) migrations — as CHILD toctl
-    #      processes so env (TO_INSTANCE_DIR) resolves at import.
-    if not args.dry_run:
-        env = dict(os.environ,
-                   TO_INSTANCE_DIR=str(data),
-                   TO_SECRET_KEY=env_lines[2].split("=", 1)[1])
-        res = _run_toctl(["db-upgrade"], env)
-        if res.returncode != 0:
-            sys.stderr.write(res.stderr[-2000:])
-            print("[install] migration failed", file=sys.stderr)
-            return 2
-        if res.stderr.strip():
-            sys.stderr.write(res.stderr)
+    return install_id, secret
 
 
-    # 5) systemd units — ExecStart on the frozen binary, never flask
-    #    CLI or a venv.
-    su = args.service_user
+def _run_install_migrations(args, data, secret) -> int:
+    import os
+    if args.dry_run:
+        return 0
+    env = dict(os.environ, TO_INSTANCE_DIR=str(data),
+               TO_SECRET_KEY=secret)
+    result = _run_toctl(["db-upgrade"], env)
+    if result.returncode != 0:
+        sys.stderr.write(result.stderr[-2000:])
+        print("[install] migration failed", file=sys.stderr)
+        return 2
+    if result.stderr.strip():
+        sys.stderr.write(result.stderr)
+    return 0
+
+
+def _install_unit_bodies(args, payload, data, env_file, toctl):
+    service_user = args.service_user
     unit_common = (f"[Unit]\nAfter=network.target\n\n"
-                   f"[Service]\nType=simple\nUser={su}\nGroup={su}\n"
+                   f"[Service]\nType=simple\nUser={service_user}\n"
+                   f"Group={service_user}\n"
                    f"WorkingDirectory={payload}\n"
                    f"EnvironmentFile={env_file}\n"
                    f"Restart=on-failure\nRestartSec=5\n"
@@ -516,7 +495,7 @@ def cmd_install(args) -> int:
                    f"ProtectSystem=strict\nProtectHome=true\n"
                    f"ReadWritePaths={data}\n\n"
                    f"[Install]\nWantedBy=multi-user.target\n")
-    units = {
+    return {
         "testorchestrator-web.service":
             ("TestOrchestrator web",
              f"ExecStart={toctl} web\n"
@@ -524,19 +503,26 @@ def cmd_install(args) -> int:
         "testorchestrator-worker.service":
             ("TestOrchestrator dispatch worker",
              f"ExecStart={toctl} worker\n"),
-    }
-    if not args.dry_run:
-        for name, (desc, exec_lines) in units.items():
-            head = (f"[Unit]\nDescription={desc}\n")
-            body = head + unit_common.split("[Unit]\n", 1)[1]
-            # put ExecStartPre before ExecStart inside [Service]
-            body = body.replace("[Service]\n",
-                                "[Service]\n" + exec_lines, 1)
-            _write_unit(config / name, body)
+    }, unit_common
 
-    # 6) enable/start when authorized
-    if not args.dry_run and not args.no_service_start \
-            and os.geteuid() == 0 and shutil.which("systemctl"):
+
+def _stage_install_units(args, config, units, unit_common):
+    if args.dry_run:
+        return
+    for name, (description, exec_lines) in units.items():
+        head = f"[Unit]\nDescription={description}\n"
+        body = head + unit_common.split("[Unit]\n", 1)[1]
+        body = body.replace("[Service]\n",
+                            "[Service]\n" + exec_lines, 1)
+        _write_unit(config / name, body)
+
+
+def _enable_install_units(args, config, units):
+    import os, shutil, subprocess
+    if args.dry_run:
+        return
+    if (not args.no_service_start and os.geteuid() == 0
+            and shutil.which("systemctl")):
         for name in units:
             shutil.copy2(config / name, f"/etc/systemd/system/{name}")
         subprocess.check_call(["systemctl", "daemon-reload"])
@@ -544,13 +530,33 @@ def cmd_install(args) -> int:
             ["systemctl", "enable", "--now", *units.keys()])
         print(f"[install] services enabled+started: "
               f"{', '.join(units)}")
-    elif not args.dry_run:
+    else:
         print("[install] units staged in config — not started; enable "
               "as root when ready (staging ≠ enablement)")
 
-    # 7) readiness — tied to THIS install via its install_id; a foreign
-    #    listener can never satisfy it. Non-started installs get an
-    #    explicit INCOMPLETE status, never a claimed-ready.
+def cmd_install(args) -> int:
+    """Install the frozen package without external python/pip/venv."""
+    from pathlib import Path
+    payload = Path(args.payload).resolve()
+    data = Path(args.data).resolve()
+    config = Path(args.config).resolve()
+    app_src = _app_dir()
+    pkg = app_src.parent
+    toctl = payload / "app" / "toctl"
+
+    rc = _install_preflight(args, payload)
+    if rc:
+        return rc
+    _copy_install_payload(args, payload, data, config, app_src, pkg)
+    install_id, secret = _write_install_env(args, data, config)
+    rc = _run_install_migrations(args, data, secret)
+    if rc:
+        return rc
+    env_file = config / "web.env"
+    units, unit_common = _install_unit_bodies(
+        args, payload, data, env_file, toctl)
+    _stage_install_units(args, config, units, unit_common)
+    _enable_install_units(args, config, units)
     if not args.dry_run:
         rc = _verify_install(args, install_id,
                              expected_build=_expected_build(payload))

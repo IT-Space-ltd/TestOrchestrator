@@ -246,18 +246,18 @@ def trigger_reconfig() -> bool:
         return False
 
 
-def _master_pid(pidfile: str) -> int | None:
-    """Resolve the running master pid. twistd only writes its pidfile
-    when daemonizing — the shipped unit runs ``--nodaemon`` under
-    systemd, so fall back to the service manager's MainPID, then a
-    /proc scan for a process whose cmdline names the master dir."""
-    if pidfile:
-        try:
-            pid = int(Path(pidfile).read_text().strip())
-            os.kill(pid, 0)
-            return pid
-        except (OSError, ValueError):
-            pass
+def _pidfile_master_pid(pidfile: str):
+    if not pidfile:
+        return None
+    try:
+        pid = int(Path(pidfile).read_text().strip())
+        os.kill(pid, 0)
+        return pid
+    except (OSError, ValueError):
+        return None
+
+
+def _systemd_master_pid() -> int | None:
     import subprocess
     for unit in ("testorchestrator-buildbot-master.service",):
         for scope in ("--user", ""):
@@ -271,21 +271,40 @@ def _master_pid(pidfile: str) -> int | None:
                     return pid
             except (OSError, ValueError, subprocess.TimeoutExpired):
                 continue
+    return None
+
+
+def _proc_master_pid(master: str) -> int | None:
+    proc = Path("/proc")
+    if not proc.is_dir():
+        return None
+    for p in proc.iterdir():
+        if not p.name.isdigit():
+            continue
+        try:
+            cmd = (p / "cmdline").read_bytes().replace(
+                b"\0", b" ").decode(errors="replace")
+            if "buildbot" in cmd and master in cmd:
+                return int(p.name)
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def _master_pid(pidfile: str) -> int | None:
+    """Resolve the running master pid. twistd only writes its pidfile
+    when daemonizing — the shipped unit runs ``--nodaemon`` under
+    systemd, so fall back to the service manager's MainPID, then a
+    /proc scan for a process whose cmdline names the master dir."""
+    pid = _pidfile_master_pid(pidfile)
+    if pid is not None:
+        return pid
+    pid = _systemd_master_pid()
+    if pid is not None:
+        return pid
     home = settings_mod.get("buildbot_home") or ""
     if home:
-        master = str(Path(home) / "master")
-        proc = Path("/proc")
-        if proc.is_dir():
-            for p in proc.iterdir():
-                if not p.name.isdigit():
-                    continue
-                try:
-                    cmd = (p / "cmdline").read_bytes().replace(
-                        b"\0", b" ").decode(errors="replace")
-                    if "buildbot" in cmd and master in cmd:
-                        return int(p.name)
-                except (OSError, ValueError):
-                    continue
+        return _proc_master_pid(str(Path(home) / "master"))
     return None
 
 

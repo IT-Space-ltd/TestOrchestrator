@@ -99,6 +99,100 @@ def remove_entry(collection: Collection, entry_id: str) -> None:
     collection.content_hash = _content_hash(collection.entries)
 
 
+def _validate_collection_member(suite, item):
+    if suite is None and item is None:
+        raise CollectionError(
+            "a member target no longer exists — repair the "
+            "collection before running it")
+    if item is None:
+        return
+    if not item.selectable:
+        detail = (item.warnings or "").strip()
+        raise CollectionError(
+            f"member {item.path!r} is unavailable — it was "
+            "removed from the source repository or is a "
+            "discovery candidate; repair the collection before "
+            "running it" + (f" ({detail})" if detail else ""))
+    if not (item.kind in ("suite", "collection") or
+            item.framework_project_id):
+        raise CollectionError(
+            f"member {item.path!r} is not dispatchable")
+
+
+def _collection_dispatch_plan(collection):
+    from .execution import DiscoveredItem, Suite
+    entries = sorted(collection.entries, key=lambda e: e.order)
+    if not entries:
+        raise CollectionError("collection has no members")
+    plan = []
+    for entry in entries:
+        suite = db.session.get(Suite, entry.suite_id) \
+            if entry.suite_id else None
+        item = db.session.get(DiscoveredItem, entry.repo_item_id) \
+            if entry.repo_item_id else None
+        _validate_collection_member(suite, item)
+        plan.append((entry, suite, item))
+    return plan
+
+
+def _create_collection_parent(collection, username, base, plan):
+    from . import dispatch as _dispatch
+    # Parent: targetless aggregator. collection_run marker exempts the
+    # exactly-one-target validation inside create_execution; project_id
+    # rides the run_config for the aggregator's scoping.
+    parent_rc = dict(base)
+    parent_rc["collection_run"] = True
+    parent_rc["project_id"] = collection.project_id
+    parent = _dispatch.create_execution(
+        username, role="parent", run_config=parent_rc,
+        extra_snapshot={
+            "collection_sequential": True,
+            "collection_id": collection.id,
+            "collection_name": collection.name,
+            "member_count": len(plan),
+        },
+        trigger_origin="manual", commit=False)
+    parent.collection_id = collection.id
+    return parent
+
+
+def _member_binding(item):
+    if item is not None and item.binding_id:
+        from .execution import GitBinding
+        return db.session.get(GitBinding, item.binding_id)
+    return None
+
+
+def _create_collection_child(collection, parent, username, base, idx,
+                             entry, suite, item):
+    from . import dispatch as _dispatch
+    rc = dict(base)
+    if item is not None:
+        rc["suite_path"] = item.path
+        rc["collection"] = item.kind == "collection"
+    binding = _member_binding(item)
+    child_snap = {
+        "parent_id": parent.id,
+        "collection_id": collection.id,
+        "member_order": entry.order,
+        "unit": {"index": idx, "key": f"member {idx + 1}"},
+    }
+    if idx > 0:
+        # Held until every lower-index sibling is terminal — see
+        # aggregate_parent_runs release logic.
+        child_snap["seq_hold"] = True
+    ex = _dispatch.create_execution(
+        username, suite=suite, binding=binding,
+        source_sha=(binding.last_synced_sha if binding else ""),
+        run_config=rc, source_item=item,
+        role="unit", parent_id=parent.id, unit_index=idx,
+        unit_key=f"member {idx + 1}",
+        extra_snapshot=child_snap,
+        trigger_origin="manual", commit=False)
+    ex.collection_id = collection.id
+    return ex
+
+
 def dispatch_collection(collection, username: str, run_config_base: dict):
     """Run a product collection as ONE logical run through the existing
     pipeline — U1 agreed design: fan-out via unit-run machinery,
@@ -134,81 +228,13 @@ def dispatch_collection(collection, username: str, run_config_base: dict):
     Returns (parent, children). Raises CollectionError before creating
     anything if any member target is missing or non-dispatchable.
     """
-    from . import dispatch as _dispatch
-    from .execution import DiscoveredItem, Suite
-    entries = sorted(collection.entries, key=lambda e: e.order)
-    if not entries:
-        raise CollectionError("collection has no members")
-    plan = []
-    for entry in entries:
-        suite = db.session.get(Suite, entry.suite_id) \
-            if entry.suite_id else None
-        item = db.session.get(DiscoveredItem, entry.repo_item_id) \
-            if entry.repo_item_id else None
-        if suite is None and item is None:
-            raise CollectionError(
-                "a member target no longer exists — repair the "
-                "collection before running it")
-        if item is not None:
-            if not item.selectable:
-                detail = (item.warnings or "").strip()
-                raise CollectionError(
-                    f"member {item.path!r} is unavailable — it was "
-                    "removed from the source repository or is a "
-                    "discovery candidate; repair the collection before "
-                    "running it" + (f" ({detail})" if detail else ""))
-            if not (item.kind in ("suite", "collection") or
-                    item.framework_project_id):
-                raise CollectionError(
-                    f"member {item.path!r} is not dispatchable")
-        plan.append((entry, suite, item))
+    plan = _collection_dispatch_plan(collection)
     base = dict(run_config_base)
-    # Parent: targetless aggregator. collection_run marker exempts the
-    # exactly-one-target validation inside create_execution; project_id
-    # rides the run_config for the aggregator's scoping.
-    parent_rc = dict(base)
-    parent_rc["collection_run"] = True
-    parent_rc["project_id"] = collection.project_id
-    parent = _dispatch.create_execution(
-        username, role="parent", run_config=parent_rc,
-        extra_snapshot={
-            "collection_sequential": True,
-            "collection_id": collection.id,
-            "collection_name": collection.name,
-            "member_count": len(plan),
-        },
-        trigger_origin="manual", commit=False)
-    parent.collection_id = collection.id
+    parent = _create_collection_parent(collection, username, base, plan)
     children = []
     for idx, (entry, suite, item) in enumerate(plan):
-        rc = dict(base)
-        binding = None
-        if item is not None:
-            rc["suite_path"] = item.path
-            rc["collection"] = item.kind == "collection"
-            if item.binding_id:
-                from .execution import GitBinding
-                binding = db.session.get(GitBinding, item.binding_id)
-        child_snap = {
-            "parent_id": parent.id,
-            "collection_id": collection.id,
-            "member_order": entry.order,
-            "unit": {"index": idx, "key": f"member {idx + 1}"},
-        }
-        if idx > 0:
-            # Held until every lower-index sibling is terminal — see
-            # aggregate_parent_runs release logic.
-            child_snap["seq_hold"] = True
-        ex = _dispatch.create_execution(
-            username, suite=suite, binding=binding,
-            source_sha=(binding.last_synced_sha if binding else ""),
-            run_config=rc, source_item=item,
-            role="unit", parent_id=parent.id, unit_index=idx,
-            unit_key=f"member {idx + 1}",
-            extra_snapshot=child_snap,
-            trigger_origin="manual", commit=False)
-        ex.collection_id = collection.id
-        children.append(ex)
+        children.append(_create_collection_child(
+            collection, parent, username, base, idx, entry, suite, item))
     parent.unit_count = len(children)
     db.session.commit()
     return parent, children

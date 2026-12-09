@@ -16,21 +16,99 @@ KW = ("Feature:", BACKGROUND, "Scenario Outline:",
       "Scenario Template:", "Scenario:", "Examples:", "Rule:")
 
 
+class _FeatureState:
+    def __init__(self, rel):
+        self.out = {"title": "", "tags": [], "scenarios": [], "warnings": []}
+        self.pending_tags = []
+        self.pending_step_tags = []
+        self.current = None
+        self.seen_step = False
+        self.localized = set()
+        self.rel = rel
+
+    def add_tags(self, line):
+        tokens = [t.lstrip("@") for t in line.split() if t.startswith("@")]
+        if self.current is None and not self.out["scenarios"] and \
+                not self.out["title"]:
+            self.pending_tags += tokens
+        else:
+            self.pending_step_tags += tokens
+
+    def start_scenario(self, line, keyword, line_no):
+        self.current = {
+            "name": line.split(":", 1)[1].strip(),
+            "line": line_no,
+            "kind": "scenario",
+            "outline": "Outline" in keyword or "Template" in keyword,
+            "tags": self.pending_tags + self.pending_step_tags,
+            "examples": 0,
+        }
+        self.pending_tags, self.pending_step_tags = [], []
+        self.out["scenarios"].append(self.current)
+
+    def scenario_keyword(self, line, line_no):
+        for keyword in ("Scenario Outline:", "Scenario Template:",
+                        "Scenario:", BACKGROUND):
+            if not line.startswith(keyword):
+                continue
+            if keyword == BACKGROUND:
+                self.current = None
+                self.pending_step_tags = []
+            else:
+                self.start_scenario(line, keyword, line_no)
+            return True
+        return False
+
+    def examples(self, line_no):
+        if self.current is not None and self.current["outline"]:
+            self.current["examples"] += 1
+        else:
+            self.out["warnings"].append(
+                f"{self.rel}:{line_no}: Examples: outside a "
+                "scenario outline")
+
+    def plain_line(self, line):
+        if re.match(r"^(Given|When|Then|And|But)\b", line):
+            self.seen_step = True
+            return
+        if re.match(r"^[\|\-#\s\*]", line):
+            return
+        if line and not self.seen_step and self.out["title"] == "" and \
+                not any(line.startswith(k) for k in KW):
+            # looks like non-English keywords or free text
+            self.localized.add(line.split()[0] if line else "")
+
+    def feature(self, line):
+        self.out["title"] = line.split(":", 1)[1].strip()
+        self.out["tags"] += self.pending_tags
+        self.pending_tags = []
+
+    def rule(self, line_no):
+        self.out["warnings"].append(
+            f"{self.rel}:{line_no}: Rule: not supported — scenarios "
+            "still listed but rule grouping ignored")
+
+
+def _parse_content_line(state, line, line_no):
+    if line.startswith("@"):
+        state.add_tags(line)
+    elif line.startswith("Feature:"):
+        state.feature(line)
+    elif line.startswith("Rule:"):
+        state.rule(line_no)
+    elif line.startswith("Examples:"):
+        state.examples(line_no)
+    elif not state.scenario_keyword(line, line_no):
+        state.plain_line(line)
+
+
 def parse_feature(text, rel=""):
     """Return dict {title, tags, scenarios:[{name, line, kind,
     tags, outline, examples:int}], warnings:[]}."""
-    out = {"title": "", "tags": [], "scenarios": [], "warnings": []}
-    pending_tags, pending_step_tags = [], []
-    cur = None
-    seen_step = False
+    state = _FeatureState(rel)
     in_doc = False
-    localized = set()
-    lines = text.splitlines()
-    i = 0
-    while i < len(lines):
-        raw = lines[i]
+    for line_no, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
-        i += 1
         if in_doc:
             if line.startswith(('"""', "```")):
                 in_doc = False
@@ -38,64 +116,11 @@ def parse_feature(text, rel=""):
         if line.startswith(('"""', "```")):
             in_doc = True
             continue
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("@"):
-            toks = [t.lstrip("@") for t in line.split()
-                    if t.startswith("@")]
-            if cur is None and not out["scenarios"] and \
-                    not out["title"]:
-                pending_tags += toks
-            else:
-                pending_step_tags += toks
-            continue
-        if line.startswith("Feature:"):
-            out["title"] = line.split(":", 1)[1].strip()
-            out["tags"] += pending_tags
-            pending_tags = []
-            continue
-        if line.startswith("Rule:"):
-            out["warnings"].append(
-                f"{rel}:{i}: Rule: not supported — scenarios "
-                "still listed but rule grouping ignored")
-            continue
-        for kw in ("Scenario Outline:", "Scenario Template:",
-                   "Scenario:", BACKGROUND):
-            if line.startswith(kw):
-                if kw == BACKGROUND:
-                    cur = None
-                    pending_step_tags = []
-                    continue
-                cur = {
-                    "name": line.split(":", 1)[1].strip(),
-                    "line": i,
-                    "kind": "scenario",
-                    "outline": "Outline" in kw or "Template" in kw,
-                    "tags": pending_tags + pending_step_tags,
-                    "examples": 0,
-                }
-                pending_tags, pending_step_tags = [], []
-                out["scenarios"].append(cur)
-                break
-        else:
-            if line.startswith("Examples:"):
-                if cur is not None and cur["outline"]:
-                    cur["examples"] += 1
-                else:
-                    out["warnings"].append(
-                        f"{rel}:{i}: Examples: outside a "
-                        "scenario outline")
-            elif re.match(r"^(Given|When|Then|And|But)\b", line):
-                seen_step = True
-            elif re.match(r"^[\|\-#\s\*]", line):
-                pass            # example/data tables, comments
-            elif line and not seen_step and out["title"] == "" and \
-                    not any(line.startswith(k) for k in KW):
-                # looks like non-English keywords or free text
-                localized.add(line.split()[0] if line else "")
-    if localized:
-        out["warnings"].append(
-            f"{rel}: unrecognised keywords {sorted(localized)[:4]} — "
+        if line and not line.startswith("#"):
+            _parse_content_line(state, line, line_no)
+    if state.localized:
+        state.out["warnings"].append(
+            f"{rel}: unrecognised keywords {sorted(state.localized)[:4]} — "
             "localized Gherkin is not supported; inventory may be "
             "partial")
-    return out
+    return state.out

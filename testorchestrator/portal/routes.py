@@ -338,6 +338,97 @@ def _release_category(total, counts, pending):
     return "not_ready"
 
 
+def _active_report_definition():
+    definition_id = (request.args.get("definition_id") or "").strip()
+    if not definition_id:
+        return None
+    candidate = db.session.get(ReportDefinition, definition_id)
+    if candidate is not None and _report_definition_visible(
+            candidate, current_user):
+        return candidate
+    return None
+
+
+def _comparison_filter_rows(filters_a, filters_b, report_type):
+    rows_a = [{"key": key, "value": value}
+              for key, value in
+              (filters_a if report_type == "comparison" else {}).items()]
+    rows_b = [{"key": key, "value": value}
+              for key, value in
+              (filters_b if report_type == "comparison" else {}).items()]
+    if report_type == "comparison":
+        rows_a.append({"key": "", "value": ""})
+        rows_b.append({"key": "", "value": ""})
+    return rows_a, rows_b
+
+
+def _report_definition_config(report_type, filters, filters_a, filters_b,
+                              report):
+    if report_type == "comparison":
+        config = {"report_type": report_type,
+                  "filters": filters_a, "filters_b": filters_b}
+    elif report_type == "custom":
+        config = {"report_type": report_type, "filters": filters,
+                  "builder_sections": report.get("selected_sections", [])}
+    else:
+        config = {"report_type": report_type, "filters": filters}
+    return json.dumps(config, sort_keys=True)
+
+
+def _runner_allowed_projects(runner):
+    try:
+        return set(json.loads(runner.allowed_projects or "[]"))
+    except (TypeError, ValueError):
+        return set()
+
+
+def _visible_runners(visible_ids):
+    from ..execution import Runner
+    if not visible_ids:
+        return []
+    return [runner for runner in Runner.query.all()
+            if not _runner_allowed_projects(runner) or
+            _runner_allowed_projects(runner).intersection(visible_ids)]
+
+
+def _visible_runtimes(visible_ids):
+    runtimes = []
+    for runtime in RuntimeConnection.query.all():
+        try:
+            allowed = set(json.loads(runtime.allowed_projects or "[]"))
+        except (TypeError, ValueError):
+            allowed = set()
+        if not allowed or allowed.intersection(visible_ids):
+            runtimes.append(runtime)
+    return runtimes
+
+
+def _visible_collection_options(visible_ids, encode_key):
+    collections = []
+    for item in DiscoveredItem.query.filter_by(kind="collection").all():
+        if item.project_id in visible_ids:
+            collections.append({
+                "value": encode_key(item.binding_id, item.path),
+                "name": item.name or item.path,
+                "path": item.path,
+                "framework": item.framework or "unknown",
+            })
+    return collections
+
+
+def _visible_report_definition_groups():
+    visible = [definition for definition in ReportDefinition.query.all()
+               if _report_definition_visible(definition, current_user)]
+    mine = sorted((definition for definition in visible
+                   if definition.owner_username == current_user.username),
+                  key=lambda definition: definition.name.lower())
+    shared = sorted((definition for definition in visible
+                     if definition.scope == "shared" and
+                     definition.owner_username != current_user.username),
+                    key=lambda definition: definition.name.lower())
+    return mine, shared
+
+
 @portal_bp.route("/reports")
 @login_required
 def reports():
@@ -354,13 +445,7 @@ def reports():
     bundle = _compute_report(report_type, filters, request.args)
     report, csv_body, csv_name, figs = bundle.report, bundle.csv_body, bundle.csv_name, bundle.figs
     filters_a, filters_b, cmp_dropped = bundle.filters_a, bundle.filters_b, bundle.cmp_dropped
-    active_definition = None
-    active_definition_id = (request.args.get("definition_id") or "").strip()
-    if active_definition_id:
-        candidate = db.session.get(ReportDefinition, active_definition_id)
-        if candidate is not None and _report_definition_visible(
-                candidate, current_user):
-            active_definition = candidate
+    active_definition = _active_report_definition()
     if request.args.get("format") == "csv":
         record_audit(current_user.username, REPORT_EXPORT,
                      f"{report_type}-csv rows={len(report['rows'])} "
@@ -372,61 +457,17 @@ def reports():
             csv_body, mimetype=TEXT_CSV,
             headers={"Content-Disposition":
                      f"attachment; filename={csv_name}"})
-    comparison_rows_a = [{"key": k, "value": v}
-                         for k, v in (filters_a if report_type == "comparison" else {}).items()]
-    comparison_rows_b = [{"key": k, "value": v}
-                         for k, v in (filters_b if report_type == "comparison" else {}).items()]
-    if report_type == "comparison":
-        comparison_rows_a.append({"key": "", "value": ""})
-        comparison_rows_b.append({"key": "", "value": ""})
-    if report_type == "comparison":
-        definition_config = {"report_type": report_type,
-                             "filters": filters_a, "filters_b": filters_b}
-    elif report_type == "custom":
-        definition_config = {"report_type": report_type, "filters": filters,
-                             "builder_sections": report.get("selected_sections", [])}
-    else:
-        definition_config = {"report_type": report_type, "filters": filters}
-    definition_config_json = json.dumps(definition_config, sort_keys=True)
-    ids = set(visible_project_ids(current_user))
-    from ..execution import Runner
-    visible_runners = []
-    if ids:
-        for runner in Runner.query.all():
-            try:
-                allowed = set(json.loads(runner.allowed_projects or "[]"))
-            except (TypeError, ValueError):
-                allowed = set()
-            if not allowed or allowed.intersection(ids):
-                visible_runners.append(runner)
-    visible_runtimes = []
-    for runtime in RuntimeConnection.query.all():
-        try:
-            allowed = set(json.loads(runtime.allowed_projects or "[]"))
-        except (TypeError, ValueError):
-            allowed = set()
-        if not allowed or allowed.intersection(ids):
-            visible_runtimes.append(runtime)
-    collections = []
-    for item in DiscoveredItem.query.filter_by(kind="collection").all():
-        if item.project_id in ids:
-            collections.append({
-                "value": collection_key_encode(item.binding_id, item.path),
-                "name": item.name or item.path,
-                "path": item.path,
-                "framework": item.framework or "unknown",
-            })
-    visible_definitions = [rd for rd in ReportDefinition.query.all()
-                           if _report_definition_visible(rd, current_user)]
-    my_report_definitions = sorted(
-        (rd for rd in visible_definitions
-         if rd.owner_username == current_user.username),
-        key=lambda rd: rd.name.lower())
-    shared_report_definitions = sorted(
-        (rd for rd in visible_definitions
-         if rd.scope == "shared" and
-         rd.owner_username != current_user.username),
-        key=lambda rd: rd.name.lower())
+    comparison_rows_a, comparison_rows_b = _comparison_filter_rows(
+        filters_a, filters_b, report_type)
+    definition_config_json = _report_definition_config(
+        report_type, filters, filters_a, filters_b, report)
+    visible_ids = set(visible_project_ids(current_user))
+    visible_runners = _visible_runners(visible_ids)
+    visible_runtimes = _visible_runtimes(visible_ids)
+    collections = _visible_collection_options(visible_ids,
+                                              collection_key_encode)
+    my_report_definitions, shared_report_definitions = \
+        _visible_report_definition_groups()
     from ..reporting.builder import builder_section_options
     return render_template(
         "portal/reports.html", report=report, report_type=report_type,
@@ -436,29 +477,32 @@ def reports():
         comparison_rows_a=comparison_rows_a,
         comparison_rows_b=comparison_rows_b,
         comparison_dropped=cmp_dropped,
-        projects=sorted((p for p in Project.query.all() if p.id in ids),
-                        key=lambda p: p.name.lower()),
-        states=[s.value for s in ExecutionState],
-        outcomes=[o.value for o in Outcome],
-        suites=sorted((su for su in Suite.query.all()
-                       if su.project_id in ids),
-                      key=lambda su: su.name.lower()),
-        runners=sorted(visible_runners, key=lambda r: r.name.lower()),
-        runtimes=sorted(visible_runtimes, key=lambda r: r.name.lower()),
-        plans=sorted((pl for pl in Plan.query.all() if pl.project_id in ids),
-                     key=lambda pl: pl.name.lower()),
+        projects=sorted((project for project in Project.query.all()
+                         if project.id in visible_ids),
+                        key=lambda project: project.name.lower()),
+        states=[state.value for state in ExecutionState],
+        outcomes=[outcome.value for outcome in Outcome],
+        suites=sorted((suite for suite in Suite.query.all()
+                       if suite.project_id in visible_ids),
+                      key=lambda suite: suite.name.lower()),
+        runners=sorted(visible_runners, key=lambda runner: runner.name.lower()),
+        runtimes=sorted(visible_runtimes,
+                        key=lambda runtime: runtime.name.lower()),
+        plans=sorted((plan for plan in Plan.query.all()
+                      if plan.project_id in visible_ids),
+                     key=lambda plan: plan.name.lower()),
         collections=sorted(collections,
                            key=lambda item: item["name"].lower()),
-        schedules=sorted((sc for sc in Schedule.query.all()
-                          if sc.project_id in ids),
-                         key=lambda sc: sc.name.lower()),
+        schedules=sorted((schedule for schedule in Schedule.query.all()
+                          if schedule.project_id in visible_ids),
+                         key=lambda schedule: schedule.name.lower()),
         frameworks=FRAMEWORK_CHOICES,
         framework_projects=sorted((fp for fp in FrameworkProject.query.all()
-                                   if fp.project_id in ids),
+                                   if fp.project_id in visible_ids),
                                   key=lambda fp: fp.name.lower()),
-        releases=sorted((rel for rel in Release.query.all()
-                         if rel.project_id in ids),
-                        key=lambda rel: rel.name.lower()),
+        releases=sorted((release for release in Release.query.all()
+                         if release.project_id in visible_ids),
+                        key=lambda release: release.name.lower()),
         saved_filters=SavedReportFilter.query.filter_by(
             username=current_user.username).order_by(
                 SavedReportFilter.name).all(),
@@ -1382,48 +1426,10 @@ def edit_project(project_id):
     return redirect(url_for("portal.projects"))
 
 
-@portal_bp.route("/projects/<project_id>")
-@login_required
-def project_detail(project_id):
-    project = _project_or_404(project_id)
-    _bind_aw = session.pop("_bind_aw", None)
-    _bind_rw = session.pop("_bind_rw", None)
-    _bind_err = session.pop("_bind_err", None)
-    if _bind_err:
-        flash(f"Binding not saved — {_bind_err}", "error")
-    can_edit = current_user.role.value in ("admin", "test_manager")
-    can_run = current_user.role.value in ("admin", "test_manager", "tester")
-    suite_form = SuiteForm()
-    # Case choices mirror create_suite's selection: the project's first
-    # binding's synced worktree (read-only listing, never executed).
-    first_binding = GitBinding.query.filter_by(project_id=project.id).first()
-    cases = gitsync.list_test_cases(first_binding) if first_binding else []
-    suite_form.case_refs.choices = [(c, c) for c in cases]
-    schedule_form = ScheduleForm()
-    # repository definitions first (binding · kind · path), then
-    # legacy App suites explicitly labelled.
-    repo_defs = DiscoveredItem.query.join(GitBinding).filter(
-        GitBinding.project_id == project.id,
-        DiscoveredItem.kind.in_(("suite", "collection"))).all()
-    bind_names = {b.id: b.name for b in GitBinding.query.filter_by(
-        project_id=project.id)}
-
-    # ---- Test tab: read-only Git-discovered cases + suites/collections
-    test_subtab = request.args.get("subtab") or "tree"
-    test_repo = request.args.get("repo") or ""
-    test_q = (request.args.get("q") or "").strip().lower()
-    bindings_nav = GitBinding.query.filter_by(
-        project_id=project.id).order_by(GitBinding.name).all()
-    case_defs = DiscoveredItem.query.join(GitBinding).filter(
-        GitBinding.project_id == project.id,
-        DiscoveredItem.kind == "case").all()
-    # per-case execution stats from parsed results (documented mapping;
-    # unavailable metadata left as None -> rendered as —). Aggregate in
-    # SQL: a project with hundreds of thousands of result rows must not
-    # hydrate them all into ORM objects for one overview page.
+def _project_case_statistics(project):
     from ..execution import TestResult, Execution, CaseStatus
     from sqlalchemy import case, func
-    res_rows = (db.session.query(
+    rows = (db.session.query(
         TestResult.case_name,
         func.count(func.distinct(TestResult.execution_id)),
         func.sum(func.coalesce(TestResult.duration_s, 0.0)),
@@ -1433,199 +1439,286 @@ def project_detail(project_id):
         .join(Execution, TestResult.execution_id == Execution.id)
         .filter(Execution.project_id == project.id)
         .group_by(TestResult.case_name).all())
-    stats = {
-        name: {"n": int(n or 0), "dur": float(dur or 0.0),
-               "fail": int(fail or 0), "last": last}
-        for name, n, dur, fail, last in res_rows
+    return {
+        name: {"n": int(count or 0), "dur": float(duration or 0.0),
+               "fail": int(failures or 0), "last": last}
+        for name, count, duration, failures, last in rows
     }
-    def _cstats(name):
-        s = stats.get(name)
-        if not s:
-            return None
-        n = int(s["n"])
-        return {"execs": n,
-                "avg_dur": round(s["dur"] / n, 1) if n else None,
-                "flakiness": round(100.0 * s["fail"] /
-                                   (s["fail"] + max(0, n - s["fail"]))
-                                   if n else 0.0, 1),
-                "last": s["last"]}
-    def _in_repo(i):
-        return (not test_repo) or i.binding_id == test_repo
-    def _in_q(i):
-        return (not test_q) or test_q in (i.name or "").lower() \
-            or test_q in (i.path or "").lower()
+
+
+def _case_statistics(stats, name):
+    stat = stats.get(name)
+    if not stat:
+        return None
+    count = int(stat["n"])
+    return {"execs": count,
+            "avg_dur": round(stat["dur"] / count, 1) if count else None,
+            "flakiness": round(100.0 * stat["fail"] /
+                               (stat["fail"] + max(0, count - stat["fail"]))
+                               if count else 0.0, 1),
+            "last": stat["last"]}
+
+
+def _suite_execution_summary(project):
+    from ..execution import Execution
+    summary = {}
+    for suite in project.suites:
+        execution = (Execution.query.filter_by(
+            project_id=project.id, suite_id=suite.id)
+            .order_by(Execution.finished_at.desc()).first())
+        counts = {"passed": 0, "failed": 0, "error": 0,
+                  "incomplete": 0, "skipped": 0}
+        if execution:
+            for result in execution.results:
+                key = result.status.value if hasattr(result.status, "value") \
+                    else str(result.status)
+                counts[key] = counts.get(key, 0) + 1
+        summary[suite.id] = {"ex": execution, "cnt": counts}
+    return summary
+
+
+def _project_test_context(project, bind_names):
     from .testtree import build_tree, rollup_last_results
-    _all_items = DiscoveredItem.query.join(GitBinding).filter(
+    from ..execution import Execution
+    test_subtab = request.args.get("subtab") or "tree"
+    test_repo = request.args.get("repo") or ""
+    test_q = (request.args.get("q") or "").strip().lower()
+    bindings_nav = GitBinding.query.filter_by(
+        project_id=project.id).order_by(GitBinding.name).all()
+    case_defs = DiscoveredItem.query.join(GitBinding).filter(
+        GitBinding.project_id == project.id,
+        DiscoveredItem.kind == "case").all()
+    repo_defs = DiscoveredItem.query.join(GitBinding).filter(
+        GitBinding.project_id == project.id,
+        DiscoveredItem.kind.in_(("suite", "collection"))).all()
+    stats = _project_case_statistics(project)
+
+    def in_repo(item):
+        return (not test_repo) or item.binding_id == test_repo
+
+    def in_query(item):
+        return ((not test_q) or test_q in (item.name or "").lower()
+                or test_q in (item.path or "").lower())
+
+    all_items = DiscoveredItem.query.join(GitBinding).filter(
         GitBinding.project_id == project.id).all()
-    test_tree = build_tree(_all_items,
+    test_tree = build_tree(all_items,
                            rollup_last_results(db, Execution, project.id))
-    test_cases = [{"item": i, "stats": _cstats(i.name),
-                   "repo": bind_names.get(i.binding_id, "?")}
-                  for i in case_defs if _in_repo(i) and _in_q(i)]
-    test_suites = [i for i in repo_defs
-                   if i.kind == "suite" and _in_repo(i) and _in_q(i)]
-    test_colls = [i for i in repo_defs
-                  if i.kind == "collection" and _in_repo(i) and _in_q(i)]
-    # app-side suite last-execution + outcome summary (P/F/E/I/S)
-    from ..execution import Execution as _Ex
-    suite_exec = {}
-    for s in project.suites:
-        ex = (_Ex.query.filter_by(project_id=project.id, suite_id=s.id)
-              .order_by(_Ex.finished_at.desc()).first())
-        cnt = {"passed": 0, "failed": 0, "error": 0,
-               "incomplete": 0, "skipped": 0}
-        if ex:
-            for r in ex.results:
-                k = r.status.value if hasattr(r.status, "value") \
-                    else str(r.status)
-                cnt[k] = cnt.get(k, 0) + 1
-        suite_exec[s.id] = {"ex": ex, "cnt": cnt}
-    repo_targets = [
-        {"v": f"REPO{d.id}",
-         "l": f"{d.name or d.path.split('/')[-1].rsplit('.', 1)[0]} "
-             f"({d.kind}) · {bind_names.get(d.binding_id, '?')} · "
-             f"{d.path}",
-         "fw": d.framework or "katalon",
-         "kind": d.kind,
-         "sel": bool(d.selectable),
-         "members": json.loads(d.members_json or "[]"),
-         "runmode": next((t[8:] for t in (d.tags or "").split(";")
-                          if t.startswith("runmode:")), "")}
-        for d in repo_defs]
-    from ..execution import Plan as _Plan
+    return {
+        "test_subtab": test_subtab, "test_repo": test_repo,
+        "test_q": test_q, "test_tree": test_tree,
+        "bindings_nav": bindings_nav,
+        "test_cases": [{"item": item,
+                        "stats": _case_statistics(stats, item.name),
+                        "repo": bind_names.get(item.binding_id, "?")}
+                       for item in case_defs
+                       if in_repo(item) and in_query(item)],
+        "test_suites": [item for item in repo_defs
+                        if item.kind == "suite" and in_repo(item)
+                        and in_query(item)],
+        "test_colls": [item for item in repo_defs
+                       if item.kind == "collection" and in_repo(item)
+                       and in_query(item)],
+        "suite_exec": _suite_execution_summary(project),
+        "repo_defs": repo_defs,
+    }
+
+
+def _repo_target_options(repo_defs, bind_names):
+    return [
+        {"v": f"{REPO}{item.id}",
+         "l": f"{item.name or item.path.split('/')[-1].rsplit('.', 1)[0]} "
+             f"({item.kind}) · {bind_names.get(item.binding_id, '?')} · "
+             f"{item.path}",
+         "fw": item.framework or "katalon",
+         "kind": item.kind,
+         "sel": bool(item.selectable),
+         "members": json.loads(item.members_json or "[]"),
+         "runmode": next((tag[8:] for tag in (item.tags or "").split(";")
+                          if tag.startswith("runmode:")), "")}
+        for item in repo_defs]
+
+
+def _project_schedule_form(project, repo_defs, bind_names):
+    from ..execution import Plan, Runner, RuntimeConnection
+    schedule_form = ScheduleForm()
     schedule_form.target_id.choices = (
-        [(f"REPO{d.id}", f"{bind_names.get(d.binding_id, '?')} · "
-          f"{d.kind} · {d.path}") for d in repo_defs] +
-        [(f"app:{s.id}", f"app-side suite · {s.name}")
-         for s in project.suites] +
-        [(f"PLAN{pl.id}", f"plan · {pl.name}")
-         for pl in _Plan.query.filter_by(project_id=project.id).all()])
+        [(f"{REPO}{item.id}", f"{bind_names.get(item.binding_id, '?')} · "
+          f"{item.kind} · {item.path}") for item in repo_defs] +
+        [(f"app:{suite.id}", f"app-side suite · {suite.name}")
+         for suite in project.suites] +
+        [(f"{PLAN}{plan.id}", f"plan · {plan.name}")
+         for plan in Plan.query.filter_by(project_id=project.id).all()])
     schedule_form.framework.choices = _schedule_fw_choices(project)
-    from ..execution import Runner, RuntimeConnection
-    _runners = [x for x in Runner.query.filter_by(enabled=True).all()
-                if not x.draining]
+    runners = [runner for runner in
+               Runner.query.filter_by(enabled=True).all()
+               if not runner.draining]
     schedule_form.runner_id.choices = [
         ("", "Auto — first eligible")] + [
-        (x.id, f"{x.name} ({x.os_arch or 'unknown os'})")
-        for x in _runners]
+        (runner.id, f"{runner.name} ({runner.os_arch or 'unknown os'})")
+        for runner in runners]
     schedule_form.runtime_id.choices = [
         ("", "Auto — compatible on runner")] + [
-        (x.id, f"{x.name} ({x.detected_version or 'unknown ver'})")
-        for x in RuntimeConnection.query.filter_by(enabled=True).all()]
-    _qs = Execution.query.filter_by(project_id=project.id)
-    _since = request.args.get("since", "")
-    if _since:
-        from datetime import datetime as _dt, timezone as _tz
-        from ..dbcompat import datetime_bound as _db
-        _qs = _qs.filter(Execution.created_at >= _db(_dt.fromisoformat(
-            _since).replace(tzinfo=_tz.utc)))
-    _n = _qs.count()
+        (runtime.id,
+         f"{runtime.name} ({runtime.detected_version or 'unknown ver'})")
+        for runtime in RuntimeConnection.query.filter_by(enabled=True).all()]
+    return schedule_form
+
+
+def _project_dashboard_summary(project):
+    from ..execution import Execution
+    from sqlalchemy import func
+    query = Execution.query.filter_by(project_id=project.id)
+    since = request.args.get("since", "")
+    if since:
+        from datetime import datetime as datetime_class, timezone
+        from ..dbcompat import datetime_bound
+        query = query.filter(Execution.created_at >= datetime_bound(
+            datetime_class.fromisoformat(since).replace(
+                tzinfo=timezone.utc)))
     outcome_counts = dict(
-        _qs.filter(Execution.finished_at.isnot(None))
+        query.filter(Execution.finished_at.isnot(None))
         .with_entities(Execution.outcome, func.count(Execution.id))
         .group_by(Execution.outcome).all())
-    _done_count = sum(outcome_counts.values())
-    _pass = int(outcome_counts.get(Outcome.PASSED, 0))
-    _rate = round(100 * _pass / _done_count) if _done_count else 0
-    dash = {"count": _n, "passed": _pass,
+    done_count = sum(outcome_counts.values())
+    passed = int(outcome_counts.get(Outcome.PASSED, 0))
+    dash = {"count": query.count(), "passed": passed,
             "failed": int(outcome_counts.get(Outcome.FAILED, 0)),
-            "running": _qs.filter(Execution.started_at.isnot(None),
-                                  Execution.finished_at.is_(None)).count(),
-            "queued": _qs.filter(Execution.started_at.is_(None)).count(),
-            "rate": _rate, "since": _since,
-            "trend": _dash_trend(_qs),
+            "running": query.filter(Execution.started_at.isnot(None),
+                                    Execution.finished_at.is_(None)).count(),
+            "queued": query.filter(Execution.started_at.is_(None)).count(),
+            "rate": round(100 * passed / done_count) if done_count else 0,
+            "since": since, "trend": _dash_trend(query),
             "pub_pending": OutboxEvent.query.filter_by(
                 status="pending").count(),
             "pub_failed": OutboxEvent.query.filter_by(
                 status="failed").count(),
-            "recent": _qs.order_by(
+            "recent": query.order_by(
                 Execution.created_at.desc()).limit(8).all()}
     dash["trend_peak"] = max(
-        (d["passed"] + d["failed"] for d in dash["trend"]),
-        default=0)
-    # per-release testing progress: latest outcome per scoped target
-    # (path+kind+binding+config), not all history.
-    progress = {}
-    rel_summary = {}
-    for rel in project.releases:
-        items = ReleaseItem.query.filter_by(
-            release_id=rel.id).all()
+        (day["passed"] + day["failed"] for day in dash["trend"]), default=0)
+    return dash
+
+
+def _latest_release_executions(release_id):
+    from ..execution import Execution
+    runs = list(Execution.query.filter_by(release_id=release_id)
+                .order_by(Execution.created_at.desc()))
+    latest = {}
+    for execution in runs:
+        target = execution.snapshot().get("source_target", {})
+        key = (target.get("path", ""), target.get("kind", ""),
+               target.get("binding_id", ""))
+        if key not in latest:
+            latest[key] = execution
+    return runs, latest
+
+
+def _release_item_execution(item, latest):
+    source = (db.session.get(DiscoveredItem, item.source_item_id)
+              if item.source_item_id else None)
+    key = (item.path, item.kind, source.binding_id if source else "")
+    execution = latest.get(key) or next(
+        (candidate for (path, _kind, _binding), candidate in latest.items()
+         if path == item.path), None)
+    return source, execution
+
+
+def _accumulate_release_counts(counts, item, latest):
+    source, execution = _release_item_execution(item, latest)
+    if source is None and item.source_item_id:
+        counts["unavailable"] += 1
+    elif execution is None:
+        counts["unexecuted"] += 1
+    elif execution.finished_at:
+        counts["passed" if execution.outcome.value == "passed"
+               else "failed"] += 1
+    elif execution.started_at:
+        counts["running"] += 1
+    else:
+        counts["queued"] += 1
+
+
+def _release_progress_context(project):
+    progress, rel_summary = {}, {}
+    for release in project.releases:
+        items = ReleaseItem.query.filter_by(release_id=release.id).all()
         counts = {"passed": 0, "failed": 0, "running": 0,
                   "queued": 0, "cancelled": 0, "unexecuted": 0,
                   "unavailable": 0}
-        latest = {}
-        _runs = list(Execution.query.filter_by(release_id=rel.id)
-                   .order_by(Execution.created_at.desc()))
-        for e in _runs:
-            st = e.snapshot().get("source_target", {})
-            key = (st.get("path", ""), st.get("kind", ""),
-                   st.get("binding_id", ""))
-            if key not in latest:
-                latest[key] = e
-        for it in items:
-            src = (db.session.get(DiscoveredItem, it.source_item_id)
-                   if it.source_item_id else None)
-            key = (it.path, it.kind,
-                   src.binding_id if src else "")
-            if src is None and it.source_item_id:
-                counts["unavailable"] += 1
-                continue
-            e = latest.get(key) or next(
-                (e for (p, _k, _b), e in latest.items()
-                 if p == it.path), None)
-            if e is None:
-                counts["unexecuted"] += 1
-            elif e.finished_at:
-                counts["passed" if e.outcome.value == "passed"
-                        else "failed"] += 1
-            elif e.started_at:
-                counts["running"] += 1
-            else:
-                counts["queued"] += 1
-        progress[rel.id] = counts
-        # TestOps-style readiness: empty (no cases), ready (all passed,
-        # none pending/failed), not_ready (failures or in-flight).
-        tot = sum(counts.values())
+        runs, latest = _latest_release_executions(release.id)
+        for item in items:
+            _accumulate_release_counts(counts, item, latest)
+        progress[release.id] = counts
+        total = sum(counts.values())
         pending = (counts.get("failed", 0) + counts.get("running", 0)
                    + counts.get("queued", 0))
-        dur = sum((e.finished_at - e.started_at).total_seconds()
-                  for e in _runs if e.started_at and e.finished_at)
-        rel_summary[rel.id] = {
-            "category": _release_category(tot, counts, pending),
-            "test_cases": tot, "test_runs": len(_runs),
-            "duration_s": int(dur),
+        duration = sum((execution.finished_at -
+                        execution.started_at).total_seconds()
+                       for execution in runs
+                       if execution.started_at and execution.finished_at)
+        rel_summary[release.id] = {
+            "category": _release_category(total, counts, pending),
+            "test_cases": total, "test_runs": len(runs),
+            "duration_s": int(duration),
             "failed": counts.get("failed", 0), "counts": counts,
         }
-    # Dashboard release overview: active releases (draft+in_progress),
-    # dated timeline + undated list — "current state", not
-    # date-filtered.
-    active = [rel for rel in project.releases
-              if rel.status in ("draft", "in_progress")]
-    dated_active = [rel for rel in active if rel.start_date]
-    undated_active = [rel for rel in active if not rel.start_date]
-    from datetime import timezone as _tz, datetime as _dt
-    _today = _dt.now(_tz.utc).date()
-    overdue_active = [rel for rel in active
-                      if rel.end_date and rel.end_date < _today]
-    tlo = (min((rel.start_date for rel in dated_active))
-           if dated_active else None)
-    thi = (max((rel.end_date or _today for rel in dated_active))
-           if dated_active else None)
+    return progress, rel_summary
+
+
+def _release_overview_context(project):
+    active = [release for release in project.releases
+              if release.status in ("draft", "in_progress")]
+    dated_active = [release for release in active if release.start_date]
+    undated_active = [release for release in active if not release.start_date]
+    from datetime import timezone, datetime as datetime_class
+    today = datetime_class.now(timezone.utc).date()
+    overdue_active = [release for release in active
+                      if release.end_date and release.end_date < today]
+    timeline_low = (min((release.start_date for release in dated_active))
+                    if dated_active else None)
+    timeline_high = (max((release.end_date or today
+                          for release in dated_active))
+                     if dated_active else None)
+    return active, dated_active, undated_active, overdue_active, \
+        timeline_low, timeline_high
+
+@portal_bp.route("/projects/<project_id>")
+@login_required
+def project_detail(project_id):
+    project = _project_or_404(project_id)
+    bind_aw = session.pop("_bind_aw", None)
+    bind_rw = session.pop("_bind_rw", None)
+    bind_err = session.pop("_bind_err", None)
+    if bind_err:
+        flash(f"Binding not saved — {bind_err}", "error")
+    can_edit = current_user.role.value in ("admin", "test_manager")
+    can_run = current_user.role.value in ("admin", "test_manager", "tester")
+    suite_form = SuiteForm()
+    first_binding = GitBinding.query.filter_by(project_id=project.id).first()
+    cases = gitsync.list_test_cases(first_binding) if first_binding else []
+    suite_form.case_refs.choices = [(case, case) for case in cases]
+    bind_names = {binding.id: binding.name for binding in
+                  GitBinding.query.filter_by(project_id=project.id)}
+    test_ctx = _project_test_context(project, bind_names)
+    repo_defs = test_ctx.pop("repo_defs")
+    schedule_form = _project_schedule_form(project, repo_defs, bind_names)
+    dash = _project_dashboard_summary(project)
+    progress, rel_summary = _release_progress_context(project)
+    active, dated_active, undated_active, overdue_active, tlo, thi = \
+        _release_overview_context(project)
     return render_template(
         "portal/project_detail.html", project=project,
         rel_progress=progress, rel_summary=rel_summary,
-        repo_targets=repo_targets,
-        sched_targets=[],
-        active_releases=active, dated_active=dated_active,
-        undated_active=undated_active,
-        overdue_active=overdue_active,
-        tlo=tlo, thi=thi, dash=dash,
-        binding_form=BindingForm(),
-        bind_aw=_bind_aw, bind_rw=_bind_rw,
+        repo_targets=_repo_target_options(repo_defs, bind_names),
+        sched_targets=[], active_releases=active,
+        dated_active=dated_active, undated_active=undated_active,
+        overdue_active=overdue_active, tlo=tlo, thi=thi, dash=dash,
+        binding_form=BindingForm(), bind_aw=bind_aw, bind_rw=bind_rw,
         can_author=GitBinding.query.filter_by(
             project_id=project.id, authoring_writable=True).count() > 0,
         repo_cases=cases,
-        repo_suites=[i.path for i in
+        repo_suites=[item.path for item in
                      DiscoveredItem.query.filter_by(
                          binding_id=first_binding.id if first_binding else '',
                          kind='suite').all()],
@@ -1641,18 +1734,12 @@ def project_detail(project_id):
         executions=Execution.query.filter_by(project_id=project_id)
         .order_by(Execution.created_at.desc()).limit(25).all(),
         discovered=_discovery_summary(project_id),
-        plan_summaries={p.id: results_mod.plan_summary(p)
-                        for p in project.plans},
+        plan_summaries={plan.id: results_mod.plan_summary(plan)
+                        for plan in project.plans},
         state_labels=results_mod.STATE_LABELS,
-        test_subtab=test_subtab, test_repo=test_repo, test_q=test_q,
-        test_tree=test_tree,
-        bindings_nav=bindings_nav, test_cases=test_cases,
-        test_suites=test_suites, test_colls=test_colls,
         product_colls=Collection.query.filter_by(
             project_id=project.id).order_by(Collection.name).all(),
-        suite_exec=suite_exec,
-        # Analytics tab content is only computed when that tab is
-        # requested — keeps ordinary project visits light.
+        **test_ctx,
         **(_project_dashboard_ctx(project)
            if request.args.get("tab") == "analytics" else {}),
     )
@@ -2243,82 +2330,90 @@ def _native_collect_targets(fp) -> list:
 
 # ---------- Results & Artifacts storage (M9–M11) ----------
 
+def _form_values(*names):
+    return {name: (request.form.get(name) or "").strip()
+            for name in names}
+
+
+def _local_store_fields(kind):
+    cfg = {"root": (request.form.get("root") or "").strip(),
+           "subdir": (request.form.get("subdir") or "").strip()}
+    return kind, cfg, "" if cfg["root"] else "A root path is required."
+
+
+def _amazon_store_fields():
+    cfg = _form_values("bucket", "prefix", "region", "ca_bundle")
+    cfg["endpoint_url"] = (request.form.get("endpoint_url") or "").strip()
+    cfg["provider"] = "amazon"
+    return "s3", cfg, "" if cfg["bucket"] else "Amazon S3 requires a bucket."
+
+
+def _azure_store_fields(credential_ref, existing_ref):
+    cfg = _form_values("account_url", "container", "prefix", "auth_mode")
+    cfg["provider"] = "azure"
+    if not cfg["account_url"] or not cfg["container"]:
+        return "azure", cfg, ("Azure Blob requires a service endpoint "
+                              "and a container.")
+    if cfg["auth_mode"] not in ("account_key", "sas"):
+        return "azure", cfg, "Azure requires a supported auth method."
+    if not credential_ref and not existing_ref:
+        return "azure", cfg, ("Azure requires a credential reference "
+                              "(account key or SAS token).")
+    return "azure", cfg, ""
+
+
+def _google_store_fields(credential_ref, existing_ref):
+    cfg = _form_values("bucket", "prefix")
+    cfg["provider"] = "gcs"
+    if not cfg["bucket"]:
+        return "gcs", cfg, "Google Cloud Storage requires a bucket."
+    if not credential_ref and not existing_ref:
+        return "gcs", cfg, ("GCS interoperability requires a credential "
+                            "reference holding 'access_key:secret_key' "
+                            "HMAC credentials.")
+    return "gcs", cfg, ""
+
+
+def _manual_store_fields():
+    cfg = _form_values("bucket", "prefix", "region", "endpoint_url",
+                       "ca_bundle")
+    cfg["path_style"] = bool(request.form.get("path_style"))
+    cfg["provider"] = "manual"
+    return "s3", cfg, ("" if cfg["bucket"]
+                       else "S3-compatible storage requires a bucket.")
+
+
+def _object_store_fields(existing_ref):
+    provider = (request.form.get("provider") or "manual").strip() or "manual"
+    credential_ref = (request.form.get("credential_ref") or "").strip()
+    if provider == "amazon":
+        kind, cfg, error = _amazon_store_fields()
+    elif provider == "azure":
+        kind, cfg, error = _azure_store_fields(credential_ref,
+                                               existing_ref)
+    elif provider == "google":
+        kind, cfg, error = _google_store_fields(credential_ref,
+                                                existing_ref)
+    elif provider == "manual":
+        kind, cfg, error = _manual_store_fields()
+    else:
+        kind, cfg, error = "s3", {}, f"unknown storage provider {provider!r}"
+    return kind, cfg, credential_ref, error
+
+
 def _store_form_fields(_project_id, existing_ref: str = ""):
-    """Parse the Add-Storage form. Only fields relevant to the
-    selected kind/provider are read — hidden incompatible settings
-    are never persisted even if submitted (§Storage UI 9).
-    ``existing_ref`` is the already-saved credential on an edit —
-    credential-required providers accept a blank field as 'keep the
-    saved reference'. Returns (kind, name, cfg, credential_ref,
-    error)."""
+    """Parse object/local storage form fields without retaining hidden
+    incompatible settings."""
     kind = (request.form.get("kind") or "local").strip()
     name = (request.form.get("name") or "").strip() or kind
-    # credential_ref only exists for object stores — dropped for
-    # other kinds even if a hidden field was forcibly submitted.
-    credential_ref = ""
-    cfg = {}
-    err = None
     if kind in ("local", "mounted"):
-        cfg = {"root": (request.form.get("root") or "").strip(),
-               "subdir": (request.form.get("subdir") or "").strip()}
-        if not cfg["root"]:
-            err = "A root path is required."
-    elif kind in ("s3", "object"):
-        provider = (request.form.get("provider")
-                    or "manual").strip() or "manual"
-        credential_ref = (request.form.get("credential_ref")
-                          or "").strip()
-        if provider == "amazon":
-            kind = "s3"
-            cfg = {k: (request.form.get(k) or "").strip()
-                   for k in ("bucket", "prefix", "region",
-                             "ca_bundle")}
-            # Advanced endpoint override stays available (private
-            # link, GovCloud-style endpoints) but defaults to AWS.
-            cfg["endpoint_url"] = (
-                request.form.get("endpoint_url") or "").strip()
-            cfg["provider"] = "amazon"
-            if not cfg["bucket"]:
-                err = "Amazon S3 requires a bucket."
-        elif provider == "azure":
-            kind = "azure"
-            cfg = {k: (request.form.get(k) or "").strip()
-                   for k in ("account_url", "container", "prefix",
-                             "auth_mode")}
-            cfg["provider"] = "azure"
-            if not cfg["account_url"] or not cfg["container"]:
-                err = ("Azure Blob requires a service endpoint and "
-                       "a container.")
-            elif cfg["auth_mode"] not in ("account_key", "sas"):
-                err = "Azure requires a supported auth method."
-            elif not credential_ref and not existing_ref:
-                err = ("Azure requires a credential reference "
-                       "(account key or SAS token).")
-        elif provider == "google":
-            kind = "gcs"
-            cfg = {k: (request.form.get(k) or "").strip()
-                   for k in ("bucket", "prefix")}
-            cfg["provider"] = "gcs"
-            if not cfg["bucket"]:
-                err = "Google Cloud Storage requires a bucket."
-            elif not credential_ref and not existing_ref:
-                err = ("GCS interoperability requires a credential "
-                       "reference holding 'access_key:secret_key' "
-                       "HMAC credentials.")
-        elif provider == "manual":
-            kind = "s3"
-            cfg = {k: (request.form.get(k) or "").strip()
-                   for k in ("bucket", "prefix", "region",
-                             "endpoint_url", "ca_bundle")}
-            cfg["path_style"] = bool(request.form.get("path_style"))
-            cfg["provider"] = "manual"
-            if not cfg["bucket"]:
-                err = "S3-compatible storage requires a bucket."
-        else:
-            err = f"unknown storage provider {provider!r}"
-    else:
-        err = f"unknown store kind {kind!r}"
-    return kind, name, cfg, credential_ref, err
+        kind, cfg, error = _local_store_fields(kind)
+        return kind, name, cfg, "", error
+    if kind in ("s3", "object"):
+        kind, cfg, credential_ref, error = _object_store_fields(
+            existing_ref)
+        return kind, name, cfg, credential_ref, error
+    return kind, name, {}, "", f"unknown store kind {kind!r}"
 
 
 def _flash_probe_steps(steps):
@@ -3484,6 +3579,58 @@ def _draft_item(draft):
         binding_id=draft.binding_id, path=draft.path).first()
 
 
+def _author_member_base(cfg, draft, index, ref):
+    key = f"{index}:{ref}" if draft.kind == "collection" else ref
+    return key, dict(cfg.get(key) or cfg.get(ref) or {})
+
+
+def _save_collection_member_cfg(cfg, key, index):
+    cfg[key]["runEnabled"] = (
+        "true" if request.form.get(
+            f"membercfg_{index}_runEnabled") else "false")
+    for field in ("profileName", "runConfigurationId"):
+        value = request.form.get(f"membercfg_{index}_{field}")
+        if value:
+            cfg[key][field] = value
+    # canonical: isRun mirrors runEnabled — cannot diverge
+    cfg[key]["isRun"] = cfg[key]["runEnabled"]
+
+
+def _save_author_member_cfg(draft):
+    # per-member enabled state: enabled[] mirrors case_refs order
+    enabled = set(request.form.getlist("member_enabled"))
+    cfg = draft.member_cfg()
+    for i, ref in enumerate(draft.members()):
+        # idx+ref key keeps same-suite entries independent; legacy
+        # ref-only keys remain readable as a fallback
+        # collections: idx+ref (repeated suites stay independent);
+        # suites: ref key (members unique by case identity)
+        key, base = _author_member_base(cfg, draft, i, ref)
+        cfg[key] = dict(base, isRun=("true" if ref in enabled
+                                     else "false"))
+        if draft.kind == "collection":
+            _save_collection_member_cfg(cfg, key, i)
+    draft.member_cfg_json = json.dumps(cfg)
+
+
+def _save_author_settings(draft):
+    # suite-level editable settings (verified .ts fields)
+    st = draft.settings()
+    for k in ("description", "tag", "isRerun", "numberOfRerun",
+              "rerunFailedTestCasesOnly", "rerunImmediately",
+              "pageLoadTimeout", "pageLoadTimeoutDefault",
+              "delayBetweenInstances", "executionMode",
+              "maxConcurrentInstances"):
+        v = request.form.get(f"setting_{k}")
+        if v is not None and v != "":
+            st[k] = v
+    for k in ("isRerun", "rerunFailedTestCasesOnly",
+              "rerunImmediately", "pageLoadTimeoutDefault"):
+        if request.form.get(f"setting_{k}") is None:
+            st[k] = "false"
+    draft.settings_json = json.dumps(st)
+
+
 @portal_bp.route("/author/<draft_id>/save", methods=["POST"])
 @role_required(*EDIT_ROLES)
 def author_save(draft_id):
@@ -3501,46 +3648,8 @@ def author_save(draft_id):
     name = request.form.get("name", "").strip()
     if name:
         draft.name = name
-    # per-member enabled state: enabled[] mirrors case_refs order
-    enabled = set(request.form.getlist("member_enabled"))
-    cfg = draft.member_cfg()
-    is_run = {}
-    for i, ref in enumerate(draft.members()):
-        # idx+ref key keeps same-suite entries independent; legacy
-        # ref-only keys remain readable as a fallback
-        # collections: idx+ref (repeated suites stay independent);
-        # suites: ref key (members unique by case identity)
-        key = f"{i}:{ref}" if draft.kind == "collection" else ref
-        base = cfg.get(key) or cfg.get(ref) or {}
-        cfg[key] = dict(base, isRun=("true" if ref in enabled
-                                     else "false"))
-        if draft.kind == "collection":
-            cfg[key]["runEnabled"] = (
-                "true" if request.form.get(
-                    f"membercfg_{i}_runEnabled") else "false")
-            for f in ("profileName", "runConfigurationId"):
-                v = request.form.get(f"membercfg_{i}_{f}")
-                if v:
-                    cfg[key][f] = v
-            # canonical: isRun mirrors runEnabled — cannot diverge
-            cfg[key]["isRun"] = cfg[key]["runEnabled"]
-            is_run[ref] = cfg[key]["runEnabled"] == "true"
-    draft.member_cfg_json = json.dumps(cfg)
-    # suite-level editable settings (verified .ts fields)
-    st = draft.settings()
-    for k in ("description", "tag", "isRerun", "numberOfRerun",
-              "rerunFailedTestCasesOnly", "rerunImmediately",
-              "pageLoadTimeout", "pageLoadTimeoutDefault",
-              "delayBetweenInstances", "executionMode",
-              "maxConcurrentInstances"):
-        v = request.form.get(f"setting_{k}")
-        if v is not None and v != "":
-            st[k] = v
-    for k in ("isRerun", "rerunFailedTestCasesOnly",
-              "rerunImmediately", "pageLoadTimeoutDefault"):
-        if request.form.get(f"setting_{k}") is None:
-            st[k] = "false"
-    draft.settings_json = json.dumps(st)
+    _save_author_member_cfg(draft)
+    _save_author_settings(draft)
     db.session.commit()
     record_audit(current_user.username, "author.draft_saved", draft.id)
     item = _draft_item(draft)
@@ -3597,170 +3706,243 @@ def author_abandon(draft_id):
                           project_id=draft.project_id))
 
 
-@portal_bp.route("/executions")
-@login_required
-def executions():
-    """Execution history — server-side filters + bounded pagination.
+def _execution_id_prefix_filter(query, args):
+    prefix = args.get("q", "").strip()
+    return (query.filter(Execution.id.startswith(prefix[:32]))
+            if prefix else query)
 
-    Filters: id-prefix, project (visibility-scoped), created date range,
-    lifecycle state, outcome, runner, schedule linkage. Stable ordering
-    (created_at,id desc); filters survive page turns via query args."""
-    q = Execution.query
-    # visibility scoping at the QUERY level (not post-page filtering) —
-    # the page count and totals stay accurate for scoped users.
-    # Non-admins see ONLY their assigned projects — an empty
-    # membership list correctly yields an empty list, not 'all'.
-    member_ids = None
-    if current_user.role != Role.ADMIN:
-        member_ids = current_user.assigned_project_ids()
-        q = q.filter(Execution.project_id.in_(member_ids))
-    args = request.args
+
+def _execution_enum_filter(query, args, field, enum):
+    value = args.get(field, "")
+    if not value:
+        return query
+    try:
+        return query.filter(getattr(Execution, field) == enum(value))
+    except ValueError:
+        return query
+
+
+def _execution_environment_filter(query, environment):
+    if not environment:
+        return query
+    return query.filter(Execution.environment.is_(None)
+                        if environment == "__none__" else
+                        Execution.environment == environment)
+
+
+def _execution_role_filter(query, role):
+    if role in ("parent", "unit"):
+        return query.filter(Execution.role == role)
+    if role == "dispatch":
+        return query.filter(Execution.role.in_(("", "unit")))
+    return query
+
+def _apply_execution_search_filters(query, args):
     if args.get("q", "").strip():
-        q = q.filter(Execution.id.startswith(args["q"].strip()[:32]))
+        query = query.filter(Execution.id.startswith(args["q"].strip()[:32]))
     if args.get("project_id", ""):
-        q = q.filter(Execution.project_id == args["project_id"])
+        query = query.filter(Execution.project_id == args["project_id"])
+    return query
+
+
+def _apply_execution_enum_filters(query, args):
     if args.get("state", ""):
         try:
-            q = q.filter(Execution.state ==
-                         ExecutionState(args["state"]))
+            query = query.filter(Execution.state ==
+                                 ExecutionState(args["state"]))
         except ValueError:
             pass
     if args.get("outcome", ""):
         try:
-            q = q.filter(Execution.outcome == Outcome(args["outcome"]))
+            query = query.filter(Execution.outcome == Outcome(args["outcome"]))
         except ValueError:
             pass
-    if args.get("runner_id", ""):
-        q = q.filter(Execution.runner_id == args["runner_id"])
-    if args.get("schedule_id", ""):
-        q = q.filter(Execution.schedule_id == args["schedule_id"])
-    if args.get("suite_id", ""):
-        q = q.filter(Execution.suite_id == args["suite_id"])
+    return query
+
+
+def _apply_execution_scalar_filters(query, args):
+    for field in ("runner_id", "schedule_id", "suite_id"):
+        if args.get(field, ""):
+            query = query.filter(getattr(Execution, field) == args[field])
     if args.get("environment", ""):
-        env = args["environment"]
-        q = q.filter(Execution.environment.is_(None)
-                     if env == "__none__" else
-                     Execution.environment == env)
+        environment = args["environment"]
+        query = query.filter(Execution.environment.is_(None)
+                             if environment == "__none__" else
+                             Execution.environment == environment)
+    return query
+
+
+def _apply_execution_kind_filters(query, args):
     if args.get("role", "") in ("parent", "unit"):
-        q = q.filter(Execution.role == args["role"])
+        query = query.filter(Execution.role == args["role"])
     elif args.get("role", "") == "dispatch":
-        # dispatchable attempts — every role that owns a process
-        q = q.filter(Execution.role.in_(("", "unit")))
-    if args.get("final", "") == "1":
-        # Exact drill-through: only the final resolved attempt of each
-        # logical run (retry chains resolved via analytics — the same
-        # semantics the advanced-analytics cells count). Chains resolve
-        # over the user's whole visible scope, not just this page.
-        from .. import analytics as _an
-        scope = Execution.query
-        if member_ids is not None:
-            scope = scope.filter(
-                Execution.project_id.in_(member_ids))
-        runs = _an.resolve_logical_runs(scope.limit(50000).all())
-        final_ids = [r["final"].id for r in runs if r["final"]]
-        q = q.filter(Execution.id.in_(final_ids))
-    activity_mode = (args.get("activity") in ("submitted", "started")
-                     and args.get("dow") is not None
-                     and args.get("hour") is not None)
-    if activity_mode:
-        # Exact drill-through for the activity heatmap: logical runs
-        # whose submitted time (head created_at) or first-execution
-        # start (earliest member started_at) falls in this UTC
-        # weekday×hour bucket, inside the chart's period window
-        # (from_date/to_date bound the BUCKET timestamp here, not the
-        # row's created_at, so the listed cohort equals the count).
-        # Retries/units never inflate — the run's resolved attempt (or
-        # head when unresolved) is shown.
-        from .. import analytics as _an
-        dow, hour = int(args["dow"]), int(args["hour"])
-        scope = Execution.query
-        if member_ids is not None:
-            scope = scope.filter(
-                Execution.project_id.in_(member_ids))
-        mode = args["activity"]
-        # from_date/to_date are LOCAL-day bounds in the viewer's zone;
-        # bucket weekday/hour are also local — consistent with the
-        # heatmap cells that generated this URL.
-        from .. import usertz as _utz
-        _tzv = _utz.user_zone(current_user)
-        try:
-            lo, hi = _utz.local_day_bounds(
-                args.get("from_date") or None,
-                args.get("to_date") or None, _tzv)
-        except ValueError:
-            lo = hi = None
-        ids = []
-        for r in _an.resolve_logical_runs(scope.limit(50000).all()):
-            if mode == "submitted":
-                t = r["head"].created_at
-            else:
-                t = min((m.started_at for m in r["members"]
-                         if m.started_at), default=None)
-            if t is None:
-                continue
-            if t.tzinfo is None:
-                from datetime import timezone as _tz
-                t = t.replace(tzinfo=_tz.utc)
-            if (lo and t < lo) or (hi and t >= hi):
-                continue
-            lt = t.astimezone(_tzv)
-            if lt.weekday() == dow and lt.hour == hour:
-                ids.append((r["final"] or r["head"]).id)
-        q = q.filter(Execution.id.in_(ids))
+        query = query.filter(Execution.role.in_(("", "unit")))
     if args.get("origin", "") in ("live", "imported"):
-        q = q.filter(Execution.origin == args["origin"])
+        query = query.filter(Execution.origin == args["origin"])
     if args.get("framework", ""):
-        q = q.filter(Execution.framework == args["framework"])
-    if not activity_mode and (args.get("from_date")
-                              or args.get("to_date")):
-        # Date filters are the viewer's local calendar days — the
-        # entered bounds convert to UTC instants before querying
-        # (a local "today" is not the UTC day boundary).
-        from .. import usertz as _utz
-        try:
-            _lo, _hi = _utz.local_day_bounds(
-                args.get("from_date") or None,
-                args.get("to_date") or None,
-                _utz.user_zone(current_user))
-        except ValueError:
-            _lo = _hi = None
-        from ..dbcompat import datetime_bound
-        if _lo is not None:
-            q = q.filter(Execution.created_at >= datetime_bound(_lo))
-        if _hi is not None:
-            q = q.filter(Execution.created_at < datetime_bound(_hi))
+        query = query.filter(Execution.framework == args["framework"])
+    return query
+
+def _apply_basic_execution_filters(query, args):
+    query = _apply_execution_search_filters(query, args)
+    query = _apply_execution_enum_filters(query, args)
+    query = _apply_execution_scalar_filters(query, args)
+    return _apply_execution_kind_filters(query, args)
+
+
+def _visible_execution_scope(member_ids):
+    scope = Execution.query
+    if member_ids is not None:
+        scope = scope.filter(Execution.project_id.in_(member_ids))
+    return scope
+
+
+def _apply_final_execution_filter(query, member_ids):
+    from .. import analytics
+    runs = analytics.resolve_logical_runs(
+        _visible_execution_scope(member_ids).limit(50000).all())
+    final_ids = [run["final"].id for run in runs if run["final"]]
+    return query.filter(Execution.id.in_(final_ids))
+
+
+def _activity_bucket_time(run, mode):
+    if mode == "submitted":
+        return run["head"].created_at
+    return min((member.started_at for member in run["members"]
+                if member.started_at), default=None)
+
+
+def _activity_instant_utc(instant):
+    if instant is None or instant.tzinfo is not None:
+        return instant
+    from datetime import timezone
+    return instant.replace(tzinfo=timezone.utc)
+
+
+def _activity_in_range(instant, low, high):
+    return not ((low and instant < low) or (high and instant >= high))
+
+def _activity_date_bounds(args, viewer_zone):
+    from .. import usertz
+    try:
+        return usertz.local_day_bounds(
+            args.get("from_date") or None, args.get("to_date") or None,
+            viewer_zone)
+    except ValueError:
+        return None, None
+
+
+def _activity_aware_instant(instant):
+    if instant is None:
+        return None
+    if instant.tzinfo is None:
+        from datetime import timezone
+        return instant.replace(tzinfo=timezone.utc)
+    return instant
+
+
+def _activity_run_matches(run, mode, low, high, viewer_zone, dow, hour):
+    instant = _activity_aware_instant(_activity_bucket_time(run, mode))
+    if instant is None:
+        return False
+    if (low and instant < low) or (high and instant >= high):
+        return False
+    local = instant.astimezone(viewer_zone)
+    return local.weekday() == dow and local.hour == hour
+
+def _activity_execution_ids(member_ids, args):
+    from .. import analytics, usertz
+    dow, hour = int(args["dow"]), int(args["hour"])
+    mode = args["activity"]
+    viewer_zone = usertz.user_zone(current_user)
+    low, high = _activity_date_bounds(args, viewer_zone)
+    runs = analytics.resolve_logical_runs(
+        _visible_execution_scope(member_ids).limit(50000).all())
+    return [(run["final"] or run["head"]).id for run in runs
+            if _activity_run_matches(run, mode, low, high,
+                                     viewer_zone, dow, hour)]
+
+
+def _activity_filter_requested(args):
+    return (args.get("activity") in ("submitted", "started")
+            and args.get("dow") is not None
+            and args.get("hour") is not None)
+
+
+def _apply_execution_date_filters(query, args):
+    if not (args.get("from_date") or args.get("to_date")):
+        return query
+    from .. import usertz
+    from ..dbcompat import datetime_bound
+    try:
+        low, high = usertz.local_day_bounds(
+            args.get("from_date") or None, args.get("to_date") or None,
+            usertz.user_zone(current_user))
+    except ValueError:
+        low = high = None
+    if low is not None:
+        query = query.filter(Execution.created_at >= datetime_bound(low))
+    if high is not None:
+        query = query.filter(Execution.created_at < datetime_bound(high))
+    return query
+
+
+def _execution_filter_options(query):
+    from ..execution import Runner
+    return {
+        "states": [state.value for state in ExecutionState],
+        "outcomes": [outcome.value for outcome in Outcome],
+        "frameworks": sorted({framework for (framework,) in
+                              query.with_entities(
+                                  Execution.framework).distinct()}),
+        "projects": [project for project in
+                     Project.query.order_by(Project.name).all()
+                     if current_user.project_allowed(project.id)],
+        "runners": Runner.query.order_by(Runner.name).all(),
+        "suites": [suite for suite in Suite.query.order_by(Suite.name).all()
+                   if current_user.project_allowed(suite.project_id)],
+        "environments": sorted({env for (env,) in
+                                query.with_entities(
+                                    Execution.environment).distinct()
+                                if env}),
+        "schedules": [schedule for schedule in
+                      Schedule.query.order_by(Schedule.name).all()
+                      if current_user.project_allowed(schedule.project_id)],
+    }
+
+@portal_bp.route("/executions")
+@login_required
+def executions():
+    """Execution history — server-side filters + bounded pagination."""
+    query = Execution.query
+    member_ids = None
+    if current_user.role != Role.ADMIN:
+        member_ids = current_user.assigned_project_ids()
+        query = query.filter(Execution.project_id.in_(member_ids))
+    args = request.args
+    query = _apply_basic_execution_filters(query, args)
+    if args.get("final", "") == "1":
+        query = _apply_final_execution_filter(query, member_ids)
+    activity_mode = _activity_filter_requested(args)
+    if activity_mode:
+        query = query.filter(Execution.id.in_(
+            _activity_execution_ids(member_ids, args)))
+    elif args.get("from_date") or args.get("to_date"):
+        query = _apply_execution_date_filters(query, args)
     page = max(1, int(args.get("page", 1) or 1))
     per = 50
-    total = q.count()
-    rows = (q.order_by(Execution.created_at.desc(), Execution.id.desc())
+    total = query.count()
+    rows = (query.order_by(Execution.created_at.desc(), Execution.id.desc())
             .offset((page - 1) * per).limit(per).all())
-    visible = [e for e in rows
-               if current_user.project_allowed(e.project_id)]
-    page_args = {k: v for k, v in args.items()
-                 if k != "page" and v != ""}
-    from ..execution import Runner as _R
+    visible = [execution for execution in rows
+               if current_user.project_allowed(execution.project_id)]
+    page_args = {key: value for key, value in args.items()
+                 if key != "page" and value != ""}
     return render_template(
         "portal/executions.html", executions=visible,
         filters=args, total=total, page=page, per=per,
         page_args=page_args,
-        states=[s.value for s in ExecutionState],
-        outcomes=[o.value for o in Outcome],
-        frameworks=sorted({e.framework for e in
-                           q.with_entities(
-                               Execution.framework).distinct()}),
-        projects=[p for p in
-                  Project.query.order_by(Project.name).all()
-                  if current_user.project_allowed(p.id)],
-        runners=_R.query.order_by(_R.name).all(),
-        suites=[s for s in Suite.query.order_by(Suite.name).all()
-                if current_user.project_allowed(s.project_id)],
-        environments=sorted({e for (e,) in
-                             q.with_entities(
-                                 Execution.environment).distinct()
-                             if e}),
-        schedules=[s for s in
-                   Schedule.query.order_by(Schedule.name).all()
-                   if current_user.project_allowed(s.project_id)],
+        **_execution_filter_options(query),
         plain_form=PlainForm(),
         can_run=current_user.role.value in
         ("admin", "test_manager", "tester"))
@@ -4661,83 +4843,72 @@ def _stage_object_download(backend, artifact):
         _DL_STAGE_SEM.release()
 
 
-@portal_bp.route("/executions/<execution_id>/artifacts/<artifact_id>")
-@login_required
-def download_artifact(execution_id, artifact_id):
-    """Authorized evidence download (§9). Active content is never served
-    inline in the authenticated portal origin — it downloads only."""
-    from ..execution import Artifact
-    ex = _execution_or_404(execution_id)
-    artifact = db.session.get(Artifact, artifact_id)
-    if artifact is None or artifact.execution_id != execution_id:
-        abort(404)
-    root = Path(ex.report_dir or "")
+def _local_artifact_target(root, artifact):
     from .. import reporting
     try:
         target = reporting.safe_under(root, artifact.rel_path)
-        staged_ok = target.is_file()
+        return target, target.is_file()
     except ValueError:
-        target = root
-        staged_ok = False
+        return root, False
+
+
+def _durable_store_backend(artifact):
+    from ..storage import backend_for, StoreError
+    from ..execution import ArtifactStore
+    store = db.session.get(ArtifactStore, artifact.store_id or "")
+    if artifact.storage_state != "stored" or store is None:
+        abort(404)
+    try:
+        return store, backend_for(store)
+    except StoreError:
+        abort(404)
+
+
+def _durable_artifact_target(artifact):
+    store, backend = _durable_store_backend(artifact)
     staged_temp = None
-    st = None
-    if not staged_ok:
-        # Staging may be gone after cleanup — serve the durable copy
-        # when the artifact reached `stored` state (§8 historical
-        # access after workspace removal).
-        from ..storage import backend_for, StoreError
-        from ..execution import ArtifactStore
-        st = db.session.get(ArtifactStore, artifact.store_id or "")
-        if artifact.storage_state != "stored" or st is None:
-            abort(404)
-        try:
-            backend = backend_for(st)
-        except StoreError:
-            abort(404)
-        try:
-            target = backend.path(artifact.storage_ref)
-        except AttributeError:
-            target = _stage_object_download(backend, artifact)
-            staged_temp = target
-        # A mounted share can block stat/read uninterruptibly — the
-        # verify ops run under the bounded storage-I/O pool so a dead
-        # share can't occupy request capacity indefinitely (§storage-4).
-        if st.kind == "mounted":
-            from ..storage import run_bounded
-            try:
-                exists_ok = run_bounded(
-                    lambda t=target: t.is_file())
-            except StoreError:
-                abort(503)
-        else:
-            exists_ok = target.is_file()
-        if not exists_ok:
-            abort(404)
-    # Checksum re-verified on every download — stale evidence is refused.
-    from ..results import sha256_file
-    if (staged_temp is None and st is not None
-            and st.kind == "mounted"):
+    try:
+        target = backend.path(artifact.storage_ref)
+    except AttributeError:
+        target = _stage_object_download(backend, artifact)
+        staged_temp = target
+    if store.kind == "mounted":
         from ..storage import run_bounded
         try:
-            ok_sum = run_bounded(
+            exists = run_bounded(lambda value=target: value.is_file())
+        except StoreError:
+            abort(503)
+    else:
+        exists = target.is_file()
+    if not exists:
+        abort(404)
+    return store, target, staged_temp
+
+
+def _verify_artifact_download_checksum(target, artifact, store,
+                                       staged_temp):
+    from ..results import sha256_file
+    if (staged_temp is None and store is not None
+            and store.kind == "mounted"):
+        from ..storage import run_bounded
+        try:
+            valid = run_bounded(
                 lambda: sha256_file(target) == artifact.sha256)
         except StoreError:
             abort(503)
-        if not ok_sum:
+        if not valid:
             abort(409)
     elif sha256_file(target) != artifact.sha256:
         if staged_temp is not None:
             staged_temp.unlink(missing_ok=True)
         abort(409)
-    record_audit(current_user.username, "artifact.download", artifact.id)
+
+
+def _send_verified_artifact(target, artifact, staged_temp):
     mime = artifact.mime or "application/octet-stream"
-    download_name = (artifact.rel_path.replace("\\", "/").rpartition("/")[-1]
-                     or artifact.rel_path)
+    download_name = (artifact.rel_path.replace("\\", "/")
+                     .rpartition("/")[-1] or artifact.rel_path)
     if staged_temp is not None:
-        # Bounded (== verified artifact size): serve from memory and
-        # remove the staged copy deterministically — no reliance on
-        # iterator-close ordering; the stale sweep stays as the
-        # crash path for files abandoned mid-staging.
         data = staged_temp.read_bytes()
         staged_temp.unlink(missing_ok=True)
         return send_file(io.BytesIO(data), mimetype=mime,
@@ -4748,6 +4919,26 @@ def download_artifact(execution_id, artifact_id):
                          download_name=download_name)
     return send_file(target, mimetype=mime,
                      download_name=download_name, as_attachment=True)
+
+@portal_bp.route("/executions/<execution_id>/artifacts/<artifact_id>")
+@login_required
+def download_artifact(execution_id, artifact_id):
+    """Authorized evidence download; active content downloads only."""
+    from ..execution import Artifact
+    execution = _execution_or_404(execution_id)
+    artifact = db.session.get(Artifact, artifact_id)
+    if artifact is None or artifact.execution_id != execution_id:
+        abort(404)
+    root = Path(execution.report_dir or "")
+    target, staged_ok = _local_artifact_target(root, artifact)
+    staged_temp = None
+    store = None
+    if not staged_ok:
+        store, target, staged_temp = _durable_artifact_target(artifact)
+    _verify_artifact_download_checksum(target, artifact, store,
+                                       staged_temp)
+    record_audit(current_user.username, "artifact.download", artifact.id)
+    return _send_verified_artifact(target, artifact, staged_temp)
 
 
 @portal_bp.route("/executions/<execution_id>/report")
@@ -5061,273 +5252,350 @@ def _schedule_fw_choices(project):
     return [(f, SCHED_FW_LABELS[f]) for f in project_frameworks(project)]
 
 
+def _populate_schedule_form_choices(project, form):
+    from ..execution import Plan, Runner, RuntimeConnection
+    form.target_id.choices = [
+        ("", "— select via the target picker —")] + [
+        (f"{REPO}{d.id}", f"{d.kind} · {d.path}") for d in
+        DiscoveredItem.query.join(GitBinding).filter(
+            GitBinding.project_id == project.id).all()] + [
+        (s.id, f"Suite: {s.name}") for s in project.suites] + [
+        (f"{PLAN}{pl.id}", f"plan · {pl.name}") for pl in
+        Plan.query.filter_by(project_id=project.id).all()] + [
+        (f"app:{s.id}", f"app-side suite · {s.name}")
+        for s in project.suites]
+    form.runner_id.choices = [("", "Auto")] + [
+        (r.id, r.name) for r in Runner.query.filter_by(enabled=True).all()
+        if not r.draining]
+    form.runtime_id.choices = [("", "Auto")] + [
+        (x.id, x.name) for x in
+        RuntimeConnection.query.filter_by(enabled=True).all()]
+    form.framework.choices = _schedule_fw_choices(project)
+
+
+def _schedule_error(project_id, message):
+    flash(message, "error")
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
+                            project_id=project_id))
+
+
+def _schedule_single_target(project, target_id):
+    from ..execution import Plan
+    empty = {"targets": [], "suite_id": target_id, "plan_id": None,
+             "item_fw": "katalon", "error": None}
+    if target_id.startswith(PLAN):
+        plan = db.session.get(Plan, target_id[5:])
+        if plan is None or plan.project_id != project.id:
+            empty["error"] = "Selected plan is unavailable for this project."
+            return empty
+        return {"targets": [], "suite_id": None, "plan_id": plan.id,
+                "item_fw": "katalon", "error": None}
+    if not target_id.startswith(REPO):
+        return empty
+    item = db.session.get(DiscoveredItem, target_id[5:])
+    if item is None or item.project_id != project.id:
+        empty["error"] = ("Selected repository target is unavailable for "
+                          "this project.")
+        return empty
+    if _nonselectable_fp_item(item):
+        empty["error"] = (f"{item.name or item.path} is a discovery "
+                          "candidate — it needs native collection before "
+                          "it can be scheduled.")
+        return empty
+    return {"targets": [{"kind": item.kind, "path": item.path,
+                         "source_item_id": item.id,
+                         "binding_id": item.binding_id}],
+            "suite_id": None, "plan_id": None,
+            "item_fw": item.framework or "katalon", "error": None}
+
+
+def _schedule_ref_target_error(item):
+    if item is None:
+        return "missing"
+    if _nonselectable_fp_item(item):
+        return "candidate"
+    return ""
+
+
+def _validate_schedule_ref(project, ref, target_kind):
+    item = db.session.get(DiscoveredItem, ref[5:])
+    error = _schedule_ref_target_error(item)
+    if error == "candidate":
+        return item, error
+    if error or item.project_id != project.id:
+        return None, error or "missing"
+    if target_kind == "collection" and item.kind != "collection":
+        return item, "bad-kind"
+    if target_kind in ("suite", "selection") and item.kind == "collection":
+        return item, "bad-kind"
+    return item, ""
+
+
+def _schedule_target_kind_error(target_kind, bad_kind):
+    if not bad_kind:
+        return None
+    want = ("test suite collections" if target_kind == "collection"
+            else "test suites / discovery selections")
+    return (f"Target type mismatch — the picker is set to {want}, but "
+            f"these do not fit: {', '.join(sorted(bad_kind))}.")
+
+
+def _schedule_direct_config(form, allowed, config):
+    direct = {"execution_profile": ("profile", "default"),
+              "browser_type": ("browser", ""),
+              "remote_webdriver_url": ("remote_webdriver_url", ""),
+              "remote_webdriver_type": ("remote_webdriver_type", ""),
+              "runtime_id": ("runtime_id", "")}
+    for field, (key, default) in direct.items():
+        if field in allowed:
+            value = getattr(form, field).data
+            config[key] = (value or default) if key in ("profile", "browser") \
+                else (value or "").strip()
+
+
+def _schedule_text_config(allowed, submitted, config):
+    for field in ("pytest_keyword", "pytest_markers", "robot_test",
+                  "robot_include", "robot_exclude",
+                  "postman_collection", "postman_environment",
+                  "postman_folder", "bruno_collection",
+                  "bruno_environment", "bruno_tags"):
+        if field in allowed:
+            config[field] = (submitted[field] or "").strip()
+    if "jest_test_path" in allowed:
+        config["jest_path_pattern"] = (submitted["jest_test_path"] or "").strip()
+    if "jest_test_name" in allowed:
+        config["test_pattern"] = (submitted["jest_test_name"] or "").strip()
+
+
+def _schedule_postman_iterations(allowed, submitted, config):
+    if "postman_iterations" not in allowed:
+        return
+    try:
+        config["postman_iterations"] = int(
+            submitted["postman_iterations"] or 0)
+    except (TypeError, ValueError):
+        config["postman_iterations"] = 0
+
+def _schedule_targets_from_refs(project, refs, target_kind, item_fw):
+    targets, bad_kind, missing = [], [], []
+    for ref in refs:
+        item, error = _validate_schedule_ref(project, ref, target_kind)
+        if error == "candidate":
+            return None, item_fw, (f"{item.name or item.path} is a "
+                                   "discovery candidate — it needs native "
+                                   "collection before it can be scheduled.")
+        if error == "missing":
+            missing.append(ref)
+        elif error == "bad-kind":
+            bad_kind.append(item.path)
+        else:
+            targets.append({"kind": item.kind, "path": item.path,
+                            "source_item_id": item.id,
+                            "binding_id": item.binding_id})
+            if not item_fw or item_fw == "katalon":
+                item_fw = item.framework or item_fw
+    if missing:
+        return None, item_fw, ("Selected repository target is unavailable "
+                               "for this project.")
+    kind_error = _schedule_target_kind_error(target_kind, bad_kind)
+    if kind_error:
+        return None, item_fw, kind_error
+    return targets, item_fw, None
+
+
+def _resolve_schedule_framework(form, target_id, item_fw):
+    framework = (form.framework.data or "").strip() or item_fw
+    if framework not in SCHED_FW_FIELDS:
+        return framework, f"Unknown framework {framework!r}."
+    mismatch = ((target_id.startswith(REPO) and item_fw
+                 and framework != item_fw)
+                or (target_id.startswith(PLAN) and framework != "katalon"))
+    if mismatch:
+        return framework, (
+            f"Framework mismatch — the selected target is "
+            f"{SCHED_FW_LABELS.get(item_fw, item_fw)}, not "
+            f"{SCHED_FW_LABELS.get(framework, framework)}.")
+    return framework, None
+
+
+def _submitted_schedule_fields(form):
+    return {
+        "execution_profile": form.execution_profile.data,
+        "browser_type": form.browser_type.data,
+        "remote_webdriver_url": form.remote_webdriver_url.data,
+        "remote_webdriver_type": form.remote_webdriver_type.data,
+        "pytest_keyword": form.pytest_keyword.data,
+        "pytest_markers": form.pytest_markers.data,
+        "robot_test": form.robot_test.data,
+        "robot_include": form.robot_include.data,
+        "robot_exclude": form.robot_exclude.data,
+        "jest_test_path": form.jest_test_path.data,
+        "jest_test_name": form.jest_test_name.data,
+        "postman_collection": form.postman_collection.data,
+        "postman_environment": form.postman_environment.data,
+        "postman_folder": form.postman_folder.data,
+        "postman_iterations": str(form.postman_iterations.data or ""),
+        "bruno_collection": form.bruno_collection.data,
+        "bruno_environment": form.bruno_environment.data,
+        "bruno_tags": form.bruno_tags.data,
+    }
+
+
+def _foreign_schedule_fields(allowed, submitted):
+    foreign = []
+    for field, value in submitted.items():
+        if field in allowed:
+            continue
+        if field == "browser_type" and value in ("", "Chrome (headless)"):
+            continue
+        if field == "execution_profile" and value in ("", "default"):
+            continue
+        if (value or "").strip():
+            foreign.append(field)
+    return foreign
+
+
+def _schedule_direct_config(form, allowed, config):
+    direct = {"execution_profile": ("profile", "default"),
+              "browser_type": ("browser", ""),
+              "remote_webdriver_url": ("remote_webdriver_url", ""),
+              "remote_webdriver_type": ("remote_webdriver_type", ""),
+              "runtime_id": ("runtime_id", "")}
+    for field, (key, default) in direct.items():
+        if field not in allowed:
+            continue
+        value = getattr(form, field).data
+        config[key] = ((value or default)
+                       if key in ("profile", "browser")
+                       else (value or "").strip())
+
+
+def _schedule_text_config(allowed, submitted, config):
+    for field in ("pytest_keyword", "pytest_markers", "robot_test",
+                  "robot_include", "robot_exclude",
+                  "postman_collection", "postman_environment",
+                  "postman_folder", "bruno_collection",
+                  "bruno_environment", "bruno_tags"):
+        if field in allowed:
+            config[field] = (submitted[field] or "").strip()
+    if "jest_test_path" in allowed:
+        config["jest_path_pattern"] = (
+            submitted["jest_test_path"] or "").strip()
+    if "jest_test_name" in allowed:
+        config["test_pattern"] = (
+            submitted["jest_test_name"] or "").strip()
+
+
+def _schedule_iterations_config(allowed, submitted, config):
+    if "postman_iterations" not in allowed:
+        return
+    try:
+        config["postman_iterations"] = int(
+            submitted["postman_iterations"] or 0)
+    except (TypeError, ValueError):
+        config["postman_iterations"] = 0
+
+def _schedule_run_config(form, allowed, submitted):
+    config = {"timeout_seconds": form.timeout_seconds.data or 3600,
+              "runner_id": form.runner_id.data or ""}
+    if (form.deps_prepare.data or "") == "false":
+        config["deps_prepare"] = False
+    _schedule_direct_config(form, allowed, config)
+    _schedule_text_config(allowed, submitted, config)
+    _schedule_postman_iterations(allowed, submitted, config)
+    return config
+
+
+def _schedule_timing(form):
+    kind = form.kind.data
+    run_at = _parse_run_at(form.run_at.data)
+    interval = max(5, form.interval_minutes.data or 60)
+    if kind == "interval" and run_at is None:
+        run_at = utcnow()
+    return kind, run_at, interval
+
+
+def _validated_schedule_submission(project, form):
+    kind, run_at, interval = _schedule_timing(form)
+    if run_at is None:
+        return None, "First run time is required (UTC, YYYY-MM-DD HH:MM)."
+    target_id = form.target_id.data or ""
+    target = _schedule_single_target(project, target_id)
+    if target["error"]:
+        return None, target["error"]
+    refs = [value for value in request.form.getlist("case_refs")
+            if value.startswith(REPO)]
+    target_kind = (request.form.get("target_kind") or "").strip()
+    if refs and not target["plan_id"]:
+        targets, item_fw, error = _schedule_targets_from_refs(
+            project, refs, target_kind, target["item_fw"])
+        if error:
+            return None, error
+        target["targets"] = targets
+        target["item_fw"] = item_fw
+        if targets:
+            target["suite_id"] = None
+    framework, error = _resolve_schedule_framework(
+        form, target_id, target["item_fw"])
+    if error:
+        return None, error
+    allowed = SCHED_FW_FIELDS[framework]
+    submitted = _submitted_schedule_fields(form)
+    foreign = _foreign_schedule_fields(allowed, submitted)
+    if foreign:
+        return None, (f"Fields not applicable to "
+                      f"{SCHED_FW_LABELS.get(framework, framework)}: "
+                      f"{', '.join(sorted(foreign))} — clear them or "
+                      "switch the framework.")
+    if not target["targets"] and not target["plan_id"] and \
+            not (target["suite_id"] or "").strip():
+        return None, "No target — pick suites, collections or a plan."
+    return {"kind": kind, "run_at": run_at, "interval": interval,
+            "target": target, "framework": framework,
+            "run_config": _schedule_run_config(form, allowed, submitted)}, None
+
+
+def _store_validated_schedule(project, form, data):
+    target = data["target"]
+    db.session.add(Schedule(
+        project_id=project.id, name=form.name.data.strip(),
+        description=form.description.data or "",
+        target_type="plan" if target["plan_id"] else "suite",
+        suite_id=target["suite_id"], plan_id=target["plan_id"],
+        targets_json=json.dumps(target["targets"]), kind=data["kind"],
+        interval_minutes=(data["interval"]
+                          if data["kind"] == "interval" else None),
+        next_run_at=data["run_at"], enabled=True,
+        overlap_policy=form.overlap_policy.data or "allow",
+        misfire_policy=form.misfire_policy.data or "late",
+        run_config_json=json.dumps(data["run_config"]),
+        created_by=current_user.username))
+    db.session.commit()
+    record_audit(current_user.username, "schedule.created", project.id)
+
 @portal_bp.route("/projects/<project_id>/schedules", methods=["POST"])
 @role_required(*EDIT_ROLES)
 def create_schedule(project_id):
     from .forms import ScheduleForm
     project = _project_or_404(project_id)
     form = ScheduleForm()
-    # Same choices the GET offers: discovered repo items + app suites —
-    # a repo:<id> value must be a valid choice or validation rejects it
-    # before the target can be persisted.
-    from ..execution import Plan as _Plan
-    form.target_id.choices = [
-        ("", "— select via the target picker —")] + [
-        (f"REPO{d.id}", f"{d.kind} · {d.path}") for d in
-        DiscoveredItem.query.join(GitBinding).filter(
-            GitBinding.project_id == project.id).all()] + [
-        (s.id, f"Suite: {s.name}") for s in project.suites] + [
-        (f"PLAN{pl.id}", f"plan · {pl.name}") for pl in
-        _Plan.query.filter_by(project_id=project.id).all()] + [
-        (f"app:{s.id}", f"app-side suite · {s.name}")
-        for s in project.suites]
-    # runner/runtime pins must be valid choices or SelectField
-    # validation rejects the submission silently — same population
-    # the GET uses.
-    from ..execution import Runner as _R, RuntimeConnection as _RT
-    form.runner_id.choices = [("", "Auto")] + [
-        (r.id, r.name) for r in _R.query.filter_by(
-            enabled=True).all() if not r.draining]
-    form.runtime_id.choices = [("", "Auto")] + [
-        (x.id, x.name) for x in _RT.query.filter_by(enabled=True).all()]
-    form.framework.choices = _schedule_fw_choices(project)
-    # Plan targets are Katalon-only today. Check from the raw submission
-    # BEFORE choice validation — a framework the project doesn't offer
-    # would otherwise fail validation silently and hide this clearer
-    # message.
-    _tid_raw = (request.form.get("target_id") or "").strip()
-    _fw_raw = (request.form.get("framework") or "").strip()
-    if _tid_raw.startswith(PLAN) and _fw_raw not in ("", "katalon"):
-        flash(f"Framework mismatch — plans group Katalon suites, not "
-              f"{SCHED_FW_LABELS.get(_fw_raw, _fw_raw)}.", "error")
-        return redirect(url_for(PORTAL_PROJECT_DETAIL,
-                                project_id=project_id))
+    _populate_schedule_form_choices(project, form)
+    target_raw = (request.form.get("target_id") or "").strip()
+    framework_raw = (request.form.get("framework") or "").strip()
+    if target_raw.startswith(PLAN) and framework_raw not in ("", "katalon"):
+        return _schedule_error(
+            project_id,
+            f"Framework mismatch — plans group Katalon suites, not "
+            f"{SCHED_FW_LABELS.get(framework_raw, framework_raw)}.")
     if form.validate_on_submit():
-        kind = form.kind.data
-        run_at = _parse_run_at(form.run_at.data)
-        interval = max(5, form.interval_minutes.data or 60)
-        if kind == "interval" and run_at is None:
-            run_at = utcnow()
-        if run_at is None:
-            flash("First run time is required (UTC, YYYY-MM-DD HH:MM).",
-                  "error")
-            return redirect(url_for(PORTAL_PROJECT_DETAIL,
-                                    project_id=project_id))
-        # Discovered-repo targets: the GET form offers repo:<item_id>
-        # choices — persist them into targets_json so fire_due_schedules
-        # can resolve them. A repo: value that isn't a project item is
-        # rejected, never silently coerced to an empty suite_id.
-        tid = form.target_id.data or ""
-        targets = []
-        suite_id = tid
-        plan_id = None
-        item_fw = ""
-        if tid.startswith(PLAN):
-            pl = db.session.get(_Plan, tid[5:])
-            if pl is None or pl.project_id != project.id:
-                flash("Selected plan is unavailable for this project.",
-                      "error")
-                return redirect(url_for(PORTAL_PROJECT_DETAIL,
-                                        project_id=project_id))
-            plan_id = pl.id
-            suite_id = None
-            item_fw = "katalon"     # plans group Katalon suites
-        elif tid.startswith(REPO):
-            d = db.session.get(DiscoveredItem, tid[5:])
-            if d is None or d.project_id != project.id:
-                flash("Selected repository target is unavailable for "
-                      "this project.", "error")
-                return redirect(url_for(PORTAL_PROJECT_DETAIL,
-                                        project_id=project_id))
-            if _nonselectable_fp_item(d):
-                flash(f"{d.name or d.path} is a discovery candidate — "
-                      "it needs native collection before it can be "
-                      "scheduled.", "error")
-                return redirect(url_for(PORTAL_PROJECT_DETAIL,
-                                        project_id=project_id))
-            targets = [{"kind": d.kind, "path": d.path,
-                        "source_item_id": d.id,
-                        "binding_id": d.binding_id}]
-            suite_id = None
-            item_fw = d.framework or "katalon"
-        else:
-            item_fw = "katalon"        # app-side suite
-        # Multi-target picker: case_refs[] posted by the case-selector
-        # widget. Plans own their suites — picker values are ignored
-        # for them. The target-kind selector constrains which item
-        # kinds are valid; a mismatch is rejected, never coerced.
-        target_kind = (request.form.get("target_kind") or "").strip()
-        refs = [x for x in request.form.getlist("case_refs")
-                if x.startswith(REPO)]
-        if refs and not plan_id:
-            targets = []
-            bad_kind, missing = [], []
-            for ref in refs:
-                d = db.session.get(DiscoveredItem, ref[5:])
-                if d is None or d.project_id != project.id:
-                    missing.append(ref)
-                    continue
-                if _nonselectable_fp_item(d):
-                    flash(f"{d.name or d.path} is a discovery candidate — "
-                          "it needs native collection before it can be "
-                          "scheduled.", "error")
-                    return redirect(url_for(PORTAL_PROJECT_DETAIL,
-                                            project_id=project_id))
-                if target_kind == "collection" \
-                        and d.kind != "collection":
-                    bad_kind.append(d.path)
-                    continue
-                if target_kind in ("suite", "selection") \
-                        and d.kind == "collection":
-                    bad_kind.append(d.path)
-                    continue
-                targets.append({"kind": d.kind, "path": d.path,
-                                "source_item_id": d.id,
-                                "binding_id": d.binding_id})
-                if not item_fw or item_fw == "katalon":
-                    item_fw = d.framework or item_fw
-            if missing:
-                flash("Selected repository target is unavailable for "
-                      "this project.", "error")
-                return redirect(url_for(PORTAL_PROJECT_DETAIL,
-                                        project_id=project_id))
-            if bad_kind:
-                want = ("test suite collections" if
-                        target_kind == "collection" else
-                        "test suites / discovery selections")
-                flash(f"Target type mismatch — the picker is set to "
-                      f"{want}, but these do not fit: "
-                      f"{', '.join(sorted(bad_kind))}.", "error")
-                return redirect(url_for(PORTAL_PROJECT_DETAIL,
-                                        project_id=project_id))
-            if targets:
-                suite_id = None
-        # Framework: explicit pick wins, else inferred from the target.
-        # A pick that contradicts the target's framework is rejected —
-        # the schedule would otherwise store a config its target can
-        # never use.
-        fw = (form.framework.data or "").strip() or item_fw
-        if fw not in SCHED_FW_FIELDS:
-            flash(f"Unknown framework {fw!r}.", "error")
-            return redirect(url_for(PORTAL_PROJECT_DETAIL,
-                                    project_id=project_id))
-        if tid.startswith(REPO) and item_fw and fw != item_fw \
-                or (tid.startswith(PLAN) and fw != "katalon"):
-            flash(f"Framework mismatch — the selected target is "
-                  f"{SCHED_FW_LABELS.get(item_fw, item_fw)}, not "
-                  f"{SCHED_FW_LABELS.get(fw, fw)}.", "error")
-            return redirect(url_for(PORTAL_PROJECT_DETAIL,
-                                    project_id=project_id))
-        # Type-specific values that don't belong to the chosen
-        # framework are REJECTED with a clear message — never silently
-        # dropped, never carried over from a hidden field.
-        allowed = SCHED_FW_FIELDS[fw]
-        foreign = []
-        submitted = {
-            "execution_profile": form.execution_profile.data,
-            "browser_type": form.browser_type.data,
-            "remote_webdriver_url": form.remote_webdriver_url.data,
-            "remote_webdriver_type": form.remote_webdriver_type.data,
-            "pytest_keyword": form.pytest_keyword.data,
-            "pytest_markers": form.pytest_markers.data,
-            "robot_test": form.robot_test.data,
-            "robot_include": form.robot_include.data,
-            "robot_exclude": form.robot_exclude.data,
-            "jest_test_path": form.jest_test_path.data,
-            "jest_test_name": form.jest_test_name.data,
-            "postman_collection": form.postman_collection.data,
-            "postman_environment": form.postman_environment.data,
-            "postman_folder": form.postman_folder.data,
-            "postman_iterations":
-                str(form.postman_iterations.data or ""),
-            "bruno_collection": form.bruno_collection.data,
-            "bruno_environment": form.bruno_environment.data,
-            "bruno_tags": form.bruno_tags.data,
-        }
-        for fname, val in submitted.items():
-            if fname in allowed:
-                continue
-            # browser_type's default is a real value — only an
-            # explicit non-default counts as a foreign submission;
-            # the same applies to execution_profile's 'default'.
-            if fname == "browser_type" and val in ("", "Chrome (headless)"):
-                continue
-            if fname == "execution_profile" and val in ("", "default"):
-                continue
-            if (val or "").strip():
-                foreign.append(fname)
-        if foreign:
-            flash(f"Fields not applicable to "
-                  f"{SCHED_FW_LABELS.get(fw, fw)}: "
-                  f"{', '.join(sorted(foreign))} — clear them or "
-                  "switch the framework.", "error")
-            return redirect(url_for(PORTAL_PROJECT_DETAIL,
-                                    project_id=project_id))
-        rc = {
-            "timeout_seconds": form.timeout_seconds.data or 3600,
-            "runner_id": form.runner_id.data or "",
-        }
-        if (form.deps_prepare.data or "") == "false":
-            rc["deps_prepare"] = False
-        if "execution_profile" in allowed:
-            rc["profile"] = form.execution_profile.data or "default"
-        if "browser_type" in allowed:
-            rc["browser"] = form.browser_type.data or ""
-        if "remote_webdriver_url" in allowed:
-            rc["remote_webdriver_url"] = \
-                (form.remote_webdriver_url.data or "").strip()
-        if "remote_webdriver_type" in allowed:
-            rc["remote_webdriver_type"] = \
-                (form.remote_webdriver_type.data or "").strip()
-        if "runtime_id" in allowed:
-            rc["runtime_id"] = form.runtime_id.data or ""
-        for f in ("pytest_keyword", "pytest_markers", "robot_test",
-                  "robot_include", "robot_exclude"):
-            if f in allowed:
-                rc[f] = (submitted[f] or "").strip()
-        # jest/postman/bruno form fields map onto the execution-native
-        # run-config keys the dispatch layer already consumes.
-        if "jest_test_path" in allowed:
-            rc["jest_path_pattern"] = \
-                (submitted["jest_test_path"] or "").strip()
-        if "jest_test_name" in allowed:
-            rc["test_pattern"] = \
-                (submitted["jest_test_name"] or "").strip()
-        for f in ("postman_collection", "postman_environment",
-                  "postman_folder", "bruno_collection",
-                  "bruno_environment", "bruno_tags"):
-            if f in allowed:
-                rc[f] = (submitted[f] or "").strip()
-        if "postman_iterations" in allowed:
-            try:
-                rc["postman_iterations"] = \
-                    int(submitted["postman_iterations"] or 0)
-            except (TypeError, ValueError):
-                rc["postman_iterations"] = 0
-        if not targets and not plan_id and not (suite_id or "").strip():
-            flash("No target — pick suites, collections or a plan.",
-                  "error")
-            return redirect(url_for(PORTAL_PROJECT_DETAIL,
-                                    project_id=project_id))
-        db.session.add(Schedule(
-            project_id=project.id, name=form.name.data.strip(),
-            description=form.description.data or "",
-            target_type="plan" if plan_id else "suite",
-            suite_id=suite_id,
-            plan_id=plan_id,
-            targets_json=json.dumps(targets), kind=kind,
-            interval_minutes=interval if kind == "interval" else None,
-            next_run_at=run_at, enabled=True,
-            overlap_policy=form.overlap_policy.data or "allow",
-            misfire_policy=form.misfire_policy.data or "late",
-            run_config_json=json.dumps(rc),
-            created_by=current_user.username))
-        db.session.commit()
-        record_audit(current_user.username, "schedule.created", project.id)
+        data, error = _validated_schedule_submission(project, form)
+        if error:
+            return _schedule_error(project_id, error)
+        _store_validated_schedule(project, form, data)
     elif form.errors:
-        errs = "; ".join(f"{k}: {', '.join(v[:2])}"
-                         for k, v in form.errors.items())
-        flash(f"Schedule not saved — {errs}", "error")
+        errors = "; ".join(f"{key}: {', '.join(value[:2])}"
+                           for key, value in form.errors.items())
+        flash(f"Schedule not saved — {errors}", "error")
     return redirect(url_for(PORTAL_PROJECT_DETAIL,
                           project_id=project_id))
 
@@ -5408,7 +5676,7 @@ def edit_schedule(schedule_id):
     # surfaced by legacy-schedule editing). The edit path reads only
     # raw request.form values; the form object exists for CSRF.
     form.target_id.choices = [
-        (f"REPO{d.id}", "x") for d in
+        (f"{REPO}{d.id}", "x") for d in
         DiscoveredItem.query.join(GitBinding).filter(
             GitBinding.project_id == sched.project_id).all()]
     form.runner_id.choices = [("", "Auto")]

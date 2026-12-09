@@ -5,9 +5,11 @@
 ### Changed
 - Refreshed selected pinned Linux runtime wheels after the dependency review:
   SQLAlchemy 2.1.10, cryptography 51.0.1, idna 3.21, narwhals 2.30.0,
-  and packaging 26.4. boto3/botocore 1.44.21 and psycopg 3.3.10 were
-  reviewed but deliberately not advanced because those releases were too
-  fresh for a maintenance branch.
+  and packaging 26.4. boto3/botocore 1.44.21, narwhals 2.31.0, and
+  psycopg 3.3.10 were reviewed but deliberately not advanced because those
+  releases were too fresh for a maintenance branch. paramiko 5.1.0 and
+  python-dateutil 4.0.0 were also reviewed but not advanced because both are
+  major-version jumps requiring a separate compatibility assessment.
 - SonarLint maintainability cleanup across production and test code:
   duplicated exception classes and redundant branches removed, modern
   type-annotation/container constructs used where equivalent, unused
@@ -17,8 +19,51 @@
   orchestration/parsing/reporting functions decomposed into focused helpers,
   and repeated manual global-state restoration in tests replaced with
   pytest-managed patching.
+- Continued cognitive-complexity remediation in the execution and reporting
+  core: webhook delivery now isolates deadline/redirect/socket handling in a
+  dedicated finite-state helper, evidence collection separates log mirroring,
+  native inventory ingestion, manifest insertion, conflict handling, durable
+  storage, and report refresh, schedule firing separates atomic claiming,
+  misfire/overlap policy, and target dispatch, and plan stop-on-failure
+  enforcement separates run grouping, latest-entry selection, and sibling
+  cancellation. Application bootstrap, project dashboard analytics,
+  traceability reporting, discovery inventory scanning, and execution
+  launch preparation were likewise split into focused verification,
+  preparation, invocation, and persistence helpers. Project detail and
+  execution-history aggregation were separated into test-inventory,
+  release-progress, dashboard-summary, schedule-choice, and filter-cohort
+  helpers; schedule creation now separates target validation, framework
+  compatibility, foreign-field rejection, run-config construction, and
+  persistence.
+  persistence. Artifact download was separated into local/durable
+  resolution, bounded mounted-store verification, checksum enforcement, and
+  response selection; artifact-store form parsing was separated by local,
+  Amazon S3, Azure Blob, Google Cloud Storage interoperability, and manual
+  S3-compatible provider. Native inventory reconciliation now separates
+  trust validation, path rebasing, row merging, and retirement; Debian git
+  dependency closure resolution separates architecture-aware alternative
+  selection from recursive dependency walking; main-dashboard analytics
+  separates project outcome, timing, and activity-matrix aggregation. The SSH execution dispatcher
+  now separates workdir preparation, free-space validation, input/license
+  staging, credential wrapping, run-script rendering, reconnect handling,
+  cancellation, and terminal exit interpretation.
+  Frozen-package installation now separates port/service preflight,
+  payload copying, environment persistence, migration execution, unit
+  staging/enablement, and install-specific readiness verification.
+  Execution-list filtering now separates search, enum, scalar, role/origin,
+  and activity-bucket filtering; schedule target/reference validation and
+  framework-specific run-config construction are likewise isolated.
+  Application startup now isolates legacy-schema guarding, restore-token/
+  maintenance cleanup, licence routes, and session-versioned user loading.
 
 ### Fixed
+- Corrected SSH dispatcher shell rendering to stringify environment,
+  dependency-step, and executable argument values before `shlex.quote`; numeric
+  or boolean values in a valid JSON run specification no longer raise `TypeError`
+  or prevent remote run staging.
+- Corrected schedule target choices to use the same lowercase `repo:`/`plan:`
+  prefixes accepted by the schedule target parser; mixed-case choice values
+  could otherwise make valid repository or plan targets fail form validation.
 - Corrected static-analysis correctness findings in execution, import,
   discovery, reporting, SSO, migration, installer, and packaging paths:
   invariant conditions, identical branches, dead assignments, imprecise

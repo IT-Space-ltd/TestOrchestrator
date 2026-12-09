@@ -151,12 +151,21 @@ def _read_properties(run_dir: Path, warnings: list) -> dict:
     return props
 
 
-def parse_run_dir(run_dir: Path, rel_dir: str,
-                  scan_root: Path = None) -> ParsedImport:
-    """Parse one detected run dir into the common import model."""
-    scan_root = scan_root or run_dir
-    pi = ParsedImport(run_dir=run_dir, rel_dir=rel_dir)
-    pi.run_dirs = [run_dir]
+def _add_junit_evidence(pi, f, parsed):
+    pi.junit_files.append((f, parsed))
+    for s in parsed.suites:
+        pi.suite_keys.append(
+            (s["id"] or s["name"], s["timestamp"]))
+        if s["timestamp"]:
+            pi.timestamps.append(s["timestamp"])
+    pi.cases.extend(parsed.cases)
+    if parsed.discrepant:
+        pi.warnings.append(
+            f"{f.name}: producer totals disagree with "
+            "case count (recorded honestly)")
+
+
+def _scan_run_dir_files(pi, run_dir, scan_root):
     total = 0
     nfiles = 0
     for f in sorted(run_dir.rglob("*")):
@@ -175,17 +184,10 @@ def parse_run_dir(run_dir: Path, rel_dir: str,
         if f.suffix.lower() == ".xml" and f.parent == run_dir:
             parsed = _looks_junit(f)
             if parsed is not None:
-                pi.junit_files.append((f, parsed))
-                for s in parsed.suites:
-                    pi.suite_keys.append(
-                        (s["id"] or s["name"], s["timestamp"]))
-                    if s["timestamp"]:
-                        pi.timestamps.append(s["timestamp"])
-                pi.cases.extend(parsed.cases)
-                if parsed.discrepant:
-                    pi.warnings.append(
-                        f"{f.name}: producer totals disagree with "
-                        "case count (recorded honestly)")
+                _add_junit_evidence(pi, f, parsed)
+
+
+def _apply_producer_markers(pi, run_dir):
     # producer-framework markers: KRE writes execution.uuid,
     # execution.properties and names its report JUnit_Report.xml.
     # A bare junit file proves the FORMAT, not the framework.
@@ -204,6 +206,16 @@ def parse_run_dir(run_dir: Path, rel_dir: str,
     if not pi.run_uuid:
         pi.warnings.append("no execution.uuid — dedup relies on "
                            "content fingerprint")
+
+
+def parse_run_dir(run_dir: Path, rel_dir: str,
+                  scan_root: Path = None) -> ParsedImport:
+    """Parse one detected run dir into the common import model."""
+    scan_root = scan_root or run_dir
+    pi = ParsedImport(run_dir=run_dir, rel_dir=rel_dir)
+    pi.run_dirs = [run_dir]
+    _scan_run_dir_files(pi, run_dir, scan_root)
+    _apply_producer_markers(pi, run_dir)
     pi.properties = _read_properties(run_dir, pi.warnings)
     if not pi.junit_files:
         pi.unsupported = True
@@ -788,64 +800,86 @@ def _create_execution(project, session, cand, pi, user) -> Execution:
     return ex
 
 
-def _supplement(ex: Execution, pi: ParsedImport,
-                session: ImportSession) -> list:
-    """Fill only demonstrably-missing data; existing values and their
-    provenance are preserved. Returns what was filled."""
-    filled = []
+def _supplement_identity_fields(ex, pi, filled):
     if not ex.run_uuid and pi.run_uuid:
         ex.run_uuid = pi.run_uuid
         filled.append("run_uuid")
     if not ex.content_hash:
-        _u, ch = fingerprint(pi)
+        _uuid, content_hash = fingerprint(pi)
         if _content_relation(pi, ex) == "equal":
-            ex.content_hash = ch
+            ex.content_hash = content_hash
             filled.append("content_hash")
+    if not ex.framework or ex.framework == "unknown":
+        if pi.framework != "unknown":
+            ex.framework = pi.framework
+            filled.append("framework")
+
+
+def _supplement_suite_keys(ex, pi, filled):
     stored_keys = (set(map(tuple, ex.suite_keys()))
                    if ex.suite_keys() is not None else None)
     if stored_keys is None:
         ex.suite_keys_json = json.dumps(
             sorted({tuple(k) for k in pi.suite_keys}))
         filled.append("suite_keys")
-    else:
-        merged = stored_keys | {tuple(k) for k in pi.suite_keys}
-        if merged != stored_keys:
-            ex.suite_keys_json = json.dumps(sorted(merged))
-            filled.append("suite_keys")
-    if not ex.framework or ex.framework == "unknown":
-        if pi.framework != "unknown":
-            ex.framework = pi.framework
-            filled.append("framework")
+        return
+    merged = stored_keys | {tuple(k) for k in pi.suite_keys}
+    if merged != stored_keys:
+        ex.suite_keys_json = json.dumps(sorted(merged))
+        filled.append("suite_keys")
+
+
+def _supplement_cases(ex, pi, filled):
     stored_cases = _stored_multiset(ex)
     new_cases = [c for c in pi.cases
                  if (c.classname, c.name, c.status,
                      round(c.duration_s or 0, 3)) not in stored_cases]
-    if new_cases:
-        seen = {}
-        for r in ex.results:
-            key = (r.classname or "", r.case_name or r.case_ref)
-            seen[key] = max(seen.get(key, 0), r.attempt)
-        for c in new_cases:
-            key = (c.classname, c.name)
-            seen[key] = seen.get(key, 0) + 1
-            db.session.add(TestResult(
-                execution_id=ex.id,
-                case_ref=c.classname or c.name, case_name=c.name,
-                classname=c.classname, iteration=c.iteration,
-                attempt=seen[key], status=c.status,
-                duration_s=c.duration_s,
-                message=(c.message or "")[:4000], unresolved=False))
-        filled.append(f"{len(new_cases)} test result(s)")
+    if not new_cases:
+        return
+    seen = {}
+    for result in ex.results:
+        key = (result.classname or "", result.case_name or result.case_ref)
+        seen[key] = max(seen.get(key, 0), result.attempt)
+    for case in new_cases:
+        key = (case.classname, case.name)
+        seen[key] = seen.get(key, 0) + 1
+        db.session.add(TestResult(
+            execution_id=ex.id,
+            case_ref=case.classname or case.name, case_name=case.name,
+            classname=case.classname, iteration=case.iteration,
+            attempt=seen[key], status=case.status,
+            duration_s=case.duration_s,
+            message=(case.message or "")[:4000], unresolved=False))
+    filled.append(f"{len(new_cases)} test result(s)")
+
+
+def _supplement_timestamps(ex, pi, filled):
     if ex.finished_at is None:
-        ts = _parse_ts(max(pi.timestamps) if pi.timestamps else "")
-        if ts:
-            ex.finished_at = ts
+        timestamp = _parse_ts(max(pi.timestamps) if pi.timestamps else "")
+        if timestamp:
+            ex.finished_at = timestamp
             filled.append("finished_at")
     if ex.started_at is None:
-        ts = _parse_ts(min(pi.timestamps) if pi.timestamps else "")
-        if ts:
-            ex.started_at = ts
+        timestamp = _parse_ts(min(pi.timestamps) if pi.timestamps else "")
+        if timestamp:
+            ex.started_at = timestamp
             filled.append("started_at")
+
+
+def _copy_supplement_artifact(ex, src, rel, report_dir):
+    target = report_dir / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, target)
+    db.session.add(Artifact(
+        execution_id=ex.id,
+        kind=results_mod.classify_artifact(target),
+        rel_path=rel,
+        sha256=results_mod.sha256_file(target),
+        size=target.stat().st_size,
+        mime="", mapped=False))
+
+
+def _supplement_artifacts(ex, pi, filled):
     report_dir = Path(ex.report_dir) if ex.report_dir else None
     stored_sha = {a.sha256 for a in Artifact.query.filter_by(
         execution_id=ex.id)}
@@ -856,19 +890,22 @@ def _supplement(ex: Execution, pi: ParsedImport,
                 continue
             if ".." in Path(rel).parts:
                 continue
-            tgt = report_dir / rel
-            tgt.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, tgt)
-            db.session.add(Artifact(
-                execution_id=ex.id,
-                kind=results_mod.classify_artifact(tgt),
-                rel_path=rel,
-                sha256=results_mod.sha256_file(tgt),
-                size=tgt.stat().st_size,
-                mime="", mapped=False))
+            _copy_supplement_artifact(ex, src, rel, report_dir)
             added += 1
     if added:
         filled.append(f"{added} artifact(s)")
+
+
+def _supplement(ex: Execution, pi: ParsedImport,
+                session: ImportSession) -> list:
+    """Fill only demonstrably-missing data; existing values and their
+    provenance are preserved. Returns what was filled."""
+    filled = []
+    _supplement_identity_fields(ex, pi, filled)
+    _supplement_suite_keys(ex, pi, filled)
+    _supplement_cases(ex, pi, filled)
+    _supplement_timestamps(ex, pi, filled)
+    _supplement_artifacts(ex, pi, filled)
     snap = ex.snapshot()
     snap.setdefault("imports", []).append({
         "parser": PARSER_VERSION, "resolved_sha": session.resolved_sha,
@@ -968,6 +1005,86 @@ def confirm_import(session: ImportSession, selected_ids: list,
             db.session.rollback()
 
 
+def _apply_confirm_decision(session, cand, pi, decision, match_id,
+                            out, user):
+    if decision == DECISION_DUPLICATE:
+        cand.status = "skipped"
+        cand.imported_execution_id = match_id
+        out["skipped"].append((cand.id, match_id))
+        return
+    if decision == DECISION_SUPPLEMENT:
+        ex = db.session.get(Execution, match_id)
+        filled = _supplement(ex, pi, session)
+        cand.status = "imported"
+        cand.imported_execution_id = ex.id
+        out["supplemented"].append((cand.id, ex.id, filled))
+        return
+    if decision == DECISION_NEW:
+        ex = _create_execution(
+            db.session.get(Project, session.project_id),
+            session, cand, pi, user)
+        cand.status = "imported"
+        cand.imported_execution_id = ex.id
+        out["imported"].append((cand.id, ex.id))
+        return
+    if decision == DECISION_AMBIGUOUS:
+        cand.status = "failed"
+        cand.error = ("ambiguous match — requires review "
+                      "(select 'import as new' explicitly)")
+        out["ambiguous"].append(cand.id)
+        return
+    cand.status = "failed"
+    cand.error = decision
+    out["failed"].append((cand.id, decision))
+
+
+def _confirm_candidate(session, cand, base, force_new_ids, out, user):
+    pi = _reparse_candidate(base, cand)
+    decision, match_id, _warnings = classify(
+        session.project_id, pi)
+    if decision == DECISION_AMBIGUOUS \
+            and cand.id in force_new_ids:
+        decision = DECISION_NEW
+    _apply_confirm_decision(
+        session, cand, pi, decision, match_id, out, user)
+    db.session.commit()
+
+
+def _handle_integrity_conflict(session, cand, base, out):
+    db.session.rollback()
+    # Race: another import committed the same run between our
+    # recheck and insert — resolve to the existing row.
+    try:
+        pi = _reparse_candidate(base, cand)
+        _d, match_id, _w = classify(session.project_id, pi)
+        cand.status = "skipped"
+        cand.imported_execution_id = match_id
+        out["skipped"].append((cand.id, match_id))
+        db.session.commit()
+    except Exception as exc2:
+        db.session.rollback()
+        cand.status = "failed"
+        cand.error = f"integrity conflict: {exc2}"[:1000]
+        out["failed"].append((cand.id, "conflict"))
+        db.session.commit()
+
+
+def _handle_candidate_failure(cand, exc, out):
+    db.session.rollback()
+    cand.status = "failed"
+    cand.error = f"{type(exc).__name__}: {exc}"[:1000]
+    out["failed"].append((cand.id, str(exc)[:200]))
+    db.session.commit()
+
+
+def _confirm_import_base(session, staging):
+    base = staging
+    binding = db.session.get(GitBinding, session.binding_id)
+    if binding and binding.subdirectory:
+        base = staging / binding.subdirectory
+    return base
+
+
 def _confirm_import_inner(session: ImportSession, selected_ids: list,
                           force_new_ids: list, user: str) -> dict:
     staging = Path(session.staging_path)
@@ -977,10 +1094,7 @@ def _confirm_import_inner(session: ImportSession, selected_ids: list,
         raise ImportFailure(
             "staging checkout expired — rerun preview to re-materialise "
             "the revision")
-    base = staging
-    binding = db.session.get(GitBinding, session.binding_id)
-    if binding and binding.subdirectory:
-        base = staging / binding.subdirectory
+    base = _confirm_import_base(session, staging)
     out = {"imported": [], "skipped": [], "supplemented": [],
            "failed": [], "ambiguous": []}
     for cand in session.candidates:
@@ -988,62 +1102,12 @@ def _confirm_import_inner(session: ImportSession, selected_ids: list,
                 "imported", "skipped"):
             continue
         try:
-            pi = _reparse_candidate(base, cand)
-            decision, match_id, _warnings = classify(
-                session.project_id, pi)
-            if decision == DECISION_AMBIGUOUS \
-                    and cand.id in force_new_ids:
-                decision = DECISION_NEW
-            if decision == DECISION_DUPLICATE:
-                cand.status = "skipped"
-                cand.imported_execution_id = match_id
-                out["skipped"].append((cand.id, match_id))
-            elif decision == DECISION_SUPPLEMENT:
-                ex = db.session.get(Execution, match_id)
-                filled = _supplement(ex, pi, session)
-                cand.status = "imported"
-                cand.imported_execution_id = ex.id
-                out["supplemented"].append((cand.id, ex.id, filled))
-            elif decision == DECISION_NEW:
-                ex = _create_execution(
-                    db.session.get(Project, session.project_id),
-                    session, cand, pi, user)
-                cand.status = "imported"
-                cand.imported_execution_id = ex.id
-                out["imported"].append((cand.id, ex.id))
-            elif decision == DECISION_AMBIGUOUS:
-                cand.status = "failed"
-                cand.error = ("ambiguous match — requires review "
-                              "(select 'import as new' explicitly)")
-                out["ambiguous"].append(cand.id)
-            else:
-                cand.status = "failed"
-                cand.error = decision
-                out["failed"].append((cand.id, decision))
-            db.session.commit()
+            _confirm_candidate(
+                session, cand, base, force_new_ids, out, user)
         except IntegrityError:
-            db.session.rollback()
-            # Race: another import committed the same run between our
-            # recheck and insert — resolve to the existing row.
-            try:
-                pi = _reparse_candidate(base, cand)
-                _d, match_id, _w = classify(session.project_id, pi)
-                cand.status = "skipped"
-                cand.imported_execution_id = match_id
-                out["skipped"].append((cand.id, match_id))
-                db.session.commit()
-            except Exception as exc2:
-                db.session.rollback()
-                cand.status = "failed"
-                cand.error = f"integrity conflict: {exc2}"[:1000]
-                out["failed"].append((cand.id, "conflict"))
-                db.session.commit()
+            _handle_integrity_conflict(session, cand, base, out)
         except Exception as exc:
-            db.session.rollback()
-            cand.status = "failed"
-            cand.error = f"{type(exc).__name__}: {exc}"[:1000]
-            out["failed"].append((cand.id, str(exc)[:200]))
-            db.session.commit()
+            _handle_candidate_failure(cand, exc, out)
     session.status = "committed"
     session.summary_json = json.dumps(
         {k: len(v) for k, v in out.items()})

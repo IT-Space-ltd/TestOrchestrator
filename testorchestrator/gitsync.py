@@ -454,14 +454,147 @@ def _reconcile_scope(_binding, scope_rows, new_items, sha: str,
             "removed_deleted": pol["deleted"]}
 
 
-def discover_project(binding, sha: str = "") -> dict:
-    """Typed inventory discovery under the selected Katalon project
-    root — .prj root detection, .tc cases, suites vs collections by
-    XML root tag, profile names. Read-only; never executes repo code.
-    Replaces the current inventory ATOMICALLY per SHA; a failure keeps
-    the last good set (stale, not destroyed)."""
-    from .execution import DiscoveredItem
+def _katalon_project_root(base):
+    projects = [path for path in base.rglob("*.prj")
+                if not any(part.startswith(".") or part in _SKIP_DIRS
+                           for part in path.parts)]
+    projects = [path for path in projects
+                if path.resolve().is_relative_to(base.resolve())]
+    if not projects:
+        raise SyncError("no Katalon .prj file found under the bound path "
+                        "— not a Katalon project root")
+    if len(projects) > 1:
+        names = [str(path.relative_to(base)) for path in projects]
+        raise SyncError("multiple .prj files — select one explicitly: "
+                        + ", ".join(names[:5]))
+    return projects[0].parent
+
+
+def _inside_base(path, base, base_resolved, out):
+    if path.resolve().is_relative_to(base_resolved):
+        return True
+    out["warnings"].append(f"{path.relative_to(base)}: symlink escape skipped")
+    return False
+
+
+def _discover_case_items(binding, sha, root, base, base_resolved, item_type, out):
+    items = []
+    case_dir = root / "Test Cases"
+    paths = sorted(case_dir.rglob("*.tc")) if case_dir.exists() else []
+    for path in paths:
+        if not _inside_base(path, base, base_resolved, out):
+            continue
+        items.append(item_type(
+            binding_id=binding.id, project_id=binding.project_id,
+            sha=sha, kind="case", path=str(path.relative_to(root)),
+            name=path.stem, parent=str(path.parent.relative_to(root))))
+    return items
+
+
+def _suite_xml_details(path, root_tag, kind, warn):
     import xml.etree.ElementTree as ET
+    dynamic = False
+    members = []
+    if not root_tag:
+        return dynamic, members, warn
+    try:
+        root = ET.parse(str(path)).getroot()
+        if kind == "suite":
+            members = [node.text.strip() for node in
+                       root.findall(".//testCaseLink/testCaseId")
+                       if node.text]
+            explicit = bool(root.findall(".//testCaseRunType"))
+            name_hint = "dynamic" in (root.findtext("name") or "").lower()
+            dynamic = explicit
+            if name_hint and not explicit:
+                warn = (warn or "") + " name suggests dynamic (unverified)"
+        else:
+            members = [node.text.strip() for node in
+                       root.findall(".//TestSuiteRunConfiguration"
+                                    "/testSuiteEntity") if node.text]
+    except Exception:
+        warn = (warn or "") + " members unparseable"
+    return dynamic, members, warn
+
+
+def _discover_suite_items(binding, sha, root, base, base_resolved,
+                          item_type, out):
+    items = []
+    suite_dir = root / "Test Suites"
+    paths = (sorted(suite_dir.rglob("*.ts")) +
+             sorted(suite_dir.rglob("*.tsc"))) if suite_dir.exists() else []
+    for path in paths:
+        if not _inside_base(path, base, base_resolved, out):
+            continue
+        rel = str(path.relative_to(root))
+        root_tag, warn = _xml_root(path)
+        if warn:
+            out["warnings"].append(f"{rel}: {warn}")
+        kind = ("collection" if root_tag == "TestSuiteCollectionEntity"
+                else "suite")
+        dynamic, members, warn = _suite_xml_details(path, root_tag, kind,
+                                                    warn)
+        items.append(item_type(
+            binding_id=binding.id, project_id=binding.project_id,
+            sha=sha, kind=kind, path=rel, name=path.stem,
+            parent=str(path.parent.relative_to(root)), dynamic=dynamic,
+            members_json=json.dumps(members), warnings=(warn or "")))
+        out["suites" if kind == "suite" else "collections"] += 1
+    return items
+
+
+def _discover_profile_items(binding, sha, root, base, base_resolved,
+                            item_type, out):
+    items = []
+    profile_dir = root / "Profiles"
+    paths = sorted(profile_dir.rglob("*.glbl")) if profile_dir.exists() else []
+    for path in paths:
+        if not _inside_base(path, base, base_resolved, out):
+            continue
+        items.append(item_type(
+            binding_id=binding.id, project_id=binding.project_id,
+            sha=sha, kind="profile", path=str(path.relative_to(root)),
+            name=path.stem))
+        out["profiles"] += 1
+    return items
+
+
+def _persist_project_inventory(binding, sha, root, base, items, out):
+    from .execution import DiscoveredItem
+    if (binding.discovered_sha and binding.discovered_sha != sha
+            and binding.last_synced_sha != sha):
+        binding.discovery_status = "ok"
+        db.session.commit()
+        out["stale_skip"] = True
+        return out
+    scope = [row for row in DiscoveredItem.query.filter_by(
+        binding_id=binding.id).all()
+        if row.framework_project_id is None]
+    reconciliation = _reconcile_scope(binding, scope, items, sha,
+                                      ("kind", "path"))
+    if reconciliation["removed_preserved"] or reconciliation["removed_deleted"]:
+        out["warnings"].append(
+            f"{reconciliation['removed_preserved'] + reconciliation['removed_deleted']} "
+            "previously discovered item(s) no longer exist: "
+            f"{reconciliation['removed_preserved']} preserved non-selectable "
+            "(collection-referenced), "
+            f"{reconciliation['removed_deleted']} deleted (unreferenced)")
+    out["added"] = reconciliation["added"]
+    out["kept"] = reconciliation["kept"]
+    out["removed_preserved"] = reconciliation["removed_preserved"]
+    out["removed_deleted"] = reconciliation["removed_deleted"]
+    binding.discovered_sha = sha
+    binding.discovery_status = "ok" if items else "none"
+    binding.discovery_error = ""
+    binding.discovery_at = utcnow()
+    binding.project_root = str(root.relative_to(base)) or "."
+    db.session.commit()
+    return out
+
+
+def discover_project(binding, sha: str = "") -> dict:
+    """Typed inventory discovery under the selected Katalon project root."""
+    from .execution import DiscoveredItem
     out = {"cases": 0, "suites": 0, "collections": 0, "profiles": 0,
            "warnings": []}
     sha = sha or binding.last_synced_sha or ""
@@ -471,141 +604,20 @@ def discover_project(binding, sha: str = "") -> dict:
             base = base / binding.subdirectory
         if not base.is_dir():
             raise SyncError("bound worktree/subdirectory missing")
-        # .prj detection within the bound scope — bounded walk, no
-        # symlink escapes outside the checkout.
-        prjs = [p for p in base.rglob("*.prj")
-                if not any(part.startswith(".") or
-                           part in _SKIP_DIRS for part in p.parts)]
-        prjs = [p for p in prjs if p.resolve().is_relative_to(
-            base.resolve())]                      # containment
-        if not prjs:
-            raise SyncError("no Katalon .prj file found under the "
-                            "bound path — not a Katalon project root")
-        if len(prjs) > 1:
-            names = [str(p.relative_to(base)) for p in prjs]
-            raise SyncError("multiple .prj files — select one "
-                            "explicitly: " + ", ".join(names[:5]))
-        root = prjs[0].parent
-        items = []
-        # Cases: .tc under Test Cases/ only (never groovy/scripts)
-        tc_dir = root / "Test Cases"
-        base_r = base.resolve()
-        for p in sorted(tc_dir.rglob("*.tc")) if tc_dir.exists() else []:
-            if not p.resolve().is_relative_to(base_r):
-                out["warnings"].append(
-                    f"{p.relative_to(base)}: symlink escape skipped")
-                continue
-            rel = str(p.relative_to(root))
-            items.append(DiscoveredItem(
-                binding_id=binding.id, project_id=binding.project_id,
-                sha=sha, kind="case", path=rel,
-                name=p.stem, parent=str(p.parent.relative_to(root))))
-        # Suites vs collections: content root tag, not filename.
-        ts_dir = root / "Test Suites"
-        ts_files = (sorted(ts_dir.rglob("*.ts")) +
-                    sorted(ts_dir.rglob("*.tsc"))) \
-            if ts_dir.exists() else []
-        for p in ts_files:
-            if not p.resolve().is_relative_to(base_r):
-                out["warnings"].append(
-                    f"{p.relative_to(base)}: symlink escape skipped")
-                continue
-            rel = str(p.relative_to(root))
-            tag, warn = _xml_root(p)
-            if warn:
-                out["warnings"].append(f"{rel}: {warn}")
-            kind = ("collection" if tag == "TestSuiteCollectionEntity"
-                    else "suite")
-            dynamic = False
-            members = []
-            if tag:
-                try:
-                    r = ET.parse(str(p)).getroot()
-                    if kind == "suite":
-                        members = [t.text.strip() for t in
-                                   r.findall(".//testCaseLink/testCaseId")
-                                   if t.text]
-                        # Explicit metadata first (authoritative);
-                        # name-match is an uncertain heuristic label.
-                        explicit = bool(r.findall(".//testCaseRunType"))
-                        name_hint = "dynamic" in (
-                            r.findtext("name") or "").lower()
-                        dynamic = explicit
-                        if name_hint and not explicit:
-                            warn = (warn or "") + \
-                                " name suggests dynamic (unverified)"
-                    else:
-                        members = [t.text.strip() for t in
-                                   r.findall(".//TestSuiteRunConfiguration"
-                                             "/testSuiteEntity") if t.text]
-                except Exception:
-                    warn = (warn or "") + " members unparseable"
-            items.append(DiscoveredItem(
-                binding_id=binding.id, project_id=binding.project_id,
-                sha=sha, kind=kind, path=rel, name=p.stem,
-                parent=str(p.parent.relative_to(root)),
-                dynamic=dynamic,
-                members_json=json.dumps(members),
-                warnings=(warn or "")))
-            out["suites" if kind == "suite" else "collections"] += 1
-        # Profiles: names only — never parse/render values.
-        prof_dir = root / "Profiles"
-        for p in sorted(prof_dir.rglob("*.glbl")) if prof_dir.exists() else []:
-            if not p.resolve().is_relative_to(base_r):
-                out["warnings"].append(
-                    f"{p.relative_to(base)}: symlink escape skipped")
-                continue
-            items.append(DiscoveredItem(
-                binding_id=binding.id, project_id=binding.project_id,
-                sha=sha, kind="profile",
-                path=str(p.relative_to(root)), name=p.stem))
-            out["profiles"] += 1
-        out["cases"] = sum(1 for i in items if i.kind == "case")
-        # Atomic replace — but NEVER overwrite a NEWER committed
-        # inventory: if a later discovery already persisted a different
-        # SHA (and the binding's last fetched sha moved past ours),
-        # this late result is stale — keep the newer set.
-        if (binding.discovered_sha
-                and binding.discovered_sha != sha
-                and binding.last_synced_sha != sha):
-            binding.discovery_status = "ok"      # newer already fine
-            db.session.commit()
-            out["stale_skip"] = True
-            return out
-        # Scoped reconciliation (defect #10): only the rows THIS
-        # discovery owns — the binding-level .prj inventory, never any
-        # framework project's rows. Unchanged rows keep identity so
-        # collection references survive; removals follow the explicit
-        # preservation policy.
-        scope = [r for r in DiscoveredItem.query.filter_by(
-            binding_id=binding.id).all()
-            if r.framework_project_id is None]
-        rec = _reconcile_scope(binding, scope, items, sha,
-                               ("kind", "path"))
-        if rec["removed_preserved"] or rec["removed_deleted"]:
-            out["warnings"].append(
-                f"{rec['removed_preserved'] + rec['removed_deleted']} "
-                "previously discovered item(s) no longer exist: "
-                f"{rec['removed_preserved']} preserved non-selectable "
-                "(collection-referenced), "
-                f"{rec['removed_deleted']} deleted (unreferenced)")
-        out["added"] = rec["added"]
-        out["kept"] = rec["kept"]
-        out["removed_preserved"] = rec["removed_preserved"]
-        out["removed_deleted"] = rec["removed_deleted"]
-        binding.discovered_sha = sha
-        binding.discovery_status = ("ok" if items else "none")
-        binding.discovery_error = ""
-        binding.discovery_at = utcnow()
-        binding.project_root = str(root.relative_to(base)) or "."
-        db.session.commit()
-        return out
+        root = _katalon_project_root(base)
+        base_resolved = base.resolve()
+        items = _discover_case_items(binding, sha, root, base,
+                                     base_resolved, DiscoveredItem, out)
+        items.extend(_discover_suite_items(binding, sha, root, base,
+                                           base_resolved, DiscoveredItem,
+                                           out))
+        items.extend(_discover_profile_items(binding, sha, root, base,
+                                             base_resolved, DiscoveredItem,
+                                             out))
+        out["cases"] = sum(1 for item in items if item.kind == "case")
+        return _persist_project_inventory(binding, sha, root, base, items,
+                                          out)
     except Exception as exc:
-        # Failed discovery: keep prior inventory, mark stale — never
-        # erase the last good set. Roll back FIRST: when the failure was
-        # itself a database error the transaction is poisoned, and
-        # recording the error inside it would fail too — silently
-        # concealing the failure behind a successful-looking sync.
         db.session.rollback()
         binding = db.session.get(type(binding), binding.id)
         binding.discovery_status = "failed"
@@ -747,35 +759,98 @@ def request_native_collection(fp, binding, runtime,
     return ex
 
 
-def apply_native_inventory(ex, collect_path, outcome_rc=None) -> dict:
-    """Reconcile Reports/collect.json into the framework project's
-    inventory: native items get exact selectable node_ids; static
-    candidates confirmed by collection are upgraded; rows not seen
-    natively stay (static preview may cover things collection
-    can't run). Records discovery provenance (sha + fingerprint +
-    adapter + method=native).
+def _native_project_prefix(fp):
+    roots = [str(root).strip("/") for root in (fp.test_roots() or [])]
+    return next((root for root in roots if root and root != "."), "")
 
-    Trust contract (successful-empty disposition): retirement of
-    vanished native rows requires an AUTHORITATIVE result — the
-    collector completed successfully AND reported completion
-    explicitly (``complete: true``, written atomically only after the
-    collection finished) AND the run's exit outcome (when available)
-    does not contradict success. Everything else — missing/malformed
-    output, partial files, absent completion metadata (older result
-    format), failed/interrupted collection — preserves the last known
-    inventory and records an actionable failure. Compatibility policy:
-    collector scripts are staged from this same payload at run time
-    (producer/consumer versions cannot skew within a deployment), so
-    legacy-format results are treated as untrusted wholesale — no
-    mutation at all, destructive or otherwise.
-    Attempt freshness is structural: ingestion reads only the
-    per-attempt artifact directory of this execution, so output from
-    an earlier attempt can never authorize retirement in a later one.
-    """
+
+def _prefix_native_items(items, fp_root):
+    if not fp_root:
+        return
+    for item in items:
+        for key in ("path", "parent2"):
+            value = (item.get(key) or "").strip()
+            if value and value != fp_root and \
+                    not value.startswith(fp_root + "/"):
+                item[key] = fp_root + "/" + value
+
+
+def _untrusted_collection_result(fp, warnings, complete, outcome_rc):
+    reason = []
+    if outcome_rc not in (0, None):
+        reason.append(f"collector exited with status {outcome_rc}")
+    if not complete:
+        reason.append("result lacks authoritative completion evidence "
+                      "(missing or legacy format)")
+    fp.discovery_status = "failed"
+    fp.discovery_error = ("collection result not trustworthy — "
+                          + " and ".join(reason)
+                          + "; inventory preserved, re-run collection")[:512]
+    fp.discovery_warnings_json = json.dumps(warnings)[:4096]
+    fp.discovery_at = utcnow()
+    db.session.commit()
+    return {"items": 0, "added": 0, "upgraded": 0, "retired": 0,
+            "untrusted": True, "warnings": warnings}
+
+
+def _native_item_key(item):
+    return (item.get("kind", ""), item.get("path", ""),
+            item.get("name", ""))
+
+
+def _merge_native_item(row, item, fp, sha):
+    row.path = item.get("path", "")
+    row.name = item.get("name", "")
+    row.parent = item.get("parent", "") or ""
+    row.node_id = item.get("node_id", "") or ""
+    row.granularity = item.get("granularity", "test")
+    row.selectable = bool(item.get("node_id"))
+    row.tags = ",".join(item.get("tags") or [])
+    row.warnings = (item.get("warnings") or "")[:512]
+    row.framework = fp.framework
+    row.fingerprint = fp.discovery_fingerprint
+    row.sha = sha
+    row.item_type = "native"
+
+
+def _merge_native_items(items, existing, fp, sha, item_type):
+    added = upgraded = 0
+    for item in items:
+        key = _native_item_key(item)
+        row = existing.get(key)
+        if row is None:
+            row = item_type(
+                binding_id=fp.binding_id, project_id=fp.project_id,
+                framework_project_id=fp.id, sha=sha,
+                kind=item.get("kind", "test"))
+            db.session.add(row)
+            added += 1
+        else:
+            upgraded += int(not row.selectable)
+        _merge_native_item(row, item, fp, sha)
+    return added, upgraded
+
+
+def _retire_missing_native_items(items, existing):
+    seen = {_native_item_key(item) for item in items}
+    retired = 0
+    for key, row in existing.items():
+        if (key in seen or row.item_type != "native"
+                or not row.selectable):
+            continue
+        row.selectable = False
+        row.warnings = ("removed from native collection — no longer "
+                        "present in the source repository")[:512]
+        retired += 1
+    return retired
+
+
+def apply_native_inventory(ex, collect_path, outcome_rc=None) -> dict:
+    """Reconcile an authoritative native collect.json into inventory."""
     from .execution import DiscoveredItem, FrameworkProject
     from .discovery import fingerprint
-    rc = (ex.snapshot().get("run_config") or {})
-    fp = db.session.get(FrameworkProject, rc.get("fp_id") or "")
+    run_config = (ex.snapshot().get("run_config") or {})
+    fp = db.session.get(FrameworkProject, run_config.get("fp_id") or "")
     if fp is None:
         return {"error": "framework project gone"}
     try:
@@ -785,106 +860,24 @@ def apply_native_inventory(ex, collect_path, outcome_rc=None) -> dict:
     items = doc.get("items") or []
     warnings = doc.get("warnings") or []
     complete = doc.get("complete") is True
-    outcome_failed = outcome_rc not in (0, None)
-    untrusted = (not complete) or outcome_failed
-    # Collectors emit paths relative to the framework project root
-    # (their exec cwd). Inventory paths are REPO-relative like static
-    # discovery ('jest/smoke.test.js') — re-prefix the project root
-    # for monorepo layouts so native rows merge with static rows
-    # instead of duplicating them. Paths already carrying the prefix
-    # pass through unchanged.
-    _roots = [str(r).strip("/") for r in (fp.test_roots() or [])]
-    _fp_root = next((r for r in _roots if r and r != "."), "")
-    if _fp_root:
-        for _it in items:
-            for _k in ("path", "parent2"):
-                _v = (_it.get(_k) or "").strip()
-                if _v and _v != _fp_root \
-                        and not _v.startswith(_fp_root + "/"):
-                    _it[_k] = _fp_root + "/" + _v
+    untrusted = (not complete) or outcome_rc not in (0, None)
+    _prefix_native_items(items, _native_project_prefix(fp))
     if doc.get("noop"):
-        # By-design no-op collector (cypress has no native list
-        # command): informational only — never touches inventory or
-        # discovery status, so a collect run cannot poison the
-        # dispatch gate. The warning is still surfaced on the run.
         fp.discovery_warnings_json = json.dumps(warnings)[:4096]
         db.session.commit()
         return {"items": 0, "added": 0, "upgraded": 0,
                 "warnings": warnings, "noop": True}
     if untrusted:
-        # Never an authoritative empty inventory: preserve every row,
-        # surface an actionable failure. Absent completion metadata is
-        # never interpreted as successful completion.
-        reason = []
-        if outcome_failed:
-            reason.append(f"collector exited with status {outcome_rc}")
-        if not complete:
-            reason.append("result lacks authoritative completion "
-                          "evidence (missing or legacy format)")
-        fp.discovery_status = "failed"
-        fp.discovery_error = ("collection result not trustworthy — "
-                              + " and ".join(reason)
-                              + "; inventory preserved, re-run "
-                                "collection")[:512]
-        fp.discovery_warnings_json = json.dumps(warnings)[:4096]
-        fp.discovery_at = utcnow()
-        db.session.commit()
-        return {"items": 0, "added": 0, "upgraded": 0, "retired": 0,
-                "untrusted": True, "warnings": warnings}
+        return _untrusted_collection_result(fp, warnings, complete,
+                                            outcome_rc)
     sha = ex.source_sha or ""
     fp.discovery_fingerprint = fingerprint(fp)
-    existing = {(i.kind, i.path, i.name): i for i in
+    existing = {(item.kind, item.path, item.name): item for item in
                 DiscoveredItem.query.filter_by(
                     framework_project_id=fp.id)}
-    added = upgraded = 0
-    for it in items:
-        key = (it.get("kind", ""), it.get("path", ""),
-               it.get("name", ""))
-        row = existing.get(key)
-        if row is None:
-            row = DiscoveredItem(
-                binding_id=fp.binding_id, project_id=fp.project_id,
-                framework_project_id=fp.id, sha=sha,
-                kind=it.get("kind", "test"))
-            db.session.add(row)
-            added += 1
-        else:
-            upgraded += int(not row.selectable)
-        row.path = it.get("path", "")
-        row.name = it.get("name", "")
-        row.parent = it.get("parent", "") or ""
-        row.node_id = it.get("node_id", "") or ""
-        row.granularity = it.get("granularity", "test")
-        row.selectable = bool(it.get("node_id"))
-        row.tags = ",".join(it.get("tags") or [])
-        row.warnings = (it.get("warnings") or "")[:512]
-        row.framework = fp.framework
-        row.fingerprint = fp.discovery_fingerprint
-        row.sha = sha
-        row.item_type = "native"
-    # Retirement pass (defect #12): rows previously validated by native
-    # collection whose backing test is absent from this collection
-    # become non-selectable with a removal annotation — otherwise stale
-    # inventory stays apparently executable indefinitely (the static
-    # binding-scope reconciliation never covers framework rows). Rows
-    # never natively validated (item_type unset / static candidates)
-    # are untouched: they were never executable. Resurrection is free:
-    # a returning test re-matches by key above and is re-marked
-    # selectable in the same merge.
-    seen = {(it.get("kind", ""), it.get("path", ""), it.get("name", ""))
-            for it in items}
-    retired = 0
-    # Authoritative results only reach this point (untrusted results
-    # returned above) — including the authoritative EMPTY result: the
-    # final removed test must retire like any other disappearance.
-    for key, row in existing.items():
-        if (key in seen or row.item_type != "native"
-                or not row.selectable):
-            continue
-        row.selectable = False
-        row.warnings = ("removed from native collection — no longer "
-                        "present in the source repository")[:512]
-        retired += 1
+    added, upgraded = _merge_native_items(items, existing, fp, sha,
+                                          DiscoveredItem)
+    retired = _retire_missing_native_items(items, existing)
     fp.discovery_status = "ok"
     fp.discovery_error = ""
     fp.discovery_warnings_json = json.dumps(warnings)[:4096]

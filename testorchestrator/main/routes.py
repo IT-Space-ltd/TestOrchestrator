@@ -240,90 +240,119 @@ def changelog():
                            changelog_html=_md_to_html(changelog_text))
 
 
+class _ChangelogMarkdownRenderer:
+    def __init__(self):
+        import re
+        self.re = re
+        self.out = []
+        self.in_list = False
+        self.para = []
+        self.li = None
+
+    def inline(self, line):
+        line = self.re.sub(r"`([^`]+)`", r"<code>\1</code>", line)
+        line = self.re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", line)
+        line = self.re.sub(r"\*([^*]+)\*", r"<em>\1</em>", line)
+        return self.re.sub(
+            r"\[([^\]]+)\]\((https?://[^)\s]+)\)",
+            r'<a href="\2" rel="noopener noreferrer">\1</a>', line)
+
+    def flush_li(self):
+        if self.li is None:
+            return
+        subs = "".join(
+            f"<li>{self.inline(' '.join(s))}</li>"
+            for s in self.li["subs"])
+        nested = f"<ul>{subs}</ul>" if subs else ""
+        self.out.append(f"<li>{self.inline(self.li['text'])}{nested}</li>")
+        self.li = None
+
+    def flush_para(self):
+        if self.para:
+            self.out.append(f"<p>{self.inline(' '.join(self.para))}</p>")
+            self.para = []
+
+    def flush_list(self):
+        if self.in_list:
+            self.out.append("</ul>")
+            self.in_list = False
+
+    def flush_blocks(self):
+        self.flush_li()
+        self.flush_para()
+        self.flush_list()
+
+    def heading(self, line):
+        match = self.re.match(r"^(#{1,3})\s+(.*)", line)
+        if not match:
+            return False
+        self.flush_blocks()
+        level = len(match.group(1)) + 1
+        self.out.append(f"<h{level}>{self.inline(match.group(2))}</h{level}>")
+        return True
+
+    def horizontal_rule(self, line):
+        if not self.re.match(r"^---+\s*$", line):
+            return False
+        self.flush_blocks()
+        self.out.append("<hr>")
+        return True
+
+    def nested_bullet(self, match):
+        self.flush_para()
+        self.li["subs"].append([match.group(2).strip()])
+
+    def bullet(self, line):
+        match = self.re.match(r"^(\s*)[-*]\s+(.*)", line)
+        if not match:
+            return False
+        indent = len(match.group(1).expandtabs(4))
+        if indent >= 2 and self.li is not None:
+            self.nested_bullet(match)
+            return True
+        self.flush_li()
+        self.flush_para()
+        if not self.in_list:
+            self.out.append("<ul>")
+            self.in_list = True
+        self.li = {"text": match.group(2).strip(), "subs": []}
+        return True
+
+    def continuation(self, raw, line):
+        if self.li is None:
+            self.para.append(str(line).strip())
+            return
+        lead = len(raw) - len(raw.lstrip(" \t"))
+        if self.li["subs"] and lead >= 4:
+            self.li["subs"][-1].append(str(line).strip())
+        else:
+            self.li["text"] += " " + str(line).strip()
+
+    def process_line(self, raw, escape):
+        line = escape(raw)
+        if not line.strip():
+            self.flush_blocks()
+            return
+        if self.heading(line) or self.horizontal_rule(line) or \
+                self.bullet(line):
+            return
+        self.continuation(raw, line)
+
+    def render(self, text, escape):
+        for raw in text.splitlines():
+            self.process_line(raw, escape)
+        self.flush_blocks()
+        return "".join(self.out)
+
+
 def _md_to_html(text: str) -> str:
     """Minimal escape-then-convert renderer for the bundled CHANGELOG:
     headings, bullets, code spans, bold, links, horizontal rules.
     Content is escaped FIRST so raw HTML in the file can't inject."""
-    import re
     from markupsafe import escape
     if not text:
         return ""
-    out, in_list, para, li = [], False, [], None
-
-    def _inline(line: str) -> str:
-        line = re.sub(r"`([^`]+)`", r"<code>\1</code>", line)
-        line = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", line)
-        line = re.sub(r"\*([^*]+)\*", r"<em>\1</em>", line)
-        line = re.sub(
-            r"\[([^\]]+)\]\((https?://[^)\s]+)\)",
-            r'<a href="\2" rel="noopener noreferrer">\1</a>', line)
-        return line
-
-    def _flush_li():
-        nonlocal li
-        if li is not None:
-            subs = "".join(
-                f"<li>{_inline(' '.join(s))}</li>" for s in li["subs"])
-            nested = f"<ul>{subs}</ul>" if subs else ""
-            out.append(f"<li>{_inline(li['text'])}{nested}</li>")
-            li = None
-
-    def _flush_para():
-        nonlocal para
-        if para:
-            out.append(f"<p>{_inline(' '.join(para))}</p>")
-            para = []
-
-    def _flush_list():
-        nonlocal in_list
-        if in_list:
-            out.append("</ul>")
-            in_list = False
-
-    for raw in text.splitlines():
-        line = escape(raw)
-        if not line.strip():
-            _flush_li(); _flush_para(); _flush_list()
-            continue
-        m = re.match(r"^(#{1,3})\s+(.*)", line)
-        if m:
-            _flush_li(); _flush_para(); _flush_list()
-            lvl = len(m.group(1)) + 1
-            out.append(f"<h{lvl}>{_inline(m.group(2))}</h{lvl}>")
-            continue
-        if re.match(r"^---+\s*$", line):
-            _flush_li(); _flush_para(); _flush_list()
-            out.append("<hr>")
-            continue
-        bm = re.match(r"^(\s*)[-*]\s+(.*)", line)
-        if bm:
-            indent = len(bm.group(1).expandtabs(4))
-            if indent >= 2 and li is not None:
-                # nested bullet inside the open item (one level —
-                # enough for the changelog's grouped sub-points)
-                _flush_para()
-                li["subs"].append([bm.group(2).strip()])
-                continue
-            _flush_li(); _flush_para()
-            if not in_list:
-                out.append("<ul>"); in_list = True
-            li = {"text": bm.group(2).strip(), "subs": []}
-            continue
-        # Continuation: soft-wrapped text joins the open bullet item if
-        # one is open, otherwise accumulates into the paragraph — a
-        # blank line (or new block) is what ends either. str() keeps
-        # Markup.__radd__ from re-escaping the already-escaped left
-        # operand (& -> &amp; -> &amp;amp;).
-        if li is not None:
-            lead = len(raw) - len(raw.lstrip(" \t"))
-            if li["subs"] and lead >= 4:
-                li["subs"][-1].append(str(line).strip())
-            else:
-                li["text"] += " " + str(line).strip()
-        else:
-            para.append(str(line).strip())
-    _flush_li(); _flush_para(); _flush_list()
-    return "".join(out)
+    return _ChangelogMarkdownRenderer().render(text, escape)
 
 
 AUDIT_PAGE_SIZE = 50

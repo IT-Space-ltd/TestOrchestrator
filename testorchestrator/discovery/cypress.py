@@ -33,54 +33,57 @@ def _literal(text, key):
     return [v.strip("\"'")]
 
 
-def parse(ctx) -> Result:
-    res = Result(method="static")
-    base = ctx.base
-    cfg_rel = ctx.fp.config_file
-    cfg_text = None
-    cfg_src = ""
-    cands = [base / cfg_rel] if cfg_rel else \
+def _read_config(base, cfg_rel, warnings):
+    candidates = [base / cfg_rel] if cfg_rel else \
         [base / c for c in CFG_NAMES]
-    for p in cands:
-        if p.is_file():
-            cfg_text = read_text_bounded(p, res.warnings, p.name)
-            cfg_src = str(p.relative_to(base))
-            break
-    spec = ctx.fp.include()
-    excl = ctx.fp.exclude()
+    for path in candidates:
+        if path.is_file():
+            return (read_text_bounded(path, warnings, path.name),
+                    str(path.relative_to(base)))
+    return None, ""
+
+
+def _apply_config(cfg_text, cfg_src, spec, excl, res):
+    if cfg_text is None:
+        return spec, "override" if spec else "default", excl, \
+            "override" if excl else "default", ""
+    res.effective["config_file"] = setting(cfg_src, "config")
     spec_src = "override" if spec else "default"
     excl_src = "override" if excl else "default"
-    ttype = ""
-    if cfg_text is not None:
-        res.effective["config_file"] = setting(cfg_src, "config")
-        lit = _literal(cfg_text, "specPattern")
-        if lit and not spec:
-            spec, spec_src = lit, "config"
-        e = _literal(cfg_text, "excludeSpecPattern")
-        if e and not excl:
-            excl, excl_src = e, "config"
-        for m in re.finditer(r"(e2e|component)\s*:", cfg_text):
-            ttype = m.group(1)
-            break
-        if re.search(r"specPattern\s*:\s*[A-Za-z_$]", cfg_text) \
-                and not spec:
-            res.warnings.append(
-                f"{cfg_src}: specPattern is dynamic (imported or "
-                "computed) — unresolved statically; no default "
-                "substituted")
-    elif cfg_rel:
+    lit = _literal(cfg_text, "specPattern")
+    if lit and not spec:
+        spec, spec_src = lit, "config"
+    excluded = _literal(cfg_text, "excludeSpecPattern")
+    if excluded and not excl:
+        excl, excl_src = excluded, "config"
+    match = re.search(r"(e2e|component)\s*:", cfg_text)
+    testing_type = match.group(1) if match else ""
+    if re.search(r"specPattern\s*:\s*[A-Za-z_$]", cfg_text) and not spec:
         res.warnings.append(
-            f"configured config {cfg_rel!r} not found — using "
-            "explicit include/test_roots only")
-    if not spec:
-        spec = ctx.fp.test_roots() or DEFAULT_SPEC
-        spec_src = "override" if ctx.fp.test_roots() else "default"
-    res.effective["specPattern"] = setting(spec, spec_src)
-    res.effective["excludeSpecPattern"] = setting(excl, excl_src)
-    res.effective["testingType"] = setting(ttype or "e2e",
-                                           "config" if ttype else
-                                           "default")
+            f"{cfg_src}: specPattern is dynamic (imported or "
+            "computed) — unresolved statically; no default "
+            "substituted")
+    return spec, spec_src, excl, excl_src, testing_type
 
+
+def _scan_spec_root(rd, base, inc_fns, excl, testing_type, res):
+    matched = False
+    for path in iter_files(rd, base, res.warnings):
+        rel = rel_posix(path, base)
+        if not glob_match(rel, inc_fns):
+            continue
+        if excl and glob_match(rel, excl):
+            continue
+        matched = True
+        res.items.append(Item(
+            kind="suite", path=rel, name=path.stem,
+            parent=str(path.parent.relative_to(base)),
+            node_id=rel, granularity="file", selectable=True,
+            tags=testing_type or "e2e"))
+    return matched
+
+
+def _scan_specs(ctx, base, spec, excl, testing_type, res):
     inc_fns = [p for p in spec if "*" in p or p.endswith(
         (".js", ".ts", ".jsx", ".tsx"))]
     matched = False
@@ -89,19 +92,29 @@ def parse(ctx) -> Result:
         if not rd.is_dir():
             res.warnings.append(f"test root {root!r} not found")
             continue
-        for p in iter_files(rd, base, res.warnings):
-            rel = rel_posix(p, base)
-            if not glob_match(rel, inc_fns):
-                continue
-            if excl and glob_match(rel, excl):
-                continue
-            matched = True
-            res.items.append(Item(
-                kind="suite", path=rel, name=p.stem,
-                parent=str(p.parent.relative_to(base)),
-                node_id=rel, granularity="file", selectable=True,
-                tags=ttype or "e2e"))
-    if not matched:
+        matched = _scan_spec_root(rd, base, inc_fns, excl, testing_type, res) or matched
+    return matched
+
+
+def parse(ctx) -> Result:
+    res = Result(method="static")
+    base = ctx.base
+    cfg_rel = ctx.fp.config_file
+    cfg_text, cfg_src = _read_config(base, cfg_rel, res.warnings)
+    spec, spec_src, excl, excl_src, testing_type = _apply_config(
+        cfg_text, cfg_src, ctx.fp.include(), ctx.fp.exclude(), res)
+    if cfg_text is None and cfg_rel:
+        res.warnings.append(
+            f"configured config {cfg_rel!r} not found — using "
+            "explicit include/test_roots only")
+    if not spec:
+        spec = ctx.fp.test_roots() or DEFAULT_SPEC
+        spec_src = "override" if ctx.fp.test_roots() else "default"
+    res.effective["specPattern"] = setting(spec, spec_src)
+    res.effective["excludeSpecPattern"] = setting(excl, excl_src)
+    res.effective["testingType"] = setting(
+        testing_type or "e2e", "config" if testing_type else "default")
+    if not _scan_specs(ctx, base, spec, excl, testing_type, res):
         res.warnings.append(
             "no spec files matched specPattern — check config or "
             "include patterns")

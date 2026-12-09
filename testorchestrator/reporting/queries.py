@@ -160,6 +160,86 @@ def _snapshot_framework(ex):
     return "unknown"
 
 
+def _apply_execution_field_filters(q, filters):
+    for field in ("state", "outcome", "suite_id", "runner_id", "runtime_id",
+                  "schedule_id", "release_id"):
+        value = (filters.get(field) or "").strip()
+        if value:
+            q = q.filter(getattr(Execution, field) == value)
+    return q
+
+
+def _apply_identity_filters(q, filters):
+    plan_id = (filters.get("plan_id") or "").strip()
+    if plan_id:
+        q = q.filter(json_text(Execution.snapshot_json, "plan_id") == plan_id)
+    created_by = (filters.get("user") or "").strip()
+    if created_by:
+        q = q.filter(Execution.created_by == created_by)
+    source_sha = (filters.get("source_sha") or "").strip()
+    if source_sha:
+        q = q.filter(Execution.source_sha == source_sha)
+    return q
+
+
+def _filter_optional_column(q, column, value):
+    if value == "__none__":
+        return q.filter(column.is_(None))
+    if value:
+        return q.filter(column == value)
+    return q
+
+
+def _apply_source_filters(q, filters):
+    q = _filter_optional_column(
+        q, Execution.environment, (filters.get("environment") or "").strip())
+    q = _filter_optional_column(
+        q, Execution.source_ref, (filters.get("source_ref") or "").strip())
+    framework = (filters.get("framework") or "").strip()
+    if framework:
+        q = q.filter(_framework_matches_sql(framework))
+    framework_project_id = (filters.get("framework_project_id") or "").strip()
+    if framework_project_id:
+        q = q.filter(json_text(
+            Execution.snapshot_json,
+            "source_target", "framework_project_id") == framework_project_id)
+    return q
+
+
+def _apply_collection_filter(q, filters):
+    collection_key = (filters.get("collection_key") or "").strip()
+    if not collection_key:
+        return q
+    binding, path = collection_key_decode(collection_key)
+    if not (binding and path):
+        return q.filter(Execution.id == "")
+    return q.filter(
+        json_text(Execution.snapshot_json,
+                  "source_target", "binding_id") == binding,
+        json_text(Execution.snapshot_json,
+                  "source_target", "kind") == "collection",
+        json_text(Execution.snapshot_json,
+                  "source_target", "path") == path)
+
+
+def _apply_tag_filters(q, filters):
+    tags = _tag_filter_values(filters.get("tags"))
+    if not tags:
+        return q
+    # Match whole inventory-tag tokens without trusting mutable inventory
+    # rows. Snapshot tags use comma/semicolon separators depending on the
+    # source framework, so normalize semicolons and wrap token boundaries.
+    normalized = func.lower(func.replace(func.replace(func.coalesce(
+        json_text(Execution.snapshot_json,
+                  "source_target", "tags", coalesce_empty=False), ""),
+        ";", ","), ", ", ","))
+    wrapped = func.concat(",", normalized, ",")
+    for tag in tags:
+        q = q.filter(wrapped.like("%," + _like_literal(tag) + ",%",
+                                  escape="\\"))
+    return q
+
+
 def scoped_executions(user, filters, windowed=True, tz=None):
     """Execution query pre-scoped to the user's visible projects.
 
@@ -180,70 +260,14 @@ def scoped_executions(user, filters, windowed=True, tz=None):
                      Execution.created_at >= datetime_bound(since))
         if until is not None:
             q = q.filter(Execution.created_at < datetime_bound(until))
-    for field in ("state", "outcome", "suite_id", "runner_id", "runtime_id",
-                  "schedule_id", "release_id"):
-        value = (filters.get(field) or "").strip()
-        if value:
-            q = q.filter(getattr(Execution, field) == value)
-    plan_id = (filters.get("plan_id") or "").strip()
-    if plan_id:
-        q = q.filter(json_text(Execution.snapshot_json, "plan_id") == plan_id)
-    created_by = (filters.get("user") or "").strip()
-    if created_by:
-        q = q.filter(Execution.created_by == created_by)
-    source_sha = (filters.get("source_sha") or "").strip()
-    if source_sha:
-        q = q.filter(Execution.source_sha == source_sha)
-    environment = (filters.get("environment") or "").strip()
-    if environment == "__none__":
-        q = q.filter(Execution.environment.is_(None))
-    elif environment:
-        q = q.filter(Execution.environment == environment)
-    source_ref = (filters.get("source_ref") or "").strip()
-    if source_ref == "__none__":
-        q = q.filter(Execution.source_ref.is_(None))
-    elif source_ref:
-        q = q.filter(Execution.source_ref == source_ref)
-    framework = (filters.get("framework") or "").strip()
-    if framework:
-        q = q.filter(_framework_matches_sql(framework))
-    framework_project_id = (filters.get("framework_project_id") or "").strip()
-    if framework_project_id:
-        q = q.filter(json_text(
-            Execution.snapshot_json,
-            "source_target", "framework_project_id") == framework_project_id)
-    collection_key = (filters.get("collection_key") or "").strip()
-    if collection_key:
-        binding, path = collection_key_decode(collection_key)
-        if binding and path:
-            q = q.filter(json_text(
-                Execution.snapshot_json,
-                "source_target", "binding_id") == binding,
-                         json_text(
-                Execution.snapshot_json,
-                "source_target", "kind") == "collection",
-                         json_text(
-                Execution.snapshot_json,
-                "source_target", "path") == path)
-        else:
-            q = q.filter(Execution.id == "")
+    q = _apply_execution_field_filters(q, filters)
+    q = _apply_identity_filters(q, filters)
+    q = _apply_source_filters(q, filters)
+    q = _apply_collection_filter(q, filters)
     trigger = (filters.get("trigger") or "").strip().lower()
     if trigger in ("manual", "schedule", "api", "unknown"):
         q = q.filter(Execution.trigger_origin == trigger)
-    tags = _tag_filter_values(filters.get("tags"))
-    if tags:
-        # Match whole inventory-tag tokens without trusting mutable inventory
-        # rows. Snapshot tags use comma/semicolon separators depending on the
-        # source framework, so normalize semicolons and wrap token boundaries.
-        normalized = func.lower(func.replace(func.replace(func.coalesce(
-            json_text(Execution.snapshot_json,
-                      "source_target", "tags", coalesce_empty=False), ""),
-            ";", ","), ", ", ","))
-        wrapped = func.concat(",", normalized, ",")
-        for tag in tags:
-            q = q.filter(wrapped.like("%," + _like_literal(tag) + ",%",
-                                      escape="\\"))
-    return q, days
+    return _apply_tag_filters(q, filters), days
 
 
 def tag_snapshot_state(ex):
@@ -254,76 +278,27 @@ def tag_snapshot_state(ex):
     return "present" if "tags" in st else "missing"
 
 
-def execution_summary(user, filters, tz=None):
-    """Rows and aggregate cards for the first execution-summary report."""
-    q, days = scoped_executions(user, filters, tz=tz)
-    total = q.count()
-    rows = (q.order_by(Execution.created_at.desc())
-             .limit(MAX_REPORT_ROWS).all())
-    outcome_rows = (q.with_entities(Execution.outcome, func.count(Execution.id))
-                    .group_by(Execution.outcome).all())
-    state_rows = (q.with_entities(Execution.state, func.count(Execution.id))
-                  .group_by(Execution.state).all())
-    def key(v):
-        return getattr(v, "value", str(v or ""))
-    duration_sum = 0.0
-    duration_count = 0
-    timestamp_rows = (q.filter(Execution.started_at.isnot(None),
-                               Execution.finished_at.isnot(None))
-                      .with_entities(Execution.started_at,
-                                     Execution.finished_at)
-                      .yield_per(1000))
-    for started_at, finished_at in timestamp_rows:
-        secs = (_aw(finished_at) - _aw(started_at)).total_seconds()
-        if secs >= 0:
-            duration_sum += secs
-            duration_count += 1
-    avg_duration = duration_sum / duration_count if duration_count else None
-    st_binding = json_text(Execution.snapshot_json, "source_target", "binding_id")
-    st_kind = json_text(Execution.snapshot_json, "source_target", "kind")
-    st_path = json_text(Execution.snapshot_json, "source_target", "path")
-    repo_target = or_(st_binding != "", st_kind != "", st_path != "")
-    tag_json = json_text(Execution.snapshot_json,
-                         "source_target", "tags", coalesce_empty=False)
-    unknown_trigger_count = q.filter(
-        Execution.trigger_origin == "unknown").count()
-    missing_tag_snapshot_count = q.filter(repo_target,
-                                          tag_json.is_(None)).count()
-    return {
-        "generated_at": datetime.now(timezone.utc),
-        "filters": _filter_snapshot(filters),
-        "days": days,
-        "rows": rows,
-        "total": total,
-        "truncated": total > len(rows),
-        "max_rows": MAX_REPORT_ROWS,
-        "outcomes": {key(k): n for k, n in outcome_rows},
-        "states": {key(k): n for k, n in state_rows},
-        "avg_duration_s": round(float(avg_duration), 1) if avg_duration is not None else None,
-        "unknown_trigger_count": unknown_trigger_count,
-        "missing_tag_snapshot_count": missing_tag_snapshot_count,
-        "trigger_origin_disclosure": UNKNOWN_TRIGGER_DISCLOSURE,
-        "tag_snapshot_disclosure": TAG_SNAPSHOT_DISCLOSURE,
-    }
-
-
-def _enum_value(value):
-    return getattr(value, "value", str(value or ""))
-
-
-def _final_matches_filters(final, filters):
+def _matches_direct_fields(final, filters):
     for field in ("state", "outcome", "suite_id", "runner_id", "runtime_id",
                   "schedule_id", "release_id"):
         expected = (filters.get(field) or "").strip()
         if expected and _enum_value(getattr(final, field)) != expected:
             return False
+    return True
+
+
+def _matches_optional_value(actual, expected):
+    if expected == "__none__":
+        return actual is None
+    return not expected or actual == expected
+
+
+def _matches_source_identity(final, filters):
     plan_id = (filters.get("plan_id") or "").strip()
     if plan_id and (final.snapshot().get("plan_id") or "") != plan_id:
         return False
-    environment = (filters.get("environment") or "").strip()
-    if environment == "__none__" and final.environment is not None:
-        return False
-    if environment not in ("", "__none__") and final.environment != environment:
+    if not _matches_optional_value(
+            final.environment, (filters.get("environment") or "").strip()):
         return False
     created_by = (filters.get("user") or "").strip()
     if created_by and final.created_by != created_by:
@@ -331,35 +306,56 @@ def _final_matches_filters(final, filters):
     source_sha = (filters.get("source_sha") or "").strip()
     if source_sha and final.source_sha != source_sha:
         return False
-    source_ref = (filters.get("source_ref") or "").strip()
-    if source_ref == "__none__" and final.source_ref is not None:
-        return False
-    if source_ref not in ("", "__none__") and final.source_ref != source_ref:
-        return False
+    return _matches_optional_value(
+        final.source_ref, (filters.get("source_ref") or "").strip())
+
+
+def _matches_source_target(final, filters):
+    st = final.snapshot().get("source_target") or {}
     framework = (filters.get("framework") or "").strip()
     if framework and _snapshot_framework(final) != framework:
         return False
     framework_project_id = (filters.get("framework_project_id") or "").strip()
-    if framework_project_id:
-        st = final.snapshot().get("source_target") or {}
-        if (st.get("framework_project_id") or "") != framework_project_id:
-            return False
+    if framework_project_id and \
+            (st.get("framework_project_id") or "") != framework_project_id:
+        return False
     collection_key = (filters.get("collection_key") or "").strip()
-    if collection_key:
-        st = final.snapshot().get("source_target") or {}
-        if not _collection_matches_snapshot(st, collection_key):
-            return False
+    if collection_key and not _collection_matches_snapshot(st, collection_key):
+        return False
+    return True
+
+
+def _matches_trigger_and_tags(final, filters):
     trigger = (filters.get("trigger") or "").strip().lower()
     if trigger in ("manual", "schedule", "api", "unknown") and \
             (final.trigger_origin or "unknown") != trigger:
         return False
     wanted_tags = _tag_filter_values(filters.get("tags"))
-    if wanted_tags:
-        st = final.snapshot().get("source_target") or {}
-        actual_tags = set(_snapshot_tag_tokens(st.get("tags")))
-        if not all(tag in actual_tags for tag in wanted_tags):
-            return False
-    return True
+    if not wanted_tags:
+        return True
+    st = final.snapshot().get("source_target") or {}
+    actual_tags = set(_snapshot_tag_tokens(st.get("tags")))
+    return all(tag in actual_tags for tag in wanted_tags)
+
+
+def _final_matches_filters(final, filters):
+    return (_matches_direct_fields(final, filters)
+            and _matches_source_identity(final, filters)
+            and _matches_source_target(final, filters)
+            and _matches_trigger_and_tags(final, filters))
+
+
+
+
+
+
+
+
+
+def _enum_value(value):
+    return getattr(value, "value", str(value or ""))
+
+
 
 
 def _zone_name(tz):
@@ -957,32 +953,23 @@ def _scope_allows(scope_json, visible_ids):
     return bool(visible_ids) and (not allowed or bool(allowed.intersection(visible_ids)))
 
 
-def traceability_report(user, filters, tz=None):
-    """Release-to-repository-target traceability and execution evidence.
-
-    Release items are matched to immutable execution source_target triples by
-    binding+kind+path. If the item's stored discovered-item link is absent,
-    the binding is inferred only when exactly one current inventory candidate
-    exists; ambiguous paths are not conflated across bindings. Evidence uses
-    terminal logical runs, so retries count once. This is release/test-target
-    traceability — the product has no requirement/issue-link model yet.
-    """
-    ids = visible_project_ids(user)
-    days = _bounded_days(filters.get("days"))
-    project_id = (filters.get("project_id") or "").strip()
-    rq = (db.session.query(ReleaseItem, Release)
-          .join(Release, ReleaseItem.release_id == Release.id)
-          .filter(Release.project_id.in_(ids or [""])))
+def _traceability_release_items(ids, project_id):
+    query = (db.session.query(ReleaseItem, Release)
+             .join(Release, ReleaseItem.release_id == Release.id)
+             .filter(Release.project_id.in_(ids or [""])))
     if project_id:
-        rq = rq.filter(Release.project_id == (project_id if project_id in ids else ""))
-    total_items = rq.count()
-    item_rows = (rq.order_by(Release.name, ReleaseItem.path)
-                 .limit(MAX_REPORT_ROWS).all())
-    source_ids = [item.source_item_id for item, _rel in item_rows
+        query = query.filter(Release.project_id ==
+                             (project_id if project_id in ids else ""))
+    return query.count(), (query.order_by(Release.name, ReleaseItem.path)
+                           .limit(MAX_REPORT_ROWS).all())
+
+
+def _traceability_candidates(ids, item_rows):
+    source_ids = [item.source_item_id for item, _release in item_rows
                   if item.source_item_id]
-    direct_items = {d.id: d for d in DiscoveredItem.query.filter(
+    direct_items = {item.id: item for item in DiscoveredItem.query.filter(
         DiscoveredItem.id.in_(source_ids or [""])).all()}
-    unresolved_pairs = {(item.kind, item.path) for item, _rel in item_rows
+    unresolved_pairs = {(item.kind, item.path) for item, _release in item_rows
                         if item.source_item_id not in direct_items}
     candidates_by_pair = {}
     if unresolved_pairs:
@@ -992,120 +979,154 @@ def traceability_report(user, filters, tz=None):
             DiscoveredItem.project_id.in_(ids or [""]),
             DiscoveredItem.kind.in_(kinds),
             DiscoveredItem.path.in_(paths)).all()
-        for cand in candidates:
-            if (cand.kind, cand.path) in unresolved_pairs:
-                candidates_by_pair.setdefault((cand.kind, cand.path), []).append(cand)
+        for candidate in candidates:
+            pair = (candidate.kind, candidate.path)
+            if pair in unresolved_pairs:
+                candidates_by_pair.setdefault(pair, []).append(candidate)
+    return direct_items, candidates_by_pair
 
+
+def _traceability_evidence(selected, sources_by_final):
+    evidence = {}
+    for _run, final in selected:
+        target = final.snapshot().get("source_target") or {}
+        key = (final.project_id, target.get("binding_id") or "",
+               target.get("kind") or "", target.get("path") or "")
+        if all(key):
+            evidence.setdefault(key, []).append(
+                (final, sources_by_final.get(final.id, [])))
+    return evidence
+
+
+def _traceability_link(item, direct, candidates):
+    if direct is not None:
+        return {"binding_id": direct.binding_id,
+                "name": direct.name or item.path,
+                "framework": direct.framework or "katalon",
+                "link_state": "linked"}
+    if candidates:
+        bindings = {candidate.binding_id for candidate in candidates}
+        if len(bindings) == 1:
+            candidate = candidates[0]
+            return {"binding_id": candidate.binding_id,
+                    "name": candidate.name or item.path,
+                    "framework": candidate.framework or "katalon",
+                    "link_state": "inferred"}
+        return {"binding_id": "", "name": item.path, "framework": "",
+                "link_state": "ambiguous"}
+    return {"binding_id": "", "name": item.path, "framework": "",
+            "link_state": "unresolved"}
+
+
+def _traceability_match_stats(matches, result_counts):
+    stats = {"passed": 0, "failed": 0, "incomplete": 0, "none": 0,
+             "case_passed": 0, "case_failed": 0, "case_error": 0,
+             "case_skipped": 0, "latest": None,
+             "duration_total": 0.0, "duration_count": 0}
+    for final, sources in matches:
+        outcome = _enum_value(final.outcome) or "none"
+        stats[outcome if outcome in stats else "none"] += 1
+        if stats["latest"] is None or \
+                _aw(final.finished_at) > _aw(stats["latest"].finished_at):
+            stats["latest"] = final
+        if final.started_at and final.finished_at:
+            stats["duration_total"] += max(
+                0.0, (_aw(final.finished_at) -
+                      _aw(final.started_at)).total_seconds())
+            stats["duration_count"] += 1
+        for source in sources:
+            counts = result_counts.get(source.id, {})
+            stats["case_passed"] += counts.get("passed", 0)
+            stats["case_failed"] += counts.get("failed", 0)
+            stats["case_error"] += counts.get("error", 0)
+            stats["case_skipped"] += counts.get("skipped", 0)
+    return stats
+
+
+def _traceability_coverage(count, latest_outcome):
+    if not count:
+        return "no evidence"
+    return {"passed": "passing", "failed": "failing",
+            "incomplete": "incomplete"}.get(latest_outcome, "no outcome")
+
+
+def _traceability_row(item, release, link, matches, result_counts):
+    stats = _traceability_match_stats(matches, result_counts)
+    count = len(matches)
+    latest = stats["latest"]
+    latest_outcome = (_enum_value(latest.outcome) or "none") if latest else ""
+    coverage = _traceability_coverage(count, latest_outcome)
+    denominator = (stats["case_passed"] + stats["case_failed"] +
+                   stats["case_error"])
+    row = {
+        "release_id": release.id, "release": release.name,
+        "release_status": release.status, "project_id": release.project_id,
+        "kind": item.kind, "path": item.path, "name": link["name"],
+        "framework": link["framework"], "link_state": link["link_state"],
+        "runs": count, "passed": stats["passed"],
+        "failed": stats["failed"], "incomplete": stats["incomplete"],
+        "none": stats["none"],
+        "run_pass_rate": round(100 * stats["passed"] / count, 1)
+        if count else None,
+        "case_passed": stats["case_passed"],
+        "case_failed": stats["case_failed"],
+        "case_error": stats["case_error"],
+        "case_skipped": stats["case_skipped"],
+        "case_pass_rate": round(100 * stats["case_passed"] /
+                                denominator, 1) if denominator else None,
+        "avg_duration_s": round(stats["duration_total"] /
+                                stats["duration_count"], 1)
+        if stats["duration_count"] else None,
+        "latest_finished_at": latest.finished_at if latest else None,
+        "latest_outcome": latest_outcome,
+        "coverage": coverage,
+    }
+    return row, coverage
+
+
+def _traceability_rows(item_rows, direct_items, candidates_by_pair,
+                       evidence, result_counts):
+    rows, status_counts = [], {}
+    for item, release in item_rows:
+        pair = (item.kind, item.path)
+        link = _traceability_link(item, direct_items.get(item.source_item_id),
+                                  candidates_by_pair.get(pair, []))
+        key = (release.project_id, link["binding_id"], item.kind, item.path)
+        matches = evidence.get(key, []) if link["binding_id"] else []
+        row, coverage = _traceability_row(item, release, link, matches,
+                                          result_counts)
+        rows.append(row)
+        status_counts[coverage] = status_counts.get(coverage, 0) + 1
+    return rows, status_counts
+
+
+def traceability_report(user, filters, tz=None):
+    """Release-to-repository-target traceability and execution evidence."""
+    ids = visible_project_ids(user)
+    days = _bounded_days(filters.get("days"))
+    project_id = (filters.get("project_id") or "").strip()
+    total_items, item_rows = _traceability_release_items(ids, project_id)
+    direct_items, candidates_by_pair = _traceability_candidates(ids, item_rows)
     selection = _select_logical_runs(user, filters, tz=tz)
     selected = selection["selected"]
     sources_by_final, result_ids = _logical_result_sources(selected)
     result_counts = _result_status_counts(result_ids)
-    evidence = {}
-    for _run, final in selected:
-        st = (final.snapshot().get("source_target") or {})
-        key = (final.project_id, st.get("binding_id") or "",
-               st.get("kind") or "", st.get("path") or "")
-        if not all(key):
-            continue
-        evidence.setdefault(key, []).append((final, sources_by_final.get(final.id, [])))
-
-    rows = []
-    status_counts = {}
-    for item, rel in item_rows:
-        direct = direct_items.get(item.source_item_id)
-        pair = (item.kind, item.path)
-        candidates = candidates_by_pair.get(pair, [])
-        binding_id = ""
-        name = item.path
-        framework = ""
-        link_state = "unresolved"
-        if direct is not None:
-            binding_id = direct.binding_id
-            name = direct.name or item.path
-            framework = direct.framework or "katalon"
-            link_state = "linked"
-        elif candidates:
-            bindings = {c.binding_id for c in candidates}
-            if len(bindings) == 1:
-                cand = candidates[0]
-                binding_id = cand.binding_id
-                name = cand.name or item.path
-                framework = cand.framework or "katalon"
-                link_state = "inferred"
-            else:
-                link_state = "ambiguous"
-        key = (rel.project_id, binding_id, item.kind, item.path)
-        matches = evidence.get(key, []) if binding_id else []
-        count = len(matches)
-        passed = failed = incomplete = none = 0
-        case_passed = case_failed = case_error = case_skipped = 0
-        latest = None
-        duration_total = 0.0
-        duration_count = 0
-        for final, sources in matches:
-            outcome = _enum_value(final.outcome) or "none"
-            if outcome == "passed":
-                passed += 1
-            elif outcome == "failed":
-                failed += 1
-            elif outcome == "incomplete":
-                incomplete += 1
-            else:
-                none += 1
-            if latest is None or _aw(final.finished_at) > _aw(latest.finished_at):
-                latest = final
-            if final.started_at and final.finished_at:
-                duration_total += max(0.0, (_aw(final.finished_at)
-                                            - _aw(final.started_at)).total_seconds())
-                duration_count += 1
-            for source in sources:
-                counts = result_counts.get(source.id, {})
-                case_passed += counts.get("passed", 0)
-                case_failed += counts.get("failed", 0)
-                case_error += counts.get("error", 0)
-                case_skipped += counts.get("skipped", 0)
-        latest_outcome = (_enum_value(latest.outcome) or "none") if latest else ""
-        if not count:
-            coverage = "no evidence"
-        elif latest_outcome == "passed":
-            coverage = "passing"
-        elif latest_outcome == "failed":
-            coverage = "failing"
-        elif latest_outcome == "incomplete":
-            coverage = "incomplete"
-        else:
-            coverage = "no outcome"
-        status_counts[coverage] = status_counts.get(coverage, 0) + 1
-        denom = case_passed + case_failed + case_error
-        rows.append({
-            "release_id": rel.id, "release": rel.name,
-            "release_status": rel.status, "project_id": rel.project_id,
-            "kind": item.kind, "path": item.path, "name": name,
-            "framework": framework, "link_state": link_state,
-            "runs": count, "passed": passed, "failed": failed,
-            "incomplete": incomplete, "none": none,
-            "run_pass_rate": round(100 * passed / count, 1) if count else None,
-            "case_passed": case_passed, "case_failed": case_failed,
-            "case_error": case_error, "case_skipped": case_skipped,
-            "case_pass_rate": round(100 * case_passed / denom, 1) if denom else None,
-            "avg_duration_s": round(duration_total / duration_count, 1)
-            if duration_count else None,
-            "latest_finished_at": latest.finished_at if latest else None,
-            "latest_outcome": latest_outcome,
-            "coverage": coverage,
-        })
-    projects = {p.id: p.name for p in Project.query.filter(Project.id.in_(ids or [""])).all()}
+    evidence = _traceability_evidence(selected, sources_by_final)
+    rows, status_counts = _traceability_rows(
+        item_rows, direct_items, candidates_by_pair, evidence, result_counts)
+    projects = {project.id: project.name for project in
+                Project.query.filter(Project.id.in_(ids or [""])).all()}
     for row in rows:
         row["project"] = projects.get(row["project_id"], row["project_id"])
     rank = {"failing": 0, "no evidence": 1, "incomplete": 2,
             "no outcome": 3, "passing": 4}
-    rows.sort(key=lambda r: (rank.get(r["coverage"], 5), -r["runs"],
-                             r["release"].lower(), r["path"]))
+    rows.sort(key=lambda row: (rank.get(row["coverage"], 5), -row["runs"],
+                               row["release"].lower(), row["path"]))
     return {
         "generated_at": datetime.now(timezone.utc),
         "filters": _filter_snapshot(filters), "timezone": _zone_name(tz),
         "days": days, "rows": rows, "total": total_items,
-        "evidence_runs": sum(r["runs"] for r in rows),
+        "evidence_runs": sum(row["runs"] for row in rows),
         "status_counts": status_counts,
         "rows_truncated": total_items > len(item_rows),
         "runs_truncated": selection["total"] > selection["bounded_count"],
@@ -1389,78 +1410,52 @@ def framework_comparison_csv(report):
     return out.getvalue()
 
 
-def target_results_report(user, filters, tz=None):
-    """Results grouped by plan, app-side suite, repository suite/collection.
+def _target_result_row(key, target_type, name, project_id, path="", ref=""):
+    return {"key": key, "target_type": target_type, "name": name,
+            "project_id": project_id, "path": path, "source_ref": ref,
+            "runs": 0, "passed": 0, "failed": 0, "incomplete": 0,
+            "none": 0, "success_rate": None, "duration_total": 0.0,
+            "duration_count": 0, "avg_duration_s": None,
+            "last_finished_at": None, "latest_outcome": ""}
 
-    Rows aggregate member terminal logical runs for the target definition. In
-    particular, plan rows count member suite executions; they are not yet a
-    whole-plan-run rollup. Repository target identity is binding+kind+path
-    from the immutable source_target snapshot, so inventory replacement does
-    not split history.
-    """
-    selection = _select_logical_runs(user, filters, tz=tz)
-    selected = selection["selected"]
-    ids = visible_project_ids(user)
-    plans = {p.id: p.name for p in Plan.query.filter(Plan.project_id.in_(ids or [""])).all()}
-    suites = {s.id: s.name for s in Suite.query.filter(Suite.project_id.in_(ids or [""])).all()}
-    rows = {}
-    omitted = 0
 
-    def new_row(key, target_type, name, project_id, path="", ref=""):
-        return {"key": key, "target_type": target_type, "name": name,
-                "project_id": project_id, "path": path, "source_ref": ref,
-                "runs": 0, "passed": 0, "failed": 0, "incomplete": 0,
-                "none": 0, "success_rate": None, "duration_total": 0.0,
-                "duration_count": 0, "avg_duration_s": None,
-                "last_finished_at": None, "latest_outcome": ""}
+def _target_identity(final, plans, suites):
+    snap = final.snapshot()
+    st = snap.get("source_target") or {}
+    plan_id = snap.get("plan_id") or ""
+    if plan_id:
+        return (("plan", plan_id), "plan", plans.get(plan_id, plan_id),
+                "", "")
+    if final.suite_id:
+        return (("suite", final.suite_id), "suite",
+                suites.get(final.suite_id,
+                           snap.get("suite_name") or final.suite_id),
+                "", "")
+    if st.get("kind") in ("suite", "collection"):
+        return ((st.get("kind"), st.get("binding_id") or "",
+                 st.get("path") or ""), st.get("kind"),
+                st.get("name") or st.get("path") or "repository target",
+                st.get("path") or "", final.source_ref or "")
+    return None
 
-    for _run, final in selected:
-        snap = final.snapshot()
-        st = snap.get("source_target") or {}
-        plan_id = snap.get("plan_id") or ""
-        if plan_id:
-            key = ("plan", plan_id)
-            target_type = "plan"
-            name = plans.get(plan_id, plan_id)
-            path = ""
-            ref = ""
-        elif final.suite_id:
-            key = ("suite", final.suite_id)
-            target_type = "suite"
-            name = suites.get(final.suite_id,
-                              snap.get("suite_name") or final.suite_id)
-            path = ""
-            ref = ""
-        elif st.get("kind") in ("suite", "collection"):
-            key = (st.get("kind"), st.get("binding_id") or "",
-                   st.get("path") or "")
-            target_type = st.get("kind")
-            name = st.get("name") or st.get("path") or "repository target"
-            path = st.get("path") or ""
-            ref = final.source_ref or ""
-        else:
-            omitted += 1
-            continue
-        row = rows.get(key)
-        if row is None:
-            row = rows[key] = new_row(key, target_type, name,
-                                      final.project_id, path, ref)
-        elif ref and row["source_ref"] != ref:
-            row["source_ref"] = "multiple"
-        row["runs"] += 1
-        outcome = _enum_value(final.outcome) or "none"
-        row[{"passed": "passed", "failed": "failed",
-             "incomplete": "incomplete"}.get(outcome, "none")] += 1
-        if final.started_at and final.finished_at:
-            duration = max(0.0, (_aw(final.finished_at)
-                                 - _aw(final.started_at)).total_seconds())
-            row["duration_total"] += duration
-            row["duration_count"] += 1
-        if (row["last_finished_at"] is None
-                or _aw(final.finished_at) > _aw(row["last_finished_at"])):
-            row["last_finished_at"] = final.finished_at
-            row["latest_outcome"] = outcome
 
+def _accumulate_target_run(row, final):
+    row["runs"] += 1
+    outcome = _enum_value(final.outcome) or "none"
+    row[{"passed": "passed", "failed": "failed",
+         "incomplete": "incomplete"}.get(outcome, "none")] += 1
+    if final.started_at and final.finished_at:
+        duration = max(0.0, (_aw(final.finished_at)
+                             - _aw(final.started_at)).total_seconds())
+        row["duration_total"] += duration
+        row["duration_count"] += 1
+    if (row["last_finished_at"] is None
+            or _aw(final.finished_at) > _aw(row["last_finished_at"])):
+        row["last_finished_at"] = final.finished_at
+        row["latest_outcome"] = outcome
+
+
+def _finalize_target_rows(rows, ids):
     projects = {p.id: p.name for p in Project.query.filter(Project.id.in_(ids or [""])).all()}
     out = []
     for row in rows.values():
@@ -1475,6 +1470,40 @@ def target_results_report(user, filters, tz=None):
         out.append(row)
     out.sort(key=lambda r: (r["success_rate"] if r["success_rate"] is not None else 101,
                             -r["runs"], r["target_type"], r["name"].lower()))
+    return out
+
+
+def target_results_report(user, filters, tz=None):
+    """Results grouped by plan, app-side suite, repository suite/collection.
+
+    Rows aggregate member terminal logical runs for the target definition. In
+    particular, plan rows count member suite executions; they are not yet a
+    whole-plan-run rollup. Repository target identity is binding+kind+path
+    from the immutable source_target snapshot, so inventory replacement does
+    not split history.
+    """
+    selection = _select_logical_runs(user, filters, tz=tz)
+    ids = visible_project_ids(user)
+    plans = {p.id: p.name for p in Plan.query.filter(Plan.project_id.in_(ids or [""])).all()}
+    suites = {s.id: s.name for s in Suite.query.filter(Suite.project_id.in_(ids or [""])).all()}
+    rows = {}
+    omitted = 0
+
+    for _run, final in selection["selected"]:
+        ident = _target_identity(final, plans, suites)
+        if ident is None:
+            omitted += 1
+            continue
+        key, target_type, name, path, ref = ident
+        row = rows.get(key)
+        if row is None:
+            row = rows[key] = _target_result_row(
+                key, target_type, name, final.project_id, path, ref)
+        elif ref and row["source_ref"] != ref:
+            row["source_ref"] = "multiple"
+        _accumulate_target_run(row, final)
+
+    out = _finalize_target_rows(rows, ids)
     return {
         "generated_at": datetime.now(timezone.utc),
         "filters": _filter_snapshot(filters),
@@ -1529,137 +1558,145 @@ def target_results_csv(report):
     return out.getvalue()
 
 
-def utilization_report(user, filters, tz=None):
-    """Attempt-level runner/runtime utilization in the rolling window.
+def _runner_capacity(runner):
+    return max(1, min(runner.max_slots or 1,
+                      runner.license_slots or runner.max_slots or 1))
 
-    Utilization intentionally uses terminal execution attempts, not logical
-    runs: retries and partition units consume real capacity. Busy time is the
-    overlap of [started_at, finished_at] with the report window. Capacity
-    percentages use the dispatch ceiling min(max_slots, license_slots) for
-    runners and min(runtime concurrency, host runner ceiling) for runtimes.
-    """
-    q, _base_days = scoped_executions(user, filters, windowed=False, tz=tz)
-    now = datetime.now(timezone.utc)
-    since, custom_until, days, _custom = _window_bounds(filters, tz)
-    window_end = custom_until or now
-    terminal = tuple(TERMINAL)
-    q = q.filter(Execution.state.in_(terminal),
-                 Execution.started_at.isnot(None),
-                 Execution.finished_at.isnot(None),
-                 Execution.finished_at >= datetime_bound(since),
-                 Execution.started_at < datetime_bound(window_end))
-    total = q.count()
-    attempts = (q.order_by(Execution.finished_at.desc())
-                .limit(MAX_REPORT_ROWS).all())
-    ids = visible_project_ids(user)
-    visible_ids = set(ids)
-    all_runners = {r.id: r for r in Runner.query.all()}
-    all_runtimes = {r.id: r for r in RuntimeConnection.query.all()}
 
+def _utilization_runner_row(runner):
+    return {
+        "runner_id": runner.id, "name": runner.name,
+        "target_type": runner.target_type, "os_arch": runner.os_arch,
+        "enabled": runner.enabled, "draining": runner.draining,
+        "health": runner.health, "capacity": _runner_capacity(runner),
+        "attempts": 0, "passed": 0, "failed": 0, "incomplete": 0,
+        "none": 0, "busy_seconds": 0.0, "utilization_pct": 0.0,
+        "pass_rate": None, "last_finished_at": None,
+    }
+
+
+def _utilization_runtime_row(runtime, all_runners):
+    runner = all_runners.get(runtime.runner_id)
+    runner_capacity = _runner_capacity(runner) if runner is not None else 1
+    capacity = max(1, min(runtime.concurrency or 1, runner_capacity))
+    return {
+        "runtime_id": runtime.id, "name": runtime.name,
+        "runtime_kind": runtime.runtime_kind,
+        "runner_id": runtime.runner_id,
+        "runner": runner.name if runner else "",
+        "enabled": runtime.enabled, "capacity": capacity,
+        "attempts": 0, "passed": 0, "failed": 0, "incomplete": 0,
+        "none": 0, "busy_seconds": 0.0, "utilization_pct": 0.0,
+        "pass_rate": None, "last_finished_at": None,
+    }
+
+
+def _visible_utilization_rows(all_runners, all_runtimes, visible_ids):
     runner_rows = {}
     runtime_rows = {}
-
-    def runner_row(runner):
-        capacity = max(1, min(runner.max_slots or 1,
-                              runner.license_slots or runner.max_slots or 1))
-        return {
-            "runner_id": runner.id, "name": runner.name,
-            "target_type": runner.target_type, "os_arch": runner.os_arch,
-            "enabled": runner.enabled, "draining": runner.draining,
-            "health": runner.health, "capacity": capacity,
-            "attempts": 0, "passed": 0, "failed": 0, "incomplete": 0,
-            "none": 0, "busy_seconds": 0.0, "utilization_pct": 0.0,
-            "pass_rate": None, "last_finished_at": None,
-        }
-
-    def runtime_row(runtime):
-        runner = all_runners.get(runtime.runner_id)
-        runner_capacity = 1
-        if runner is not None:
-            runner_capacity = max(1, min(runner.max_slots or 1,
-                                         runner.license_slots
-                                         or runner.max_slots or 1))
-        capacity = max(1, min(runtime.concurrency or 1, runner_capacity))
-        return {
-            "runtime_id": runtime.id, "name": runtime.name,
-            "runtime_kind": runtime.runtime_kind,
-            "runner_id": runtime.runner_id,
-            "runner": runner.name if runner else "",
-            "enabled": runtime.enabled, "capacity": capacity,
-            "attempts": 0, "passed": 0, "failed": 0, "incomplete": 0,
-            "none": 0, "busy_seconds": 0.0, "utilization_pct": 0.0,
-            "pass_rate": None, "last_finished_at": None,
-        }
-
     for runner in all_runners.values():
         if _scope_allows(runner.allowed_projects, visible_ids):
-            runner_rows[runner.id] = runner_row(runner)
+            runner_rows[runner.id] = _utilization_runner_row(runner)
     for runtime in all_runtimes.values():
         if (runtime.runner_id in runner_rows
                 and _scope_allows(runtime.allowed_projects, visible_ids)):
-            runtime_rows[runtime.id] = runtime_row(runtime)
+            runtime_rows[runtime.id] = _utilization_runtime_row(
+                runtime, all_runners)
+    return runner_rows, runtime_rows
 
-    window_seconds = max(1.0, (window_end - since).total_seconds())
+
+def _utilization_row_for_execution(rows, resource_id, all_resources, make_row):
+    row = rows.get(resource_id)
+    if row is None and resource_id in all_resources:
+        row = rows[resource_id] = make_row(all_resources[resource_id])
+    return row
+
+
+def _accumulate_utilization_row(row, execution, busy, bucket):
+    row["attempts"] += 1
+    row[bucket] += 1
+    row["busy_seconds"] += busy
+    if (row["last_finished_at"] is None
+            or _aw(execution.finished_at) > _aw(row["last_finished_at"])):
+        row["last_finished_at"] = execution.finished_at
+
+
+def _accumulate_utilization(attempts, runner_rows, runtime_rows,
+                            all_runners, all_runtimes, since, window_end):
     unassigned_attempts = 0
-    for ex in attempts:
-        start = max(_aw(ex.started_at), since)
-        end = min(_aw(ex.finished_at), window_end)
+    for execution in attempts:
+        start = max(_aw(execution.started_at), since)
+        end = min(_aw(execution.finished_at), window_end)
         busy = max(0.0, (end - start).total_seconds())
-        outcome = _enum_value(ex.outcome) or "none"
+        outcome = _enum_value(execution.outcome) or "none"
         bucket = {"passed": "passed", "failed": "failed",
                   "incomplete": "incomplete"}.get(outcome, "none")
-        if not ex.runner_id and not ex.runtime_id:
+        if not execution.runner_id and not execution.runtime_id:
             unassigned_attempts += 1
-        if ex.runner_id:
-            row = runner_rows.get(ex.runner_id)
-            if row is None and ex.runner_id in all_runners:
-                # Historical visible execution data wins over the runner's
-                # current scope: a scope edit must not erase past usage.
-                row = runner_rows[ex.runner_id] = runner_row(
-                    all_runners[ex.runner_id])
+        if execution.runner_id:
+            row = _utilization_row_for_execution(
+                runner_rows, execution.runner_id, all_runners,
+                _utilization_runner_row)
             if row is not None:
-                row["attempts"] += 1
-                row[bucket] += 1
-                row["busy_seconds"] += busy
-                if (row["last_finished_at"] is None
-                        or _aw(ex.finished_at) > _aw(row["last_finished_at"])):
-                    row["last_finished_at"] = ex.finished_at
-        if ex.runtime_id:
-            row = runtime_rows.get(ex.runtime_id)
-            if row is None and ex.runtime_id in all_runtimes:
-                row = runtime_rows[ex.runtime_id] = runtime_row(
-                    all_runtimes[ex.runtime_id])
+                _accumulate_utilization_row(row, execution, busy, bucket)
+        if execution.runtime_id:
+            row = _utilization_row_for_execution(
+                runtime_rows, execution.runtime_id, all_runtimes,
+                lambda runtime: _utilization_runtime_row(runtime,
+                                                         all_runners))
             if row is not None:
-                row["attempts"] += 1
-                row[bucket] += 1
-                row["busy_seconds"] += busy
-                if (row["last_finished_at"] is None
-                        or _aw(ex.finished_at) > _aw(row["last_finished_at"])):
-                    row["last_finished_at"] = ex.finished_at
+                _accumulate_utilization_row(row, execution, busy, bucket)
+    return unassigned_attempts
 
-    def finish_rows(rows):
-        out = list(rows.values())
-        for row in out:
-            row["busy_seconds"] = round(row["busy_seconds"], 1)
-            row["utilization_pct"] = round(
-                100 * row["busy_seconds"]
-                / (window_seconds * row["capacity"]), 2)
-            if row["attempts"]:
-                row["pass_rate"] = round(
-                    100 * row["passed"] / row["attempts"], 1)
-        out.sort(key=lambda r: (-r["utilization_pct"], -r["attempts"],
-                                r["name"].lower()))
-        return out
 
-    runner_out = finish_rows(runner_rows)
-    runtime_out = finish_rows(runtime_rows)
+def _finish_utilization_rows(rows, window_seconds):
+    out = list(rows.values())
+    for row in out:
+        row["busy_seconds"] = round(row["busy_seconds"], 1)
+        row["utilization_pct"] = round(
+            100 * row["busy_seconds"] / (window_seconds * row["capacity"]), 2)
+        if row["attempts"]:
+            row["pass_rate"] = round(100 * row["passed"] /
+                                     row["attempts"], 1)
+    out.sort(key=lambda row: (-row["utilization_pct"], -row["attempts"],
+                              row["name"].lower()))
+    return out
+
+
+def utilization_report(user, filters, tz=None):
+    """Attempt-level runner/runtime utilization in the rolling window."""
+    query, _base_days = scoped_executions(user, filters, windowed=False,
+                                          tz=tz)
+    now = datetime.now(timezone.utc)
+    since, custom_until, days, _custom = _window_bounds(filters, tz)
+    window_end = custom_until or now
+    query = query.filter(Execution.state.in_(tuple(TERMINAL)),
+                         Execution.started_at.isnot(None),
+                         Execution.finished_at.isnot(None),
+                         Execution.finished_at >= datetime_bound(since),
+                         Execution.started_at < datetime_bound(window_end))
+    total = query.count()
+    attempts = (query.order_by(Execution.finished_at.desc())
+                .limit(MAX_REPORT_ROWS).all())
+    visible_ids = set(visible_project_ids(user))
+    all_runners = {runner.id: runner for runner in Runner.query.all()}
+    all_runtimes = {runtime.id: runtime
+                    for runtime in RuntimeConnection.query.all()}
+    runner_rows, runtime_rows = _visible_utilization_rows(
+        all_runners, all_runtimes, visible_ids)
+    window_seconds = max(1.0, (window_end - since).total_seconds())
+    unassigned = _accumulate_utilization(
+        attempts, runner_rows, runtime_rows, all_runners, all_runtimes,
+        since, window_end)
+    runner_out = _finish_utilization_rows(runner_rows, window_seconds)
+    runtime_out = _finish_utilization_rows(runtime_rows, window_seconds)
     return {
         "generated_at": now, "filters": _filter_snapshot(filters),
         "timezone": _zone_name(tz), "days": days,
         "runner_rows": runner_out, "runtime_rows": runtime_out,
         "rows": runner_out, "total": total,
         "analyzed_attempts": len(attempts),
-        "unassigned_attempts": unassigned_attempts,
+        "unassigned_attempts": unassigned,
         "truncated": total > len(attempts), "max_rows": MAX_REPORT_ROWS,
         "counting": "terminal execution attempts (retries/units included because they consume capacity); busy time clipped to the report window; zero-use visible runners/runtimes remain visible",
     }
@@ -1715,18 +1752,7 @@ def utilization_csv(report):
     return out.getvalue()
 
 
-def schedule_reliability_report(user, filters, tz=None):
-    """Schedule reliability over terminal logical runs and fire audit events.
-
-    Run reliability uses final resolved logical-run outcomes. Misfire,
-    overlap, target-unavailable and fire-failure counts come from the audited
-    scheduler events in the same rolling window. Schedules with zero matching
-    runs remain visible so silent schedules are not hidden.
-    """
-    selection = _select_logical_runs(user, filters, tz=tz)
-    selected = selection["selected"]
-    days = selection["days"]
-    since = selection["since"]
+def _schedule_rows(user, filters):
     ids = visible_project_ids(user)
     sq = Schedule.query.filter(Schedule.project_id.in_(ids or [""]))
     project_id = (filters.get("project_id") or "").strip()
@@ -1749,6 +1775,10 @@ def schedule_reliability_report(user, filters, tz=None):
             "target_unavailable": 0, "last_run_at": sched.last_run_at,
             "next_run_at": sched.next_run_at, "latest_outcome": "",
         }
+    return rows
+
+
+def _accumulate_schedule_runs(rows, selected):
     analyzed_runs = 0
     latest_by_schedule = {}
     for _run, final in selected:
@@ -1765,32 +1795,36 @@ def schedule_reliability_report(user, filters, tz=None):
             latest_by_schedule[final.schedule_id] = final
     for sid, final in latest_by_schedule.items():
         rows[sid]["latest_outcome"] = _enum_value(final.outcome) or "none"
+    return analyzed_runs
 
+
+def _schedule_audit_events(rows, selection, since):
     event_map = {"schedule.fire_failed": "fire_failures",
                  "schedule.misfire_skipped": "misfire_skips",
                  "schedule.overlap_skipped": "overlap_skips",
                  "schedule.target_unavailable": "target_unavailable"}
     schedule_ids = set(rows)
-    events = []
-    if schedule_ids:
-        # IDs are fixed-width uuid4 hex values; matching the first 32 detail
-        # characters covers both exact IDs and "id: detail" audit payloads
-        # while keeping the audit query scoped to visible schedules.
-        event_q = (AuditEvent.query
-                   .filter(AuditEvent.occurred_at >= datetime_bound(since),
-                           AuditEvent.event.in_(tuple(event_map)),
-                           func.substr(AuditEvent.detail, 1, 32)
-                           .in_(tuple(schedule_ids))))
-        if selection.get("until") is not None:
-            event_q = event_q.filter(
-                AuditEvent.occurred_at < datetime_bound(selection["until"]))
-        events = event_q.all()
-    for event in events:
+    if not schedule_ids:
+        return
+    # IDs are fixed-width uuid4 hex values; matching the first 32 detail
+    # characters covers both exact IDs and "id: detail" audit payloads
+    # while keeping the audit query scoped to visible schedules.
+    event_q = (AuditEvent.query
+               .filter(AuditEvent.occurred_at >= datetime_bound(since),
+                       AuditEvent.event.in_(tuple(event_map)),
+                       func.substr(AuditEvent.detail, 1, 32)
+                       .in_(tuple(schedule_ids))))
+    if selection.get("until") is not None:
+        event_q = event_q.filter(
+            AuditEvent.occurred_at < datetime_bound(selection["until"]))
+    for event in event_q.all():
         detail_schedule = (event.detail or "").split(":", 1)[0]
         row = rows.get(detail_schedule)
         if row is not None:
             row[event_map[event.event]] += 1
 
+
+def _finalize_schedule_rows(rows):
     out = list(rows.values())
     for row in out:
         if row["runs"]:
@@ -1800,11 +1834,27 @@ def schedule_reliability_report(user, filters, tz=None):
                             -(r["fire_failures"] + r["misfire_skips"]
                               + r["overlap_skips"] + r["target_unavailable"]),
                             -r["runs"], r["name"].lower()))
+    return out
+
+
+def schedule_reliability_report(user, filters, tz=None):
+    """Schedule reliability over terminal logical runs and fire audit events.
+
+    Run reliability uses final resolved logical-run outcomes. Misfire,
+    overlap, target-unavailable and fire-failure counts come from the audited
+    scheduler events in the same rolling window. Schedules with zero matching
+    runs remain visible so silent schedules are not hidden.
+    """
+    selection = _select_logical_runs(user, filters, tz=tz)
+    rows = _schedule_rows(user, filters)
+    analyzed_runs = _accumulate_schedule_runs(rows, selection["selected"])
+    _schedule_audit_events(rows, selection, selection["since"])
+    out = _finalize_schedule_rows(rows)
     return {
         "generated_at": datetime.now(timezone.utc),
         "filters": _filter_snapshot(filters),
         "timezone": _zone_name(tz),
-        "days": days, "rows": out, "total": analyzed_runs,
+        "days": selection["days"], "rows": out, "total": analyzed_runs,
         "total_schedules": len(out),
         "truncated": selection["total"] > selection["bounded_count"],
         "max_rows": MAX_REPORT_ROWS,

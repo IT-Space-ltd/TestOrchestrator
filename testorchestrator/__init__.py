@@ -49,82 +49,167 @@ from .release import load_release_metadata
 from .security import TrustedProxyFix, security_headers
 
 
-def create_app(config_object=Config) -> Flask:
-    # Instance dir resolves per-call: tests must be able to isolate each
-    # scratch app into its own directory instead of writing migration
-    # state, activation markers or certificates into a shared (or worse,
-    # the owner) instance. Production behavior is unchanged — the env var
-    # is the already-documented override and INSTANCE_DIR the default.
-    app = Flask(__name__, instance_path=os.environ.get(
-        "TO_INSTANCE_DIR", str(INSTANCE_DIR)))
-    app.config.from_object(config_object)
-
-    if not app.config["SECRET_KEY"]:
-        # Development convenience: ephemeral per-process key. Installations
-        # must provide TO_SECRET_KEY via environment/instance config.
-        app.config["SECRET_KEY"] = secrets.token_hex(32)
-        app.logger.warning(
-            "TO_SECRET_KEY is not set; generated an ephemeral development key. "
-            "Set TO_SECRET_KEY in the instance configuration for production."
-        )
-
-    app.permanent_session_lifetime = timedelta(
-        hours=app.config["PERMANENT_SESSION_LIFETIME_HOURS"]
+def _configure_secret_key(app):
+    if app.config["SECRET_KEY"]:
+        return
+    app.config["SECRET_KEY"] = secrets.token_hex(32)
+    app.logger.warning(
+        "TO_SECRET_KEY is not set; generated an ephemeral development key. "
+        "Set TO_SECRET_KEY in the instance configuration for production."
     )
 
+
+def _prepare_instance_storage(app):
     INSTANCE_DIR.mkdir(parents=True, exist_ok=True)
-    # Protected certificate/key storage (CERT03): 0700 dir, 0600 keys.
     cert_dir = Path(app.config["CERT_DIR"])
     cert_dir.mkdir(parents=True, exist_ok=True)
     os.chmod(cert_dir, 0o700)
 
+
+def _git_checkout_metadata():
+    git_dir = Path(BASE_DIR) / ".git"
+    if not git_dir.exists():
+        return {}
+    import subprocess
+    try:
+        commit = subprocess.run(
+            ["git", "rev-parse", "--short=8", "HEAD"], cwd=BASE_DIR,
+            capture_output=True, text=True, timeout=5).stdout.strip()
+        dirty = bool(subprocess.run(
+            ["git", "status", "--porcelain"], cwd=BASE_DIR,
+            capture_output=True, text=True, timeout=5).stdout.strip())
+    except Exception:
+        return {}
+    return {"dev_mode": True, "running_commit": commit,
+            "tree_dirty": dirty} if commit else {}
+
+
+def _configure_release_metadata(app):
+    metadata = load_release_metadata(BASE_DIR)
+    checkout = _git_checkout_metadata()
+    app.config["RELEASE_METADATA"] = (dict(metadata, **checkout)
+                                      if checkout else metadata)
+
+
+def _configure_jinja_helpers(app):
+    from datetime import datetime as datetime_class, timezone as timezone_class
+    import re
+    app.jinja_env.globals["now"] = datetime_class.now
+    app.jinja_env.globals["today"] = (
+        lambda: datetime_class.now(timezone_class.utc).date())
+    css = Path(BASE_DIR) / "testorchestrator/static/css/app.css"
+    app.jinja_env.globals["app_v"] = (
+        str(int(css.stat().st_mtime)) if css.exists() else "0")
+    js = Path(BASE_DIR) / "testorchestrator/static/js/case-selector.js"
+    app.jinja_env.globals["js_v"] = (
+        str(int(js.stat().st_mtime)) if js.exists() else "0")
+    app.jinja_env.filters["regex_replace"] = (
+        lambda value, pattern, replacement: re.sub(
+            pattern, replacement, str(value)))
+
+
+def _guard_report_definition_schema(app):
+    with app.app_context():
+        from sqlalchemy import inspect as sqlalchemy_inspect
+        try:
+            inspector = sqlalchemy_inspect(db.engine)
+            if not inspector.has_table("report_definitions"):
+                return
+            columns = {column["name"] for column in inspector.get_columns(
+                "report_definitions")}
+            if "project_id" in columns:
+                raise RuntimeError(
+                    "Obsolete report_definitions schema detected: this "
+                    "database applied the short-lived unreleased "
+                    "project-scoped c5 migration. Restore the pre-upgrade "
+                    "backup or export/recreate those definitions; the "
+                    "application will not silently reinterpret or drop them.")
+        except RuntimeError:
+            raise
+        except Exception:
+            pass
+
+
+def _startup_maintenance_cleanup(app):
+    try:
+        with app.app_context():
+            from . import backup
+            backup.cleanup_staging(app)
+            backup.ensure_setup_token(app)
+            import json
+            try:
+                operation = json.loads(
+                    backup._maintenance_flag(app).read_text()).get(
+                        "operation", "")
+            except Exception:
+                operation = "settings-restore"
+            if operation != "postgresql-migration":
+                backup._exit_maintenance(app)
+            from . import pgmigrate
+            pgmigrate.complete_activation_if_needed(app)
+    except Exception:
+        pass
+
+
+def _register_licence_routes(app):
+    @app.route("/licence", methods=["GET"])
+    def licence_status_page():
+        from . import licensing
+        from .auth.forms import LicenceActivationForm
+        status, best, _ = licensing.current_status()
+        return render_template("auth/licence.html",
+                               form=LicenceActivationForm(),
+                               status=status, best=best)
+
+    @app.route("/licence-activate", methods=["POST"])
+    def licence_activate():
+        from . import licensing
+        from flask import redirect, request
+        from .auth.forms import LicenceActivationForm
+        from .bootstrap import rate_limit_exceeded
+        from .models import record_audit
+        ip = request.headers.get("X-Forwarded-For",
+                                 request.remote_addr or "?")
+        if rate_limit_exceeded(f"licence-activate:{ip}"):
+            return "Too many attempts. Try again shortly.", 429
+        form = LicenceActivationForm()
+        if form.validate_on_submit() and not form.website.data:
+            ok, _msg = licensing.add(form.licence_code.data)
+            record_audit("licence-activate",
+                         "accepted" if ok else "rejected")
+            if ok:
+                return redirect("/login")
+        return redirect("/licence")
+
+
+def _register_user_loader():
+    @login_manager.user_loader
+    def load_user(user_id):
+        from flask import session
+        from . import models
+        user = db.session.get(models.User, int(user_id))
+        if user is None or not user.is_active:
+            return None
+        if session.get("session_version") != user.session_version:
+            return None
+        return user
+
+def create_app(config_object=Config) -> Flask:
+    app = Flask(__name__, instance_path=os.environ.get(
+        "TO_INSTANCE_DIR", str(INSTANCE_DIR)))
+    app.config.from_object(config_object)
+    _configure_secret_key(app)
+    app.permanent_session_lifetime = timedelta(
+        hours=app.config["PERMANENT_SESSION_LIFETIME_HOURS"]
+    )
+    _prepare_instance_storage(app)
     db.init_app(app)
     migrate.init_app(app, db)
     csrf.init_app(app)
     login_manager.init_app(app)
     login_manager.login_view = "auth.login"
-
-    # Verified bundled release metadata — loaded once at startup (AB04).
-    app.config["RELEASE_METADATA"] = load_release_metadata(BASE_DIR)
-    # Source-tree honesty: when the app runs from a git checkout (dev or
-    # review instances), the static bundled build stamp cannot reflect the
-    # running code — it only refreshes at package build time. Detect the
-    # checkout and expose the ACTUAL running commit plus a dev-mode flag
-    # for the About display. Packaged installs ship no .git directory, so
-    # production behavior is byte-identical to before.
-    _git_dir = Path(BASE_DIR) / ".git"
-    if _git_dir.exists():
-        import subprocess as _sp
-        try:
-            commit = _sp.run(
-                ["git", "rev-parse", "--short=8", "HEAD"], cwd=BASE_DIR,
-                capture_output=True, text=True, timeout=5).stdout.strip()
-            dirty = bool(_sp.run(
-                ["git", "status", "--porcelain"], cwd=BASE_DIR,
-                capture_output=True, text=True, timeout=5).stdout.strip())
-        except Exception:
-            commit, dirty = "", False
-        if commit:
-            app.config["RELEASE_METADATA"] = dict(
-                app.config["RELEASE_METADATA"],
-                dev_mode=True, running_commit=commit,
-                tree_dirty=dirty)
-    # cache-buster: app.css mtime so the browser refetches on every
-    # stylesheet change.
-    from datetime import datetime as _dt, timezone as _tz
-    app.jinja_env.globals["now"] = _dt.now
-    app.jinja_env.globals["today"] = (
-        lambda: _dt.now(_tz.utc).date())
-    _css = Path(BASE_DIR) / "testorchestrator/static/css/app.css"
-    app.jinja_env.globals["app_v"] = (
-        str(int(_css.stat().st_mtime)) if _css.exists() else "0")
-    _js = Path(BASE_DIR) / "testorchestrator/static/js/case-selector.js"
-    app.jinja_env.globals["js_v"] = (
-        str(int(_js.stat().st_mtime)) if _js.exists() else "0")
-    import re as _re
-    app.jinja_env.filters["regex_replace"] = (
-        lambda s, p, r: _re.sub(p, r, str(s)))
-
+    _configure_release_metadata(app)
+    _configure_jinja_helpers(app)
     # Per-user display zone: event instants render in the signed-in
     # user's saved IANA zone with a numeric offset (never a `Z`).
     from . import usertz as _utz
@@ -199,24 +284,7 @@ def create_app(config_object=Config) -> Flask:
     # Migration consistency guard: the unreleased intermediate c5 revision
     # briefly used project-scoped definitions. That pushed shape must never be
     # silently reinterpreted as the final private/shared model.
-    with app.app_context():
-        from sqlalchemy import inspect as _inspect
-        try:
-            inspector = _inspect(db.engine)
-            if inspector.has_table("report_definitions"):
-                cols = {c["name"] for c in inspector.get_columns(
-                    "report_definitions")}
-                if "project_id" in cols:
-                    raise RuntimeError(
-                        "Obsolete report_definitions schema detected: this "
-                        "database applied the short-lived unreleased "
-                        "project-scoped c5 migration. Restore the pre-upgrade "
-                        "backup or export/recreate those definitions; the "
-                        "application will not silently reinterpret or drop them.")
-        except RuntimeError:
-            raise
-        except Exception:
-            pass  # pre-initialization/unavailable database: migrations own setup
+    _guard_report_definition_schema(app)
 
     from .bootstrap import install_gates
 
@@ -236,31 +304,7 @@ def create_app(config_object=Config) -> Flask:
     # issued only while the system has no users (one-time, local file,
     # time-limited); expired staged uploads are removed on boot so a
     # restart cannot leave them behind.
-    try:
-        with app.app_context():
-            from . import backup as _backup
-            _backup.cleanup_staging(app)
-            _backup.ensure_setup_token(app)
-            # A crash mid-settings-restore leaves the SQLite transaction rolled
-            # back by the DB itself — clearing that restore gate is safe. A
-            # PostgreSQL migration gate is different: it must survive until
-            # explicit activation/abandonment so the SQLite source cannot drift.
-            import json as _json
-            operation = ""
-            try:
-                operation = _json.loads(
-                    _backup._maintenance_flag(app).read_text()).get("operation", "")
-            except Exception:
-                operation = "settings-restore"  # legacy unlabeled flag
-            if operation != "postgresql-migration":
-                _backup._exit_maintenance(app)
-            # A PostgreSQL activation is restart-bound. Once the restarted
-            # process is really using the staged PostgreSQL URI, clear the
-            # migration write freeze; before that restart SQLite stays frozen.
-            from . import pgmigrate as _pgmigrate
-            _pgmigrate.complete_activation_if_needed(app)
-    except Exception:
-        pass
+    _startup_maintenance_cleanup(app)
 
     # ---- licence status (informational only) ----
     # The application licence is NOT an enforcement gate: every route and
@@ -272,45 +316,10 @@ def create_app(config_object=Config) -> Flask:
     # payload (backup.py enforces its own tighter parse bounds).
     app.config.setdefault("MAX_CONTENT_LENGTH", 8 * 1024 * 1024)
 
-    @app.route("/licence", methods=["GET"])
-    def licence_status_page():
-        from . import licensing
-        from .auth.forms import LicenceActivationForm
-        st, best, _ = licensing.current_status()
-        return render_template("auth/licence.html",
-                               form=LicenceActivationForm(),
-                               status=st, best=best)
+    _register_licence_routes(app)
 
-    @app.route("/licence-activate", methods=["POST"])
-    def licence_activate():
-        from . import licensing
-        from flask import redirect, request
-        from .auth.forms import LicenceActivationForm
-        from .bootstrap import rate_limit_exceeded
-        from .models import record_audit
-        ip = request.headers.get("X-Forwarded-For",
-                                 request.remote_addr or "?")
-        if rate_limit_exceeded(f"licence-activate:{ip}"):
-            return "Too many attempts. Try again shortly.", 429
-        form = LicenceActivationForm()
-        if form.validate_on_submit() and not form.website.data:
-            ok, _msg = licensing.add(form.licence_code.data)
-            record_audit("licence-activate",
-                         "accepted" if ok else "rejected")
-            if ok:
-                return redirect("/login")
-        return redirect("/licence")
 
-    @login_manager.user_loader
-    def load_user(user_id):
-        user = db.session.get(models.User, int(user_id))
-        if user is None or not user.is_active:
-            return None
-        # Session revocation: cookie must carry the current version.
-        from flask import session
-        if session.get("session_version") != user.session_version:
-            return None
-        return user
+    _register_user_loader()
 
     register_cli(app)
     return app

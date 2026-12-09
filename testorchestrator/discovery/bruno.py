@@ -114,24 +114,148 @@ def _yaml_request(text):
             rtype)
 
 
+def _effective_settings(ctx, res):
+    settings = ctx.fp.settings()
+    for key in ("environment", "environment_file",
+                "global_environment", "workspace_path", "data_file"):
+        value = settings.get(key) or ""
+        res.effective[key] = setting(value, "override" if value else "default")
+    for key in ("include_tags", "exclude_tags", "tests_only",
+                "bail", "iterations", "delay_ms", "developer_mode"):
+        value = settings.get(key) or ""
+        res.effective[key] = setting(
+            value or "—", "override" if value else "default")
+
+
+def _scan_environment_dir(rd, base, colname, res):
+    env_dir = rd / "environments"
+    if not env_dir.is_dir():
+        return
+    for env_file in sorted(env_dir.iterdir()):
+        if env_file.suffix.lower() in (".bru", ".yml", ".yaml", ".json"):
+            res.items.append(Item(
+                kind="asset",
+                path=rel_posix(env_file, base), name=env_file.stem,
+                parent=colname, node_id="",
+                granularity="file", selectable=False,
+                tags="environment",
+                warnings="environment file — variable values are never surfaced"))
+
+
+def _bru_file_item(path, rel, in_col, rd, colname, res):
+    text = read_text_bounded(path, res.warnings, rel)
+    if text is None:
+        return
+    name, request_type, tags, has_script = _bru_request_meta(text)
+    if request_type not in ("http", "graphql", "request"):
+        # folder.bru / meta blocks / non-request .bru
+        res.items.append(Item(
+            kind="asset", path=rel,
+            name=name or path.name,
+            parent=colname, node_id="",
+            granularity="file", selectable=False,
+            tags=f"bru-meta:{request_type or '?'}",
+            warnings="support/metadata file"))
+        return
+    res.items.append(Item(
+        kind="test", path=rel, name=name or path.stem,
+        parent=str(path.parent.relative_to(rd)),
+        node_id=in_col, granularity="request",
+        selectable=True,
+        tags=("in:" + colname +
+              (";tags:" + ",".join(tags) if tags else "") +
+              (";script" if has_script else "")),
+        warnings=("contains script/tests blocks — executes only on "
+                  "the isolated target" if has_script else "")))
+
+
+def _yaml_file_item(path, rel, in_col, rd, colname, res):
+    if path.name.startswith("opencollection"):
+        return
+    text = read_text_bounded(path, res.warnings, rel)
+    if text is None:
+        return
+    yaml_request = _yaml_request(text)
+    if yaml_request:
+        res.items.append(Item(
+            kind="test", path=rel, name=yaml_request[0] or path.stem,
+            parent=str(path.parent.relative_to(rd)),
+            node_id=in_col, granularity="request",
+            selectable=True, tags=f"in:{colname};yaml"))
+
+
+def _is_dataset_file(path):
+    return path.suffix.lower() in (".csv", ".json") and (
+        "iteration" in path.name.lower() or
+        path.name.lower().endswith(("-data.csv", "-data.json")))
+
+
+def _scan_collection_file(path, base, rd, colname, exc, res):
+    rel = rel_posix(path, base)
+    if exc and glob_match(rel, exc):
+        return
+    in_collection = rel_posix(path, rd)
+    if path.name in _ROOT_MARKERS:
+        return
+    if path.suffix == ".bru":
+        _bru_file_item(path, rel, in_collection, rd, colname, res)
+    elif path.suffix.lower() in (".yml", ".yaml"):
+        _yaml_file_item(path, rel, in_collection, rd, colname, res)
+    elif _is_dataset_file(path):
+        res.items.append(Item(
+            kind="asset", path=rel, name=path.name,
+            parent=colname, node_id="",
+            granularity="file", selectable=False,
+            tags="dataset"))
+
+
+def _scan_collection_files(rd, base, colname, exc, res):
+    for path in iter_files(rd, base, res.warnings):
+        _scan_collection_file(path, base, rd, colname, exc, res)
+
+
+def _scan_collection_folders(rd, base, colname, exc, res):
+    # folders: directories carrying request files — recursion is explicit
+    # so folders are selectable units with folder node ids.
+    for directory in sorted(rd.rglob("*")):
+        if not directory.is_dir() or directory.name in (
+                "environments", "node_modules"):
+            continue
+        dir_rel = rel_posix(directory, rd)
+        if exc and glob_match(rel_posix(directory, base), exc):
+            continue
+        has_requests = any(
+            child.is_file() and child.suffix == ".bru"
+            for child in directory.iterdir())
+        if has_requests:
+            res.items.append(Item(
+                kind="folder", path=rel_posix(directory, base),
+                name=directory.name, parent=colname, node_id=dir_rel,
+                granularity="folder", selectable=True,
+                tags=f"in:{colname}",
+                warnings="folder execution requires the explicit recursion option"))
+
+
+def _scan_bruno_collection(root_rel, rd, base, exc, res):
+    marker = next(m for m in _ROOT_MARKERS if (rd / m).is_file())
+    colname = root_rel or "."
+    res.items.append(Item(
+        kind="collection", path=root_rel or ".", name=colname,
+        parent="", node_id=root_rel or ".",
+        granularity="collection", selectable=True,
+        tags=f"marker:{marker}"))
+    _scan_environment_dir(rd, base, colname, res)
+    _scan_collection_files(rd, base, colname, exc, res)
+    _scan_collection_folders(rd, base, colname, exc, res)
+
+
 def parse(ctx) -> Result:
     res = Result(method="static")
     base = ctx.base
-    st = ctx.fp.settings()
-    for k in ("environment", "environment_file",
-              "global_environment", "workspace_path", "data_file"):
-        v = st.get(k) or ""
-        res.effective[k] = setting(v, "override" if v else "default")
-    for k in ("include_tags", "exclude_tags", "tests_only",
-              "bail", "iterations", "delay_ms", "developer_mode"):
-        v = st.get(k) or ""
-        res.effective[k] = setting(v or "—",
-                                   "override" if v else "default")
-
+    _effective_settings(ctx, res)
     configured = ctx.fp.test_roots()
     res.effective["collection_roots"] = setting(
-        configured or ["<scan>"], "override" if configured
-        else "default")
+        configured or ["<scan>"], "override" if configured else "default")
     exc = ctx.fp.exclude()
     roots = _collection_roots(base, configured, res.warnings)
     if not roots:
@@ -140,102 +264,5 @@ def parse(ctx) -> Result:
             "opencollection.yml) found under the checkout")
         return res
     for root_rel, rd in roots:
-        marker = next(m for m in _ROOT_MARKERS if (rd / m).is_file())
-        colname = root_rel or "."
-        res.items.append(Item(
-            kind="collection", path=root_rel or ".", name=colname,
-            parent="", node_id=root_rel or ".",
-            granularity="collection", selectable=True,
-            tags=f"marker:{marker}"))
-        env_dir = rd / "environments"
-        env_names = []
-        if env_dir.is_dir():
-            for ef in sorted(env_dir.iterdir()):
-                if ef.suffix.lower() in (".bru", ".yml", ".yaml",
-                                         ".json"):
-                    env_names.append(ef.stem)
-                    res.items.append(Item(
-                        kind="asset",
-                        path=rel_posix(ef, base), name=ef.stem,
-                        parent=colname, node_id="",
-                        granularity="file", selectable=False,
-                        tags="environment",
-                        warnings="environment file — variable "
-                                 "values are never surfaced"))
-        for p in iter_files(rd, base, res.warnings):
-            rel = rel_posix(p, base)
-            if exc and glob_match(rel, exc):
-                continue
-            in_col = rel_posix(p, rd)
-            if p.name in _ROOT_MARKERS:
-                continue
-            if p.suffix == ".bru":
-                text = read_text_bounded(p, res.warnings, rel)
-                if text is None:
-                    continue
-                name, rtype, tags, has_script = _bru_request_meta(
-                    text)
-                if rtype not in ("http", "graphql", "request"):
-                    # folder.bru / meta blocks / non-request .bru
-                    res.items.append(Item(
-                        kind="asset", path=rel,
-                        name=name or p.name,
-                        parent=colname, node_id="",
-                        granularity="file", selectable=False,
-                        tags=f"bru-meta:{rtype or '?'}",
-                        warnings="support/metadata file"))
-                    continue
-                res.items.append(Item(
-                    kind="test", path=rel, name=name or p.stem,
-                    parent=str(p.parent.relative_to(rd)),
-                    node_id=in_col, granularity="request",
-                    selectable=True,
-                    tags=("in:" + colname +
-                          (";tags:" + ",".join(tags) if tags else "") +
-                          (";script" if has_script else "")),
-                    warnings=("contains script/tests blocks — "
-                              "executes only on the isolated target"
-                              if has_script else "")))
-            elif p.suffix.lower() in (".yml", ".yaml"):
-                if p.name.startswith("opencollection"):
-                    continue
-                text = read_text_bounded(p, res.warnings, rel)
-                if text is None:
-                    continue
-                y = _yaml_request(text)
-                if y:
-                    res.items.append(Item(
-                        kind="test", path=rel, name=y[0] or p.stem,
-                        parent=str(p.parent.relative_to(rd)),
-                        node_id=in_col, granularity="request",
-                        selectable=True, tags=f"in:{colname};yaml"))
-            elif p.suffix.lower() in (".csv", ".json") and (
-                    "iteration" in p.name.lower() or
-                    p.name.lower().endswith(("-data.csv",
-                                             "-data.json"))):
-                res.items.append(Item(
-                    kind="asset", path=rel, name=p.name,
-                    parent=colname, node_id="",
-                    granularity="file", selectable=False,
-                    tags="dataset"))
-        # folders: directories carrying request files — recursion is
-        # explicit so folders are selectable units w/ folder node
-        for d in sorted(rd.rglob("*")):
-            if not d.is_dir() or d.name in ("environments",
-                                            "node_modules"):
-                continue
-            drel = rel_posix(d, rd)
-            if exc and glob_match(rel_posix(d, base), exc):
-                continue
-            has_req = any(
-                c.is_file() and c.suffix == ".bru"
-                for c in d.iterdir())
-            if has_req:
-                res.items.append(Item(
-                    kind="folder", path=rel_posix(d, base),
-                    name=d.name, parent=colname, node_id=drel,
-                    granularity="folder", selectable=True,
-                    tags=f"in:{colname}",
-                    warnings="folder execution requires the "
-                             "explicit recursion option"))
+        _scan_bruno_collection(root_rel, rd, base, exc, res)
     return res

@@ -809,15 +809,7 @@ _UNIT_TERMINAL = (ExecutionState.COMPLETED, ExecutionState.FAILED,
 
 # ---------- partitioned runs (Stage 4) ----------
 
-def discover_cypress_specs(binding, sha: str = "",
-                           spec_pattern: str = "",
-                           exclude_pattern: str = "",
-                           selection=()) -> list:
-    """Resolve the Cypress spec manifest at the selected revision —
-    the frozen list a partitioned run is built from. Discovery is
-    read-only on the bound worktree; a mismatched/stale revision is
-    an explicit error, never a silent re-scan of a different tree."""
-    import fnmatch
+def _cypress_discovery_base(binding):
     base = Path(binding.worktree_path or "")
     if binding.subdirectory:
         base = base / binding.subdirectory
@@ -825,6 +817,10 @@ def discover_cypress_specs(binding, sha: str = "",
         raise DispatchError(
             "bound worktree is missing — sync the binding before "
             "partitioning")
+    return base
+
+
+def _validate_cypress_revision(binding, sha):
     if sha and sha != (binding.last_synced_sha or ""):
         raise DispatchError(
             f"spec manifest cannot be resolved at {sha[:12]} — the "
@@ -832,63 +828,74 @@ def discover_cypress_specs(binding, sha: str = "",
             "sync the binding so discovery matches the frozen "
             "revision")
 
-    pat = spec_pattern.strip()
-    excl_from_cfg = ""
-    if not pat:
-        # Honor the project's OWN effective configuration: read
-        # specPattern/excludeSpecPattern out of cypress.config.*.
-        # Simple string literals only — arrays, functions, env-
-        # dependent config are rejected explicitly, never replaced by
-        # a guessed fallback manifest.
-        cfg_file = next(
-            (f for f in ("cypress.config.js", "cypress.config.ts",
-                         "cypress.config.mjs", "cypress.config.cjs")
-             if (base / f).is_file()), None)
-        if cfg_file:
-            import re as _re
-            txt = (base / cfg_file).read_text(errors="replace")
-            m = _re.search(r"specPattern\s*:\s*[\"\']([^\"\']+)[\"\']",
-                           txt)
-            if m:
-                pat = m.group(1)
-            elif _re.search(r"specPattern\s*:", txt):
-                raise DispatchError(
-                    f"{cfg_file} declares a non-literal specPattern "
-                    "(array/expression) — unsupported for automatic "
-                    "discovery; pass an explicit spec pattern")
-            m = _re.search(
-                r"excludeSpecPattern\s*:\s*[\"\']([^\"\']+)[\"\']",
-                txt)
-            if m and not exclude_pattern.strip():
-                excl_from_cfg = m.group(1)
-        pat = pat or "cypress/e2e/**/*.cy.*"
 
-    def _match(rel: str, glob_pat: str) -> bool:
-        # fnmatch has no recursive-glob semantics: `**/` must also
-        # match ZERO directories (cypress glob convention).
-        if fnmatch.fnmatch(rel, glob_pat):
-            return True
-        return "**/" in glob_pat and fnmatch.fnmatch(
-            rel, glob_pat.replace("**/", ""))
+def _cypress_config_patterns(base):
+    """Literal specPattern/excludeSpecPattern from cypress.config.*."""
+    cfg_file = next(
+        (f for f in ("cypress.config.js", "cypress.config.ts",
+                     "cypress.config.mjs", "cypress.config.cjs")
+         if (base / f).is_file()), None)
+    if not cfg_file:
+        return "", ""
+    import re as _re
+    txt = (base / cfg_file).read_text(errors="replace")
+    pat = ""
+    m = _re.search(r"specPattern\s*:\s*[\"\']([^\"\']+)[\"\']",
+                   txt)
+    if m:
+        pat = m.group(1)
+    elif _re.search(r"specPattern\s*:", txt):
+        raise DispatchError(
+            f"{cfg_file} declares a non-literal specPattern "
+            "(array/expression) — unsupported for automatic "
+            "discovery; pass an explicit spec pattern")
+    m = _re.search(
+        r"excludeSpecPattern\s*:\s*[\"\']([^\"\']+)[\"\']",
+        txt)
+    return pat, (m.group(1) if m else "")
 
-    specs = sorted(str(p.relative_to(base)) for p in base.glob(
-        "**/*") if p.is_file() and _match(
-            str(p.relative_to(base)), pat)
+
+def _cypress_match(fnmatch, rel: str, glob_pat: str) -> bool:
+    # fnmatch has no recursive-glob semantics: `**/` must also
+    # match ZERO directories (cypress glob convention).
+    if fnmatch.fnmatch(rel, glob_pat):
+        return True
+    return "**/" in glob_pat and fnmatch.fnmatch(
+        rel, glob_pat.replace("**/", ""))
+
+
+def _cypress_candidate_specs(base, pat, fnmatch):
+    return sorted(str(p.relative_to(base)) for p in base.glob(
+        "**/*") if p.is_file() and _cypress_match(
+            fnmatch, str(p.relative_to(base)), pat)
         and not any(part.startswith(".") for part in
                     p.relative_to(base).parts))
+
+
+def _apply_cypress_exclusions(specs, exclude_pattern, excl_from_cfg,
+                              fnmatch):
     excl = [x.strip() for x in (
         exclude_pattern.strip() or excl_from_cfg).split(",")
         if x.strip()]
     for x in excl:
-        specs = [s for s in specs if not _match(s, x)]
-    if selection:
-        sel = set(selection)
-        missing = sel - set(specs)
-        if missing:
-            raise DispatchError(
-                "selected specs are not in the resolved manifest: "
-                + ", ".join(sorted(missing)[:5]))
-        specs = [s for s in specs if s in sel]
+        specs = [s for s in specs
+                 if not _cypress_match(fnmatch, s, x)]
+    return specs
+
+
+def _apply_cypress_selection(specs, selection):
+    if not selection:
+        return specs
+    sel = set(selection)
+    missing = sel - set(specs)
+    if missing:
+        raise DispatchError(
+            "selected specs are not in the resolved manifest: "
+            + ", ".join(sorted(missing)[:5]))
+    return [s for s in specs if s in sel]
+
+
+def _validate_cypress_manifest(specs):
     if not specs:
         raise DispatchError(
             "spec discovery resolved an empty manifest — check the "
@@ -906,6 +913,35 @@ def discover_cypress_specs(binding, sha: str = "",
             "spec paths cannot be represented safely in a --spec "
             "list (comma/control characters): "
             + ", ".join(unsafe[:3]))
+
+
+def discover_cypress_specs(binding, sha: str = "",
+                           spec_pattern: str = "",
+                           exclude_pattern: str = "",
+                           selection=()) -> list:
+    """Resolve the Cypress spec manifest at the selected revision —
+    the frozen list a partitioned run is built from. Discovery is
+    read-only on the bound worktree; a mismatched/stale revision is
+    an explicit error, never a silent re-scan of a different tree."""
+    import fnmatch
+    base = _cypress_discovery_base(binding)
+    _validate_cypress_revision(binding, sha)
+
+    pat = spec_pattern.strip()
+    excl_from_cfg = ""
+    if not pat:
+        # Honor the project's OWN effective configuration: read
+        # specPattern/excludeSpecPattern out of cypress.config.*.
+        # Simple string literals only — arrays, functions, env-
+        # dependent config are rejected explicitly, never replaced by
+        # a guessed fallback manifest.
+        pat, excl_from_cfg = _cypress_config_patterns(base)
+        pat = pat or "cypress/e2e/**/*.cy.*"
+    specs = _cypress_candidate_specs(base, pat, fnmatch)
+    specs = _apply_cypress_exclusions(
+        specs, exclude_pattern, excl_from_cfg, fnmatch)
+    specs = _apply_cypress_selection(specs, selection)
+    _validate_cypress_manifest(specs)
     return specs
 
 
@@ -944,99 +980,96 @@ def playwright_shard_units(n: int) -> list:
              "shard": f"{i + 1}/{n}"} for i in range(n)]
 
 
-def aggregate_parent_runs() -> int:
-    """Recompute parent executions from their unit children — run
-    every tick so the rollup is restart-safe and idempotent (a pure
-    recompute, not a terminal-transition hook). Rules: no parent
-    success while any child is unfinished or unsuccessful; a parent
-    cancel propagates to every non-terminal child, including queued
-    ones; uncertain children make the parent INCOMPLETE, never green."""
-    n = 0
-    for p in Execution.query.filter(
-            Execution.role == "parent",
-            Execution.state.in_([ExecutionState.QUEUED,
-                                 ExecutionState.RUNNING,
-                                 ExecutionState.CANCEL_REQUESTED])).all():
-        if p.unit_count is None:
-            continue   # still forming — count is committed with the
-        # full child set; a parent without it is incomplete, never green
-        children = Execution.query.filter_by(parent_id=p.id).all()
-        if not children or len(children) < p.unit_count:
-            continue   # children not all persisted yet
-        # Sequential collection fan-out (U1: ordering via parent
-        # collector tick): release the next held child exactly when
-        # every lower-index sibling is terminal. Release is clearing
-        # seq_hold in the child snapshot — the ordinary QUEUED redrive
-        # then submits it through the standard capacity pipeline with
-        # its existing reconciliation. Terminal means ANY terminal
-        # state including canceled/failed: this is an ordering
-        # guarantee, not a fail-stop gate (the parent's outcome rollup
-        # below already propagates member failure honestly).
-        if p.snapshot().get("collection_sequential"):
-            ordered = sorted(children,
-                             key=lambda c: (c.unit_index is None,
-                                            c.unit_index or 0))
-            changed = False
-            for c in ordered:
-                csnap = c.snapshot()
-                if not csnap.get("seq_hold"):
-                    continue
-                lower = [x for x in ordered
-                         if (x.unit_index or 0) < (c.unit_index or 0)]
-                if all(x.state in _UNIT_TERMINAL for x in lower):
-                    csnap.pop("seq_hold", None)
-                    c.snapshot_json = json.dumps(csnap)
-                    changed = True
-                break   # release at most the first held child per tick —
-            # ordering is proven by one-release-per-termination; a tick
-            # is cheap and the next release happens next tick.
-            if changed:
-                db.session.commit()
-        cancel_was_requested = (
-            p.state == ExecutionState.CANCEL_REQUESTED)
-        if cancel_was_requested and not all(
-                c.state in _UNIT_TERMINAL for c in children):
-            for c in children:
-                if c.state not in _UNIT_TERMINAL \
-                        and c.state != ExecutionState.CANCEL_REQUESTED:
-                    request_cancel(c.id, "system",
-                                   "parent run cancelled")
-            continue   # next tick rolls up once children are terminal
-        if p.state == ExecutionState.QUEUED and any(
-                c.state != ExecutionState.QUEUED for c in children):
-            p.state = ExecutionState.RUNNING
-            p.started_at = p.started_at or utcnow()
-        if not all(c.state in _UNIT_TERMINAL for c in children):
-            db.session.commit()
-            n += 1
+def _release_sequential_child(parent, children):
+    if not parent.snapshot().get("collection_sequential"):
+        return
+    ordered = sorted(children, key=lambda child: (
+        child.unit_index is None, child.unit_index or 0))
+    changed = False
+    for child in ordered:
+        snapshot = child.snapshot()
+        if not snapshot.get("seq_hold"):
             continue
-        # All children terminal — final rollup, exactly once.
-        if any(c.outcome == Outcome.FAILED for c in children):
-            p.outcome = Outcome.FAILED
-        elif any(c.outcome in (Outcome.INCOMPLETE, Outcome.NONE)
-                 or c.state in (ExecutionState.FAILED,
-                                ExecutionState.UNKNOWN)
-                 for c in children):
-            p.outcome = Outcome.INCOMPLETE
-        else:
-            p.outcome = Outcome.PASSED
-        p.state = ExecutionState.COMPLETED
-        if cancel_was_requested or all(
-                c.state == ExecutionState.CANCELED for c in children):
-            p.state = ExecutionState.CANCELED
-            p.outcome = Outcome.INCOMPLETE
-        p.finished_at = p.finished_at or utcnow()
-        infra = [c.id[:8] for c in children
-                 if c.state in (ExecutionState.FAILED,
-                                ExecutionState.UNKNOWN)]
-        if infra:
-            p.error_kind = "infrastructure"
-            p.error_text = (
-                "unit execution(s) ended unresolved: "
-                + ", ".join(infra))
+        lower = [sibling for sibling in ordered
+                 if (sibling.unit_index or 0) < (child.unit_index or 0)]
+        if all(sibling.state in _UNIT_TERMINAL for sibling in lower):
+            snapshot.pop("seq_hold", None)
+            child.snapshot_json = json.dumps(snapshot)
+            changed = True
+        break
+    if changed:
         db.session.commit()
-        n += 1
-    return n
+
+
+def _propagate_parent_cancel(children):
+    if all(child.state in _UNIT_TERMINAL for child in children):
+        return False
+    for child in children:
+        if child.state not in _UNIT_TERMINAL and \
+                child.state != ExecutionState.CANCEL_REQUESTED:
+            request_cancel(child.id, "system", "parent run cancelled")
+    return True
+
+
+def _parent_rollup_outcome(children):
+    if any(child.outcome == Outcome.FAILED for child in children):
+        return Outcome.FAILED
+    if any(child.outcome in (Outcome.INCOMPLETE, Outcome.NONE)
+           or child.state in (ExecutionState.FAILED,
+                              ExecutionState.UNKNOWN)
+           for child in children):
+        return Outcome.INCOMPLETE
+    return Outcome.PASSED
+
+
+def _finish_parent(parent, children, cancel_was_requested):
+    parent.outcome = _parent_rollup_outcome(children)
+    parent.state = ExecutionState.COMPLETED
+    if cancel_was_requested or all(
+            child.state == ExecutionState.CANCELED for child in children):
+        parent.state = ExecutionState.CANCELED
+        parent.outcome = Outcome.INCOMPLETE
+    parent.finished_at = parent.finished_at or utcnow()
+    unresolved = [child.id[:8] for child in children
+                  if child.state in (ExecutionState.FAILED,
+                                     ExecutionState.UNKNOWN)]
+    if unresolved:
+        parent.error_kind = "infrastructure"
+        parent.error_text = ("unit execution(s) ended unresolved: "
+                             + ", ".join(unresolved))
+
+
+def aggregate_parent_runs() -> int:
+    """Recompute parent executions from their unit children."""
+    count = 0
+    parents = Execution.query.filter(
+        Execution.role == "parent",
+        Execution.state.in_([ExecutionState.QUEUED,
+                             ExecutionState.RUNNING,
+                             ExecutionState.CANCEL_REQUESTED])).all()
+    for parent in parents:
+        if parent.unit_count is None:
+            continue
+        children = Execution.query.filter_by(parent_id=parent.id).all()
+        if not children or len(children) < parent.unit_count:
+            continue
+        _release_sequential_child(parent, children)
+        cancel_was_requested = (
+            parent.state == ExecutionState.CANCEL_REQUESTED)
+        if cancel_was_requested and _propagate_parent_cancel(children):
+            continue
+        if parent.state == ExecutionState.QUEUED and any(
+                child.state != ExecutionState.QUEUED for child in children):
+            parent.state = ExecutionState.RUNNING
+            parent.started_at = parent.started_at or utcnow()
+        if not all(child.state in _UNIT_TERMINAL for child in children):
+            db.session.commit()
+            count += 1
+            continue
+        _finish_parent(parent, children, cancel_was_requested)
+        db.session.commit()
+        count += 1
+    return count
 
 
 def queue_plan_executions(username: str, plan: Plan,
@@ -1736,66 +1769,75 @@ def _claim_for_start(ex: Execution,
     return bool(n)
 
 
+def _explicit_runner(ex, runner_id):
+    runner = db.session.get(Runner, runner_id)
+    allowed = json.loads(runner.allowed_projects or "[]") if runner else []
+    if (not runner or not runner.enabled or runner.draining
+            or (allowed and ex.project_id not in allowed)):
+        return None, (f"explicitly selected runner {runner_id[:12]}… is "
+                      "unavailable or out of scope for this project — no "
+                      "fallback to another target")
+    return runner, ""
+
+
+def _runtime_requested_runner(ex, runtime_id):
+    runtime = db.session.get(RuntimeConnection, runtime_id)
+    runner = (runtime.runner if runtime and runtime.runner
+              and runtime.runner.enabled and not runtime.runner.draining
+              else None)
+    if runner is None and runtime:
+        return None, (f"runtime {runtime_id[:12]}… target is disabled or "
+                      "draining — no fallback")
+    runner = runner or ex.runner or pick_runner(ex)
+    return runner, "" if runner else None
+
+
+def _select_dispatch_runner(ex, requested_runner, requested_runtime):
+    if requested_runner:
+        return _explicit_runner(ex, requested_runner)
+    if requested_runtime:
+        runner, error = _runtime_requested_runner(ex, requested_runtime)
+        if error is None:
+            return None, ""
+        return runner, error
+    runner = ex.runner or pick_runner(ex)
+    return runner, "" if runner else None
+
+
+def _explicit_runtime(ex, runner, runtime_id, run_config):
+    runtime = db.session.get(RuntimeConnection, runtime_id)
+    allowed = json.loads(runtime.allowed_projects or "[]") if runtime else []
+    if (not runtime or not runtime.enabled
+            or runtime.runner_id != runner.id
+            or _runtime_probe_blocked(runtime)
+            or (allowed and ex.project_id not in allowed)):
+        return None, (f"explicitly selected runtime {runtime_id[:12]}… is "
+                      "unavailable or incompatible with the selected "
+                      "runner — no fallback")
+    blocked = _exec_ready_block(runtime, ex.project_id, run_config)
+    return (None, blocked) if blocked else (runtime, "")
+
+
 def _select_runner_runtime(ex: Execution):
-    """Resolve the (runner, runtime) pair honoring an explicit
-    run_config pick: an unavailable explicit pick is an error the
-    caller must surface — never a silent retarget. Returns
-    (runner, runtime, error): error non-empty -> fail the execution;
-    runner None -> stay queued and retry next tick."""
-    rc = ex.snapshot().get("run_config") or {}
-    req_runner = rc.get("requested_runner") or ""
-    req_runtime = rc.get("requested_runtime") or ""
-    if req_runner:
-        runner = db.session.get(Runner, req_runner)
-        rn_allowed = (json.loads(runner.allowed_projects or "[]")
-                      if runner else [])
-        if (not runner or not runner.enabled or runner.draining
-                or (rn_allowed and ex.project_id not in rn_allowed)):
-            return None, None, (
-                f"explicitly selected runner {req_runner[:12]}… is "
-                "unavailable or out of scope for this project — no "
-                "fallback to another target")
-    elif req_runtime:
-        # An explicitly selected runtime pins the runner — the
-        # runtime's target IS the requested target (§2.6.0). Only fall
-        # back to picking when no explicit selection exists.
-        _rt = db.session.get(RuntimeConnection, req_runtime)
-        runner = (_rt.runner if _rt and _rt.runner
-                  and _rt.runner.enabled and not _rt.runner.draining
-                  else None)
-        if runner is None and _rt:
-            return None, None, (
-                f"runtime {req_runtime[:12]}… target is disabled or "
-                "draining — no fallback")
-        runner = runner or ex.runner or pick_runner(ex)
-        if runner is None:
-            return None, None, ""
-    else:
-        runner = ex.runner or pick_runner(ex)
-        if runner is None:
-            return None, None, ""
-    if req_runtime:
-        runtime = db.session.get(RuntimeConnection, req_runtime)
-        rt_allowed = (json.loads(runtime.allowed_projects or "[]")
-                      if runtime else [])
-        if (not runtime or not runtime.enabled
-                or runtime.runner_id != runner.id
-                or _runtime_probe_blocked(runtime)
-                or (rt_allowed and ex.project_id not in rt_allowed)):
-            return None, None, (
-                f"explicitly selected runtime {req_runtime[:12]}… is "
-                "unavailable or incompatible with the selected "
-                "runner — no fallback")
-        eb = _exec_ready_block(runtime, ex.project_id, rc)
-        if eb:
-            return None, None, eb
-    else:
-        runtime = ex.runtime or pick_runtime(ex, runner)
-        if runtime is None:
-            return None, None, (
-                "no enabled compatible runtime connection on runner "
-                f"{runner.name!r} — register an existing KRE "
-                "installation")
+    """Resolve the runner/runtime pair without retargeting explicit picks."""
+    run_config = ex.snapshot().get("run_config") or {}
+    requested_runner = run_config.get("requested_runner") or ""
+    requested_runtime = run_config.get("requested_runtime") or ""
+    runner, error = _select_dispatch_runner(ex, requested_runner,
+                                            requested_runtime)
+    if error:
+        return None, None, error
+    if runner is None:
+        return None, None, ""
+    if requested_runtime:
+        runtime, error = _explicit_runtime(ex, runner, requested_runtime,
+                                           run_config)
+        return (None, None, error) if error else (runner, runtime, "")
+    runtime = ex.runtime or pick_runtime(ex, runner)
+    if runtime is None:
+        return None, None, (
+            "no enabled compatible runtime connection on runner "
+            f"{runner.name!r} — register an existing KRE installation")
     return runner, runtime, ""
 
 
@@ -1833,6 +1875,20 @@ def _creator_still_allowed(ex: Execution) -> bool:
     if u is None:
         return True
     return bool(u.is_active and u.project_allowed(ex.project_id or ""))
+
+
+def _revalidate_source_target(ex):
+    target = ex.snapshot().get("source_target")
+    if not target:
+        return ""
+    current = DiscoveredItem.query.filter_by(
+        binding_id=target["binding_id"], kind=target["kind"],
+        path=target["path"]).first()
+    if current is not None:
+        return ""
+    return (f"source definition {target['kind']} {target['path']!r} is "
+            "no longer in the binding's inventory — run rejected "
+            "(no retargeting)")
 
 
 def run_execution(execution_id: str) -> None:
@@ -4211,6 +4267,88 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
                  f"{ex.id}: {builder} brid {brid}")
 
 
+def _set_no_runner_wait(ex: Execution) -> None:
+    scoped = [r for r in Runner.query.filter_by(
+        enabled=True, draining=False).all()
+        if not json.loads(r.allowed_projects or "[]")
+        or ex.project_id in json.loads(
+            r.allowed_projects or "[]")]
+    unreachable = [r for r in scoped
+                   if r.target_type == "buildbot-worker"
+                   and r.health == "unreachable"]
+    if unreachable and len(unreachable) == len(scoped):
+        ex.wait_reason = (
+            "all eligible runners unreachable — workers "
+            "offline; run waits for reconnect")
+    else:
+        ex.wait_reason = (
+            "no eligible runner with free capacity (enabled, "
+            "non-draining, project scope) — retried each tick")
+    db.session.commit()
+
+
+def _release_buildbot_assignment(ex: Execution, suffix: str) -> None:
+    ex.state = ExecutionState.QUEUED
+    ex.runner_id = None
+    ex.runtime_id = None
+    ex.lease_expires_at = None
+    ex.bb_slot = None
+    ex.error_text = (ex.error_text + suffix)[:2000]
+    _release_reservations(ex, "requeued")
+    db.session.commit()
+
+
+def _handle_buildbot_submit_exception(ex: Execution, exc: Exception) -> None:
+    """Handle a submission failure."""
+    import requests as _req
+    if isinstance(exc, SubmissionUncertain):
+        # CRASH-WINDOW UNCERTAINTY — a previous attempt's remote
+        # outcome is unknowable and reconcile found nothing. NOT
+        # proof of non-delivery: hold QUEUED with an explicit
+        # diagnostic; every redrive re-reconciles and adopts the
+        # original buildrequest if it ever surfaces. Never
+        # blind-resubmitted, never terminally failed.
+        _release_buildbot_assignment(
+            ex, " | DISPATCH UNCERTAIN: prior attempt"
+            " crashed with remote outcome unknowable; reconcile"
+            " finds nothing — held against blind resubmission,"
+            " re-reconciled on every redrive")
+        return
+    if isinstance(exc, SubmissionDeferred) or isinstance(
+            exc, (_req.ConnectionError, _req.Timeout)):
+        # Deferral / connect-level failure — no submission was
+        # completed by this claimant (the grant path provably
+        # never submitted at all; the connect path's reconcile
+        # adopts whatever did land): release the slot, stay
+        # QUEUED, retry on the redrive.
+        _release_buildbot_assignment(
+            ex, " | buildbot master unreachable; held QUEUED for redrive")
+        return
+    _fail(ex, "infrastructure",
+          f"Buildbot submission failed — reconcile before retry: "
+          f"{str(exc)[:300]}")
+    # Terminal before submit — the staged archive/credential has no
+    # consumer left; _submit_buildbot staged before failing.
+    buildbot_cfg.clear_staging(ex.id)
+
+
+def _post_submit_cleanup(ex: Execution) -> None:
+    db.session.refresh(ex)
+    if ex.state == ExecutionState.FAILED:
+        # _submit_buildbot's own _fail paths (version-gated options,
+        # browser validation, ssh/worker credential gates) run AFTER
+        # stage_source — a terminal run has no consumer for the tar.
+        buildbot_cfg.clear_staging(ex.id)
+    if ex.state != ExecutionState.CANCEL_REQUESTED:
+        return
+    # Cancel landed between assignment and submit — issue the
+    # buildrequest cancel now (brid exists, request_cancel saw none).
+    try:
+        BuildbotAdapter.from_settings().cancel(_bb_brid(ex))
+    except Exception:
+        pass
+
+
 def _buildbot_assign_and_submit(ex: Execution) -> None:
     """Buildbot dispatch (docs/orchestration-replacement.md): same
     ordering contract — assignment commits BEFORE the
@@ -4230,23 +4368,7 @@ def _buildbot_assign_and_submit(ex: Execution) -> None:
         _fail(ex, "infrastructure", sel_err)
         return
     if runner is None:
-        scoped = [r for r in Runner.query.filter_by(
-            enabled=True, draining=False).all()
-            if not json.loads(r.allowed_projects or "[]")
-            or ex.project_id in json.loads(
-                r.allowed_projects or "[]")]
-        unreachable = [r for r in scoped
-                       if r.target_type == "buildbot-worker"
-                       and r.health == "unreachable"]
-        if unreachable and len(unreachable) == len(scoped):
-            ex.wait_reason = (
-                "all eligible runners unreachable — workers "
-                "offline; run waits for reconnect")
-        else:
-            ex.wait_reason = (
-                "no eligible runner with free capacity (enabled, "
-                "non-draining, project scope) — retried each tick")
-        db.session.commit()
+        _set_no_runner_wait(ex)
         return
     if runner.max_procs and requested_procs(ex) >= UNBOUNDED_PROCS:
         # A framework-default playwright run auto-scales to ~cpu/2 —
@@ -4264,65 +4386,9 @@ def _buildbot_assign_and_submit(ex: Execution) -> None:
     try:
         _submit_buildbot(ex, runner, runtime)
     except Exception as exc:
-        import requests as _req
-        if isinstance(exc, SubmissionUncertain):
-            # CRASH-WINDOW UNCERTAINTY — a previous attempt's remote
-            # outcome is unknowable and reconcile found nothing. NOT
-            # proof of non-delivery: hold QUEUED with an explicit
-            # diagnostic; every redrive re-reconciles and adopts the
-            # original buildrequest if it ever surfaces. Never
-            # blind-resubmitted, never terminally failed.
-            ex.state = ExecutionState.QUEUED
-            ex.runner_id = None
-            ex.runtime_id = None
-            ex.lease_expires_at = None
-            ex.bb_slot = None
-            ex.error_text = (
-                ex.error_text + " | DISPATCH UNCERTAIN: prior attempt"
-                " crashed with remote outcome unknowable; reconcile"
-                " finds nothing — held against blind resubmission,"
-                " re-reconciled on every redrive")[:2000]
-            _release_reservations(ex, "requeued")
-            db.session.commit()
-            return
-        if isinstance(exc, SubmissionDeferred) or isinstance(
-                exc, (_req.ConnectionError, _req.Timeout)):
-            # Deferral / connect-level failure — no submission was
-            # completed by this claimant (the grant path provably
-            # never submitted at all; the connect path's reconcile
-            # adopts whatever did land): release the slot, stay
-            # QUEUED, retry on the redrive.
-            ex.state = ExecutionState.QUEUED
-            ex.runner_id = None
-            ex.runtime_id = None
-            ex.lease_expires_at = None
-            ex.bb_slot = None
-            ex.error_text = (
-                ex.error_text + " | buildbot master unreachable; "
-                "held QUEUED for redrive")[:2000]
-            _release_reservations(ex, "requeued")
-            db.session.commit()
-            return
-        _fail(ex, "infrastructure",
-              f"Buildbot submission failed — reconcile before retry: "
-              f"{str(exc)[:300]}")
-        # Terminal before submit — the staged archive/credential has no
-        # consumer left; _submit_buildbot staged before failing.
-        buildbot_cfg.clear_staging(ex.id)
+        _handle_buildbot_submit_exception(ex, exc)
         return
-    db.session.refresh(ex)
-    if ex.state == ExecutionState.FAILED:
-        # _submit_buildbot's own _fail paths (version-gated options,
-        # browser validation, ssh/worker credential gates) run AFTER
-        # stage_source — a terminal run has no consumer for the tar.
-        buildbot_cfg.clear_staging(ex.id)
-    if ex.state == ExecutionState.CANCEL_REQUESTED:
-        # Cancel landed between assignment and submit — issue the
-        # buildrequest cancel now (brid exists, request_cancel saw none).
-        try:
-            BuildbotAdapter.from_settings().cancel(_bb_brid(ex))
-        except Exception:
-            pass
+    _post_submit_cleanup(ex)
 
 
 def _handle_event(event: OutboxEvent) -> None:
@@ -4389,216 +4455,196 @@ def _webhook_deadline(raw) -> float:
     return value
 
 
-def _post_with_deadline(url: str, body: bytes, headers: dict,
-                        deadline_s: float, max_redirects: int = 5):
-    """POST with one TOTAL wall-clock deadline covering connect, send,
-    every redirect hop and response handling — replacing urllib's
-    per-operation timeout, which never bounded the whole attempt
-    (redirect chains and slow-drip responses could occupy the handler
-    indefinitely, defeating the outbox claim lease).
+class _DeadlinePost:
+    def __init__(self, url, body, headers, deadline_s, max_redirects):
+        import time as time_module
+        self.url = url
+        self.body = body
+        self.headers = headers
+        self.deadline_s = deadline_s
+        self.max_redirects = max_redirects
+        self.conn = None
+        self.cancelled = False
+        self.error = None
+        self.status = None
+        self.time = time_module
+        self.end_at = time_module.monotonic() + deadline_s
 
-    Enforcement is real, not a waiting wrapper: the delivery runs in a
-    worker thread; on expiry the current connection is CLOSED (which
-    actively kills the in-flight socket operation, not just abandons
-    it), a cancel flag stops any further redirect hop, and the thread
-    is joined to confirm termination — no thread or socket left
-    running. TLS uses the platform default trust context exactly as
-    urllib did — security behavior unchanged."""
-    import http.client
-    import ssl
-    import threading
-    from urllib.parse import urljoin, urlparse
+    def expired(self):
+        return self.cancelled or self.time.monotonic() >= self.end_at
 
-    state = {"conn": None, "cancel": False, "error": None,
-             "status": None}
+    def close_connection(self):
+        if self.conn is None:
+            return
+        try:
+            self.conn.close()
+        except Exception:
+            pass
 
-    import time as _time
-    end_at = _time.monotonic() + deadline_s
+    def stop_if_expired(self):
+        if not self.expired():
+            return False
+        self.close_connection()
+        return True
 
-    def expired() -> bool:
-        return state["cancel"] or _time.monotonic() >= end_at
+    def make_connection(self, parts):
+        import http.client
+        import ssl
+        tls_context = None
+        if parts.scheme == "https":
+            tls_context = ssl.create_default_context()
+            tls_context.check_hostname = True
+            tls_context.verify_mode = ssl.CERT_REQUIRED
+            conn = http.client.HTTPSConnection(
+                parts.netloc, timeout=min(self.deadline_s, 30),
+                context=tls_context)
+        else:
+            conn = http.client.HTTPConnection(
+                parts.netloc, timeout=min(self.deadline_s, 30))
+        self.conn = conn
+        return conn, tls_context
 
-    def worker():
-        current = url
+    def remaining(self):
+        return self.end_at - self.time.monotonic()
+
+    def connect_socket(self, parts, conn, tls_context):
+        import socket
+        host = parts.hostname
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+        if self.remaining() <= 0 or self.stop_if_expired():
+            return False
+        infos = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+        if self.stop_if_expired():
+            return False
+        family, socktype, proto, _canon, address = infos[0]
+        sock = socket.socket(family, socktype, proto)
+        conn.sock = sock      # conn.close() now reaches it
+        if self.remaining() <= 0 or self.stop_if_expired():
+            return False
+        sock.settimeout(min(self.remaining(), 30))
+        sock.connect(address)
+        if self.stop_if_expired():
+            return False
+        if parts.scheme != "https":
+            return True
+        if self.remaining() <= 0 or self.stop_if_expired():
+            return False
+        sock.settimeout(min(self.remaining(), 30))
+        conn.sock = tls_context.wrap_socket(sock, server_hostname=host)
+        return not self.stop_if_expired()
+
+    def validated_redirect(self, current, target, visited, status):
+        from urllib.parse import urlparse
+        if status == 303:
+            raise DispatchError(
+                "webhook redirect 303 would drop the POST body — refused "
+                "(uncertain outcome)")
+        old_parts = urlparse(current)
+        new_parts = urlparse(target)
+        if (old_parts.scheme, old_parts.netloc) != \
+                (new_parts.scheme, new_parts.netloc):
+            raise DispatchError(
+                "webhook cross-origin redirect refused — signed delivery "
+                "must not leak to a different host (uncertain outcome)")
+        if old_parts.scheme == "https" and new_parts.scheme == "http":
+            raise DispatchError(
+                "webhook HTTPS-to-HTTP redirect refused (uncertain outcome)")
+        if target in visited or target == current:
+            raise DispatchError("webhook redirect loop refused")
+        visited.add(current)
+        return target
+
+    def redirect_location(self, response, status):
+        if status not in (301, 302, 303, 307, 308):
+            return None
+        location = response.getheader("Location")
+        response.read()
+        self.close_connection()
+        self.conn = None
+        if not location:
+            raise DispatchError("webhook redirect without Location")
+        return location
+
+    def perform_hop(self, current, visited):
+        from urllib.parse import urljoin, urlparse
+        if self.expired():
+            return None, True
+        parts = urlparse(current)
+        conn, tls_context = self.make_connection(parts)
+        path = parts.path or "/"
+        if parts.query:
+            path += "?" + parts.query
+        if not self.connect_socket(parts, conn, tls_context):
+            return None, True
+        conn.putrequest("POST", path)
+        for key, value in self.headers.items():
+            conn.putheader(key, value)
+        conn.putheader("Content-Length", str(len(self.body)))
+        conn.endheaders(self.body)
+        response = conn.getresponse()
+        status = response.status
+        location = self.redirect_location(response, status)
+        if location is not None:
+            target = urljoin(current, location)
+            return self.validated_redirect(current, target, visited,
+                                           status), False
+        response.read()
+        self.close_connection()
+        self.conn = None
+        self.status = status
+        return None, True
+
+    def perform(self):
+        from urllib.parse import urljoin, urlparse  # noqa: F401 — scope parity
+        current = self.url
         visited = set()
         try:
-            for _hop in range(max_redirects + 1):
-                if expired():
+            for _hop in range(self.max_redirects + 1):
+                next_url, done = self.perform_hop(current, visited)
+                if done:
                     return
-                parts = urlparse(current)
-                if parts.scheme == "https":
-                    tls_context = ssl.create_default_context()
-                    tls_context.check_hostname = True
-                    tls_context.verify_mode = ssl.CERT_REQUIRED
-                    conn = http.client.HTTPSConnection(
-                        parts.netloc, timeout=min(deadline_s, 30),
-                        context=tls_context)
-                else:
-                    conn = http.client.HTTPConnection(
-                        parts.netloc, timeout=min(deadline_s, 30))
-                state["conn"] = conn
-                path = parts.path or "/"
-                if parts.query:
-                    path += "?" + parts.query
-                # Phase-controlled connect: resolve explicitly, then
-                # TCP-connect the resolved address, then TLS-wrap —
-                # with a deadline check before EVERY irreversible
-                # network effect. A resolution or handshake completing
-                # after expiry must never produce even a delayed
-                # bare connect, let alone a send.
-                import socket as _socket
-                host = parts.hostname
-                port = parts.port or (443 if parts.scheme == "https"
-                                      else 80)
-                remaining = end_at - _time.monotonic()
-                if remaining <= 0:
-                    try:
-                        conn.close()
-                    except Exception:
-                        pass
-                    return
-                infos = _socket.getaddrinfo(
-                    host, port, 0, _socket.SOCK_STREAM)
-                if expired():
-                    # resolution outlived the attempt — stop before
-                    # any network effect at all.
-                    try:
-                        conn.close()
-                    except Exception:
-                        pass
-                    return
-                af, socktype, proto, _canon, sa = infos[0]
-                sock = _socket.socket(af, socktype, proto)
-                state["conn"] = conn  # killer closes via conn
-                conn.sock = sock      # conn.close() now reaches it
-                remaining = end_at - _time.monotonic()
-                if remaining <= 0:
-                    try:
-                        conn.close()
-                    except Exception:
-                        pass
-                    return
-                sock.settimeout(min(remaining, 30))
-                sock.connect(sa)
-                if expired():
-                    try:
-                        conn.close()
-                    except Exception:
-                        pass
-                    return
-                if parts.scheme == "https":
-                    remaining = end_at - _time.monotonic()
-                    if remaining <= 0:
-                        try:
-                            conn.close()
-                        except Exception:
-                            pass
-                        return
-                    sock.settimeout(min(remaining, 30))
-                    sock = tls_context.wrap_socket(
-                        sock, server_hostname=host)
-                    conn.sock = sock
-                    if expired():
-                        try:
-                            conn.close()
-                        except Exception:
-                            pass
-                        return
-                conn.putrequest("POST", path)
-                for _hk, _hv in headers.items():
-                    conn.putheader(_hk, _hv)
-                conn.putheader("Content-Length", str(len(body)))
-                conn.endheaders(body)
-                resp = conn.getresponse()
-                status = resp.status
-                if status in (301, 302, 303, 307, 308):
-                    loc = resp.getheader("Location")
-                    resp.read()
-                    conn.close()
-                    state["conn"] = None
-                    if not loc:
-                        raise DispatchError(
-                            "webhook redirect without Location")
-                    target = urljoin(current, loc)
-                    # Redirect policy — the notification carries a
-                    # signed, execution-identifying body; it must
-                    # never leak to an unintended recipient:
-                    # - 303 See Other converts to GET per spec, which
-                    #   would drop the notification body — the
-                    #   intended method/body semantics are
-                    #   non-negotiable, so 303 is a delivery error.
-                    # - cross-origin redirects are refused outright:
-                    #   re-sending the signed headers and body to a
-                    #   different host would disclose the delivery to
-                    #   an unintended recipient.
-                    # - HTTPS-to-HTTP downgrades are refused: the
-                    #   signed payload must not traverse plaintext.
-                    # 307/308 and (by webhook intent) 301/302 re-send
-                    #   the identical POST+body same-origin only.
-                    if status == 303:
-                        raise DispatchError(
-                            "webhook redirect 303 would drop the POST"
-                            " body — refused (uncertain outcome)")
-                    op = urlparse(current)
-                    tp = urlparse(target)
-                    if (op.scheme, op.netloc) != (tp.scheme, tp.netloc):
-                        raise DispatchError(
-                            "webhook cross-origin redirect refused —"
-                            " signed delivery must not leak to a"
-                            " different host (uncertain outcome)")
-                    if op.scheme == "https" and tp.scheme == "http":
-                        raise DispatchError(
-                            "webhook HTTPS-to-HTTP redirect refused"
-                            " (uncertain outcome)")
-                    if target in visited or target == current:
-                        raise DispatchError(
-                            "webhook redirect loop refused")
-                    visited.add(current)
-                    current = target
-                    continue
-                resp.read()
-                conn.close()
-                state["conn"] = None
-                state["status"] = status
-                return
-            state["error"] = DispatchError(
+                current = next_url
+            self.error = DispatchError(
                 "webhook redirect chain exceeds limit")
-        except Exception as exc:  # noqa — surfaced to caller below
-            state["error"] = exc
+        except Exception as exc:  # surfaced to caller below
+            self.error = exc
 
-    t = threading.Thread(target=worker, daemon=True)
-    t.start()
-    t.join(deadline_s)
-    if t.is_alive():
-        state["cancel"] = True
-        conn = state.get("conn")
-        if conn is not None:
-            try:
-                # actively kill the in-flight socket operation.
-                # shutdown() FIRST: close() alone neither interrupts a
-                # cross-thread blocking recv nor necessarily frees the
-                # connection while the syscall holds a reference
-                # (Linux) — the FIN would never reach the peer and the
-                # worker could linger. shutdown(SHUT_RDWR) terminates
-                # the connection immediately and errors out the
-                # blocked operation; close() then releases the fd.
-                import socket as _s
-                if conn.sock is not None:
-                    try:
-                        conn.sock.shutdown(_s.SHUT_RDWR)
-                    except Exception:
-                        pass
-                conn.close()
-            except Exception:
-                pass
-        t.join(5)
+    def terminate(self):
+        self.cancelled = True
+        conn = self.conn
+        if conn is None:
+            return
+        try:
+            import socket
+            if conn.sock is not None:
+                try:
+                    conn.sock.shutdown(socket.SHUT_RDWR)
+                except Exception:
+                    pass
+            conn.close()
+        except Exception:
+            pass
+
+
+def _post_with_deadline(url: str, body: bytes, headers: dict,
+                        deadline_s: float, max_redirects: int = 5):
+    """POST with one total wall-clock deadline across connect, redirects,
+    send, and response handling."""
+    import threading
+    post = _DeadlinePost(url, body, headers, deadline_s, max_redirects)
+    thread = threading.Thread(target=post.perform, daemon=True)
+    thread.start()
+    thread.join(deadline_s)
+    if thread.is_alive():
+        post.terminate()
+        thread.join(5)
         raise WebhookDeliveryTimeout(
             f"webhook delivery exceeded the {deadline_s}s total-attempt"
             " deadline — outcome UNCERTAIN (recipient may have"
             " processed it); connection forcibly closed")
-    if state["error"] is not None:
-        raise state["error"]
-    return state["status"]
+    if post.error is not None:
+        raise post.error
+    return post.status
 
 
 def _deliver_webhook(endpoint_id: str, execution_id: str) -> None:
@@ -4805,10 +4851,127 @@ def reconcile_stale() -> int:
 
 # ---------- schedules & plan policies (§10) ----------
 
+def _claim_schedule_fire(sched, now):
+    try:
+        if sched.kind == "once":
+            return db.session.query(Schedule).filter(
+                Schedule.id == sched.id,
+                Schedule.enabled.is_(True),
+                Schedule.next_run_at == sched.next_run_at,
+            ).update({"enabled": False, "next_run_at": None},
+                     synchronize_session=False)
+        return db.session.query(Schedule).filter(
+            Schedule.id == sched.id,
+            Schedule.enabled.is_(True),
+            Schedule.next_run_at == sched.next_run_at,
+        ).update({"next_run_at": now + timedelta(
+                     minutes=sched.interval_minutes or 60)},
+                 synchronize_session=False)
+    except OperationalError as exc:
+        if not is_lock_contention_error(exc):
+            raise
+        db.session.rollback()
+        return 0
+
+
+def _schedule_overdue_seconds(sched, now):
+    if not sched.next_run_at:
+        return 0.0
+    next_run = sched.next_run_at
+    if next_run.tzinfo is None:
+        return max(0.0, (now.replace(tzinfo=None) - next_run)
+                   .total_seconds())
+    return max(0.0, (now - next_run).total_seconds())
+
+
+def _misfire_skipped(sched, overdue_s):
+    if not (sched.kind == "interval"
+            and sched.misfire_policy == "skip"
+            and sched.interval_minutes
+            and overdue_s > sched.interval_minutes * 60):
+        return False
+    record_audit(
+        "system", "schedule.misfire_skipped",
+        f"{sched.id}: overdue {int(overdue_s)}s > "
+        f"interval {sched.interval_minutes}m — occurrence dropped "
+        "(misfire_policy=skip)")
+    db.session.commit()
+    return True
+
+
+def _overlap_skipped(sched):
+    if not (sched.kind == "interval"
+            and sched.overlap_policy == "skip"):
+        return False
+    active = db.session.query(Execution).filter(
+        Execution.schedule_id == sched.id,
+        Execution.state.in_(_ACTIVE_STATES)).count()
+    if not active:
+        return False
+    record_audit("system", "schedule.overlap_skipped",
+                 f"{sched.id}: {active} active")
+    db.session.commit()
+    return True
+
+
+def _fire_discovered_targets(sched, targets, default_binding, default_sha,
+                             config):
+    fired = False
+    for target in targets:
+        item = db.session.get(DiscoveredItem,
+                              target.get("source_item_id"))
+        if item is None or item.project_id != sched.project_id:
+            record_audit("worker", "schedule.target_unavailable", sched.id)
+            continue
+        binding = (db.session.get(GitBinding, target.get("binding_id"))
+                   or default_binding)
+        sha = binding.last_synced_sha if binding else default_sha
+        create_execution(sched.created_by, None, binding=binding,
+                         source_sha=sha, run_config=config,
+                         schedule_id=sched.id,
+                         trigger_origin="schedule", source_item=item)
+        fired = True
+    return fired
+
+
+def _fire_schedule_target(sched, config):
+    binding = GitBinding.query.filter_by(project_id=sched.project_id).first()
+    sha = binding.last_synced_sha if binding else ""
+    targets = sched.targets()
+    if targets:
+        _fire_discovered_targets(sched, targets, binding, sha, config)
+        return
+    if sched.target_type == "plan" and sched.plan_id:
+        plan = db.session.get(Plan, sched.plan_id)
+        if plan is None:
+            raise DispatchError("scheduled plan no longer exists")
+        queue_plan_executions(sched.created_by, plan, binding=binding,
+                              source_sha=sha, schedule_id=sched.id,
+                              trigger_origin="schedule", run_config=config)
+        return
+    if sched.target_type == "suite" and sched.suite_id:
+        suite = db.session.get(Suite, sched.suite_id)
+        if suite is None:
+            raise DispatchError("scheduled suite no longer exists")
+        create_execution(sched.created_by, suite, binding=binding,
+                         source_sha=sha, run_config=config,
+                         schedule_id=sched.id, trigger_origin="schedule")
+        return
+    raise DispatchError(f"invalid schedule target {sched.target_type!r}")
+
+
+def _fire_claimed_schedule(sched, overdue_s):
+    db.session.refresh(sched)
+    config = sched.run_config()
+    if _misfire_skipped(sched, overdue_s) or _overlap_skipped(sched):
+        return False
+    _fire_schedule_target(sched, config)
+    record_audit(sched.created_by, "schedule.fired", sched.id)
+    return True
+
+
 def fire_due_schedules(now=None) -> int:
-    """Fire enabled schedules whose next_run_at has passed — the worker
-    tick owns firing; request handlers only manage definitions. A missed
-    fire time runs late on the next tick and is audited, never dropped."""
+    """Fire enabled schedules whose next_run_at has passed."""
     now = now or utcnow()
     due = Schedule.query.filter(
         Schedule.enabled.is_(True),
@@ -4816,229 +4979,113 @@ def fire_due_schedules(now=None) -> int:
         Schedule.next_run_at <= datetime_bound(now)).all()
     fired = 0
     for sched in due:
-        # Atomic claim (multi-worker safe): exactly one worker advances
-        # next_run_at/disables for THIS due time — the loser sees
-        # rowcount 0 and skips. A fire failure rolls the claim back so
-        # the schedule stays due; crash-after-claim is audited, and a
-        # 'once' schedule can never double-dispatch.
-        try:
-            if sched.kind == "once":
-                claimed = db.session.query(Schedule).filter(
-                    Schedule.id == sched.id,
-                    Schedule.enabled.is_(True),
-                    Schedule.next_run_at == sched.next_run_at,
-                ).update({"enabled": False, "next_run_at": None},
-                         synchronize_session=False)
-            else:
-                claimed = db.session.query(Schedule).filter(
-                    Schedule.id == sched.id,
-                    Schedule.enabled.is_(True),
-                    Schedule.next_run_at == sched.next_run_at,
-                ).update({"next_run_at": now + timedelta(
-                             minutes=sched.interval_minutes or 60)},
-                         synchronize_session=False)
-        except OperationalError as exc:
-            # Only expected writer-lock/busy conditions are retried —
-            # unrelated DB failures stay visible (raised, not skipped).
-            if not is_lock_contention_error(exc):
-                raise
-            db.session.rollback()   # session stays usable next tick
-            continue
+        overdue_s = _schedule_overdue_seconds(sched, now)
+        claimed = _claim_schedule_fire(sched, now)
         if not claimed:
             db.session.rollback()
-            continue  # another worker claimed this fire
-        # Misfire policy ('late' default = previous behaviour): a
-        # missed interval fire runs once late. 'skip' drops an
-        # occurrence overdue past its interval — the claim above
-        # already advanced next_run_at, so a skipped fire can never
-        # catch-up storm after an outage. Evaluated on the pre-claim
-        # due time (overdue captured before the update).
-        overdue_s = 0.0
-        if sched.next_run_at:
-            nra = sched.next_run_at
-            if nra.tzinfo is None:
-                overdue_s = max(
-                    0.0, (now.replace(tzinfo=None) - nra)
-                    .total_seconds())
-            else:
-                overdue_s = max(
-                    0.0, (now - nra).total_seconds())
+            continue
         try:
-            # Post-claim refresh: fire the row's CURRENT config/target —
-            # a concurrent edit/disable/delete between the due scan and
-            # the claim must not dispatch stale values. A deleted row
-            # raises here and stays unfired.
-            db.session.refresh(sched)
-            cfg = sched.run_config()
-            if sched.kind == "interval" \
-                    and sched.misfire_policy == "skip" \
-                    and sched.interval_minutes \
-                    and overdue_s > sched.interval_minutes * 60:
-                record_audit(
-                    "system", "schedule.misfire_skipped",
-                    f"{sched.id}: overdue {int(overdue_s)}s > "
-                    f"interval {sched.interval_minutes}m — "
-                    "occurrence dropped (misfire_policy=skip)")
-                db.session.commit()
-                continue
-            # Overlap policy (interval schedules only — 'once' fires a
-            # single time): skip = drop this occurrence while a previous
-            # execution from THIS schedule is still active. Evaluated
-            # inside the already-claimed row's transaction — the claim
-            # already advanced next_run_at, so the skipped slot moves
-            # forward (no catch-up storm). UNKNOWN counts as active —
-            # uncertain work blocks overlap until resolved.
-            if sched.kind == "interval" and                     sched.overlap_policy == "skip":
-                active = db.session.query(Execution).filter(
-                    Execution.schedule_id == sched.id,
-                    Execution.state.in_(_ACTIVE_STATES)).count()
-                if active:
-                    record_audit("system", "schedule.overlap_skipped",
-                                 f"{sched.id}: {active} active")
-                    db.session.commit()
-                    continue
-            binding = GitBinding.query.filter_by(
-                project_id=sched.project_id).first()
-            sha = binding.last_synced_sha if binding else ""
-            targets = sched.targets()
-            if targets:
-                for tgt in targets:
-                    d_item = db.session.get(
-                        DiscoveredItem, tgt.get("source_item_id"))
-                    if (d_item is None or
-                            d_item.project_id
-                            != sched.project_id):
-                        record_audit("worker", "schedule.target_unavailable",
-                                     sched.id)
-                        continue
-                    tgt_binding = (
-                        db.session.get(GitBinding,
-                                       tgt.get("binding_id"))
-                        or binding)
-                    tgt_sha = (tgt_binding.last_synced_sha
-                               if tgt_binding else sha)
-                    create_execution(sched.created_by, None,
-                                     binding=tgt_binding,
-                                     source_sha=tgt_sha,
-                                     run_config=cfg,
-                                     schedule_id=sched.id,
-                                     trigger_origin="schedule",
-                                     source_item=d_item)
-            elif sched.target_type == "plan" and sched.plan_id:
-                plan = db.session.get(Plan, sched.plan_id)
-                if plan is None:
-                    raise DispatchError("scheduled plan no longer exists")
-                queue_plan_executions(sched.created_by, plan,
-                                      binding=binding, source_sha=sha,
-                                      schedule_id=sched.id,
-                                      trigger_origin="schedule",
-                                      run_config=cfg)
-            elif sched.target_type == "suite" and sched.suite_id:
-                suite = db.session.get(Suite, sched.suite_id)
-                if suite is None:
-                    raise DispatchError("scheduled suite no longer exists")
-                create_execution(sched.created_by, suite, binding=binding,
-                                 source_sha=sha, run_config=cfg,
-                                 schedule_id=sched.id,
-                                 trigger_origin="schedule")
-            else:
-                raise DispatchError(
-                    f"invalid schedule target {sched.target_type!r}")
-            record_audit(sched.created_by, "schedule.fired", sched.id)
-            fired += 1
+            if _fire_claimed_schedule(sched, overdue_s):
+                fired += 1
         except Exception as exc:
-            db.session.rollback()   # un-claim — stays due, fire retried
+            db.session.rollback()
             record_audit("system", "schedule.fire_failed",
                          f"{sched.id}: {type(exc).__name__}: {exc}")
             db.session.commit()
         else:
             sched.last_run_at = now
-            db.session.commit()     # claim + execution commit together
+            db.session.commit()
     return fired
 
 
-def enforce_plan_policies() -> int:
-    """Per-entry failure policy (§10): an entry configured
-    on_failure=stop whose LATEST execution reached a terminal non-passed
-    state cancels its plan-run siblings still queued/dispatched —
-    entries already running finish naturally (cancel-queued scope only).
-
-    Runs every tick, restart-safe: a missed enforcement simply applies
-    late. A queued retry ('not-started' latest state) holds enforcement."""
-    cancelled = 0
+def _plan_run_groups():
     runs = {}
-    # Every execution of a run matters — including pending retries:
-    # collecting only terminal rows would let a queued retry be ignored
-    # and siblings wrongly cancelled.
-    for ex in Execution.query.all():
-        rid = ex.snapshot().get("plan_run_id")
-        if rid:
-            runs.setdefault(rid, []).append(ex)
+    for execution in Execution.query.all():
+        run_id = execution.snapshot().get("plan_run_id")
+        if run_id:
+            runs.setdefault(run_id, []).append(execution)
+    return runs
+
+
+def _latest_plan_executions(executions):
+    latest = {}
+    for execution in executions:
+        suite_id = execution.snapshot().get("suite_id")
+        if suite_id not in latest or (
+                execution.created_at and latest[suite_id].created_at
+                and execution.created_at > latest[suite_id].created_at):
+            latest[suite_id] = execution
+    return latest
+
+
+def _stop_order_threshold(latest, entries):
+    stop_orders = []
+    for suite_id, execution in latest.items():
+        entry = entries.get(suite_id)
+        if entry is None:
+            continue
+        config = json.loads(entry.config_json or "{}")
+        if config.get("on_failure") == "stop" and \
+                entry_state(execution) not in ("passed", "not-started"):
+            stop_orders.append(entry.order)
+    return min(stop_orders) if stop_orders else None
+
+
+def _cancel_plan_sibling(sibling, threshold):
+    updated = db.session.query(Execution).filter(
+        Execution.id == sibling.id,
+        Execution.state.in_([ExecutionState.QUEUED,
+                             ExecutionState.DISPATCHED]),
+    ).update({
+        "state": ExecutionState.CANCELED,
+        "cancel_reason": (f"plan stop-on-failure: entry order {threshold} "
+                          "ended non-passed"),
+        "outcome": Outcome.INCOMPLETE,
+        "finished_at": utcnow(),
+    }, synchronize_session=False)
+    if not updated:
+        return False
+    if sibling.dispatch_id:
+        try:
+            BuildbotAdapter.from_settings().cancel(_bb_brid(sibling))
+        except Exception:
+            pass
+    record_audit("system", "plan.stop_on_failure_cancel", sibling.id)
+    return True
+
+
+def _enforce_plan_run(run_id, executions, pending):
+    plan = db.session.get(Plan, executions[0].snapshot().get("plan_id") or "")
+    if plan is None:
+        return 0
+    entries = {entry.suite_id: entry for entry in plan.entries}
+    threshold = _stop_order_threshold(
+        _latest_plan_executions(executions), entries)
+    if threshold is None:
+        return 0
+    cancelled = 0
+    for sibling in pending.values():
+        snapshot = sibling.snapshot()
+        if snapshot.get("plan_run_id") != run_id:
+            continue
+        entry = entries.get(snapshot.get("suite_id"))
+        if entry is None or entry.order <= threshold:
+            continue
+        cancelled += _cancel_plan_sibling(sibling, threshold)
+    return cancelled
+
+
+def enforce_plan_policies() -> int:
+    """Apply per-entry stop-on-failure policy to queued plan siblings."""
+    runs = _plan_run_groups()
     if not runs:
         return 0
-    pending = {e.id: e for e in Execution.query.filter(
-        Execution.state.in_([ExecutionState.QUEUED,
-                             ExecutionState.DISPATCHED])).all()}
-    for rid, exs in runs.items():
-        plan = db.session.get(
-            Plan, exs[0].snapshot().get("plan_id") or "")
-        if plan is None:
-            continue
-        entries = {e.suite_id: e for e in plan.entries}
-        # Latest execution per entry decides — a retry in flight blocks.
-        latest = {}
-        for ex in exs:
-            sid = ex.snapshot().get("suite_id")
-            if sid not in latest or (
-                    ex.created_at and latest[sid].created_at
-                    and ex.created_at > latest[sid].created_at):
-                latest[sid] = ex
-        stop_orders = []
-        for sid, ex in latest.items():
-            entry = entries.get(sid)
-            if entry is None:
-                continue
-            cfg = json.loads(entry.config_json or "{}")
-            if cfg.get("on_failure") == "stop" \
-                    and entry_state(ex) not in ("passed", "not-started"):
-                stop_orders.append(entry.order)
-        if not stop_orders:
-            continue
-        threshold = min(stop_orders)
-        for sib in pending.values():
-            snap = sib.snapshot()
-            if snap.get("plan_run_id") != rid:
-                continue
-            entry = entries.get(snap.get("suite_id"))
-            if entry is None or entry.order <= threshold:
-                continue
-            # Atomic cancel-scope transition: only if the sibling is
-            # STILL queued/dispatched. If its launch claim landed first
-            # (PREPARING+), this UPDATE matches 0 rows — started work
-            # continues; cancel scope is defined at the DB row, not on
-            # a stale ORM snapshot.
-            n = db.session.query(Execution).filter(
-                Execution.id == sib.id,
-                Execution.state.in_([ExecutionState.QUEUED,
-                                     ExecutionState.DISPATCHED]),
-            ).update({
-                "state": ExecutionState.CANCELED,
-                "cancel_reason": (
-                    f"plan stop-on-failure: entry order {threshold} "
-                    "ended non-passed"),
-                "outcome": Outcome.INCOMPLETE,
-                "finished_at": utcnow(),
-            }, synchronize_session=False)
-            if not n:
-                continue   # already started — out of cancel scope
-            if sib.dispatch_id:
-                try:
-                    BuildbotAdapter.from_settings().cancel(
-                        _bb_brid(sib))
-                except Exception:
-                    pass
-            record_audit("system", "plan.stop_on_failure_cancel", sib.id)
-            cancelled += 1
+    pending = {execution.id: execution for execution in
+               Execution.query.filter(
+                   Execution.state.in_([ExecutionState.QUEUED,
+                                        ExecutionState.DISPATCHED])).all()}
+    cancelled = sum(_enforce_plan_run(run_id, executions, pending)
+                    for run_id, executions in runs.items())
     if cancelled:
         db.session.commit()
     return cancelled

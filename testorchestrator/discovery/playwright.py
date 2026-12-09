@@ -32,46 +32,85 @@ def _setting_source(override_value, config_value):
     return "default"
 
 
+def _read_config(base, cfg_rel, warnings):
+    candidates = [base / cfg_rel] if cfg_rel else \
+        [base / c for c in CFG_NAMES]
+    for path in candidates:
+        if path.is_file():
+            return (read_text_bounded(path, warnings, path.name),
+                    str(path.relative_to(base)))
+    return None, ""
+
+
+def _apply_config(cfg_text, cfg_src, match, ignore, res):
+    test_dir = ""
+    projects = []
+    match_src = "override" if match else "default"
+    if cfg_text is None:
+        return test_dir, match, match_src, ignore, projects
+    res.effective["config_file"] = setting(cfg_src, "config")
+    literal_dir = _literal(cfg_text, "testDir")
+    if literal_dir:
+        test_dir = literal_dir[0]
+    literal_match = _literal(cfg_text, "testMatch")
+    if literal_match and not match:
+        match, match_src = literal_match, "config"
+    literal_ignore = _literal(cfg_text, "testIgnore")
+    if literal_ignore and not ignore:
+        ignore = literal_ignore
+    projects = _projects(cfg_text)
+    dynamic = [k for k in ("testDir", "testMatch")
+               if re.search(k + r"\s*:\s*[A-Za-z_$]", cfg_text)]
+    if dynamic:
+        res.warnings.append(
+            f"{cfg_src}: {', '.join(dynamic)} dynamic — unresolved "
+            "statically; explicit overrides/roots used")
+    return test_dir, match, match_src, ignore, projects
+
+
+def _scan_spec_root(rd, base, match, ignore, projects, res):
+    matched = False
+    for path in iter_files(rd, base, res.warnings):
+        rel = rel_posix(path, base)
+        if path.suffix.lstrip(".") not in (
+                "js", "ts", "jsx", "tsx", "mts", "cts", "mjs", "cjs"):
+            continue
+        if not glob_match(rel, match):
+            continue
+        if ignore and glob_match(rel, ignore):
+            continue
+        matched = True
+        res.items.append(Item(
+            kind="suite", path=rel, name=path.stem,
+            parent=str(path.parent.relative_to(base)),
+            node_id=rel, granularity="file", selectable=True,
+            members=projects,
+            tags=("projects:" + ",".join(projects)
+                  if projects else "")))
+    return matched
+
+
+def _scan_specs(base, roots, match, ignore, projects, res):
+    matched = False
+    for root in roots:
+        rd = base if root in (".", "") else base / root
+        if not rd.is_dir():
+            res.warnings.append(f"testDir {root!r} not found")
+            continue
+        matched = _scan_spec_root(
+            rd, base, match, ignore, projects, res) or matched
+    return matched
+
+
 def parse(ctx) -> Result:
     res = Result(method="static")
     base = ctx.base
     cfg_rel = ctx.fp.config_file
-    cfg_text, cfg_src = None, ""
-    cands = [base / cfg_rel] if cfg_rel else \
-        [base / c for c in CFG_NAMES]
-    for p in cands:
-        if p.is_file():
-            cfg_text = read_text_bounded(p, res.warnings, p.name)
-            cfg_src = str(p.relative_to(base))
-            break
-
-    test_dir = ""
-    match = ctx.fp.include()
-    ignore = ctx.fp.exclude()
-    match_src = "override" if match else "default"
-    projects = []
-    if cfg_text is not None:
-        res.effective["config_file"] = setting(cfg_src, "config")
-        td = _literal(cfg_text, "testDir")
-        if td:
-            test_dir = td[0]
-        tm = _literal(cfg_text, "testMatch")
-        if tm and not match:
-            match, match_src = tm, "config"
-        ti = _literal(cfg_text, "testIgnore")
-        if ti and not ignore:
-            ignore = ti
-        projects = _projects(cfg_text)
-        dyn = [k for k in ("testDir", "testMatch")
-               if re.search(k + r"\s*:\s*[A-Za-z_$]", cfg_text)]
-        if dyn:
-            res.warnings.append(
-                f"{cfg_src}: {', '.join(dyn)} dynamic — unresolved "
-                "statically; explicit overrides/roots used")
-    elif cfg_rel:
-        res.warnings.append(
-            f"configured config {cfg_rel!r} not found")
-
+    cfg_text, cfg_src = _read_config(base, cfg_rel, res.warnings)
+    test_dir, match, match_src, ignore, projects = _apply_config(
+        cfg_text, cfg_src, ctx.fp.include(), ctx.fp.exclude(), res)
+    if cfg_text is None and cfg_rel:
+        res.warnings.append(f"configured config {cfg_rel!r} not found")
     roots = ctx.fp.test_roots() or ([test_dir] if test_dir else ["."])
     res.effective["testDir"] = setting(
         roots, _setting_source(ctx.fp.test_roots(), test_dir))
@@ -79,36 +118,12 @@ def parse(ctx) -> Result:
         match = DEFAULT_MATCH
         match_src = "default"
     res.effective["testMatch"] = setting(match, match_src)
-    res.effective["testIgnore"] = setting(ignore, "config"
-                                          if ignore else "default")
+    res.effective["testIgnore"] = setting(
+        ignore, "config" if ignore else "default")
     res.effective["projects"] = setting(
         projects or ctx.fp.settings().get("projects", []),
         "config" if projects else "default")
-
-    matched = False
-    for root in roots:
-        rd = base if root in (".", "") else base / root
-        if not rd.is_dir():
-            res.warnings.append(f"testDir {root!r} not found")
-            continue
-        for p in iter_files(rd, base, res.warnings):
-            rel = rel_posix(p, base)
-            if p.suffix.lstrip(".") not in ("js", "ts", "jsx", "tsx",
-                                            "mts", "cts", "mjs", "cjs"):
-                continue
-            if not glob_match(rel, match):
-                continue
-            if ignore and glob_match(rel, ignore):
-                continue
-            matched = True
-            res.items.append(Item(
-                kind="suite", path=rel, name=p.stem,
-                parent=str(p.parent.relative_to(base)),
-                node_id=rel, granularity="file", selectable=True,
-                members=projects,
-                tags=("projects:" + ",".join(projects)
-                      if projects else "")))
-    if not matched:
+    if not _scan_specs(base, roots, match, ignore, projects, res):
         res.warnings.append(
             "no spec files matched testMatch — check testDir/patterns")
     return res

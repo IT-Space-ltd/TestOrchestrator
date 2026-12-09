@@ -511,6 +511,98 @@ def _quote_sqlite_ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+def _count_source_rows(sconn, dst_tables):
+    row_counts = {}
+    total_rows = 0
+    for dst_table in dst_tables:
+        count = sconn.execute(
+            text(SELECT_COUNT_SQL + _quote_sqlite_ident(dst_table.name))
+        ).scalar_one()
+        row_counts[dst_table.name] = {"source": count, "target": 0}
+        total_rows += count
+    return row_counts, total_rows
+
+
+def _convert_batch(batch, dst_table):
+    converted = []
+    for row in batch:
+        converted.append({
+            col.name: _adapt_value(row.get(col.name), col)
+            for col in dst_table.columns
+            if col.name in row
+        })
+    return converted
+
+
+def _copy_table(sconn, dconn, src_table, dst_table, index, total_tables,
+                rows_copied, total_rows, progress_cb):
+    progress_cb(table=dst_table.name, table_index=index,
+                total_tables=total_tables, rows_copied=rows_copied,
+                total_rows=total_rows)
+    copied_here = 0
+    for batch in _source_rows(sconn, src_table):
+        converted = _convert_batch(batch, dst_table)
+        if not converted:
+            continue
+        dconn.execute(dst_table.insert(), converted)
+        copied_here += len(converted)
+        rows_copied += len(converted)
+        progress_cb(table=dst_table.name, table_index=index,
+                    total_tables=total_tables,
+                    rows_copied=rows_copied,
+                    total_rows=total_rows)
+    return copied_here, rows_copied
+
+
+def _reset_integer_sequences(dconn, dst_tables):
+    # Explicit integer sequences do not advance when ids are copied
+    # verbatim; reset them before commit so post-cutover inserts work.
+    for table in dst_tables:
+        for col in table.columns:
+            if not col.primary_key or not isinstance(col.type, Integer):
+                continue
+            seq = dconn.execute(
+                text("SELECT pg_get_serial_sequence(:table_name, :col_name)"),
+                {"table_name": table.name, "col_name": col.name}).scalar_one()
+            if not seq:
+                continue
+            max_id = dconn.execute(
+                text(f'SELECT MAX("{col.name}") FROM "{table.name}"')
+            ).scalar_one()
+            if max_id is not None:
+                dconn.execute(
+                    text("SELECT setval(:seq, :value, true)"),
+                    {"seq": seq, "value": max_id})
+
+
+def _verify_row_counts(row_counts):
+    mismatches = {
+        name: counts for name, counts in row_counts.items()
+        if counts["source"] != counts["target"]
+    }
+    if mismatches:
+        raise MigrationError(
+            "row-count mismatch before commit: " + ", ".join(mismatches))
+
+
+def _copy_all_tables(app, sconn, dconn, src_meta, dst_meta, dst_tables,
+                     row_counts, total_rows, progress_cb):
+    rows_copied = 0
+    with dconn.begin():
+        for index, dst_table in enumerate(dst_tables, start=1):
+            copied, rows_copied = _copy_table(
+                sconn, dconn, src_meta.tables[dst_table.name], dst_table,
+                index, len(dst_tables), rows_copied, total_rows, progress_cb)
+            row_counts[dst_table.name]["target"] = copied
+        _reset_integer_sequences(dconn, dst_tables)
+        # Operation binding marker: written inside the same transaction,
+        # so its presence proves THIS copy operation committed.
+        operation_id = read_state(app).get("operation_id", "")
+        _write_operation_marker(dconn, dst_meta.tables, operation_id)
+        _verify_row_counts(row_counts)
+    return rows_copied
+
+
 def _copy_data(app, uri: str, progress_cb) -> dict:
     """Copy all application tables, returning verification details.
 
@@ -535,8 +627,7 @@ def _copy_data(app, uri: str, progress_cb) -> dict:
         raise MigrationError("source is missing table(s): " + ", ".join(missing))
 
     # Acquire a SQLite write lock before the first data read. WAL readers can
-    # still read, while writers are blocked for the duration. The maintenance
-    # flag additionally blocks application-level writes and worker dispatch.
+    # still read, while writers are blocked for the duration.
     lock_conn = sqlite3.connect(str(sqlite_path), timeout=30)
     try:
         lock_conn.execute("BEGIN IMMEDIATE")
@@ -546,81 +637,17 @@ def _copy_data(app, uri: str, progress_cb) -> dict:
             "cannot quiesce SQLite writes — another write transaction is active; "
             "retry after it finishes") from exc
 
-    row_counts = {}
-    total_rows = 0
-    rows_copied = 0
     try:
         with src_engine.connect() as sconn, dst_engine.connect() as dconn:
             # Count the complete frozen source before copying so progress has a
             # stable denominator. The SQLite write lock is already held.
-            for dst_table in dst_tables:
-                count = sconn.execute(
-                    text(SELECT_COUNT_SQL + _quote_sqlite_ident(dst_table.name))
-                ).scalar_one()
-                row_counts[dst_table.name] = {"source": count, "target": 0}
-                total_rows += count
-            with dconn.begin():
-                for index, dst_table in enumerate(dst_tables, start=1):
-                    src_table = src_meta.tables[dst_table.name]
-                    progress_cb(table=dst_table.name, table_index=index,
-                                total_tables=len(dst_tables), rows_copied=rows_copied,
-                                total_rows=total_rows)
-                    copied_here = 0
-                    for batch in _source_rows(sconn, src_table):
-                        converted = []
-                        for row in batch:
-                            converted.append({
-                                col.name: _adapt_value(row.get(col.name), col)
-                                for col in dst_table.columns
-                                if col.name in row
-                            })
-                        if converted:
-                            dconn.execute(dst_table.insert(), converted)
-                            copied_here += len(converted)
-                            rows_copied += len(converted)
-                            progress_cb(table=dst_table.name, table_index=index,
-                                        total_tables=len(dst_tables),
-                                        rows_copied=rows_copied,
-                                        total_rows=total_rows)
-                    row_counts[dst_table.name]["target"] = copied_here
-
-                # Explicit integer sequences do not advance when ids are copied
-                # verbatim; reset them before commit so post-cutover inserts work.
-                for table in dst_tables:
-                    for col in table.columns:
-                        if not col.primary_key or not isinstance(col.type, Integer):
-                            continue
-                        seq = dconn.execute(
-                            text("SELECT pg_get_serial_sequence(:table_name, :col_name)"),
-                            {"table_name": table.name, "col_name": col.name}).scalar_one()
-                        if not seq:
-                            continue
-                        max_id = dconn.execute(
-                            text(f'SELECT MAX("{col.name}") FROM "{table.name}"')
-                        ).scalar_one()
-                        if max_id is not None:
-                            dconn.execute(
-                                text("SELECT setval(:seq, :value, true)"),
-                                {"seq": seq, "value": max_id})
-
-                # Operation binding marker: written inside the same transaction,
-                # so its presence proves THIS copy operation committed. Recovery
-                # uses it to distinguish this migration's target from an
-                # unrelated database that merely coincides in row counts.
-                operation_id = read_state(app).get("operation_id", "")
-                _write_operation_marker(dconn, dst_meta.tables, operation_id)
-
-                mismatches = {
-                    name: counts for name, counts in row_counts.items()
-                    if counts["source"] != counts["target"]
-                }
-                if mismatches:
-                    raise MigrationError(
-                        "row-count mismatch before commit: " + ", ".join(mismatches))
+            row_counts, total_rows = _count_source_rows(sconn, dst_tables)
+            rows_copied = _copy_all_tables(
+                app, sconn, dconn, src_meta, dst_meta, dst_tables,
+                row_counts, total_rows, progress_cb)
         # Content-level integrity: row counts alone cannot detect wrong
         # cell content. Compare per-table content hashes while the SQLite
-        # write lock still freezes the source — the canonicalization is
-        # target-type-aware, so a match means identical logical content.
+        # write lock still freezes the source.
         integrity = content_integrity_check(app, uri)
         verification = {
             "tables": row_counts,

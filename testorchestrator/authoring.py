@@ -31,6 +31,82 @@ def _clone_for_authoring(binding: GitBinding) -> Path:
     return wt
 
 
+def _ln(e):
+    return e.tag.split('}')[-1] if isinstance(e.tag, str) else ""
+
+
+def _member_config(parent, ref_name, cfg_names):
+    ref = ""
+    mc = {}
+    for e in parent.iter():
+        ln = _ln(e)
+        if ln == ref_name:
+            ref = e.text or ""
+        elif ln in cfg_names:
+            mc[ln] = (e.text or "").strip()
+    return ref, mc
+
+
+def _collect_members(root, parent_name, ref_name, cfg_names):
+    members = []
+    cfg = {}
+    for parent in root.iter():
+        if _ln(parent) != parent_name:
+            continue
+        ref, mc = _member_config(parent, ref_name, cfg_names)
+        members.append(ref)
+        # merge — a duplicate ref with no config must not wipe an
+        # earlier parsed config block.
+        cfg.setdefault(ref, {}).update(mc)
+    return members, cfg
+
+
+def _direct_settings(root, names):
+    return {_ln(e): e.text or "" for e in root if _ln(e) in names}
+
+
+def _parse_suite(tree, path):
+    root = tree.getroot()
+    members, cfg = _collect_members(
+        root, "testCaseLink", "testCaseId",
+        ("isRun", "isReuseDriver", "usingDataBindingAtTestSuiteLevel"))
+    settings = _direct_settings(
+        root, ("description", "tag", "isRerun", "numberOfRerun",
+               "rerunFailedTestCasesOnly", "rerunImmediately",
+               "pageLoadTimeout", "pageLoadTimeoutDefault",
+               "mailRecipient"))
+    dyn = any(isinstance(e.tag, str) and
+              e.tag.split('}')[-1] == "testCaseRunType"
+              and (e.text or "").lower() in ("dynamic", "data")
+              for e in root.iter())
+    name_el = next((e for e in root.iter()
+                    if isinstance(e.tag, str) and
+                    e.tag.split('}')[-1] == "name"), None)
+    return {"kind": "suite", "supported": not dyn,
+            "dynamic": dyn,
+            "reason": ("dynamic suite — query membership is not "
+                       "editable" if dyn else ""),
+            "name": (name_el.text if name_el is not None
+                     else path.stem),
+            "members": members, "member_cfg": cfg,
+            "settings": settings, "_tree": tree}
+
+
+def _parse_collection(tree, path):
+    root = tree.getroot()
+    members, cfg = _collect_members(
+        root, "TestSuiteRunConfiguration", "testSuiteEntity",
+        ("runEnabled", "profileName", "runConfigurationId", "groupName",
+         "requireConfigurationData"))
+    settings = _direct_settings(
+        root, ("description", "tag", "delayBetweenInstances",
+               "executionMode", "maxConcurrentInstances"))
+    return {"kind": "collection", "supported": True,
+            "name": path.stem, "members": members,
+            "member_cfg": cfg, "settings": settings,
+            "_tree": tree}
+
+
 def parse_ts(path: Path) -> dict:
     """Round-trip parse a .ts file — returns kind, name, members,
     dynamic flag, supported flag, and a reason for read-only."""
@@ -42,82 +118,49 @@ def parse_ts(path: Path) -> dict:
     except Exception as exc:
         return {"kind": "", "supported": False,
                 "reason": f"unparseable XML: {exc}"}
-    root = tree.getroot()
-    tag = root.tag.split('}')[-1]
-    def _ln(e):
-        return e.tag.split('}')[-1] if isinstance(e.tag, str) else ""
+    tag = tree.getroot().tag.split('}')[-1]
     if tag == "TestSuiteEntity":
-        members = []
-        cfg = {}
-        for p in root.iter():
-            if _ln(p) != "testCaseLink":
-                continue
-            ref = ""
-            mc = {}
-            for e in p.iter():
-                ln = _ln(e)
-                if ln == "testCaseId":
-                    ref = e.text or ""
-                elif ln in ("isRun", "isReuseDriver",
-                            "usingDataBindingAtTestSuiteLevel"):
-                    mc[ln] = (e.text or "").strip()
-            members.append(ref)
-            # merge — a duplicate ref with no config must not wipe an
-            # earlier parsed config block.
-            cfg.setdefault(ref, {}).update(mc)
-        settings = {}
-        for e in root:
-            ln = _ln(e)
-            if ln in ("description", "tag", "isRerun",
-                      "numberOfRerun", "rerunFailedTestCasesOnly",
-                      "rerunImmediately", "pageLoadTimeout",
-                      "pageLoadTimeoutDefault", "mailRecipient"):
-                settings[ln] = e.text or ""
-        dyn = any(isinstance(e.tag, str) and
-                  e.tag.split('}')[-1] == "testCaseRunType"
-                  and (e.text or "").lower() in ("dynamic", "data")
-                  for e in root.iter())
-        name_el = next((e for e in root.iter()
-                        if isinstance(e.tag, str) and
-                        e.tag.split('}')[-1] == "name"), None)
-        return {"kind": "suite", "supported": not dyn,
-                "dynamic": dyn,
-                "reason": ("dynamic suite — query membership is not "
-                           "editable" if dyn else ""),
-                "name": (name_el.text if name_el is not None
-                         else path.stem),
-                "members": members, "member_cfg": cfg,
-                "settings": settings, "_tree": tree}
+        return _parse_suite(tree, path)
     if tag == "TestSuiteCollectionEntity":
-        members = []
-        cfg = {}
-        for p in root.iter():
-            if _ln(p) != "TestSuiteRunConfiguration":
-                continue
-            ref = ""
-            mc = {}
-            for e in p.iter():
-                ln = _ln(e)
-                if ln == "testSuiteEntity":
-                    ref = e.text or ""
-                elif ln in ("runEnabled", "profileName",
-                            "runConfigurationId", "groupName",
-                            "requireConfigurationData"):
-                    mc[ln] = e.text or ""
-            members.append(ref)
-            cfg.setdefault(ref, {}).update(mc)
-        settings = {}
-        for e in root:
-            if _ln(e) in ("description", "tag",
-                          "delayBetweenInstances", "executionMode",
-                          "maxConcurrentInstances"):
-                settings[_ln(e)] = e.text or ""
-        return {"kind": "collection", "supported": True,
-                "name": path.stem, "members": members,
-                "member_cfg": cfg, "settings": settings,
-                "_tree": tree}
+        return _parse_collection(tree, path)
     return {"kind": tag, "supported": False,
             "reason": f"unsupported root <{tag}>"}
+
+
+def _update_document_name(root, name):
+    if not name:
+        return
+    for e in root.iter():
+        if isinstance(e.tag, str) and e.tag.split('}')[-1] == "name":
+            e.text = name
+            break
+
+
+def _apply_direct_settings(root, settings):
+    for e in root:
+        ln = e.tag.split('}')[-1] if isinstance(e.tag, str) else ""
+        if ln in settings:
+            e.text = str(settings[ln])
+
+
+def _update_existing_member(parent, member, member_tag, member_cfg):
+    for e in parent.iter():
+        if not isinstance(e.tag, str):
+            continue
+        ln = e.tag.split('}')[-1]
+        if ln == member_tag:
+            e.text = member
+        elif ln in member_cfg:
+            e.text = str(member_cfg[ln])
+
+
+def _clone_member_parent(parent, member, member_tag):
+    import copy
+    clone = copy.deepcopy(parent)
+    for e in clone.iter():
+        if isinstance(e.tag, str) and e.tag.split('}')[-1] == member_tag:
+            e.text = member
+    return clone
 
 
 def write_ts_members(path: Path, parsed: dict, members: list,
@@ -127,57 +170,31 @@ def write_ts_members(path: Path, parsed: dict, members: list,
     tree = parsed["_tree"]
     root = tree.getroot()
     kind = parsed["kind"]
-    # find each member element in order and update text, or remove if
-    # absent from new list (bounded edit — don't rebuild the doc)
-    if name:
-        for e in root.iter():
-            if (isinstance(e.tag, str) and
-                    e.tag.split('}')[-1] == "name"):
-                e.text = name
-                break
+    _update_document_name(root, name)
     member_tag = ("testCaseId" if kind == "suite"
                   else "testSuiteEntity")
     parent_tag = ("testCaseLink" if kind == "suite"
                   else "TestSuiteRunConfiguration")
     cfg = parsed.get("member_cfg", {})
-    settings = parsed.get("settings", {})
-    # apply suite-level editable settings back into the tree
-    for e in root:
-        ln = e.tag.split('}')[-1] if isinstance(e.tag, str) else ""
-        if ln in settings:
-            e.text = str(settings[ln])
+    _apply_direct_settings(root, parsed.get("settings", {}))
     parents = [e for e in root.iter()
                if isinstance(e.tag, str) and
                e.tag.split('}')[-1] == parent_tag]
     # parent-of-member map (stdlib has no getparent())
     pmap = {c: p for p in root.iter() for c in p}
-    for i, m in enumerate(members):
-        if i < len(parents):
-            p = parents[i]
-            mc = cfg.get(m, {})
-            for e in p.iter():
-                if not isinstance(e.tag, str):
-                    continue
-                ln = e.tag.split('}')[-1]
-                if ln == member_tag:
-                    e.text = m
-                elif ln in mc:
-                    e.text = str(mc[ln])
+    for i, member in enumerate(members[:len(parents)]):
+        _update_existing_member(
+            parents[i], member, member_tag, cfg.get(member, {}))
     # extra parents beyond new length → remove via the map
-    for p in parents[len(members):]:
-        pmap[p].remove(p)
+    for parent in parents[len(members):]:
+        pmap[parent].remove(parent)
     # new members beyond existing → clone the last parent into its
     # container (root for suites, runConfigurations for collections)
     if len(members) > len(parents) and parents:
-        import copy
         container = pmap[parents[-1]]
-        for m in members[len(parents):]:
-            np = copy.deepcopy(parents[-1])
-            for e in np.iter():
-                if isinstance(e.tag, str) and \
-                    e.tag.split('}')[-1] == member_tag:
-                    e.text = m
-            container.append(np)
+        for member in members[len(parents):]:
+            container.append(_clone_member_parent(
+                parents[-1], member, member_tag))
     tree.write(str(path), xml_declaration=True,
                encoding="UTF-8")
 

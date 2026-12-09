@@ -1422,11 +1422,47 @@ def _managed_config() -> dict:
     return {"units": units, "scope": scope, "valid": valid}
 
 
+def _schtasks_state(u):
+    import subprocess
+    r = subprocess.run(
+        ["schtasks", "/Query", "/TN", u, "/FO", "LIST"],
+        capture_output=True, text=True)
+    if r.returncode != 0:
+        return "inactive"
+    st = "unknown"
+    for line in r.stdout.splitlines():
+        if "Status:" in line or ":" in line:
+            st = "active" if "Running" in line or \
+                "" in line else "inactive"
+    return st
+
+
+def _systemd_state(scope, u):
+    import subprocess
+    cmd = ["systemctl", "--user"] if scope == "user" \
+        else ["systemctl"]
+    ld = subprocess.run(
+        [*cmd, "show", u, "-p", "LoadState", "--value"],
+        capture_output=True, text=True)
+    if ld.stdout.strip() == "not-found":
+        return "not installed"
+    r = subprocess.run([*cmd, "is-active", u],
+                       capture_output=True, text=True)
+    return ((r.stdout.strip() or "unknown")
+            if r.returncode == 0 else (r.stdout.strip() or "inactive"))
+
+
+def _managed_service_state(scope, u):
+    if scope == "schtasks":
+        return _schtasks_state(u)
+    return _systemd_state(scope, u)
+
+
 def _service_status() -> dict:
     """Status of application-managed services — systemd units (system or
     user scope), Windows scheduled tasks, or an honest unmanaged report
     where no service manager is installed."""
-    import shutil, subprocess
+    import shutil
     cfg = _managed_config()
     scope = cfg["scope"]
     tool = {"system": "systemctl", "user": "systemctl",
@@ -1434,35 +1470,9 @@ def _service_status() -> dict:
     out = {"managed": shutil.which(tool) is not None,
            "scope": scope, "config_valid": cfg["valid"], "services": []}
     for u in cfg["units"]:
-        if not out["managed"]:
-            out["services"].append({"unit": u, "state": "unmanaged"})
-            continue
-        if scope == "schtasks":
-            r = subprocess.run(
-                ["schtasks", "/Query", "/TN", u, "/FO", "LIST"],
-                capture_output=True, text=True)
-            st = "unknown"
-            if r.returncode == 0:
-                for line in r.stdout.splitlines():
-                    if "Status:" in line or ":" in line:
-                        st = "active" if "Running" in line or \
-                            "" in line else "inactive"
-            else:
-                st = "inactive"
-        else:
-            cmd = ["systemctl", "--user"] if scope == "user" \
-                else ["systemctl"]
-            ld = subprocess.run(
-                [*cmd, "show", u, "-p", "LoadState", "--value"],
-                capture_output=True, text=True)
-            if ld.stdout.strip() == "not-found":
-                st = "not installed"
-            else:
-                r = subprocess.run([*cmd, "is-active", u],
-                                   capture_output=True, text=True)
-                st = (r.stdout.strip() or "unknown") \
-                    if r.returncode == 0 else (r.stdout.strip() or "inactive")
-        out["services"].append({"unit": u, "state": st})
+        state = (_managed_service_state(scope, u) if out["managed"]
+                 else "unmanaged")
+        out["services"].append({"unit": u, "state": state})
     return out
 
 
@@ -1853,24 +1863,104 @@ def _readiness_help():
     return READINESS_HELP
 
 
+def _new_runner_from_form(form, kind):
+    import json
+    from ..execution import Runner
+    return Runner(
+        name=form.name.data.strip(),
+        description=form.description.data or "",
+        os_arch=form.os_arch.data or "",
+        connection_mode="local" if kind == "local" else "remote",
+        target_type=kind,
+        workspace_root=form.workspace_root.data or "",
+        max_slots=form.max_slots.data or 1,
+        # An empty multi-select posts [""], not [] — strip blanks or
+        # the empty string becomes a one-entry scope that excludes
+        # every real project.
+        allowed_projects=json.dumps(
+            [p for p in (form.allowed_projects.data or []) if p]),
+    )
+
+
+def _create_buildbot_runner(runner):
+    import secrets as _secrets
+    from .. import buildbot_cfg
+    from ..secrets_store import SecretError, store_secret
+    db.session.add(runner)
+    db.session.flush()
+    worker = buildbot_cfg.ensure_worker_name(runner)
+    ref = f"buildbot-worker-{worker}"
+    password = _secrets.token_urlsafe(24)
+    try:
+        store_secret(current_app._get_current_object(), ref,
+                     "buildbot", password,
+                     {"purpose": "pb worker password"})
+    except SecretError as exc:
+        db.session.rollback()
+        flash(f"Worker credential could not be stored — {exc}", "error")
+        return redirect(url_for(SYSTEM_INFRASTRUCTURE))
+    runner.bb_credential_ref = ref
+    db.session.commit()
+    buildbot_cfg.sync()
+    record_audit(current_user.username, RUNNER_CREATED, runner.name)
+    flash(
+        f"Buildbot worker credentials for {runner.name} — "
+        f"copy now, never shown again. workername: {worker} · "
+        f"password: {password}", "info")
+    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
+
+
+def _store_ssh_key_text(runner, key_text):
+    from ..secrets_store import SecretError, store_secret
+    ref = f"ssh-{runner.name[:24]}"
+    try:
+        store_secret(current_app._get_current_object(),
+                     ref, "ssh", key_text,
+                     {"purpose": "ssh target private key"})
+    except SecretError as exc:
+        db.session.rollback()
+        flash(f"SSH key could not be stored — {exc}", "error")
+        return ""
+    return ref
+
+
+def _create_ssh_runner(runner, form):
+    from .. import buildbot_cfg
+    host = (form.ssh_host.data or "").strip()
+    user = (form.ssh_username.data or "").strip()
+    if not host or not user:
+        flash("SSH targets require a host and SSH username.", "error")
+        return redirect(url_for(SYSTEM_INFRASTRUCTURE))
+    runner.ssh_host = host
+    runner.ssh_port = form.ssh_port.data or 22
+    runner.ssh_username = user
+    runner.ssh_workdir = (form.ssh_workdir.data or "").strip()
+    key_text = (form.ssh_key.data or "").strip()
+    ref = (form.ssh_credential_ref.data or "").strip()
+    if key_text:
+        ref = _store_ssh_key_text(runner, key_text)
+        if not ref:
+            return redirect(url_for(SYSTEM_INFRASTRUCTURE))
+    if not ref:
+        flash("SSH targets need a credential — select an "
+              "existing secret or paste a private key.", "error")
+        return redirect(url_for(SYSTEM_INFRASTRUCTURE))
+    runner.ssh_credential_ref = ref
+    db.session.add(runner)
+    db.session.commit()
+    buildbot_cfg.sync()
+    record_audit(current_user.username, RUNNER_CREATED, runner.name)
+    flash("SSH target saved — run Test Connection and approve "
+          "the host key before dispatch.", "info")
+    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
+
+
 @system_bp.route("/infrastructure/runners", methods=["POST"])
 @role_required(Role.ADMIN)
 def create_runner():
-    """Add an execution target. target_type picks the delivery path:
-
-    - ``local``            portal-host runner (unchanged behaviour)
-    - ``buildbot-worker``  Windows/Linux worker — a unique PB
-      workername + per-worker password are generated; the password is
-      shown ONCE in the flash, only its secret ref persists.
-    - ``ssh``              agentless host — connectivity config only;
-      key material goes to the secrets store, host identity needs an
-      explicit approve step before the target is usable.
-    """
-    import json
-    import secrets as _secrets
+    """Add an execution target. target_type picks the delivery path."""
     from .. import buildbot_cfg
     from ..execution import Project, Runner
-    from ..secrets_store import SecretError, store_secret
     form = RunnerForm()
     form.allowed_projects.choices = [
         (p.id, p.name) for p in Project.query.all()]
@@ -1878,91 +1968,17 @@ def create_runner():
         kind = form.target_type.data or "local"
         if Runner.query.filter_by(
                 name=form.name.data.strip()).first() is not None:
-            flash("An execution target with that name already "
-                  "exists.", "error")
+            flash("An execution target with that name already exists.", "error")
             return redirect(url_for(SYSTEM_INFRASTRUCTURE))
-        runner = Runner(
-            name=form.name.data.strip(),
-            description=form.description.data or "",
-            os_arch=form.os_arch.data or "",
-            connection_mode="local" if kind == "local" else "remote",
-            target_type=kind,
-            workspace_root=form.workspace_root.data or "",
-            max_slots=form.max_slots.data or 1,
-            # An empty multi-select posts [""], not [] — strip blanks
-            # or the empty string becomes a one-entry scope that
-            # excludes every real project.
-            allowed_projects=json.dumps(
-                [p for p in (form.allowed_projects.data or []) if p]),
-        )
+        runner = _new_runner_from_form(form, kind)
         if kind == "buildbot-worker":
-            db.session.add(runner)
-            db.session.flush()
-            worker = buildbot_cfg.ensure_worker_name(runner)
-            ref = f"buildbot-worker-{worker}"
-            password = _secrets.token_urlsafe(24)
-            try:
-                store_secret(current_app._get_current_object(), ref,
-                             "buildbot", password,
-                             {"purpose": "pb worker password"})
-            except SecretError as exc:
-                db.session.rollback()
-                flash(f"Worker credential could not be stored — {exc}",
-                      "error")
-                return redirect(url_for(SYSTEM_INFRASTRUCTURE))
-            runner.bb_credential_ref = ref
-            db.session.commit()
-            buildbot_cfg.sync()
-            record_audit(current_user.username, RUNNER_CREATED,
-                         runner.name)
-            flash(
-                f"Buildbot worker credentials for {runner.name} — "
-                f"copy now, never shown again. workername: {worker} · "
-                f"password: {password}", "info")
-            return redirect(url_for(SYSTEM_INFRASTRUCTURE))
+            return _create_buildbot_runner(runner)
         if kind == "ssh":
-            host = (form.ssh_host.data or "").strip()
-            user = (form.ssh_username.data or "").strip()
-            if not host or not user:
-                flash("SSH targets require a host and SSH username.",
-                      "error")
-                return redirect(url_for(SYSTEM_INFRASTRUCTURE))
-            runner.ssh_host = host
-            runner.ssh_port = form.ssh_port.data or 22
-            runner.ssh_username = user
-            runner.ssh_workdir = (form.ssh_workdir.data or "").strip()
-            key_text = (form.ssh_key.data or "").strip()
-            ref = (form.ssh_credential_ref.data or "").strip()
-            if key_text:
-                ref = f"ssh-{runner.name[:24]}"
-                try:
-                    store_secret(current_app._get_current_object(),
-                                 ref, "ssh", key_text,
-                                 {"purpose": "ssh target private key"})
-                except SecretError as exc:
-                    db.session.rollback()
-                    flash(f"SSH key could not be stored — {exc}",
-                          "error")
-                    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
-            if not ref:
-                flash("SSH targets need a credential — select an "
-                      "existing secret or paste a private key.",
-                      "error")
-                return redirect(url_for(SYSTEM_INFRASTRUCTURE))
-            runner.ssh_credential_ref = ref
-            db.session.add(runner)
-            db.session.commit()
-            buildbot_cfg.sync()
-            record_audit(current_user.username, RUNNER_CREATED,
-                         runner.name)
-            flash("SSH target saved — run Test Connection and approve "
-                  "the host key before dispatch.", "info")
-            return redirect(url_for(SYSTEM_INFRASTRUCTURE))
+            return _create_ssh_runner(runner, form)
         db.session.add(runner)
         db.session.commit()
         buildbot_cfg.sync()
-        record_audit(current_user.username, RUNNER_CREATED,
-                     runner.name)
+        record_audit(current_user.username, RUNNER_CREATED, runner.name)
     return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
@@ -2178,127 +2194,157 @@ def issue_bb_secret(runner_id):
     return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
-@system_bp.route("/infrastructure/runtimes", methods=["POST"])
-@role_required(Role.ADMIN)
-def create_runtime():
-    from ..execution import Runner, RuntimeConnection
-    form = RuntimeForm()
-    is_remote = request.form.get("exec_location") == "remote"
-    # Remote runtimes bind to a Buildbot/SSH execution target (runner
-    # record) — the selected runner's target_type carries the
-    # transport.
-    # Explicit runner selection wins: the form's runner_id names the
-    # intended host — never silently fall back to "first matching
-    # mode" (that misbound a runtime to the wrong runner).
-    # An invalid/disabled/incompatible selection is a visible error,
-    # not a partial create.
-    want_mode = "remote" if is_remote else "local"
-    _runner = None
+def _select_runtime_runner(form, want_mode):
+    from ..execution import Runner
     if form.runner_id.data and form.runner_id.data.strip():
-        _runner = db.session.get(Runner, form.runner_id.data.strip())
-        if _runner is None or not _runner.enabled:
+        runner = db.session.get(Runner, form.runner_id.data.strip())
+        if runner is None or not runner.enabled:
             flash("Selected runner is unavailable.", "error")
-            return redirect(url_for(SYSTEM_INFRASTRUCTURE))
-        if _runner.connection_mode != want_mode:
-            flash(f"Runner {_runner.name!r} is a "
-                  f"{_runner.connection_mode} host — a {want_mode} "
+            return None, True
+        if runner.connection_mode != want_mode:
+            flash(f"Runner {runner.name!r} is a "
+                  f"{runner.connection_mode} host — a {want_mode} "
                   "runtime cannot be bound to it.", "error")
-            return redirect(url_for(SYSTEM_INFRASTRUCTURE))
-    else:
-        _runner = Runner.query.filter_by(
-            connection_mode=want_mode).first()
-    if _runner is None:
-        _runner = Runner(
+            return None, True
+        return runner, False
+    runner = Runner.query.filter_by(connection_mode=want_mode).first()
+    if runner is None:
+        runner = Runner(
             name="local",
             connection_mode=want_mode,
             os_arch="local",
             max_slots=4)
-        db.session.add(_runner); db.session.flush()
-    _kind = (request.form.get("runtime_kind") or "kre").strip()[:16]
-    if _kind not in ("kre", "playwright", "cypress", "robot",
-                     "pytest", "behave", "gtest", "jest",
-                     "postman", "bruno"):
-        _kind = "kre"
+        db.session.add(runner)
+        db.session.flush()
+    return runner, False
+
+
+def _runtime_kind_from_form():
+    kind = (request.form.get("runtime_kind") or "kre").strip()[:16]
+    if kind not in ("kre", "playwright", "cypress", "robot",
+                    "pytest", "behave", "gtest", "jest",
+                    "postman", "bruno"):
+        return "kre"
+    return kind
+
+
+def _runtime_license_config(kind, credential_ref_error):
+    mode = (request.form.get("licensing_mode") or "online").strip()
+    if mode not in ("online", "offline", "private"):
+        mode = "online"
+    if kind != "kre":
+        mode = "online"
+    refs_json, refs_error = _license_refs_from_form()
+    server_url = (request.form.get("license_server_url") or "").strip()
+    if mode == "offline" and not refs_error and credential_ref_error:
+        credential_ref_error = ""  # offline needs no api-key credential
+    if mode == "private" and not server_url:
+        refs_error = (refs_error or "private licensing mode requires a license "
+                      "server URL")
+    return mode, refs_json, refs_error, server_url, credential_ref_error
+
+
+def _new_runtime_from_form(form, runner, is_remote, kind,
+                           licensing_mode, license_refs_json, license_server_url):
+    from ..execution import RuntimeConnection
+    return RuntimeConnection(
+        name=form.name.data.strip(),
+        description=form.description.data or "",
+        runner_id=runner.id,
+        transport=(runner.target_type if is_remote else "local"),
+        executable_path=form.executable_path.data.strip(),
+        workspace_root=form.workspace_root.data or "",
+        git_ssh_key_path=form.git_ssh_key_path.data or "",
+        credential_ref=(form.credential_ref.data or "").strip(),
+        credential_file=(form.credential_file.data or "").strip(),
+        licensing_mode=licensing_mode,
+        license_refs=license_refs_json,
+        license_server_url=license_server_url if licensing_mode == "private" else "",
+        concurrency=form.concurrency.data or 1,
+        runtime_kind=kind,
+    )
+
+
+def _record_runtime_secret_associations(runtime):
+    from ..secrets_store import record_pending_association
+    if runtime.credential_ref:
+        record_pending_association(
+            runtime.credential_ref, runtime.id, runtime.runner_id)
+    for license_ref in runtime.license_ref_names():
+        record_pending_association(
+            license_ref, runtime.id, runtime.runner_id)
+
+
+def _flash_runtime_form_errors(form, kre_missing_path, pyfamily_err,
+                               credential_ref_error, license_ref_error):
+    errs = "; ".join(
+        f"{key}: {', '.join(value[:2])}"
+        for key, value in form.errors.items())
+    if errs:
+        flash(f"Runtime not registered — {errs}", "error")
+    if kre_missing_path:
+        flash("KRE and Robot runtimes require the executable "
+              "path on the selected worker (KRE binary or "
+              "Python interpreter).", "error")
+    if pyfamily_err:
+        flash(f"Executable path rejected — {pyfamily_err}", "error")
+    if credential_ref_error:
+        flash(f"Credential reference rejected — {credential_ref_error}", "error")
+    if license_ref_error:
+        flash(f"License configuration rejected — {license_ref_error}", "error")
+    return bool(errs or kre_missing_path or credential_ref_error
+                or license_ref_error or pyfamily_err)
+
+
+def _runtime_error_response(form, kre_missing_path, pyfamily_err,
+                            credential_ref_error, license_ref_error):
+    if not _flash_runtime_form_errors(
+            form, kre_missing_path, pyfamily_err,
+            credential_ref_error, license_ref_error):
+        return None
+    from ..execution import Project
+    runner_form = RunnerForm()
+    runner_form.allowed_projects.choices = [
+        (project.id, project.name) for project in Project.query.all()]
+    return _render_infrastructure(runner_form, form)
+
+
+@system_bp.route("/infrastructure/runtimes", methods=["POST"])
+@role_required(Role.ADMIN)
+def create_runtime():
+    from ..execution import RuntimeConnection  # noqa: F401  (model registration)
+    form = RuntimeForm()
+    is_remote = request.form.get("exec_location") == "remote"
+    want_mode = "remote" if is_remote else "local"
+    runner, runner_error = _select_runtime_runner(form, want_mode)
+    if runner_error:
+        return redirect(url_for(SYSTEM_INFRASTRUCTURE))
+    kind = _runtime_kind_from_form()
     kre_missing_path = (
-        _kind in ("kre", "robot", "pytest", "behave")
+        kind in ("kre", "robot", "pytest", "behave")
         and not (form.executable_path.data or "").strip())
     pyfamily_err = _python_family_exec_error(
-        _kind, form.executable_path.data or "")
-    cred_ref_err = _runtime_cred_ref_error(form.credential_ref.data)
-    # Licensing mode + offline-license refs (KRE only — other kinds
-    # keep the default online gate).
-    _lmode = (request.form.get("licensing_mode") or "online").strip()
-    if _lmode not in ("online", "offline", "private"):
-        _lmode = "online"
-    if _kind != "kre":
-        _lmode = "online"
-    _lrefs_json, _lref_err = _license_refs_from_form()
-    _lsrv = (request.form.get("license_server_url") or "").strip()
-    if _lmode == "offline" and not _lref_err and cred_ref_err:
-        cred_ref_err = ""  # offline needs no api-key credential
-    if _lmode == "private" and not _lsrv:
-        _lref_err = (_lref_err
-                     or "private licensing mode requires a license "
-                        "server URL")
+        kind, form.executable_path.data or "")
+    credential_ref_error = _runtime_cred_ref_error(form.credential_ref.data)
+    licensing_mode, license_refs_json, license_ref_error, license_server_url, \
+        credential_ref_error = _runtime_license_config(kind, credential_ref_error)
     if (form.validate_on_submit() and not kre_missing_path
-            and not cred_ref_err and not _lref_err
+            and not credential_ref_error and not license_ref_error
             and not pyfamily_err):
-        _rt = RuntimeConnection(
-            name=form.name.data.strip(),
-            description=form.description.data or "",
-            runner_id=_runner.id,
-            transport=(_runner.target_type
-                       if is_remote else "local"),
-            executable_path=form.executable_path.data.strip(),
-            workspace_root=form.workspace_root.data or "",
-            git_ssh_key_path=form.git_ssh_key_path.data or "",
-            credential_ref=(form.credential_ref.data or "").strip(),
-            credential_file=(form.credential_file.data or "").strip(),
-            licensing_mode=_lmode,
-            license_refs=_lrefs_json,
-            license_server_url=_lsrv if _lmode == "private" else "",
-
-            concurrency=form.concurrency.data or 1,
-            runtime_kind=_kind,
-        )
-        db.session.add(_rt)
+        runtime = _new_runtime_from_form(
+            form, runner, is_remote, kind, licensing_mode,
+            license_refs_json, license_server_url)
+        db.session.add(runtime)
         db.session.commit()
-        if _rt.credential_ref:
-            from ..secrets_store import record_pending_association
-            record_pending_association(
-                _rt.credential_ref, _rt.id, _rt.runner_id)
-        for _lr in _rt.license_ref_names():
-            from ..secrets_store import record_pending_association
-            record_pending_association(
-                _lr, _rt.id, _rt.runner_id)
+        _record_runtime_secret_associations(runtime)
         record_audit(current_user.username, "runtime.registered",
                      form.name.data.strip())
     else:
-        errs = "; ".join(
-            f"{k}: {', '.join(v[:2])}"
-            for k, v in form.errors.items())
-        if errs:
-            flash(f"Runtime not registered — {errs}", "error")
-        if kre_missing_path:
-            flash("KRE and Robot runtimes require the executable "
-                  "path on the selected worker (KRE binary or "
-                  "Python interpreter).", "error")
-        if pyfamily_err:
-            flash(f"Executable path rejected — {pyfamily_err}",
-                  "error")
-        if cred_ref_err:
-            flash(f"Credential reference rejected — {cred_ref_err}",
-                  "error")
-        if _lref_err:
-            flash(f"License configuration rejected — {_lref_err}",
-                  "error")
-        if errs or kre_missing_path or cred_ref_err or _lref_err \
-                or pyfamily_err:
-            from ..execution import Project as _P
-            runner_form = RunnerForm()
-            runner_form.allowed_projects.choices = [
-                (p.id, p.name) for p in _P.query.all()]
-            return _render_infrastructure(runner_form, form)
+        response = _runtime_error_response(
+            form, kre_missing_path, pyfamily_err,
+            credential_ref_error, license_ref_error)
+        if response is not None:
+            return response
     return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
@@ -2373,6 +2419,64 @@ def runtime_readiness(runtime_id):
     return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
+def _edit_ssh_identity_fields(runner):
+    changed_identity = False
+    for field_name, attr in (("ssh_host", "ssh_host"),
+                             ("ssh_username", "ssh_username"),
+                             ("ssh_workdir", "ssh_workdir")):
+        value = request.form.get(field_name)
+        if value is not None and value.strip() != getattr(runner, attr):
+            if attr != "ssh_workdir":
+                changed_identity = True
+            setattr(runner, attr, value.strip())
+    port_value = request.form.get("ssh_port")
+    if port_value:
+        port = int(port_value)
+        if port != (runner.ssh_port or 22):
+            changed_identity = True
+            runner.ssh_port = port
+    return changed_identity
+
+
+def _edit_ssh_credentials(runner):
+    ref = request.form.get("ssh_credential_ref")
+    if ref is not None and ref.strip():
+        runner.ssh_credential_ref = ref.strip()
+    key_text = (request.form.get("ssh_key") or "").strip()
+    if key_text:
+        from ..secrets_store import store_secret
+        new_ref = f"ssh-{runner.name[:24]}-{runner.id[:8]}"
+        store_secret(current_app._get_current_object(), new_ref,
+                     "ssh", key_text,
+                     {"purpose": "ssh target private key"})
+        runner.ssh_credential_ref = new_ref
+
+
+def _edit_ssh_runner_fields(runner):
+    if runner.target_type != "ssh":
+        return
+    changed_identity = _edit_ssh_identity_fields(runner)
+    _edit_ssh_credentials(runner)
+    if changed_identity:
+        runner.ssh_host_key_alg = ""
+        runner.ssh_host_key_fingerprint = ""
+        runner.check_status = "unverified"
+        runner.check_error = ("identity changed — re-approve the host key")
+        flash("SSH identity changed — the host key must be "
+              "re-approved before dispatch.", "info")
+
+
+def _invalidate_runner_runtime_checks(runner, old_arch, old_ws):
+    if runner.os_arch == old_arch and runner.workspace_root == old_ws:
+        return
+    from ..execution import RuntimeConnection, utcnow
+    for runtime in RuntimeConnection.query.filter_by(runner_id=runner.id):
+        runtime.detected_version = ""
+        runtime.last_check_at = utcnow()
+        runtime.last_diagnostic = (
+            "re-check required — runner config changed")
+
+
 @system_bp.route("/runners/<runner_id>/edit", methods=["POST"])
 @role_required(Role.ADMIN)
 def edit_runner(runner_id):
@@ -2388,65 +2492,20 @@ def edit_runner(runner_id):
         "description", runner.description)
     old_arch, old_ws = runner.os_arch, runner.workspace_root
     runner.os_arch = request.form.get("os_arch", runner.os_arch)
-    ws = request.form.get("workspace_root")
-    if ws is not None and ws != runner.workspace_root:
-        runner.workspace_root = ws
-    ms = request.form.get("max_slots")
-    if ms:
-        runner.max_slots = int(ms)
-    mp = request.form.get("max_procs")
-    if mp is not None:
-        runner.max_procs = int(mp) if mp.strip() else None
-    ls = request.form.get("license_slots")
-    if ls is not None:
-        runner.license_slots = int(ls) if ls.strip() else None
-    if runner.target_type == "ssh":
-        # SSH connectivity edits — a host/port/user change means the
-        # pinned host key and last check no longer describe the same
-        # machine: clear approval and re-verify.
-        changed_identity = False
-        for field_name, attr in (("ssh_host", "ssh_host"),
-                                 ("ssh_username", "ssh_username"),
-                                 ("ssh_workdir", "ssh_workdir")):
-            v = request.form.get(field_name)
-            if v is not None and v.strip() != getattr(runner, attr):
-                if attr != "ssh_workdir":
-                    changed_identity = True
-                setattr(runner, attr, v.strip())
-        sp = request.form.get("ssh_port")
-        if sp:
-            port = int(sp)
-            if port != (runner.ssh_port or 22):
-                changed_identity = True
-                runner.ssh_port = port
-        ref = request.form.get("ssh_credential_ref")
-        if ref is not None and ref.strip():
-            runner.ssh_credential_ref = ref.strip()
-        key_text = (request.form.get("ssh_key") or "").strip()
-        if key_text:
-            from ..secrets_store import store_secret
-            new_ref = f"ssh-{runner.name[:24]}-{runner.id[:8]}"
-            store_secret(current_app._get_current_object(), new_ref,
-                         "ssh", key_text,
-                         {"purpose": "ssh target private key"})
-            runner.ssh_credential_ref = new_ref
-        if changed_identity:
-            runner.ssh_host_key_alg = ""
-            runner.ssh_host_key_fingerprint = ""
-            runner.check_status = "unverified"
-            runner.check_error = ("identity changed — re-approve the "
-                                  "host key")
-            flash("SSH identity changed — the host key must be "
-                  "re-approved before dispatch.", "info")
-    if (runner.os_arch != old_arch or
-            runner.workspace_root != old_ws):
-        from ..execution import RuntimeConnection, utcnow
-        for rt in RuntimeConnection.query.filter_by(
-                runner_id=runner.id):
-            rt.detected_version = ""
-            rt.last_check_at = utcnow()
-            rt.last_diagnostic = (
-                "re-check required — runner config changed")
+    workspace = request.form.get("workspace_root")
+    if workspace is not None and workspace != runner.workspace_root:
+        runner.workspace_root = workspace
+    max_slots = request.form.get("max_slots")
+    if max_slots:
+        runner.max_slots = int(max_slots)
+    max_procs = request.form.get("max_procs")
+    if max_procs is not None:
+        runner.max_procs = int(max_procs) if max_procs.strip() else None
+    license_slots = request.form.get("license_slots")
+    if license_slots is not None:
+        runner.license_slots = int(license_slots) if license_slots.strip() else None
+    _edit_ssh_runner_fields(runner)
+    _invalidate_runner_runtime_checks(runner, old_arch, old_ws)
     db.session.commit()
     from .. import buildbot_cfg
     buildbot_cfg.sync()
@@ -2473,6 +2532,93 @@ def _python_family_exec_error(kind: str, executable_path: str) -> str:
     return ""
 
 
+def _runtime_probe_changed(rt, executable_path, workspace_root, runner_id):
+    return ((executable_path is not None and executable_path != rt.executable_path)
+            or (workspace_root is not None and workspace_root != rt.workspace_root)
+            or (runner_id is not None and runner_id != (rt.runner_id or "")))
+
+
+def _edit_runtime_executable(rt, executable_path):
+    if executable_path is None:
+        return True
+    error = _python_family_exec_error(rt.runtime_kind or "", executable_path)
+    if error:
+        flash(f"Executable path rejected — {error}", "error")
+        return False
+    rt.executable_path = executable_path
+    return True
+
+
+def _edit_runtime_credential(rt):
+    credential_ref = request.form.get("credential_ref")
+    if credential_ref is None or credential_ref == rt.credential_ref:
+        return True
+    error = _runtime_cred_ref_error(credential_ref)
+    if error:
+        flash(f"Credential reference rejected — {error}", "error")
+        return False
+    rt.credential_ref = credential_ref.strip()
+    if credential_ref.strip():
+        from ..secrets_store import record_pending_association
+        record_pending_association(credential_ref.strip(), rt.id, rt.runner_id)
+    return True
+
+
+def _edit_runtime_license_mode(rt, probe_changed):
+    licensing_mode = request.form.get("licensing_mode")
+    if licensing_mode is None:
+        return probe_changed
+    licensing_mode = licensing_mode.strip()
+    if licensing_mode in ("online", "offline", "private") and \
+            licensing_mode != (rt.licensing_mode or "online"):
+        rt.licensing_mode = licensing_mode
+        return True
+    return probe_changed
+
+
+def _edit_runtime_license_refs(rt, probe_changed):
+    if request.form.get("license_refs") is None:
+        return probe_changed, True
+    refs_json, refs_error = _license_refs_from_form()
+    if refs_error:
+        flash(f"License configuration rejected — {refs_error}", "error")
+        return probe_changed, False
+    if refs_json != (rt.license_refs or "[]"):
+        rt.license_refs = refs_json
+        probe_changed = True
+        for ref in rt.license_ref_names():
+            from ..secrets_store import record_pending_association
+            record_pending_association(ref, rt.id, rt.runner_id)
+    return probe_changed, True
+
+
+def _edit_runtime_license_server(rt):
+    server_url = request.form.get("license_server_url")
+    if server_url is None:
+        return True
+    rt.license_server_url = server_url.strip()
+    if (rt.licensing_mode or "") == "private" and not server_url.strip():
+        flash("Private licensing mode requires a license server URL.", "error")
+        return False
+    return True
+
+
+def _invalidate_runtime_probe(rt):
+    rt.detected_version = ""
+    from ..execution import utcnow
+    rt.last_check_at = utcnow()
+    # Machine-readable markers are invalidated too — a stale
+    # opt_xdist/opt_pabot must never authorize a parallel run against
+    # changed interpreter/workspace/target.
+    rt.probe_json = ""
+    rt.last_diagnostic = (
+        "re-check required — probe-relevant config changed")
+    if (rt.runtime_kind or "kre") != "kre":
+        from .. import execution_readiness
+        execution_readiness.clear_evidence(rt)
+        rt.readiness_state = "evidence-stale"
+
+
 @system_bp.route("/runtimes/<runtime_id>/edit", methods=["POST"])
 @role_required(Role.ADMIN)
 def edit_runtime(runtime_id):
@@ -2486,88 +2632,31 @@ def edit_runtime(runtime_id):
         abort(404)
     rt.name = request.form.get("name", rt.name).strip()
     rt.description = request.form.get("description", rt.description)
-    ep = request.form.get("executable_path")
-    wr = request.form.get("workspace_root")
-    rn = request.form.get("runner_id")
-    probe_changed = ((ep is not None and ep != rt.executable_path) or (
-        wr is not None and wr != rt.workspace_root) or (
-        rn is not None and rn != (rt.runner_id or "")))
-    if ep is not None:
-        ep_err = _python_family_exec_error(rt.runtime_kind or "", ep)
-        if ep_err:
-            flash(f"Executable path rejected — {ep_err}", "error")
-            return redirect(url_for(SYSTEM_INFRASTRUCTURE))
-        rt.executable_path = ep
-    if wr is not None:
-        rt.workspace_root = wr
-    # credential_ref preserved unless explicitly changed/cleared —
-    # a new value is validated: only existing 'runtime'-kind secrets
-    # are usable for KRE invocation.
-    cr = request.form.get("credential_ref")
-    if cr is not None and cr != rt.credential_ref:
-        err = _runtime_cred_ref_error(cr)
-        if err:
-            flash(f"Credential reference rejected — {err}", "error")
-            return redirect(url_for(SYSTEM_INFRASTRUCTURE))
-        rt.credential_ref = cr.strip()
-        if cr.strip():
-            from ..secrets_store import record_pending_association
-            record_pending_association(cr.strip(), rt.id, rt.runner_id)
-    cf = request.form.get("credential_file")
-    if cf is not None:
-        rt.credential_file = cf.strip()
-    # Licensing mode fields — a mode change clears probe evidence
-    # too (the probe reports licensing state under the execution
-    # account; the old diagnostic no longer describes it).
-    lm = request.form.get("licensing_mode")
-    if lm is not None:
-        lm = lm.strip()
-        if lm in ("online", "offline", "private"):
-            if lm != (rt.licensing_mode or "online"):
-                rt.licensing_mode = lm
-                probe_changed = True
-    lr = request.form.get("license_refs")
-    if lr is not None:
-        lrefs_json, lref_err = _license_refs_from_form()
-        if lref_err:
-            flash(f"License configuration rejected — {lref_err}",
-                  "error")
-            return redirect(url_for(SYSTEM_INFRASTRUCTURE))
-        if lrefs_json != (rt.license_refs or "[]"):
-            rt.license_refs = lrefs_json
-            probe_changed = True
-            for _lr2 in rt.license_ref_names():
-                from ..secrets_store import \
-                    record_pending_association
-                record_pending_association(_lr2, rt.id,
-                                           rt.runner_id)
-    lsu = request.form.get("license_server_url")
-    if lsu is not None:
-        rt.license_server_url = lsu.strip()
-        if (rt.licensing_mode or "") == "private" \
-                and not lsu.strip():
-            flash("Private licensing mode requires a license "
-                  "server URL.", "error")
-            return redirect(url_for(SYSTEM_INFRASTRUCTURE))
-    conc = request.form.get("concurrency")
-    if conc:
-        rt.concurrency = int(conc)
-    if rn is not None and rn:
-        rt.runner_id = rn
+    executable_path = request.form.get("executable_path")
+    workspace_root = request.form.get("workspace_root")
+    runner_id = request.form.get("runner_id")
+    probe_changed = _runtime_probe_changed(
+        rt, executable_path, workspace_root, runner_id)
+    if not _edit_runtime_executable(rt, executable_path):
+        return redirect(url_for(SYSTEM_INFRASTRUCTURE))
+    if workspace_root is not None:
+        rt.workspace_root = workspace_root
+    if not _edit_runtime_credential(rt):
+        return redirect(url_for(SYSTEM_INFRASTRUCTURE))
+    credential_file = request.form.get("credential_file")
+    if credential_file is not None:
+        rt.credential_file = credential_file.strip()
+    probe_changed = _edit_runtime_license_mode(rt, probe_changed)
+    probe_changed, license_ok = _edit_runtime_license_refs(rt, probe_changed)
+    if not license_ok or not _edit_runtime_license_server(rt):
+        return redirect(url_for(SYSTEM_INFRASTRUCTURE))
+    concurrency = request.form.get("concurrency")
+    if concurrency:
+        rt.concurrency = int(concurrency)
+    if runner_id is not None and runner_id:
+        rt.runner_id = runner_id
     if probe_changed:
-        rt.detected_version = ""
-        from ..execution import utcnow
-        rt.last_check_at = utcnow()
-        # Machine-readable markers are invalidated too — a stale
-        # opt_xdist/opt_pabot must never authorize a parallel run
-        # against changed interpreter/workspace/target.
-        rt.probe_json = ""
-        rt.last_diagnostic = (
-            "re-check required — probe-relevant config changed")
-        if (rt.runtime_kind or "kre") != "kre":
-            from .. import execution_readiness
-            execution_readiness.clear_evidence(rt)
-            rt.readiness_state = "evidence-stale"
+        _invalidate_runtime_probe(rt)
     db.session.commit()
     record_audit(current_user.username, "runtime.edited", rt.name)
     return redirect(url_for(SYSTEM_INFRASTRUCTURE))

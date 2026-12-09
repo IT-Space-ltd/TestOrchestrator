@@ -212,6 +212,61 @@ def activate(stage_dir: Path, live_dir: Path, backups_dir: Path) -> dict:
     return {"activated": str(live_dir), "retired": str(retired)}
 
 
+def _archive_relative_link(link, member_set, member_name):
+    parts = [p for p in link.replace("\\", "/").split("/")
+             if p not in ("", ".")]
+    candidate = None
+    for i in range(len(parts)):
+        value = "/".join(parts[i:])
+        if value in member_set:
+            candidate = value
+            break
+    if candidate is None:
+        return None
+    return os.path.relpath(
+        candidate, os.path.dirname(member_name) or ".")
+
+
+def _restore_filter(member, dest, member_set):
+    # tarfile.data_filter refuses absolute links, but instances
+    # legitimately contain them. Rewrite such a link to its relative
+    # form — restored semantics stay identical and the link can never
+    # escape dest. A link pointing at nothing in the archive is
+    # machine-specific and is skipped rather than restored broken.
+    if member.islnk() or member.issym():
+        link = member.linkname or ""
+        if link.startswith("/") or (len(link) > 1 and link[1] == ":"):
+            rel = _archive_relative_link(link, member_set, member.name)
+            if rel is None:
+                return None
+            member = member.replace(linkname=rel, deep=False)
+    return tarfile.data_filter(member, dest)
+
+
+def _remove_stale_wal_file(path):
+    if path.exists():
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+def _remove_db_wal_siblings(base, member_set, target_dir):
+    for suffix in (".db-wal", ".db-shm"):
+        sibling_rel = base + suffix
+        if sibling_rel not in member_set:
+            _remove_stale_wal_file(target_dir / sibling_rel)
+
+
+def _remove_foreign_wal_siblings(names, member_set, target_dir):
+    # A restored SQLite database must never be shadowed by -wal/-shm
+    # siblings from a different epoch — tar extraction overwrites the
+    # .db but never deletes siblings.
+    for name in names:
+        if name.endswith(".db"):
+            _remove_db_wal_siblings(name[:-3], member_set, target_dir)
+
+
 def recover(backup_tar: Path, target_dir: Path) -> dict:
     """Restore a backup tarball (recovery works without the web UI).
     Incomplete/corrupt archives are rejected BEFORE extraction — a
@@ -226,61 +281,11 @@ def recover(backup_tar: Path, target_dir: Path) -> dict:
                 raise UpdateError(
                     f"backup empty or unreadable: {backup_tar}")
             member_set = set(names)
-
-            def _restore_filter(member, dest,
-                                _set=member_set):
-                # tarfile.data_filter refuses absolute links, but
-                # instances legitimately contain them (e.g. an
-                # installer-generated master.cfg symlink whose target
-                # is another file in the same backup). Rewrite such a
-                # link to its relative form — restored semantics stay
-                # identical and the link can never escape dest. A link
-                # pointing at nothing in the archive is machine-
-                # specific and is skipped rather than restored broken.
-                if member.islnk() or member.issym():
-                    link = member.linkname or ""
-                    if link.startswith("/") or \
-                            (len(link) > 1 and link[1] == ":"):
-                        parts = [p for p in link.replace(
-                            "\\", "/").split("/") if p not in ("", ".")]
-                        cand = None
-                        for i in range(len(parts)):
-                            c = "/".join(parts[i:])
-                            if c in _set:
-                                cand = c
-                                break
-                        if cand is None:
-                            return None
-                        rel = os.path.relpath(
-                            cand, os.path.dirname(member.name) or ".")
-                        member = member.replace(
-                            linkname=rel, deep=False)
-                return tarfile.data_filter(member, dest)
-
-            tar.extractall(target_dir, filter=_restore_filter)
-
-            # Foreign-WAL defense (owner decision 2026-11-30, option a):
-            # a restored SQLite database must never be shadowed by
-            # -wal/-shm siblings from a different epoch — tar extraction
-            # overwrites the .db but never deletes siblings, and replay
-            # of foreign wal pages surfaces phantom state (the
-            # 2026-11-30 rollback-incident mechanism). For every
-            # database file the archive carries, delete sibling wal/shm
-            # files the archive does NOT carry.
-            for n in names:
-                base = n[:-3] if n.endswith(".db") else None
-                if base is None:
-                    continue
-                for suffix in (".db-wal", ".db-shm"):
-                    sibling_rel = base + suffix
-                    if sibling_rel in member_set:
-                        continue  # the archive's own triplet is kept
-                    stale = target_dir / sibling_rel
-                    if stale.exists():
-                        try:
-                            stale.unlink()
-                        except OSError:
-                            pass
+            tar.extractall(
+                target_dir,
+                filter=lambda member, dest: _restore_filter(
+                    member, dest, member_set))
+            _remove_foreign_wal_siblings(names, member_set, target_dir)
     except (tarfile.TarError, EOFError, OSError) as exc:
         raise UpdateError(
             f"backup archive unreadable/incomplete: {exc}") from exc

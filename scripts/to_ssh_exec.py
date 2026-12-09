@@ -137,174 +137,180 @@ def _remote_state(client, spec) -> str:
     return "resume" if out.strip() == "yes" else "fresh"
 
 
-def _prepare(client, spec) -> None:
+def _prepare_remote_workdir(client, spec) -> None:
     wd = spec["remote_workdir"]
+    q = shlex.quote
+    rc, out, err = _exec(
+        client,
+        f"mkdir -p {q(wd)} && "
+        f"touch {q(wd)}/.to_write_test && "
+        f"rm -f {q(wd)}/.to_write_test && "
+        f"chmod 700 {q(wd)}")
+    if rc != 0:
+        detail = (err or out).strip()
+        raise RuntimeError(
+            f"remote workdir {wd} is not creatable/writable for "
+            f"SSH user {spec.get('username')!r} (rc={rc}"
+            + (f": {detail}" if detail else ")"))
+
+
+def _check_remote_space(client, spec) -> None:
+    wd = spec["remote_workdir"]
+    try:
+        need = os.path.getsize(spec["source_tar"]) * 3 + 32 * 1024 * 1024
+    except OSError:
+        need = 64 * 1024 * 1024
+    rc, out, _err = _exec(
+        client,
+        f"df -k {shlex.quote(wd)} 2>/dev/null | "
+        "awk 'NR==2 {print $4}'")
+    avail_kb = out.strip()
+    if rc == 0 and avail_kb.isdigit() and int(avail_kb) * 1024 < need:
+        raise RuntimeError(
+            f"insufficient free space on the remote workdir "
+            f"filesystem for {wd}: {int(avail_kb)//1024} MiB "
+            f"available, {need//1024//1024} MiB required (archive "
+            f"+ extraction margin) — free space or reduce retained "
+            f"run workdirs (workdir_retention_s/workdir_max_count)")
+
+
+def _install_license_entry(client, spec, entry) -> None:
+    wd = spec["remote_workdir"]
+    name, sha = entry["name"], entry["sha256"]
+    rc, out, err = _exec(
+        client,
+        f'LDIR="$HOME/.katalon/license"; '
+        f'if [ -f "$LDIR/{name}" ]; then '
+        f'  echo "to_license: {name} already installed '
+        f'(content-identical, kept)"; '
+        f'else '
+        f'  install -m 600 {shlex.quote(wd)}/{name} '
+        f'"$LDIR/{name}" && '
+        f'  echo "to_license: installed {name}"; '
+        f'fi; '
+        f'touch "$LDIR/.to_managed" && '
+        f'grep -q "^{sha}  {name}" "$LDIR/.to_managed" '
+        f'2>/dev/null || echo "{sha}  {name}  '
+        f'user=$(id -un 2>/dev/null)" '
+        f'>> "$LDIR/.to_managed"')
+    if rc != 0:
+        raise RuntimeError(
+            f"to_license: license install failed for "
+            f"{name}: {(err or out).strip()[:200]}")
+
+
+def _stage_license_pack(client, sftp, spec) -> None:
+    lic = spec.get("license_install") or {}
+    if not lic.get("stage"):
+        return
+    wd = spec["remote_workdir"]
+    sftp.put(lic["stage"], wd + "/.to_licpack.tar")
+    _exec(
+        client,
+        f'LDIR="$HOME/.katalon/license" && '
+        f'mkdir -p "$LDIR" && '
+        f'tar -xf {shlex.quote(wd)}/.to_licpack.tar -C '
+        f'{shlex.quote(wd)}')
+    for entry in (lic.get("files") or []):
+        _install_license_entry(client, spec, entry)
+
+
+def _stage_inputs(client, sftp, spec) -> None:
+    wd = spec["remote_workdir"]
+    sftp.put(spec["source_tar"], wd + "/source.tar")
+    if spec.get("credential_stage"):
+        sftp.put(spec["credential_stage"], wd + "/.to_kre_cred")
+        _exec(client, f"chmod 600 {shlex.quote(wd)}/.to_kre_cred")
+    _stage_license_pack(client, sftp, spec)
+
+
+def _credential_wrapper(client, sftp, spec) -> str:
+    cred = spec.get("credential_file") or ""
+    if not cred:
+        return ""
+    wd = spec["remote_workdir"]
+    wrapper_path = spec.get("remote_cred_wrapper") or ""
+    if not wrapper_path:
+        wrapper_path = wd + "/kre_cred_exec.sh"
+        sftp.put(str(Path(__file__).resolve().parent
+                     / "kre_cred_exec.sh"), wrapper_path)
+        _exec(client, f"chmod 700 {shlex.quote(wrapper_path)}")
+    return ("sh " + shlex.quote(wrapper_path) + " "
+            + shlex.quote(cred) + " ")
+
+
+def _shell_quote(value) -> str:
+    return shlex.quote(str(value))
+
+
+def _environment_exports(spec) -> str:
+    quote = _shell_quote
+    exports = "".join(
+        f"export {quote(key)}={quote(value)}\n"
+        for key, value in (spec.get("env") or {}).items()
+        if str(key).replace("_", "").isalnum() and "\n" not in str(value))
+    prefix = (spec.get("path_prefix") or "").strip()
+    if prefix:
+        exports += f"export PATH={quote(prefix)}:\"$PATH\"\n"
+    if not any(key in ("LANG", "LC_ALL")
+               for key in (spec.get("env") or {})):
+        exports += "export LANG=C.UTF-8 LC_ALL=C.UTF-8\n"
+    return exports
+
+
+def _dependency_line(spec) -> str:
+    deps = spec.get("deps_argv") or []
+    if not deps:
+        return ""
+    wd = spec["remote_workdir"]
+    quote = _shell_quote
+    deps_timeout = int(spec.get("deps_timeout") or 600)
+    return (
+        f"timeout {deps_timeout} " + " ".join(quote(arg) for arg in deps)
+        + f" >>{quote(wd)}/run.out 2>&1 || "
+        f"{{ printf 124 > {quote(wd)}/exit_code; exit 124; }}\n")
+
+
+def _remote_run_script(spec, wrapper) -> str:
+    wd = spec["remote_workdir"]
+    quote = _shell_quote
+    args = " ".join(quote(arg) for arg in spec["args"])
+    executable = quote(spec["executable"])
+    subdir = (spec.get("exec_subdir") or "").strip("/")
+    cd_target = f"{quote(wd)}/proj/{quote(subdir)}" if subdir \
+        else f"{quote(wd)}/proj"
+    report_rel = (spec.get("report_rel") or "Reports").strip("/")
+    report_abs = f"{quote(wd)}/{quote(report_rel)}"
+    return (
+        "#!/bin/sh\n"
+        f"mkdir -p {quote(wd)}/proj && "
+        f"tar -xf {quote(wd)}/source.tar -C {quote(wd)}/proj\n"
+        f"mkdir -p {report_abs}\n"
+        f"cd {cd_target} || exit 125\n"
+        "mkdir -p Reports/junit\n"
+        f"{_environment_exports(spec)}"
+        f"{_dependency_line(spec)}"
+        f"{wrapper}{executable} {args} "
+        f">>{quote(wd)}/run.out 2>&1\n"
+        f"printf '%s' \"$?\" > {quote(wd)}/exit_code.tmp && "
+        f"mv {quote(wd)}/exit_code.tmp {quote(wd)}/exit_code\n")
+
+
+def _write_remote_run_script(client, sftp, spec) -> None:
+    wd = spec["remote_workdir"]
+    wrapper = _credential_wrapper(client, sftp, spec)
+    with sftp.open(wd + "/run.sh", "w") as handle:
+        handle.write(_remote_run_script(spec, wrapper))
+    _exec(client, f"chmod 700 {shlex.quote(wd)}/run.sh")
+
+def _prepare(client, spec) -> None:
     sftp = client.open_sftp()
     try:
-        q = shlex.quote
         _sweep_stale_workdirs(client, spec)
-        rc, out, err = _exec(
-            client,
-            f"mkdir -p {q(wd)} && "
-            f"touch {q(wd)}/.to_write_test && "
-            f"rm -f {q(wd)}/.to_write_test && "
-            # The per-execution workdir is locked to the SSH user
-            # BEFORE any staging — a delivered credential file must
-            # never sit inside a directory other users can list/read,
-            # not even between put and chmod.
-            f"chmod 700 {q(wd)}")
-        if rc != 0:
-            detail = (err or out).strip()
-            raise RuntimeError(
-                f"remote workdir {wd} is not creatable/writable for "
-                f"SSH user {spec.get('username')!r} (rc={rc}"
-                + (f": {detail}" if detail else ")"))
-        # Free-space pre-flight: a full /tmp broke SFTP staging with an
-        # opaque 'OSError: Failure' on the acceptance guest (ISS-024).
-        # Check the workdir filesystem has the archive + extraction
-        # margin BEFORE staging, and fail with a clear, actionable error.
-        try:
-            need = os.path.getsize(spec["source_tar"]) * 3 + 32 * 1024 * 1024
-        except OSError:
-            need = 64 * 1024 * 1024
-        rc, out, err = _exec(
-            client, f"df -k {q(wd)} 2>/dev/null | awk 'NR==2 {{print $4}}'")
-        avail_kb = out.strip()
-        if rc == 0 and avail_kb.isdigit() and int(avail_kb) * 1024 < need:
-            raise RuntimeError(
-                f"insufficient free space on the remote workdir "
-                f"filesystem for {wd}: {int(avail_kb)//1024} MiB "
-                f"available, {need//1024//1024} MiB required (archive "
-                f"+ extraction margin) — free space or reduce retained "
-                f"run workdirs (workdir_retention_s/workdir_max_count)")
-        # stage the portal-built source archive
-        sftp.put(spec["source_tar"], wd + "/source.tar")
-        # Delivered credential (portal-side credential_ref): SFTP'd
-        # per execution into the run workdir, 0600, removed at
-        # collect/kill — never inside source.tar or argv.
-        if spec.get("credential_stage"):
-            sftp.put(spec["credential_stage"], wd + "/.to_kre_cred")
-            _exec(client, f"chmod 600 {shlex.quote(wd)}/.to_kre_cred")
-        # Managed offline licenses: the pack is SFTP'd into the run
-        # workdir, then each to-<sha>.lic is installed into the LOGIN
-        # account's ~/.katalon/license (0600) — durable machine-bound
-        # state that PERSISTS across runs (unlike .to_kre_cred, which
-        # is wiped at collect/kill). Only to-* names are installed,
-        # so operator-owned .lic files are never overwritten or
-        # removed; the .to_managed ledger records TO ownership.
-        lic = spec.get("license_install") or {}
-        if lic.get("stage"):
-            sftp.put(lic["stage"], wd + "/.to_licpack.tar")
-            _exec(
-                client,
-                f'LDIR="$HOME/.katalon/license" && '
-                f'mkdir -p "$LDIR" && '
-                f'tar -xf {shlex.quote(wd)}/.to_licpack.tar -C '
-                f'{shlex.quote(wd)}')
-            for ent in (lic.get("files") or []):
-                name, sha = ent["name"], ent["sha256"]
-                rc, out, err = _exec(
-                    client,
-                    f'LDIR="$HOME/.katalon/license"; '
-                    f'if [ -f "$LDIR/{name}" ]; then '
-                    f'  echo "to_license: {name} already installed '
-                    f'(content-identical, kept)"; '
-                    f'else '
-                    f'  install -m 600 {shlex.quote(wd)}/{name} '
-                    f'"$LDIR/{name}" && '
-                    f'  echo "to_license: installed {name}"; '
-                    f'fi; '
-                    f'touch "$LDIR/.to_managed" && '
-                    f'grep -q "^{sha}  {name}" "$LDIR/.to_managed" '
-                    f'2>/dev/null || echo "{sha}  {name}  '
-                    f'user=$(id -un 2>/dev/null)" '
-                    f'>> "$LDIR/.to_managed"')
-                if rc != 0:
-                    raise RuntimeError(
-                        f"to_license: license install failed for "
-                        f"{name}: {(err or out).strip()[:200]}")
-        remote = shlex.quote
-        args = " ".join(remote(a) for a in spec["args"])
-        cred = spec.get("credential_file") or ""
-        exe = remote(spec["executable"])
-        wrapper = ""
-        if cred:
-            # same contract as worker-local files: path only, wrapper
-            # script on the REMOTE host resolves and execs — never a
-            # secret in argv. Without an explicit remote_cred_wrapper
-            # the bundled resolver is staged into the run dir — the
-            # remote host needs no pre-installed copy.
-            wrapper_path = spec.get("remote_cred_wrapper") or ""
-            if not wrapper_path:
-                wrapper_path = wd + "/kre_cred_exec.sh"
-                sftp.put(str(Path(__file__).resolve().parent
-                             / "kre_cred_exec.sh"), wrapper_path)
-                _exec(client, f"chmod 700 {remote(wrapper_path)}")
-            # Run under `sh` explicitly — the SSH path must not rely on
-            # any PATH-resolved interpreter (the old shebang+python3
-            # requirement); sh is the shell run.sh already executes in.
-            wrapper = ("sh " + remote(wrapper_path) + " "
-                       + remote(cred) + " ")
-        # Node runners execute inside the untarred project root
-        # (proj/src) — exec_subdir descends into it; env carries
-        # runner vars like PLAYWRIGHT_JUNIT_OUTPUT_FILE.
-        subdir = (spec.get("exec_subdir") or "").strip("/")
-        cd_target = f"{remote(wd)}/proj/{remote(subdir)}" if subdir \
-            else f"{remote(wd)}/proj"
-        env_exports = "".join(
-            f"export {remote(k)}={remote(v)}\n"
-            for k, v in (spec.get("env") or {}).items()
-            if k.replace("_", "").isalnum() and "\n" not in str(v))
-        # Absolute CLI path (e.g. runtime.executable_path → npx) whose
-        # directory must reach PATH — env values are literal, so the
-        # prefix needs its own shell-expanded export line.
-        prefix = (spec.get("path_prefix") or "").strip()
-        if prefix:
-            env_exports += f"export PATH={remote(prefix)}:\"$PATH\"\n"
-        # Optional dependency step (node runners: npm ci — pinned
-        # project deps into the isolated staged workspace).
-        deps = spec.get("deps_argv") or []
-        deps_timeout = int(spec.get("deps_timeout") or 600)
-        deps_line = (
-            f"timeout {deps_timeout} " + " ".join(remote(a) for a in deps)
-            + f" >>{remote(wd)}/run.out 2>&1 || "
-            f"{{ printf 124 > {remote(wd)}/exit_code; exit 124; }}\n"
-            if deps else "")
-        # Locale: a bare SSH session often carries NO locale (POSIX/C).
-        # Java runners then treat non-ASCII fixture paths (e.g. the
-        # gtest acceptance tree's "späce dir") as unmappable — Eclipse's
-        # project scan dies with InvalidPathException and the suite
-        # silently never runs (observed live: stall at 0/2, exit 0,
-        # results=0). UTF-8 is the execution contract; spec env may
-        # still override it explicitly.
-        if not any(k in ("LANG", "LC_ALL") for k in (spec.get("env") or {})):
-            env_exports += "export LANG=C.UTF-8 LC_ALL=C.UTF-8\n"
-        # The resolved report dir (<wd>/<report_rel>) must EXIST before
-        # launch: KRE's -reportFolder is not created by the engine — a
-        # missing directory makes katalonc silently fall back to the
-        # project-internal Reports tree, and collection then finds
-        # nothing (observed live: exit 0, results=0, outcome incomplete).
-        report_abs = f"{remote(wd)}/{remote((spec.get('report_rel') or 'Reports').strip('/'))}"
-        script = (
-            "#!/bin/sh\n"
-            f"mkdir -p {remote(wd)}/proj && "
-            f"tar -xf {remote(wd)}/source.tar -C {remote(wd)}/proj\n"
-            f"mkdir -p {report_abs}\n"
-            f"cd {cd_target} || exit 125\n"
-            "mkdir -p Reports/junit\n"
-            f"{env_exports}"
-            f"{deps_line}"
-            f"{wrapper}{exe} {args} "
-            f">>{remote(wd)}/run.out 2>&1\n"
-            # Publish atomically: the polled file never appears as a
-            # zero-byte/partially written status. A malformed file after
-            # the run leader is gone is therefore corruption or a failed
-            # producer, never a valid in-flight publication state.
-            f"printf '%s' \"$?\" > {remote(wd)}/exit_code.tmp && "
-            f"mv {remote(wd)}/exit_code.tmp {remote(wd)}/exit_code\n")
-        with sftp.open(wd + "/run.sh", "w") as fh:
-            fh.write(script)
-        _exec(client, f"chmod 700 {remote(wd)}/run.sh")
+        _prepare_remote_workdir(client, spec)
+        _check_remote_space(client, spec)
+        _stage_inputs(client, sftp, spec)
+        _write_remote_run_script(client, sftp, spec)
     finally:
         sftp.close()
 
@@ -575,6 +581,78 @@ def _tail_remote_log(client, spec, lines: int = 200) -> None:
 _CANCELLED = {"flag": False}
 
 
+def _reconnect_after_session_loss(client, spec, exc):
+    print(f"TO-SSH: session lost ({exc}); reconnecting")
+    try:
+        return _connect(spec), True
+    except Exception as reconnect_error:
+        print(f"TO-SSH: reconnect failed ({reconnect_error}); retrying")
+        time.sleep(POLL_S)
+        return client, False
+
+
+def _finish_lost_remote_status(client, spec, local_artifacts):
+    print("TO-SSH: remote process ended without a usable "
+          "numeric exit status — outcome unknown")
+    _tail_remote_log(client, spec)
+    try:
+        _collect(client, spec, local_artifacts)
+        _cleanup_remote_workdir(client, spec)
+    except Exception as exc:
+        print(f"TO-SSH: evidence collection after status loss "
+              f"failed: {exc}")
+    return 2
+
+
+def _cancel_remote_run(client, spec):
+    print("TO-SSH: cancel signal received — terminating "
+          "remote process group")
+    try:
+        confirmed = _kill_remote(client, spec)
+    except Exception:
+        confirmed = False
+    print("TO-SSH: cancel-confirmed" if confirmed
+          else "TO-SSH: cancel-unconfirmed")
+    if confirmed:
+        _cleanup_remote_workdir(client, spec)
+    return 0 if confirmed else 15
+
+
+def _poll_remote_run(client, spec, local_artifacts, deadline):
+    while True:
+        try:
+            status_state, exit_code = _remote_done(client, spec)
+        except Exception as exc:
+            client, _connected = _reconnect_after_session_loss(
+                client, spec, exc)
+            continue
+        if status_state == "lost":
+            return client, _finish_lost_remote_status(
+                client, spec, local_artifacts), None
+        if exit_code is not None:
+            return client, None, exit_code
+        if _CANCELLED["flag"]:
+            return client, _cancel_remote_run(client, spec), None
+        if time.monotonic() > deadline:
+            print("TO-SSH: timeout — remote run left for "
+                  "reconciliation (not killed)")
+            return client, 2, None
+        time.sleep(POLL_S)
+
+
+def _effective_runner_exit(exit_code, local_artifacts):
+    reported_exit = _kre_reported_exit(local_artifacts / RUN_OUT)
+    if reported_exit is not None and reported_exit != exit_code:
+        print(f"TO-SSH: runner-reported KRE exit_code={reported_exit} "
+              f"overrides launcher exit_code={exit_code}")
+        exit_code = reported_exit
+    return exit_code
+
+
+def _runner_result(exit_code):
+    print(f"TO-SSH: runner exit_code={exit_code}; artifacts collected")
+    return 0 if exit_code == 0 else 3
+
 def main(argv=None) -> int:
     spec_file = (argv or sys.argv[1:])[0]
     spec = _load_spec(spec_file)
@@ -589,71 +667,22 @@ def main(argv=None) -> int:
     client = None
     try:
         client = _connect(spec)
-        state = _remote_state(client, spec)
-        if state == "resume":
+        if _remote_state(client, spec) == "resume":
             print("TO-SSH: reattaching to existing remote run — not "
                   "launching a duplicate")
         else:
             _prepare(client, spec)
             _launch(client, spec)
         deadline = time.monotonic() + int(spec.get("timeout_s") or 3600)
-        exit_code = None
-        while True:
-            try:
-                status_state, exit_code = _remote_done(client, spec)
-            except Exception as exc:
-                # Session loss: the REMOTE run continues detached —
-                # reconnect and resume, never relaunch.
-                print(f"TO-SSH: session lost ({exc}); reconnecting")
-                try:
-                    client = _connect(spec)
-                except Exception as exc2:
-                    print(f"TO-SSH: reconnect failed ({exc2}); "
-                          "retrying")
-                    time.sleep(POLL_S)
-                    continue
-                continue
-            if status_state == "lost":
-                print("TO-SSH: remote process ended without a usable "
-                      "numeric exit status — outcome unknown")
-                _tail_remote_log(client, spec)
-                try:
-                    _collect(client, spec, local_artifacts)
-                    _cleanup_remote_workdir(client, spec)
-                except Exception as exc:
-                    print(f"TO-SSH: evidence collection after status loss "
-                          f"failed: {exc}")
-                return 2
-            if exit_code is not None:
-                break
-            if _CANCELLED["flag"]:
-                print("TO-SSH: cancel signal received — terminating "
-                      "remote process group")
-                try:
-                    ok = _kill_remote(client, spec)
-                except Exception:
-                    ok = False
-                print("TO-SSH: cancel-confirmed" if ok
-                      else "TO-SSH: cancel-unconfirmed")
-                if ok:
-                    _cleanup_remote_workdir(client, spec)
-                return 0 if ok else 15
-            if time.monotonic() > deadline:
-                print("TO-SSH: timeout — remote run left for "
-                      "reconciliation (not killed)")
-                return 2
-            time.sleep(POLL_S)
+        client, early_result, exit_code = _poll_remote_run(
+            client, spec, local_artifacts, deadline)
+        if early_result is not None:
+            return early_result
         _tail_remote_log(client, spec)
         _collect(client, spec, local_artifacts)
-        reported_exit = _kre_reported_exit(local_artifacts / RUN_OUT)
-        if reported_exit is not None and reported_exit != exit_code:
-            print(f"TO-SSH: runner-reported KRE exit_code={reported_exit} "
-                  f"overrides launcher exit_code={exit_code}")
-            exit_code = reported_exit
+        exit_code = _effective_runner_exit(exit_code, local_artifacts)
         _cleanup_remote_workdir(client, spec)
-        print(f"TO-SSH: runner exit_code={exit_code}; artifacts "
-              "collected")
-        return 0 if exit_code == 0 else 3
+        return _runner_result(exit_code)
     except SystemExit:
         raise
     except Exception as exc:

@@ -23,13 +23,7 @@ def _xml_root(path):
     return None, "malformed: empty"
 
 
-def parse(ctx) -> Result:
-    """ctx.base = worktree + subdirectory + project_root (already
-    containment-resolved by the caller)."""
-    res = Result(method="static")
-    base = ctx.base
-    res.effective["project_root"] = setting(
-        str(ctx.fp.project_root or ""), "override")
+def _katalon_project_root(base, res):
     prjs = [p for p in base.rglob("*.prj")
             if not any(part.startswith(".") or part in SKIP_DIRS
                        for part in p.parts)]
@@ -40,18 +34,21 @@ def parse(ctx) -> Result:
             "not a Katalon project root")
         res.effective[".prj detection"] = setting("none found",
                                                   "default")
-        return res
+        return None
     if len(prjs) > 1:
         names = ", ".join(str(p.relative_to(base)) for p in prjs[:5])
         res.warnings.append(
             f"multiple .prj files — select one explicitly: {names}")
         res.effective[".prj detection"] = setting(
             f"ambiguous ({len(prjs)})", "default")
-        return res
+        return None
     root = prjs[0].parent
     res.effective[".prj root"] = setting(
         str(root.relative_to(base)), "config")
+    return root
 
+
+def _scan_katalon_cases(root, base, res):
     for p in iter_files(root / "Test Cases", base, res.warnings):
         if p.suffix != ".tc":
             continue
@@ -60,49 +57,78 @@ def parse(ctx) -> Result:
             parent=rel_posix(p.parent, root), selectable=False,
             granularity="case"))
 
-    for p in iter_files(root / "Test Suites", base, res.warnings):
-        if p.suffix not in (".ts", ".tsc"):
-            continue
-        tag, warn = _xml_root(p)
-        if warn:
-            res.warnings.append(f"{rel_posix(p, root)}: {warn}")
-        kind = "collection" if tag == "TestSuiteCollectionEntity" \
-            else "suite"
-        members, dynamic, run_mode = [], False, ""
-        if tag:
-            try:
-                r = ET.parse(str(p)).getroot()
-                if kind == "suite":
-                    members = [t.text.strip() for t in r.findall(
-                        ".//testCaseLink/testCaseId") if t.text]
-                    explicit = bool(r.findall(".//testCaseRunType"))
-                    hint = "dynamic" in (r.findtext("name") or "").lower()
-                    dynamic = explicit
-                    if hint and not explicit:
-                        warn = (warn or "") + \
-                            " name suggests dynamic (unverified)"
-                else:
-                    members = [t.text.strip() for t in r.findall(
-                        ".//TestSuiteRunConfiguration/testSuiteEntity")
-                        if t.text]
-                    run_mode = (r.findtext(".//runMode") or "").strip()
-            except Exception:
-                warn = (warn or "") + " members unparseable"
-        tags = ""
-        if kind == "collection" and run_mode:
-            tags = f"runmode:{run_mode.upper()}"
-        res.items.append(Item(
-            kind=kind, path=rel_posix(p, root), name=p.stem,
-            parent=rel_posix(p.parent, root), members=members,
-            dynamic=dynamic, warnings=warn or "", tags=tags,
-            granularity="file", selectable=True))
 
+def _suite_xml_details(p, kind):
+    members, dynamic, run_mode = [], False, ""
+    try:
+        r = ET.parse(str(p)).getroot()
+        if kind == "suite":
+            members = [t.text.strip() for t in r.findall(
+                ".//testCaseLink/testCaseId") if t.text]
+            explicit = bool(r.findall(".//testCaseRunType"))
+            hint = "dynamic" in (r.findtext("name") or "").lower()
+            dynamic = explicit
+            warning_suffix = ""
+            if hint and not explicit:
+                warning_suffix = " name suggests dynamic (unverified)"
+        else:
+            members = [t.text.strip() for t in r.findall(
+                ".//TestSuiteRunConfiguration/testSuiteEntity")
+                if t.text]
+            run_mode = (r.findtext(".//runMode") or "").strip()
+            warning_suffix = ""
+    except Exception:
+        warning_suffix = " members unparseable"
+    return members, dynamic, run_mode, warning_suffix
+
+
+def _scan_katalon_suite_file(p, root, res):
+    tag, warn = _xml_root(p)
+    if warn:
+        res.warnings.append(f"{rel_posix(p, root)}: {warn}")
+    kind = "collection" if tag == "TestSuiteCollectionEntity" \
+        else "suite"
+    members, dynamic, run_mode = [], False, ""
+    if tag:
+        members, dynamic, run_mode, suffix = _suite_xml_details(p, kind)
+        warn = (warn or "") + suffix
+    tags = ""
+    if kind == "collection" and run_mode:
+        tags = f"runmode:{run_mode.upper()}"
+    res.items.append(Item(
+        kind=kind, path=rel_posix(p, root), name=p.stem,
+        parent=rel_posix(p.parent, root), members=members,
+        dynamic=dynamic, warnings=warn or "", tags=tags,
+        granularity="file", selectable=True))
+
+
+def _scan_katalon_suites(root, base, res):
+    for p in iter_files(root / "Test Suites", base, res.warnings):
+        if p.suffix in (".ts", ".tsc"):
+            _scan_katalon_suite_file(p, root, res)
+
+
+def _scan_katalon_profiles(root, base, res):
     for p in iter_files(root / "Profiles", base, res.warnings):
         if p.suffix == ".glbl":
             res.items.append(Item(
                 kind="profile", path=rel_posix(p, root), name=p.stem,
                 selectable=False, granularity="case"))
 
+
+def parse(ctx) -> Result:
+    """ctx.base = worktree + subdirectory + project_root (already
+    containment-resolved by the caller)."""
+    res = Result(method="static")
+    base = ctx.base
+    res.effective["project_root"] = setting(
+        str(ctx.fp.project_root or ""), "override")
+    root = _katalon_project_root(base, res)
+    if root is None:
+        return res
+    _scan_katalon_cases(root, base, res)
+    _scan_katalon_suites(root, base, res)
+    _scan_katalon_profiles(root, base, res)
     res.items.sort(key=lambda i: (i.kind, i.path))
     return res
 

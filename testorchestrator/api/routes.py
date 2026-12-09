@@ -236,6 +236,63 @@ def list_executions():
                    count=len(rows))
 
 
+def _existing_client_ref_execution(client_ref):
+    if not client_ref:
+        return None
+    existing = Execution.query.filter_by(
+        client_ref=client_ref).order_by(
+        Execution.created_at.desc()).first()
+    if existing is not None and \
+            _api_project_allowed(existing.project_id or ""):
+        return existing
+    return None
+
+
+def _api_run_config(body):
+    run_config = dict(body.get("run_config") or {})
+    if body.get("runner_id"):
+        run_config["runner_id"] = str(body["runner_id"])
+    if body.get("runtime_id"):
+        run_config["runtime_id"] = str(body["runtime_id"])
+    return run_config
+
+
+def _create_item_execution(body, run_config):
+    item = db.session.get(DiscoveredItem, str(body["item_id"]))
+    if item is None or item.kind not in ("suite", "collection"):
+        return None, _error(404, "target", "item not found")
+    if not _api_project_allowed(item.project_id):
+        return None, _error(403, "scope",
+                            "item outside token project scope")
+    binding = db.session.get(GitBinding, item.binding_id)
+    ex = dispatch.create_execution(
+        f"api:{g.api_token.name}", binding=binding,
+        source_sha=(body.get("source_sha")
+                    or (binding.last_synced_sha if binding
+                        else "")),
+        run_config=run_config, source_item=item,
+        trigger_origin="api")
+    return ex, None
+
+
+def _create_suite_execution(body, run_config):
+    suite = db.session.get(Suite, str(body["suite_id"]))
+    if suite is None:
+        return None, _error(404, "target", "suite not found")
+    if not _api_project_allowed(suite.project_id):
+        return None, _error(403, "scope",
+                            "suite outside token project scope")
+    binding = GitBinding.query.filter_by(
+        project_id=suite.project_id).first()
+    ex = dispatch.create_execution(
+        f"api:{g.api_token.name}", suite, binding=binding,
+        source_sha=(body.get("source_sha")
+                    or (binding.last_synced_sha if binding
+                        else "")),
+        run_config=run_config, trigger_origin="api")
+    return ex, None
+
+
 @api_bp.route("/executions", methods=["POST"])
 @api_token_required(write=True)
 def create():
@@ -243,53 +300,21 @@ def create():
     timed-out POST returns the SAME execution, never a duplicate."""
     body = request.get_json(silent=True) or {}
     client_ref = str(body.get("client_ref") or "")[:128]
-    if client_ref:
-        existing = Execution.query.filter_by(
-            client_ref=client_ref).order_by(
-            Execution.created_at.desc()).first()
-        if existing is not None and \
-                _api_project_allowed(existing.project_id or ""):
-            return jsonify(execution=_exec_json(existing, detail=True),
-                           idempotent_replay=True)
-    run_config = dict(body.get("run_config") or {})
-    if body.get("runner_id"):
-        run_config["runner_id"] = str(body["runner_id"])
-    if body.get("runtime_id"):
-        run_config["runtime_id"] = str(body["runtime_id"])
+    existing = _existing_client_ref_execution(client_ref)
+    if existing is not None:
+        return jsonify(execution=_exec_json(existing, detail=True),
+                       idempotent_replay=True)
+    run_config = _api_run_config(body)
     try:
         if body.get("item_id"):
-            item = db.session.get(DiscoveredItem, str(body["item_id"]))
-            if item is None or item.kind not in ("suite", "collection"):
-                return _error(404, "target", "item not found")
-            if not _api_project_allowed(item.project_id):
-                return _error(403, "scope",
-                              "item outside token project scope")
-            binding = db.session.get(GitBinding, item.binding_id)
-            ex = dispatch.create_execution(
-                f"api:{g.api_token.name}", binding=binding,
-                source_sha=(body.get("source_sha")
-                            or (binding.last_synced_sha if binding
-                                else "")),
-                run_config=run_config, source_item=item,
-                trigger_origin="api")
+            ex, error = _create_item_execution(body, run_config)
         elif body.get("suite_id"):
-            suite = db.session.get(Suite, str(body["suite_id"]))
-            if suite is None:
-                return _error(404, "target", "suite not found")
-            if not _api_project_allowed(suite.project_id):
-                return _error(403, "scope",
-                              "suite outside token project scope")
-            binding = GitBinding.query.filter_by(
-                project_id=suite.project_id).first()
-            ex = dispatch.create_execution(
-                f"api:{g.api_token.name}", suite, binding=binding,
-                source_sha=(body.get("source_sha")
-                            or (binding.last_synced_sha if binding
-                                else "")),
-                run_config=run_config, trigger_origin="api")
+            ex, error = _create_suite_execution(body, run_config)
         else:
-            return _error(400, "target",
-                          "one of item_id|suite_id is required")
+            ex, error = None, _error(
+                400, "target", "one of item_id|suite_id is required")
+        if error is not None:
+            return error
     except dispatch.DispatchError as exc:
         return _error(400, "dispatch", str(exc))
     if client_ref:

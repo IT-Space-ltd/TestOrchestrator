@@ -106,6 +106,125 @@ def _options(out_dir: Path):
     return Options(values, base=out_dir, root=out_dir)
 
 
+def _result_attempt(result, unresolved, attempt_class, error_class):
+    tid = f"{result.classname}.{result.case_name}" if result.classname else \
+          (result.case_name or result.case_ref)
+    attempt = attempt_class(tid)
+    attempt.start = 0
+    attempt.end = int((result.duration_s or 0) * 1000)
+    attempt.status = "skipped" if unresolved else \
+        STATUS_MAP.get(result.status.value.lower(), "skipped")
+    if unresolved:
+        attempt.add_error(error_class(
+            message="unresolved/discrepant case — recorded as skipped, "
+                    "never passed"))
+    elif attempt.status == "failed" and result.message:
+        attempt.add_error(error_class(message=result.message[:8000]))
+    return tid, attempt
+
+
+def _attach_case_artifacts(attempt, artifacts, root, used):
+    attached = 0
+    for artifact in artifacts:
+        src = root / artifact.rel_path
+        if not src.is_file():
+            continue
+        attempt.attach(artifact.rel_path, path=str(src),
+                       content_type=artifact.mime or
+                       "application/octet-stream")
+        used.add(artifact.id)
+        attached += 1
+    return attached
+
+
+def _emit_cases(run, ex, root, case_attach, attempt_class, error_class):
+    used, attached, cases = set(), 0, 0
+    for result in ex.results:
+        unresolved = getattr(result, "unresolved", False)
+        tid, attempt = _result_attempt(result, unresolved, attempt_class,
+                                       error_class)
+        test_case = run.test(tid, result.case_name or result.case_ref,
+                             path=[ex.suite.name if ex.suite else "",
+                                   result.classname or ""],
+                             file=result.classname or "", line=0,
+                             project=ex.project.name if ex.project else "")
+        test_case.meta = {"execution": ex.id[:8]}
+        attached += _attach_case_artifacts(
+            attempt, case_attach.get(result.id, []), root, used)
+        run.add_attempt(tid, attempt)
+        cases += 1
+    return used, attached, cases
+
+
+def _unmapped_artifacts(ex, root, used):
+    unmapped = []
+    for artifact in Artifact.query.filter_by(execution_id=ex.id).all():
+        if artifact.id in used or artifact.kind in ("junit", "html", "log"):
+            continue
+        if (root / artifact.rel_path).is_file():
+            unmapped.append(artifact)
+    return unmapped
+
+
+def _emit_unmapped(run, ex, root, unmapped, attempt_class, error_class):
+    if not unmapped:
+        return
+    tid = "run.unmatched-artifacts"
+    run.test(tid, "[unmatched run-level artifacts — no case mapping could "
+                  "be proven]",
+             path=[ex.suite.name if ex.suite else ""], file="", line=0,
+             project=ex.project.name if ex.project else "")
+    attempt = attempt_class(tid)
+    attempt.start = attempt.end = 0
+    attempt.status = "skipped"
+    attempt.add_error(error_class(
+        message="Evidence whose owning test case could not be established "
+                "unambiguously."))
+    for artifact in unmapped:
+        attempt.attach(artifact.rel_path, path=str(root / artifact.rel_path),
+                       content_type=artifact.mime or
+                       "application/octet-stream")
+    run.add_attempt(tid, attempt)
+
+
+def _log_artifacts(ex, root):
+    return [artifact for artifact in
+            Artifact.query.filter_by(execution_id=ex.id)
+            if artifact.kind == "log" and
+            (root / artifact.rel_path).is_file()]
+
+
+def _emit_log_text(run, root, log_artifacts):
+    for artifact in log_artifacts:
+        try:
+            text = (root / artifact.rel_path).read_text(
+                encoding="utf-8", errors="replace")[:20000]
+        except OSError:
+            continue
+        run.output("log", f"--- {artifact.rel_path} ---\n{text}")
+
+
+def _emit_log_record(run, ex, root, log_artifacts, attempt_class,
+                     error_class):
+    if not log_artifacts:
+        return
+    tid = "run.logs"
+    run.test(tid, "[run-level logs — captured for the whole execution, "
+                  "not case evidence]",
+             path=[ex.suite.name if ex.suite else ""], file="", line=0,
+             project=ex.project.name if ex.project else "")
+    attempt = attempt_class(tid)
+    attempt.start = attempt.end = 0
+    attempt.status = "skipped"
+    attempt.add_error(error_class(
+        message="Run logs apply to the whole execution; step/case "
+                "attribution is not present in the evidence."))
+    for artifact in log_artifacts:
+        attempt.attach(artifact.rel_path, path=str(root / artifact.rel_path),
+                       content_type=artifact.mime or "text/plain")
+    run.add_attempt(tid, attempt)
+
+
 def _emit(ex: Execution, out_dir: Path) -> dict:
     """Build the reporting-labs report for one execution. Returns stats."""
     from reporting_labs.core.collector import Run
@@ -118,92 +237,14 @@ def _emit(ex: Execution, out_dir: Path) -> dict:
               environ={"TO_EXECUTION": ex.id[:8]})
     run.rerun = None
     case_attach = _case_attachments(ex, root)
-    used, attached, cases = set(), 0, 0
-    for r in ex.results:
-        tid = f"{r.classname}.{r.case_name}" if r.classname else \
-              (r.case_name or r.case_ref)
-        unresolved = getattr(r, "unresolved", False)
-        t = run.test(tid, r.case_name or r.case_ref,
-                     path=[ex.suite.name if ex.suite else "",
-                           r.classname or ""],
-                     file=r.classname or "", line=0,
-                     project=ex.project.name if ex.project else "")
-        t.meta = {"execution": ex.id[:8]}
-        a = Attempt(tid)
-        a.start = 0
-        a.end = int((r.duration_s or 0) * 1000)
-        a.status = "skipped" if unresolved else \
-            STATUS_MAP.get(r.status.value.lower(), "skipped")
-        if unresolved:
-            a.add_error(ErrorInfo(
-                message="unresolved/discrepant case — recorded as "
-                        "skipped, never passed"))
-        elif a.status == "failed" and r.message:
-            a.add_error(ErrorInfo(message=r.message[:8000]))
-        for art in case_attach.get(r.id, []):
-            src = root / art.rel_path
-            if not src.is_file():
-                continue
-            a.attach(art.rel_path, path=str(src),
-                     content_type=art.mime or "application/octet-stream")
-            used.add(art.id)
-            attached += 1
-        run.add_attempt(tid, a)
-        cases += 1
-    # unmatched/ambiguous evidence -> labelled run-level record
-    unmapped = []
-    for art in Artifact.query.filter_by(execution_id=ex.id).all():
-        if art.id in used or art.kind in ("junit", "html", "log"):
-            continue
-        src = root / art.rel_path
-        if src.is_file():
-            unmapped.append(art)
-    if unmapped:
-        tid = "run.unmatched-artifacts"
-        run.test(tid, "[unmatched run-level artifacts — no case mapping "
-                      "could be proven]",
-                 path=[ex.suite.name if ex.suite else ""], file="",
-                 line=0, project=ex.project.name if ex.project else "")
-        a = Attempt(tid)
-        a.start = a.end = 0
-        a.status = "skipped"
-        a.add_error(ErrorInfo(
-            message="Evidence whose owning test case could not be "
-                    "established unambiguously."))
-        for art in unmapped:
-            a.attach(art.rel_path, path=str(root / art.rel_path),
-                     content_type=art.mime or "application/octet-stream")
-        run.add_attempt(tid, a)
-    # Run-level logs (kre-*.log etc.): representable ONLY at run level —
-    # never attributed to a case. Text surfaces as labelled global
-    # output; the files are preserved as attachments on a separate
-    # run-level record distinct from "unmatched case evidence".
-    log_arts = [a for a in
-                Artifact.query.filter_by(execution_id=ex.id)
-                if a.kind == "log" and (root / a.rel_path).is_file()]
-    for art in log_arts:
-        try:
-            text = (root / art.rel_path).read_text(
-                encoding="utf-8", errors="replace")[:20000]
-        except OSError:
-            continue
-        run.output("log", f"--- {art.rel_path} ---\n{text}")
-    if log_arts:
-        tid = "run.logs"
-        run.test(tid, "[run-level logs — captured for the whole "
-                      "execution, not case evidence]",
-                 path=[ex.suite.name if ex.suite else ""], file="",
-                 line=0, project=ex.project.name if ex.project else "")
-        a = Attempt(tid)
-        a.start = a.end = 0
-        a.status = "skipped"
-        a.add_error(ErrorInfo(
-            message="Run logs apply to the whole execution; step/case "
-                    "attribution is not present in the evidence."))
-        for art in log_arts:
-            a.attach(art.rel_path, path=str(root / art.rel_path),
-                     content_type=art.mime or "text/plain")
-        run.add_attempt(tid, a)
+    used, attached, cases = _emit_cases(run, ex, root, case_attach,
+                                        Attempt, ErrorInfo)
+    unmapped = _unmapped_artifacts(ex, root, used)
+    _emit_unmapped(run, ex, root, unmapped, Attempt, ErrorInfo)
+    # Run-level logs (kre-*.log etc.) are never attributed to a case.
+    log_artifacts = _log_artifacts(ex, root)
+    _emit_log_text(run, root, log_artifacts)
+    _emit_log_record(run, ex, root, log_artifacts, Attempt, ErrorInfo)
     if ex.state in (ExecutionState.CANCELED, ExecutionState.UNKNOWN):
         run.global_error(ErrorInfo(
             message=f"interrupted run ({ex.state.value})"))

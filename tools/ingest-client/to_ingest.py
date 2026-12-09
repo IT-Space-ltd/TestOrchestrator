@@ -271,44 +271,31 @@ CI detection is automatic inside pipeline steps; the overrides exist for
 local dry-run testing and unusual layouts. Detection never guesses: when
 several systems' variables are present it fails loudly instead."""
 
-def main(argv):
-    env = dict(os.environ)
-    if "--help" in argv or "-h" in argv:
-        print(USAGE)
-        return 0
-    if "--detect" in argv:
-        system = env.get("TO_CI_SYSTEM") or detect_ci(env)
-        if system is None:
-            raise SystemExit(
-                "error: no CI detected — run inside a pipeline step or set "
-                "TO_CI_SYSTEM explicitly")
-        print(json.dumps(build_envelope(system, env)))
-        return 0
+def _parse_upload_args(argv):
     # upload mode: to-ingest --server X --token-file F --project ID files...
-    FLAGS = {"dry-run", "status-only"}
+    flags = {"dry-run", "status-only"}
     opts = {}
     files = []
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a.startswith("--"):
-            key = a[2:]
-            if key in FLAGS:
-                opts[key] = True
-                i += 1
-            else:
-                if i + 1 >= len(argv):
-                    raise SystemExit(f"error: --{key} requires a value")
-                opts[key] = argv[i + 1]
-                i += 2
-        else:
+        if not a.startswith("--"):
             files.append(a)
             i += 1
-    system = opts.get("system") or env.get("TO_CI_SYSTEM") or detect_ci(env)
-    if system is None:
-        raise SystemExit(
-            "error: no CI detected — run inside a pipeline step, set "
-            "TO_CI_SYSTEM, or pass --system explicitly")
+            continue
+        key = a[2:]
+        if key in flags:
+            opts[key] = True
+            i += 1
+            continue
+        if i + 1 >= len(argv):
+            raise SystemExit(f"error: --{key} requires a value")
+        opts[key] = argv[i + 1]
+        i += 2
+    return opts, files
+
+
+def _envelope_overrides(opts):
     overrides = {}
     if opts.get("job"):
         overrides["job"] = opts["job"]
@@ -321,10 +308,48 @@ def main(argv):
             raise SystemExit("error: --attempt must be an integer")
     if opts.get("job-url"):
         overrides["url"] = opts["job-url"]
-    envelope = build_envelope(system, env, overrides)
+    return overrides
+
+
+def _required_upload_options(opts):
     for req in ("server", "token-file", "project"):
         if req not in opts:
             raise SystemExit(f"error: --{req} is required")
+
+
+def _detected_system(opts, env):
+    system = opts.get("system") or env.get("TO_CI_SYSTEM") or detect_ci(env)
+    if system is None:
+        raise SystemExit(
+            "error: no CI detected — run inside a pipeline step, set "
+            "TO_CI_SYSTEM, or pass --system explicitly")
+    return system
+
+
+def _detect_mode(argv, env):
+    if "--detect" not in argv:
+        return None
+    system = env.get("TO_CI_SYSTEM") or detect_ci(env)
+    if system is None:
+        raise SystemExit(
+            "error: no CI detected — run inside a pipeline step or set "
+            "TO_CI_SYSTEM explicitly")
+    print(json.dumps(build_envelope(system, env)))
+    return 0
+
+
+def main(argv):
+    env = dict(os.environ)
+    if "--help" in argv or "-h" in argv:
+        print(USAGE)
+        return 0
+    detected = _detect_mode(argv, env)
+    if detected is not None:
+        return detected
+    opts, files = _parse_upload_args(argv)
+    system = _detected_system(opts, env)
+    envelope = build_envelope(system, env, _envelope_overrides(opts))
+    _required_upload_options(opts)
     token = open(opts["token-file"]).read().strip()
     if opts.get("status-only"):
         envelope["status"] = "failed-before-publication"

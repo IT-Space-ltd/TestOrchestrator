@@ -426,6 +426,108 @@ def _bar_extents(series, stacked):
     return vals
 
 
+
+def _horizontal_stack_rects(draw, series, ci, center, band, left, right, lo, hi):
+    pos_acc = neg_acc = 0.0
+    for trace in series:
+        value = trace["values"][ci]
+        if value is None:
+            continue
+        start = pos_acc if value >= 0 else neg_acc
+        end = start + value
+        if value >= 0:
+            pos_acc = end
+        else:
+            neg_acc = end
+        x1 = left + (start - lo) / (hi - lo) * (right - left)
+        x2 = left + (end - lo) / (hi - lo) * (right - left)
+        draw.rectangle((min(x1, x2), center - band * 0.32,
+                        max(x1, x2), center + band * 0.32),
+                       fill=trace["point_colors"][ci])
+
+
+def _horizontal_group_rects(draw, series, ci, center, band, zero_x, left, right, lo, hi):
+    height = min(band * 0.68 / max(1, len(series)), 22)
+    for si, trace in enumerate(series):
+        value = trace["values"][ci]
+        if value is None:
+            continue
+        x = left + (value - lo) / (hi - lo) * (right - left)
+        cy = center + (si - (len(series) - 1) / 2) * height
+        draw.rectangle((min(zero_x, x), cy - height / 2,
+                        max(zero_x, x), cy + height / 2),
+                       fill=trace["point_colors"][ci])
+
+
+def _draw_horizontal_bars(draw, cats, series, left, right, top, bottom, lo, hi, zero_frac, font, stacked):
+    zero_x = left + zero_frac * (right - left)
+    band = (bottom - top) / max(1, len(cats))
+    for ci, cat in enumerate(cats):
+        center = top + (ci + 0.5) * band
+        _draw_right_aligned_wrapped_label(
+            draw, cat, left - 9, center, left - 16, font)
+        if stacked:
+            _horizontal_stack_rects(
+                draw, series, ci, center, band, left, right, lo, hi)
+        else:
+            _horizontal_group_rects(
+                draw, series, ci, center, band, zero_x, left, right, lo, hi)
+    draw.line((zero_x, top, zero_x, bottom), fill="#6b7280", width=1)
+
+def _vertical_stack_rects(draw, series, ci, center, band, top, bottom, lo, hi):
+    pos_acc = neg_acc = 0.0
+    for trace in series:
+        value = trace["values"][ci]
+        if value is None:
+            continue
+        start = pos_acc if value >= 0 else neg_acc
+        end = start + value
+        if value >= 0:
+            pos_acc = end
+        else:
+            neg_acc = end
+        y1 = bottom - (start - lo) / (hi - lo) * (bottom - top)
+        y2 = bottom - (end - lo) / (hi - lo) * (bottom - top)
+        draw.rectangle((center - band * 0.32, min(y1, y2),
+                        center + band * 0.32, max(y1, y2)),
+                       fill=trace["point_colors"][ci])
+
+
+def _vertical_group_rects(draw, series, ci, center, band, zero_y, top, bottom, lo, hi):
+    width = min(band * 0.68 / max(1, len(series)), 34)
+    for si, trace in enumerate(series):
+        value = trace["values"][ci]
+        if value is None:
+            continue
+        y = bottom - (value - lo) / (hi - lo) * (bottom - top)
+        cx = center + (si - (len(series) - 1) / 2) * width
+        draw.rectangle((cx - width / 2, min(zero_y, y),
+                        cx + width / 2, max(zero_y, y)),
+                       fill=trace["point_colors"][ci])
+
+
+def _draw_vertical_category_label(draw, cat, cats, ci, center, band, bottom, font):
+    label_every = max(1, math.ceil(len(cats) / 12))
+    if ci % label_every == 0:
+        label = _fit(draw, cat, max(34, band * label_every * 0.9), font)
+        _draw_centered_label(draw, label, center, bottom + 10, font)
+
+
+def _draw_vertical_bars(draw, cats, series, left, right, top, bottom, lo, hi, zero_frac, font, stacked):
+    zero_y = bottom - zero_frac * (bottom - top)
+    band = (right - left) / max(1, len(cats))
+    for ci, cat in enumerate(cats):
+        center = left + (ci + 0.5) * band
+        _draw_vertical_category_label(
+            draw, cat, cats, ci, center, band, bottom, font)
+        if stacked:
+            _vertical_stack_rects(
+                draw, series, ci, center, band, top, bottom, lo, hi)
+        else:
+            _vertical_group_rects(
+                draw, series, ci, center, band, zero_y, top, bottom, lo, hi)
+    draw.line((left, zero_y, right, zero_y), fill="#6b7280", width=1)
+
 def _render_bars(_img, draw, traces, layout, plot):
     left, right, top, bottom = plot
     horizontal, cats, series = _prepare_bar_data(traces)
@@ -440,78 +542,13 @@ def _render_bars(_img, draw, traces, layout, plot):
     font = _font(13)
 
     if horizontal:
-        zero_x = left + zero_frac * (right - left)
-        band = (bottom - top) / max(1, len(cats))
-        for ci, cat in enumerate(cats):
-            center = top + (ci + 0.5) * band
-            _draw_right_aligned_wrapped_label(
-                draw, cat, left - 9, center, left - 16, font)
-            if stacked:
-                pos_acc = neg_acc = 0.0
-                for tr in series:
-                    value = tr["values"][ci]
-                    if value is None:
-                        continue
-                    start = pos_acc if value >= 0 else neg_acc
-                    end = start + value
-                    if value >= 0: pos_acc = end
-                    else: neg_acc = end
-                    x1 = left + (start - lo) / (hi - lo) * (right - left)
-                    x2 = left + (end - lo) / (hi - lo) * (right - left)
-                    draw.rectangle((min(x1, x2), center - band * 0.32,
-                                    max(x1, x2), center + band * 0.32), fill=tr["point_colors"][ci])
-            else:
-                height = min(band * 0.68 / max(1, len(series)), 22)
-                for si, tr in enumerate(series):
-                    value = tr["values"][ci]
-                    if value is None:
-                        continue
-                    x = left + (value - lo) / (hi - lo) * (right - left)
-                    cy = center + (si - (len(series) - 1) / 2) * height
-                    draw.rectangle((min(zero_x, x), cy - height / 2,
-                                    max(zero_x, x), cy + height / 2), fill=tr["point_colors"][ci])
-        draw.line((zero_x, top, zero_x, bottom), fill="#6b7280", width=1)
+        _draw_horizontal_bars(draw, cats, series, left, right, top, bottom, lo, hi, zero_frac, font, stacked)
     else:
-        zero_y = bottom - zero_frac * (bottom - top)
-        band = (right - left) / max(1, len(cats))
-        for ci, cat in enumerate(cats):
-            center = left + (ci + 0.5) * band
-            label_every = max(1, math.ceil(len(cats) / 12))
-            if ci % label_every == 0:
-                label = _fit(draw, cat, max(34, band * label_every * 0.9), font)
-                _draw_centered_label(draw, label, center, bottom + 10, font)
-            if stacked:
-                pos_acc = neg_acc = 0.0
-                for tr in series:
-                    value = tr["values"][ci]
-                    if value is None:
-                        continue
-                    start = pos_acc if value >= 0 else neg_acc
-                    end = start + value
-                    if value >= 0: pos_acc = end
-                    else: neg_acc = end
-                    y1 = bottom - (start - lo) / (hi - lo) * (bottom - top)
-                    y2 = bottom - (end - lo) / (hi - lo) * (bottom - top)
-                    draw.rectangle((center - band * 0.32, min(y1, y2),
-                                    center + band * 0.32, max(y1, y2)), fill=tr["point_colors"][ci])
-            else:
-                width = min(band * 0.68 / max(1, len(series)), 34)
-                for si, tr in enumerate(series):
-                    value = tr["values"][ci]
-                    if value is None:
-                        continue
-                    y = bottom - (value - lo) / (hi - lo) * (bottom - top)
-                    cx = center + (si - (len(series) - 1) / 2) * width
-                    draw.rectangle((cx - width / 2, min(zero_y, y),
-                                    cx + width / 2, max(zero_y, y)), fill=tr["point_colors"][ci])
-        draw.line((left, zero_y, right, zero_y), fill="#6b7280", width=1)
+        _draw_vertical_bars(draw, cats, series, left, right, top, bottom, lo, hi, zero_frac, font, stacked)
     return True
 
 
-def _render_scatter(_img, draw, traces, layout, plot):
-    left, right, top, bottom = plot
-    first = traces[0]
-    cats = [str(c) for c in (first.get("x") or [])]
+def _prepare_scatter_series(traces, cats):
     series = []
     values = []
     for index, trace in enumerate(traces[:MAX_TRACES]):
@@ -522,6 +559,70 @@ def _render_scatter(_img, draw, traces, layout, plot):
         series.append({"name": trace.get("name") or f"Series {index + 1}",
                        "values": ys[:len(cats)], "color": _trace_color(trace, index),
                        "dash": line.get("dash"), "mode": trace.get("mode")})
+    return series, values
+
+
+def _scatter_point(ci, value, cats, left, right, top, bottom, lo, hi, step):
+    x = left + (ci * step if len(cats) > 1 else (right - left) / 2)
+    y = bottom - (value - lo) / (hi - lo) * (bottom - top)
+    return x, y
+
+
+def _draw_scatter_segment(draw, segment, trace):
+    if len(segment) <= 1:
+        return
+    if trace["dash"] in ("dot", "dash", "dashdot"):
+        _dashed_line(draw, segment, trace["color"], width=3)
+    else:
+        draw.line(segment, fill=trace["color"], width=3, joint="curve")
+
+
+def _draw_scatter_markers(draw, trace, cats, left, right, top, bottom, lo, hi, step):
+    if "markers" not in str(trace.get("mode") or "lines+markers") and len(cats) >= 80:
+        return
+    for ci, value in enumerate(trace["values"]):
+        if value is None:
+            continue
+        x, y = _scatter_point(ci, value, cats, left, right, top, bottom, lo, hi, step)
+        draw.ellipse((x - 3.5, y - 3.5, x + 3.5, y + 3.5),
+                     fill=trace["color"], outline="white")
+
+
+def _draw_scatter_trace(draw, trace, cats, left, right, top, bottom, lo, hi, step):
+    segment = []
+    for ci, value in enumerate(trace["values"]):
+        if value is None:
+            _draw_scatter_segment(draw, segment, trace)
+            segment = []
+            continue
+        segment.append(_scatter_point(
+            ci, value, cats, left, right, top, bottom, lo, hi, step))
+    _draw_scatter_segment(draw, segment, trace)
+    _draw_scatter_markers(draw, trace, cats, left, right, top, bottom, lo, hi, step)
+
+
+def _scatter_label_width(count):
+    if count <= 8:
+        return 112
+    if count <= 15:
+        return 100
+    return 92
+
+
+def _draw_scatter_labels(draw, cats, left, right, bottom, step, font):
+    label_every = max(1, math.ceil(len(cats) / 12))
+    for ci, cat in enumerate(cats):
+        if ci % label_every:
+            continue
+        x = left + (ci * step if len(cats) > 1 else (right - left) / 2)
+        label = _fit(draw, cat, _scatter_label_width(len(cats)), font)
+        _draw_centered_label(draw, label, x, bottom + 10, font)
+
+
+def _render_scatter(_img, draw, traces, layout, plot):
+    left, right, top, bottom = plot
+    cats = [str(c) for c in (traces[0].get("x") or [])]
+    series, values = _prepare_scatter_series(traces, cats)
     if not cats or not series:
         return False
     yaxis = layout.get("yaxis") or {}
@@ -529,50 +630,9 @@ def _render_scatter(_img, draw, traces, layout, plot):
     _grid_and_y_axis(draw, lo, hi, left, right, top, bottom)
     font = _font(13)
     step = (right - left) / max(1, len(cats) - 1) if len(cats) > 1 else 0
-
-    def point(ci, value):
-        x = left + (ci * step if len(cats) > 1 else (right - left) / 2)
-        y = bottom - (value - lo) / (hi - lo) * (bottom - top)
-        return x, y
-
-    for tr in series:
-        segment = []
-        for ci, value in enumerate(tr["values"]):
-            if value is None:
-                if len(segment) > 1:
-                    if tr["dash"] in ("dot", "dash", "dashdot"):
-                        _dashed_line(draw, segment, tr["color"], width=3)
-                    else:
-                        draw.line(segment, fill=tr["color"], width=3, joint="curve")
-                segment = []
-                continue
-            segment.append(point(ci, value))
-        if len(segment) > 1:
-            if tr["dash"] in ("dot", "dash", "dashdot"):
-                _dashed_line(draw, segment, tr["color"], width=3)
-            else:
-                draw.line(segment, fill=tr["color"], width=3, joint="curve")
-        if "markers" in str(tr.get("mode") or "lines+markers") or len(cats) < 80:
-            for ci, value in enumerate(tr["values"]):
-                if value is None:
-                    continue
-                x, y = point(ci, value)
-                draw.ellipse((x - 3.5, y - 3.5, x + 3.5, y + 3.5),
-                             fill=tr["color"], outline="white")
-
-    label_every = max(1, math.ceil(len(cats) / 12))
-    for ci, cat in enumerate(cats):
-        if ci % label_every:
-            continue
-        x = left + (ci * step if len(cats) > 1 else (right - left) / 2)
-        if len(cats) <= 8:
-            label_width = 112
-        elif len(cats) <= 15:
-            label_width = 100
-        else:
-            label_width = 92
-        label = _fit(draw, cat, label_width, font)
-        _draw_centered_label(draw, label, x, bottom + 10, font)
+    for trace in series:
+        _draw_scatter_trace(draw, trace, cats, left, right, top, bottom, lo, hi, step)
+    _draw_scatter_labels(draw, cats, left, right, bottom, step, font)
     return True
 
 
@@ -642,6 +702,89 @@ def _contrast_text(color):
     return "#111827" if luminance > 0.58 else "#ffffff"
 
 
+def _heatmap_cell_text(trace, row, col):
+    text_values = trace.get("text") or []
+    if row < len(text_values) and isinstance(text_values[row], list) and \
+            col < len(text_values[row]):
+        return str(text_values[row][col] or "")
+    return ""
+
+
+def _heatmap_cell_geometry(ctx, visual_row, col):
+    x1 = ctx["left"] + col * ctx["cw"] + ctx["xgap"] / 2
+    x2 = ctx["left"] + (col + 1) * ctx["cw"] - ctx["xgap"] / 2
+    y1 = ctx["top"] + visual_row * ctx["ch"] + ctx["ygap"] / 2
+    y2 = ctx["top"] + (visual_row + 1) * ctx["ch"] - ctx["ygap"] / 2
+    return x1, x2, y1, y2
+
+
+def _draw_heatmap_cell(draw, trace, zrows, row, visual_row, col, ctx):
+    value = _number(zrows[row][col]) if col < len(zrows[row]) else None
+    color = _scale_color(trace.get("colorscale"), value,
+                         ctx["zmin"], ctx["zmax"])
+    x1, x2, y1, y2 = _heatmap_cell_geometry(ctx, visual_row, col)
+    draw.rectangle((x1, y1, x2, y2), fill=color)
+    text = _heatmap_cell_text(trace, row, col)
+    if text and ctx["cw"] > 18 and ctx["ch"] > 14:
+        font = ctx["font"]
+        label = _fit(draw, text, max(10, ctx["cw"] - 5), font)
+        draw.text((x1 + (ctx["cw"] - _text_width(draw, label, font)) / 2,
+                   y1 + (ctx["ch"] - 12) / 2), label,
+                  fill=_contrast_text(color), font=font)
+
+
+def _draw_heatmap_cells(draw, trace, zrows, cols, row_order, ctx):
+    for visual_row, source_row in enumerate(row_order):
+        for col in range(cols):
+            _draw_heatmap_cell(draw, trace, zrows, source_row, visual_row,
+                               col, ctx)
+
+
+def _draw_heatmap_labels(draw, xlabels, ylabels, row_order, cols,
+                         left, top, bottom, cw, ch, font):
+    xfont = _font(10)
+    label_every = max(1, math.ceil(cols / 18))
+    for col, label in enumerate(xlabels[:cols]):
+        if col % label_every:
+            continue
+        x = left + (col + 0.5) * cw
+        label = _fit(draw, label, min(80, max(24, cw * label_every - 4)), xfont)
+        _draw_centered_label(draw, label, x, bottom + 8, xfont)
+    for visual_row, source_row in enumerate(row_order):
+        label = ylabels[source_row] if source_row < len(ylabels) else str(source_row)
+        y = top + (visual_row + 0.5) * ch
+        _draw_right_aligned_wrapped_label(draw, label, left - 8, y, left - 16, font)
+
+
+def _draw_heatmap_scale(draw, trace, right, top, bottom, zmin, zmax):
+    bar_x = right + 22
+    bar_w = 14
+    height = max(1, int(bottom - top))
+    for offset in range(height + 1):
+        frac = offset / height
+        yy = bottom - offset
+        color = _scale_color(trace.get("colorscale"),
+                             zmin + frac * (zmax - zmin), zmin, zmax)
+        draw.line((bar_x, yy, bar_x + bar_w, yy), fill=color)
+    draw.rectangle((bar_x, top, bar_x + bar_w, bottom), outline="#9ca3af")
+    for tick in _ticks(zmin, zmax, 4):
+        yy = bottom - (tick - zmin) / (zmax - zmin) * (bottom - top)
+        draw.text((bar_x + bar_w + 5, yy - 6), _fmt(tick),
+                  fill="#4b5563", font=_font(10))
+
+
+def _heatmap_zrange(trace, finite):
+    zmin = _number(trace.get("zmin"))
+    zmax = _number(trace.get("zmax"))
+    if zmin is None:
+        zmin = min(finite) if finite else 0.0
+    if zmax is None:
+        zmax = max(finite) if finite else 1.0
+    if zmax == zmin:
+        zmax = zmin + 1.0
+    return zmin, zmax
+
+
 def _render_heatmap(_img, draw, trace, _layout, plot):
     left, right, top, bottom = plot
     zrows = trace.get("z") or []
@@ -653,16 +796,9 @@ def _render_heatmap(_img, draw, trace, _layout, plot):
     cols = max((len(row) for row in zrows), default=0)
     if not rows or not cols:
         return False
-    values = [_number(v) for row in zrows for v in row]
-    finite = [v for v in values if v is not None]
-    zmin = _number(trace.get("zmin"))
-    zmax = _number(trace.get("zmax"))
-    if zmin is None:
-        zmin = min(finite) if finite else 0.0
-    if zmax is None:
-        zmax = max(finite) if finite else 1.0
-    if zmax == zmin:
-        zmax = zmin + 1.0
+    finite = [v for v in (_number(value) for row in zrows for value in row)
+              if v is not None]
+    zmin, zmax = _heatmap_zrange(trace, finite)
     showscale = bool(trace.get("showscale", True))
     if showscale:
         right -= 78
@@ -672,56 +808,15 @@ def _render_heatmap(_img, draw, trace, _layout, plot):
     ch = (bottom - top) / rows
     font = _font(11)
     row_order = list(range(rows))[::-1]
-    for visual_ri, source_ri in enumerate(row_order):
-        ri = source_ri
-        for ci in range(cols):
-            value = _number(zrows[ri][ci]) if ci < len(zrows[ri]) else None
-            color = _scale_color(trace.get("colorscale"), value, zmin, zmax)
-            x1 = left + ci * cw + xgap / 2
-            x2 = left + (ci + 1) * cw - xgap / 2
-            y1 = top + visual_ri * ch + ygap / 2
-            y2 = top + (visual_ri + 1) * ch - ygap / 2
-            draw.rectangle((x1, y1, x2, y2), fill=color)
-            text_values = trace.get("text") or []
-            text = ""
-            if ri < len(text_values) and isinstance(text_values[ri], list) and ci < len(text_values[ri]):
-                text = str(text_values[ri][ci] or "")
-            if text and cw > 18 and ch > 14:
-                label = _fit(draw, text, max(10, cw - 5), font)
-                draw.text((x1 + (cw - _text_width(draw, label, font)) / 2,
-                           y1 + (ch - 12) / 2), label,
-                          fill=_contrast_text(color), font=font)
-    # Category labels.
-    xfont = _font(10)
-    label_every = max(1, math.ceil(cols / 18))
-    for ci, label in enumerate(xlabels[:cols]):
-        if ci % label_every:
-            continue
-        x = left + (ci + 0.5) * cw
-        label = _fit(draw, label, min(80, max(24, cw * label_every - 4)), xfont)
-        _draw_centered_label(draw, label, x, bottom + 8, xfont)
-    for visual_ri, source_ri in enumerate(row_order):
-        label = ylabels[source_ri] if source_ri < len(ylabels) else str(source_ri)
-        y = top + (visual_ri + 0.5) * ch
-        _draw_right_aligned_wrapped_label(
-            draw, label, left - 8, y, left - 16, font)
+    cell_ctx = {"left": left, "top": top, "cw": cw, "ch": ch,
+                "xgap": xgap, "ygap": ygap, "zmin": zmin,
+                "zmax": zmax, "font": font}
+    _draw_heatmap_cells(draw, trace, zrows, cols, row_order, cell_ctx)
+    _draw_heatmap_labels(draw, xlabels, ylabels, row_order, cols,
+                         left, top, bottom, cw, ch, font)
     draw.rectangle((left, top, right, bottom), outline="#9ca3af")
     if showscale:
-        bar_x = right + 22
-        bar_w = 14
-        height = max(1, int(bottom - top))
-        for offset in range(height + 1):
-            frac = offset / height
-            yy = bottom - offset
-            color = _scale_color(trace.get("colorscale"),
-                                 zmin + frac * (zmax - zmin), zmin, zmax)
-            draw.line((bar_x, yy, bar_x + bar_w, yy), fill=color)
-        draw.rectangle((bar_x, top, bar_x + bar_w, bottom), outline="#9ca3af")
-        for tick in _ticks(zmin, zmax, 4):
-            yy = bottom - (tick - zmin) / (zmax - zmin) * (bottom - top)
-            label = _fmt(tick)
-            draw.text((bar_x + bar_w + 5, yy - 6), label,
-                      fill="#4b5563", font=_font(10))
+        _draw_heatmap_scale(draw, trace, right, top, bottom, zmin, zmax)
     return True
 
 
@@ -791,93 +886,124 @@ def _render_box(_img, draw, traces, layout, plot):
         _draw_centered_label(draw, label, cx, bottom + 9, font)
     return True
 
-def render_figure_png(fig_json, key="chart"):
-    """Render one supported Plotly figure JSON document to PNG bytes."""
+def _figure_from_json(fig_json, key):
     try:
         figure = json.loads(fig_json) if isinstance(fig_json, str) else fig_json
     except (TypeError, ValueError) as exc:
         raise RuntimeError(f"{key}: invalid Plotly figure JSON") from exc
     if not isinstance(figure, dict):
         raise RuntimeError(f"{key}: Plotly figure is not an object")
-    traces = figure.get("data") or []
-    layout = figure.get("layout") or {}
-    if not traces:
-        img = _render_no_data(RENDER_WIDTH, RENDER_HEIGHT)
+    return figure
+
+
+def _validate_heatmap_data(zrows, key):
+    if not isinstance(zrows, (list, tuple)):
+        return
+    if len(zrows) > MAX_POINTS_PER_TRACE:
+        raise RuntimeError(f"{key}: too many points in trace")
+    cells = 0
+    for row in zrows:
+        if not isinstance(row, (list, tuple)):
+            raise RuntimeError(f"{key}: malformed heatmap data")
+        cells += len(row)
+        if len(row) > MAX_POINTS_PER_TRACE or cells > MAX_POINTS_PER_TRACE:
+            raise RuntimeError(f"{key}: too many points in trace")
+
+
+def _validate_trace_sizes(trace, key):
+    for field in ("x", "y"):
+        value = trace.get(field)
+        if isinstance(value, (list, tuple)) and len(value) > MAX_POINTS_PER_TRACE:
+            raise RuntimeError(f"{key}: too many points in trace")
+    _validate_heatmap_data(trace.get("z"), key)
+
+
+def _validate_traces(traces, key):
+    if len(traces) > MAX_TRACES:
+        raise RuntimeError(f"{key}: too many traces")
+    if any(not isinstance(trace, dict) for trace in traces):
+        raise RuntimeError(f"{key}: malformed Plotly trace")
+    kinds = {trace.get("type") for trace in traces}
+    if not kinds or not kinds <= {"bar", "scatter", "heatmap", "box"}:
+        unsupported = ", ".join(sorted(str(k or "unknown") for k in kinds))
+        raise RuntimeError(
+            f"{key}: unsupported Plotly trace type for server export: {unsupported}")
+    if len(kinds) != 1:
+        raise RuntimeError(f"{key}: mixed Plotly trace types are not supported")
+    for trace in traces:
+        _validate_trace_sizes(trace, key)
+
+
+def _figure_canvas(draw, layout, traces):
+    title = _layout_title(layout)
+    title_height = 34 if title else 12
+    if title:
+        draw.text((30, 14), _fit(draw, title, RENDER_WIDTH - 60, _font(20, True)),
+                  fill="#111827", font=_font(20, True))
+    legend_entries = []
+    if layout.get("showlegend", True):
+        legend_entries = [(str(t.get("name") or f"Series {i + 1}"),
+                           _trace_color(t, i)) for i, t in enumerate(traces)
+                          if t.get("type") != "heatmap" and t.get("showlegend", True)]
+    legend_height = _draw_legend(draw, legend_entries, RENDER_WIDTH, RENDER_HEIGHT)
+    top = title_height + 22
+    bottom = RENDER_HEIGHT - legend_height - 76
+    first = traces[0]
+    horizontal = first.get("type") == "bar" and first.get("orientation") == "h"
+    if horizontal or first.get("type") == "heatmap":
+        cats = [str(c) for c in (first.get("y") or [])]
+        font = _font(13)
+        needed = max([_text_width(draw, c, font) for c in cats] or [80])
+        left = min(330, max(86, needed + 30))
     else:
-        if len(traces) > MAX_TRACES:
-            raise RuntimeError(f"{key}: too many traces")
-        if any(not isinstance(trace, dict) for trace in traces):
-            raise RuntimeError(f"{key}: malformed Plotly trace")
-        kinds = {trace.get("type") for trace in traces}
-        if not kinds or not kinds <= {"bar", "scatter", "heatmap", "box"}:
-            unsupported = ", ".join(sorted(str(k or "unknown") for k in kinds))
-            raise RuntimeError(
-                f"{key}: unsupported Plotly trace type for server export: {unsupported}")
-        if len(kinds) != 1:
-            raise RuntimeError(f"{key}: mixed Plotly trace types are not supported")
-        for trace in traces:
-            for field in ("x", "y"):
-                value = trace.get(field)
-                if isinstance(value, (list, tuple)) and len(value) > MAX_POINTS_PER_TRACE:
-                    raise RuntimeError(f"{key}: too many points in trace")
-            zrows = trace.get("z")
-            if isinstance(zrows, (list, tuple)):
-                if len(zrows) > MAX_POINTS_PER_TRACE:
-                    raise RuntimeError(f"{key}: too many points in trace")
-                cells = 0
-                for row in zrows:
-                    if not isinstance(row, (list, tuple)):
-                        raise RuntimeError(f"{key}: malformed heatmap data")
-                    cells += len(row)
-                    if len(row) > MAX_POINTS_PER_TRACE or cells > MAX_POINTS_PER_TRACE:
-                        raise RuntimeError(f"{key}: too many points in trace")
-        img = Image.new("RGB", (RENDER_WIDTH, RENDER_HEIGHT), "white")
-        draw = ImageDraw.Draw(img)
-        title = _layout_title(layout)
-        title_height = 34 if title else 12
-        if title:
-            draw.text((30, 14), _fit(draw, title, RENDER_WIDTH - 60, _font(20, True)),
-                      fill="#111827", font=_font(20, True))
-        legend_entries = []
-        if layout.get("showlegend", True):
-            legend_entries = [(str(t.get("name") or f"Series {i + 1}"),
-                               _trace_color(t, i)) for i, t in enumerate(traces)
-                              if t.get("type") != "heatmap" and t.get("showlegend", True)]
-        legend_height = _draw_legend(draw, legend_entries, RENDER_WIDTH, RENDER_HEIGHT)
-        top = title_height + 22
-        bottom = RENDER_HEIGHT - legend_height - 76
-        first = traces[0]
-        horizontal = first.get("type") == "bar" and first.get("orientation") == "h"
-        if horizontal or first.get("type") == "heatmap":
-            cats = [str(c) for c in (first.get("y") or [])]
-            font = _font(13)
-            needed = max([_text_width(draw, c, font) for c in cats] or [80])
-            left = min(330, max(86, needed + 30))
-        else:
-            left = 88
-        right = RENDER_WIDTH - 34
-        plot = (left, right, top, bottom)
-        if first.get("type") == "bar":
-            rendered = _render_bars(img, draw, traces, layout, plot)
-        elif first.get("type") == "scatter":
-            rendered = _render_scatter(img, draw, traces, layout, plot)
-        elif first.get("type") == "heatmap":
-            if len(traces) != 1:
-                raise RuntimeError(f"{key}: heatmap export supports exactly one trace")
-            rendered = _render_heatmap(img, draw, traces[0], layout, plot)
-        else:
-            rendered = _render_box(img, draw, traces, layout, plot)
-        if not rendered:
-            img = _render_no_data(RENDER_WIDTH, RENDER_HEIGHT)
-        else:
-            xtitle = _axis_title(layout, "xaxis")
-            ytitle = _axis_title(layout, "yaxis")
-            if xtitle:
-                font = _font(15, True)
-                draw.text(((RENDER_WIDTH - _text_width(draw, xtitle, font)) / 2,
-                           bottom + 34), xtitle,
-                          fill="#4b5563", font=font)
-            _draw_rotated_ytitle(img, ytitle, 12, (top + bottom) / 2, _font(15, True))
+        left = 88
+    return (left, RENDER_WIDTH - 34, top, bottom)
+
+
+def _render_supported_traces(img, draw, traces, layout, plot, key):
+    first_type = traces[0].get("type")
+    if first_type == "bar":
+        return _render_bars(img, draw, traces, layout, plot)
+    if first_type == "scatter":
+        return _render_scatter(img, draw, traces, layout, plot)
+    if first_type == "heatmap":
+        if len(traces) != 1:
+            raise RuntimeError(f"{key}: heatmap export supports exactly one trace")
+        return _render_heatmap(img, draw, traces[0], layout, plot)
+    return _render_box(img, draw, traces, layout, plot)
+
+
+def _draw_axis_titles(img, draw, layout, plot):
+    _left, _right, top, bottom = plot
+    xtitle = _axis_title(layout, "xaxis")
+    ytitle = _axis_title(layout, "yaxis")
+    if xtitle:
+        font = _font(15, True)
+        draw.text(((RENDER_WIDTH - _text_width(draw, xtitle, font)) / 2,
+                   bottom + 34), xtitle,
+                  fill="#4b5563", font=font)
+    _draw_rotated_ytitle(img, ytitle, 12, (top + bottom) / 2, _font(15, True))
+
+
+def _render_figure_image(traces, layout, key):
+    if not traces:
+        return _render_no_data(RENDER_WIDTH, RENDER_HEIGHT)
+    _validate_traces(traces, key)
+    img = Image.new("RGB", (RENDER_WIDTH, RENDER_HEIGHT), "white")
+    draw = ImageDraw.Draw(img)
+    plot = _figure_canvas(draw, layout, traces)
+    rendered = _render_supported_traces(img, draw, traces, layout, plot, key)
+    if not rendered:
+        return _render_no_data(RENDER_WIDTH, RENDER_HEIGHT)
+    _draw_axis_titles(img, draw, layout, plot)
+    return img
+
+
+def render_figure_png(fig_json, key="chart"):
+    """Render one supported Plotly figure JSON document to PNG bytes."""
+    figure = _figure_from_json(fig_json, key)
+    img = _render_figure_image(
+        figure.get("data") or [], figure.get("layout") or {}, key)
     out = io.BytesIO()
     img.save(out, format="PNG", optimize=True)
     return out.getvalue()

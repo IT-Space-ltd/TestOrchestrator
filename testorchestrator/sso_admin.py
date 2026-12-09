@@ -97,6 +97,165 @@ def create():
     return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
 
 
+def _edit_redirect(p):
+    return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
+
+
+def _validate_issuer_preset(p):
+    import re as _re
+    issuer = request.form.get("issuer", "").strip()
+    pattern = PRESETS[p.preset]["pattern"]
+    if pattern and issuer and not _re.match(pattern, issuer):
+        flash(f"issuer does not match the {p.preset} preset shape — "
+              f"expected: {PRESETS[p.preset]['hint']}", "error")
+        return False
+    return True
+
+
+def _validate_secret_name(value, message):
+    if value and value not in _secrets_names():
+        flash(message, "error")
+        return False
+    return True
+
+
+def _apply_common_fields(p):
+    p.issuer = request.form.get("issuer", "").strip()
+    p.client_id = request.form.get("client_id", "").strip()
+    p.preset = request.form.get("preset", "generic").strip()
+    if p.preset not in PRESETS:
+        p.preset = "generic"
+    if not _validate_issuer_preset(p):
+        return False
+    secret_ref = request.form.get("secret_ref", "").strip()
+    if not _validate_secret_name(
+            secret_ref,
+            f"no credential named {secret_ref!r} — store it under "
+            "System → Credentials first; the client secret is never "
+            "saved here directly"):
+        return False
+    p.secret_ref = secret_ref
+    return True
+
+
+def _apply_directory_fields(p):
+    dir_type = request.form.get("directory_type", "").strip()
+    allowed_dir_types = {"", "scim"} | ({"ldap"} if p.type == "ldap" else set())
+    if dir_type not in allowed_dir_types:
+        flash(f"unknown directory type {dir_type!r}", "error")
+        return False
+    p.directory_type = dir_type
+    p.directory_url = request.form.get("directory_url", "").strip()
+    dir_secret = request.form.get("directory_secret_ref", "").strip()
+    if not _validate_secret_name(
+            dir_secret,
+            f"no credential named {dir_secret!r} — store the SCIM "
+            "bearer token under System → Credentials first"):
+        return False
+    p.directory_secret_ref = dir_secret
+    p.directory_subject_attr = (
+        request.form.get("directory_subject_attr", "").strip() or "externalId")
+    if dir_type == "scim" and (not p.directory_url or not dir_secret):
+        flash("a SCIM directory connection needs both the base URL and "
+              "the bearer-token credential — saved as incomplete; user "
+              "discovery stays unavailable until both are set", "error")
+    return True
+
+
+def _ldap_correlation_change_allowed(p, new_subject_attr):
+    correlation_changed = (p.directory_subject_attr or "") != new_subject_attr
+    if not correlation_changed:
+        return True
+    from .sso import ExternalIdentity
+    issuer = p.issuer or p.ldap_server_url
+    bound = ExternalIdentity.query.filter_by(issuer=issuer).count()
+    if bound and request.form.get("acknowledge_correlation_change") != "yes":
+        flash(
+            f"refusing to change the subject attribute: {bound} "
+            "identity binding(s) exist for this provider. Changing "
+            "correlation would strand them and duplicate accounts "
+            "at next login. Tick the acknowledgment checkbox only "
+            "after reviewing every binding.", "error")
+        return False
+    return True
+
+
+def _apply_ldap_fields(p):
+    if p.directory_type == "ldap":
+        # LDAP discovery deliberately reuses the already-configured login
+        # connection and service credential; the SCIM URL/token fields are
+        # not a second LDAP configuration.
+        p.directory_url = request.form.get("ldap_server_url", "").strip()
+        p.directory_secret_ref = p.secret_ref
+    new_subject_attr = (
+        request.form.get("directory_subject_attr", "").strip() or "objectGUID")
+    if not _ldap_correlation_change_allowed(p, new_subject_attr):
+        return False
+    p.ldap_server_url = request.form.get("ldap_server_url", "").strip()
+    p.ldap_base_dn = request.form.get("ldap_base_dn", "").strip()
+    p.ldap_bind_dn = request.form.get("ldap_bind_dn", "").strip()
+    p.ldap_user_attr = (request.form.get("ldap_user_attr", "").strip()
+                        or "sAMAccountName")
+    p.ldap_starttls = request.form.get("ldap_starttls") == "yes"
+    # the issuer defaults to the server URL — the stable identity namespace
+    # shared by import and login.
+    if not p.issuer:
+        p.issuer = p.ldap_server_url
+    return True
+
+
+def _valid_saml_certificate(cert):
+    if not cert:
+        return True
+    if "BEGIN CERTIFICATE" not in cert:
+        flash("the IdP signing certificate must be PEM-encoded "
+              "(-----BEGIN CERTIFICATE-----) — paste the public "
+              "certificate, never a private key", "error")
+        return False
+    # the certificate must actually parse — a malformed PEM stored here
+    # would surface only as an unexplained 401 at login time.
+    from cryptography import x509 as _x509
+    try:
+        _x509.load_pem_x509_certificate(cert.encode())
+    except Exception:
+        flash("the IdP signing certificate does not parse as a "
+              "valid PEM x509 certificate — check for missing or "
+              "blank lines in the pasted text", "error")
+        return False
+    if "PRIVATE KEY" in cert:
+        flash("private key material must never be stored here — the "
+              "IdP signing certificate is public information; paste "
+              "the certificate only", "error")
+        return False
+    return True
+
+
+def _apply_saml_fields(p):
+    p.saml_idp_sso_url = request.form.get("saml_idp_sso_url", "").strip()
+    p.saml_sp_entity_id = request.form.get("saml_sp_entity_id", "").strip()
+    cert = request.form.get("saml_idp_cert_pem", "").strip()
+    if not _valid_saml_certificate(cert):
+        return False
+    p.saml_idp_cert_pem = cert
+    if not p.issuer:
+        p.issuer = p.saml_sp_entity_id
+    return True
+
+
+def _save_provider_form(p):
+    if not _apply_common_fields(p):
+        return False
+    if not _apply_directory_fields(p):
+        return False
+    if p.type == "ldap" and not _apply_ldap_fields(p):
+        return False
+    if p.type == "saml" and not _apply_saml_fields(p):
+        return False
+    db.session.commit()
+    flash("provider configuration saved", "success")
+    return True
+
+
 @sso_admin_bp.route("/<provider_id>", methods=["GET", "POST"])
 @role_required(Role.ADMIN)
 def edit(provider_id):
@@ -105,108 +264,7 @@ def edit(provider_id):
         flash(UNKNOWN_PROVIDER, "error")
         return redirect(url_for(SSO_ADMIN_PROVIDERS))
     if request.method == "POST":
-        p.issuer = request.form.get("issuer", "").strip()
-        p.client_id = request.form.get("client_id", "").strip()
-        p.preset = request.form.get("preset", "generic").strip()
-        if p.preset not in PRESETS:
-            p.preset = "generic"
-        issuer = request.form.get("issuer", "").strip()
-        import re as _re
-        pat = PRESETS[p.preset]["pattern"]
-        if pat and issuer and not _re.match(pat, issuer):
-            flash(f"issuer does not match the {p.preset} preset shape — "
-                  f"expected: {PRESETS[p.preset]['hint']}", "error")
-            return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
-        secret_ref = request.form.get("secret_ref", "").strip()
-        if secret_ref and secret_ref not in _secrets_names():
-            flash(f"no credential named {secret_ref!r} — store it under "
-                  "System → Credentials first; the client secret is never "
-                  "saved here directly", "error")
-            return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
-        p.secret_ref = secret_ref
-        dir_type = request.form.get("directory_type", "").strip()
-        allowed_dir_types = {"", "scim"} | ({"ldap"} if p.type == "ldap" else set())
-        if dir_type not in allowed_dir_types:
-            flash(f"unknown directory type {dir_type!r}", "error")
-            return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
-        p.directory_type = dir_type
-        p.directory_url = request.form.get("directory_url", "").strip()
-        dir_secret = request.form.get("directory_secret_ref", "").strip()
-        if dir_secret and dir_secret not in _secrets_names():
-            flash(f"no credential named {dir_secret!r} — store the SCIM "
-                  "bearer token under System → Credentials first", "error")
-            return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
-        p.directory_secret_ref = dir_secret
-        p.directory_subject_attr = (
-            request.form.get("directory_subject_attr", "").strip() or "externalId")
-        if dir_type == "scim" and (not p.directory_url or not dir_secret):
-            flash("a SCIM directory connection needs both the base URL and "
-                  "the bearer-token credential — saved as incomplete; user "
-                  "discovery stays unavailable until both are set", "error")
-        if p.type == "ldap":
-            if dir_type == "ldap":
-                # LDAP discovery deliberately reuses the already-configured
-                # login connection and service credential; the SCIM URL/token
-                # fields are not a second LDAP configuration.
-                p.directory_url = request.form.get("ldap_server_url", "").strip()
-                p.directory_secret_ref = secret_ref
-            new_subject_attr = (
-                request.form.get("directory_subject_attr", "").strip() or "objectGUID")
-            correlation_changed = (
-                (p.directory_subject_attr or "") != new_subject_attr)
-            if correlation_changed:
-                from .sso import ExternalIdentity
-                issuer = p.issuer or p.ldap_server_url
-                bound = ExternalIdentity.query.filter_by(issuer=issuer).count()
-                if bound and request.form.get("acknowledge_correlation_change") != "yes":
-                    flash(
-                        f"refusing to change the subject attribute: {bound} "
-                        "identity binding(s) exist for this provider. Changing "
-                        "correlation would strand them and duplicate accounts "
-                        "at next login. Tick the acknowledgment checkbox only "
-                        "after reviewing every binding.", "error")
-                    return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
-            p.ldap_server_url = request.form.get("ldap_server_url", "").strip()
-            p.ldap_base_dn = request.form.get("ldap_base_dn", "").strip()
-            p.ldap_bind_dn = request.form.get("ldap_bind_dn", "").strip()
-            p.ldap_user_attr = (request.form.get("ldap_user_attr", "").strip()
-                                or "sAMAccountName")
-            p.ldap_starttls = request.form.get("ldap_starttls") == "yes"
-            # the issuer defaults to the server URL — the stable identity
-            # namespace shared by import and login.
-            if not p.issuer:
-                p.issuer = p.ldap_server_url
-        if p.type == "saml":
-            p.saml_idp_sso_url = request.form.get("saml_idp_sso_url", "").strip()
-            p.saml_sp_entity_id = request.form.get("saml_sp_entity_id", "").strip()
-            cert = request.form.get("saml_idp_cert_pem", "").strip()
-            if cert and "BEGIN CERTIFICATE" not in cert:
-                flash("the IdP signing certificate must be PEM-encoded "
-                      "(-----BEGIN CERTIFICATE-----) — paste the public "
-                      "certificate, never a private key", "error")
-                return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
-            if cert:
-                # the certificate must actually parse — a malformed PEM
-                # stored here would surface only as an unexplained 401 at
-                # login time. Validate at configuration time instead.
-                from cryptography import x509 as _x509
-                try:
-                    _x509.load_pem_x509_certificate(cert.encode())
-                except Exception:
-                    flash("the IdP signing certificate does not parse as a "
-                          "valid PEM x509 certificate — check for missing or "
-                          "blank lines in the pasted text", "error")
-                    return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
-            if cert and "PRIVATE KEY" in cert:
-                flash("private key material must never be stored here — the "
-                      "IdP signing certificate is public information; paste "
-                      "the certificate only", "error")
-                return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
-            p.saml_idp_cert_pem = cert
-            if p.type == "saml" and not p.issuer:
-                p.issuer = p.saml_sp_entity_id
-        db.session.commit()
-        flash("provider configuration saved", "success")
+        _save_provider_form(p)
         return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
     try:
         mapping = json.loads(p.mapping_json or "{}")
@@ -220,6 +278,30 @@ def edit(provider_id):
         enforce=get_enforce_sso())
 
 
+def _missing_fields(fields):
+    return [label for value, label in fields if not value]
+
+
+def _missing_provider_requirements(p):
+    if p.type == "ldap":
+        return _missing_fields([
+            (p.ldap_server_url, "LDAP server URL"),
+            (p.ldap_base_dn, "base DN"),
+            (p.secret_ref, "service-account credential reference"),
+        ])
+    if p.type == "saml":
+        return _missing_fields([
+            (p.saml_idp_sso_url, "IdP single-sign-on URL"),
+            (p.saml_sp_entity_id, "SP entity id"),
+            (p.saml_idp_cert_pem, "IdP signing certificate"),
+        ])
+    return _missing_fields([
+        (p.issuer, "issuer URL"),
+        (p.client_id, "client id"),
+        (p.secret_ref, "client-secret credential reference"),
+    ])
+
+
 @sso_admin_bp.route("/<provider_id>/toggle", methods=["POST"])
 @role_required(Role.ADMIN)
 def toggle(provider_id):
@@ -228,28 +310,7 @@ def toggle(provider_id):
         flash(UNKNOWN_PROVIDER, "error")
         return redirect(url_for(SSO_ADMIN_PROVIDERS))
     if not p.enabled:
-        missing = []
-        if p.type == "ldap":
-            if not p.ldap_server_url:
-                missing.append("LDAP server URL")
-            if not p.ldap_base_dn:
-                missing.append("base DN")
-            if not p.secret_ref:
-                missing.append("service-account credential reference")
-        elif p.type == "saml":
-            if not p.saml_idp_sso_url:
-                missing.append("IdP single-sign-on URL")
-            if not p.saml_sp_entity_id:
-                missing.append("SP entity id")
-            if not p.saml_idp_cert_pem:
-                missing.append("IdP signing certificate")
-        else:
-            if not p.issuer:
-                missing.append("issuer URL")
-            if not p.client_id:
-                missing.append("client id")
-            if not p.secret_ref:
-                missing.append("client-secret credential reference")
+        missing = _missing_provider_requirements(p)
         if missing:
             flash("cannot enable — missing: " + ", ".join(missing), "error")
             return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))

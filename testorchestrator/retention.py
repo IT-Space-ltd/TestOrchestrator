@@ -159,6 +159,57 @@ def _expire_artifact(a) -> bool:
     return True
 
 
+def _expire_execution_artifacts(ex, out):
+    for artifact in ex.artifacts:
+        if artifact.storage_state == "uploading":
+            out["skipped_inflight"] += 1
+            continue
+        if artifact.storage_state not in DELETABLE_STATES \
+                or not artifact.storage_ref:
+            continue
+        try:
+            _expire_artifact(artifact)
+            out["artifacts_expired"] += 1
+        except Exception:                        # noqa: BLE001
+            out["artifact_errors"] += 1
+
+
+def _delete_remaining_artifact_files(ex, out):
+    for artifact in ex.artifacts:
+        if not artifact.storage_ref:
+            continue
+        try:
+            store = db.session.get(ArtifactStore, artifact.store_id) \
+                if artifact.store_id else None
+            if store is not None:
+                backend_for(store).delete(artifact.storage_ref)
+        except Exception:                        # noqa: BLE001
+            out["artifact_errors"] += 1
+
+
+def _remove_execution_metadata(ex, out):
+    # Metadata expiry removes the execution — its remaining durable files
+    # go with it (same deadline domain applied: a summary cannot outlive
+    # its own evidence rows' row).
+    _delete_remaining_artifact_files(ex, out)
+    for child in ex.children:
+        child.parent_id = None
+    db.session.delete(ex)   # cascades results/artifacts/reservations rows
+    out["executions_removed"] += 1
+
+
+def _sweep_execution(ex, now, out):
+    p = db.session.get(Project, ex.project_id)
+    pol = effective_policy(p)
+    fin = ex.finished_at.replace(tzinfo=timezone.utc)
+    a_days = pol.get("artifact_days") or 0
+    if a_days > 0 and fin < now - timedelta(days=a_days):
+        _expire_execution_artifacts(ex, out)
+    m_days = pol.get("metadata_days") or 0
+    if m_days > 0 and fin < now - timedelta(days=m_days):
+        _remove_execution_metadata(ex, out)
+
+
 def sweep(project_id=None, actor="system") -> dict:
     """Authorized, audited retention pass. Per-file errors are
     isolated — a partial failure reports counts and leaves the row
@@ -167,43 +218,7 @@ def sweep(project_id=None, actor="system") -> dict:
     out = {"artifacts_expired": 0, "artifact_errors": 0,
            "executions_removed": 0, "skipped_inflight": 0}
     for ex in _eligible_executions(project_id):
-        p = db.session.get(Project, ex.project_id)
-        pol = effective_policy(p)
-        a_days = pol.get("artifact_days") or 0
-        m_days = pol.get("metadata_days") or 0
-        fin = ex.finished_at.replace(tzinfo=timezone.utc)
-        if a_days > 0 and fin < now - timedelta(days=a_days):
-            for a in ex.artifacts:
-                if a.storage_state == "uploading":
-                    out["skipped_inflight"] += 1
-                    continue
-                if a.storage_state not in DELETABLE_STATES \
-                        or not a.storage_ref:
-                    continue
-                try:
-                    _expire_artifact(a)
-                    out["artifacts_expired"] += 1
-                except Exception:                        # noqa: BLE001
-                    out["artifact_errors"] += 1
-        if m_days > 0 and fin < now - timedelta(days=m_days):
-            # Metadata expiry removes the execution — its remaining
-            # durable files go with it (same deadline domain applied:
-            # a summary cannot outlive its own evidence rows' row).
-            for a in ex.artifacts:
-                if a.storage_ref:
-                    try:
-                        st = db.session.get(
-                            ArtifactStore, a.store_id) \
-                            if a.store_id else None
-                        if st is not None:
-                            backend_for(st).delete(a.storage_ref)
-                    except Exception:                    # noqa: BLE001
-                        out["artifact_errors"] += 1
-            for child in ex.children:
-                child.parent_id = None
-            db.session.delete(ex)   # cascades results/artifacts/
-                                    # reservations rows
-            out["executions_removed"] += 1
+        _sweep_execution(ex, now, out)
     db.session.commit()
     from .models import record_audit
     record_audit(actor, "retention.sweep",

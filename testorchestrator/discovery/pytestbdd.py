@@ -32,6 +32,75 @@ def _resolve(feat_arg: str, test_rel: str) -> str:
     return posixpath.normpath(posixpath.join(base_dir, feat_arg))
 
 
+def _call_name(call):
+    return ast.unparse(call.func) if hasattr(ast, "unparse") else ""
+
+
+def _scenario_binding(call, fn_name, rel, bound):
+    args = [_lit(a) for a in call.args]
+    feature = next((a for a in args
+                    if isinstance(a, str) and
+                    a.endswith(FEATURE_FILE_SUFFIX)), None)
+    scenario = next((a for a in args
+                     if isinstance(a, str) and
+                     not a.endswith(FEATURE_FILE_SUFFIX)), None)
+    if feature and scenario:
+        bound[(_resolve(feature, rel), scenario)] = \
+            nodeid_for(rel, [fn_name])
+        return False
+    return True
+
+
+def _wildcard_binding(call, fn_name, rel, wildcard):
+    feature = _lit(call.args[0]) if call.args else None
+    if not isinstance(feature, str):
+        return True
+    # may name a dir (all features under it) or a single .feature —
+    # resolved in parse()
+    wildcard.setdefault(_resolve(feature, rel), []).append(
+        nodeid_for(rel, [fn_name]))
+    return False
+
+
+def _handle_binding_call(call, fn_name, rel, bound, wildcard):
+    if not isinstance(call, ast.Call):
+        return 0
+    name = _call_name(call)
+    if name.endswith("scenario") and not name.endswith("scenarios"):
+        return int(_scenario_binding(call, fn_name, rel, bound))
+    if name.endswith("scenarios"):
+        return int(_wildcard_binding(call, fn_name, rel, wildcard))
+    return 0
+
+
+def _binding_calls_in_node(node):
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        for decorator in node.decorator_list:
+            yield decorator, node.name
+    elif isinstance(node, (ast.Expr, ast.Assign)):
+        value = node.value
+        if isinstance(value, ast.Call):
+            yield value, ""
+
+
+def _collect_file_bindings(rel, base, res, bound, wildcard):
+    path = base / rel
+    text = read_text_bounded(path, res.warnings, rel)
+    if text is None:
+        return 0
+    try:
+        tree = ast.parse(text, filename=rel)
+    except SyntaxError as exc:
+        res.warnings.append(f"{rel}: syntax error ({exc})")
+        return 0
+    dynamic_calls = 0
+    for node in ast.walk(tree):
+        for call, fn_name in _binding_calls_in_node(node):
+            dynamic_calls += _handle_binding_call(
+                call, fn_name, rel, bound, wildcard)
+    return dynamic_calls
+
+
 def _collect_bindings(py_files, base, res):
     """Return {(feature_rel, scenario_name): nodeid} plus counts of
     wildcard `scenarios(...)` binds (those mark the feature file's
@@ -40,58 +109,91 @@ def _collect_bindings(py_files, base, res):
     wildcard = {}
     dynamic_calls = 0
     for rel in py_files:
-        p = base / rel
-        text = read_text_bounded(p, res.warnings, rel)
-        if text is None:
-            continue
-        try:
-            tree = ast.parse(text, filename=rel)
-        except SyntaxError as exc:
-            res.warnings.append(f"{rel}: syntax error ({exc})")
-            continue
-        def _handle_call(d, fn_name):
-            nonlocal dynamic_calls
-            if not isinstance(d, ast.Call):
-                return
-            name = ast.unparse(d.func) if hasattr(
-                ast, "unparse") else ""
-            if name.endswith("scenario") and \
-                    not name.endswith("scenarios"):
-                args = [_lit(a) for a in d.args]
-                feat = next((a for a in args
-                             if isinstance(a, str) and
-                             a.endswith(FEATURE_FILE_SUFFIX)), None)
-                scen = next((a for a in args
-                             if isinstance(a, str) and
-                             not a.endswith(FEATURE_FILE_SUFFIX)), None)
-                if feat and scen:
-                    bound[(_resolve(feat, rel), scen)] = \
-                        nodeid_for(rel, [fn_name])
-                else:
-                    dynamic_calls += 1
-            elif name.endswith("scenarios"):
-                feat = _lit(d.args[0]) if d.args else None
-                if isinstance(feat, str):
-                    # may name a dir (all features under it) or
-                    # a single .feature — resolved in parse()
-                    wildcard.setdefault(
-                        _resolve(feat, rel), []).append(
-                        nodeid_for(rel, [fn_name]))
-                else:
-                    dynamic_calls += 1
-
-        for fn in ast.walk(tree):
-            if isinstance(fn, (ast.FunctionDef,
-                               ast.AsyncFunctionDef)):
-                for d in fn.decorator_list:
-                    _handle_call(d, fn.name)
-            # module-level `scenarios("dir")` is an Expr/Assign
-            # call, not a decorator — same literal handling.
-            elif isinstance(fn, (ast.Expr, ast.Assign)):
-                val = fn.value
-                if isinstance(val, ast.Call):
-                    _handle_call(val, "")
+        dynamic_calls += _collect_file_bindings(
+            rel, base, res, bound, wildcard)
     return bound, wildcard, dynamic_calls
+
+
+def _scan_bdd_roots(base, feat_roots, test_roots, exc, res):
+    features, py_files = [], []
+    for root in feat_roots + test_roots:
+        rd = base / root
+        if not rd.is_dir():
+            res.warnings.append(f"root {root!r} not found")
+            continue
+        for path in iter_files(rd, base, res.warnings):
+            rel = rel_posix(path, base)
+            if exc and glob_match(rel, exc):
+                continue
+            if path.suffix == FEATURE_FILE_SUFFIX and root in feat_roots:
+                features.append((rel, path))
+            elif path.suffix == ".py":
+                py_files.append(rel)
+    return features, py_files
+
+
+def _wildcard_hit(rel, wildcard):
+    return rel in wildcard or any(
+        rel.startswith(w.rstrip("/") + "/")
+        for w in wildcard if not w.endswith(FEATURE_FILE_SUFFIX))
+
+
+def _scenario_items(feat, rel, parent_name, bound, wildcard, res):
+    items = []
+    exact_node_ids = []
+    for scenario in feat["scenarios"]:
+        node_id = bound.get((rel, scenario["name"]))
+        warning = ""
+        if node_id is None and _wildcard_hit(rel, wildcard):
+            # scenarios() generates test_<slug> node IDs — the exact
+            # selector is not statically derivable
+            warning = ("bound via scenarios() — generated node IDs "
+                       "require native collection to select")
+            res.needs_native = True
+        elif node_id is None:
+            warning = ("no @scenario/scenarios binding found — "
+                       "native collection required")
+            res.needs_native = True
+        if node_id:
+            exact_node_ids.append(node_id)
+        items.append(Item(
+            kind="scenario", path=rel, name=scenario["name"],
+            parent=parent_name,
+            node_id=node_id or "",
+            granularity="scenario", selectable=bool(node_id),
+            tags=",".join(scenario["tags"]), warnings=warning))
+    return items, exact_node_ids
+
+
+def _suite_selectability(feat, exact_node_ids):
+    if exact_node_ids:
+        return True, ""
+    if feat["scenarios"]:
+        return False, (
+            "no exact @scenario binding for any scenario — "
+            "feature-level selection cannot resolve node IDs; "
+            "bind scenarios with @scenario(feature, name) or "
+            "use native collection")
+    return False, "feature has no scenarios"
+
+
+def _process_feature(rel, path, base, bound, wildcard, res):
+    text = read_text_bounded(path, res.warnings, rel)
+    if text is None:
+        return
+    feat = gherkin.parse_feature(text, rel)
+    res.warnings += feat["warnings"]
+    parent_name = feat["title"] or path.stem
+    scenario_items, exact_node_ids = _scenario_items(
+        feat, rel, parent_name, bound, wildcard, res)
+    selectable, suite_warning = _suite_selectability(feat, exact_node_ids)
+    res.items.append(Item(
+        kind="suite", path=rel, name=parent_name,
+        parent=str(path.parent.relative_to(base)),
+        node_id=rel, granularity="file",
+        selectable=selectable,
+        tags=",".join(feat["tags"]), warnings=suite_warning))
+    res.items.extend(scenario_items)
 
 
 def parse(ctx) -> Result:
@@ -100,90 +202,21 @@ def parse(ctx) -> Result:
     feat_roots = ctx.fp.feature_roots() or ["features"]
     test_roots = ctx.fp.test_roots() or ["tests"]
     res.effective["feature_roots"] = setting(
-        feat_roots, "override" if ctx.fp.feature_roots() else
-        "default")
+        feat_roots, "override" if ctx.fp.feature_roots() else "default")
     res.effective["test_roots"] = setting(
         test_roots, "override" if ctx.fp.test_roots() else "default")
     exc = ctx.fp.exclude()
 
-    feats, py_files = [], []
-    for root in feat_roots + test_roots:
-        rd = base / root
-        if not rd.is_dir():
-            res.warnings.append(f"root {root!r} not found")
-            continue
-        for p in iter_files(rd, base, res.warnings):
-            rel = rel_posix(p, base)
-            if exc and glob_match(rel, exc):
-                continue
-            if p.suffix == FEATURE_FILE_SUFFIX and root in feat_roots:
-                feats.append((rel, p))
-            elif p.suffix == ".py":
-                py_files.append(rel)
-
-    bound, wildcard, dyn = _collect_bindings(py_files, base, res)
-    if dyn:
+    features, py_files = _scan_bdd_roots(
+        base, feat_roots, test_roots, exc, res)
+    bound, wildcard, dynamic = _collect_bindings(py_files, base, res)
+    if dynamic:
         res.warnings.append(
-            f"{dyn} non-literal @scenario/scenarios call(s) — "
+            f"{dynamic} non-literal @scenario/scenarios call(s) — "
             "dynamic bindings unresolved statically")
         res.needs_native = True
-
-    for rel, p in feats:
-        text = read_text_bounded(p, res.warnings, rel)
-        if text is None:
-            continue
-        feat = gherkin.parse_feature(text, rel)
-        res.warnings += feat["warnings"]
-        # Resolve per-scenario bindings first: the feature's suite
-        # item is executable only through the exact node IDs of its
-        # bound scenarios — pytest never collects a bare .feature
-        # positional (ISS-026), so a feature with no exact binding
-        # is marked not selectable with the reason.
-        scen_items = []
-        exact_nids = []
-        for s in feat["scenarios"]:
-            nid = bound.get((rel, s["name"]))
-            warn = ""
-            wild_hit = rel in wildcard or any(
-                rel.startswith(w.rstrip("/") + "/")
-                for w in wildcard if not w.endswith(FEATURE_FILE_SUFFIX))
-            if nid is None and wild_hit:
-                # scenarios() generates test_<slug> node IDs — the
-                # exact selector is not statically derivable
-                warn = ("bound via scenarios() — generated node IDs "
-                        "require native collection to select")
-                res.needs_native = True
-            elif nid is None:
-                warn = ("no @scenario/scenarios binding found — "
-                        "native collection required")
-                res.needs_native = True
-            if nid:
-                exact_nids.append(nid)
-            scen_items.append(Item(
-                kind="scenario", path=rel, name=s["name"],
-                parent=feat["title"] or p.stem,
-                node_id=nid or "",
-                granularity="scenario", selectable=bool(nid),
-                tags=",".join(s["tags"]), warnings=warn))
-        suite_warn = ""
-        suite_selectable = True
-        if not exact_nids:
-            suite_selectable = False
-            if feat["scenarios"]:
-                suite_warn = (
-                    "no exact @scenario binding for any scenario — "
-                    "feature-level selection cannot resolve node IDs; "
-                    "bind scenarios with @scenario(feature, name) or "
-                    "use native collection")
-            else:
-                suite_warn = "feature has no scenarios"
-        res.items.append(Item(
-            kind="suite", path=rel, name=feat["title"] or p.stem,
-            parent=str(p.parent.relative_to(base)),
-            node_id=rel, granularity="file",
-            selectable=suite_selectable,
-            tags=",".join(feat["tags"]), warnings=suite_warn))
-        res.items.extend(scen_items)
-    if not feats:
+    for rel, path in features:
+        _process_feature(rel, path, base, bound, wildcard, res)
+    if not features:
         res.warnings.append("no .feature files under feature roots")
     return res
