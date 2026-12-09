@@ -51,7 +51,7 @@ def test_collect_without_collector_refused_early():
 def test_lockfile_refusal_message_present():
     import inspect
     from testorchestrator import dispatch
-    src = inspect.getsource(dispatch._submit_buildbot_inner)
+    src = inspect.getsource(dispatch._validate_node_lockfile)
     assert "package-lock.json" in src
     assert "deps_prepare=false" in src
 
@@ -60,7 +60,7 @@ def test_prepare_default_on_explicit_off():
     """Contract: deps_prepare defaults on; explicit false disables."""
     import inspect
     from testorchestrator import dispatch
-    src = inspect.getsource(dispatch._submit_buildbot_inner)
+    src = inspect.getsource(dispatch._submit_node_buildbot)
     assert 'rc.get("deps_prepare", True)' in src
 
 
@@ -74,7 +74,7 @@ def test_role_gate_source_present():
 def test_audit_event_wired():
     import inspect
     from testorchestrator import dispatch
-    src = inspect.getsource(dispatch._submit_buildbot_inner)
+    src = inspect.getsource(dispatch._audit_node_lockfile)
     assert "execution.deps_prepare" in src
     assert "sha256:" in src
 
@@ -130,9 +130,10 @@ def test_native_collect_prepare_allowed_with_lockfile(tmp_path):
     excluded for native_collect anymore; lockfile refusal applies."""
     import inspect
     from testorchestrator import dispatch
-    src = inspect.getsource(dispatch._submit_buildbot_inner)
+    src = inspect.getsource(dispatch._submit_node_buildbot)
     # the deps_on condition must not exclude native_collect
     assert '(not rc.get("native_collect"))' not in src
+    assert "deps_on" in src
 
 
 def test_collect_refusal_covers_every_collectorless_framework():
@@ -196,10 +197,11 @@ def test_deps_off_collect_fails_clearly_not_silently():
     message (vendored node_modules excepted) — never silently skip."""
     import inspect
     from testorchestrator import dispatch
-    src = inspect.getsource(dispatch._submit_buildbot_inner)
+    src = inspect.getsource(dispatch._validate_node_dependencies)
     assert 'rc.get("native_collect") and not deps_on' in src
-    assert "never skips dependency installation silently" in src
-    assert "node_modules" in src   # vendored escape documented
+    refusal = inspect.getsource(dispatch._validate_node_deps_off_collect)
+    assert "never skips dependency installation silently" in refusal
+    assert "node_modules" in refusal   # vendored escape documented
 
 
 def test_native_collect_is_admin_action_only():

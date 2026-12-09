@@ -21,6 +21,7 @@ import threading
 import time
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 from flask import current_app
 
@@ -3511,6 +3512,1077 @@ def _fp_project_root(rc: dict, st: dict) -> str:
     return (fp.project_root or "").strip("/")
 
 
+def _submit_buildbot_spec(ctx, spec, builder: str,
+                          audit_detail: str = "") -> None:
+    ex = ctx.ex
+    brid = ctx.adapter.submit(
+        builder, ex.id,
+        {"exec_spec": BuildbotAdapter.encode_props(spec),
+         "exec_timeout": str(ctx.timeout_s)})
+    ex.dispatch_id = "bb:" + str(brid)
+    ex.bb_slot = ctx.slot
+    db.session.commit()
+    record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
+                 f"{ex.id}: {builder}{audit_detail} brid {brid}")
+
+
+def _node_parallel_workers(node_kind: str, rc) -> int:
+    _pmode = rc.get("parallel_mode") or "default"
+    if _pmode == "sequential":
+        workers = 1
+    elif _pmode == "parallel":
+        workers = int(rc.get("parallel") or 0)
+    else:
+        workers = 0
+    if node_kind == "cypress" and workers:
+        raise DispatchError(
+            "parallel is not supported for cypress — use spec "
+            "partitioning (unit run) instead")
+    return workers
+
+
+def _node_shard(unit, rc) -> str:
+    if str(unit.get("shard") or ""):
+        return str(unit.get("shard") or "")
+    if rc.get("shard_index"):
+        return f"{int(rc['shard_index'])}/{int(rc['shard_total'])}"
+    return ""
+
+
+def _node_project_test_root(rc, st) -> str:
+    fp_root = ""
+    from .execution import FrameworkProject as _FP
+    from .execution import DiscoveredItem as _DI
+    _fp = None
+    if rc.get("fp_id"):
+        _fp = db.session.get(_FP, rc["fp_id"])
+    elif st.get("item_id"):
+        _it = db.session.get(_DI, st["item_id"])
+        if _it is not None and getattr(
+                _it, "framework_project_id", ""):
+            _fp = db.session.get(_FP, _it.framework_project_id)
+    if _fp is not None:
+        _roots = [str(r).strip("/") for r in (_fp.test_roots() or [])]
+        fp_root = next((r for r in _roots if r and r != "."), "")
+    return fp_root
+
+
+def _rebase_node_path(fp_root: str, path: str) -> str:
+    path = (path or "").strip()
+    if fp_root and path == fp_root:
+        return ""
+    if fp_root and path.startswith(fp_root + "/"):
+        return path[len(fp_root) + 1:]
+    return path
+
+
+def _node_exec_args(node_kind: str, browser_val: str, rc, specs,
+                    shard: str, fp_root: str, node_wd: str,
+                    workers: int):
+    if rc.get("native_collect"):
+        # node collectors are .js scripts — run under `node`,
+        # not npx. The script is staged at the src root while the
+        # exec cwd may be a framework subdirectory (monorepo), so
+        # the reference is relative to the actual workdir.
+        rc["collect_roots"] = [
+            _rebase_node_path(fp_root, r) or "." for r in
+            (rc.get("collect_roots") or ["."])]
+        return [posixpath.relpath("build/src/.to_collect.js", node_wd)]
+    return nodefw.build_args(
+        node_kind, browser_val,
+        spec=(",".join(_rebase_node_path(fp_root, s) for s in specs)
+              if specs
+              else _rebase_node_path(fp_root, str(rc.get("spec") or ""))),
+        workers=workers,
+        shard=shard,
+        projects=rc.get("projects") or (),
+        test_pattern=rc.get("test_pattern") or "",
+        path_pattern=rc.get("jest_path_pattern") or "")
+
+
+def _node_npm_paths(runtime: RuntimeConnection, win: bool,
+                    native_collect: bool):
+    # npm sits next to npx — an explicit executable_path resolves
+    # the sibling, otherwise PATH does. Native collection runs
+    # the .js collector under `node` directly.
+    if native_collect:
+        npx_path = "node"
+    else:
+        npx_path = runtime.executable_path or (
+            "npx.cmd" if win else "npx")
+    npm_name = "npm.cmd" if win else "npm"
+    if Path(npx_path).parent != Path("."):
+        npm = str(Path(npx_path).with_name(npm_name))
+    else:
+        npm = npm_name
+    return npx_path, npm
+
+
+def _node_project_base(ex: Execution, fp_root: str):
+    binding = db.session.get(GitBinding, ex.binding_id) \
+        if ex.binding_id else None
+    base = Path(binding.worktree_path or "") if binding else None
+    if binding is not None and binding.subdirectory:
+        base = base / binding.subdirectory
+    if fp_root:
+        base = base / fp_root
+    return binding, base
+
+
+def _validate_node_deps_off_collect(ex: Execution,
+                                    fp_root: str) -> None:
+    # Owner condition: deps-off collect must never silently skip
+    # the install and then fail opaquely — jest --listTests needs
+    # project deps. Vendored node_modules in the bound root is
+    # the documented alternative; otherwise refuse with a clear
+    # message before anything is staged.
+    _binding, base = _node_project_base(ex, fp_root)
+    vendored = bool(base and base.is_dir()
+                    and (base / "node_modules").is_dir())
+    if not vendored:
+        raise DispatchError(
+            "deps_prepare is off — jest native collection "
+            "requires project dependencies for --listTests. "
+            "Enable deps_prepare (npm ci, lockfile required) or "
+            "commit node_modules to the project. Collection "
+            "never skips dependency installation silently.")
+
+
+def _audit_node_lockfile(ex: Execution, base: Path) -> None:
+    # audit the prepare decision with the lockfile hash — npm ci
+    # runs dependency install scripts on the target, so what
+    # was approved must be exactly what runs.
+    try:
+        import hashlib as _hl
+        lockfile = next(base / name for name in
+                        ("package-lock.json", "npm-shrinkwrap.json")
+                        if (base / name).is_file())
+        digest = _hl.sha256(lockfile.read_bytes()).hexdigest()[:16]
+        record_audit(ex.created_by or "system",
+                     "execution.deps_prepare",
+                     f"ex={ex.id} npm ci lockfile {lockfile.name} "
+                     f"sha256:{digest}")
+    except Exception:
+        pass
+
+
+def _validate_node_lockfile(ex: Execution, base: Path) -> None:
+    # npm ci runs in the exec workdir — the framework project
+    # root for monorepo layouts (D-NODE-SUBDIR-WORKDIR) — so
+    # the lockfile is valid exactly there.
+    lock = any((base / lf).is_file() for lf in
+               ("package-lock.json", "npm-shrinkwrap.json")) \
+        if base.is_dir() else False
+    if not lock:
+        raise DispatchError(
+            "deps_prepare is on but the project has no "
+            "package-lock.json / npm-shrinkwrap.json in its "
+            "bound root — npm ci requires a lockfile. Commit "
+            "the lockfile or set deps_prepare=false in the run "
+            "configuration.")
+    _audit_node_lockfile(ex, base)
+
+
+def _validate_node_dependencies(ex: Execution, rc, fp_root: str,
+                                deps_on: bool) -> None:
+    if rc.get("native_collect") and not deps_on:
+        _validate_node_deps_off_collect(ex, fp_root)
+    binding, base = _node_project_base(ex, fp_root)
+    if deps_on and binding is not None:
+        _validate_node_lockfile(ex, base)
+
+
+def _node_ssh_spec(ex: Execution, runner: Runner,
+                   runtime: RuntimeConnection, node_args,
+                   node_env, deps_argv, fp_root: str, npx_path: str):
+    buildbot_cfg.materialize_ssh_key(runner)
+    subdir = "src" + ("/" + fp_root if fp_root else "")
+    extra = {"exec_subdir": subdir, "env": node_env,
+             "deps_argv": deps_argv,
+             "report_rel": PROJ + subdir + REPORTS}
+    npx_dir = str(Path(npx_path).parent)
+    if Path(npx_path).is_absolute() and npx_dir != ".":
+        extra["path_prefix"] = npx_dir
+    spec_file = buildbot_cfg.write_ssh_run_spec(
+        ex, runner, runtime, node_args, extra=extra)
+    import sys as _sys
+    return buildbot_cfg.ssh_exec_spec(
+        ex, python=_sys.executable,
+        dispatcher_script=str(
+            Path(__file__).resolve().parent.parent / "scripts"
+            / TO_SSH_EXEC_PY),
+        spec_file=str(spec_file))
+
+
+def _node_exec_spec(ex: Execution, runner: Runner,
+                    runtime: RuntimeConnection, node_args, node_env,
+                    deps_argv, fp_root: str, node_wd: str,
+                    npx_path: str, win: bool):
+    if runner.target_type == "ssh":
+        return _node_ssh_spec(ex, runner, runtime, node_args,
+                              node_env, deps_argv, fp_root, npx_path)
+    spec = buildbot_cfg.node_exec_spec(
+        ex, npx_path, node_args, env=node_env,
+        deps_argv=deps_argv, posix=not win, workdir=node_wd)
+    buildbot_cfg.run_specs_dir().mkdir(parents=True, exist_ok=True)
+    (buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
+     ).write_text(json.dumps(spec))
+    return spec
+
+
+def _submit_node_buildbot(ctx) -> None:
+    ex = ctx.ex
+    runner = ctx.runner
+    runtime = ctx.runtime
+    rc = ctx.rc
+    st = ctx.st
+    node_kind = ctx.node_kind
+    ok_b, browser_val = nodefw.validate_browser(
+        node_kind, rc.get("browser", ""))
+    if not ok_b:
+        _fail(ex, "config", browser_val)
+        return
+    workers = _node_parallel_workers(node_kind, rc)
+    shard = _node_shard(ctx.unit, rc)
+    specs = ctx.unit.get("specs") or []
+    # Monorepo layout (D-NODE-SUBDIR-WORKDIR): the framework
+    # project root inside the repo (fp.test_roots, e.g. 'jest') is
+    # the directory npm ci and the framework CLI must run FROM —
+    # node_modules resolution, jest config discovery and the
+    # lockfile are all cwd-relative. Discovered spec paths are
+    # repo-root-relative, so they are rebased against the root.
+    # Repos with the project at the root ('.') are unaffected.
+    fp_root = _node_project_test_root(rc, st)
+    node_wd = BUILD_SRC + ("/" + fp_root if fp_root else "")
+    node_args = _node_exec_args(
+        node_kind, browser_val, rc, specs, shard, fp_root, node_wd,
+        workers)
+    win = (runner.os_arch or "").lower().startswith("win")
+    node_env = nodefw.junit_env(node_kind, win=win)
+    npx_path, npm = _node_npm_paths(
+        runtime, win, bool(rc.get("native_collect")))
+    # deps_prepare defaults ON (2.7.0 behaviour preserved — existing
+    # projects keep the visible prepare step); an explicit
+    # deps_prepare=false in the run config turns it off. Lockfile
+    # required as a clear early refusal: npm ci without
+    # package-lock.json/npm-shrinkwrap.json is nondeterministic.
+    # deps_prepare also runs for native collection: collection is
+    # the approved repo-code execution path (UI ack), and jest's
+    # --listTests enumeration genuinely needs project deps. The
+    # same lockfile requirement, audit and caps apply.
+    deps_on = rc.get("deps_prepare", True) not in \
+        (False, "false", "0", 0)
+    deps_argv = ([npm, "ci", "--no-audit", "--no-fund"]
+                 if deps_on else [])
+    _validate_node_dependencies(ex, rc, fp_root, deps_on)
+    spec = _node_exec_spec(
+        ex, runner, runtime, node_args, node_env, deps_argv,
+        fp_root, node_wd, npx_path, win)
+    builder = buildbot_cfg.builder_for(runner, ctx.slot)
+    _submit_buildbot_spec(ctx, spec, builder, f" ({node_kind})")
+
+def _python_runtime_executable(runtime: RuntimeConnection,
+                               win: bool) -> str:
+    return ((runtime.executable_path or "").strip()
+            or (PYTHON_EXE if win else "python3"))
+
+
+def _adjust_native_collect_script(args, rc, fp_root: str,
+                                  subdir: str) -> None:
+    if rc.get("native_collect") and fp_root:
+        args[0] = posixpath.relpath(
+            BUILD_SRC_TO_COLLECT_PY, BUILD + subdir)
+
+
+def _python_framework_ssh_spec(ex: Execution, runner: Runner,
+                               runtime: RuntimeConnection, args,
+                               py: str, subdir: str):
+    buildbot_cfg.materialize_ssh_key(runner)
+    extra = {"exec_subdir": subdir,
+             "report_rel": PROJ + subdir + REPORTS}
+    py_dir = str(Path(py).parent)
+    if Path(py).is_absolute() and py_dir != ".":
+        extra["path_prefix"] = py_dir
+    spec_file = buildbot_cfg.write_ssh_run_spec(
+        ex, runner, runtime, args, executable=py, extra=extra)
+    import sys as _sys
+    return buildbot_cfg.ssh_exec_spec(
+        ex, python=_sys.executable,
+        dispatcher_script=str(
+            Path(__file__).resolve().parent.parent / "scripts"
+            / TO_SSH_EXEC_PY),
+        spec_file=str(spec_file))
+
+
+def _write_local_run_spec(ex: Execution, spec) -> None:
+    buildbot_cfg.run_specs_dir().mkdir(parents=True, exist_ok=True)
+    (buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
+     ).write_text(json.dumps(spec))
+
+
+def _python_framework_spec(ex: Execution, runner: Runner,
+                           runtime: RuntimeConnection, args,
+                           py: str, subdir: str, win: bool):
+    if runner.target_type == "ssh":
+        return _python_framework_ssh_spec(
+            ex, runner, runtime, args, py, subdir)
+    spec = buildbot_cfg.node_exec_spec(
+        ex, py, args, posix=not win, workdir=BUILD + subdir)
+    _write_local_run_spec(ex, spec)
+    return spec
+
+
+def _submit_python_framework(ctx, args, audit_detail: str) -> None:
+    runner = ctx.runner
+    runtime = ctx.runtime
+    rc = ctx.rc
+    win = (runner.os_arch or "").lower().startswith("win")
+    py = _python_runtime_executable(runtime, win)
+    fp_root = _fp_project_root(rc, ctx.st)
+    subdir = "src" + ("/" + fp_root if fp_root else "")
+    _adjust_native_collect_script(args, rc, fp_root, subdir)
+    spec = _python_framework_spec(
+        ctx.ex, runner, runtime, args, py, subdir, win)
+    builder = buildbot_cfg.builder_for(runner, ctx.slot)
+    _submit_buildbot_spec(ctx, spec, builder, audit_detail)
+
+
+def _robot_args(runtime: RuntimeConnection, rc):
+    if rc.get("native_collect"):
+        return [TO_COLLECT_PY] + list(rc.get("collect_roots") or ["."])
+    return robotfw.build_args(
+        suite_path=(rc.get("suite_path") or "").strip(),
+        test=(rc.get("robot_test") or "").strip(),
+        suite=(rc.get("robot_suite") or "").strip(),
+        include=_tag_list(rc.get("robot_include")),
+        exclude=_tag_list(rc.get("robot_exclude")),
+        pabot_processes=(_gated_pabot(runtime, rc)))
+
+
+def _pytest_parallel_settings(runtime: RuntimeConnection, rc):
+    _pmode = rc.get("parallel_mode") or "default"
+    _pprocs = (int(rc.get("parallel") or 0)
+               if _pmode == "parallel" else 0)
+    if _pprocs:
+        _require_probe_opt(
+            runtime, "opt_xdist",
+            "pytest-xdist (parallel_mode=parallel, -n "
+            f"{_pprocs})")
+    _serial = False
+    if _pmode == "sequential":
+        # Enforce sequential even when the project's own config
+        # enables xdist: -n 0 wins — but only where xdist exists.
+        try:
+            _m = json.loads(getattr(runtime, "probe_json", "")
+                            or "{}")
+        except Exception:
+            _m = {}
+        _serial = _m.get("opt_xdist") == "ok"
+    return _pprocs, _serial
+
+
+def _pytest_args(runtime: RuntimeConnection, rc):
+    _pprocs, _serial = _pytest_parallel_settings(runtime, rc)
+    if rc.get("native_collect"):
+        return [TO_COLLECT_PY] + list(rc.get("collect_roots") or ["."])
+    return pytestfw.build_args(
+        suite_path=(rc.get("suite_path") or "").strip(),
+        keyword=(rc.get("pytest_keyword") or "").strip(),
+        markers=(rc.get("pytest_markers") or "").strip(),
+        node_ids=rc.get("node_ids") or (),
+        numprocesses=_pprocs, force_serial=_serial)
+
+
+def _behave_args(rc):
+    targets = list(rc.get("behave_targets") or [])
+    sp = (rc.get("suite_path") or "").strip()
+    if not targets and sp:
+        targets = [sp]
+    if rc.get("native_collect"):
+        return [TO_COLLECT_PY] + targets
+    return behavefw.build_args(targets=targets)
+
+
+def _submit_robot_buildbot(ctx) -> None:
+    # python -m robot under the runtime's configured interpreter —
+    # no browser concept (browsers belong to the project and its
+    # libraries), no deps step (deps live in the configured env).
+    args = _robot_args(ctx.runtime, ctx.rc)
+    _submit_python_framework(ctx, args, " (robot)")
+
+def _submit_pytest_buildbot(ctx) -> None:
+    # python -m pytest under the runtime's configured interpreter —
+    # junit under Reports/, same spec/collect pipeline as robot.
+    args = _pytest_args(ctx.runtime, ctx.rc)
+    _submit_python_framework(ctx, args, " (pytest)")
+
+def _submit_behave_buildbot(ctx) -> None:
+    # python -m behave — junit under Reports/junit/, same
+    # spec/collect pipeline; targets are feature paths or
+    # path:LINE scenario selectors.
+    args = _behave_args(ctx.rc)
+    _submit_python_framework(ctx, args, " (behave)")
+
+def _gtest_runs(ex: Execution, rc):
+    g = dict(rc.get("gtest") or {})
+    exe = (rc.get("spec") or "").strip()
+    filt = (rc.get("gtest_filter") or "").strip()
+    sp = (rc.get("suite_path") or "").strip()
+    runs = []
+    if exe:
+        runs.append((exe, filt, Path(exe).name or "run"))
+    elif sp:
+        runs.append((sp, filt, Path(sp).name or "run"))
+    if not runs and not rc.get("native_collect"):
+        _fail(ex, "config",
+              "no test executable selected — discovery lists "
+              "binaries from build_dir + executables patterns")
+        return g, runs, False
+    return g, runs, True
+
+
+def _submit_gtest_collection(ctx, py: str, win: bool, g) -> None:
+    ex = ctx.ex
+    # The gtest collector lists each configured/discovered
+    # binary via --gtest_list_tests; its interpreter is the
+    # runtime's configured python.
+    gexes = list(g.get("executables") or [])
+    # gtest binaries come from the project's executables
+    # patterns — collect_roots are test-file roots for
+    # tree-scanning frameworks and are meaningless here
+    # (a "." root would be exec'd as a binary).
+    exe_items = [e for e in gexes if e]
+    spec = buildbot_cfg.node_exec_spec(
+        ex, py, [TO_COLLECT_PY] + exe_items, posix=not win)
+    _write_local_run_spec(ex, spec)
+    builder = buildbot_cfg.builder_for(ctx.runner, ctx.slot)
+    _submit_buildbot_spec(ctx, spec, builder, " (gtest-collect)")
+
+
+def _gtest_driver_script(rc, g, runs) -> str:
+    return gtestfw.build_script(
+        runs,
+        prepare=str(g.get("prepare_cmd") or ""),
+        configure=str(g.get("configure_cmd") or ""),
+        build=str(g.get("build_cmd") or ""),
+        extra_args=list(g.get("gtest_args") or []),
+        timeout_s=int(rc.get("timeout_seconds") or 0),
+        run_disabled=bool(g.get("run_disabled")),
+        fail_if_no_test=bool(g.get("fail_if_no_test", True)))
+
+
+def _gtest_ssh_spec(ex: Execution, runner: Runner,
+                    runtime: RuntimeConnection, script: str):
+    buildbot_cfg.materialize_ssh_key(runner)
+    extra = {"exec_subdir": "src",
+             "report_rel": "proj/src/Reports"}
+    spec_file = buildbot_cfg.write_ssh_run_spec(
+        ex, runner, runtime, ["-c", script],
+        executable="sh", extra=extra)
+    import sys as _sys
+    return buildbot_cfg.ssh_exec_spec(
+        ex, python=_sys.executable,
+        dispatcher_script=str(
+            Path(__file__).resolve().parent.parent / "scripts"
+            / TO_SSH_EXEC_PY),
+        spec_file=str(spec_file))
+
+
+def _gtest_windows_spec(ex: Execution, py: str, rc, g, runs):
+    # Windows PB: staged Python driver — subprocess argv
+    # lists, no cmd quoting, Job-object kill semantics via
+    # posix=False.
+    manifest = gtestfw.run_manifest(
+        runs,
+        prepare=str(g.get("prepare_cmd") or ""),
+        configure=str(g.get("configure_cmd") or ""),
+        build=str(g.get("build_cmd") or ""),
+        extra_args=list(g.get("gtest_args") or []),
+        timeout_s=int(rc.get("timeout_seconds") or 0),
+        run_disabled=bool(g.get("run_disabled")),
+        fail_if_no_test=bool(g.get("fail_if_no_test", True)),
+        posix=False)
+    return buildbot_cfg.node_exec_spec(
+        ex, py, [".to_gtest_run.py", manifest], posix=False)
+
+
+def _gtest_local_spec(ex: Execution, py: str, rc, g, runs,
+                      script: str, win: bool):
+    if win:
+        spec = _gtest_windows_spec(ex, py, rc, g, runs)
+    else:
+        spec = buildbot_cfg.node_exec_spec(
+            ex, "sh", ["-c", script], posix=True)
+    _write_local_run_spec(ex, spec)
+    return spec
+
+
+def _gtest_exec_spec(ex: Execution, runner: Runner,
+                     runtime: RuntimeConnection, py: str, rc, g,
+                     runs, script: str, win: bool):
+    # Driver runs inline as `sh -c <script>` — no file staged
+    # into the checkout; the spec argv carries the whole driver.
+    if runner.target_type == "ssh":
+        return _gtest_ssh_spec(ex, runner, runtime, script)
+    return _gtest_local_spec(ex, py, rc, g, runs, script, win)
+
+
+def _submit_gtest_buildbot(ctx) -> None:
+    ex = ctx.ex
+    runner = ctx.runner
+    runtime = ctx.runtime
+    rc = ctx.rc
+    # Driver script: optional configured prepare/configure/build
+    # + per-binary --gtest_list_tests/--gtest_filter +
+    # --gtest_output=xml:Reports/junit + build-manifest.json
+    # (binary sha256). All under the staged checkout on the
+    # target — never in the server process.
+    g, runs, selected = _gtest_runs(ex, rc)
+    if not selected:
+        return
+    win = ((runner.target_type or "local") != "ssh"
+           and (runner.os_arch or "").lower().startswith("win"))
+    # gtest runtimes' executable_path is the interpreter used for
+    # collection and the Windows run driver — the test binary comes
+    # from discovery/selection, never this field.
+    py = ((runtime.executable_path or "").strip()
+          or (PYTHON_EXE if win else "python3"))
+    if rc.get("native_collect"):
+        _submit_gtest_collection(ctx, py, win, g)
+        return
+    script = _gtest_driver_script(rc, g, runs)
+    spec = _gtest_exec_spec(
+        ex, runner, runtime, py, rc, g, runs, script, win)
+    builder = buildbot_cfg.builder_for(runner, ctx.slot)
+    _submit_buildbot_spec(ctx, spec, builder, " (gtest)")
+
+def _postman_engine(ex: Execution, runtime: RuntimeConnection, pmc):
+    engine = str(pmc.get("engine")
+                 or runtime.config().get("engine") or "newman")
+    if engine not in postmanfw.ENGINES:
+        _fail(ex, "config",
+              f"postman engine {engine!r} not supported "
+              f"(choose {', '.join(postmanfw.ENGINES)})")
+        return None
+    return engine
+
+
+def _postman_invocation(ex: Execution, runtime: RuntimeConnection,
+                        rc, pmc, win: bool):
+    engine = _postman_engine(ex, runtime, pmc)
+    if engine is None:
+        return None, None, None
+    exe, prefix = postmanfw.build_invocation(
+        engine, (runtime.executable_path or "").strip(), win)
+    collection = str(rc.get("postman_collection") or "").strip()
+    if not collection:
+        _fail(ex, "config",
+              "no Postman collection selected — discovery lists "
+              "validated collections")
+        return None, None, None
+    pm_args = prefix + postmanfw.build_args(
+        engine, collection,
+        folder=str(rc.get("postman_folder") or ""),
+        paths=list(rc.get("postman_paths") or []),
+        collection_format=str(rc.get("postman_format") or "v2.1"),
+        environment=str(rc.get("postman_environment") or
+                        pmc.get("environment_file") or ""),
+        globals_file=str(pmc.get("globals_file") or ""),
+        data=str(pmc.get("data_file") or ""),
+        iterations=int(rc.get("postman_iterations") or
+                       pmc.get("iterations") or 0),
+        delay_ms=int(pmc.get("delay_ms") or 0),
+        timeout_ms=int(pmc.get("timeout_ms") or 0),
+        insecure=bool(pmc.get("insecure")),
+        capture_bodies=bool(pmc.get("capture_bodies")))
+    return engine, exe, pm_args
+
+
+def _postman_ssh_spec(ex: Execution, runner: Runner,
+                      runtime: RuntimeConnection, rc, st,
+                      exe: str, pm_args):
+    buildbot_cfg.materialize_ssh_key(runner)
+    root = _fp_project_root(rc, st)
+    subdir = "src" + ("/" + root if root else "")
+    extra = {"exec_subdir": subdir,
+             "report_rel": PROJ + subdir + REPORTS}
+    exe_dir = str(Path(exe).parent)
+    if Path(exe).is_absolute() and exe_dir != ".":
+        extra["path_prefix"] = exe_dir
+    spec_file = buildbot_cfg.write_ssh_run_spec(
+        ex, runner, runtime, pm_args, executable=exe,
+        extra=extra)
+    import sys as _sys
+    return buildbot_cfg.ssh_exec_spec(
+        ex, python=_sys.executable,
+        dispatcher_script=str(
+            Path(__file__).resolve().parent.parent / "scripts"
+            / TO_SSH_EXEC_PY),
+        spec_file=str(spec_file))
+
+
+def _postman_spec(ex: Execution, runner: Runner,
+                  runtime: RuntimeConnection, rc, st,
+                  exe: str, pm_args, win: bool):
+    root = _fp_project_root(rc, st)
+    if runner.target_type == "ssh":
+        return _postman_ssh_spec(
+            ex, runner, runtime, rc, st, exe, pm_args)
+    spec = buildbot_cfg.node_exec_spec(
+        ex, exe, pm_args, posix=not win,
+        workdir=BUILD_SRC + ("/" + root if root else ""))
+    _write_local_run_spec(ex, spec)
+    return spec
+
+
+def _submit_postman_buildbot(ctx) -> None:
+    ex = ctx.ex
+    runner = ctx.runner
+    runtime = ctx.runtime
+    rc = ctx.rc
+    # Postman: engine binary runs the selected collection inside
+    # the staged checkout. Settings come from the framework
+    # project (fp.settings → rc["postman"] via _fp_item_gate).
+    pmc = dict(rc.get("postman") or {})
+    win = (runner.os_arch or "").lower().startswith("win")
+    engine, exe, pm_args = _postman_invocation(
+        ex, runtime, rc, pmc, win)
+    if engine is None:
+        return
+    spec = _postman_spec(
+        ex, runner, runtime, rc, ctx.st, exe, pm_args, win)
+    builder = buildbot_cfg.builder_for(runner, ctx.slot)
+    _submit_buildbot_spec(ctx, spec, builder, f" (postman/{engine})")
+
+def _bruno_collection_root(ex: Execution, rc):
+    col_root = str(rc.get("bruno_collection") or "").strip()
+    if col_root == "" and not rc.get("bruno_paths"):
+        _fail(ex, "config",
+              "no Bruno collection selected — discovery lists "
+              "validated collection roots")
+        return col_root, False
+    return col_root, True
+
+
+def _bruno_include_tags(rc, bs):
+    if rc.get("bruno_tags"):
+        return [t.strip() for t in str(
+            rc.get("bruno_tags") or "").split(",") if t.strip()]
+    return list(bs.get("include_tags") or [])
+
+
+def _bruno_args(rc, bs, col_root: str):
+    return brunofw.build_args(
+        col_root, paths=list(rc.get("bruno_paths") or []),
+        recurse=bool(rc.get("bruno_recurse")),
+        environment=str(rc.get("bruno_environment") or
+                        bs.get("environment") or ""),
+        environment_file=str(bs.get("environment_file") or ""),
+        global_environment=str(bs.get("global_environment") or ""),
+        workspace_path=str(bs.get("workspace_path") or ""),
+        env_vars=list(bs.get("env_vars") or []),
+        global_env_vars=list(bs.get("global_env_vars") or []),
+        include_tags=_bruno_include_tags(rc, bs),
+        exclude_tags=list(bs.get("exclude_tags") or []),
+        tests_only=bool(bs.get("tests_only")),
+        bail=bool(bs.get("bail")),
+        delay_ms=int(bs.get("delay_ms") or 0),
+        iterations=int(bs.get("iterations") or 0),
+        data_file=str(bs.get("data_file") or ""),
+        insecure=bool(bs.get("insecure")),
+        developer_mode=bool(bs.get("developer_mode")),
+        module_cache=bool(bs.get("module_cache")),
+        cacert=str(bs.get("cacert") or ""),
+        client_cert=str(bs.get("client_cert") or ""),
+        proxy=str(bs.get("proxy") or ""),
+        no_proxy=bool(bs.get("no_proxy")))
+
+
+def _bruno_workdirs(rc, st, col_root: str):
+    root = _fp_project_root(rc, st)
+    collection = col_root if col_root not in ("", ".") else ""
+    workdir = (BUILD_SRC + ("/" + root if root else "")
+               + ("/" + collection if collection else ""))
+    subdir = ("src" + ("/" + root if root else "")
+              + ("/" + collection if collection else ""))
+    return workdir, subdir
+
+
+def _bruno_ssh_spec(ex: Execution, runner: Runner,
+                    runtime: RuntimeConnection, bru_exe: str,
+                    bru_args, subdir: str):
+    buildbot_cfg.materialize_ssh_key(runner)
+    extra = {"exec_subdir": subdir,
+             "report_rel": PROJ + subdir + REPORTS}
+    bru_dir = str(Path(bru_exe).parent)
+    if Path(bru_exe).is_absolute() and bru_dir != ".":
+        extra["path_prefix"] = bru_dir
+    spec_file = buildbot_cfg.write_ssh_run_spec(
+        ex, runner, runtime, bru_args, executable=bru_exe,
+        extra=extra)
+    import sys as _sys
+    return buildbot_cfg.ssh_exec_spec(
+        ex, python=_sys.executable,
+        dispatcher_script=str(
+            Path(__file__).resolve().parent.parent / "scripts"
+            / TO_SSH_EXEC_PY),
+        spec_file=str(spec_file))
+
+
+def _bruno_spec(ex: Execution, runner: Runner,
+                runtime: RuntimeConnection, bru_exe: str,
+                bru_args, workdir: str, subdir: str, win: bool):
+    if runner.target_type == "ssh":
+        return _bruno_ssh_spec(
+            ex, runner, runtime, bru_exe, bru_args, subdir)
+    spec = buildbot_cfg.node_exec_spec(
+        ex, bru_exe, bru_args, posix=not win, workdir=workdir)
+    _write_local_run_spec(ex, spec)
+    return spec
+
+
+def _submit_bruno_buildbot(ctx) -> None:
+    ex = ctx.ex
+    runner = ctx.runner
+    runtime = ctx.runtime
+    rc = ctx.rc
+    # Bruno: `bru run` executes FROM the collection root —
+    # collection-relative paths in selection order, recursion
+    # explicit only. Settings → rc["bruno"] via _fp_item_gate.
+    bs = dict(rc.get("bruno") or {})
+    col_root, selected = _bruno_collection_root(ex, rc)
+    if not selected:
+        return
+    bru_args = _bruno_args(rc, bs, col_root)
+    win = (runner.os_arch or "").lower().startswith("win")
+    bru_exe = (runtime.executable_path or "").strip() or "bru"
+    workdir, subdir = _bruno_workdirs(rc, ctx.st, col_root)
+    spec = _bruno_spec(
+        ex, runner, runtime, bru_exe, bru_args, workdir, subdir, win)
+    builder = buildbot_cfg.builder_for(runner, ctx.slot)
+    _submit_buildbot_spec(ctx, spec, builder, " (bruno)")
+
+def _kre_remote_flags(ex: Execution, runtime: RuntimeConnection, rc):
+    flags, dropped = kre_adapter.gated_flags(
+        runtime.detected_version, rc.get("kre_options") or {})
+    if dropped and not rc.get("kre_options_allow_drop"):
+        _fail(ex, "infrastructure",
+              f"version-gated options rejected for detected version "
+              f"{runtime.detected_version or 'unknown'}: "
+              + ", ".join(dropped))
+        return flags, False
+    return flags, True
+
+
+def _kre_remote_browser(ex: Execution, rc):
+    ok_b, browser_val = kre_adapter.validate_browser(
+        rc.get("browser", ""), "linux")
+    if not ok_b:
+        _fail(ex, "config", browser_val)
+        return browser_val, False
+    return browser_val, True
+
+
+def _kre_license_settings(ex: Execution,
+                          runtime: RuntimeConnection):
+    # Licensing gate — licensing-mode aware. Online/private need an
+    # API-key credential (KRE cannot start a licensed console
+    # session without one); offline validates its managed-license
+    # refs instead and emits no -apiKey.
+    _lic_gate = _kre_licensing_gate(runtime)
+    if _lic_gate:
+        _fail(ex, "config", _lic_gate)
+        return "", {}, False
+    _lic_mode = (runtime.licensing_mode or "online").strip() or "online"
+    _srv_url = ((runtime.license_server_url or "").strip()
+                if _lic_mode == "private" else "")
+    _lic_install = {}
+    if _lic_mode == "offline":
+        try:
+            _lic_install = _stage_license_pack(ex, runtime)
+        except DispatchError as exc:
+            _fail(ex, getattr(exc, "credential_kind", "config"),
+                  str(exc))
+            return "", {}, False
+    return _srv_url, _lic_install, True
+
+
+def _kre_build_args(ex: Execution, runtime: RuntimeConnection, rc,
+                    browser_val: str, flags, project_path: str,
+                    report_dir: str, server_url: str):
+    return kre_adapter.build_args(
+        executable=runtime.executable_path,
+        project_path=project_path,
+        suite_path=_snapshot_suite_path(ex),
+        report_dir=report_dir,
+        profile=rc.get("profile", "default"),
+        browser=browser_val or CHROME_HEADLESS,
+        remote_webdriver_url=rc.get("remote_webdriver_url", ""),
+        remote_webdriver_type=rc.get("remote_webdriver_type", ""),
+        collection=bool(rc.get("collection")),
+        extra=flags,
+        server_url=server_url)
+
+
+def _kre_ssh_credential(ex: Execution, runtime: RuntimeConnection,
+                        remote: str):
+    # credential_file stays the no-transfer option (operator-
+    # placed 0600 file on the remote host). credential_ref is
+    # resolved portal-side, written as a per-run 0600 staging
+    # file, and SFTP'd into the run workdir as .to_kre_cred —
+    # isolated per execution, removed with remote cleanup.
+    # Precedence: a managed credential_ref wins over the legacy
+    # operator-placed credential_file when both are set — the
+    # UI documents the reference as the override, and the managed
+    # path is the supported workflow. The file remains the
+    # fallback when no reference is configured.
+    cred_file = runtime.credential_file or ""
+    cred_stage = ""
+    if runtime.credential_ref:
+        try:
+            cred_stage = buildbot_cfg.write_run_credential(
+                ex.id, _resolve_runtime_secret(
+                    runtime, project_id=ex.project_id))
+        except DispatchError as exc:
+            _fail(ex, getattr(exc, "credential_kind", "license"),
+                  str(exc))
+            return "", "", False
+        cred_file = remote + "/.to_kre_cred"
+    return cred_file, cred_stage, True
+
+
+def _kre_ssh_spec(ex: Execution, runner: Runner,
+                  runtime: RuntimeConnection, rc, browser_val: str,
+                  flags, server_url: str, lic_install):
+    buildbot_cfg.materialize_ssh_key(runner)
+    remote = runner.ssh_workdir.rstrip("/") + "/" + ex.id
+    cred_file, cred_stage, ok = _kre_ssh_credential(ex, runtime, remote)
+    if not ok:
+        return None
+    args = _kre_build_args(
+        ex, runtime, rc, browser_val, flags,
+        # source.tar holds a top-level src/ — the remote project
+        # root after untar is <workdir>/proj/src.
+        remote + "/proj/src", remote + REPORTS, server_url)
+    spec_file = buildbot_cfg.write_ssh_run_spec(
+        ex, runner, runtime, args[1:], cred_file,
+        credential_stage=cred_stage,
+        licenses=lic_install or None,
+        extra={"exec_subdir": "src"})
+    import sys as _sys
+    return buildbot_cfg.ssh_exec_spec(
+        ex,
+        # The dispatcher runs on the controller host — this same
+        # interpreter (payload venv in packaged installs) has
+        # paramiko and the dispatcher script's deps.
+        python=_sys.executable,
+        dispatcher_script=str(
+            Path(__file__).resolve().parent.parent / "scripts"
+            / TO_SSH_EXEC_PY),
+        spec_file=str(spec_file))
+
+
+def _kre_local_credential(ex: Execution, runner: Runner,
+                          runtime: RuntimeConnection):
+    # credential_file stays the no-transfer option (operator-
+    # placed 0600 file on the worker host). credential_ref is
+    # resolved portal-side into a per-run 0600 staging file —
+    # used directly on controller-local workers, delivered by
+    # FileDownload to remote workers (build/.to_kre_cred; the
+    # exec workdir is build/src so the path is ../.to_kre_cred).
+    # Precedence: managed credential_ref wins over the legacy
+    # operator-placed credential_file (same rule as the SSH
+    # branch) — the reference is the documented override.
+    cred_file = runtime.credential_file or ""
+    cred_mastersrc = ""
+    if runtime.credential_ref:
+        try:
+            staged = buildbot_cfg.write_run_credential(
+                ex.id, _resolve_runtime_secret(
+                    runtime, project_id=ex.project_id))
+        except DispatchError as exc:
+            _fail(ex, getattr(exc, "credential_kind", "license"),
+                  str(exc))
+            return "", "", False
+        if runner.target_type == "local":
+            cred_file = staged
+        else:
+            cred_mastersrc = staged
+            # The FileDownload lands inside the prep-created
+            # restricted drop dir (0700 / SYSTEM+Admins DACL).
+            cred_file = "../.to_cred/cred"
+    return cred_file, cred_mastersrc, True
+
+
+def _kre_local_spec(ex: Execution, runner: Runner,
+                    runtime: RuntimeConnection, rc, browser_val: str,
+                    flags, server_url: str, lic_install,
+                    helper_sha: str):
+    cred_file, cred_mastersrc, ok = _kre_local_credential(
+        ex, runner, runtime)
+    if not ok:
+        return None
+    args = _kre_build_args(
+        ex, runtime, rc, browser_val, flags,
+        ".", "Reports", server_url)
+    win = (runner.os_arch or "").lower().startswith("win")
+    spec = buildbot_cfg.kre_exec_spec(
+        ex, runtime, args[1:], credential_file=cred_file,
+        credential_mastersrc=cred_mastersrc,
+        licenses=lic_install or None,
+        posix=not win,
+        helper_launch=kre_adapter.helper_launch_for(runner.os_arch),
+        helper_sha256=helper_sha)
+    # Persist the rendered spec — collection re-renders it as the
+    # kre-invocation.log evidence record (same contract the local
+    # path had: the exact argv, never secret values).
+    _write_local_run_spec(ex, spec)
+    return spec
+
+
+def _kre_spec(ctx, browser_val: str, flags, server_url: str,
+              lic_install):
+    if ctx.runner.target_type == "ssh":
+        return _kre_ssh_spec(
+            ctx.ex, ctx.runner, ctx.runtime, ctx.rc, browser_val,
+            flags, server_url, lic_install)
+    return _kre_local_spec(
+        ctx.ex, ctx.runner, ctx.runtime, ctx.rc, browser_val,
+        flags, server_url, lic_install, ctx.helper_sha)
+
+
+def _submit_kre_buildbot(ctx) -> None:
+    ex = ctx.ex
+    runtime = ctx.runtime
+    rc = ctx.rc
+    flags, accepted = _kre_remote_flags(ex, runtime, rc)
+    if not accepted:
+        return
+    browser_val, valid = _kre_remote_browser(ex, rc)
+    if not valid:
+        return
+    server_url, lic_install, licensed = _kre_license_settings(
+        ex, runtime)
+    if not licensed:
+        return
+    spec = _kre_spec(ctx, browser_val, flags, server_url, lic_install)
+    if spec is None:
+        return
+    builder = buildbot_cfg.builder_for(ctx.runner, ctx.slot)
+    _submit_buildbot_spec(ctx, spec, builder)
+
+def _adopt_live_buildrequest(adapter: BuildbotAdapter,
+                             ex: Execution) -> bool:
+    if ex.dispatch_id:
+        return False
+    # Reconcile-before-submit: a previous attempt may have created
+    # the buildrequest without us reading the response — adopt an
+    # existing live brid instead of creating a second run.
+    live = [br for br in adapter.find_buildrequests(ex.id)
+            if not br.get("complete")]
+    if not live:
+        return False
+    ex.dispatch_id = "bb:" + str(live[0]["buildrequestid"])
+    db.session.commit()
+    record_audit("system", EXECUTION_BUILDBOT_ADOPTED,
+                 f"{ex.id}: brid {ex.dispatch_id}")
+    return True
+
+
+def _native_collect_scripts(ex: Execution, rc):
+    _cfw = _collect_framework(ex) if rc.get("native_collect") else ""
+    if not _cfw:
+        return None
+    from . import collectors
+    _script = collectors.COLLECT_SCRIPTS.get(_cfw)
+    if not _script:
+        return None
+    _fn = (".to_collect.js" if _cfw in collectors.NODE_SCRIPTS
+           else TO_COLLECT_PY)
+    return {_fn: _script}
+
+
+def _stage_kre_credential_helper(ex: Execution, runner: Runner,
+                                 runtime: RuntimeConnection,
+                                 scripts):
+    # Credentialed KRE on a PB worker: the credential resolver is
+    # staged inside this run's source tar — remote workers can
+    # never resolve controller-host paths, and each execution gets
+    # its own copy under src/ (isolated, cleaned with the tree).
+    # Platform-selected: .sh under `sh` on POSIX, .ps1 under
+    # powershell on Windows — no PATH-resolved Python required.
+    kind = getattr(runtime, "runtime_kind", "") or "kre"
+    if (kind != "kre" or (runner.target_type or "local") == "ssh"
+            or not (runtime.credential_file or runtime.credential_ref)):
+        return scripts, "", True
+    _hwin = (runner.os_arch or "").lower().startswith("win")
+    try:
+        _helper_text = buildbot_cfg.kre_cred_helper_source(_hwin) \
+            .read_text(encoding="utf-8")
+    except OSError as exc:
+        _fail(ex, "infrastructure",
+              f"KRE credential resolver missing from the "
+              f"controller payload: {exc}")
+        return scripts, "", False
+    scripts = dict(scripts or {})
+    scripts[buildbot_cfg.kre_cred_helper_name(_hwin)] = _helper_text
+    import hashlib as _hl
+    return scripts, _hl.sha256(_helper_text.encode()).hexdigest(), True
+
+
+def _stage_gtest_run_driver(runner: Runner,
+                            runtime: RuntimeConnection, scripts):
+    kind = getattr(runtime, "runtime_kind", "") or "kre"
+    if (kind == "gtest"
+            and (runner.target_type or "local") != "ssh"
+            and (runner.os_arch or "").lower().startswith("win")):
+        # Windows PB gtest: the Python run driver is staged beside the
+        # collector — no sh dependency on the target.
+        scripts = dict(scripts or {})
+        scripts[".to_gtest_run.py"] = gtestfw.RUN_PY
+    return scripts
+
+
+def _validate_framework_runtime(ex: Execution, st, node_kind: str) -> bool:
+    # Framework-project items dispatch only through their matching
+    # runtime kind — a mismatched pool pick is a config failure,
+    # never a silent re-interpretation.
+    if not st.get("framework"):
+        return True
+    want = FRAMEWORK_RUNTIME.get(st["framework"], "")
+    if want and node_kind != want:
+        _fail(ex, "config",
+              f"{st['framework']} item requires a {want!r} "
+              f"runtime — dispatched to {node_kind!r}")
+        return False
+    return True
+
+
+def _dispatch_framework_build(ctx) -> None:
+    if ctx.node_kind in nodefw.KINDS:
+        _submit_node_buildbot(ctx)
+        return
+    if ctx.node_kind == robotfw.KIND:
+        _submit_robot_buildbot(ctx)
+        return
+    if ctx.node_kind == pytestfw.KIND:
+        _submit_pytest_buildbot(ctx)
+        return
+    if ctx.node_kind == "behave":
+        _submit_behave_buildbot(ctx)
+        return
+    if ctx.node_kind == "gtest":
+        _submit_gtest_buildbot(ctx)
+        return
+    if ctx.node_kind == postmanfw.KIND:
+        _submit_postman_buildbot(ctx)
+        return
+    if ctx.node_kind == brunofw.KIND:
+        _submit_bruno_buildbot(ctx)
+        return
+    _submit_kre_buildbot(ctx)
+
+
 def _submit_buildbot_inner(ex: Execution, runner: Runner,
                            runtime: RuntimeConnection) -> None:
     """Submit one execution to its per-target builder. The brid is
@@ -3519,65 +4591,18 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
     resubmit — never blind-duplicated. Assignment is already durable
     (caller) before the master sees the buildrequest."""
     adapter = BuildbotAdapter.from_settings()
-    if not ex.dispatch_id:
-        # Reconcile-before-submit: a previous attempt may have created
-        # the buildrequest without us reading the response — adopt an
-        # existing live brid instead of creating a second run.
-        live = [br for br in adapter.find_buildrequests(ex.id)
-                if not br.get("complete")]
-        if live:
-            ex.dispatch_id = "bb:" + str(
-                live[0]["buildrequestid"])
-            db.session.commit()
-            record_audit("system", EXECUTION_BUILDBOT_ADOPTED,
-                         f"{ex.id}: brid {ex.dispatch_id}")
-            return
+    if _adopt_live_buildrequest(adapter, ex):
+        return
     source = _resolve_source(ex)
     _snap = ex.snapshot()
     rc = _snap.get("run_config") or {}
     _unit = _snap.get("unit") or {}
-    _cfw = _collect_framework(ex) if rc.get("native_collect") \
-        else ""
-    _cscripts = None
-    if _cfw:
-        from . import collectors
-        _script = collectors.COLLECT_SCRIPTS.get(_cfw)
-        if _script:
-            _fn = (".to_collect.js" if _cfw in
-                   collectors.NODE_SCRIPTS else TO_COLLECT_PY)
-            _cscripts = {_fn: _script}
-    _helper_sha = ""
-    _kind0 = getattr(runtime, "runtime_kind", "") or "kre"
-    if (_kind0 == "kre"
-            and (runner.target_type or "local") != "ssh"
-            and (runtime.credential_file or runtime.credential_ref)):
-        # Credentialed KRE on a PB worker: the credential resolver is
-        # staged inside this run's source tar — remote workers can
-        # never resolve controller-host paths, and each execution gets
-        # its own copy under src/ (isolated, cleaned with the tree).
-        # Platform-selected: .sh under `sh` on POSIX, .ps1 under
-        # powershell on Windows — no PATH-resolved Python required.
-        _hwin = (runner.os_arch or "").lower().startswith("win")
-        try:
-            _helper_text = buildbot_cfg.kre_cred_helper_source(_hwin) \
-                .read_text(encoding="utf-8")
-        except OSError as exc:
-            _fail(ex, "infrastructure",
-                  f"KRE credential resolver missing from the "
-                  f"controller payload: {exc}")
-            return
-        _cscripts = dict(_cscripts or {})
-        _cscripts[buildbot_cfg.kre_cred_helper_name(_hwin)] = \
-            _helper_text
-        import hashlib as _hl
-        _helper_sha = _hl.sha256(_helper_text.encode()).hexdigest()
-    if (_kind0 == "gtest"
-            and (runner.target_type or "local") != "ssh"
-            and (runner.os_arch or "").lower().startswith("win")):
-        # Windows PB gtest: the Python run driver is staged beside the
-        # collector — no sh dependency on the target.
-        _cscripts = dict(_cscripts or {})
-        _cscripts[".to_gtest_run.py"] = gtestfw.RUN_PY
+    _cscripts = _native_collect_scripts(ex, rc)
+    _cscripts, _helper_sha, staged = _stage_kre_credential_helper(
+        ex, runner, runtime, _cscripts)
+    if not staged:
+        return
+    _cscripts = _stage_gtest_run_driver(runner, runtime, _cscripts)
     buildbot_cfg.stage_source(ex, source, scripts=_cscripts)
     # Slot-builders: a (builder, worker) pair runs one build at a time,
     # so the runner's admitted slots map to distinct builders. Pick a
@@ -3585,841 +4610,15 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
     slot = _pick_slot(ex, runner)
     timeout_s = int(rc.get("timeout_seconds") or 3600)
     node_kind = getattr(runtime, "runtime_kind", "") or "kre"
-    # Framework-project items dispatch only through their matching
-    # runtime kind — a mismatched pool pick is a config failure,
-    # never a silent re-interpretation.
     st = (ex.snapshot_json and
           (json.loads(ex.snapshot_json).get("source_target") or {}))
-    if st.get("framework"):
-        want = FRAMEWORK_RUNTIME.get(st["framework"], "")
-        if want and node_kind != want:
-            _fail(ex, "config",
-                  f"{st['framework']} item requires a {want!r} "
-                  f"runtime — dispatched to {node_kind!r}")
-            return
-    if node_kind in nodefw.KINDS:
-        ok_b, browser_val = nodefw.validate_browser(
-            node_kind, rc.get("browser", ""))
-        if not ok_b:
-            _fail(ex, "config", browser_val)
-            return
-        _pmode = rc.get("parallel_mode") or "default"
-        if _pmode == "sequential":
-            _pw_workers = 1
-        elif _pmode == "parallel":
-            _pw_workers = int(rc.get("parallel") or 0)
-        else:
-            _pw_workers = 0
-        if node_kind == "cypress" and _pw_workers:
-            raise DispatchError(
-                "parallel is not supported for cypress — use spec "
-                "partitioning (unit run) instead")
-        _shard = (str(_unit.get("shard") or "")
-                  or (f"{int(rc['shard_index'])}/{int(rc['shard_total'])}"
-                      if rc.get("shard_index") else ""))
-        _specs = _unit.get("specs") or []
-        # Monorepo layout (D-NODE-SUBDIR-WORKDIR): the framework
-        # project root inside the repo (fp.test_roots, e.g. 'jest') is
-        # the directory npm ci and the framework CLI must run FROM —
-        # node_modules resolution, jest config discovery and the
-        # lockfile are all cwd-relative. Discovered spec paths are
-        # repo-root-relative, so they are rebased against the root.
-        # Repos with the project at the root ('.') are unaffected.
-        fp_root = ""
-        from .execution import FrameworkProject as _FP
-        from .execution import DiscoveredItem as _DI
-        _fp = None
-        if rc.get("fp_id"):
-            _fp = db.session.get(_FP, rc["fp_id"])
-        elif st.get("item_id"):
-            _it = db.session.get(_DI, st["item_id"])
-            if _it is not None and getattr(
-                    _it, "framework_project_id", ""):
-                _fp = db.session.get(_FP, _it.framework_project_id)
-        if _fp is not None:
-            _roots = [str(r).strip("/") for r in (_fp.test_roots() or [])]
-            fp_root = next((r for r in _roots if r and r != "."), "")
-
-        def _rebase_node(p):
-            p = (p or "").strip()
-            if fp_root and p == fp_root:
-                return ""
-            if fp_root and p.startswith(fp_root + "/"):
-                return p[len(fp_root) + 1:]
-            return p
-        node_wd = BUILD_SRC + ("/" + fp_root if fp_root else "")
-        if rc.get("native_collect"):
-            # node collectors are .js scripts — run under `node`,
-            # not npx. The script is staged at the src root while the
-            # exec cwd may be a framework subdirectory (monorepo), so
-            # the reference is relative to the actual workdir.
-            node_args = [posixpath.relpath("build/src/.to_collect.js",
-                                           node_wd)]
-            npx_path = "node"        # collector interpreter
-            rc["collect_roots"] = [
-                _rebase_node(r) or "." for r in
-                (rc.get("collect_roots") or ["."])]
-        else:
-            node_args = nodefw.build_args(
-                node_kind, browser_val,
-                spec=(",".join(_rebase_node(s) for s in _specs)
-                      if _specs
-                      else _rebase_node(str(rc.get("spec") or ""))),
-                workers=_pw_workers,
-                shard=_shard,
-                projects=rc.get("projects") or (),
-                test_pattern=rc.get("test_pattern") or "",
-                path_pattern=rc.get("jest_path_pattern") or "")
-        win = (runner.os_arch or "").lower().startswith("win")
-        node_env = nodefw.junit_env(node_kind, win=win)
-        # npm sits next to npx — an explicit executable_path resolves
-        # the sibling, otherwise PATH does. Native collection runs
-        # the .js collector under `node` directly.
-        if rc.get("native_collect"):
-            npx_path = "node"
-        else:
-            npx_path = runtime.executable_path or (
-                "npx.cmd" if win else "npx")
-        npm_name = "npm.cmd" if win else "npm"
-        if Path(npx_path).parent != Path("."):
-            npm = str(Path(npx_path).with_name(npm_name))
-        else:
-            npm = npm_name
-        # deps_prepare defaults ON (2.7.0 behaviour preserved — existing
-        # projects keep the visible prepare step); an explicit
-        # deps_prepare=false in the run config turns it off. Lockfile
-        # required as a clear early refusal: npm ci without
-        # package-lock.json/npm-shrinkwrap.json is nondeterministic.
-        # deps_prepare also runs for native collection: collection is
-        # the approved repo-code execution path (UI ack), and jest's
-        # --listTests enumeration genuinely needs project deps. The
-        # same lockfile requirement, audit and caps apply.
-        deps_on = rc.get("deps_prepare", True) not in \
-            (False, "false", "0", 0)
-        deps_argv = ([npm, "ci", "--no-audit", "--no-fund"]
-                     if deps_on else [])
-        if rc.get("native_collect") and not deps_on:
-            # Owner condition: deps-off collect must never silently skip
-            # the install and then fail opaquely — jest --listTests needs
-            # project deps. Vendored node_modules in the bound root is
-            # the documented alternative; otherwise refuse with a clear
-            # message before anything is staged.
-            import pathlib as _pl2
-            _b0 = db.session.get(GitBinding, ex.binding_id) \
-                if ex.binding_id else None
-            _base0 = _pl2.Path(_b0.worktree_path or "") if _b0 else None
-            if _b0 is not None and _b0.subdirectory:
-                _base0 = _base0 / _b0.subdirectory
-            if fp_root:
-                _base0 = _base0 / fp_root
-            vendored = bool(_base0 and _base0.is_dir()
-                            and (_base0 / "node_modules").is_dir())
-            if not vendored:
-                raise DispatchError(
-                    "deps_prepare is off — jest native collection "
-                    "requires project dependencies for --listTests. "
-                    "Enable deps_prepare (npm ci, lockfile required) or "
-                    "commit node_modules to the project. Collection "
-                    "never skips dependency installation silently.")
-        _bnd = db.session.get(GitBinding, ex.binding_id) \
-            if ex.binding_id else None
-        if deps_on and _bnd is not None:
-            import pathlib as _pl
-            base = _pl.Path(_bnd.worktree_path or "")
-            if _bnd.subdirectory:
-                base = base / _bnd.subdirectory
-            # npm ci runs in the exec workdir — the framework project
-            # root for monorepo layouts (D-NODE-SUBDIR-WORKDIR) — so
-            # the lockfile is valid exactly there.
-            if fp_root:
-                base = base / fp_root
-            lock = any((base / lf).is_file() for lf in
-                       ("package-lock.json", "npm-shrinkwrap.json")) \
-                if base.is_dir() else False
-            if not lock:
-                raise DispatchError(
-                    "deps_prepare is on but the project has no "
-                    "package-lock.json / npm-shrinkwrap.json in its "
-                    "bound root — npm ci requires a lockfile. Commit "
-                    "the lockfile or set deps_prepare=false in the run "
-                    "configuration.")
-            # audit the prepare decision with the lockfile hash — npm ci
-            # runs dependency install scripts on the target, so what
-            # was approved must be exactly what runs.
-            try:
-                import hashlib as _hl
-                lf = next(base / n for n in
-                          ("package-lock.json", "npm-shrinkwrap.json")
-                          if (base / n).is_file())
-                digest = _hl.sha256(lf.read_bytes()).hexdigest()[:16]
-                record_audit(ex.created_by or "system",
-                             "execution.deps_prepare",
-                             f"ex={ex.id} npm ci lockfile {lf.name} "
-                             f"sha256:{digest}")
-            except Exception:
-                pass
-        if runner.target_type == "ssh":
-            buildbot_cfg.materialize_ssh_key(runner)
-            _sub = "src" + ("/" + fp_root if fp_root else "")
-            extra = {"exec_subdir": _sub, "env": node_env,
-                     "deps_argv": deps_argv,
-                     "report_rel": PROJ + _sub + REPORTS}
-            npx_dir = str(Path(npx_path).parent)
-            if Path(npx_path).is_absolute() and npx_dir != ".":
-                extra["path_prefix"] = npx_dir
-            spec_file = buildbot_cfg.write_ssh_run_spec(
-                ex, runner, runtime, node_args, extra=extra)
-            import sys as _sys
-            spec = buildbot_cfg.ssh_exec_spec(
-                ex, python=_sys.executable,
-                dispatcher_script=str(
-                    Path(__file__).resolve().parent.parent / "scripts"
-                    / TO_SSH_EXEC_PY),
-                spec_file=str(spec_file))
-        else:
-            spec = buildbot_cfg.node_exec_spec(
-                ex, npx_path, node_args, env=node_env,
-                deps_argv=deps_argv, posix=not win, workdir=node_wd)
-            buildbot_cfg.run_specs_dir().mkdir(parents=True,
-                                               exist_ok=True)
-            (buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
-             ).write_text(json.dumps(spec))
-        builder = buildbot_cfg.builder_for(runner, slot)
-        brid = adapter.submit(
-            builder, ex.id,
-            {"exec_spec": BuildbotAdapter.encode_props(spec),
-             "exec_timeout": str(timeout_s)})
-        ex.dispatch_id = "bb:" + str(brid)
-        ex.bb_slot = slot
-        db.session.commit()
-        record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
-                     f"{ex.id}: {builder} ({node_kind}) brid {brid}")
+    if not _validate_framework_runtime(ex, st, node_kind):
         return
-    if node_kind == robotfw.KIND:
-        # python -m robot under the runtime's configured interpreter —
-        # no browser concept (browsers belong to the project and its
-        # libraries), no deps step (deps live in the configured env).
-        if rc.get("native_collect"):
-            robot_args = [TO_COLLECT_PY] + list(
-                rc.get("collect_roots") or ["."])
-        else:
-            robot_args = robotfw.build_args(
-                suite_path=(rc.get("suite_path") or "").strip(),
-                test=(rc.get("robot_test") or "").strip(),
-                suite=(rc.get("robot_suite") or "").strip(),
-                include=_tag_list(rc.get("robot_include")),
-                exclude=_tag_list(rc.get("robot_exclude")),
-                pabot_processes=(
-                    _gated_pabot(runtime, rc)))
-        win = (runner.os_arch or "").lower().startswith("win")
-        py = (runtime.executable_path or "").strip() \
-            or (PYTHON_EXE if win else "python3")
-        fp_root = _fp_project_root(rc, st)
-        subdir = "src" + ("/" + fp_root if fp_root else "")
-        if rc.get("native_collect") and fp_root:
-            robot_args[0] = posixpath.relpath(
-                BUILD_SRC_TO_COLLECT_PY, BUILD + subdir)
-        if runner.target_type == "ssh":
-            buildbot_cfg.materialize_ssh_key(runner)
-            extra = {"exec_subdir": subdir,
-                     "report_rel": PROJ + subdir + REPORTS}
-            py_dir = str(Path(py).parent)
-            if Path(py).is_absolute() and py_dir != ".":
-                extra["path_prefix"] = py_dir
-            spec_file = buildbot_cfg.write_ssh_run_spec(
-                ex, runner, runtime, robot_args, executable=py,
-                extra=extra)
-            import sys as _sys
-            spec = buildbot_cfg.ssh_exec_spec(
-                ex, python=_sys.executable,
-                dispatcher_script=str(
-                    Path(__file__).resolve().parent.parent / "scripts"
-                    / TO_SSH_EXEC_PY),
-                spec_file=str(spec_file))
-        else:
-            spec = buildbot_cfg.node_exec_spec(
-                ex, py, robot_args, posix=not win,
-                workdir=BUILD + subdir)
-            buildbot_cfg.run_specs_dir().mkdir(parents=True,
-                                               exist_ok=True)
-            (buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
-             ).write_text(json.dumps(spec))
-        builder = buildbot_cfg.builder_for(runner, slot)
-        brid = adapter.submit(
-            builder, ex.id,
-            {"exec_spec": BuildbotAdapter.encode_props(spec),
-             "exec_timeout": str(timeout_s)})
-        ex.dispatch_id = "bb:" + str(brid)
-        ex.bb_slot = slot
-        db.session.commit()
-        record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
-                     f"{ex.id}: {builder} (robot) brid {brid}")
-        return
-    if node_kind == pytestfw.KIND:
-        # python -m pytest under the runtime's configured interpreter —
-        # junit under Reports/, same spec/collect pipeline as robot.
-        _pmode = rc.get("parallel_mode") or "default"
-        _pprocs = (int(rc.get("parallel") or 0)
-                   if _pmode == "parallel" else 0)
-        if _pprocs:
-            _require_probe_opt(
-                runtime, "opt_xdist",
-                "pytest-xdist (parallel_mode=parallel, -n "
-                f"{_pprocs})")
-        _serial = False
-        if _pmode == "sequential":
-            # Enforce sequential even when the project's own config
-            # enables xdist: -n 0 wins — but only where xdist exists.
-            try:
-                _m = json.loads(getattr(runtime, "probe_json", "")
-                                or "{}")
-            except Exception:
-                _m = {}
-            _serial = _m.get("opt_xdist") == "ok"
-        if rc.get("native_collect"):
-            pytest_args = [TO_COLLECT_PY] + list(
-                rc.get("collect_roots") or ["."])
-        else:
-            pytest_args = pytestfw.build_args(
-                suite_path=(rc.get("suite_path") or "").strip(),
-                keyword=(rc.get("pytest_keyword") or "").strip(),
-                markers=(rc.get("pytest_markers") or "").strip(),
-                node_ids=rc.get("node_ids") or (),
-                numprocesses=_pprocs, force_serial=_serial)
-        win = (runner.os_arch or "").lower().startswith("win")
-        py = (runtime.executable_path or "").strip() \
-            or (PYTHON_EXE if win else "python3")
-        fp_root = _fp_project_root(rc, st)
-        subdir = "src" + ("/" + fp_root if fp_root else "")
-        if rc.get("native_collect") and fp_root:
-            pytest_args[0] = posixpath.relpath(
-                BUILD_SRC_TO_COLLECT_PY, BUILD + subdir)
-        if runner.target_type == "ssh":
-            buildbot_cfg.materialize_ssh_key(runner)
-            extra = {"exec_subdir": subdir,
-                     "report_rel": PROJ + subdir + REPORTS}
-            py_dir = str(Path(py).parent)
-            if Path(py).is_absolute() and py_dir != ".":
-                extra["path_prefix"] = py_dir
-            spec_file = buildbot_cfg.write_ssh_run_spec(
-                ex, runner, runtime, pytest_args, executable=py,
-                extra=extra)
-            import sys as _sys
-            spec = buildbot_cfg.ssh_exec_spec(
-                ex, python=_sys.executable,
-                dispatcher_script=str(
-                    Path(__file__).resolve().parent.parent / "scripts"
-                    / TO_SSH_EXEC_PY),
-                spec_file=str(spec_file))
-        else:
-            spec = buildbot_cfg.node_exec_spec(
-                ex, py, pytest_args, posix=not win,
-                workdir=BUILD + subdir)
-            buildbot_cfg.run_specs_dir().mkdir(parents=True,
-                                               exist_ok=True)
-            (buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
-             ).write_text(json.dumps(spec))
-        builder = buildbot_cfg.builder_for(runner, slot)
-        brid = adapter.submit(
-            builder, ex.id,
-            {"exec_spec": BuildbotAdapter.encode_props(spec),
-             "exec_timeout": str(timeout_s)})
-        ex.dispatch_id = "bb:" + str(brid)
-        ex.bb_slot = slot
-        db.session.commit()
-        record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
-                     f"{ex.id}: {builder} (pytest) brid {brid}")
-        return
-    if node_kind == "behave":
-        # python -m behave — junit under Reports/junit/, same
-        # spec/collect pipeline; targets are feature paths or
-        # path:LINE scenario selectors.
-        targets = list(rc.get("behave_targets") or [])
-        sp = (rc.get("suite_path") or "").strip()
-        if not targets and sp:
-            targets = [sp]
-        if rc.get("native_collect"):
-            behave_args = [TO_COLLECT_PY] + targets
-        else:
-            behave_args = behavefw.build_args(targets=targets)
-        win = (runner.os_arch or "").lower().startswith("win")
-        py = (runtime.executable_path or "").strip() \
-            or (PYTHON_EXE if win else "python3")
-        fp_root = _fp_project_root(rc, st)
-        subdir = "src" + ("/" + fp_root if fp_root else "")
-        if rc.get("native_collect") and fp_root:
-            behave_args[0] = posixpath.relpath(
-                BUILD_SRC_TO_COLLECT_PY, BUILD + subdir)
-        if runner.target_type == "ssh":
-            buildbot_cfg.materialize_ssh_key(runner)
-            extra = {"exec_subdir": subdir,
-                     "report_rel": PROJ + subdir + REPORTS}
-            py_dir = str(Path(py).parent)
-            if Path(py).is_absolute() and py_dir != ".":
-                extra["path_prefix"] = py_dir
-            spec_file = buildbot_cfg.write_ssh_run_spec(
-                ex, runner, runtime, behave_args, executable=py,
-                extra=extra)
-            import sys as _sys
-            spec = buildbot_cfg.ssh_exec_spec(
-                ex, python=_sys.executable,
-                dispatcher_script=str(
-                    Path(__file__).resolve().parent.parent / "scripts"
-                    / TO_SSH_EXEC_PY),
-                spec_file=str(spec_file))
-        else:
-            spec = buildbot_cfg.node_exec_spec(
-                ex, py, behave_args, posix=not win,
-                workdir=BUILD + subdir)
-            buildbot_cfg.run_specs_dir().mkdir(parents=True,
-                                               exist_ok=True)
-            (buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
-             ).write_text(json.dumps(spec))
-        builder = buildbot_cfg.builder_for(runner, slot)
-        brid = adapter.submit(
-            builder, ex.id,
-            {"exec_spec": BuildbotAdapter.encode_props(spec),
-             "exec_timeout": str(timeout_s)})
-        ex.dispatch_id = "bb:" + str(brid)
-        ex.bb_slot = slot
-        db.session.commit()
-        record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
-                     f"{ex.id}: {builder} (behave) brid {brid}")
-        return
-    if node_kind == "gtest":
-        # Driver script: optional configured prepare/configure/build
-        # + per-binary --gtest_list_tests/--gtest_filter +
-        # --gtest_output=xml:Reports/junit + build-manifest.json
-        # (binary sha256). All under the staged checkout on the
-        # target — never in the server process.
-        g = dict(rc.get("gtest") or {})
-        exe = (rc.get("spec") or "").strip()
-        filt = (rc.get("gtest_filter") or "").strip()
-        sp = (rc.get("suite_path") or "").strip()
-        runs = []
-        if exe:
-            runs.append((exe, filt,
-                         Path(exe).name or "run"))
-        elif sp:
-            runs.append((sp, filt, Path(sp).name or "run"))
-        if not runs and not rc.get("native_collect"):
-            _fail(ex, "config",
-                  "no test executable selected — discovery lists "
-                  "binaries from build_dir + executables patterns")
-            return
-        win = ((runner.target_type or "local") != "ssh"
-               and (runner.os_arch or "").lower().startswith("win"))
-        # gtest runtimes' executable_path is the interpreter used for
-        # collection and the Windows run driver — the test binary comes
-        # from discovery/selection, never this field.
-        py = ((runtime.executable_path or "").strip()
-              or (PYTHON_EXE if win else "python3"))
-        if rc.get("native_collect"):
-            # The gtest collector lists each configured/discovered
-            # binary via --gtest_list_tests; its interpreter is the
-            # runtime's configured python.
-            gexes = list(g.get("executables") or [])
-            # gtest binaries come from the project's executables
-            # patterns — collect_roots are test-file roots for
-            # tree-scanning frameworks and are meaningless here
-            # (a "." root would be exec'd as a binary).
-            exe_items = [e for e in gexes if e]
-            spec = buildbot_cfg.node_exec_spec(
-                ex, py, [TO_COLLECT_PY] + exe_items, posix=not win)
-            buildbot_cfg.run_specs_dir().mkdir(parents=True,
-                                               exist_ok=True)
-            (buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
-             ).write_text(json.dumps(spec))
-            builder = buildbot_cfg.builder_for(runner, slot)
-            brid = adapter.submit(
-                builder, ex.id,
-                {"exec_spec": BuildbotAdapter.encode_props(spec),
-                 "exec_timeout": str(timeout_s)})
-            ex.dispatch_id = "bb:" + str(brid)
-            ex.bb_slot = slot
-            db.session.commit()
-            record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
-                         f"{ex.id}: {builder} (gtest-collect) "
-                         f"brid {brid}")
-            return
-        script = gtestfw.build_script(
-            runs,
-            prepare=str(g.get("prepare_cmd") or ""),
-            configure=str(g.get("configure_cmd") or ""),
-            build=str(g.get("build_cmd") or ""),
-            extra_args=list(g.get("gtest_args") or []),
-            timeout_s=int(rc.get("timeout_seconds") or 0),
-            run_disabled=bool(g.get("run_disabled")),
-            fail_if_no_test=bool(g.get("fail_if_no_test", True)))
-        # Driver runs inline as `sh -c <script>` — no file staged
-        # into the checkout; the spec argv carries the whole driver.
-        if runner.target_type == "ssh":
-            buildbot_cfg.materialize_ssh_key(runner)
-            extra = {"exec_subdir": "src",
-                     "report_rel": "proj/src/Reports"}
-            spec_file = buildbot_cfg.write_ssh_run_spec(
-                ex, runner, runtime, ["-c", script],
-                executable="sh", extra=extra)
-            import sys as _sys
-            spec = buildbot_cfg.ssh_exec_spec(
-                ex, python=_sys.executable,
-                dispatcher_script=str(
-                    Path(__file__).resolve().parent.parent / "scripts"
-                    / TO_SSH_EXEC_PY),
-                spec_file=str(spec_file))
-        else:
-            if win:
-                # Windows PB: staged Python driver — subprocess argv
-                # lists, no cmd quoting, Job-object kill semantics via
-                # posix=False.
-                manifest = gtestfw.run_manifest(
-                    runs,
-                    prepare=str(g.get("prepare_cmd") or ""),
-                    configure=str(g.get("configure_cmd") or ""),
-                    build=str(g.get("build_cmd") or ""),
-                    extra_args=list(g.get("gtest_args") or []),
-                    timeout_s=int(rc.get("timeout_seconds") or 0),
-                    run_disabled=bool(g.get("run_disabled")),
-                    fail_if_no_test=bool(
-                        g.get("fail_if_no_test", True)),
-                    posix=False)
-                spec = buildbot_cfg.node_exec_spec(
-                    ex, py, [".to_gtest_run.py", manifest],
-                    posix=False)
-            else:
-                spec = buildbot_cfg.node_exec_spec(
-                    ex, "sh", ["-c", script], posix=True)
-            buildbot_cfg.run_specs_dir().mkdir(parents=True,
-                                               exist_ok=True)
-            (buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
-             ).write_text(json.dumps(spec))
-        builder = buildbot_cfg.builder_for(runner, slot)
-        brid = adapter.submit(
-            builder, ex.id,
-            {"exec_spec": BuildbotAdapter.encode_props(spec),
-             "exec_timeout": str(timeout_s)})
-        ex.dispatch_id = "bb:" + str(brid)
-        ex.bb_slot = slot
-        db.session.commit()
-        record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
-                     f"{ex.id}: {builder} (gtest) brid {brid}")
-        return
-    if node_kind == postmanfw.KIND:
-        # Postman: engine binary runs the selected collection inside
-        # the staged checkout. Settings come from the framework
-        # project (fp.settings → rc["postman"] via _fp_item_gate).
-        pmc = dict(rc.get("postman") or {})
-        engine = str(pmc.get("engine")
-                     or runtime.config().get("engine") or "newman")
-        if engine not in postmanfw.ENGINES:
-            _fail(ex, "config",
-                  f"postman engine {engine!r} not supported "
-                  f"(choose {', '.join(postmanfw.ENGINES)})")
-            return
-        win = (runner.os_arch or "").lower().startswith("win")
-        exe, prefix = postmanfw.build_invocation(
-            engine, (runtime.executable_path or "").strip(), win)
-        collection = str(rc.get("postman_collection") or "").strip()
-        if not collection:
-            _fail(ex, "config",
-                  "no Postman collection selected — discovery lists "
-                  "validated collections")
-            return
-        pm_args = prefix + postmanfw.build_args(
-            engine, collection,
-            folder=str(rc.get("postman_folder") or ""),
-            paths=list(rc.get("postman_paths") or []),
-            collection_format=str(rc.get("postman_format") or
-                                  "v2.1"),
-            environment=str(rc.get("postman_environment") or
-                            pmc.get("environment_file") or ""),
-            globals_file=str(pmc.get("globals_file") or ""),
-            data=str(pmc.get("data_file") or ""),
-            iterations=int(rc.get("postman_iterations") or
-                           pmc.get("iterations") or 0),
-            delay_ms=int(pmc.get("delay_ms") or 0),
-            timeout_ms=int(pmc.get("timeout_ms") or 0),
-            insecure=bool(pmc.get("insecure")),
-            capture_bodies=bool(pmc.get("capture_bodies")))
-        if runner.target_type == "ssh":
-            buildbot_cfg.materialize_ssh_key(runner)
-            _pmroot = _fp_project_root(rc, st)
-            _pmsub = "src" + ("/" + _pmroot if _pmroot else "")
-            extra = {"exec_subdir": _pmsub,
-                     "report_rel": PROJ + _pmsub + REPORTS}
-            exe_dir = str(Path(exe).parent)
-            if Path(exe).is_absolute() and exe_dir != ".":
-                extra["path_prefix"] = exe_dir
-            spec_file = buildbot_cfg.write_ssh_run_spec(
-                ex, runner, runtime, pm_args, executable=exe,
-                extra=extra)
-            import sys as _sys
-            spec = buildbot_cfg.ssh_exec_spec(
-                ex, python=_sys.executable,
-                dispatcher_script=str(
-                    Path(__file__).resolve().parent.parent / "scripts"
-                    / TO_SSH_EXEC_PY),
-                spec_file=str(spec_file))
-        else:
-            _pmroot = _fp_project_root(rc, st)
-            spec = buildbot_cfg.node_exec_spec(
-                ex, exe, pm_args, posix=not win,
-                workdir=BUILD_SRC + ("/" + _pmroot if _pmroot
-                                       else ""))
-            buildbot_cfg.run_specs_dir().mkdir(parents=True,
-                                               exist_ok=True)
-            (buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
-             ).write_text(json.dumps(spec))
-        builder = buildbot_cfg.builder_for(runner, slot)
-        brid = adapter.submit(
-            builder, ex.id,
-            {"exec_spec": BuildbotAdapter.encode_props(spec),
-             "exec_timeout": str(timeout_s)})
-        ex.dispatch_id = "bb:" + str(brid)
-        ex.bb_slot = slot
-        db.session.commit()
-        record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
-                     f"{ex.id}: {builder} (postman/{engine}) "
-                     f"brid {brid}")
-        return
-    if node_kind == brunofw.KIND:
-        # Bruno: `bru run` executes FROM the collection root —
-        # collection-relative paths in selection order, recursion
-        # explicit only. Settings → rc["bruno"] via _fp_item_gate.
-        bs = dict(rc.get("bruno") or {})
-        col_root = str(rc.get("bruno_collection") or "").strip()
-        if col_root == "" and not rc.get("bruno_paths"):
-            _fail(ex, "config",
-                  "no Bruno collection selected — discovery lists "
-                  "validated collection roots")
-            return
-        paths = list(rc.get("bruno_paths") or [])
-        recurse = bool(rc.get("bruno_recurse"))
-        bru_args = brunofw.build_args(
-            col_root, paths=paths, recurse=recurse,
-            environment=str(rc.get("bruno_environment") or
-                            bs.get("environment") or ""),
-            environment_file=str(bs.get("environment_file") or ""),
-            global_environment=str(bs.get("global_environment") or ""),
-            workspace_path=str(bs.get("workspace_path") or ""),
-            env_vars=list(bs.get("env_vars") or []),
-            global_env_vars=list(bs.get("global_env_vars") or []),
-            include_tags=([t.strip() for t in str(
-                rc.get("bruno_tags") or "").split(",") if t.strip()]
-                if rc.get("bruno_tags")
-                else list(bs.get("include_tags") or [])),
-            exclude_tags=list(bs.get("exclude_tags") or []),
-            tests_only=bool(bs.get("tests_only")),
-            bail=bool(bs.get("bail")),
-            delay_ms=int(bs.get("delay_ms") or 0),
-            iterations=int(bs.get("iterations") or 0),
-            data_file=str(bs.get("data_file") or ""),
-            insecure=bool(bs.get("insecure")),
-            developer_mode=bool(bs.get("developer_mode")),
-            module_cache=bool(bs.get("module_cache")),
-            cacert=str(bs.get("cacert") or ""),
-            client_cert=str(bs.get("client_cert") or ""),
-            proxy=str(bs.get("proxy") or ""),
-            no_proxy=bool(bs.get("no_proxy")))
-        win = (runner.os_arch or "").lower().startswith("win")
-        bru_exe = (runtime.executable_path or "").strip() or "bru"
-        _broot = _fp_project_root(rc, st)
-        _bcol = col_root if col_root not in ("", ".") else ""
-        col_wd = (BUILD_SRC + ("/" + _broot if _broot else "")
-                  + ("/" + _bcol if _bcol else ""))
-        if runner.target_type == "ssh":
-            buildbot_cfg.materialize_ssh_key(runner)
-            _bsub = ("src" + ("/" + _broot if _broot else "")
-                     + ("/" + _bcol if _bcol else ""))
-            extra = {"exec_subdir": _bsub,
-                     "report_rel": PROJ + _bsub + REPORTS}
-            bru_dir = str(Path(bru_exe).parent)
-            if Path(bru_exe).is_absolute() and bru_dir != ".":
-                extra["path_prefix"] = bru_dir
-            spec_file = buildbot_cfg.write_ssh_run_spec(
-                ex, runner, runtime, bru_args, executable=bru_exe,
-                extra=extra)
-            import sys as _sys
-            spec = buildbot_cfg.ssh_exec_spec(
-                ex, python=_sys.executable,
-                dispatcher_script=str(
-                    Path(__file__).resolve().parent.parent / "scripts"
-                    / TO_SSH_EXEC_PY),
-                spec_file=str(spec_file))
-        else:
-            spec = buildbot_cfg.node_exec_spec(
-                ex, bru_exe, bru_args, posix=not win,
-                workdir=col_wd)
-            buildbot_cfg.run_specs_dir().mkdir(parents=True,
-                                               exist_ok=True)
-            (buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
-             ).write_text(json.dumps(spec))
-        builder = buildbot_cfg.builder_for(runner, slot)
-        brid = adapter.submit(
-            builder, ex.id,
-            {"exec_spec": BuildbotAdapter.encode_props(spec),
-             "exec_timeout": str(timeout_s)})
-        ex.dispatch_id = "bb:" + str(brid)
-        ex.bb_slot = slot
-        db.session.commit()
-        record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
-                     f"{ex.id}: {builder} (bruno) brid {brid}")
-        return
-    flags, dropped = kre_adapter.gated_flags(
-        runtime.detected_version, rc.get("kre_options") or {})
-    if dropped and not rc.get("kre_options_allow_drop"):
-        _fail(ex, "infrastructure",
-              f"version-gated options rejected for detected version "
-              f"{runtime.detected_version or 'unknown'}: "
-              + ", ".join(dropped))
-        return
-    ok_b, browser_val = kre_adapter.validate_browser(
-        rc.get("browser", ""), "linux")
-    if not ok_b:
-        _fail(ex, "config", browser_val)
-        return
-    # Licensing gate — licensing-mode aware. Online/private need an
-    # API-key credential (KRE cannot start a licensed console
-    # session without one); offline validates its managed-license
-    # refs instead and emits no -apiKey.
-    _lic_gate = _kre_licensing_gate(runtime)
-    if _lic_gate:
-        _fail(ex, "config", _lic_gate)
-        return
-    _lic_mode = (runtime.licensing_mode or "online").strip() \
-        or "online"
-    _srv_url = (runtime.license_server_url or "").strip() \
-        if _lic_mode == "private" else ""
-    _lic_install = {}
-    if _lic_mode == "offline":
-        try:
-            _lic_install = _stage_license_pack(ex, runtime)
-        except DispatchError as exc:
-            _fail(ex, getattr(exc, "credential_kind", "config"),
-                  str(exc))
-            return
-
-    if runner.target_type == "ssh":
-        buildbot_cfg.materialize_ssh_key(runner)
-        remote = runner.ssh_workdir.rstrip("/") + "/" + ex.id
-        # credential_file stays the no-transfer option (operator-
-        # placed 0600 file on the remote host). credential_ref is
-        # resolved portal-side, written as a per-run 0600 staging
-        # file, and SFTP'd into the run workdir as .to_kre_cred —
-        # isolated per execution, removed with remote cleanup.
-        # Precedence: a managed credential_ref wins over the legacy
-        # operator-placed credential_file when both are set — the
-        # UI documents the reference as the override, and the managed
-        # path is the supported workflow. The file remains the
-        # fallback when no reference is configured.
-        cred_file = runtime.credential_file or ""
-        cred_stage = ""
-        if runtime.credential_ref:
-            try:
-                cred_stage = buildbot_cfg.write_run_credential(
-                    ex.id, _resolve_runtime_secret(runtime, project_id=ex.project_id))
-            except DispatchError as exc:
-                _fail(ex, getattr(exc, "credential_kind", "license"),
-                      str(exc))
-                return
-            cred_file = remote + "/.to_kre_cred"
-        args = kre_adapter.build_args(
-            executable=runtime.executable_path,
-            # source.tar holds a top-level src/ — the remote project
-            # root after untar is <workdir>/proj/src.
-            project_path=remote + "/proj/src",
-            suite_path=_snapshot_suite_path(ex),
-            report_dir=remote + REPORTS,
-            profile=rc.get("profile", "default"),
-            browser=browser_val or CHROME_HEADLESS,
-            remote_webdriver_url=rc.get("remote_webdriver_url", ""),
-            remote_webdriver_type=rc.get("remote_webdriver_type", ""),
-            collection=bool(rc.get("collection")),
-            extra=flags,
-            server_url=_srv_url)
-        spec_file = buildbot_cfg.write_ssh_run_spec(
-            ex, runner, runtime, args[1:], cred_file,
-            credential_stage=cred_stage,
-            licenses=_lic_install or None,
-            extra={"exec_subdir": "src"})
-        import sys as _sys
-        spec = buildbot_cfg.ssh_exec_spec(
-            ex,
-            # The dispatcher runs on the controller host — this same
-            # interpreter (payload venv in packaged installs) has
-            # paramiko and the dispatcher script's deps.
-            python=_sys.executable,
-            dispatcher_script=str(
-                Path(__file__).resolve().parent.parent / "scripts"
-                / TO_SSH_EXEC_PY),
-            spec_file=str(spec_file))
-        builder = buildbot_cfg.builder_for(runner, slot)
-    else:
-        # credential_file stays the no-transfer option (operator-
-        # placed 0600 file on the worker host). credential_ref is
-        # resolved portal-side into a per-run 0600 staging file —
-        # used directly on controller-local workers, delivered by
-        # FileDownload to remote workers (build/.to_kre_cred; the
-        # exec workdir is build/src so the path is ../.to_kre_cred).
-        # Precedence: managed credential_ref wins over the legacy
-        # operator-placed credential_file (same rule as the SSH
-        # branch) — the reference is the documented override.
-        cred_file = runtime.credential_file or ""
-        cred_mastersrc = ""
-        if runtime.credential_ref:
-            try:
-                staged = buildbot_cfg.write_run_credential(
-                    ex.id, _resolve_runtime_secret(runtime, project_id=ex.project_id))
-            except DispatchError as exc:
-                _fail(ex, getattr(exc, "credential_kind", "license"),
-                      str(exc))
-                return
-            if runner.target_type == "local":
-                cred_file = staged
-            else:
-                cred_mastersrc = staged
-                # The FileDownload lands inside the prep-created
-                # restricted drop dir (0700 / SYSTEM+Admins DACL).
-                cred_file = "../.to_cred/cred"
-        args = kre_adapter.build_args(
-            executable=runtime.executable_path,
-            project_path=".",
-            suite_path=_snapshot_suite_path(ex),
-            report_dir="Reports",
-            profile=rc.get("profile", "default"),
-            browser=browser_val or CHROME_HEADLESS,
-            remote_webdriver_url=rc.get("remote_webdriver_url", ""),
-            remote_webdriver_type=rc.get("remote_webdriver_type", ""),
-            collection=bool(rc.get("collection")),
-            extra=flags,
-            server_url=_srv_url)
-        _win = (runner.os_arch or "").lower().startswith("win")
-        spec = buildbot_cfg.kre_exec_spec(
-            ex, runtime, args[1:], credential_file=cred_file,
-            credential_mastersrc=cred_mastersrc,
-            licenses=_lic_install or None,
-            posix=not _win,
-            helper_launch=kre_adapter.helper_launch_for(
-                runner.os_arch),
-            helper_sha256=_helper_sha)
-        # Persist the rendered spec — collection re-renders it as the
-        # kre-invocation.log evidence record (same contract the local
-        # path had: the exact argv, never secret values).
-        buildbot_cfg.run_specs_dir().mkdir(parents=True, exist_ok=True)
-        (buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
-         ).write_text(json.dumps(spec))
-        builder = buildbot_cfg.builder_for(runner, slot)
-
-    brid = adapter.submit(
-        builder, ex.id,
-        {"exec_spec": BuildbotAdapter.encode_props(spec),
-         "exec_timeout": str(timeout_s)})
-    ex.dispatch_id = "bb:" + str(brid)
-    ex.bb_slot = slot
-    db.session.commit()
-    record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
-                 f"{ex.id}: {builder} brid {brid}")
-
+    ctx = SimpleNamespace(
+        ex=ex, runner=runner, runtime=runtime, rc=rc, st=st,
+        adapter=adapter, slot=slot, timeout_s=timeout_s,
+        node_kind=node_kind, unit=_unit, helper_sha=_helper_sha)
+    _dispatch_framework_build(ctx)
 
 def _set_no_runner_wait(ex: Execution) -> None:
     scoped = [r for r in Runner.query.filter_by(
@@ -5433,18 +5632,13 @@ def worker_loop(interval: float = 2.0) -> None:
 
 # ---------- Buildbot orchestration (docs/orchestration-replacement.md) -
 
-def _collect_buildbot(adapter: BuildbotAdapter, ex: Execution,
-                      results_code: int) -> None:
-    """Terminal buildrequest -> materialize master-side uploaded
-    artifacts into the portal collection dir and run the SAME
-    collect/normalize/finalize pipeline — parallel to _collect_remote.
-    Artifacts land at <buildbot_home>/artifacts/<exec_id> via the
-    builder's DirectoryUpload step; the step log comes over the
-    localhost API."""
+def _bb_collection_dirs(ex: Execution):
     attempt_dir = (Path(current_app.instance_path)
                    / "remote-runs" / ex.id)
-    report_dir = attempt_dir / "Reports"
-    log_dir = attempt_dir / "logs"
+    return attempt_dir, attempt_dir / "Reports", attempt_dir / "logs"
+
+
+def _bb_initial_cancel_requested(ex: Execution) -> bool:
     # Capture the cancel intent BEFORE the collection pipeline
     # transitions the row through COLLECTING/NORMALIZING/FINALIZING —
     # checking ex.state at the end would never see CANCEL_REQUESTED.
@@ -5456,20 +5650,28 @@ def _collect_buildbot(adapter: BuildbotAdapter, ex: Execution,
         db.session.refresh(ex)
     except Exception:
         pass    # row gone — the capture below degrades honestly
-    cancel_requested = (ex.state == ExecutionState.CANCEL_REQUESTED
-                        or bool(ex.cancel_reason))
-    rt0 = db.session.get(RuntimeConnection, ex.runtime_id)
+    return (ex.state == ExecutionState.CANCEL_REQUESTED
+            or bool(ex.cancel_reason))
+
+
+def _bb_redactor(runtime):
     try:
-        creds = _redact_values(rt0) if rt0 else []
+        creds = _redact_values(runtime) if runtime else []
     except DispatchError:
         creds = []
 
     def _scrub(data: bytes) -> bytes:
-        for c in creds:
-            data = data.replace(c.encode("utf-8", "replace"),
+        for value in creds:
+            data = data.replace(value.encode("utf-8", "replace"),
                                 b"***REDACTED***")
         return data
 
+    return _scrub
+
+
+def _materialize_buildbot_artifacts(ex: Execution, report_dir: Path,
+                                    log_dir: Path, scrub,
+                                    results_code: int) -> bool:
     # Attempt-stamped uploads: a buildrequest retried after worker
     # loss uploads per-build — the newest attempt dir is the terminal
     # one; earlier attempts stay preserved beside it.
@@ -5484,13 +5686,18 @@ def _collect_buildbot(adapter: BuildbotAdapter, ex: Execution,
                     dest = report_dir.parent / rel if str(
                         rel).startswith("Reports") else report_dir / rel
                     dest.parent.mkdir(parents=True, exist_ok=True)
-                    dest.write_bytes(_scrub(item.read_bytes()))
+                    dest.write_bytes(scrub(item.read_bytes()))
     except Exception as exc:
         _fail(ex, "infrastructure",
               f"buildbot run {ex.dispatch_id} ended "
               f"(results={results_code}) but artifact collection "
               f"failed: {exc}")
-        return
+        return False
+    return True
+
+
+def _write_buildbot_invocation_record(ex: Execution,
+                                      log_dir: Path) -> None:
     try:
         spec_path = buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
         if spec_path.is_file():
@@ -5508,20 +5715,23 @@ def _collect_buildbot(adapter: BuildbotAdapter, ex: Execution,
                     encoding="utf-8")
     except Exception:
         pass  # invocation record is best-effort evidence
+
+
+def _write_buildbot_run_log(adapter: BuildbotAdapter, ex: Execution,
+                            log_dir: Path, scrub) -> None:
     try:
         builds = adapter.builds_for_request(_bb_brid(ex))
         if builds:
             # The terminal attempt's log — retries (worker loss)
             # produce multiple builds under one buildrequest.
-            (log_dir / KRE_REMOTE_RUN_LOG).write_bytes(_scrub(
+            (log_dir / KRE_REMOTE_RUN_LOG).write_bytes(scrub(
                 adapter.run_log(builds[-1]["buildid"])
                 .encode("utf-8", "replace")))
     except Exception:
         pass  # run log is best-effort evidence
-    ex.workspace_path = str(attempt_dir)
-    ex.report_dir = str(report_dir)
-    ex.exit_status = 0 if results_code == 0 else 1
-    ex.finished_at = utcnow()
+
+
+def _claim_buildbot_collection(ex: Execution) -> bool:
     # Atomic collection claim: the scan in reconcile_buildbot_runs reads
     # DISPATCHED/CANCEL_REQUESTED rows, and two concurrent workers (or a
     # duplicated worker service) can scan the same row in the same tick
@@ -5543,8 +5753,283 @@ def _collect_buildbot(adapter: BuildbotAdapter, ex: Execution,
     db.session.commit()
     if not claimed:
         db.session.expire_all()
-        return  # another collector owns this execution
+        return False  # another collector owns this execution
     ex.state = ExecutionState.COLLECTING
+    return True
+
+
+def _refresh_buildbot_cancel_request(ex: Execution,
+                                     cancel_requested: bool) -> bool:
+    # Cancel intent captured at pipeline start misses a cancel that lands
+    # MID-collection: the pipeline's own transitions consume the
+    # CANCEL_REQUESTED state. cancel_reason is durable, though — re-read
+    # it fresh so a user cancel during collection still governs the
+    # terminal state instead of being silently lost.
+    try:
+        db.session.expire(ex)
+        ex_fresh = db.session.get(Execution, ex.id)
+        if ex_fresh is not None and ex_fresh.cancel_reason:
+            return True
+    except Exception:
+        pass    # fresh read is best-effort; the start-capture still holds
+    return cancel_requested
+
+
+def _mark_buildbot_cancelled(ex: Execution, results_code: int,
+                             cancel_requested: bool) -> None:
+    # CANCELLED — or ANY result after a cancel request: the user
+    # intent was recorded and must govern the terminal state. This
+    # holds even when passing junit arrives anyway (results_code
+    # == 0): those results are post-cancel artifacts — typically a
+    # buildbot auto-retry the cancel did not reach (live cell
+    # 8fa43035, ISS-023) — and reporting them as PASSED would
+    # silently discard the cancel. They stay collected as evidence;
+    # the execution is never COMPLETED/PASSED.
+    if cancel_requested:
+        if "UNCONFIRMED" in (ex.cancel_reason or ""):
+            ex.state = ExecutionState.FAILED
+            ex.error_kind = "infrastructure"
+            ex.error_text = (
+                f"cancellation requested but remote process-tree "
+                f"death was not confirmed (buildbot run "
+                f"{ex.dispatch_id} ended results={results_code}) — "
+                "manual verification required")
+        else:
+            ex.state = ExecutionState.CANCELED
+            # A prior racing classification pass may already have
+            # written the unrequested-abort text before the cancel
+            # commit landed — never let a contradicting message
+            # survive next to the user-intent terminal state.
+            ex.error_kind = ""
+            ex.error_text = ""
+        ex.outcome = Outcome.INCOMPLETE
+        return
+    # Unrequested abort — worker loss/external stop are
+    # indistinguishable to the portal; honest uncertainty,
+    # never a mislabeled user cancellation.
+    ex.state = ExecutionState.FAILED
+    ex.error_kind = "infrastructure"
+    ex.error_text = (
+        f"buildbot run {ex.dispatch_id} ended CANCELLED "
+        "without a recorded cancellation request — cause "
+        "undetermined; any late evidence was collected")
+    ex.outcome = Outcome.INCOMPLETE
+    record_audit("system",
+                 "execution.buildbot_aborted_unrequested", ex.id)
+
+
+def _mark_buildbot_retry_blocked(ex: Execution, blocked: str) -> None:
+    # The retry prep step REFUSED to launch: the prior attempt's
+    # liveness could not be proven stopped, or the configured
+    # retry policy rejected the attempt. The original run may
+    # still be executing — UNKNOWN is the honest state: open
+    # reservations stay held until an operator reconciles, never
+    # a silent terminal label and never a freed slot.
+    # Checked BEFORE the results branch: when the latest attempt
+    # was blocked, any junit it carries is stale residue from the
+    # interrupted original attempt — never a verdict of the
+    # blocked retry.
+    ex.state = ExecutionState.UNKNOWN
+    ex.error_kind = "infrastructure"
+    ex.error_text = (blocked + " — automatic relaunch blocked; "
+                     "resource claims retained pending operator "
+                     "reconciliation")
+    ex.outcome = Outcome.INCOMPLETE
+    record_audit("system", "execution.retry_blocked",
+                 f"{ex.id}: {blocked}")
+
+
+def _exception_failure_text(adapter: BuildbotAdapter,
+                            ex: Execution) -> str:
+    tail = ""
+    try:
+        builds = adapter.builds_for_request(_bb_brid(ex))
+        if builds:
+            tail = adapter.run_log(builds[0]["buildid"]).strip()[-300:]
+    except Exception:
+        pass
+    return (f"buildbot run {ex.dispatch_id} ended EXCEPTION — the "
+            f"test executable did not run"
+            + (f": {tail}" if tail else ""))
+
+
+def _kre_failure_detail(results_code: int, report_dir: Path,
+                        log_dir: Path):
+    # KRE failure kinds come from the run log (license,
+    # config, infrastructure) — a bare results=FAILURE
+    # alone is not an actionable classification. SSH runs
+    # capture the remote output as a run.out artifact
+    # instead of a worker step log; both sources are
+    # combined because each truncation window can lose a
+    # marker the other still holds.
+    parts = []
+    for cand in (log_dir / KRE_REMOTE_RUN_LOG,
+                 report_dir / "run.out"):
+        try:
+            parts.append(cand.read_text(errors="replace")[-4000:])
+        except OSError:
+            continue
+    tail = "\n".join(parts)
+
+    class _R:  # classify_error reads .canceled/.timed_out/.exit_status
+        canceled = False
+        timed_out = False
+        exit_status = results_code
+
+    kind = kre_adapter.classify_error(_R(), tail)
+    if not kind:
+        return None, ""
+    detail = f" — KRE reported a {kind} error"
+    if "kre_cred_exec:" in (tail or ""):
+        # The credential resolver's own message is the
+        # precise cause — surface it, not the generic
+        # kind alone.
+        for line in (tail or "").splitlines():
+            if "kre_cred_exec:" in line:
+                detail = " — " + line.strip()[:200]
+                break
+    return kind, detail
+
+
+def _framework_failure_log(rt0, report_dir: Path, log_dir: Path):
+    _fw = (robotfw if (rt0.runtime_kind or "")
+           == robotfw.KIND else pytestfw)
+    for cand in (report_dir / "run.out",
+                 log_dir / KRE_REMOTE_RUN_LOG,
+                 report_dir / "Reports" / "output.xml"):
+        try:
+            label = _fw.classify_log(cand.read_text(errors="replace"))
+        except OSError:
+            continue
+        if label:
+            return _fw, label
+    return _fw, ""
+
+
+def _framework_exit_failure(_fw, report_dir: Path):
+    # SSH runs drop an exit_code artifact — the recorded
+    # rc sharpens the classification (e.g. 251
+    # informational, 253 user stop, 252 invalid data).
+    for cand in (report_dir / "exit_code",
+                 report_dir / "Reports" / "exit_code"):
+        try:
+            rc = int(cand.read_text().strip())
+        except (OSError, ValueError):
+            continue
+        sev, label = _fw.classify_exit(rc)
+        error_kind = None
+        if sev in ("config", "interrupted", "internal"):
+            error_kind = ("execution" if sev == "interrupted"
+                          else "infrastructure")
+        return error_kind, f"exit {rc}: {label}"
+    return None, ""
+
+
+def _robot_pytest_failure_detail(rt0, report_dir: Path,
+                                 log_dir: Path):
+    # Robot/pytest write xunit only on a valid execution —
+    # classify the console log so invalid data / missing
+    # libraries / interruptions are named, not lumped
+    # into "no result data".
+    _fw, label = _framework_failure_log(rt0, report_dir, log_dir)
+    if label:
+        return None, f" ({label})"
+    error_kind, label = _framework_exit_failure(_fw, report_dir)
+    return error_kind, f" ({label})" if label else ""
+
+
+def _failure_error_detail(adapter: BuildbotAdapter, ex: Execution,
+                          rt0, results_code: int, report_dir: Path,
+                          log_dir: Path):
+    if results_code == 4:
+        return "infrastructure", _exception_failure_text(adapter, ex)
+    error_kind = "execution"
+    detail = ""
+    if rt0 is not None and (rt0.runtime_kind or "kre") == "kre":
+        kind, detail = _kre_failure_detail(results_code, report_dir, log_dir)
+        if kind:
+            error_kind = kind
+    elif rt0 is not None and (rt0.runtime_kind or "") in (
+            robotfw.KIND, pytestfw.KIND):
+        kind, detail = _robot_pytest_failure_detail(
+            rt0, report_dir, log_dir)
+        if kind:
+            error_kind = kind
+    return error_kind, (f"buildbot run {ex.dispatch_id} ended "
+                        f"results={results_code} with no result "
+                        f"data{detail}")
+
+
+def _confirm_ssh_remote_death(ex: Execution) -> None:
+    # Agentless-SSH runs detach via setsid: a timed-out or failed
+    # dispatcher leaves the remote process group running (license
+    # still held) unless the portal kills it directly. Terminal
+    # failure must confirm remote death — returns None for non-SSH
+    # executions (no spec file), True when nothing survived.
+    ssh_kill = _ssh_remote_cancel(ex)
+    if ssh_kill is True:
+        ex.error_text = ((ex.error_text or "")
+                         + " [ssh remote group terminated]")
+    elif ssh_kill is False:
+        ex.error_text = ((ex.error_text or "")
+                         + " [ssh remote kill UNCONFIRMED]")
+
+
+def _mark_buildbot_failure(adapter: BuildbotAdapter, ex: Execution,
+                           rt0, results_code: int, report_dir: Path,
+                           log_dir: Path) -> None:
+    ex.state = ExecutionState.FAILED
+    # EXCEPTION (4) = the step never ran the test binary — an
+    # infrastructure/config failure (missing executable, worker
+    # error), not a test verdict. The step log carries the cause.
+    ex.error_kind, ex.error_text = _failure_error_detail(
+        adapter, ex, rt0, results_code, report_dir, log_dir)
+    _confirm_ssh_remote_death(ex)
+
+
+def _finalize_buildbot_execution(adapter: BuildbotAdapter,
+                                 ex: Execution, rt0,
+                                 results_code: int,
+                                 cancel_requested: bool,
+                                 has_results: bool,
+                                 report_dir: Path,
+                                 log_dir: Path) -> None:
+    if results_code == 6 or cancel_requested:
+        _mark_buildbot_cancelled(ex, results_code, cancel_requested)
+    elif (blocked := _retry_blocked_line(adapter, ex)) is not None:
+        _mark_buildbot_retry_blocked(ex, blocked)
+    elif results_code == 0 or has_results:
+        # A failed build with real junit is failed TESTS — the
+        # normalized outcome carries the verdict, not the step status.
+        ex.state = ExecutionState.COMPLETED
+    else:
+        _mark_buildbot_failure(adapter, ex, rt0, results_code,
+                               report_dir, log_dir)
+
+
+def _collect_buildbot(adapter: BuildbotAdapter, ex: Execution,
+                      results_code: int) -> None:
+    """Terminal buildrequest -> materialize master-side uploaded
+    artifacts into the portal collection dir and run the SAME
+    collect/normalize/finalize pipeline — parallel to _collect_remote.
+    Artifacts land at <buildbot_home>/artifacts/<exec_id> via the
+    builder's DirectoryUpload step; the step log comes over the
+    localhost API."""
+    attempt_dir, report_dir, log_dir = _bb_collection_dirs(ex)
+    cancel_requested = _bb_initial_cancel_requested(ex)
+    rt0 = db.session.get(RuntimeConnection, ex.runtime_id)
+    scrub = _bb_redactor(rt0)
+    if not _materialize_buildbot_artifacts(
+            ex, report_dir, log_dir, scrub, results_code):
+        return
+    _write_buildbot_invocation_record(ex, log_dir)
+    _write_buildbot_run_log(adapter, ex, log_dir, scrub)
+    ex.workspace_path = str(attempt_dir)
+    ex.report_dir = str(report_dir)
+    ex.exit_status = 0 if results_code == 0 else 1
+    ex.finished_at = utcnow()
+    if not _claim_buildbot_collection(ex):
+        return
     _collect(ex, report_dir, log_dir, results_code)
     _touch_collection_lease(ex)
     _transition(ex, ExecutionState.NORMALIZING)
@@ -5555,192 +6040,12 @@ def _collect_buildbot(adapter: BuildbotAdapter, ex: Execution,
     buildbot_cfg.clear_staging(ex.id)
     has_results = bool(TestResult.query.filter_by(
         execution_id=ex.id).first())
-    # Cancel intent captured at pipeline start misses a cancel that lands
-    # MID-collection: the pipeline's own transitions consume the
-    # CANCEL_REQUESTED state. cancel_reason is durable, though — re-read
-    # it fresh so a user cancel during collection still governs the
-    # terminal state instead of being silently lost.
-    try:
-        db.session.expire(ex)
-        ex_fresh = db.session.get(Execution, ex.id)
-        if ex_fresh is not None and ex_fresh.cancel_reason:
-            cancel_requested = True
-    except Exception:
-        pass    # fresh read is best-effort; the start-capture still holds
-    if results_code == 6 or cancel_requested:
-        # CANCELLED — or ANY result after a cancel request: the user
-        # intent was recorded and must govern the terminal state. This
-        # holds even when passing junit arrives anyway (results_code
-        # == 0): those results are post-cancel artifacts — typically a
-        # buildbot auto-retry the cancel did not reach (live cell
-        # 8fa43035, ISS-023) — and reporting them as PASSED would
-        # silently discard the cancel. They stay collected as evidence;
-        # the execution is never COMPLETED/PASSED.
-        if cancel_requested:
-            if "UNCONFIRMED" in (ex.cancel_reason or ""):
-                ex.state = ExecutionState.FAILED
-                ex.error_kind = "infrastructure"
-                ex.error_text = (
-                    f"cancellation requested but remote process-tree "
-                    f"death was not confirmed (buildbot run "
-                    f"{ex.dispatch_id} ended results={results_code}) — "
-                    "manual verification required")
-            else:
-                ex.state = ExecutionState.CANCELED
-                # A prior racing classification pass may already have
-                # written the unrequested-abort text before the cancel
-                # commit landed — never let a contradicting message
-                # survive next to the user-intent terminal state.
-                ex.error_kind = ""
-                ex.error_text = ""
-            ex.outcome = Outcome.INCOMPLETE
-        else:
-            # Unrequested abort — worker loss/external stop are
-            # indistinguishable to the portal; honest uncertainty,
-            # never a mislabeled user cancellation.
-            ex.state = ExecutionState.FAILED
-            ex.error_kind = "infrastructure"
-            ex.error_text = (
-                f"buildbot run {ex.dispatch_id} ended CANCELLED "
-                "without a recorded cancellation request — cause "
-                "undetermined; any late evidence was collected")
-            ex.outcome = Outcome.INCOMPLETE
-            record_audit("system",
-                         "execution.buildbot_aborted_unrequested", ex.id)
-    elif (blocked := _retry_blocked_line(adapter, ex)) is not None:
-        # The retry prep step REFUSED to launch: the prior attempt's
-        # liveness could not be proven stopped, or the configured
-        # retry policy rejected the attempt. The original run may
-        # still be executing — UNKNOWN is the honest state: open
-        # reservations stay held until an operator reconciles, never
-        # a silent terminal label and never a freed slot.
-        # Checked BEFORE the results branch: when the latest attempt
-        # was blocked, any junit it carries is stale residue from the
-        # interrupted original attempt — never a verdict of the
-        # blocked retry.
-        ex.state = ExecutionState.UNKNOWN
-        ex.error_kind = "infrastructure"
-        ex.error_text = (blocked + " — automatic relaunch blocked; "
-                         "resource claims retained pending operator "
-                         "reconciliation")
-        ex.outcome = Outcome.INCOMPLETE
-        record_audit("system", "execution.retry_blocked",
-                     f"{ex.id}: {blocked}")
-    elif results_code == 0 or has_results:
-        # A failed build with real junit is failed TESTS — the
-        # normalized outcome carries the verdict, not the step status.
-        ex.state = ExecutionState.COMPLETED
-    else:
-        ex.state = ExecutionState.FAILED
-        # EXCEPTION (4) = the step never ran the test binary — an
-        # infrastructure/config failure (missing executable, worker
-        # error), not a test verdict. The step log carries the cause.
-        if results_code == 4:
-            ex.error_kind = "infrastructure"
-            tail = ""
-            try:
-                builds = adapter.builds_for_request(_bb_brid(ex))
-                if builds:
-                    tail = adapter.run_log(
-                        builds[0]["buildid"]).strip()[-300:]
-            except Exception:
-                pass
-            ex.error_text = (
-                f"buildbot run {ex.dispatch_id} ended EXCEPTION — the "
-                f"test executable did not run"
-                + (f": {tail}" if tail else ""))
-        else:
-            ex.error_kind = "execution"
-            detail = ""
-            if rt0 is not None and \
-                    (rt0.runtime_kind or "kre") == "kre":
-                # KRE failure kinds come from the run log (license,
-                # config, infrastructure) — a bare results=FAILURE
-                # alone is not an actionable classification. SSH runs
-                # capture the remote output as a run.out artifact
-                # instead of a worker step log; both sources are
-                # combined because each truncation window can lose a
-                # marker the other still holds.
-                parts = []
-                for cand in (log_dir / KRE_REMOTE_RUN_LOG,
-                             report_dir / "run.out"):
-                    try:
-                        parts.append(cand.read_text(
-                            errors="replace")[-4000:])
-                    except OSError:
-                        continue
-                tail = "\n".join(parts)
-                class _R:  # classify_error reads .canceled/.timed_out/.exit_status
-                    canceled = False
-                    timed_out = False
-                    exit_status = results_code
-                kind = kre_adapter.classify_error(_R(), tail)
-                if kind:
-                    ex.error_kind = kind
-                    detail = f" — KRE reported a {kind} error"
-                    if "kre_cred_exec:" in (tail or ""):
-                        # The credential resolver's own message is the
-                        # precise cause — surface it, not the generic
-                        # kind alone.
-                        for line in (tail or "").splitlines():
-                            if "kre_cred_exec:" in line:
-                                detail = (" — " +
-                                          line.strip()[:200])
-                                break
-            elif rt0 is not None and (rt0.runtime_kind or "") \
-                    in (robotfw.KIND, pytestfw.KIND):
-                # Robot/pytest write xunit only on a valid execution —
-                # classify the console log so invalid data / missing
-                # libraries / interruptions are named, not lumped
-                # into "no result data".
-                _fw = (robotfw if (rt0.runtime_kind or "")
-                       == robotfw.KIND else pytestfw)
-                label = ""
-                for cand in (report_dir / "run.out",
-                             log_dir / KRE_REMOTE_RUN_LOG,
-                             report_dir / "Reports" / "output.xml"):
-                    try:
-                        label = _fw.classify_log(
-                            cand.read_text(errors="replace"))
-                    except OSError:
-                        continue
-                    if label:
-                        break
-                # SSH runs drop an exit_code artifact — the recorded
-                # rc sharpens the classification (e.g. 251
-                # informational, 253 user stop, 252 invalid data).
-                if not label:
-                    for cand in (report_dir / "exit_code",
-                                 report_dir / "Reports" / "exit_code"):
-                        try:
-                            rc = int(cand.read_text().strip())
-                        except (OSError, ValueError):
-                            continue
-                        sev, label = _fw.classify_exit(rc)
-                        label = f"exit {rc}: {label}"
-                        if sev in ("config", "interrupted", "internal"):
-                            ex.error_kind = (
-                                "execution" if sev == "interrupted"
-                                else "infrastructure")
-                        break
-                detail = f" ({label})" if label else ""
-            ex.error_text = (f"buildbot run {ex.dispatch_id} ended "
-                             f"results={results_code} with no result "
-                             f"data{detail}")
-        # Agentless-SSH runs detach via setsid: a timed-out or failed
-        # dispatcher leaves the remote process group running (license
-        # still held) unless the portal kills it directly. Terminal
-        # failure must confirm remote death — returns None for non-SSH
-        # executions (no spec file), True when nothing survived.
-        ssh_kill = _ssh_remote_cancel(ex)
-        if ssh_kill is True:
-            ex.error_text = ((ex.error_text or "")
-                             + " [ssh remote group terminated]")
-        elif ssh_kill is False:
-            ex.error_text = ((ex.error_text or "")
-                             + " [ssh remote kill UNCONFIRMED]")
+    cancel_requested = _refresh_buildbot_cancel_request(
+        ex, cancel_requested)
+    _finalize_buildbot_execution(
+        adapter, ex, rt0, results_code, cancel_requested,
+        has_results, report_dir, log_dir)
     db.session.commit()
-
 
 def _retry_blocked_line(adapter: BuildbotAdapter,
                         ex: Execution) -> "str | None":

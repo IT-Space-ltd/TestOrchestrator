@@ -333,16 +333,16 @@ def _seed_password(role, dev_defaults: bool, dev_passwords):
     return env_name, password
 
 
-def _upsert_seed_user(User, role, username: str, env_name: str,
+def _upsert_seed_user(user_model, role, username: str, env_name: str,
                       password: str) -> None:
     import click
     if len(password) < 12:
         raise click.ClickException(
             f"{env_name}: password must be at least 12 characters"
         )
-    user = User.query.filter_by(username=username).first()
+    user = user_model.query.filter_by(username=username).first()
     if user is None:
-        user = User(username=username, role=role)
+        user = user_model(username=username, role=role)
         db.session.add(user)
     user.set_password(password)
     db.session.commit()

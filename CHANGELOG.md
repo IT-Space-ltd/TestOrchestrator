@@ -14,7 +14,8 @@
 - SonarLint maintainability cleanup across production and test code:
   duplicated exception classes and redundant branches removed, modern
   type-annotation/container constructs used where equivalent, unused
-  locals/imports/assignments removed, route HTTP methods made explicit,
+  locals/imports/assignments removed, non-idiomatic parameter names
+  corrected, route HTTP methods made explicit,
   nested conditionals replaced with explicit control flow, repeated string
   literals consolidated into named constants, cognitively complex
   orchestration/parsing/reporting functions decomposed into focused helpers,
@@ -43,8 +44,9 @@
   trust validation, path rebasing, row merging, and retirement; Debian git
   dependency closure resolution separates architecture-aware alternative
   selection from recursive dependency walking; main-dashboard analytics
-  separates project outcome, timing, and activity-matrix aggregation. The SSH execution dispatcher
-  now separates workdir preparation, free-space validation, input/license
+  separates project outcome, timing, and activity-matrix aggregation. The
+  SSH execution dispatcher now separates workdir preparation, free-space
+  validation, input/license
   staging, credential wrapping, run-script rendering, reconnect handling,
   cancellation, and terminal exit interpretation.
   Frozen-package installation now separates port/service preflight,
@@ -55,7 +57,6 @@
   framework-specific run-config construction are likewise isolated.
   Application startup now isolates legacy-schema guarding, restore-token/
   maintenance cleanup, licence routes, and session-versioned user loading.
-
 - Continued the second-phase SonarLint decomposition: Linux installer
   orchestration now separates argument parsing, downgrade guarding,
   licence seeding, payload staging, Buildbot provisioning, service-unit
@@ -69,7 +70,19 @@
   reporting, durable storage, and report refresh; result normalization
   isolates report parsing/deduplication, result insertion, outcome
   derivation, termination/unparsable-evidence handling, and content
-  fingerprinting.
+  fingerprinting. Dependency-preparation contract tests were retargeted
+  from the former submission monolith to the extracted Node dependency
+  validation/audit helpers without weakening the asserted behavior.
+- Completed the Buildbot execution-path cognitive-complexity decomposition:
+  framework submission is separated into framework validation, native script
+  collection, Node/Python-family/gTest/Postman/Bruno/KRE execution-spec
+  construction, SSH versus Buildbot-worker credential staging, live
+  buildrequest adoption, and final submission. Buildbot collection is
+  separated into buildrequest lookup, live build reconciliation, evidence
+  ingestion, retry/re-drive recovery, finalize/log interpretation, native
+  report ingestion, and retention cleanup while preserving reconcile-before-
+  submit, monorepo path rebasing, credential secrecy, and idempotency
+  semantics.
 
 ### Fixed
 - Updated SSH key-loading compatibility for paramiko 5.x by removing use of
