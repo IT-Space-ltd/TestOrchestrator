@@ -39,7 +39,7 @@ def test_plotly_transitives_are_explicitly_pinned_and_vendored():
     transitives. The offline Linux wheelset already pins these versions;
     keep the direct-download Windows path identical and reproducible."""
     reqs = (REPO / "requirements.txt").read_text().splitlines()
-    for dep in ("narwhals==2.30.0", "packaging==26.4"):
+    for dep in ("narwhals==2.31.0", "packaging==26.4"):
         assert dep in reqs
         name, ver = dep.split("==")
         wheel = f"{name}-{ver}-py3-none-any.whl"

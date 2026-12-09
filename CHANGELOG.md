@@ -105,6 +105,14 @@
   semantics.
 
 ### Fixed
+- Restored the execution-summary report query accidentally dropped during
+  reporting cleanup. The Reports menu, comparison rows, CSV/export generation,
+  saved reports, scheduled reports, sharing, and report browser routes now
+  resolve the execution-summary contract again; the full reports-menu and
+  comparison-filter regression files pass.
+- Updated the Windows packaging pin assertion for the reviewed narwhals
+  2.31.0 wheel so dependency packaging evidence matches the actual pinned
+  offline dependency closure.
 - Updated SSH key-loading compatibility for paramiko 5.x by removing use of
   the removed legacy DSA/DSS key class; supported Ed25519/RSA/ECDSA keys
   continue to load, and the live in-process SSH dispatch/check regression

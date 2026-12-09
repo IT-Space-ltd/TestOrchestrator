@@ -1946,6 +1946,58 @@ def trend_csv(report):
     return out.getvalue()
 
 
+def execution_summary(user, filters, tz=None):
+    """Rows and aggregate cards for the execution-summary report."""
+    q, days = scoped_executions(user, filters, tz=tz)
+    total = q.count()
+    rows = (q.order_by(Execution.created_at.desc())
+             .limit(MAX_REPORT_ROWS).all())
+    outcome_rows = (q.with_entities(Execution.outcome, func.count(Execution.id))
+                    .group_by(Execution.outcome).all())
+    state_rows = (q.with_entities(Execution.state, func.count(Execution.id))
+                  .group_by(Execution.state).all())
+    duration_sum = 0.0
+    duration_count = 0
+    timestamp_rows = (q.filter(Execution.started_at.isnot(None),
+                               Execution.finished_at.isnot(None))
+                      .with_entities(Execution.started_at,
+                                     Execution.finished_at)
+                      .yield_per(1000))
+    for started_at, finished_at in timestamp_rows:
+        secs = (_aw(finished_at) - _aw(started_at)).total_seconds()
+        if secs >= 0:
+            duration_sum += secs
+            duration_count += 1
+    avg_duration = duration_sum / duration_count if duration_count else None
+    st_binding = json_text(Execution.snapshot_json, "source_target", "binding_id")
+    st_kind = json_text(Execution.snapshot_json, "source_target", "kind")
+    st_path = json_text(Execution.snapshot_json, "source_target", "path")
+    repo_target = or_(st_binding != "", st_kind != "", st_path != "")
+    tag_json = json_text(Execution.snapshot_json,
+                         "source_target", "tags", coalesce_empty=False)
+    unknown_trigger_count = q.filter(
+        Execution.trigger_origin == "unknown").count()
+    missing_tag_snapshot_count = q.filter(repo_target,
+                                          tag_json.is_(None)).count()
+    return {
+        "generated_at": datetime.now(timezone.utc),
+        "filters": _filter_snapshot(filters),
+        "days": days,
+        "rows": rows,
+        "total": total,
+        "truncated": total > len(rows),
+        "max_rows": MAX_REPORT_ROWS,
+        "outcomes": {_enum_value(k): n for k, n in outcome_rows},
+        "states": {_enum_value(k): n for k, n in state_rows},
+        "avg_duration_s": (round(float(avg_duration), 1)
+                           if avg_duration is not None else None),
+        "unknown_trigger_count": unknown_trigger_count,
+        "missing_tag_snapshot_count": missing_tag_snapshot_count,
+        "trigger_origin_disclosure": UNKNOWN_TRIGGER_DISCLOSURE,
+        "tag_snapshot_disclosure": TAG_SNAPSHOT_DISCLOSURE,
+    }
+
+
 def _csv_safe(value):
     """Prevent spreadsheet-formula execution in CSV consumers."""
     text = str(value or "")
