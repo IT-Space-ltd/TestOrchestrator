@@ -90,28 +90,49 @@ def pick():
 
 
 
-def _refetch_entries(p: SsoProvider, subjects: list) -> list:
-    """Re-verify every selected subject against the directory server-side.
-    Posted attributes are never trusted: exactly one SCIM read per subject,
-    and each must resolve to exactly one entry."""
-    if p.directory_type == "ldap":
-        from .ldap_client import search_users as ldap_search
-        server_url, bind_dn, base_dn, starttls = _ldap_settings(p)
-        entries = []
-        for subject in subjects[:100]:
-            res = ldap_search(
-                server_url, bind_dn, _token_for(p), base_dn,
-                username_attr=p.ldap_user_attr or "sAMAccountName",
-                query="", start_index=1, count=500,
-                subject_attr=p.directory_subject_attr or "objectGUID",
-                starttls=starttls)
-            matches = [e for e in res["entries"] if e["subject"] == subject]
-            if len(matches) != 1:
-                raise ScimError(
-                    f"subject {subject!r} no longer resolves to exactly one "
-                    "directory entry — re-run the search")
-            entries.append(matches[0])
-        return entries
+def _single_match(matches, subject):
+    if len(matches) != 1:
+        raise ScimError(
+            f"subject {subject!r} no longer resolves to exactly one "
+            "directory entry — re-run the search")
+    return matches[0]
+
+
+def _refetch_ldap_entries(p, subjects):
+    from .ldap_client import search_users as ldap_search
+    server_url, bind_dn, base_dn, starttls = _ldap_settings(p)
+    entries = []
+    for subject in subjects[:100]:
+        res = ldap_search(
+            server_url, bind_dn, _token_for(p), base_dn,
+            username_attr=p.ldap_user_attr or "sAMAccountName",
+            query="", start_index=1, count=500,
+            subject_attr=p.directory_subject_attr or "objectGUID",
+            starttls=starttls)
+        entries.append(_single_match(
+            [e for e in res["entries"] if e["subject"] == subject], subject))
+    return entries
+
+
+def _primary_email(resource):
+    primary = ""
+    for em in resource.get("emails") or []:
+        if em.get("primary") or not primary:
+            primary = em.get("value", "")
+    return primary
+
+
+def _scim_entry(resource, attr):
+    return {
+        "subject": str(resource.get(attr) or resource.get("id") or ""),
+        "username": str(resource.get("userName") or ""),
+        "display_name": str(resource.get("displayName") or ""),
+        "email": _primary_email(resource),
+        "active": bool(resource.get("active", True)),
+    }
+
+
+def _refetch_scim_entries(p, subjects):
     from .scim_client import _http_get_json_bearer
     import urllib.parse
     token = _token_for(p)
@@ -123,25 +144,18 @@ def _refetch_entries(p: SsoProvider, subjects: list) -> list:
         url = (f"{base}/Users?filter=" + urllib.parse.quote(
             f'{attr} eq "{escaped}"'))
         doc = _http_get_json_bearer(url, token)
-        resources = doc.get("Resources", []) or []
-        if len(resources) != 1:
-            raise ScimError(
-                f"subject {subject!r} no longer resolves to exactly one "
-                "directory entry — re-run the search")
-        r = resources[0]
-        emails = r.get("emails") or []
-        primary = ""
-        for em in emails:
-            if em.get("primary") or not primary:
-                primary = em.get("value", "")
-        entries.append({
-            "subject": str(r.get(attr) or r.get("id") or ""),
-            "username": str(r.get("userName") or ""),
-            "display_name": str(r.get("displayName") or ""),
-            "email": primary,
-            "active": bool(r.get("active", True)),
-        })
+        resource = _single_match(doc.get("Resources", []) or [], subject)
+        entries.append(_scim_entry(resource, attr))
     return entries
+
+
+def _refetch_entries(p: SsoProvider, subjects: list) -> list:
+    """Re-verify every selected subject against the directory server-side.
+    Posted attributes are never trusted: exactly one SCIM read per subject,
+    and each must resolve to exactly one entry."""
+    if p.directory_type == "ldap":
+        return _refetch_ldap_entries(p, subjects)
+    return _refetch_scim_entries(p, subjects)
 
 @directory_bp.route("/<provider_id>/test", methods=["POST"])
 @role_required(Role.ADMIN)

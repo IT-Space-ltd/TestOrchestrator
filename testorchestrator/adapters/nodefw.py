@@ -42,6 +42,70 @@ def validate_browser(kind: str, browser: str) -> tuple:
         "framework default)")
 
 
+def _playwright_args(browser, spec, workers, shard, projects,
+                     test_pattern):
+    args = ["playwright", "test",
+            "--reporter=junit",
+            "--output=Reports/test-results"]
+    if browser:
+        # playwright selects browsers via project names
+        args += ["--project", browser]
+    for proj in projects:
+        args += ["--project", proj]
+    if workers > 0:
+        args += ["--workers", str(workers)]
+    if shard:
+        # i/N — the frozen unit assignment for partitioned runs
+        args += ["--shard", shard]
+    if test_pattern:
+        # --grep is a regex over the title path — callers emit it
+        # ONLY for natively validated unique titles, anchored.
+        args += ["--grep", test_pattern]
+    if spec:
+        args += [spec]
+    return args
+
+
+def _cypress_args(browser, spec, headed):
+    args = ["cypress", "run",
+            "--reporter", "junit",
+            "--reporter-options",
+            "mochaFile=Reports/junit/junit-[hash].xml,"
+            "toConsole=false",
+            "--config",
+            "screenshotsFolder=Reports/screenshots,"
+            "videosFolder=Reports/videos"]
+    if not headed:
+        args += ["--headless"]
+    if browser:
+        args += ["--browser", browser]
+    if spec:
+        args += ["--spec", spec]
+    return args
+
+
+def _jest_args(spec, projects, test_pattern, path_pattern, list_tests):
+    # --ci: non-interactive, never writes/updates snapshots.
+    # --json outputFile is the structured-results contract.
+    args = ["jest", "--ci",
+            "--json", "--outputFile=Reports/jest.json"]
+    if list_tests:
+        args += ["--listTests"]
+    for proj in projects:
+        args += ["--selectProjects", proj]
+    if test_pattern:
+        # emitted ONLY for natively validated exact selections —
+        # -t is a regex over the full name path.
+        args += ["-t", test_pattern]
+    if spec:
+        args += ["--runTestsByPath", spec]
+    if path_pattern:
+        # jest positional args are regexes matched against test
+        # FILE paths — the schedule form's 'test path pattern'.
+        args += [path_pattern]
+    return args
+
+
 def build_args(kind: str, browser: str = "", spec: str = "",
                headed: bool = False, workers: int = 0,
                shard: str = "", projects=(), test_pattern: str = "",
@@ -61,62 +125,14 @@ def build_args(kind: str, browser: str = "", spec: str = "",
     # visibly — npx must never silently fetch a CLI (spec §3).
     args = ["--no-install"]
     if kind == "playwright":
-        args += ["playwright", "test",
-                 "--reporter=junit",
-                 "--output=Reports/test-results"]
-        if browser:
-            # playwright selects browsers via project names
-            args += ["--project", browser]
-        for proj in projects:
-            args += ["--project", proj]
-        if workers > 0:
-            args += ["--workers", str(workers)]
-        if shard:
-            # i/N — the frozen unit assignment for partitioned runs
-            args += ["--shard", shard]
-        if test_pattern:
-            # --grep is a regex over the title path — callers emit it
-            # ONLY for natively validated unique titles, anchored.
-            args += ["--grep", test_pattern]
-        if spec:
-            args += [spec]
-    elif kind == "cypress":
-        args += ["cypress", "run",
-                 "--reporter", "junit",
-                 "--reporter-options",
-                 "mochaFile=Reports/junit/junit-[hash].xml,"
-                 "toConsole=false",
-                 "--config",
-                 "screenshotsFolder=Reports/screenshots,"
-                 "videosFolder=Reports/videos"]
-        if not headed:
-            args += ["--headless"]
-        if browser:
-            args += ["--browser", browser]
-        if spec:
-            args += ["--spec", spec]
-    elif kind == "jest":
-        # --ci: non-interactive, never writes/updates snapshots.
-        # --json outputFile is the structured-results contract.
-        args += ["jest", "--ci",
-                 "--json", "--outputFile=Reports/jest.json"]
-        if list_tests:
-            args += ["--listTests"]
-        for proj in projects:
-            args += ["--selectProjects", proj]
-        if test_pattern:
-            # emitted ONLY for natively validated exact selections —
-            # -t is a regex over the full name path.
-            args += ["-t", test_pattern]
-        if spec:
-            args += ["--runTestsByPath", spec]
-        if path_pattern:
-            # jest positional args are regexes matched against test
-            # FILE paths — the schedule form's 'test path pattern'.
-            args += [path_pattern]
-    else:
-        raise ValueError(f"unknown node runner kind {kind!r}")
-    return args
+        return args + _playwright_args(
+            browser, spec, workers, shard, projects, test_pattern)
+    if kind == "cypress":
+        return args + _cypress_args(browser, spec, headed)
+    if kind == "jest":
+        return args + _jest_args(
+            spec, projects, test_pattern, path_pattern, list_tests)
+    raise ValueError(f"unknown node runner kind {kind!r}")
 
 
 def junit_env(kind: str, win: bool = False) -> dict:

@@ -89,6 +89,19 @@ def safe_under(child: Path, base: Path) -> bool:
         return False
 
 
+def _walk_entry(e, base, warnings, stack, lvl, count):
+    if e.is_dir() and not e.is_symlink():
+        if e.name not in SKIP_DIRS:
+            stack.append((e, lvl + 1))
+        return None, count
+    if not e.is_file():
+        return None, count
+    if not safe_under(e, base):
+        warnings.append(f"{e}: symlink escape skipped")
+        return None, count
+    return e, count + 1
+
+
 def iter_files(root: Path, base: Path, warnings: list,
                max_files: int = MAX_FILES, depth: int = MAX_DEPTH):
     """Bounded, contained, cycle-safe file walk under `root` (which
@@ -124,16 +137,10 @@ def iter_files(root: Path, base: Path, warnings: list,
                     f"file cap {max_files} reached — inventory is partial")
                 return
             try:
-                if e.is_dir() and not e.is_symlink():
-                    if e.name not in SKIP_DIRS:
-                        stack.append((e, lvl + 1))
-                elif e.is_file():
-                    if not safe_under(e, base):
-                        warnings.append(
-                            f"{e}: symlink escape skipped")
-                        continue
-                    count += 1
-                    yield e
+                result, count = _walk_entry(e, base, warnings, stack,
+                                            lvl, count)
+                if result is not None:
+                    yield result
             except OSError:
                 continue
 
@@ -187,6 +194,31 @@ def _expand_braces(pat: str) -> list:
     return out
 
 
+def _extglob_close(op: str) -> str:
+    if op == "?":
+        return ")?"
+    if op == "+":
+        return ")+"
+    if op == "*":
+        return ")*"
+    if op == "@":
+        return ")"
+    return ")[^/]*)"
+
+
+def _plain_segment_piece(seg: str, i: int, re):
+    c = seg[i]
+    if c == "*":
+        return "[^/]*", i + 1
+    if c == "?":
+        return "[^/]", i + 1
+    if c == "[":
+        j = seg.find("]", i + 1)
+        if j > i:
+            return seg[i:j + 1], j + 1
+    return re.escape(c), i + 1
+
+
 def _seg_re(seg: str) -> str:
     """One path segment → regex. Supports the minimatch extglobs
     config files actually carry (playwright/jest `testMatch` values
@@ -207,37 +239,15 @@ def _seg_re(seg: str) -> str:
             i += 1
             continue
         if c == ")" and depth:
-            op = depth.pop()
-            if op == "?":
-                out.append(")?")
-            elif op == "+":
-                out.append(")+")
-            elif op == "*":
-                out.append(")*")
-            elif op == "@":
-                out.append(")")
-            else:  # "!": negate — match any segment not in the set
-                out.append(")[^/]*)")
+            out.append(_extglob_close(depth.pop()))
             i += 1
             continue
         if c == "|" and depth:
             out.append("|")
             i += 1
             continue
-        if c == "*":
-            out.append("[^/]*")
-        elif c == "?":
-            out.append("[^/]")
-        elif c == "[":
-            j = seg.find("]", i + 1)
-            if j > i:
-                out.append(seg[i:j + 1])
-                i = j
-            else:
-                out.append(re.escape(c))
-        else:
-            out.append(re.escape(c))
-        i += 1
+        piece, i = _plain_segment_piece(seg, i, re)
+        out.append(piece)
     return "^" + "".join(out) + "$"
 
 

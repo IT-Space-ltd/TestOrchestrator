@@ -71,6 +71,31 @@ def _case_status(case) -> tuple:
     return "passed", ""
 
 
+def _add_suite_totals(run, suite):
+    for key, attr in (("producer_tests", "tests"),
+                      ("producer_failures", "failures"),
+                      ("producer_errors", "errors"),
+                      ("producer_skipped", "skipped")):
+        try:
+            setattr(run, key, getattr(run, key) + int(suite.get(attr, "0")))
+        except ValueError:
+            run.partial = True
+
+
+def _parsed_junit_case(case, run):
+    status, message = _case_status(case)
+    try:
+        duration = float(case.get("time", "0") or 0)
+    except ValueError:
+        duration, run.partial = 0.0, True
+    # Data-driven rows / retries can repeat the same name — attempt
+    # numbering follows document order, not identity guessing.
+    return ParsedCase(
+        name=case.get("name", "") or "<unnamed>",
+        classname=case.get("classname", "") or "",
+        status=status, duration_s=duration, message=message)
+
+
 def parse_junit(path: Path) -> ParsedRun:
     """Parse one JUnit XML file. Defensive: tolerates partial output,
     missing attributes, and duplicate names. ElementTree only (no DTD/
@@ -94,32 +119,9 @@ def parse_junit(path: Path) -> ParsedRun:
             "timestamp": suite.get("timestamp", "") or "",
             "hostname": suite.get("hostname", "") or "",
         })
-        for key, attr in (("producer_tests", "tests"),
-                          ("producer_failures", "failures"),
-                          ("producer_errors", "errors"),
-                          ("producer_skipped", "skipped")):
-            try:
-                setattr(run, key, getattr(run, key) + int(suite.get(attr, "0")))
-            except ValueError:
-                run.partial = True
-
+        _add_suite_totals(run, suite)
         for case in suite.iter("testcase"):
-            status, message = _case_status(case)
-            try:
-                duration = float(case.get("time", "0") or 0)
-            except ValueError:
-                duration, run.partial = 0.0, True
-            # Data-driven rows / retries can repeat the same name — attempt
-            # numbering follows document order, not identity guessing.
-            run.cases.append(
-                ParsedCase(
-                    name=case.get("name", "") or "<unnamed>",
-                    classname=case.get("classname", "") or "",
-                    status=status,
-                    duration_s=duration,
-                    message=message,
-                )
-            )
+            run.cases.append(_parsed_junit_case(case, run))
 
     if run.producer_tests and run.producer_tests != len(run.cases):
         run.discrepant = True
@@ -128,6 +130,29 @@ def parse_junit(path: Path) -> ParsedRun:
 
 class JestParseError(Exception):
     pass
+
+
+_JEST_STATUS_MAP = {"passed": "passed", "failed": "failed",
+                    "pending": "skipped", "todo": "skipped",
+                    "skipped": "skipped", "disabled": "skipped",
+                    "focused": "skipped"}
+
+
+def _jest_case(ar, classname, run) -> ParsedCase:
+    title = " ".join(
+        [*(ar.get("ancestorTitles") or []),
+         ar.get("title") or "<unnamed>"]).strip()
+    status = _JEST_STATUS_MAP.get((ar.get("status") or "").lower())
+    if status is None:
+        status, run.partial = "error", True
+    try:
+        duration = float(ar.get("duration") or 0) / 1000.0
+    except (TypeError, ValueError):
+        duration, run.partial = 0.0, True
+    return ParsedCase(
+        name=title, classname=classname, status=status,
+        duration_s=duration,
+        message="\n".join(ar.get("failureMessages") or []))
 
 
 def parse_jest(path: Path) -> ParsedRun:
@@ -149,28 +174,10 @@ def parse_jest(path: Path) -> ParsedRun:
     run.producer_skipped = (
         int(data.get("numPendingTests") or 0)
         + int(data.get("numTodoTests") or 0))
-    status_map = {"passed": "passed", "failed": "failed",
-                  "pending": "skipped", "todo": "skipped",
-                  "skipped": "skipped", "disabled": "skipped",
-                  "focused": "skipped"}
     for suite in data.get("testResults") or []:
         classname = Path(suite.get("name") or "").name
         for ar in suite.get("assertionResults") or []:
-            title = " ".join(
-                [*(ar.get("ancestorTitles") or []),
-                 ar.get("title") or "<unnamed>"]).strip()
-            raw = (ar.get("status") or "").lower()
-            status = status_map.get(raw)
-            if status is None:
-                status, run.partial = "error", True
-            message = "\n".join(ar.get("failureMessages") or [])
-            try:
-                duration = float(ar.get("duration") or 0) / 1000.0
-            except (TypeError, ValueError):
-                duration, run.partial = 0.0, True
-            run.cases.append(ParsedCase(
-                name=title, classname=classname, status=status,
-                duration_s=duration, message=message))
+            run.cases.append(_jest_case(ar, classname, run))
     if run.producer_tests and run.producer_tests != len(run.cases):
         run.discrepant = True
     return run

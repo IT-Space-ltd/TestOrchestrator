@@ -105,6 +105,30 @@ def _same_or_within(path: Path, root: Path) -> bool:
         return False
 
 
+def _live_evidence_dirs():
+    live_dirs = set()
+    for e in Execution.query.with_entities(
+            Execution.report_dir, Execution.workspace_path):
+        for raw in (e.report_dir, e.workspace_path):
+            if raw:
+                live_dirs.add(Path(raw).resolve())
+    return live_dirs
+
+
+def _orphan_candidate(child, live_ids, live_dirs):
+    if child.is_symlink() or not child.is_dir():
+        return False
+    if child.name in live_ids:
+        return False
+    resolved = child.resolve()
+    return not any(_same_or_within(d, resolved) for d in live_dirs)
+
+
+def _orphans_under_root(root, live_ids, live_dirs):
+    return [child for child in root.iterdir()
+            if _orphan_candidate(child, live_ids, live_dirs)]
+
+
 def find_orphans() -> list[Path]:
     """Top-level dirs under managed roots owned by no Execution row.
     Orphans arise when confirm crashes between evidence copy and the
@@ -112,24 +136,10 @@ def find_orphans() -> list[Path]:
     orphans = []
     live_ids = {e.id for e in
                 Execution.query.with_entities(Execution.id)}
-    live_dirs = set()
-    for e in Execution.query.with_entities(
-            Execution.report_dir, Execution.workspace_path):
-        for raw in (e.report_dir, e.workspace_path):
-            if raw:
-                live_dirs.add(Path(raw).resolve())
+    live_dirs = _live_evidence_dirs()
     for root in managed_roots():
-        if not root.is_dir():
-            continue
-        for child in root.iterdir():
-            if child.is_symlink() or not child.is_dir():
-                continue
-            resolved = child.resolve()
-            if child.name in live_ids:
-                continue
-            if any(_same_or_within(d, resolved) for d in live_dirs):
-                continue
-            orphans.append(child)
+        if root.is_dir():
+            orphans.extend(_orphans_under_root(root, live_ids, live_dirs))
     return sorted(orphans)
 
 

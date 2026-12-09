@@ -74,6 +74,43 @@ def _attempt(e):
         return 1
 
 
+def _rollup_result_sources(final):
+    # Case counts mirror _logical_result_sources exactly: the final attempt
+    # plus same-project partition units for parent finals.
+    sources = [final]
+    if (final.role or "") == "parent":
+        sources += Execution.query.filter_by(
+            parent_id=final.id, project_id=final.project_id).all()
+    return sources
+
+
+def _rollup_case_counts(sources):
+    counts = {"passed": 0, "failed": 0, "error": 0, "skipped": 0}
+    if not sources:
+        return counts
+    rows = (TestResult.query
+            .with_entities(TestResult.status, db.func.count(TestResult.id))
+            .filter(TestResult.execution_id.in_([s.id for s in sources]))
+            .group_by(TestResult.status).all())
+    for status, n in rows:
+        key = _enum_value(status)
+        if key in counts:
+            counts[key] += n
+    return counts
+
+
+def _execution_duration_seconds(final):
+    if not (final.started_at and final.finished_at):
+        return None
+    started, finished = final.started_at, final.finished_at
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    if finished.tzinfo is None:
+        finished = finished.replace(tzinfo=timezone.utc)
+    secs = (finished - started).total_seconds()
+    return secs if secs >= 0 else None
+
+
 def _recompute_chain(root, members) -> int:
     """Upsert the chain's rollup row. Returns 1 when a row was written."""
     logical = [m for m in members if (m.role or "") in LOGICAL_ROLES]
@@ -87,32 +124,8 @@ def _recompute_chain(root, members) -> int:
         ReportRunRollup.query.filter_by(head_id=root.id).delete()
         return 0
     final = terminal[-1]
-    # Case counts mirror _logical_result_sources exactly: the final attempt
-    # plus same-project partition units for parent finals.
-    sources = [final]
-    if (final.role or "") == "parent":
-        sources += Execution.query.filter_by(
-            parent_id=final.id, project_id=final.project_id).all()
-    counts = {"passed": 0, "failed": 0, "error": 0, "skipped": 0}
-    if sources:
-        rows = (TestResult.query
-                .with_entities(TestResult.status, db.func.count(TestResult.id))
-                .filter(TestResult.execution_id.in_([s.id for s in sources]))
-                .group_by(TestResult.status).all())
-        for status, n in rows:
-            key = _enum_value(status)
-            if key in counts:
-                counts[key] += n
-    duration = None
-    if final.started_at and final.finished_at:
-        started, finished = final.started_at, final.finished_at
-        if started.tzinfo is None:
-            started = started.replace(tzinfo=timezone.utc)
-        if finished.tzinfo is None:
-            finished = finished.replace(tzinfo=timezone.utc)
-        secs = (finished - started).total_seconds()
-        if secs >= 0:
-            duration = secs
+    counts = _rollup_case_counts(_rollup_result_sources(final))
+    duration = _execution_duration_seconds(final)
     row = ReportRunRollup.query.filter_by(head_id=root.id).first()
     if row is None:
         row = ReportRunRollup(head_id=root.id)

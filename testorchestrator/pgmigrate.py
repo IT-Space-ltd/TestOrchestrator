@@ -373,31 +373,38 @@ def _source_rows(conn, table, chunk_size=500):
         yield [dict(row._mapping) for row in rows]
 
 
+def _parse_datetime_value(value, column_name=None):
+    if not isinstance(value, str):
+        return value
+    raw = value.strip()
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        pass
+    for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(raw, fmt)
+        except ValueError:
+            continue
+    if column_name is not None:
+        raise MigrationError(
+            f"cannot convert datetime value {value!r} in "
+            f"column {column_name}")
+    return value
+
+
 def _adapt_value(value, target_column):
     if value is None:
         return None
     if isinstance(target_column.type, Boolean) and not isinstance(value, bool):
         return bool(value)
-    if isinstance(target_column.type, DateTime):
-        if isinstance(value, str):
-            raw = value.strip()
-            if raw.endswith("Z"):
-                raw = raw[:-1] + "+00:00"
-            try:
-                value = datetime.fromisoformat(raw)
-            except ValueError:
-                for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
-                    try:
-                        value = datetime.strptime(raw, fmt)
-                        break
-                    except ValueError:
-                        continue
-                else:
-                    raise MigrationError(
-                        f"cannot convert datetime value {value!r} in "
-                        f"column {target_column.name}")
-        if isinstance(value, datetime) and value.tzinfo is None:
-            return value.replace(tzinfo=timezone.utc)
+    if not isinstance(target_column.type, DateTime):
+        return value
+    value = _parse_datetime_value(value, target_column.name)
+    if isinstance(value, datetime) and value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
     return value
 
 
@@ -414,19 +421,7 @@ def _canonical_value(value, column_type) -> str:
             value = value.strip().lower() in ("1", "true", "t", "yes")
         return "bool:" + ("1" if value else "0")
     if isinstance(column_type, DateTime):
-        if isinstance(value, str):
-            raw = value.strip()
-            if raw.endswith("Z"):
-                raw = raw[:-1] + "+00:00"
-            try:
-                value = datetime.fromisoformat(raw)
-            except ValueError:
-                for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
-                    try:
-                        value = datetime.strptime(raw, fmt)
-                        break
-                    except ValueError:
-                        continue
+        value = _parse_datetime_value(value)
         if isinstance(value, datetime):
             if value.tzinfo is None:
                 value = value.replace(tzinfo=timezone.utc)
@@ -755,6 +750,95 @@ def _source_counts() -> dict:
     return counts
 
 
+def _operation_marker(app):
+    try:
+        engine = _engine(target_uri(app))
+        with engine.connect() as conn:
+            raw_marker = conn.execute(text(
+                'SELECT "value" FROM settings WHERE "key" = :k'),
+                {"k": "pg_migration_operation"}).scalar() or ""
+            try:
+                marker = json.loads(raw_marker)
+                if not isinstance(marker, str):
+                    marker = ""
+            except (ValueError, TypeError):
+                # Pre-repair builds wrote the raw token without JSON
+                # encoding; accept that exact legacy form so recovery of
+                # already-migrated targets still works.
+                marker = raw_marker
+        engine.dispose()
+        return marker
+    except Exception:
+        return ""
+
+
+def _write_marker_mismatch_recovery(app, comparison):
+    write_state(
+        app, phase="failed",
+        error="migration interrupted; the target row counts match the source "
+              "but the target carries no proof of belonging to this migration "
+              "operation (missing or mismatched operation marker). Identical "
+              "counts cannot establish same-content or same-operation — the "
+              "target is preserved untouched and maintenance remains active "
+              "until explicit review/abandonment.",
+        verification={"tables": comparison, "mismatches": [],
+                      "operation_marker": "absent-or-mismatched"},
+        progress={}, target_partially_populated=True)
+
+
+def _recover_count_matching_target(app, comparison, tables, target_total):
+    # Marker match proves same-operation commit, NOT correct content — rows
+    # may have been altered after the commit. Re-verify content against the
+    # still-frozen source before activation becomes available.
+    integrity = content_integrity_check(app, target_uri(app))
+    if integrity["mismatches"] or integrity["error"]:
+        write_state(
+            app, phase="failed",
+            error="migration recovery: operation marker matches but content "
+                  "integrity verification failed"
+                  + ((": " + integrity["error"]) if integrity["error"] else "")
+                  + " — activation is refused; the target is preserved "
+                    "untouched and maintenance remains active",
+            verification={"tables": comparison, "mismatches": [],
+                          "content_integrity": integrity,
+                          "operation_marker": "matched-but-integrity-failed"},
+            progress={}, target_partially_populated=True)
+        return
+    write_state(
+        app, phase="migrated",
+        verification={"tables": comparison, "table_count": len(tables),
+                      "row_count": target_total, "mismatches": [],
+                      "foreign_keys": "enforced during dependent-order insert transaction",
+                      "content_integrity": integrity,
+                      "recovered_after_interruption": True,
+                      "operation_marker": "matched"},
+        progress={}, error="")
+
+
+def _recover_empty_interrupted_target(app):
+    from .backup import _exit_maintenance
+    write_state(
+        app, phase="failed",
+        error="migration interrupted before any target rows committed; the "
+              "transaction rolled back and the operation can be retried",
+        progress={}, target_partially_populated=False)
+    _exit_maintenance(app)
+
+
+def _write_count_mismatch_recovery(app, comparison):
+    mismatches = {name: counts for name, counts in comparison.items()
+                  if counts["source"] != counts["target"]}
+    write_state(
+        app, phase="failed",
+        error="migration interrupted with a populated but count-mismatched "
+              "target; the application did not clean it. Review manually or "
+              "provision a new empty target, then abandon this operation to "
+              "resume SQLite.",
+        verification={"tables": comparison,
+                      "mismatches": sorted(mismatches)},
+        progress={}, target_partially_populated=True)
+
+
 def recover_interrupted_migration(app) -> dict:
     """Classify a crashed/interrupted migration without destructive cleanup.
 
@@ -795,91 +879,18 @@ def recover_interrupted_migration(app) -> dict:
     # writes a unique operation marker into the target inside the same
     # transaction, so only a target carrying THIS operation's marker can be
     # this migration's committed product.
-    marker = ""
-    try:
-        engine = _engine(target_uri(app))
-        with engine.connect() as conn:
-            raw_marker = conn.execute(text(
-                'SELECT "value" FROM settings WHERE "key" = :k'),
-                {"k": "pg_migration_operation"}).scalar() or ""
-            try:
-                marker = json.loads(raw_marker)
-                if not isinstance(marker, str):
-                    marker = ""
-            except (ValueError, TypeError):
-                # Pre-repair builds wrote the raw token without JSON
-                # encoding; accept that exact legacy form so recovery of
-                # already-migrated targets still works.
-                marker = raw_marker
-        engine.dispose()
-    except Exception:
-        marker = ""
+    marker = _operation_marker(app)
     operation_id = read_state(app).get("operation_id", "")
     marker_ok = bool(operation_id) and marker == operation_id
     if matches and not marker_ok:
-        write_state(
-            app, phase="failed",
-            error="migration interrupted; the target row counts match the source "
-                  "but the target carries no proof of belonging to this migration "
-                  "operation (missing or mismatched operation marker). Identical "
-                  "counts cannot establish same-content or same-operation — the "
-                  "target is preserved untouched and maintenance remains active "
-                  "until explicit review/abandonment.",
-            verification={"tables": comparison,
-                          "mismatches": [],
-                          "operation_marker": "absent-or-mismatched"},
-            progress={}, target_partially_populated=True)
+        _write_marker_mismatch_recovery(app, comparison)
         return read_state(app)
     if matches and marker_ok:
-        # Marker match proves same-operation commit, NOT correct content —
-        # rows may have been altered after the commit. Re-verify content
-        # against the still-frozen source before activation becomes available.
-        integrity = content_integrity_check(app, target_uri(app))
-        if integrity["mismatches"] or integrity["error"]:
-            write_state(
-                app, phase="failed",
-                error="migration recovery: operation marker matches but "
-                      "content integrity verification failed"
-                      + ((": " + integrity["error"]) if integrity["error"] else "")
-                      + " — activation is refused; the target is preserved "
-                        "untouched and maintenance remains active",
-                verification={"tables": comparison,
-                              "mismatches": [],
-                              "content_integrity": integrity,
-                              "operation_marker": "matched-but-integrity-failed"},
-                progress={}, target_partially_populated=True)
-            return read_state(app)
-        write_state(
-            app, phase="migrated",
-            verification={"tables": comparison,
-                          "table_count": len(tables),
-                          "row_count": target_total,
-                          "mismatches": [],
-                          "foreign_keys": "enforced during dependent-order insert transaction",
-                          "content_integrity": integrity,
-                          "recovered_after_interruption": True,
-                          "operation_marker": "matched"},
-            progress={}, error="")
+        _recover_count_matching_target(app, comparison, tables, target_total)
     elif target_total == 0:
-        from .backup import _exit_maintenance
-        write_state(
-            app, phase="failed",
-            error="migration interrupted before any target rows committed; "
-                  "the transaction rolled back and the operation can be retried",
-            progress={}, target_partially_populated=False)
-        _exit_maintenance(app)
+        _recover_empty_interrupted_target(app)
     else:
-        mismatches = {
-            name: counts for name, counts in comparison.items()
-            if counts["source"] != counts["target"]}
-        write_state(
-            app, phase="failed",
-            error="migration interrupted with a populated but count-mismatched "
-                  "target; the application did not clean it. Review manually or "
-                  "provision a new empty target, then abandon this operation to "
-                  "resume SQLite.",
-            verification={"tables": comparison, "mismatches": sorted(mismatches)},
-            progress={}, target_partially_populated=True)
+        _write_count_mismatch_recovery(app, comparison)
     return read_state(app)
 
 

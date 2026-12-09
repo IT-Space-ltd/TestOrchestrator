@@ -80,27 +80,21 @@ def probe_host_key(host: str, port: int,
         transport.close()
 
 
-def check_target(runner, runtimes=None) -> CheckResult:
-    """Staged verification for a target_type="ssh" runner row."""
-    res = CheckResult()
-    host = (runner.ssh_host or "").strip()
-    port = runner.ssh_port or 22
-    if not host or not runner.ssh_username:
-        return res.fail("configuration",
-                        "host and SSH username are required")
-
+def _probe_reachability(res, host, port):
     try:
-        alg, fp = probe_host_key(host, port)
+        return probe_host_key(host, port)
     except Exception as exc:  # noqa: BLE001 — report stage
         if isinstance(exc, (socket.timeout, TimeoutError,
                             ConnectionRefusedError, socket.gaierror,
                             OSError)):
-            return res.fail("reachability",
-                            f"{host}:{port} unreachable — {exc}")
-        return res.fail("reachability", f"SSH handshake failed — {exc}")
-    res.passed("reachability")
-    res.fingerprint, res.key_alg = fp, alg
+            res.fail("reachability",
+                     f"{host}:{port} unreachable — {exc}")
+        else:
+            res.fail("reachability", f"SSH handshake failed — {exc}")
+        return None
 
+
+def _host_key_gate(res, runner, alg, fp):
     stored = (runner.ssh_host_key_fingerprint or "").strip()
     if not stored:
         res.status = "unverified"
@@ -108,26 +102,34 @@ def check_target(runner, runtimes=None) -> CheckResult:
         res.error = ("host key not yet approved — review the "
                      "fingerprint and approve it")
         res.stages.append(("host-key", "unverified"))
-        return res
+        return None
     if stored != fp or (runner.ssh_host_key_alg and
                         runner.ssh_host_key_alg != alg):
-        return res.fail(
+        res.fail(
             "host-key",
             f"host key changed — expected {stored}, got {fp}. "
             "Verify the host and re-approve the new key.")
+        return None
     res.passed("host-key")
+    return stored
 
+
+def _load_runner_key(res, runner):
     try:
-        import paramiko
+        import paramiko  # noqa: F401 — import validates availability
         from .secrets_store import read_secret
         value = read_secret(current_app._get_current_object(),
                             runner.ssh_credential_ref)
-        pkey = _load_key(value)
+        key = _load_key(value)
     except Exception as exc:
-        return res.fail("credential",
-                        f"SSH credential unusable — {exc}")
+        res.fail("credential", f"SSH credential unusable — {exc}")
+        return None
     res.passed("credential")
+    return key
 
+
+def _authenticated_transport(res, runner, host, port, stored, pkey):
+    import paramiko
     try:
         sock = socket.create_connection((host, port), timeout=10)
         transport = paramiko.Transport(sock)
@@ -138,52 +140,99 @@ def check_target(runner, runtimes=None) -> CheckResult:
         _alg2, fp2 = _fingerprint(transport.get_remote_server_key())
         if fp2 != stored:
             transport.close()
-            return res.fail(
+            res.fail(
                 "host-key",
                 f"host key changed mid-check — {fp2} != pinned "
                 f"{stored}")
+            return None
         transport.auth_publickey(runner.ssh_username, pkey)
     except paramiko.AuthenticationException:
-        return res.fail("authentication",
-                        "authentication refused — check username/key")
+        res.fail("authentication",
+                 "authentication refused — check username/key")
+        return None
     except paramiko.SSHException as exc:
-        return res.fail("authentication", f"SSH auth failed — {exc}")
+        res.fail("authentication", f"SSH auth failed — {exc}")
+        return None
     res.passed("authentication")
+    return transport
 
-    try:
-        workdir = (runner.ssh_workdir or "").strip() or "~/to-runs"
-        # Create a marker inside the base dir and remove it — verifies
-        # writability without leaving residue.
-        probe = f"{workdir}/.to-write-test"
-        chan = transport.open_session(timeout=15)
-        chan.exec_command(
-            f"mkdir -p {shlex.quote(workdir)} && touch {shlex.quote(probe)} && "
-            f"rm -f {shlex.quote(probe)}")
-        err = chan.makefile_stderr("rb").read().decode(
-            "utf-8", "replace")
-        if chan.recv_exit_status() != 0:
-            return res.fail("working-directory",
-                            f"{workdir} not writable — {err[:200]}")
+
+def _check_workdir(transport, res, runner) -> bool:
+    workdir = (runner.ssh_workdir or "").strip() or "~/to-runs"
+    # Create a marker inside the base dir and remove it — verifies
+    # writability without leaving residue.
+    probe = f"{workdir}/.to-write-test"
+    chan = transport.open_session(timeout=15)
+    chan.exec_command(
+        f"mkdir -p {shlex.quote(workdir)} && touch {shlex.quote(probe)} && "
+        f"rm -f {shlex.quote(probe)}")
+    err = chan.makefile_stderr("rb").read().decode(
+        "utf-8", "replace")
+    if chan.recv_exit_status() != 0:
+        res.fail("working-directory",
+                 f"{workdir} not writable — {err[:200]}")
+        return False
+    chan.close()
+    res.passed("working-directory")
+    return True
+
+
+def _check_runtime_executables(transport, res, runtimes) -> bool:
+    for rt in (runtimes or []):
+        exe = (rt.executable_path or "").strip()
+        if not exe:
+            continue
+        chan = transport.open_session(timeout=10)
+        chan.exec_command(f"test -x {shlex.quote(exe)}")
+        ok = chan.recv_exit_status() == 0
         chan.close()
-        res.passed("working-directory")
+        if not ok:
+            res.fail(
+                "runner",
+                f"{rt.name}: {exe} not executable on the host")
+            return False
+    res.passed("runner")
+    return True
 
-        sftp = paramiko.SFTPClient.from_transport(transport)
-        sftp.close()
-        res.passed("sftp")
 
-        for rt in (runtimes or []):
-            exe = (rt.executable_path or "").strip()
-            if not exe:
-                continue
-            chan = transport.open_session(timeout=10)
-            chan.exec_command(f"test -x {shlex.quote(exe)}")
-            ok = chan.recv_exit_status() == 0
-            chan.close()
-            if not ok:
-                return res.fail(
-                    "runner",
-                    f"{rt.name}: {exe} not executable on the host")
-        res.passed("runner")
+def _check_transport_capabilities(transport, res, runner, runtimes):
+    import paramiko
+    if not _check_workdir(transport, res, runner):
+        return
+    sftp = paramiko.SFTPClient.from_transport(transport)
+    sftp.close()
+    res.passed("sftp")
+    _check_runtime_executables(transport, res, runtimes)
+
+
+def check_target(runner, runtimes=None) -> CheckResult:
+    """Staged verification for a target_type="ssh" runner row."""
+    res = CheckResult()
+    host = (runner.ssh_host or "").strip()
+    port = runner.ssh_port or 22
+    if not host or not runner.ssh_username:
+        return res.fail("configuration",
+                        "host and SSH username are required")
+
+    probed = _probe_reachability(res, host, port)
+    if probed is None:
+        return res
+    alg, fp = probed
+    res.passed("reachability")
+    res.fingerprint, res.key_alg = fp, alg
+
+    stored = _host_key_gate(res, runner, alg, fp)
+    if stored is None:
+        return res
+    pkey = _load_runner_key(res, runner)
+    if pkey is None:
+        return res
+    transport = _authenticated_transport(
+        res, runner, host, port, stored, pkey)
+    if transport is None:
+        return res
+    try:
+        _check_transport_capabilities(transport, res, runner, runtimes)
     finally:
         transport.close()
     return res

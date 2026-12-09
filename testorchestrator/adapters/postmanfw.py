@@ -39,46 +39,39 @@ def build_invocation(engine: str, configured_path: str = "",
     return ("npx.cmd" if win else "npx"), ["--no-install", "newman"]
 
 
-def build_args(engine: str, collection: str, folder: str = "",
-               paths=(), collection_format: str = "v2.1",
-               environment: str = "", globals_file: str = "",
-               data: str = "", iterations: int = 0,
-               delay_ms: int = 0, timeout_ms: int = 0,
-               insecure: bool = False,
-               capture_bodies: bool = False) -> list:
-    """argv after the engine binary. ``collection`` is the
-    checkout-relative file (v2.1) or root directory (v3) the
-    inventory recorded — never a cloud UID: signed-in cloud runs
-    upload results, so local paths are the default and only mode.
+def _postman_cli_args(collection: str, folder: str, paths,
+                      collection_format: str, environment: str,
+                      data: str, iterations: int, delay_ms: int,
+                      timeout_ms: int) -> list:
+    args = ["collection", "run", collection]
+    for p in paths:
+        args += [str(p)]          # v3 request/folder path args
+    if folder:
+        args += ["--folder", folder]
+    if environment:
+        args += ["--environment", environment]
+    if data:
+        args += ["--iteration-data", data]
+    if iterations:
+        args += ["--iteration-count", str(int(iterations))]
+    if delay_ms:
+        args += ["--delay-request", str(int(delay_ms))]
+    if timeout_ms:
+        args += ["--timeout-request", str(int(timeout_ms))]
+    if collection_format == "v3":
+        # raw streamed YAML — cannot combine with --reporters
+        args += ["--output", "Reports/postman.raw.yaml"]
+    else:
+        args += ["--reporters", "cli,junit",
+                 "--reporter-junit-export",
+                 "Reports/junit/postman.xml"]
+    return args
 
-    Format-aware reporting (docs §1): Postman CLI restricts
-    --reporters to v2.1 collections; v3 uses --output (raw streamed
-    YAML) — the two cannot combine. Newman supports --reporters for
-    v2.1 only and cannot execute v3 at all."""
-    if engine == "postman-cli":
-        args = ["collection", "run", collection]
-        for p in paths:
-            args += [str(p)]          # v3 request/folder path args
-        if folder:
-            args += ["--folder", folder]
-        if environment:
-            args += ["--environment", environment]
-        if data:
-            args += ["--iteration-data", data]
-        if iterations:
-            args += ["--iteration-count", str(int(iterations))]
-        if delay_ms:
-            args += ["--delay-request", str(int(delay_ms))]
-        if timeout_ms:
-            args += ["--timeout-request", str(int(timeout_ms))]
-        if collection_format == "v3":
-            # raw streamed YAML — cannot combine with --reporters
-            args += ["--output", "Reports/postman.raw.yaml"]
-        else:
-            args += ["--reporters", "cli,junit",
-                     "--reporter-junit-export",
-                     "Reports/junit/postman.xml"]
-        return args
+
+def _newman_args(collection: str, folder: str, environment: str,
+                 globals_file: str, data: str, iterations: int,
+                 delay_ms: int, timeout_ms: int, insecure: bool,
+                 capture_bodies: bool) -> list:
     args = ["run", collection,
             "--reporters", "cli,junit,json",
             "--reporter-junit-export", "Reports/junit/newman.xml",
@@ -104,6 +97,31 @@ def build_args(engine: str, collection: str, folder: str = "",
         # request/response data can carry tokens/PII (§4).
         args += ["--reporter-json-no-body"]
     return args
+
+
+def build_args(engine: str, collection: str, folder: str = "",
+               paths=(), collection_format: str = "v2.1",
+               environment: str = "", globals_file: str = "",
+               data: str = "", iterations: int = 0,
+               delay_ms: int = 0, timeout_ms: int = 0,
+               insecure: bool = False,
+               capture_bodies: bool = False) -> list:
+    """argv after the engine binary. ``collection`` is the
+    checkout-relative file (v2.1) or root directory (v3) the
+    inventory recorded — never a cloud UID: signed-in cloud runs
+    upload results, so local paths are the default and only mode.
+
+    Format-aware reporting (docs §1): Postman CLI restricts
+    --reporters to v2.1 collections; v3 uses --output (raw streamed
+    YAML) — the two cannot combine. Newman supports --reporters for
+    v2.1 only and cannot execute v3 at all."""
+    if engine == "postman-cli":
+        return _postman_cli_args(
+            collection, folder, paths, collection_format, environment,
+            data, iterations, delay_ms, timeout_ms)
+    return _newman_args(
+        collection, folder, environment, globals_file, data, iterations,
+        delay_ms, timeout_ms, insecure, capture_bodies)
 
 
 def classify_exit(rc: int) -> tuple:

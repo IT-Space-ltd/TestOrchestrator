@@ -64,6 +64,30 @@ def _active_to_units() -> list:
     return units
 
 
+def _process_cmdline(pid: int) -> str:
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as fh:
+            return fh.read().replace(b"\0", b" ").decode(
+                "utf-8", "replace").strip()
+    except OSError:
+        return ""
+
+
+def _payload_path_hit(pid: int, needle: str, inside: str) -> bool:
+    for pseudo in ("exe", "cwd"):
+        try:
+            target = os.readlink(f"/proc/{pid}/{pseudo}")
+        except OSError:
+            continue
+        # cwd may sit exactly AT the payload root (a directory can
+        # be a working directory but never an executable/script);
+        # exe matches inside-only.
+        if target.startswith(inside) or (
+                pseudo == "cwd" and target == needle):
+            return True
+    return False
+
+
 def _payload_processes(payload: Path) -> list:
     """Live processes whose executable or command line references the
     payload tree — survivors of a service stop, or never-managed strays.
@@ -71,18 +95,14 @@ def _payload_processes(payload: Path) -> list:
     me = os.getpid()
     found = []
     needle = str(payload)
+    inside = needle + os.sep
     for entry in os.listdir("/proc"):
         if not entry.isdigit():
             continue
         pid = int(entry)
         if pid == me:
             continue
-        try:
-            with open(f"/proc/{pid}/cmdline", "rb") as fh:
-                cmd = fh.read().replace(b"\0", b" ").decode(
-                    "utf-8", "replace").strip()
-        except OSError:
-            continue
+        cmd = _process_cmdline(pid)
         if not cmd:
             continue
         # A process is "running from the payload" only when a path INSIDE
@@ -90,21 +110,9 @@ def _payload_processes(payload: Path) -> list:
         # installer invocations legitimately carry it as an argument value
         # (``--payload <dir>``), and the invoking shell's cmdline would
         # otherwise false-positive the defense and block every install.
-        inside = needle + os.sep
         hit = any(tok.startswith(inside) for tok in cmd.split())
         if not hit:
-            for pseudo in ("exe", "cwd"):
-                try:
-                    target = os.readlink(f"/proc/{pid}/{pseudo}")
-                except OSError:
-                    continue
-                # cwd may sit exactly AT the payload root (a directory can
-                # be a working directory but never an executable/script);
-                # exe matches inside-only.
-                if target.startswith(inside) or (
-                        pseudo == "cwd" and target == needle):
-                    hit = True
-                    break
+            hit = _payload_path_hit(pid, needle, inside)
         if hit:
             found.append((pid, cmd[:160]))
     return found

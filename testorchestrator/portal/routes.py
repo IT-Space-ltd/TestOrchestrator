@@ -961,6 +961,37 @@ def update_report_definition(definition_id):
                     _definition_query_string(definition))
 
 
+def _update_report_definition(definition):
+    if not PlainForm().validate_on_submit():
+        abort(400)
+    name = (request.form.get("name") or "").strip()[:128]
+    scope = (request.form.get("scope") or "private").strip()
+    edit_url = url_for(PORTAL_EDIT_REPORT_DEFINITION,
+                       definition_id=definition.id)
+    if not name:
+        flash("Report definition name is required.", "error")
+        return redirect(edit_url)
+    if scope not in ("private", "shared"):
+        abort(400)
+    existing = ReportDefinition.query.filter_by(
+        owner_username=definition.owner_username, name=name).first()
+    if existing is not None and existing.id != definition.id:
+        flash("The owner already has a report definition with that name.", "error")
+        return redirect(edit_url)
+    was_shared = definition.scope == "shared"
+    definition.name = name
+    definition.description = (request.form.get("description") or "").strip()[:1000]
+    definition.scope = scope
+    db.session.commit()
+    if scope == "shared" and not was_shared:
+        record_audit(current_user.username,
+                     "report_definition.published", definition.id)
+    record_audit(current_user.username, "report_definition.edited",
+                 definition.id)
+    flash("Report definition updated.", "success")
+    return redirect(url_for(PORTAL_REPORTS))
+
+
 @portal_bp.route("/reports/definitions/<definition_id>/edit", methods=["GET", "POST"])
 @login_required
 def edit_report_definition(definition_id):
@@ -973,34 +1004,7 @@ def edit_report_definition(definition_id):
     if not _report_definition_editable(definition, current_user):
         abort(403)
     if request.method == "POST":
-        if not PlainForm().validate_on_submit():
-            abort(400)
-        name = (request.form.get("name") or "").strip()[:128]
-        scope = (request.form.get("scope") or "private").strip()
-        if not name:
-            flash("Report definition name is required.", "error")
-            return redirect(url_for(PORTAL_EDIT_REPORT_DEFINITION,
-                                  definition_id=definition.id))
-        if scope not in ("private", "shared"):
-            abort(400)
-        existing = ReportDefinition.query.filter_by(
-            owner_username=definition.owner_username, name=name).first()
-        if existing is not None and existing.id != definition.id:
-            flash("The owner already has a report definition with that name.", "error")
-            return redirect(url_for(PORTAL_EDIT_REPORT_DEFINITION,
-                                  definition_id=definition.id))
-        was_shared = definition.scope == "shared"
-        definition.name = name
-        definition.description = (request.form.get("description") or "").strip()[:1000]
-        definition.scope = scope
-        db.session.commit()
-        if scope == "shared" and not was_shared:
-            record_audit(current_user.username,
-                         "report_definition.published", definition.id)
-        record_audit(current_user.username, "report_definition.edited",
-                     definition.id)
-        flash("Report definition updated.", "success")
-        return redirect(url_for(PORTAL_REPORTS))
+        return _update_report_definition(definition)
     links = ReportShareLink.query.filter_by(definition_id=definition.id).order_by(
         ReportShareLink.created_at.desc()).all()
     schedules = ReportSchedule.query.filter_by(definition_id=definition.id).order_by(
@@ -1789,94 +1793,101 @@ def _proj_adv(project_id: str, args):
     }
 
 
+def _analytics_history_rows(data):
+    rows = []
+    history = data["history"]
+    for case in history["cases"]:
+        for run in history["runs"]:
+            cell = history["cells"].get(case + "|" + run["id"])
+            rows.append({
+                "case": case, "run": run["label"],
+                "execution_id": run["id"], "attempt": run["attempt"],
+                "status": cell["status"] if cell else "",
+                "duration_s": cell["duration"] if cell else ""})
+    return rows
+
+
+def _analytics_rows_map(data):
+    duration_rows = [{"suite": s["suite"], "duration_s": v,
+                      "execution_id": eid}
+                     for s in data["suite_durations"]
+                     for v, eid in zip(s["durations"], s["executions"])]
+    environment_rows = [
+        {"suite": c["suite"], "environment": c["env"],
+         "runs": c["runs"], "runs_passed": c["runs_passed"],
+         "run_pass_rate": c["run_pass_rate"],
+         "case_pass_rate": c["case_pass_rate"],
+         "case_total": c["case_total"],
+         "median_duration_s": c["median_duration"]}
+        for c in data["env_cells"]]
+    regression_rows = [
+        {"suite": r["suite"], "current_median_s": r["current_median_s"],
+         "baseline_median_s": r["baseline_median_s"],
+         "current_n": r["current_n"], "baseline_n": r["baseline_n"],
+         "delta_s": r["delta_s"], "delta_pct": r["delta_pct"],
+         "insufficient": r["insufficient"]}
+        for r in data["duration_regression"]]
+    freshness_rows = [
+        {"suite": r["suite"], "environment": r["env"],
+         "state": r["state"], "age_s": r["age_s"],
+         "last_execution_id": r["last_execution_id"],
+         "last_finished_at_utc": r["last_finished_at"],
+         "last_finished_at_local": r["last_finished_at_local"],
+         "outcome": r["outcome"], "beyond_window": r["beyond_window"]}
+        for r in data["evidence_freshness"]]
+    return {
+        "history": (["case", "run", "execution_id", "attempt",
+                     "status", "duration_s"],
+                    _analytics_history_rows(data)),
+        "suite_durations": (["suite", "duration_s", "execution_id"],
+                            duration_rows),
+        "environment": (["suite", "environment", "runs", "runs_passed",
+                         "run_pass_rate", "case_pass_rate", "case_total",
+                         "median_duration_s"], environment_rows),
+        "first_final": (["day", "total", "first_passed", "final_passed",
+                         "retried", "excluded"], data["first_final"]),
+        "duration_regression": (
+            ["suite", "current_median_s", "baseline_median_s",
+             "current_n", "baseline_n", "delta_s", "delta_pct",
+             "insufficient"], regression_rows),
+        "evidence_freshness": (
+            ["suite", "environment", "state", "age_s",
+             "last_execution_id", "last_finished_at_utc",
+             "last_finished_at_local", "outcome", "beyond_window"],
+            freshness_rows),
+    }
+
+
+def _project_analytics_csv(adv, name):
+    import csv
+    import io
+    from flask import jsonify
+    data = adv["data"]
+    rows_map = _analytics_rows_map(data)
+    if name not in rows_map:
+        return jsonify({"error": "unknown chart"}), 404
+    header, rows = rows_map[name]
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=header + ["tz"],
+                            extrasaction="ignore")
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({**row, "tz": data.get("timezone", "UTC")})
+    return Response(buf.getvalue(), mimetype=TEXT_CSV,
+                    headers={"Content-Disposition":
+                             f"attachment; filename={name}.csv"})
+
+
 @portal_bp.route("/projects/<project_id>/analytics")
 @login_required
 def project_analytics(project_id):
     """Advanced-analytics JSON/CSV for the project dashboard —
     project_allowed() enforced via _project_or_404 (same as page)."""
-    import csv
-    import io
     from flask import jsonify
     project = _project_or_404(project_id)
     adv = _proj_adv(project.id, request.args)
     if request.args.get("format") == "csv":
-        name = request.args.get("chart", "")
-        d = adv["data"]
-        hist_rows = []
-        for case in d["history"]["cases"]:
-            for run in d["history"]["runs"]:
-                c = d["history"]["cells"].get(case + "|" + run["id"])
-                hist_rows.append({
-                    "case": case, "run": run["label"],
-                    "execution_id": run["id"],
-                    "attempt": run["attempt"],
-                    "status": c["status"] if c else "",
-                    "duration_s": c["duration"] if c else ""})
-        dur_rows = [{"suite": s["suite"], "duration_s": v,
-                     "execution_id": eid}
-                    for s in d["suite_durations"]
-                    for v, eid in zip(s["durations"], s["executions"])]
-        env_rows = [
-            {"suite": c["suite"], "environment": c["env"],
-             "runs": c["runs"], "runs_passed": c["runs_passed"],
-             "run_pass_rate": c["run_pass_rate"],
-             "case_pass_rate": c["case_pass_rate"],
-             "case_total": c["case_total"],
-             "median_duration_s": c["median_duration"]}
-            for c in d["env_cells"]]
-        reg_rows = [
-            {"suite": r["suite"],
-             "current_median_s": r["current_median_s"],
-             "baseline_median_s": r["baseline_median_s"],
-             "current_n": r["current_n"],
-             "baseline_n": r["baseline_n"],
-             "delta_s": r["delta_s"], "delta_pct": r["delta_pct"],
-             "insufficient": r["insufficient"]}
-            for r in d["duration_regression"]]
-        fresh_rows = [
-            {"suite": r["suite"], "environment": r["env"],
-             "state": r["state"], "age_s": r["age_s"],
-             "last_execution_id": r["last_execution_id"],
-             "last_finished_at_utc": r["last_finished_at"],
-             "last_finished_at_local": r["last_finished_at_local"],
-             "outcome": r["outcome"],
-             "beyond_window": r["beyond_window"]}
-            for r in d["evidence_freshness"]]
-        rows_map = {
-            "history": (["case", "run", "execution_id", "attempt",
-                         "status", "duration_s"], hist_rows),
-            "suite_durations": (["suite", "duration_s",
-                                 "execution_id"], dur_rows),
-            "environment": (["suite", "environment", "runs",
-                             "runs_passed", "run_pass_rate",
-                             "case_pass_rate", "case_total",
-                             "median_duration_s"], env_rows),
-            "first_final": (["day", "total", "first_passed",
-                             "final_passed", "retried", "excluded"],
-                            d["first_final"]),
-            "duration_regression": (
-                ["suite", "current_median_s", "baseline_median_s",
-                 "current_n", "baseline_n", "delta_s", "delta_pct",
-                 "insufficient"], reg_rows),
-            "evidence_freshness": (
-                ["suite", "environment", "state", "age_s",
-                 "last_execution_id", "last_finished_at_utc",
-                 "last_finished_at_local", "outcome",
-                 "beyond_window"], fresh_rows),
-        }
-        if name not in rows_map:
-            return jsonify({"error": "unknown chart"}), 404
-        header, rows = rows_map[name]
-        zone = d.get("timezone", "UTC")
-        buf = io.StringIO()
-        w = csv.DictWriter(buf, fieldnames=header + ["tz"],
-                           extrasaction="ignore")
-        w.writeheader()
-        for r in rows:
-            w.writerow({**r, "tz": zone})
-        return Response(buf.getvalue(), mimetype=TEXT_CSV,
-                        headers={"Content-Disposition":
-                                 f"attachment; filename={name}.csv"})
+        return _project_analytics_csv(adv, request.args.get("chart", ""))
     return jsonify({"generated_at": adv["data"]["generated_at"],
                     "generated_at_local":
                         adv["data"]["generated_at_local"],
@@ -4300,6 +4311,53 @@ def edit_release(release_id):
                           project_id=release.project_id))
 
 
+def _launch_run_config():
+    kre_options = {}
+    try:
+        retry_n = int(request.form.get("kre_retry", "0") or 0)
+    except ValueError:
+        retry_n = 0
+    if retry_n > 0:
+        kre_options["retry"] = min(3, retry_n)
+    return {
+        "profile": request.form.get("execution_profile") or "default",
+        "browser": request.form.get("browser_type", "").strip(),
+        "remote_webdriver_url":
+            request.form.get("remote_webdriver_url", "").strip(),
+        "remote_webdriver_type":
+            request.form.get("remote_webdriver_type", "").strip(),
+        "timeout_seconds": int(request.form.get("timeout_seconds") or 0),
+        "queue_timeout_seconds":
+            int(request.form.get("queue_timeout_seconds") or 0),
+        "parallel": min(max(int(request.form.get("parallel") or 0), 0), 64),
+        "parallel_mode": request.form.get("parallel_mode", "").strip(),
+        "shard_index": int(request.form.get("shard_index") or 0),
+        "shard_total": int(request.form.get("shard_total") or 0),
+        # Explicit execution target ("" = auto). Re-validated at
+        # dispatch — never falls back to another target.
+        "runner_id": request.form.get("runner_id", "").strip(),
+        "source_item": request.form.get("source_item", "").strip(),
+        "runtime_id": request.form.get("runtime_id", "").strip(),
+        "kre_options": kre_options,
+        "retry_enabled": ("retry_enabled" not in request.form) or
+            ("on" in request.form.getlist("retry_enabled")),
+        "max_attempts": int(request.form.get("max_attempts") or 3),
+    }
+
+
+def _launch_source_item(source_item_id, suite):
+    from ..execution import DiscoveredItem
+    item = db.session.get(DiscoveredItem, source_item_id)
+    if (item is not None and item.project_id == suite.project_id
+            and item.kind in ("suite", "collection")):
+        return item, None
+    flash("Selected source definition is invalid for this project.",
+          "error")
+    return None, redirect(url_for(
+        PORTAL_SUITE_DETAIL, suite_id=suite.id,
+        release_id=(request.form.get("release_id") or None)))
+
+
 @portal_bp.route("/suites/<suite_id>/run", methods=["POST"])
 @role_required(*RUN_ROLES)
 def launch_execution(suite_id):
@@ -4320,53 +4378,14 @@ def launch_execution(suite_id):
     binding = GitBinding.query.filter_by(
         project_id=suite.project_id).first()
     sha = binding.last_synced_sha if binding else ""
-    kre_options = {}
-    try:
-        retry_n = int(request.form.get("kre_retry", "0") or 0)
-    except ValueError:
-        retry_n = 0
-    if retry_n > 0:
-        kre_options["retry"] = min(3, retry_n)
-    run_config = {
-        "profile": request.form.get("execution_profile") or "default",
-        "browser": request.form.get("browser_type", "").strip(),
-        "remote_webdriver_url":
-            request.form.get("remote_webdriver_url", "").strip(),
-        "remote_webdriver_type":
-            request.form.get("remote_webdriver_type", "").strip(),
-        "timeout_seconds":
-            int(request.form.get("timeout_seconds") or 0),
-        "queue_timeout_seconds":
-            int(request.form.get("queue_timeout_seconds") or 0),
-        "parallel":
-            min(max(int(request.form.get("parallel") or 0), 0), 64),
-        "parallel_mode": request.form.get("parallel_mode", "").strip(),
-        "shard_index": int(request.form.get("shard_index") or 0),
-        "shard_total": int(request.form.get("shard_total") or 0),
-        # Explicit execution target ("" = auto). Re-validated at
-        # dispatch — never falls back to another target.
-        "runner_id": request.form.get("runner_id", "").strip(),
-        "source_item": request.form.get("source_item", "").strip(),
-        "runtime_id": request.form.get("runtime_id", "").strip(),
-        "kre_options": kre_options,
-        "retry_enabled": ("retry_enabled" not in request.form) or
-            ("on" in request.form.getlist("retry_enabled")),
-        "max_attempts": int(request.form.get("max_attempts") or 3),
-    }
+    run_config = _launch_run_config()
     # Resolve the submitted discovered item SERVER-SIDE: kind comes
     # from the record — never trust a submitted type flag.
     si = run_config.pop("source_item", "")
     if si:
-        from ..execution import DiscoveredItem
-        item = db.session.get(DiscoveredItem, si)
-        if (item is None or item.project_id != suite.project_id
-                or item.kind not in ("suite", "collection")):
-            flash("Selected source definition is invalid for this "
-                  "project.", "error")
-            return redirect(url_for(PORTAL_SUITE_DETAIL,
-                                  suite_id=suite_id,
-                                  release_id=(request.form.get(
-                                      "release_id") or None)))
+        item, error = _launch_source_item(si, suite)
+        if error is not None:
+            return error
         run_config["suite_path"] = item.path
         run_config["collection"] = (item.kind == "collection")
     ex = dispatch.create_execution(
@@ -5330,6 +5349,51 @@ def toggle_schedule(schedule_id):
                           project_id=sched.project_id))
 
 
+def _apply_schedule_form_fields(sched):
+    for field in ("run_at", "interval_minutes", "kind",
+                  "execution_profile", "browser_type",
+                  "remote_webdriver_url", "remote_webdriver_type",
+                  "runner_id", "runtime_id", "timeout_seconds"):
+        value = request.form.get(field)
+        if value is not None and value != "":
+            setattr(sched, field, value)
+
+
+def _schedule_target(ref, sched):
+    item = db.session.get(DiscoveredItem, ref[5:])
+    if not item or item.project_id != sched.project_id:
+        return None, None
+    if _nonselectable_fp_item(item):
+        flash(f"{item.name or item.path} is a discovery candidate — it "
+              "needs native collection before it can be scheduled; no "
+              "changes were saved.", "error")
+        db.session.rollback()
+        return None, redirect(url_for(PORTAL_PROJECT_DETAIL,
+                                      project_id=sched.project_id))
+    return {"kind": item.kind, "path": item.path,
+            "source_item_id": item.id,
+            "binding_id": item.binding_id}, None
+
+
+def _apply_schedule_targets(sched):
+    refs = [x for x in request.form.getlist("case_refs")
+            if x.startswith(REPO)]
+    if not refs:
+        return None
+    targets = []
+    for ref in refs:
+        target, error = _schedule_target(ref, sched)
+        if error is not None:
+            return error
+        if target is not None:
+            targets.append(target)
+    if targets:
+        sched.targets_json = json.dumps(targets)
+        sched.target_type = "suite"   # off legacy plan
+        sched.plan_id = None
+    return None
+
+
 @portal_bp.route("/schedules/<schedule_id>/edit", methods=["POST"])
 @role_required(*EDIT_ROLES)
 def edit_schedule(schedule_id):
@@ -5354,35 +5418,10 @@ def edit_schedule(schedule_id):
     form.validate_on_submit()
     if request.form.get("name"):
         sched.name = request.form["name"].strip()
-    for f in ("run_at", "interval_minutes", "kind",
-              "execution_profile", "browser_type",
-              "remote_webdriver_url", "remote_webdriver_type",
-              "runner_id", "runtime_id", "timeout_seconds"):
-        v = request.form.get(f)
-        if v is not None and v != "":
-            setattr(sched, f if f != "kind" else "kind", v)
-    refs = [x for x in request.form.getlist("case_refs")
-            if x.startswith(REPO)]
-    if refs:
-        targets = []
-        for ref in refs:
-            d = db.session.get(DiscoveredItem, ref[5:])
-            if d and d.project_id == sched.project_id:
-                if _nonselectable_fp_item(d):
-                    flash(f"{d.name or d.path} is a discovery candidate — "
-                          "it needs native collection before it can be "
-                          "scheduled; no changes were saved.", "error")
-                    db.session.rollback()
-                    return redirect(url_for(
-                        PORTAL_PROJECT_DETAIL,
-                        project_id=sched.project_id))
-                targets.append({"kind": d.kind, "path": d.path,
-                                "source_item_id": d.id,
-                                "binding_id": d.binding_id})
-        if targets:
-            sched.targets_json = json.dumps(targets)
-            sched.target_type = "suite"   # off legacy plan
-            sched.plan_id = None
+    _apply_schedule_form_fields(sched)
+    error = _apply_schedule_targets(sched)
+    if error is not None:
+        return error
     db.session.commit()
     record_audit(current_user.username, "schedule.edited", sched.id)
     return redirect(url_for(PORTAL_PROJECT_DETAIL,

@@ -294,6 +294,39 @@ def _write_table(pdf, table):
         pdf.ln(5)
 
 
+def _write_pdf_chart(pdf, index, chart):
+    if pdf.get_y() > pdf.page_break_trigger - 70:
+        pdf.add_page()
+    pdf.set_font("DejaVu", "B", 8)
+    pdf.cell(0, 5, f"Chart {index}")
+    pdf.ln()
+    usable = pdf.w - pdf.l_margin - pdf.r_margin
+    width = min(180.0, usable)
+    height = width * chart["height"] / chart["width"]
+    max_height = pdf.page_break_trigger - pdf.get_y() - 3
+    if height > max_height:
+        height = max(35.0, max_height)
+        width = height * chart["width"] / chart["height"]
+    pdf.image(io.BytesIO(chart["bytes"]), x=pdf.l_margin,
+              y=pdf.get_y(), w=width, h=height)
+    pdf.set_y(pdf.get_y() + height + 3)
+
+
+def _write_pdf_charts(pdf, charts, chart_note):
+    pdf.ln(2)
+    pdf.set_font("DejaVu", "B", 10)
+    pdf.cell(0, 6, "Charts")
+    pdf.ln()
+    if chart_note:
+        pdf.set_font("DejaVu", "", 8)
+        _multi_cell(pdf, 0, 5, chart_note)
+    if not charts:
+        pdf.set_font("DejaVu", "", 8)
+        _multi_cell(pdf, 0, 5, "Chart rendering failed; the export must be regenerated after the rendering error is resolved.")
+    for index, chart in enumerate(charts, 1):
+        _write_pdf_chart(pdf, index, chart)
+
+
 def build_pdf(report_type, csv_body, report, chart_submissions, viewer_tz,
               expected_charts=0, chart_note=None):
     """Build a bounded landscape PDF from the canonical CSV table."""
@@ -326,32 +359,7 @@ def build_pdf(report_type, csv_body, report, chart_submissions, viewer_tz,
     pdf.ln(1)
     _write_filters(pdf, report)
     if expected_charts:
-        pdf.ln(2)
-        pdf.set_font("DejaVu", "B", 10)
-        pdf.cell(0, 6, "Charts")
-        pdf.ln()
-        if chart_note:
-            pdf.set_font("DejaVu", "", 8)
-            _multi_cell(pdf, 0, 5, chart_note)
-        if not charts:
-            pdf.set_font("DejaVu", "", 8)
-            _multi_cell(pdf, 0, 5, "Chart rendering failed; the export must be regenerated after the rendering error is resolved.")
-        for index, chart in enumerate(charts, 1):
-            if pdf.get_y() > pdf.page_break_trigger - 70:
-                pdf.add_page()
-            pdf.set_font("DejaVu", "B", 8)
-            pdf.cell(0, 5, f"Chart {index}")
-            pdf.ln()
-            usable = pdf.w - pdf.l_margin - pdf.r_margin
-            width = min(180.0, usable)
-            height = width * chart["height"] / chart["width"]
-            max_height = pdf.page_break_trigger - pdf.get_y() - 3
-            if height > max_height:
-                height = max(35.0, max_height)
-                width = height * chart["width"] / chart["height"]
-            pdf.image(io.BytesIO(chart["bytes"]), x=pdf.l_margin,
-                      y=pdf.get_y(), w=width, h=height)
-            pdf.set_y(pdf.get_y() + height + 3)
+        _write_pdf_charts(pdf, charts, chart_note)
     _write_table(pdf, table)
     return bytes(pdf.output()), {"table": table, "charts": charts}
 
@@ -456,12 +464,7 @@ def _number_or_none(value):
         return None
 
 
-def _plotly_chart_spec(key, fig_json):
-    """Convert a supported Plotly bar/line figure to worksheet chart data.
-
-    Returns None for chart types with no straightforward native Excel
-    equivalent; callers may fall back to the server-rendered PNG.
-    """
+def _plotly_traces(fig_json):
     try:
         fig = json.loads(fig_json)
     except (TypeError, ValueError):
@@ -474,10 +477,10 @@ def _plotly_chart_spec(key, fig_json):
     kinds = {t.get("type") for t in traces}
     if not kinds <= {"bar", "scatter"} or len(kinds) != 1:
         return None
-    kind = kinds.pop()
-    orientation = traces[0].get("orientation", "v")
-    if any(t.get("orientation", "v") != orientation for t in traces):
-        return None
+    return fig, traces, kinds.pop()
+
+
+def _plotly_trace_values(traces, kind, orientation):
     category_lists = []
     series_values = []
     for trace in traces:
@@ -496,6 +499,26 @@ def _plotly_chart_spec(key, fig_json):
         return None
     if not categories:
         return None
+    return categories, series_values
+
+
+def _plotly_chart_spec(key, fig_json):
+    """Convert a supported Plotly bar/line figure to worksheet chart data.
+
+    Returns None for chart types with no straightforward native Excel
+    equivalent; callers may fall back to the server-rendered PNG.
+    """
+    parsed = _plotly_traces(fig_json)
+    if parsed is None:
+        return None
+    fig, traces, kind = parsed
+    orientation = traces[0].get("orientation", "v")
+    if any(t.get("orientation", "v") != orientation for t in traces):
+        return None
+    values = _plotly_trace_values(traces, kind, orientation)
+    if values is None:
+        return None
+    categories, series_values = values
     headers = ["Category"] + [str(t.get("name") or f"Series {i + 1}")
                               for i, t in enumerate(traces)]
     rows = []

@@ -170,6 +170,88 @@ def _parse_source_csv(csv_body):
     return fields, rows
 
 
+def _custom_source(report_type, user, filters, tz, mapping, source_cache):
+    if report_type not in source_cache:
+        report_fn, csv_fn = mapping[report_type]
+        source_report = report_fn(user, filters, tz=tz)
+        csv_body = csv_fn(source_report)
+        fields, rows = _parse_source_csv(csv_body)
+        source_cache[report_type] = (source_report, csv_body, fields, rows)
+    return source_cache[report_type]
+
+
+def _custom_section_data(key, user, filters, tz, mapping, source_cache):
+    title, kind, report_type, original_figure, _admin_only = CUSTOM_SECTIONS[key]
+    source_report, _body, fields, rows = _custom_source(
+        report_type, user, filters, tz, mapping, source_cache)
+    figure_key = None
+    figure = None
+    if kind == "chart" and original_figure:
+        source_figures = figure_json_for_report(report_type, source_report)
+        figure_key = "custom__" + key.replace("-", "_")
+        figure = source_figures.get(original_figure, "null")
+    payload = {
+        "key": key, "title": title, "kind": kind,
+        "source_report_type": report_type, "figure_key": figure_key,
+        "headers": fields, "rows": rows[:CUSTOM_SECTION_ROW_PREVIEW],
+        "row_count": len(rows),
+        "preview_truncated": len(rows) > CUSTOM_SECTION_ROW_PREVIEW,
+        "source_total": source_report.get("total", len(rows)),
+        "metrics": source_report if kind == "metrics" else None,
+    }
+    return {"source_report": source_report, "headers": fields,
+            "all_rows": rows, "payload": payload,
+            "figure_key": figure_key, "figure": figure}
+
+
+def _custom_csv_row(row, union_fields, timezone_name, generated_at,
+                    any_truncated, max_rows, filters_json, selected_json):
+    output = {field: q._csv_safe(row.get(field, ""))
+              for field in ["section"] + union_fields}
+    output.update({
+        "tz": timezone_name,
+        "generated_at_utc": generated_at.isoformat(),
+        "report_type": "custom",
+        "truncated": "true" if any_truncated else "false",
+        "max_rows": max_rows,
+        "filters_json": filters_json,
+        "selected_sections_json": selected_json,
+    })
+    return output
+
+
+def _accumulate_custom_section(section, key, union_fields, composite_rows,
+                               section_payloads, figures):
+    source_report = section["source_report"]
+    fields, rows = section["headers"], section["all_rows"]
+    for field in fields:
+        if field not in union_fields:
+            union_fields.append(field)
+    for row in rows:
+        composite_rows.append({"section": key, **row})
+    if section["figure_key"]:
+        figures[section["figure_key"]] = section["figure"]
+    section_payloads.append(section["payload"])
+    return (bool(source_report.get("truncated")),
+            int(source_report.get("max_rows") or q.MAX_REPORT_ROWS))
+
+
+def _custom_report_csv(composite_rows, union_fields, timezone_name,
+                       generated_at, any_truncated, max_rows,
+                       filters_json, selected_json):
+    meta_fields = ["tz", "generated_at_utc", "report_type", "truncated",
+                   "max_rows", "filters_json", "selected_sections_json"]
+    headers = ["section"] + union_fields + meta_fields
+    out = io.StringIO()
+    writer = csv.DictWriter(out, fieldnames=headers, extrasaction="ignore")
+    writer.writeheader()
+    for row in composite_rows:
+        writer.writerow(_custom_csv_row(
+            row, union_fields, timezone_name, generated_at, any_truncated,
+            max_rows, filters_json, selected_json))
+    return out.getvalue()
+
+
 def compute_custom_report(user, filters, sections=None, tz=None):
     """Compute a bounded composite report from existing scoped report sections.
 
@@ -189,71 +271,24 @@ def compute_custom_report(user, filters, sections=None, tz=None):
     any_truncated = False
     max_rows = q.MAX_REPORT_ROWS
 
-    def source(report_type):
-        if report_type not in source_cache:
-            report_fn, csv_fn = mapping[report_type]
-            source_report = report_fn(user, filters, tz=tz)
-            csv_body = csv_fn(source_report)
-            fields, rows = _parse_source_csv(csv_body)
-            source_cache[report_type] = (source_report, csv_body, fields, rows)
-        return source_cache[report_type]
-
     for key in selected:
-        title, kind, report_type, original_figure, _admin_only = CUSTOM_SECTIONS[key]
-        source_report, _body, fields, rows = source(report_type)
-        any_truncated = any_truncated or bool(source_report.get("truncated"))
-        max_rows = max(max_rows, int(source_report.get("max_rows") or q.MAX_REPORT_ROWS))
-        for field in fields:
-            if field not in union_fields:
-                union_fields.append(field)
-        for row in rows:
-            composite = {"section": key}
-            composite.update(row)
-            composite_rows.append(composite)
-        figure_key = None
-        if kind == "chart" and original_figure:
-            source_figures = figure_json_for_report(report_type, source_report)
-            figure_key = "custom__" + key.replace("-", "_")
-            figures[figure_key] = source_figures.get(original_figure, "null")
-        section_payloads.append({
-            "key": key,
-            "title": title,
-            "kind": kind,
-            "source_report_type": report_type,
-            "figure_key": figure_key,
-            "headers": fields,
-            "rows": rows[:CUSTOM_SECTION_ROW_PREVIEW],
-            "row_count": len(rows),
-            "preview_truncated": len(rows) > CUSTOM_SECTION_ROW_PREVIEW,
-            "source_total": source_report.get("total", len(rows)),
-            "metrics": source_report if kind == "metrics" else None,
-        })
+        section = _custom_section_data(
+            key, user, filters, tz, mapping, source_cache)
+        truncated, section_max_rows = _accumulate_custom_section(
+            section, key, union_fields, composite_rows,
+            section_payloads, figures)
+        any_truncated = any_truncated or truncated
+        max_rows = max(max_rows, section_max_rows)
 
     generated_at = datetime.now(timezone.utc)
     timezone_name = getattr(tz, "key", None) or str(tz or "UTC")
     filter_snapshot = {k: str(filters.get(k, ""))[:256] for k in sorted(filters or {})
                        if str(filters.get(k, "")).strip()}
-    meta_fields = ["tz", "generated_at_utc", "report_type", "truncated",
-                   "max_rows", "filters_json", "selected_sections_json"]
-    headers = ["section"] + union_fields + meta_fields
-    out = io.StringIO()
-    writer = csv.DictWriter(out, fieldnames=headers, extrasaction="ignore")
-    writer.writeheader()
     selected_json = json.dumps(selected)
     filters_json = json.dumps(filter_snapshot, sort_keys=True)
-    for row in composite_rows:
-        output = {field: q._csv_safe(row.get(field, ""))
-                  for field in ["section"] + union_fields}
-        output.update({
-            "tz": timezone_name,
-            "generated_at_utc": generated_at.isoformat(),
-            "report_type": "custom",
-            "truncated": "true" if any_truncated else "false",
-            "max_rows": max_rows,
-            "filters_json": filters_json,
-            "selected_sections_json": selected_json,
-        })
-        writer.writerow(output)
+    csv_body = _custom_report_csv(
+        composite_rows, union_fields, timezone_name, generated_at,
+        any_truncated, max_rows, filters_json, selected_json)
     report = {
         "generated_at": generated_at,
         "filters": filter_snapshot,
@@ -268,4 +303,4 @@ def compute_custom_report(user, filters, sections=None, tz=None):
         "dropped_sections": dropped,
         "figures": figures,
     }
-    return report, out.getvalue(), figures
+    return report, csv_body, figures

@@ -509,6 +509,36 @@ def activity_heatmap(rows, mode: str, from_date: str = "",
                  "uirevision": "adv-activity-" + mode})
 
 
+def _median_sample_text(label, count, median):
+    if median is None:
+        return f"no {label}" if label == "baseline" else "no current samples"
+    return "%s n=%d med %.1fs" % (label, count, median)
+
+
+def _duration_regression_text(row, value):
+    if row["insufficient"]:
+        insufficient_n = (row["current_n"] if row["current_n"] < 3
+                          else row["baseline_n"])
+        return "insufficient (n<%d)" % insufficient_n
+    return "N/A" if value is None else ""
+
+
+def _duration_regression_row(row, key, unit):
+    value = row[key]
+    base = _median_sample_text("baseline", row["baseline_n"],
+                               row["baseline_median_s"])
+    cur = _median_sample_text("current", row["current_n"],
+                              row["current_median_s"])
+    delta = "Δ %+.*f" % (1, value) if value is not None else "N/A"
+    return {
+        "x": value if value is not None else 0,
+        "color": ("#9aa5b1" if row["insufficient"]
+                  else _PALETTE["running"]),
+        "hover": "%s — %s | %s%s" % (cur, base, delta, unit),
+        "text": _duration_regression_text(row, value),
+    }
+
+
 def duration_regression_bars(rows, mode: str = "seconds") -> str:
     """rows: [{suite, delta_s, delta_pct, current_median_s,
     baseline_median_s, current_n, baseline_n, insufficient}].
@@ -521,30 +551,12 @@ def duration_regression_bars(rows, mode: str = "seconds") -> str:
     unit = "%" if mode == "percent" else "s"
     y, x, colors, hov, text = [], [], [], [], []
     for r in reversed(rows):          # plotly draws bottom-up
-        v = r[key]
+        values = _duration_regression_row(r, key, unit)
         y.append(r["suite"])
-        x.append(v if v is not None else 0)
-        colors.append("#9aa5b1" if r["insufficient"]
-                      else _PALETTE["running"])
-        base = ("baseline n=%d med %.1fs"
-                % (r["baseline_n"], r["baseline_median_s"])
-                if r["baseline_median_s"] is not None
-                else "no baseline")
-        cur = ("current n=%d med %.1fs"
-               % (r["current_n"], r["current_median_s"])
-               if r["current_median_s"] is not None
-               else "no current samples")
-        hov.append("%s — %s | %s%s" % (cur, base,
-                   ("Δ %+.*f" % (1, v) if v is not None else "N/A"),
-                   unit))
-        if r["insufficient"]:
-            insufficient_n = (r["current_n"] if r["current_n"] < 3
-                              else r["baseline_n"])
-            text.append("insufficient (n<%d)" % insufficient_n)
-        elif v is None:
-            text.append("N/A")
-        else:
-            text.append("")
+        x.append(values["x"])
+        colors.append(values["color"])
+        hov.append(values["hover"])
+        text.append(values["text"])
     trace = {"type": "bar", "orientation": "h",
              "y": y, "x": x,
              "marker": {"color": colors},

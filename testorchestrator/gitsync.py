@@ -311,6 +311,30 @@ def _remote_auth(credential_ref: str = ""):
     return (secret, "")
 
 
+def _restore_definition_value(row, coltypes, key, value) -> None:
+    if key in ("id", "project_id") or not hasattr(row, key):
+        return
+    try:
+        from sqlalchemy import DateTime
+        if isinstance(value, str) and isinstance(
+                coltypes.get(key), DateTime):
+            from datetime import datetime
+            value = datetime.fromisoformat(value)
+        setattr(row, key, value)
+    except (AttributeError, TypeError, ValueError):
+        pass
+
+
+def _restore_definition_row(model, project_id: str, data: dict) -> None:
+    row = db.session.get(model, data["id"])
+    if row is None:
+        row = model(id=data["id"], project_id=project_id)
+        db.session.add(row)
+    coltypes = {c.name: c.type for c in row.__table__.columns}
+    for key, value in data.items():
+        _restore_definition_value(row, coltypes, key, value)
+
+
 def restore_definitions(project_id: str) -> dict:
     """Restore suite/plan/release definitions from the export clone (A08).
     Reads exported JSON back into the DB — the inverse of
@@ -333,24 +357,7 @@ def restore_definitions(project_id: str) -> dict:
             continue
         for path in src.glob("*.json"):
             data = json.loads(path.read_text(encoding="utf-8"))
-            row = db.session.get(model, data["id"])
-            if row is None:
-                row = model(id=data["id"], project_id=project_id)
-                db.session.add(row)
-            from sqlalchemy import DateTime
-            coltypes = {c.name: c.type for c in row.__table__.columns}
-            for key, value in data.items():
-                if key in ("id", "project_id"):
-                    continue
-                if hasattr(row, key):
-                    try:
-                        if isinstance(value, str) and isinstance(
-                                coltypes.get(key), DateTime):
-                            from datetime import datetime
-                            value = datetime.fromisoformat(value)
-                        setattr(row, key, value)
-                    except (AttributeError, TypeError, ValueError):
-                        pass
+            _restore_definition_row(model, project_id, data)
             counts[counter] += 1
     db.session.commit()
     return counts
@@ -971,22 +978,60 @@ def _publish_report_locked(execution_id: str) -> dict:
         return _publish_report_inner(ex, binding)
 
 
+def _publish_failure(ex, message, error):
+    ex.report_pub_status = "failed"
+    ex.report_pub_error = message
+    db.session.commit()
+    return {"error": error}
+
+
+def _publish_destination_error(ex, binding):
+    if not binding.report_writable:
+        return _publish_failure(
+            ex, "binding not enabled for report write-back — admin must "
+                "opt in", "unconfigured")
+    branch = binding.ref or ""
+    if (not branch or branch.startswith("refs/tags/")
+            or branch.startswith("detached")):
+        return _publish_failure(ex, "destination must be a named branch",
+                                "invalid branch")
+    return None
+
+
+def _copy_report_assets(ex, dest):
+    # copy finalized report assets when present
+    if not ex.report_dir:
+        return
+    import shutil
+    src = Path(ex.report_dir)
+    if not src.exists():
+        return
+    for f in src.rglob("*"):
+        if f.is_file():
+            rel = f.relative_to(src)
+            (dest / "report" / rel).parent.mkdir(parents=True,
+                                                 exist_ok=True)
+            shutil.copy2(f, dest / "report" / rel)
+
+
+def _tree_digest(dest):
+    # content digest — distinguishes unchanged vs updated content
+    import hashlib
+    digest = hashlib.sha256()
+    for f in sorted(dest.rglob("*")):
+        if f.is_file():
+            digest.update(f.read_bytes())
+    return digest.hexdigest()
+
+
 def _publish_report_inner(ex, binding) -> dict:
     # Writable-destination validation — read access is not publish
     # permission; an explicit admin opt-in + a named branch are
     # required. Refusing here shows an actionable unconfigured state.
-    if not binding.report_writable:
-        ex.report_pub_status = "failed"
-        ex.report_pub_error = ("binding not enabled for report "
-                               "write-back — admin must opt in")
-        db.session.commit()
-        return {"error": "unconfigured"}
+    error = _publish_destination_error(ex, binding)
+    if error is not None:
+        return error
     branch = binding.ref or ""
-    if not branch or branch.startswith("refs/tags/") or             branch.startswith("detached"):
-        ex.report_pub_status = "failed"
-        ex.report_pub_error = "destination must be a named branch"
-        db.session.commit()
-        return {"error": "invalid branch"}
     wt = _pub_worktree(binding.id, ex.id)
     try:
         if not (wt / ".git").exists():
@@ -1002,24 +1047,8 @@ def _publish_report_inner(ex, binding) -> dict:
         import json as _j
         (dest / "manifest.json").write_text(
             _j.dumps(_build_manifest(ex), indent=2))
-        # copy finalized report assets when present
-        if ex.report_dir:
-            import shutil
-            src = Path(ex.report_dir)
-            if src.exists():
-                for f in src.rglob("*"):
-                    if f.is_file():
-                        rel = f.relative_to(src)
-                        (dest / "report" / rel).parent.mkdir(
-                            parents=True, exist_ok=True)
-                        shutil.copy2(f, dest / "report" / rel)
-        # content digest — distinguishes unchanged vs updated content
-        import hashlib
-        h = hashlib.sha256()
-        for f in sorted(dest.rglob("*")):
-            if f.is_file():
-                h.update(f.read_bytes())
-        digest = h.hexdigest()
+        _copy_report_assets(ex, dest)
+        digest = _tree_digest(dest)
         if (ex.report_pub_status == "published"
                 and ex.report_pub_digest == digest):
             return {"published": True, "skipped": True}

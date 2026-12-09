@@ -20,12 +20,8 @@ def _lday(dt, tz=None) -> str:
     return aware.date().isoformat()
 
 
-def summary(project_id: str, days: int = 30, suite: str = "",
-            state: str = "", source_ref: str = "",
-            environment: str = "", tz=None) -> dict:
-    """`tz` = viewer's display zone — per-day chart buckets group by
-    the user's local calendar day (UTC when not passed)."""
-    since = _aw(datetime.now(timezone.utc) - timedelta(days=days))
+def _filtered_executions(project_id: str, since, suite: str, state: str,
+                         source_ref: str, environment: str):
     q = Execution.query.filter_by(project_id=project_id)
     if suite:
         q = q.filter_by(suite_id=suite)
@@ -46,8 +42,10 @@ def summary(project_id: str, days: int = 30, suite: str = "",
             if e.state in TERMINAL and e.finished_at
             and _aw(e.finished_at) >= since]
     exes.sort(key=lambda e: e.finished_at)
+    return exes
 
-    # outcome trend: per-day terminal executions
+
+def _outcome_trend(exes, tz):
     by_day = {}
     for e in exes:
         d = _lday(e.finished_at, tz)
@@ -56,8 +54,10 @@ def summary(project_id: str, days: int = 30, suite: str = "",
                                     "skipped": 0})
         row[e.outcome.value if e.outcome.value in
             ("passed", "failed", "error", "skipped") else "error"] += 1
+    return list(by_day.values())
 
-    # pass-rate trend: test-case outcomes per day, skips excluded
+
+def _pass_rate_and_durations(exes, tz):
     pr_by_day = {}
     durations = []
     for e in exes:
@@ -73,23 +73,35 @@ def summary(project_id: str, days: int = 30, suite: str = "",
                 "day": _lday(e.finished_at, tz),
                 "seconds": (_aw(e.finished_at)
                             - _aw(e.started_at)).total_seconds()})
+    return list(pr_by_day.values()), durations
 
-    # failure breakdown: failing test cases by frequency
+
+def _failure_breakdown(exes):
     fail_counts = {}
     for e in exes:
         for r in e.results:
             if r.status in ("failed", "error"):
                 fail_counts[r.case_name] = \
                     fail_counts.get(r.case_name, 0) + 1
-    failures = [{"case": c, "count": n}
-                for c, n in sorted(fail_counts.items(),
-                                   key=lambda x: -x[1])[:10]]
+    return [{"case": c, "count": n}
+            for c, n in sorted(fail_counts.items(),
+                               key=lambda x: -x[1])[:10]]
 
+
+def summary(project_id: str, days: int = 30, suite: str = "",
+            state: str = "", source_ref: str = "",
+            environment: str = "", tz=None) -> dict:
+    """`tz` = viewer's display zone — per-day chart buckets group by
+    the user's local calendar day (UTC when not passed)."""
+    since = _aw(datetime.now(timezone.utc) - timedelta(days=days))
+    exes = _filtered_executions(project_id, since, suite, state,
+                                source_ref, environment)
+    pass_rate, durations = _pass_rate_and_durations(exes, tz)
     return {
-        "outcome_trend": list(by_day.values()),
-        "pass_rate": list(pr_by_day.values()),
+        "outcome_trend": _outcome_trend(exes, tz),
+        "pass_rate": pass_rate,
         "durations": durations,
-        "failures": failures,
+        "failures": _failure_breakdown(exes),
         "executions": exes[-15:][::-1],      # newest first
         "total": len(exes),
         "period_days": days,

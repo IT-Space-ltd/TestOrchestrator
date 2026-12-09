@@ -19,6 +19,32 @@ SECTIONS = ("*** test cases ***", "*** tasks ***",
 GWT = ("given ", "when ", "then ", "and ", "but ")
 
 
+def _robot_section_state(low):
+    if low in SECTIONS:
+        return low in ("*** test cases ***", "*** tasks ***")
+    if low.startswith("***"):
+        return False
+    return None
+
+
+def _apply_robot_test_line(cur, stripped):
+    low = stripped.lower()
+    if low.startswith("[tags]"):
+        cur["tags"] += [t.strip() for t in stripped[6:].split() if t.strip()]
+    elif low.startswith("[template]"):
+        cur["templated"] = True
+    elif low.startswith(GWT):
+        cur["gwt"] = True
+
+
+def _robot_line_kind(raw, line):
+    if not line.strip() or line.lstrip().startswith("#"):
+        return "skip"
+    if raw[0] not in " \t":
+        return "test"
+    return "detail"
+
+
 def _parse_robot(text, _rel, _res):
     """Yield (name, line, tags, templated, gwt) per test."""
     in_tests = False
@@ -26,36 +52,25 @@ def _parse_robot(text, _rel, _res):
     for i, raw in enumerate(text.splitlines(), 1):
         line = raw.rstrip()
         low = line.strip().lower()
-        if low in SECTIONS:
-            in_tests = low in ("*** test cases ***",
-                               "*** tasks ***")
-            cur = None
-            continue
-        if low.startswith("***"):
-            in_tests = False
+        section = _robot_section_state(low)
+        if section is not None:
+            in_tests = section
             cur = None
             continue
         if not in_tests:
             continue
-        if not line.strip() or line.lstrip().startswith("#"):
+        kind = _robot_line_kind(raw, line)
+        if kind == "skip":
             continue
-        if raw[0] not in " \t":
+        if kind == "test":
             # new test name at column 0
             if cur:
                 yield cur
             cur = {"name": line.strip(), "line": i, "tags": [],
                    "templated": False, "gwt": False}
             continue
-        if cur is None:
-            continue
-        s = line.strip()
-        if s.lower().startswith("[tags]"):
-            cur["tags"] += [t.strip() for t in
-                            s[6:].split() if t.strip()]
-        elif s.lower().startswith("[template]"):
-            cur["templated"] = True
-        elif s.lower().startswith(GWT):
-            cur["gwt"] = True
+        if cur is not None:
+            _apply_robot_test_line(cur, line.strip())
     if cur:
         yield cur
 

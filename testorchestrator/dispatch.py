@@ -98,22 +98,15 @@ FRAMEWORK_RUNTIME = {
 }
 
 
-def _fp_item_gate(source_item, rc=None):
-    """Server-side enforcement for framework-project items: the
-    parent project must have VALIDATED discovery for the bound
-    revision, the item must be individually selectable, and the
-    chosen runtime kind must match the framework's runtime."""
-    if not getattr(source_item, "selectable", True):
-        # Removed-from-source items are retained for collection integrity
-        # but must never execute — applies to legacy kinds too, which
-        # otherwise bypass every gate below.
-        detail = (getattr(source_item, "warnings", "") or "").strip()
-        raise DispatchError(
-            f"{source_item.name!r} is unavailable — it was removed "
-            "from the source repository or is a discovery candidate"
-            + (f" ({detail})" if detail else ""))
-    if not getattr(source_item, "framework_project_id", None):
-        return                                    # legacy item
+def _reject_unselectable_item(source_item) -> None:
+    detail = (getattr(source_item, "warnings", "") or "").strip()
+    raise DispatchError(
+        f"{source_item.name!r} is unavailable — it was removed "
+        "from the source repository or is a discovery candidate"
+        + (f" ({detail})" if detail else ""))
+
+
+def _validated_framework_project(source_item):
     from .execution import FrameworkProject
     fp = db.session.get(FrameworkProject,
                         source_item.framework_project_id)
@@ -130,27 +123,48 @@ def _fp_item_gate(source_item, rc=None):
         raise DispatchError(
             "discovery was validated for a different repository "
             "revision — refresh the binding and re-run discovery")
+    return fp
+
+
+def _validate_item_runtime(fp, rc) -> None:
+    if not rc:
+        return
+    rid = str(rc.get("runtime_id") or "").strip()
+    if rid:
+        rt = db.session.get(RuntimeConnection, rid)
+        want = FRAMEWORK_RUNTIME.get(fp.framework, "")
+        got = getattr(rt, "runtime_kind", "") if rt else ""
+        if want and got != want:
+            raise DispatchError(
+                f"{fp.framework} items require a {want!r} "
+                f"runtime (selected is {got or 'unknown'!r})")
+    # Framework-project execution settings travel with the
+    # snapshot — gtest build/drive config, postman engine config.
+    if fp.framework in ("gtest", "postman", "bruno") \
+            and fp.framework not in rc:
+        rc[fp.framework] = dict(fp.settings() or {})
+
+
+def _fp_item_gate(source_item, rc=None):
+    """Server-side enforcement for framework-project items: the
+    parent project must have VALIDATED discovery for the bound
+    revision, the item must be individually selectable, and the
+    chosen runtime kind must match the framework's runtime."""
+    if not getattr(source_item, "selectable", True):
+        # Removed-from-source items are retained for collection integrity
+        # but must never execute — applies to legacy kinds too, which
+        # otherwise bypass every gate below.
+        _reject_unselectable_item(source_item)
+    if not getattr(source_item, "framework_project_id", None):
+        return                                    # legacy item
+    fp = _validated_framework_project(source_item)
     if not source_item.selectable:
         detail = (source_item.warnings or "").strip()
         raise DispatchError(
             f"{source_item.name!r} is a discovery candidate — it "
             "needs native collection before it can execute" +
             (f" ({detail})" if detail else ""))
-    if rc:
-        rid = str(rc.get("runtime_id") or "").strip()
-        if rid:
-            rt = db.session.get(RuntimeConnection, rid)
-            want = FRAMEWORK_RUNTIME.get(fp.framework, "")
-            got = getattr(rt, "runtime_kind", "") if rt else ""
-            if want and got != want:
-                raise DispatchError(
-                    f"{fp.framework} items require a {want!r} "
-                    f"runtime (selected is {got or 'unknown'!r})")
-        # Framework-project execution settings travel with the
-        # snapshot — gtest build/drive config, postman engine config.
-        if fp.framework in ("gtest", "postman", "bruno") \
-                and fp.framework not in rc:
-            rc[fp.framework] = dict(fp.settings() or {})
+    _validate_item_runtime(fp, rc)
 
 
 # ---------- creation / snapshot ----------
@@ -197,17 +211,17 @@ def _gated_pabot(runtime, rc: dict) -> int:
 _PARALLEL_MODES = ("default", "sequential", "parallel")
 
 
-def _validate_parallel(rc: dict, kind: str) -> None:
-    """Server-side parallel/shard validation — every entry path
-    (portal form, API, schedule, retry) flows through
-    create_execution, so a bad combination is REJECTED here, never
-    silently clamped or downgraded to sequential.
+def _reject_unsupported_parallel_kind(kind: str, mode: str, par: int) -> None:
+    if kind == "cypress" and (mode == "parallel" or par > 0):
+        raise DispatchError(
+            "parallel is not supported for cypress — Cypress has no "
+            "local in-process parallelism and Cypress Cloud is not "
+            "required; use spec partitioning (unit run) instead")
+    if kind == "kre" and (mode == "parallel" or par > 0):
+        raise DispatchError("parallel is not supported for KRE runs")
 
-    Semantics: parallel_mode "default" lets the framework choose;
-    "sequential" forces one process where the framework supports it;
-    "parallel" requires parallel >= 1. A worker count never implies
-    sharding; shard index/total validate as a pair and only apply to
-    Playwright (other kinds use unit-level partition manifests)."""
+
+def _validated_parallel_mode(rc: dict, kind: str) -> tuple:
     try:
         par = int(rc.get("parallel") or 0)
     except (TypeError, ValueError):
@@ -227,35 +241,49 @@ def _validate_parallel(rc: dict, kind: str) -> None:
     if mode == "parallel" and par < 1:
         raise DispatchError(
             "parallel_mode=parallel requires parallel >= 1")
-    if kind == "cypress" and (mode == "parallel" or par > 0):
-        raise DispatchError(
-            "parallel is not supported for cypress — Cypress has no "
-            "local in-process parallelism and Cypress Cloud is not "
-            "required; use spec partitioning (unit run) instead")
-    if kind == "kre" and (mode == "parallel" or par > 0):
-        raise DispatchError("parallel is not supported for KRE runs")
-    rc["parallel_mode"] = mode
-    rc["parallel"] = par
+    _reject_unsupported_parallel_kind(kind, mode, par)
+    return mode, par
+
+
+def _validated_shard_pair(rc: dict, kind: str) -> None:
     # Shard pair: both-or-neither, index within 1..total, playwright
     # only. A shard assignment is NOT created by a worker count.
     si, st = rc.get("shard_index"), rc.get("shard_total")
     if bool(si) != bool(st):
         raise DispatchError(
             "shard_index and shard_total must be given together")
-    if si:
-        try:
-            si, st = int(si), int(st)
-        except (TypeError, ValueError):
-            raise DispatchError("shard index/total must be integers")
-        if st < 1 or not (1 <= si <= st):
-            raise DispatchError(
-                f"invalid shard {si}/{st} — index must be within "
-                "1..total")
-        if kind != "playwright":
-            raise DispatchError(
-                f"--shard is playwright-only (runtime kind {kind!r}); "
-                f"partition other frameworks via unit runs")
-        rc["shard_index"], rc["shard_total"] = si, st
+    if not si:
+        return
+    try:
+        si, st = int(si), int(st)
+    except (TypeError, ValueError):
+        raise DispatchError("shard index/total must be integers")
+    if st < 1 or not (1 <= si <= st):
+        raise DispatchError(
+            f"invalid shard {si}/{st} — index must be within "
+            "1..total")
+    if kind != "playwright":
+        raise DispatchError(
+            f"--shard is playwright-only (runtime kind {kind!r}); "
+            f"partition other frameworks via unit runs")
+    rc["shard_index"], rc["shard_total"] = si, st
+
+
+def _validate_parallel(rc: dict, kind: str) -> None:
+    """Server-side parallel/shard validation — every entry path
+    (portal form, API, schedule, retry) flows through
+    create_execution, so a bad combination is REJECTED here, never
+    silently clamped or downgraded to sequential.
+
+    Semantics: parallel_mode "default" lets the framework choose;
+    "sequential" forces one process where the framework supports it;
+    "parallel" requires parallel >= 1. A worker count never implies
+    sharding; shard index/total validate as a pair and only apply to
+    Playwright (other kinds use unit-level partition manifests)."""
+    mode, par = _validated_parallel_mode(rc, kind)
+    rc["parallel_mode"] = mode
+    rc["parallel"] = par
+    _validated_shard_pair(rc, kind)
 
 
 def _role_may_set_deps_prepare(username: str) -> bool:
@@ -2100,6 +2128,32 @@ def _resolve_runtime_secret(runtime: RuntimeConnection,
         raise err from exc
 
 
+def _offline_license_config_error(runtime):
+    for ref in runtime.license_ref_names():
+        from .execution import SecretRef
+        row = SecretRef.query.filter_by(name=ref).first()
+        if row is None:
+            return (f"license secret {ref!r} does not exist — create it "
+                    "under System → Secrets (kind 'license')")
+        if row.kind != "license":
+            return (f"license reference {ref!r} is a {row.kind!r}-kind "
+                    "secret — only 'license' secrets may be provisioned "
+                    "as offline licenses")
+    return ""
+
+
+def _private_license_config_error(runtime, has_cred):
+    if not (runtime.license_server_url or "").strip():
+        return ("private licensing mode requires a license server URL — "
+                "set it on the runtime; an empty URL never silently "
+                "falls back to the public Katalon service")
+    if not has_cred:
+        return ("private licensing mode requires an API-key credential — "
+                "set a 'runtime' credential_ref (System → Secrets) or a "
+                "legacy credential_file")
+    return ""
+
+
 def _kre_licensing_gate(runtime: RuntimeConnection) -> str:
     """Licensing-mode-aware pre-dispatch gate
     (docs/kre-licensing-modes.md). Returns the failure text (config
@@ -2121,32 +2175,11 @@ def _kre_licensing_gate(runtime: RuntimeConnection) -> str:
     """
     mode = (runtime.licensing_mode or "online").strip() or "online"
     if mode == "offline":
-        for ref in runtime.license_ref_names():
-            from .execution import SecretRef
-            row = SecretRef.query.filter_by(name=ref).first()
-            if row is None:
-                return (f"license secret {ref!r} does not exist — "
-                        "create it under System → Secrets "
-                        "(kind 'license')")
-            if row.kind != "license":
-                return (f"license reference {ref!r} is a "
-                        f"{row.kind!r}-kind secret — only 'license' "
-                        "secrets may be provisioned as offline "
-                        "licenses")
-        return ""
+        return _offline_license_config_error(runtime)
     has_cred = bool(runtime.credential_ref
                     or (runtime.credential_file or "").strip())
     if mode == "private":
-        if not (runtime.license_server_url or "").strip():
-            return ("private licensing mode requires a license "
-                    "server URL — set it on the runtime; an empty "
-                    "URL never silently falls back to the public "
-                    "Katalon service")
-        if not has_cred:
-            return ("private licensing mode requires an API-key "
-                    "credential — set a 'runtime' credential_ref "
-                    "(System → Secrets) or a legacy credential_file")
-        return ""
+        return _private_license_config_error(runtime, has_cred)
     # online (and any unrecognised value is treated as online — a
     # mistyped mode must not silently weaken the credential gate)
     if not has_cred:
@@ -5623,6 +5656,30 @@ def reconcile_buildbot_runs() -> int:
     return fixed
 
 
+def _staging_execution_ids(names):
+    eids = set()
+    for n in names:
+        for suf in (".tar.tmp", ".tar", ".cred"):
+            if n.name.endswith(suf):
+                eids.add(n.name[:-len(suf)])
+                break
+    return eids
+
+
+def _remove_stale_tmp_uploads(names):
+    removed = 0
+    for n in names:
+        if not n.name.endswith(".tar.tmp"):
+            continue
+        try:
+            if n.stat().st_mtime < time.time() - 3600:
+                n.unlink()
+                removed += 1
+        except OSError:
+            pass
+    return removed
+
+
 def _sweep_stale_staging() -> int:
     """Staging-dir GC: staged tars/credentials whose execution is
     already terminal (pre-dispatch _fail paths, crashed confirms) have
@@ -5636,12 +5693,7 @@ def _sweep_stale_staging() -> int:
         return 0
     if not names:
         return 0
-    eids = set()
-    for n in names:
-        for suf in (".tar.tmp", ".tar", ".cred"):
-            if n.name.endswith(suf):
-                eids.add(n.name[:-len(suf)])
-                break
+    eids = _staging_execution_ids(names)
     terminal = {row[0] for row in db.session.query(Execution.id).filter(
         Execution.id.in_(eids),
         Execution.state.in_(_TERMINAL_STATES))}
@@ -5649,12 +5701,4 @@ def _sweep_stale_staging() -> int:
     for eid in terminal:
         buildbot_cfg.clear_staging(eid)
         removed += 1
-    for n in names:
-        if n.name.endswith(".tar.tmp"):
-            try:
-                if n.stat().st_mtime < time.time() - 3600:
-                    n.unlink()
-                    removed += 1
-            except OSError:
-                pass
-    return removed
+    return removed + _remove_stale_tmp_uploads(names)

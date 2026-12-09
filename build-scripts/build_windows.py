@@ -86,16 +86,7 @@ def _wheels_to_site_packages(vpy: Path, specs: list, sp_dir: Path,
     shutil.rmtree(wheels)
 
 
-def stage_app_payload(vpy: Path, dl: Path, log: Log) -> None:
-    if PAYLOAD.exists():
-        shutil.rmtree(PAYLOAD)
-    for d in ("python", "site-packages", "buildbot-py"):
-        (PAYLOAD / d).mkdir(parents=True, exist_ok=True)
-
-    log.write("  python embeddable (app interpreter)")
-    _stage_embedded_python(PAYLOAD / "python", dl, log)
-
-    log.write("  application source")
+def _copy_application_source():
     for item in APP_COPY:
         src = REPO / item
         dst = PAYLOAD / item
@@ -106,29 +97,32 @@ def stage_app_payload(vpy: Path, dl: Path, log: Log) -> None:
                 "__pycache__", "*.pyc", ".pytest_cache", "instance"))
         else:
             shutil.copy2(src, dst)
-    # Stamp the packaged release.json with the real build identity —
-    # the same per-build contract as scripts/build_bundle.py on Linux:
-    # copying the repo stamp verbatim would embed whichever commit
-    # last ran stamp_release.py, not the commit being packaged.
+
+
+def _stamp_payload_release_json(log):
+    # Stamp the packaged release.json with the real build identity — the
+    # same per-build contract as scripts/build_bundle.py on Linux.
     import json as _json
     from datetime import datetime as _dt, timezone as _tz
-    _meta_path = PAYLOAD / "release" / "release.json"
-    _meta = _json.loads(_meta_path.read_text(encoding="utf-8"))
-    _commit = git_info()["commit"]
-    _short = _commit[:12] if _commit != "unknown" else "unknown"
-    _meta["build"] = _short
-    _meta["source_rev"] = _short
-    _meta["built_at"] = _dt.now(_tz.utc).isoformat(timespec="seconds")
-    _meta_path.write_text(_json.dumps(_meta, indent=2) + "\n", encoding="utf-8")
-    log.write(f"  release.json stamped: build {_short}")
+    meta_path = PAYLOAD / "release" / "release.json"
+    meta = _json.loads(meta_path.read_text(encoding="utf-8"))
+    commit = git_info()["commit"]
+    short = commit[:12] if commit != "unknown" else "unknown"
+    meta["build"] = short
+    meta["source_rev"] = short
+    meta["built_at"] = _dt.now(_tz.utc).isoformat(timespec="seconds")
+    meta_path.write_text(_json.dumps(meta, indent=2) + "\n",
+                         encoding="utf-8")
+    log.write(f"  release.json stamped: build {short}")
 
+
+def _copy_vendored_reporting_assets():
     src, dst = REPO / VENDORED_RL[0], PAYLOAD / VENDORED_RL[1]
     if not src.is_dir():
         raise BuildError(f"payload source missing: {VENDORED_RL[0]}")
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns(
         "__pycache__", "*.pyc"))
-    for extra in ("3rdparty/licenses",
-                  "3rdparty/corresponding-sources",
+    for extra in ("3rdparty/licenses", "3rdparty/corresponding-sources",
                   "3rdparty/CORRESPONDING-SOURCES.txt"):
         src, dst = REPO / extra, PAYLOAD / extra
         if not src.exists():
@@ -139,16 +133,14 @@ def stage_app_payload(vpy: Path, dl: Path, log: Log) -> None:
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
 
-    log.write("  worker-download assets served by the installed portal")
-    # Same contract as the Linux tarball: the portal serves the bundled
-    # Buildbot-worker NSIS installer AND its corresponding-source
-    # archive from the installed payload — never fetched remotely.
+
+def _copy_worker_download_assets():
     pkg_win = PAYLOAD / "packaging" / "windows"
     pkg_win.mkdir(parents=True, exist_ok=True)
-    for pattern in ("TestOrchestrator-Buildbot-Worker-Setup-*.exe",
-                    "TestOrchestrator-Buildbot-Worker-*-linux-x86_64"
-                    ".tar.gz",
-                    "TestOrchestrator-Buildbot-Sources-*.tar.gz"):
+    patterns = ("TestOrchestrator-Buildbot-Worker-Setup-*.exe",
+                "TestOrchestrator-Buildbot-Worker-*-linux-x86_64.tar.gz",
+                "TestOrchestrator-Buildbot-Sources-*.tar.gz")
+    for pattern in patterns:
         matches = sorted((REPO / "packaging" / "windows").glob(pattern))
         if len(matches) != 1:
             raise BuildError(
@@ -157,13 +149,8 @@ def stage_app_payload(vpy: Path, dl: Path, log: Log) -> None:
                 "(build it before staging)")
         shutil.copy2(matches[0], pkg_win / matches[0].name)
 
-    log.write("  win_amd64 wheels -> site-packages (pinned requirements)")
-    _wheels_to_site_packages(
-        vpy, ["-r", str(REPO / REQUIREMENTS_TXT)],
-        PAYLOAD / "site-packages", PAYLOAD, log)
 
-    log.write("  buildbot-py: embeddable python + buildbot 4.3.0 wheels "
-              "(master + workers + paramiko)")
+def _stage_buildbot_runtime(vpy, dl, log):
     bbver = ASSETS["buildbot_worker"]["version"]
     _stage_embedded_python(PAYLOAD / "buildbot-py" / "python", dl, log)
     _wheels_to_site_packages(
@@ -173,20 +160,51 @@ def stage_app_payload(vpy: Path, dl: Path, log: Log) -> None:
          "pywin32"],
         PAYLOAD / "buildbot-py" / "site-packages",
         PAYLOAD / "buildbot-py", log)
-    # pywin32 is normally activated by its post-install script. The
-    # controller runtime is an embeddable Python whose ._pth does not run
-    # site/pywin32 post-install hooks, so keep the two runtime DLLs beside
-    # python.exe instead. That is the supported portable-install shape:
-    # dependent win32*.pyd modules can then resolve pythoncom/pywintypes
-    # without writing to System32 or weakening the installer's offline
-    # contract.
-    pywin32_dlls = PAYLOAD / "buildbot-py" / "site-packages" / "pywin32_system32"
+    # pywin32 is normally activated by its post-install script. Keep the
+    # two runtime DLLs beside python.exe in the supported portable shape.
+    pywin32_dlls = (PAYLOAD / "buildbot-py" / "site-packages" /
+                    "pywin32_system32")
     bb_python = PAYLOAD / "buildbot-py" / "python"
     for dll in ("pythoncom312.dll", "pywintypes312.dll"):
         src = pywin32_dlls / dll
         if not src.exists():
             raise BuildError(f"pywin32 payload DLL missing: {src}")
         shutil.copy2(src, bb_python / dll)
+
+
+def stage_app_payload(vpy: Path, dl: Path, log: Log) -> None:
+    if PAYLOAD.exists():
+        shutil.rmtree(PAYLOAD)
+    for d in ("python", "site-packages", "buildbot-py"):
+        (PAYLOAD / d).mkdir(parents=True, exist_ok=True)
+
+    log.write("  python embeddable (app interpreter)")
+    _stage_embedded_python(PAYLOAD / "python", dl, log)
+
+    log.write("  application source")
+    _copy_application_source()
+    # Stamp the packaged release.json with the real build identity —
+    # the same per-build contract as scripts/build_bundle.py on Linux:
+    # copying the repo stamp verbatim would embed whichever commit
+    # last ran stamp_release.py, not the commit being packaged.
+    _stamp_payload_release_json(log)
+
+    _copy_vendored_reporting_assets()
+
+    log.write("  worker-download assets served by the installed portal")
+    # Same contract as the Linux tarball: the portal serves the bundled
+    # Buildbot-worker NSIS installer AND its corresponding-source
+    # archive from the installed payload — never fetched remotely.
+    _copy_worker_download_assets()
+
+    log.write("  win_amd64 wheels -> site-packages (pinned requirements)")
+    _wheels_to_site_packages(
+        vpy, ["-r", str(REPO / REQUIREMENTS_TXT)],
+        PAYLOAD / "site-packages", PAYLOAD, log)
+
+    log.write("  buildbot-py: embeddable python + buildbot 4.3.0 wheels "
+              "(master + workers + paramiko)")
+    _stage_buildbot_runtime(vpy, dl, log)
 
 
 REQUIRED_PAYLOAD_PATHS = (

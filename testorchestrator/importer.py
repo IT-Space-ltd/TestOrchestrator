@@ -234,6 +234,47 @@ def fingerprint(pi: ParsedImport) -> tuple[str, str]:
         pi.suite_keys, pi.timestamps, pi.cases, totals)
 
 
+def _live_run_uuid(report_dir: Path) -> str:
+    uuid_f = report_dir / EXECUTION_UUID
+    if not uuid_f.is_file():
+        return ""
+    try:
+        return uuid_f.read_text().strip()[:64]
+    except OSError:
+        return ""
+
+
+def _live_junit_evidence(ex: Execution, report_dir: Path):
+    suite_keys, timestamps, cases, totals = [], [], [], 0
+    for art in Artifact.query.filter_by(execution_id=ex.id,
+                                        kind="junit"):
+        f = report_dir / art.rel_path
+        if not f.is_file():
+            continue
+        parsed = _looks_junit(f)
+        if parsed is None:
+            continue
+        for s in parsed.suites:
+            suite_keys.append((s["id"] or s["name"], s["timestamp"]))
+            if s["timestamp"]:
+                timestamps.append(s["timestamp"])
+        cases.extend(parsed.cases)
+        totals += parsed.producer_tests
+    return suite_keys, timestamps, cases, totals
+
+
+def _stamp_live_run_uuid(ex: Execution, run_uuid: str) -> None:
+    if not run_uuid or ex.run_uuid:
+        return
+    # unique-index guard — another row may already claim the uuid
+    clash = Execution.query.filter(
+        Execution.project_id == ex.project_id,
+        Execution.run_uuid == run_uuid,
+        Execution.id != ex.id).first()
+    if clash is None:
+        ex.run_uuid = run_uuid
+
+
 def fingerprint_live(ex: Execution) -> tuple[str, str]:
     """Fingerprint an existing execution from its stored report dir —
     lazily computed for rows that predate fingerprint stamping.
@@ -257,42 +298,16 @@ def fingerprint_live(ex: Execution) -> tuple[str, str]:
     if not report_dir.is_dir():
         ex.suite_keys_json = "[]"
         return "", ""
-    uuid_f = report_dir / EXECUTION_UUID
-    run_uuid = ""
-    if uuid_f.is_file():
-        try:
-            run_uuid = uuid_f.read_text().strip()[:64]
-        except OSError:
-            pass
-    suite_keys, timestamps, cases, totals = [], [], [], 0
-    for art in Artifact.query.filter_by(execution_id=ex.id,
-                                        kind="junit"):
-        f = report_dir / art.rel_path
-        if not f.is_file():
-            continue
-        parsed = _looks_junit(f)
-        if parsed is None:
-            continue
-        for s in parsed.suites:
-            suite_keys.append((s["id"] or s["name"], s["timestamp"]))
-            if s["timestamp"]:
-                timestamps.append(s["timestamp"])
-        cases.extend(parsed.cases)
-        totals += parsed.producer_tests
+    run_uuid = _live_run_uuid(report_dir)
+    suite_keys, timestamps, cases, totals = _live_junit_evidence(
+        ex, report_dir)
     ex.suite_keys_json = json.dumps(sorted({tuple(k) for k in
                                           suite_keys}))
     if not cases:
         return run_uuid, ""
     chash = content_fingerprint(suite_keys, timestamps, cases, totals)
     ex.content_hash = ex.content_hash or chash
-    if run_uuid and not ex.run_uuid:
-        # unique-index guard — another row may already claim the uuid
-        clash = Execution.query.filter(
-            Execution.project_id == ex.project_id,
-            Execution.run_uuid == run_uuid,
-            Execution.id != ex.id).first()
-        if clash is None:
-            ex.run_uuid = run_uuid
+    _stamp_live_run_uuid(ex, run_uuid)
     return ex.run_uuid or run_uuid, ex.content_hash
 
 
@@ -413,6 +428,31 @@ def _content_match_decision(pi: ParsedImport, ex: Execution,
         "required"])
 
 
+def _residual_classify_scan(project_id: str, pi: ParsedImport,
+                            chash: str, suite_ts: set,
+                            warnings: list):
+    unmatchable = 0
+    for ex in Execution.query.filter_by(project_id=project_id):
+        eu, eh = fingerprint_live(ex)
+        if pi.run_uuid and eu:
+            if pi.run_uuid == eu:
+                return _same_uuid_decision(pi, ex, warnings), unmatchable
+            continue                        # producer: different runs
+        if chash and eh and chash == eh:
+            return _content_match_decision(pi, ex, warnings), unmatchable
+        ex_keys = ex.suite_keys()
+        if not eu and not eh and not ex_keys:
+            unmatchable += 1                # no readable evidence
+        if ex_keys and suite_ts \
+                and (suite_ts <= set(ex_keys)
+                     or set(ex_keys) <= suite_ts):
+            return (DECISION_AMBIGUOUS, ex.id, warnings + [
+                "same suite and start time but differing case set — "
+                "review required (possible partial copy or distinct "
+                "run)"]), unmatchable
+    return None, unmatchable
+
+
 def classify(project_id: str, pi: ParsedImport) -> tuple[str, str, list]:
     """(decision, match_execution_id, warnings). Project-scoped only —
     matching never crosses project boundaries.
@@ -468,25 +508,10 @@ def classify(project_id: str, pi: ParsedImport) -> tuple[str, str, list]:
     # residual scan — rows that could still match: never-fingerprinted
     # rows (lazy compute, persisted so the cost is one-time) and the
     # suite+timestamp overlap check, now in-memory for stamped rows.
-    unmatchable = 0
-    for ex in Execution.query.filter_by(project_id=project_id):
-        eu, eh = fingerprint_live(ex)
-        if pi.run_uuid and eu:
-            if pi.run_uuid == eu:
-                return _same_uuid_decision(pi, ex, warnings)
-            continue                        # producer: different runs
-        if chash and eh and chash == eh:
-            return _content_match_decision(pi, ex, warnings)
-        ex_keys = ex.suite_keys()
-        if not eu and not eh and not ex_keys:
-            unmatchable += 1                # no readable evidence
-        if ex_keys and suite_ts \
-                and (suite_ts <= set(ex_keys)
-                     or set(ex_keys) <= suite_ts):
-            return (DECISION_AMBIGUOUS, ex.id, warnings + [
-                "same suite and start time but differing case set — "
-                "review required (possible partial copy or distinct "
-                "run)"])
+    residual, unmatchable = _residual_classify_scan(
+        project_id, pi, chash, suite_ts, warnings)
+    if residual is not None:
+        return residual
     if unmatchable:
         warnings.append(
             f"{unmatchable} existing execution(s) could not be "

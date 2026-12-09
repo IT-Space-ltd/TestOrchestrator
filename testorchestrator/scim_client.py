@@ -42,6 +42,26 @@ def _http_get_json_bearer(url: str, token: str, timeout: int = 15) -> dict:
         raise ScimError(f"directory unreachable: {exc.reason}") from exc
 
 
+def _primary_email(resource):
+    primary = ""
+    for email in resource.get("emails") or []:
+        if email.get("primary") or not primary:
+            primary = email.get("value", "")
+    return primary
+
+
+def _user_entry(resource, subject_attr):
+    subject = (str(resource.get("id") or "") if subject_attr == "id"
+               else str(resource.get(subject_attr) or resource.get("id") or ""))
+    return {
+        "subject": subject,
+        "username": str(resource.get("userName") or ""),
+        "display_name": str(resource.get("displayName") or ""),
+        "email": _primary_email(resource),
+        "active": bool(resource.get("active", True)),
+    }
+
+
 def search_users(base_url: str, token: str, query: str = "",
                  start_index: int = 1, count: int = 25,
                  subject_attr: str = "externalId",
@@ -63,25 +83,8 @@ def search_users(base_url: str, token: str, query: str = "",
         raise
     except Exception as exc:
         raise ScimError(f"directory search failed: {exc}") from exc
-    entries = []
-    for res in doc.get("Resources", []) or []:
-        emails = res.get("emails") or []
-        primary = ""
-        for e in emails:
-            if e.get("primary") or not primary:
-                primary = e.get("value", "")
-        subject = ""
-        if subject_attr == "id":
-            subject = str(res.get("id") or "")
-        else:
-            subject = str(res.get(subject_attr) or res.get("id") or "")
-        entries.append({
-            "subject": subject,
-            "username": str(res.get("userName") or ""),
-            "display_name": str(res.get("displayName") or ""),
-            "email": primary,
-            "active": bool(res.get("active", True)),
-        })
+    entries = [_user_entry(res, subject_attr)
+               for res in doc.get("Resources", []) or []]
     return {
         "entries": entries,
         "total": int(doc.get("totalResults", len(entries)) or 0),

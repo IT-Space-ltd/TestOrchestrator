@@ -118,6 +118,34 @@ def _fit(draw, text, width, font):
     return (text[:lo] + ellipsis) if lo else ""
 
 
+def _split_overwide_token(draw, word, width, font):
+    part = ""
+    while word and _text_width(draw, part + word[0], font) <= width:
+        part += word[0]
+        word = word[1:]
+    return part, word
+
+
+def _wrap_word(draw, word, width, font, lines, current, remaining):
+    """Place one normalized word, returning (new-current, exhausted)."""
+    candidate = word if not current else current + " " + word
+    if _text_width(draw, candidate, font) <= width:
+        return candidate, False
+    if current:
+        lines.append(current)
+        remaining.insert(0, word)
+        return "", False
+    # Split a single over-wide token at character boundaries.
+    part, word = _split_overwide_token(draw, word, width, font)
+    if not part:
+        lines.append("")
+        return "", True
+    lines.append(part)
+    if word:
+        remaining.insert(0, word)
+    return "", False
+
+
 def _wrap_label(draw, text, width, font, max_lines=2):
     """Wrap a category label, ellipsizing only when the line budget is exhausted."""
     words = " ".join(str(text or "").split()).split()
@@ -126,29 +154,10 @@ def _wrap_label(draw, text, width, font, max_lines=2):
     lines = []
     current = ""
     remaining = list(words)
-    while remaining and len(lines) < max_lines:
-        word = remaining.pop(0)
-        candidate = word if not current else current + " " + word
-        if _text_width(draw, candidate, font) <= width:
-            current = candidate
-            continue
-        if current:
-            lines.append(current)
-            remaining.insert(0, word)
-            current = ""
-            continue
-        # Split a single over-wide token at character boundaries.
-        part = ""
-        while word and _text_width(draw, part + word[0], font) <= width:
-            part += word[0]
-            word = word[1:]
-        if part:
-            lines.append(part)
-            if word:
-                remaining.insert(0, word)
-        else:
-            lines.append("")
-            break
+    exhausted = False
+    while remaining and len(lines) < max_lines and not exhausted:
+        current, exhausted = _wrap_word(
+            draw, remaining.pop(0), width, font, lines, current, remaining)
     if current and len(lines) < max_lines:
         lines.append(current)
     if remaining and lines:

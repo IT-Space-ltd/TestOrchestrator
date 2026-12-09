@@ -148,6 +148,14 @@ def _v3_scan(rd, base, rel_root, engine, res):
             "execute collection v3)"))
 
 
+def _script_events(item, has_scripts):
+    for ev in item.get("event") or []:
+        if (isinstance(ev, dict)
+                and ev.get("listen") in ("prerequest", "test")
+                and (ev.get("script") or {}).get("exec")):
+            has_scripts.append(ev.get("listen"))
+
+
 def _walk_items(items, prefix, out_items, req_names, var_names,
                 has_scripts):
     """Recurse folder → request tree. Requests contribute names to
@@ -166,11 +174,7 @@ def _walk_items(items, prefix, out_items, req_names, var_names,
             fpath = f"{prefix}/{name}" if prefix else name
             out_items.append(("request", name, fpath))
             req_names.append(name)
-        for ev in it.get("event") or []:
-            if isinstance(ev, dict) and ev.get("listen") in (
-                    "prerequest", "test") and \
-                    (ev.get("script") or {}).get("exec"):
-                has_scripts.append(ev.get("listen"))
+        _script_events(it, has_scripts)
         _var_names(it, var_names)
 
 

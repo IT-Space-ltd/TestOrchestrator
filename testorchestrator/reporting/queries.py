@@ -803,6 +803,41 @@ def failure_csv(report):
     return out.getvalue()
 
 
+def _failure_evidence_counts(final, sources_by_final, result_counts):
+    counts = {"passed": 0, "failed": 0, "error": 0, "skipped": 0}
+    for source in sources_by_final.get(final.id, [final]):
+        source_counts = result_counts.get(source.id, {})
+        for st in counts:
+            counts[st] += source_counts.get(st, 0)
+    return counts
+
+
+def _failure_kind(final, sources_by_final, result_counts):
+    kind = (final.error_kind or "").strip()
+    outcome = _enum_value(final.outcome)
+    counts = _failure_evidence_counts(final, sources_by_final, result_counts)
+    has_test_failure = bool(counts["failed"] or counts["error"])
+    if not kind and outcome == "failed" and has_test_failure:
+        kind = "test failure"
+    elif not kind and outcome != "passed":
+        kind = "uncategorized"
+    if not kind or outcome == "passed":
+        return ""
+    return kind
+
+
+def _accumulate_failure_kind(by_kind, kind, final):
+    row = by_kind.setdefault(kind, {
+        "kind": kind, "logical_runs": 0, "projects": set(),
+        "latest_finished": None, "example_execution_id": ""})
+    row["logical_runs"] += 1
+    row["projects"].add(final.project_id)
+    if (row["latest_finished"] is None
+            or _aw(final.finished_at) > _aw(row["latest_finished"])):
+        row["latest_finished"] = final.finished_at
+        row["example_execution_id"] = final.id
+
+
 def failure_analysis_report(user, filters, tz=None):
     """Failure-kind breakdown over non-passed terminal logical runs.
 
@@ -818,29 +853,11 @@ def failure_analysis_report(user, filters, tz=None):
     by_kind = {}
     analyzed = 0
     for _run, final in selected:
-        kind = (final.error_kind or "").strip()
-        counts = {"passed": 0, "failed": 0, "error": 0, "skipped": 0}
-        for source in sources_by_final.get(final.id, [final]):
-            source_counts = result_counts.get(source.id, {})
-            for st in counts:
-                counts[st] += source_counts.get(st, 0)
-        has_test_failure = bool(counts["failed"] or counts["error"])
-        if not kind and _enum_value(final.outcome) == "failed" and has_test_failure:
-            kind = "test failure"
-        elif not kind and _enum_value(final.outcome) != "passed":
-            kind = "uncategorized"
-        if not kind or _enum_value(final.outcome) == "passed":
+        kind = _failure_kind(final, sources_by_final, result_counts)
+        if not kind:
             continue
         analyzed += 1
-        row = by_kind.setdefault(kind, {
-            "kind": kind, "logical_runs": 0, "projects": set(),
-            "latest_finished": None, "example_execution_id": ""})
-        row["logical_runs"] += 1
-        row["projects"].add(final.project_id)
-        if (row["latest_finished"] is None
-                or _aw(final.finished_at) > _aw(row["latest_finished"])):
-            row["latest_finished"] = final.finished_at
-            row["example_execution_id"] = final.id
+        _accumulate_failure_kind(by_kind, kind, final)
     order = {"test failure": 0, "license": 1, "config": 2,
              "infrastructure": 3, "execution": 4, "uncategorized": 5}
     rows = list(by_kind.values())
@@ -1198,6 +1215,63 @@ def audit_compliance_csv(report):
     return out.getvalue()
 
 
+def _framework_row():
+    return {
+        "framework": "", "runs": 0, "passed": 0,
+        "failed": 0, "incomplete": 0, "none": 0,
+        "run_pass_rate": None, "case_passed": 0,
+        "case_failed": 0, "case_error": 0, "case_skipped": 0,
+        "case_pass_rate": None, "duration_total": 0.0,
+        "duration_count": 0, "avg_duration_s": None,
+        "projects": set(), "project_count": 0,
+    }
+
+
+def _framework_attribution(snap, final):
+    st = snap.get("source_target") or {}
+    if st.get("framework"):
+        return st["framework"]
+    if st or final.suite_id or snap.get("suite_id"):
+        return "katalon"
+    return "unknown"
+
+
+def _accumulate_framework_run(row, final, sources_by_final, result_counts):
+    row["runs"] += 1
+    row["projects"].add(final.project_id)
+    outcome = _enum_value(final.outcome) or "none"
+    row[{"passed": "passed", "failed": "failed",
+         "incomplete": "incomplete"}.get(outcome, "none")] += 1
+    if final.started_at and final.finished_at:
+        row["duration_total"] += max(
+            0.0, (_aw(final.finished_at)
+                  - _aw(final.started_at)).total_seconds())
+        row["duration_count"] += 1
+    for source in sources_by_final.get(final.id, []):
+        counts = result_counts.get(source.id, {})
+        row["case_passed"] += counts.get("passed", 0)
+        row["case_failed"] += counts.get("failed", 0)
+        row["case_error"] += counts.get("error", 0)
+        row["case_skipped"] += counts.get("skipped", 0)
+
+
+def _finalize_framework_row(row):
+    if row["runs"]:
+        row["run_pass_rate"] = round(
+            100 * row["passed"] / row["runs"], 1)
+    denom = row["case_passed"] + row["case_failed"] + row["case_error"]
+    if denom:
+        row["case_pass_rate"] = round(100 * row["case_passed"] / denom, 1)
+    if row["duration_count"]:
+        row["avg_duration_s"] = round(
+            row["duration_total"] / row["duration_count"], 1)
+    row["project_count"] = len(row["projects"])
+    row["projects"] = sorted(row["projects"])
+    row.pop("duration_total", None)
+    row.pop("duration_count", None)
+    return row
+
+
 def framework_comparison_report(user, filters, tz=None):
     """Compare outcome/case/duration metrics by attributed test framework.
 
@@ -1214,67 +1288,21 @@ def framework_comparison_report(user, filters, tz=None):
     rows = {}
     excluded_collection_ops = 0
 
-    def row_for(framework):
-        row = rows.get(framework)
-        if row is None:
-            row = rows[framework] = {
-                "framework": framework, "runs": 0, "passed": 0,
-                "failed": 0, "incomplete": 0, "none": 0,
-                "run_pass_rate": None, "case_passed": 0,
-                "case_failed": 0, "case_error": 0, "case_skipped": 0,
-                "case_pass_rate": None, "duration_total": 0.0,
-                "duration_count": 0, "avg_duration_s": None,
-                "projects": set(), "project_count": 0,
-            }
-        return row
-
     for _run, final in selected:
         snap = final.snapshot()
         rc = snap.get("run_config") or {}
         if rc.get("native_collect"):
             excluded_collection_ops += 1
             continue
-        st = snap.get("source_target") or {}
-        if st.get("framework"):
-            framework = st["framework"]
-        elif st or final.suite_id or snap.get("suite_id"):
-            framework = "katalon"
-        else:
-            framework = "unknown"
-        row = row_for(framework)
-        row["runs"] += 1
-        row["projects"].add(final.project_id)
-        outcome = _enum_value(final.outcome) or "none"
-        row[{"passed": "passed", "failed": "failed",
-             "incomplete": "incomplete"}.get(outcome, "none")] += 1
-        if final.started_at and final.finished_at:
-            row["duration_total"] += max(
-                0.0, (_aw(final.finished_at)
-                      - _aw(final.started_at)).total_seconds())
-            row["duration_count"] += 1
-        for source in sources_by_final.get(final.id, []):
-            counts = result_counts.get(source.id, {})
-            row["case_passed"] += counts.get("passed", 0)
-            row["case_failed"] += counts.get("failed", 0)
-            row["case_error"] += counts.get("error", 0)
-            row["case_skipped"] += counts.get("skipped", 0)
+        framework = _framework_attribution(snap, final)
+        row = rows.get(framework)
+        if row is None:
+            row = rows[framework] = _framework_row()
+            row["framework"] = framework
+        _accumulate_framework_run(
+            row, final, sources_by_final, result_counts)
 
-    out = []
-    for row in rows.values():
-        if row["runs"]:
-            row["run_pass_rate"] = round(
-                100 * row["passed"] / row["runs"], 1)
-        denom = row["case_passed"] + row["case_failed"] + row["case_error"]
-        if denom:
-            row["case_pass_rate"] = round(100 * row["case_passed"] / denom, 1)
-        if row["duration_count"]:
-            row["avg_duration_s"] = round(
-                row["duration_total"] / row["duration_count"], 1)
-        row["project_count"] = len(row["projects"])
-        row["projects"] = sorted(row["projects"])
-        row.pop("duration_total", None)
-        row.pop("duration_count", None)
-        out.append(row)
+    out = [_finalize_framework_row(row) for row in rows.values()]
     out.sort(key=lambda r: (-r["runs"], r["framework"]))
     return {
         "generated_at": datetime.now(timezone.utc),

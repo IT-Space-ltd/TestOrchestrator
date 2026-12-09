@@ -34,6 +34,45 @@ def _error(status: int, kind: str, message: str):
     return jsonify(error={"kind": kind, "message": message}), status
 
 
+def _bearer_token_row():
+    auth = request.headers.get("Authorization", "")
+    token = auth[7:] if auth.startswith("Bearer ") else ""
+    if not token.startswith("to_"):
+        return None
+    return ApiToken.query.filter_by(
+        token_hash=hashlib.sha256(token.encode()).hexdigest()).first()
+
+
+def _expired_token_error(row):
+    exp = row.expires_at
+    if exp is not None and exp.tzinfo is None:
+        from datetime import timezone as _tz
+        exp = exp.replace(tzinfo=_tz.utc)   # sqlite drops tz
+    if exp is None or exp > utcnow():
+        return None
+    record_audit("api", API_AUTH_DENIED,
+                 f"{request.path[:96]} "
+                 f"(token {row.name!r} expired "
+                 f"{row.expires_at.isoformat()})")
+    return _error(401, "auth", "token expired")
+
+
+def _owner_scope_error(owner, write):
+    from ..models import Role
+    if owner is None:
+        return None
+    if not owner.is_active:
+        record_audit("api", API_AUTH_DENIED,
+                     f"{request.path[:96]} (owner deactivated)")
+        return _error(401, "auth", "token owner is deactivated")
+    if write and owner.role not in (
+            Role.ADMIN, Role.TEST_MANAGER, Role.TESTER):
+        return _error(403, "scope",
+                      "token exceeds owner's role (owner cannot "
+                      "run executions)")
+    return None
+
+
 def api_token_required(write: bool = False):
     """Bearer-token gate. Tokens never exceed their stored scope and
     project list — a leaked 'read' token cannot trigger runs. A
@@ -44,44 +83,20 @@ def api_token_required(write: bool = False):
     def decorator(view):
         @functools.wraps(view)
         def wrapped(*args, **kwargs):
-            auth = request.headers.get("Authorization", "")
-            token = auth[7:] if auth.startswith("Bearer ") else ""
-            row = None
-            if token.startswith("to_"):
-                row = ApiToken.query.filter_by(
-                    token_hash=hashlib.sha256(
-                        token.encode()).hexdigest()).first()
+            row = _bearer_token_row()
             if row is None or row.revoked_at is not None:
                 record_audit("api", API_AUTH_DENIED,
                              request.path[:128])
                 return _error(401, "auth", "invalid or revoked token")
-            exp = row.expires_at
-            if exp is not None and exp.tzinfo is None:
-                from datetime import timezone as _tz
-                exp = exp.replace(tzinfo=_tz.utc)   # sqlite drops tz
-            if exp is not None and exp <= utcnow():
-                record_audit("api", API_AUTH_DENIED,
-                             f"{request.path[:96]} "
-                             f"(token {row.name!r} expired "
-                             f"{row.expires_at.isoformat()})")
-                return _error(401, "auth", "token expired")
-            from ..models import Role, User
+            error = _expired_token_error(row)
+            if error is not None:
+                return error
+            from ..models import User
             owner = User.query.filter_by(
                 username=row.created_by).first()
-            if owner is not None:
-                if not owner.is_active:
-                    record_audit("api", API_AUTH_DENIED,
-                                 f"{request.path[:96]} "
-                                 "(owner deactivated)")
-                    return _error(
-                        401, "auth",
-                        "token owner is deactivated")
-                if write and owner.role not in (
-                        Role.ADMIN, Role.TEST_MANAGER, Role.TESTER):
-                    return _error(
-                        403, "scope",
-                        "token exceeds owner's role (owner cannot "
-                        "run executions)")
+            error = _owner_scope_error(owner, write)
+            if error is not None:
+                return error
             if write and row.scope not in _RUN_SCOPES:
                 return _error(403, "scope",
                               "token scope 'read' cannot mutate")

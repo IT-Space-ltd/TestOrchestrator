@@ -610,6 +610,21 @@ def reporting_save():
     return redirect(url_for(SYSTEM_REPORTING_PAGE))
 
 
+def _op_log_time_filter(bound: str, raw: str):
+    from .. import usertz as _utz
+    if len(raw) == 10:
+        # local calendar day → UTC instant (viewer zone)
+        try:
+            lo, hi = _utz.local_day_bounds(raw, raw, _utz.request_tz())
+            return (lo if bound == "since" else hi).replace(tzinfo=None)
+        except ValueError:
+            return None
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+
+
 def _op_log_filters():
     """Current Operational Logs filters — shared by the page, pagination
     and export so the exported scope always matches the view."""
@@ -623,24 +638,12 @@ def _op_log_filters():
         "correlation_id": request.args.get("corr") or None,
         "q": request.args.get("q") or None,
     }
-    from .. import usertz as _utz
     for bound in ("since", "until"):
         raw = (request.args.get(bound) or "").strip()
         if raw:
-            if len(raw) == 10:
-                # local calendar day → UTC instant (viewer zone)
-                try:
-                    lo, hi = _utz.local_day_bounds(raw, raw,
-                                                   _utz.request_tz())
-                    filters[bound] = (lo if bound == "since"
-                                      else hi).replace(tzinfo=None)
-                except ValueError:
-                    pass
-                continue
-            try:
-                filters[bound] = datetime.fromisoformat(raw)
-            except ValueError:
-                pass
+            value = _op_log_time_filter(bound, raw)
+            if value is not None:
+                filters[bound] = value
     return filters
 
 
@@ -2024,6 +2027,59 @@ def remove_runner(runner_id):
     return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
+def _test_buildbot_worker(runner, utcnow):
+    try:
+        from ..adapters.buildbot import BuildbotAdapter
+        online = {w.get("name") for w in
+                  BuildbotAdapter.from_settings().workers()
+                  if w.get("connected_to")}
+    except Exception as exc:
+        runner.check_status, runner.check_error = (
+            "fail", f"master unreachable — {exc}")
+        flash(f"Worker check failed: {exc}", "error")
+        return
+    if runner.bb_worker_name in online:
+        runner.check_status, runner.check_error = "ok", ""
+        runner.health, runner.heartbeat_at = "ok", utcnow()
+        flash(f"Worker {runner.bb_worker_name} connected.", "info")
+        return
+    runner.check_status = "unregistered"
+    runner.check_error = ("worker has not connected — install/run it on "
+                          "the host first")
+    runner.health = "unreachable"
+    flash("Worker not connected — the portal record exists but no worker "
+          "has registered.", "error")
+
+
+def _test_ssh_runner(runner, runtime_model, utcnow):
+    try:
+        from .. import ssh_check
+        rts = runtime_model.query.filter_by(
+            runner_id=runner.id, enabled=True).all()
+        res = ssh_check.check_target(runner, rts)
+    except Exception as exc:
+        runner.check_status, runner.check_error = (
+            "fail", f"check unavailable — {exc}")
+        flash(f"SSH check could not run: {exc}", "error")
+        return
+    runner.check_status = res.status
+    runner.check_error = res.error
+    if res.status == "ok":
+        runner.health, runner.heartbeat_at = "ok", utcnow()
+        flash("SSH connection verified — all checks passed.", "info")
+    elif res.status == "unverified":
+        # The discovered fingerprint is what the admin approves — stored
+        # in check_error so the Approve action can pin exactly the
+        # displayed key (re-fetched and matched server-side at approval).
+        runner.check_error = res.fingerprint
+        flash(f"Host key needs approval — {res.key_alg} "
+              f"{res.fingerprint}. Verify it against the host's known "
+              "key, then Approve.", "error")
+    else:
+        runner.health = "unreachable"
+        flash(f"SSH check failed at {res.stage}: {res.error}", "error")
+
+
 @system_bp.route("/infrastructure/runners/<runner_id>/test",
                  methods=["POST"])
 @role_required(Role.ADMIN)
@@ -2048,60 +2104,9 @@ def test_runner(runner_id):
         runner.check_status, runner.check_error = "ok", ""
         flash("Local target — always available on this host.", "info")
     elif runner.target_type == "buildbot-worker":
-        try:
-            from ..adapters.buildbot import BuildbotAdapter
-            online = {w.get("name") for w in
-                      BuildbotAdapter.from_settings().workers()
-                      if w.get("connected_to")}
-        except Exception as exc:
-            runner.check_status, runner.check_error = (
-                "fail", f"master unreachable — {exc}")
-            flash(f"Worker check failed: {exc}", "error")
-        else:
-            if runner.bb_worker_name in online:
-                runner.check_status, runner.check_error = "ok", ""
-                runner.health, runner.heartbeat_at = "ok", utcnow()
-                flash(f"Worker {runner.bb_worker_name} connected.",
-                      "info")
-            else:
-                runner.check_status = "unregistered"
-                runner.check_error = ("worker has not connected — "
-                                      "install/run it on the host "
-                                      "first")
-                runner.health = "unreachable"
-                flash("Worker not connected — the portal record "
-                      "exists but no worker has registered.",
-                      "error")
+        _test_buildbot_worker(runner, utcnow)
     elif runner.target_type == "ssh":
-        try:
-            from .. import ssh_check
-            rts = RuntimeConnection.query.filter_by(
-                runner_id=runner.id, enabled=True).all()
-            res = ssh_check.check_target(runner, rts)
-        except Exception as exc:
-            runner.check_status, runner.check_error = (
-                "fail", f"check unavailable — {exc}")
-            flash(f"SSH check could not run: {exc}", "error")
-        else:
-            runner.check_status = res.status
-            runner.check_error = res.error
-            if res.status == "ok":
-                runner.health, runner.heartbeat_at = "ok", utcnow()
-                flash("SSH connection verified — all checks passed.",
-                      "info")
-            elif res.status == "unverified":
-                # The discovered fingerprint is what the admin
-                # approves — stored in check_error so the Approve
-                # action can pin exactly the displayed key (re-fetched
-                # and matched server-side at approval).
-                runner.check_error = res.fingerprint
-                flash(f"Host key needs approval — {res.key_alg} "
-                      f"{res.fingerprint}. Verify it against the "
-                      "host's known key, then Approve.", "error")
-            else:
-                runner.health = "unreachable"
-                flash(f"SSH check failed at {res.stage}: "
-                      f"{res.error}", "error")
+        _test_ssh_runner(runner, RuntimeConnection, utcnow)
     db.session.commit()
     record_audit(current_user.username, "runner.test", runner.name)
     return redirect(url_for(SYSTEM_INFRASTRUCTURE))
@@ -2888,6 +2893,51 @@ def add_runtime_wizard():
         selected_fw=(request.args.get("framework") or ""))
 
 
+def _runtime_cfg_from_form(prof):
+    cfg = {}
+    for key, _kind, _label, _help in prof["fields"]:
+        v = (request.form.get(f"cfg_{key}") or "").strip()
+        if key == "env":
+            v = "\n".join(l.strip() for l in v.splitlines()
+                          if l.strip())[:2048]
+        if v:
+            cfg[key] = v[:512] if key != "env" else v
+    return cfg
+
+
+def _validated_engine_choice(prof, framework, cfg):
+    ef = prof.get("engine_field")
+    if not ef:
+        return True
+    engine = (request.form.get(f"cfg_{ef[0]}") or "").strip()
+    if engine in {v for v, _ in ef[2]}:
+        cfg[ef[0]] = engine
+        return True
+    flash("Postman requires an explicit engine choice — "
+          "Newman or Postman CLI; they support different "
+          "collection formats.", "error")
+    return False
+
+
+def _runtime_from_wizard_form(runner, framework, cfg):
+    from ..execution import RuntimeConnection
+    return RuntimeConnection(
+        name=(request.form.get("name") or "").strip()[:128]
+            or f"{framework} @ {runner.name}",
+        description=(request.form.get("description") or "")[:1024],
+        runner_id=runner.id,
+        transport=runner.target_type,
+        executable_path=(request.form.get("cfg_exec_path")
+                         or request.form.get("cfg_python_env")
+                         or request.form.get("cfg_node_bin") or "")
+                         .strip()[:512],
+        workspace_root=(request.form.get("workspace_root")
+                        or "").strip()[:512],
+        runtime_kind=dispatch.FRAMEWORK_RUNTIME[framework],
+        config_json=json.dumps(cfg),
+        readiness_state="not-checked")
+
+
 @system_bp.route("/infrastructure/add-runtime", methods=["POST"])
 @role_required(Role.ADMIN)
 def add_runtime_create():
@@ -2895,8 +2945,8 @@ def add_runtime_create():
     framework are read — hidden/incompatible settings are dropped
     even if forcibly submitted. Saves are allowed incomplete with
     readiness_state 'not-checked'; dispatch gates on readiness."""
-    from ..execution import Runner, RuntimeConnection
-    from ..runtime_profiles import RUNTIME_PROFILES, profile
+    from ..execution import Runner
+    from ..runtime_profiles import profile
     ApplyForm().validate_on_submit()
     framework = (request.form.get("framework") or "").strip()
     prof = profile(framework)
@@ -2912,39 +2962,11 @@ def add_runtime_create():
             SYSTEM_ADD_RUNTIME_WIZARD, framework=framework))
     if framework == "katalon":
         return _add_runtime_create_kre(request, runner)
-    cfg = {}
-    for key, _kind, _label, _help in prof["fields"]:
-        v = (request.form.get(f"cfg_{key}") or "").strip()
-        if key == "env":
-            v = "\n".join(l.strip() for l in v.splitlines()
-                          if l.strip())[:2048]
-        if v:
-            cfg[key] = v[:512] if key != "env" else v
-    ef = prof.get("engine_field")
-    if ef:
-        engine = (request.form.get(f"cfg_{ef[0]}") or "").strip()
-        if engine not in {v for v, _ in ef[2]}:
-            flash("Postman requires an explicit engine choice — "
-                  "Newman or Postman CLI; they support different "
-                  "collection formats.", "error")
-            return redirect(url_for(
-                SYSTEM_ADD_RUNTIME_WIZARD, framework=framework))
-        cfg[ef[0]] = engine
-    rt = RuntimeConnection(
-        name=(request.form.get("name") or "").strip()[:128]
-            or f"{framework} @ {runner.name}",
-        description=(request.form.get("description") or "")[:1024],
-        runner_id=runner.id,
-        transport=runner.target_type,
-        executable_path=(request.form.get("cfg_exec_path")
-                         or request.form.get("cfg_python_env")
-                         or request.form.get("cfg_node_bin") or "")
-                         .strip()[:512],
-        workspace_root=(request.form.get("workspace_root")
-                        or "").strip()[:512],
-        runtime_kind=dispatch.FRAMEWORK_RUNTIME[framework],
-        config_json=json.dumps(cfg),
-        readiness_state="not-checked")
+    cfg = _runtime_cfg_from_form(prof)
+    if not _validated_engine_choice(prof, framework, cfg):
+        return redirect(url_for(
+            SYSTEM_ADD_RUNTIME_WIZARD, framework=framework))
+    rt = _runtime_from_wizard_form(runner, framework, cfg)
     db.session.add(rt)
     db.session.commit()
     record_audit(current_user.username, "runtime.wizard_created",

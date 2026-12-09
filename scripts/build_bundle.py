@@ -148,6 +148,22 @@ def check_frozen_fresh() -> str | None:
     return None
 
 
+def _collect_tree(src: Path, category: str) -> list:
+    files = []
+    for p in sorted(src.rglob("*")):
+        if p.is_dir() and not p.is_symlink():
+            continue
+        if category == "frozen-app":
+            # the onedir lands as app/ inside the package
+            rel = Path("app") / p.relative_to(src)
+            files.append((p, str(rel), category))
+            continue
+        rel = p.relative_to(REPO)
+        if not _excluded(rel):
+            files.append((p, str(rel), category))
+    return files
+
+
 def collect(frozen: bool = False
             ) -> tuple[list[tuple[Path, str, str]], list[str]]:
     """(abs path, arc rel, category) for everything the policy includes,
@@ -160,17 +176,7 @@ def collect(frozen: bool = False
                 missing.append(item)
             continue
         if src.is_dir():
-            for p in sorted(src.rglob("*")):
-                if p.is_dir() and not p.is_symlink():
-                    continue
-                if category == "frozen-app":
-                    # the onedir lands as app/ inside the package
-                    rel = Path("app") / p.relative_to(src)
-                    files.append((p, str(rel), category))
-                    continue
-                rel = p.relative_to(REPO)
-                if not _excluded(rel):
-                    files.append((p, str(rel), category))
+            files.extend(_collect_tree(src, category))
         else:
             rel = src.relative_to(REPO)
             if not _excluded(rel):

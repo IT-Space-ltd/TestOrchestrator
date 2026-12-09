@@ -92,34 +92,45 @@ class LogExportJob(db.Model):
 # ---------------------------------------------------------------- rows
 
 
+def _audit_text_filters(query, filters, audit_event):
+    if v := (filters.get("q") or "").strip():
+        like = f"%{v}%"
+        query = query.filter(db.or_(audit_event.event.like(like),
+                                    audit_event.detail.like(like),
+                                    audit_event.username.like(like)))
+    if v := (filters.get("event") or "").strip():
+        query = query.filter(audit_event.event == v)
+    if v := (filters.get("actor") or "").strip():
+        query = query.filter(audit_event.username == v)
+    if v := (filters.get("related") or "").strip():
+        query = query.filter(audit_event.detail.like(f"%{v}%"))
+    return query
+
+
+def _audit_date_filters(query, filters, audit_event):
+    from .dbcompat import datetime_bound
+    for bound in ("from", "to"):
+        raw = (filters.get(bound) or "").strip()
+        if not raw:
+            continue
+        try:
+            dt = datetime.fromisoformat(raw)
+        except ValueError:
+            continue
+        if bound == "to" and len(raw) == 10:
+            dt = dt + timedelta(days=1)
+        query = query.filter(audit_event.occurred_at >= datetime_bound(dt)
+                             if bound == "from"
+                             else audit_event.occurred_at <= datetime_bound(dt))
+    return query
+
+
 def audit_query(filters: dict):
     """Same filter contract as the Audit page — export scope == view."""
     from .models import AuditEvent
     q = AuditEvent.query
-    if v := (filters.get("q") or "").strip():
-        like = f"%{v}%"
-        q = q.filter(db.or_(AuditEvent.event.like(like),
-                            AuditEvent.detail.like(like),
-                            AuditEvent.username.like(like)))
-    if v := (filters.get("event") or "").strip():
-        q = q.filter(AuditEvent.event == v)
-    if v := (filters.get("actor") or "").strip():
-        q = q.filter(AuditEvent.username == v)
-    if v := (filters.get("related") or "").strip():
-        q = q.filter(AuditEvent.detail.like(f"%{v}%"))
-    for bound in ("from", "to"):
-        raw = (filters.get(bound) or "").strip()
-        if raw:
-            try:
-                dt = datetime.fromisoformat(raw)
-                if bound == "to" and len(raw) == 10:
-                    dt = dt + timedelta(days=1)
-                from .dbcompat import datetime_bound
-                q = q.filter(AuditEvent.occurred_at >= datetime_bound(dt)
-                             if bound == "from"
-                             else AuditEvent.occurred_at <= datetime_bound(dt))
-            except ValueError:
-                pass
+    q = _audit_text_filters(q, filters, AuditEvent)
+    q = _audit_date_filters(q, filters, AuditEvent)
     return q.order_by(AuditEvent.occurred_at.desc(),
                       AuditEvent.id.desc())
 
@@ -281,53 +292,72 @@ def _limits() -> dict:
             "ttl_minutes": _g("logs_export_ttl_minutes", 60)}
 
 
+def _remove_export_file(file_name: str) -> None:
+    if not file_name:
+        return
+    try:
+        (_export_dir() / file_name).unlink(missing_ok=True)
+        (_export_dir() / (file_name + PARTIAL_FILE_SUFFIX)).unlink(
+            missing_ok=True)
+    except OSError:
+        pass
+
+
+def _expire_stale_jobs(now) -> list:
+    stale = LogExportJob.query.filter(
+        LogExportJob.expires_at < now,
+        LogExportJob.status.in_(("queued", "running", "done"))).all()
+    for job in stale:
+        _remove_export_file(job.file_name)
+        job.status = ("failed" if job.status in ("queued", "running")
+                      else "expired")
+        if job.status == "failed" and not job.error:
+            job.error = "interrupted — job never completed before expiry"
+    return stale
+
+
+def _remove_failed_job_files() -> list:
+    failed = LogExportJob.query.filter_by(status="failed").all()
+    for job in failed:
+        _remove_export_file(job.file_name)
+    return failed
+
+
+def _known_live_export_names() -> set:
+    live = LogExportJob.query.filter(
+        LogExportJob.status.in_(("queued", "running", "done"))).all()
+    active = LogExportJob.query.filter(
+        LogExportJob.status.in_(("queued", "running"))).all()
+    return ({j.file_name for j in live}
+            | {j.file_name + PARTIAL_FILE_SUFFIX for j in active})
+
+
+def _remove_orphan_export_files() -> None:
+    # Files with no live job row are orphans — delete unconditionally.
+    known = _known_live_export_names()
+    try:
+        files = list(_export_dir().iterdir())
+    except OSError:
+        return
+    for f in files:
+        if f.name in known:
+            continue
+        try:
+            f.unlink()
+        except OSError:
+            pass
+
+
 def purge_expired() -> None:
     """Expire stale jobs + delete their files; interrupted queued/running
     jobs past TTL are marked failed. Also removes orphaned files — a
     ``.part`` fragment from a crashed writer, or a file whose job row
     vanished — so restart alone is enough to reclaim the directory."""
-    now = _now()
-    stale = LogExportJob.query.filter(
-        LogExportJob.expires_at < now,
-        LogExportJob.status.in_(("queued", "running", "done"))).all()
-    for job in stale:
-        if job.file_name:
-            try:
-                (_export_dir() / job.file_name).unlink(missing_ok=True)
-                (_export_dir() / (job.file_name + PARTIAL_FILE_SUFFIX)).unlink(
-                    missing_ok=True)
-            except OSError:
-                pass
-        job.status = ("failed" if job.status in ("queued", "running")
-                      else "expired")
-        if job.status == "failed" and not job.error:
-            job.error = "interrupted — job never completed before expiry"
-    failed = LogExportJob.query.filter_by(status="failed").all()
-    for job in failed:
-        if job.file_name:
-            try:
-                (_export_dir() / job.file_name).unlink(missing_ok=True)
-                (_export_dir() / (job.file_name + PARTIAL_FILE_SUFFIX)).unlink(
-                    missing_ok=True)
-            except OSError:
-                pass
+    stale = _expire_stale_jobs(_now())
+    failed = _remove_failed_job_files()
     if stale or failed:
         db.session.commit()
-    # Files with no live job row are orphans — delete unconditionally.
-    known = {j.file_name for j in LogExportJob.query.filter(
-        LogExportJob.status.in_(("queued", "running", "done"))).all()}
-    known |= {j.file_name + PARTIAL_FILE_SUFFIX for j in
-              LogExportJob.query.filter(
-                  LogExportJob.status.in_(("queued", "running"))).all()}
-    try:
-        for f in _export_dir().iterdir():
-            if f.name not in known:
-                try:
-                    f.unlink()
-                except OSError:
-                    pass
-    except OSError:
-        pass
+    _remove_orphan_export_files()
 
 
 def request_export(kind: str, filters: dict, username: str,

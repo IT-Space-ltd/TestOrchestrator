@@ -324,13 +324,38 @@ def _active_to_units() -> list:
             if ln.split() and ln.split()[0].startswith("testorchestrator-")]
 
 
+def _process_cmdline(pid: int) -> str:
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as fh:
+            return fh.read().replace(b"\0", b" ").decode(
+                "utf-8", "replace").strip()
+    except OSError:
+        return ""
+
+
+def _payload_path_hit(pid: int, needle: str, inside: str) -> bool:
+    for pseudo in ("exe", "cwd"):
+        try:
+            target = os.readlink(f"/proc/{pid}/{pseudo}")
+        except OSError:
+            continue
+        # cwd may sit exactly AT the payload root (a directory can
+        # be a working directory but never an executable/script);
+        # exe matches inside-only.
+        if target.startswith(inside) or (
+                pseudo == "cwd" and target == needle):
+            return True
+    return False
+
+
 def _payload_processes(payload) -> list:
-    """Live processes whose cmdline or executable references the payload
-    tree — survivors of a service stop or never-managed strays."""
-    import os
+    """Live processes whose executable or command line references the
+    payload tree — survivors of a service stop, or never-managed strays.
+    Returns (pid, cmdline) pairs, excluding this installer itself."""
     me = os.getpid()
-    needle = str(payload)
     found = []
+    needle = str(payload)
+    inside = needle + os.sep
     proc_root = "/proc"
     if not os.path.isdir(proc_root):
         return found
@@ -340,29 +365,17 @@ def _payload_processes(payload) -> list:
         pid = int(entry)
         if pid == me:
             continue
-        try:
-            with open(f"/proc/{pid}/cmdline", "rb") as fh:
-                cmd = fh.read().replace(b"\0", b" ").decode(
-                    "utf-8", "replace").strip()
-        except OSError:
-            continue
+        cmd = _process_cmdline(pid)
         if not cmd:
             continue
-        inside = needle + os.sep
+        # A process is "running from the payload" only when a path INSIDE
+        # the tree appears — the bare payload path alone must not match:
+        # installer invocations legitimately carry it as an argument value
+        # (``--payload <dir>``), and the invoking shell's cmdline would
+        # otherwise false-positive the defense and block every install.
         hit = any(tok.startswith(inside) for tok in cmd.split())
         if not hit:
-            for pseudo in ("exe", "cwd"):
-                try:
-                    target = os.readlink(f"/proc/{pid}/{pseudo}")
-                except OSError:
-                    continue
-                # cwd may sit exactly AT the payload root (a directory can
-                # be a working directory but never an executable/script);
-                # exe matches inside-only.
-                if target.startswith(inside) or (
-                        pseudo == "cwd" and target == needle):
-                    hit = True
-                    break
+            hit = _payload_path_hit(pid, needle, inside)
         if hit:
             found.append((pid, cmd[:160]))
     return found

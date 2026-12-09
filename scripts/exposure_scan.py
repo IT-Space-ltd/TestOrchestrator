@@ -25,20 +25,27 @@ def scan_bytes(name, data, needle, hits):
     if needle in data:
         hits.append(name)
 
+def scan_tar(path, needle, hits):
+    with tarfile.open(path) as tf:
+        for member in tf.getmembers():
+            if not member.isfile() or member.size > 200_000_000:
+                continue
+            f = tf.extractfile(member)
+            if f is not None:
+                scan_bytes(f"{path}!{member.name}", f.read(), needle, hits)
+
+
+def scan_file(path, needle, hits):
+    if tarfile.is_tarfile(path):
+        scan_tar(path, needle, hits)
+        return
+    with open(path, "rb") as fh:
+        scan_bytes(path, fh.read(), needle, hits)
+
+
 def scan_path(path, needle, hits):
     if os.path.isfile(path):
-        if tarfile.is_tarfile(path):
-            with tarfile.open(path) as tf:
-                for m in tf.getmembers():
-                    if not m.isfile() or m.size > 200_000_000:
-                        continue
-                    f = tf.extractfile(m)
-                    if f is None:
-                        continue
-                    scan_bytes(f"{path}!{m.name}", f.read(), needle, hits)
-        else:
-            with open(path, "rb") as fh:
-                scan_bytes(path, fh.read(), needle, hits)
+        scan_file(path, needle, hits)
     elif os.path.isdir(path):
         for root, dirs, files in os.walk(path):
             dirs[:] = [d for d in dirs if d not in (".git", "__pycache__")]
