@@ -35,7 +35,6 @@
   release-progress, dashboard-summary, schedule-choice, and filter-cohort
   helpers; schedule creation now separates target validation, framework
   compatibility, foreign-field rejection, run-config construction, and
-  persistence.
   persistence. Artifact download was separated into local/durable
   resolution, bounded mounted-store verification, checksum enforcement, and
   response selection; artifact-store form parsing was separated by local,
@@ -56,6 +55,21 @@
   framework-specific run-config construction are likewise isolated.
   Application startup now isolates legacy-schema guarding, restore-token/
   maintenance cleanup, licence routes, and session-versioned user loading.
+
+- Continued the second-phase SonarLint decomposition: Linux installer
+  orchestration now separates argument parsing, downgrade guarding,
+  licence seeding, payload staging, Buildbot provisioning, service-unit
+  staging, migration, and readiness reporting; operational CLI
+  registration separates seed-user, Buildbot-configuration, diagnostic,
+  rollback, bootstrap-password, and git-restore implementations from
+  Click wiring. The local execution state machine now isolates dispatch
+  prechecks, workspace preparation, KRE option gating, license staging,
+  invocation, and terminal classification; evidence collection isolates
+  log mirroring, native-ingest, per-artifact insertion, conflict
+  reporting, durable storage, and report refresh; result normalization
+  isolates report parsing/deduplication, result insertion, outcome
+  derivation, termination/unparsable-evidence handling, and content
+  fingerprinting.
 
 ### Fixed
 - Updated SSH key-loading compatibility for paramiko 5.x by removing use of

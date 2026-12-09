@@ -1891,19 +1891,17 @@ def _revalidate_source_target(ex):
             "(no retargeting)")
 
 
-def run_execution(execution_id: str) -> None:
-    """Run one execution through the full state machine. Any infra error is
-    recorded; test failures do not stop collection (§7)."""
-    ex = db.session.get(Execution, execution_id)
-    if ex is None:
-        return
+def _dispatch_prechecks(ex) -> bool:
+    """Validate state, authorization, and inventory target at the
+    dispatch boundary. Returns False after recording the visible skip or
+    failure when launch must not proceed."""
     # Dispatch boundary: only still-pending work may enter the machine —
     # an execution cancelled while its outbox event waited (user cancel
     # or plan stop-on-failure enforcement) is skipped, never launched.
     if ex.state not in (ExecutionState.QUEUED, ExecutionState.DISPATCHED):
         record_audit("system", EXECUTION_DISPATCH_SKIPPED,
                      f"{ex.id}: state={ex.state.value}")
-        return
+        return False
     # Authorization recheck at the dispatch boundary: work queued by a
     # user who has since lost project membership (or been deactivated)
     # — or by an API token that was revoked / whose owner lost access —
@@ -1918,26 +1916,225 @@ def run_execution(execution_id: str) -> None:
               "revoked) — pending work blocked at dispatch")
         record_audit("system", "execution.access_blocked",
                      f"{ex.id}: created_by={ex.created_by}")
+        return False
+    # The inventory row is replaceable per-SHA — re-validate the durable
+    # triple, not the row id. A removed/renamed/type-changed definition
+    # fails VISIBLY, never silently retargets.
+    target_error = _revalidate_source_target(ex)
+    if target_error:
+        _fail(ex, "config", target_error)
+        return False
+    return True
+
+
+def _prepare_attempt_workspace(ex, runner, attempt_dir: Path,
+                               report_dir: Path):
+    """Claim the start boundary and prepare the isolated attempt tree."""
+    if not _claim_for_start(ex, runner):
+        db.session.refresh(ex)
+        if ex.state in (ExecutionState.CANCELED,
+                        ExecutionState.CANCEL_REQUESTED):
+            record_audit("system", EXECUTION_DISPATCH_SKIPPED,
+                         f"{ex.id}: cancelled before launch boundary")
+        # else: capacity won the race — stays queued for the next
+        # tick; runner_id assignment is harmless until it starts.
+        return None
+    attempt_dir.mkdir(parents=True, exist_ok=True)
+    report_dir.mkdir(parents=True, exist_ok=True)
+    source_dir = _resolve_source(ex)
+    project_dir = kre_adapter.prepare_workspace(
+        source_dir, attempt_dir, ex.source_sha
+    )
+    ex.workspace_path = str(attempt_dir)
+    ex.report_dir = str(report_dir)
+    ex.started_at = utcnow()
+    return project_dir
+
+
+def _register_gating_log(ex, gating_log: Path) -> None:
+    db.session.add(Artifact(
+        execution_id=ex.id, kind="log",
+        rel_path="logs/kre-gating.log",
+        sha256=results_mod.sha256_file(gating_log),
+        size=gating_log.stat().st_size,
+        mime="text/plain", mapped=False))
+    db.session.commit()
+
+
+def _apply_kre_option_gating(ex, runtime, rc, log_dir: Path):
+    """Apply version-gated KRE options. Returns ``(flags, accepted)``;
+    rejected launches are failed and their evidence registered here."""
+    # Version-gated options (§5): requested flags the detected KRE
+    # build does not support are dropped with an evidence note —
+    # never emitted as guessed flags.
+    flags, dropped = kre_adapter.gated_flags(
+        runtime.detected_version, rc.get("kre_options") or {})
+    if not dropped:
+        return flags, True
+    # Explicit options the runtime cannot accept are REJECTED
+    # before the process launches — the requested execution
+    # semantics would change silently otherwise. Acknowledgement
+    # (run_config.kre_options_allow_drop) is opt-in and audited.
+    allow = bool(rc.get("kre_options_allow_drop"))
+    log_dir.mkdir(parents=True, exist_ok=True)
+    decision = "drop (operator-acknowledged)" if allow else "reject"
+    note = (
+        f"version-gated options for KRE "
+        f"{runtime.detected_version or 'unknown'} — "
+        f"dropped: {', '.join(dropped)}; requested: "
+        f"{json.dumps(rc.get('kre_options') or {})}; "
+        f"decision: {decision}")
+    (log_dir / "kre-gating.log").write_text(note + "\n",
+                                          encoding="utf-8")
+    record_audit(
+        "system",
+        "kre.options_gated" if allow else "kre.options_rejected",
+        f"{ex.id}: {note}")
+    if allow:
+        return flags, True
+    _fail(ex, "infrastructure",
+          f"KRE option gating rejected {len(dropped)} "
+          f"requested option(s) for detected version "
+          f"{runtime.detected_version or 'unknown'}: "
+          + ", ".join(dropped)
+          + " — launch aborted before dispatch; acknowledge "
+            "in run config to proceed without them")
+    # The rejection record is registered evidence — _fail
+    # skips _collect, so the gating log is filed here.
+    _register_gating_log(ex, log_dir / "kre-gating.log")
+    return flags, False
+
+
+def _install_offline_licenses(ex, runtime) -> bool:
+    _lic_mode = (runtime.licensing_mode or "online").strip() or "online"
+    if _lic_mode != "offline":
+        return True
+    # Managed offline licenses: install into the execution
+    # account's ~/.katalon/license BEFORE launch — KRE
+    # verifies the .lic itself; a missing/invalid file can
+    # only produce a license failure, never a false pass.
+    try:
+        _lics = _resolve_license_secrets(runtime, project_id=ex.project_id)
+    except DispatchError as exc:
+        _fail(ex, getattr(exc, "credential_kind", "config"), str(exc))
+        return False
+    if not _lics:
+        return True
+    try:
+        _install_licenses_local(runtime, _lics)
+    except OSError as exc:
+        _fail(ex, "infrastructure",
+              f"to_license: local license install failed: {exc}")
+        return False
+    return True
+
+
+def _build_local_kre_args(ex, runner, runtime, rc, project_dir,
+                          report_dir, flags):
+    """Validate runtime choices, licensing, and build the KRE argv."""
+    ok_b, browser_val = kre_adapter.validate_browser(
+        rc.get("browser", ""), runner.os_arch if runner else "")
+    if not ok_b:
+        _fail(ex, "config", browser_val)
+        return None
+    # Licensing gate (licensing-mode aware — the local path had
+    # no gate at all and would launch katalonc unlicensed).
+    lic_gate = _kre_licensing_gate(runtime)
+    if lic_gate:
+        _fail(ex, "config", lic_gate)
+        return None
+    if not _install_offline_licenses(ex, runtime):
+        return None
+    _lic_mode = (runtime.licensing_mode or "online").strip() or "online"
+    _srv_url = ((runtime.license_server_url or "").strip()
+                if _lic_mode == "private" else "")
+    return kre_adapter.build_args(
+        executable=runtime.executable_path,
+        project_path=str(project_dir),
+        suite_path=_snapshot_suite_path(ex),
+        report_dir=str(report_dir),
+        profile=rc.get("profile", "default"),
+        browser=browser_val or CHROME_HEADLESS,
+        remote_webdriver_url=rc.get("remote_webdriver_url", ""),
+        remote_webdriver_type=rc.get("remote_webdriver_type", ""),
+        collection=bool(rc.get("collection")),
+        extra=flags,
+        server_url=_srv_url,
+    )
+
+
+def _invoke_local_kre(ex, args, runtime, rc, attempt_dir: Path,
+                      log_dir: Path):
+    """Run KRE with credential redaction and secure-credential cleanup."""
+    _transition(ex, ExecutionState.RUNNING)
+    # Invocation credential (§5): the VALUE reaches KRE through the
+    # documented console.properties mechanism, never -apiKey argv —
+    # Katalon records launcher argv into the engine workspace
+    # .metadata/.log. run_invocation still scrubs every log/artifact.
+    creds = _redact_values(runtime)
+    # Remote WebDriver URL may embed user:pass@ — scrub the
+    # userinfo portion from logs/audit/artifacts like any secret.
+    rw_url = rc.get("remote_webdriver_url") or ""
+    if "://" in rw_url and "@" in rw_url:
+        creds.append(rw_url.split("@", 1)[0].split("://", 1)[1])
+    secure_dir = None
+    if creds:
+        try:
+            args, secure_dir = kre_adapter.console_properties_invocation(
+                args, creds[0], attempt_dir)
+        except kre_adapter.KreError as exc:
+            _fail(ex, "config", str(exc))
+            return None
+    # Timeout: run_invocation's process-group kill is the same safe
+    # path as cancel — a timed-out tree is never left running while
+    # its slot reports free (wait/force-kill before release).
+    try:
+        return kre_adapter.run_invocation(
+            args, log_dir, cancel_event=_DbCancelEvent(ex.id),
+            timeout_s=int(rc.get("timeout_seconds") or 3600),
+            redact=creds,
+        )
+    finally:
+        if secure_dir is not None:
+            shutil.rmtree(secure_dir, ignore_errors=True)
+
+
+def _finish_local_execution(ex, result, canceled: bool) -> None:
+    if canceled:
+        ex.outcome = Outcome.INCOMPLETE
+        db.session.commit()
+    else:
+        error_kind = kre_adapter.classify_error(result)
+        if error_kind:
+            ex.error_kind = error_kind
+            ex.error_text = f"KRE reported a {error_kind} error"
+            db.session.commit()
+
+    # Evidence export still runs for canceled executions —
+    # partial evidence is real. Only the terminal state differs.
+    _transition(ex, ExecutionState.FINALIZING)
+    _sync_git(ex)
+
+    if canceled:
+        ex.state = ExecutionState.CANCELED
+    else:
+        ex.state = (ExecutionState.FAILED if ex.error_kind
+                    else ExecutionState.COMPLETED)
+    db.session.commit()
+
+
+def run_execution(execution_id: str) -> None:
+    """Run one execution through the full state machine. Any infra error is
+    recorded; test failures do not stop collection (§7)."""
+    ex = db.session.get(Execution, execution_id)
+    if ex is None:
+        return
+    if not _dispatch_prechecks(ex):
         return
     # Explicit execution target (run_config.requested_runner/runtime):
     # re-validate eligibility HERE — drain/disable/mismatch may have
     # happened since the form was filled. An unavailable explicit pick
     # REJECTS visibly — never silently falls back to another target.
-    rc = ex.snapshot().get("run_config") or {}
-    st = ex.snapshot().get("source_target")
-    if st:
-        # The inventory row is replaceable per-SHA — re-validate the
-        # durable triple, not the row id. A removed/renamed/type-changed
-        # definition fails VISIBLY, never silently retargets.
-        cur = DiscoveredItem.query.filter_by(
-            binding_id=st["binding_id"], kind=st["kind"],
-            path=st["path"]).first()
-        if cur is None:
-            _fail(ex, "config",
-                  f"source definition {st['kind']} {st['path']!r} is "
-                  "no longer in the binding's inventory — run rejected "
-                  "(no retargeting)")
-            return
     runner, runtime, sel_err = _select_runner_runtime(ex)
     if sel_err:
         _fail(ex, "infrastructure", sel_err)
@@ -1959,185 +2156,35 @@ def run_execution(execution_id: str) -> None:
     log_dir = attempt_dir / "logs"
 
     try:
-        if not _claim_for_start(ex, runner):
-            db.session.refresh(ex)
-            if ex.state in (ExecutionState.CANCELED,
-                            ExecutionState.CANCEL_REQUESTED):
-                record_audit("system", EXECUTION_DISPATCH_SKIPPED,
-                             f"{ex.id}: cancelled before launch boundary")
-            # else: capacity won the race — stays queued for the next
-            # tick; runner_id assignment is harmless until it starts.
+        project_dir = _prepare_attempt_workspace(ex, runner, attempt_dir, report_dir)
+        if project_dir is None:
             return
-        attempt_dir.mkdir(parents=True, exist_ok=True)
-        report_dir.mkdir(parents=True, exist_ok=True)
-        source_dir = _resolve_source(ex)
-        project_dir = kre_adapter.prepare_workspace(
-            source_dir, attempt_dir, ex.source_sha
-        )
-        ex.workspace_path = str(attempt_dir)
-        ex.report_dir = str(report_dir)
-        ex.started_at = utcnow()
-
         rc = ex.snapshot().get("run_config") or {}
-        # Version-gated options (§5): requested flags the detected KRE
-        # build does not support are dropped with an evidence note —
-        # never emitted as guessed flags.
-        flags, dropped = kre_adapter.gated_flags(
-            runtime.detected_version, rc.get("kre_options") or {})
-        if dropped:
-            # Explicit options the runtime cannot accept are REJECTED
-            # before the process launches — the requested execution
-            # semantics would change silently otherwise. Acknowledgement
-            # (run_config.kre_options_allow_drop) is opt-in and audited.
-            allow = bool(rc.get("kre_options_allow_drop"))
-            log_dir.mkdir(parents=True, exist_ok=True)
-            decision = ("drop (operator-acknowledged)" if allow
-                        else "reject")
-            note = (
-                f"version-gated options for KRE "
-                f"{runtime.detected_version or 'unknown'} — "
-                f"dropped: {', '.join(dropped)}; requested: "
-                f"{json.dumps(rc.get('kre_options') or {})}; "
-                f"decision: {decision}")
-            (log_dir / "kre-gating.log").write_text(note + "\n",
-                                                  encoding="utf-8")
-            record_audit(
-                "system",
-                "kre.options_gated" if allow else "kre.options_rejected",
-                f"{ex.id}: {note}")
-            if not allow:
-                _fail(ex, "infrastructure",
-                      f"KRE option gating rejected {len(dropped)} "
-                      f"requested option(s) for detected version "
-                      f"{runtime.detected_version or 'unknown'}: "
-                      + ", ".join(dropped)
-                      + " — launch aborted before dispatch; acknowledge "
-                        "in run config to proceed without them")
-                # The rejection record is registered evidence — _fail
-                # skips _collect, so the gating log is filed here.
-                gating_log = log_dir / "kre-gating.log"
-                db.session.add(Artifact(
-                    execution_id=ex.id, kind="log",
-                    rel_path="logs/kre-gating.log",
-                    sha256=results_mod.sha256_file(gating_log),
-                    size=gating_log.stat().st_size,
-                    mime="text/plain", mapped=False))
-                db.session.commit()
-                return
-        ok_b, browser_val = kre_adapter.validate_browser(
-            rc.get("browser", ""), runner.os_arch if runner else "")
-        if not ok_b:
-            _fail(ex, "config", browser_val)
+        flags, accepted = _apply_kre_option_gating(
+            ex, runtime, rc, log_dir)
+        if not accepted:
             return
-        # Licensing gate (licensing-mode aware — the local path had
-        # no gate at all and would launch katalonc unlicensed).
-        lic_gate = _kre_licensing_gate(runtime)
-        if lic_gate:
-            _fail(ex, "config", lic_gate)
+        args = _build_local_kre_args(
+            ex, runner, runtime, rc, project_dir, report_dir, flags)
+        if args is None:
             return
-        _lic_mode = (runtime.licensing_mode or "online").strip() \
-            or "online"
-        _srv_url = (runtime.license_server_url or "").strip() \
-            if _lic_mode == "private" else ""
-        if _lic_mode == "offline":
-            # Managed offline licenses: install into the execution
-            # account's ~/.katalon/license BEFORE launch — KRE
-            # verifies the .lic itself; a missing/invalid file can
-            # only produce a license failure, never a false pass.
-            try:
-                _lics = _resolve_license_secrets(
-                    runtime, project_id=ex.project_id)
-            except DispatchError as exc:
-                _fail(ex, getattr(exc, "credential_kind", "config"),
-                      str(exc))
-                return
-            if _lics:
-                try:
-                    _install_licenses_local(runtime, _lics)
-                except OSError as exc:
-                    _fail(ex, "infrastructure",
-                          f"to_license: local license install "
-                          f"failed: {exc}")
-                    return
-        args = kre_adapter.build_args(
-            executable=runtime.executable_path,
-            project_path=str(project_dir),
-            suite_path=_snapshot_suite_path(ex),
-            report_dir=str(report_dir),
-            profile=rc.get("profile", "default"),
-            browser=browser_val or CHROME_HEADLESS,
-            remote_webdriver_url=rc.get("remote_webdriver_url", ""),
-            remote_webdriver_type=rc.get("remote_webdriver_type", ""),
-            collection=bool(rc.get("collection")),
-            extra=flags,
-            server_url=_srv_url,
-        )
-
-        _transition(ex, ExecutionState.RUNNING)
-        # Invocation credential (§5): the VALUE reaches KRE through the
-        # documented console.properties mechanism, never -apiKey argv —
-        # Katalon records launcher argv into the engine workspace
-        # .metadata/.log. run_invocation still scrubs every log/artifact.
-        creds = _redact_values(runtime)
-        # Remote WebDriver URL may embed user:pass@ — scrub the
-        # userinfo portion from logs/audit/artifacts like any secret.
-        rw_url = rc.get("remote_webdriver_url") or ""
-        if "://" in rw_url and "@" in rw_url:
-            creds.append(rw_url.split("@", 1)[0].split("://", 1)[1])
-        secure_dir = None
-        if creds:
-            try:
-                args, secure_dir = kre_adapter.console_properties_invocation(
-                    args, creds[0], attempt_dir)
-            except kre_adapter.KreError as exc:
-                _fail(ex, "config", str(exc))
-                return
-        # Timeout: run_invocation's process-group kill is the same safe
-        # path as cancel — a timed-out tree is never left running while
-        # its slot reports free (wait/force-kill before release).
-        try:
-            result = kre_adapter.run_invocation(
-                args, log_dir, cancel_event=_DbCancelEvent(ex.id),
-                timeout_s=int(rc.get("timeout_seconds") or 3600),
-                redact=creds,
-            )
-        finally:
-            if secure_dir is not None:
-                shutil.rmtree(secure_dir, ignore_errors=True)
+        result = _invoke_local_kre(
+            ex, args, runtime, rc, attempt_dir, log_dir)
+        if result is None:
+            return
         ex.exit_status = result.exit_status
         ex.finished_at = utcnow()
 
         # Collection ALWAYS runs — including after failures (§5, §7).
         _transition(ex, ExecutionState.COLLECTING)
-        _collect(ex, report_dir, log_dir,
-                 result.exit_status)
+        _collect(ex, report_dir, log_dir, result.exit_status)
 
         _transition(ex, ExecutionState.NORMALIZING)
         _normalize(ex)
 
         canceled = (result.canceled
                     or ex.state == ExecutionState.CANCEL_REQUESTED)
-        if canceled:
-            ex.outcome = Outcome.INCOMPLETE
-            db.session.commit()
-        else:
-            error_kind = kre_adapter.classify_error(result)
-            if error_kind:
-                ex.error_kind = error_kind
-                ex.error_text = f"KRE reported a {error_kind} error"
-                db.session.commit()
-
-        # Evidence export still runs for canceled executions —
-        # partial evidence is real. Only the terminal state differs.
-        _transition(ex, ExecutionState.FINALIZING)
-        _sync_git(ex)
-
-        if canceled:
-            ex.state = ExecutionState.CANCELED
-        else:
-            ex.state = (ExecutionState.FAILED if ex.error_kind
-                        else ExecutionState.COMPLETED)
-        db.session.commit()
+        _finish_local_execution(ex, result, canceled)
     except DispatchError as exc:  # configuration problem — name it
         _fail(ex, "config", str(exc))
     except Exception as exc:  # infrastructure failure — record honestly
@@ -2146,7 +2193,6 @@ def run_execution(execution_id: str) -> None:
         runner.heartbeat_at = utcnow()
         runner.health = "ok"
         db.session.commit()
-
 
 def _resolve_runtime_secret(runtime: RuntimeConnection,
                             project_id: str = "") -> str:
@@ -2509,13 +2555,7 @@ def _touch_collection_lease(ex: Execution) -> None:
     db.session.commit()
 
 
-def _collect(ex: Execution, report_dir: Path, log_dir: Path,
-           results_code=None) -> None:
-    """Evidence collection: JUnit discovery + manifest with checksums;
-    every file is registered, unmapped files stay at run level (§9).
-    Runner logs are mirrored INTO the evidence root so every rel_path
-    resolves under report_dir — a logs/ entry is never registered for
-    a file the download path cannot reach."""
+def _mirror_runner_logs(report_dir: Path, log_dir: Path) -> None:
     logs_in = report_dir / "logs"
     try:
         for log_path in sorted(log_dir.glob("kre-*.log")):
@@ -2523,30 +2563,73 @@ def _collect(ex: Execution, report_dir: Path, log_dir: Path,
             (logs_in / log_path.name).write_bytes(log_path.read_bytes())
     except OSError:
         pass  # log mirroring is best-effort; producers keep log_dir
+
+
+def _ingest_native_collection(ex: Execution, report_dir: Path,
+                              results_code) -> None:
     # Native-collection runs return collect.json instead of junit —
     # reconcile it into the framework project's inventory.
-    if (ex.snapshot().get("run_config") or {}).get("native_collect"):
-        cj = report_dir / "collect.json"
-        if cj.exists():
-            from .gitsync import apply_native_inventory
-            out = apply_native_inventory(ex, cj, outcome_rc=results_code)
-            if out.get("error"):
-                ex.error_text = (
-                    "collection ingest failed: " + out["error"])[:512]
-        else:
-            ex.error_text = (
-                "native collection produced no collect.json")[:512]
-    junit_files = set(kre_adapter.discover_reports(report_dir))
-    manifest = results_mod.build_evidence_manifest(report_dir, junit_files)
-    # Capture policy (§storage-5): the immutable run_config snapshot
-    # controls which categories are COLLECTED. Excluded files are
-    # still generated on the worker — toggles never imply
-    # generation-time suppression — and are recorded in the sealed
-    # manifest so the evidence index stays honest about what the run
-    # produced vs. what was transferred.
-    from .capture import normalize_policy, policy_allows
-    policy = normalize_policy(
-        (ex.snapshot().get("run_config") or {}).get("capture_policy"))
+    if not (ex.snapshot().get("run_config") or {}).get("native_collect"):
+        return
+    cj = report_dir / "collect.json"
+    if not cj.exists():
+        ex.error_text = (
+            "native collection produced no collect.json")[:512]
+        return
+    from .gitsync import apply_native_inventory
+    out = apply_native_inventory(ex, cj, outcome_rc=results_code)
+    if out.get("error"):
+        ex.error_text = (
+            "collection ingest failed: " + out["error"])[:512]
+
+
+def _insert_collected_artifact(ex: Execution, item) -> bool:
+    """Insert one artifact row; return True when an existing row has
+    conflicting content."""
+    # Conflict-tolerant insertion: the collection claim serializes
+    # ownership, but a crash/replay window or a duplicated worker
+    # can still reach insertion twice for the same logical artifact.
+    # The (execution_id, rel_path) uniqueness is enforced at the DB
+    # level — an exact re-insert is skipped, never doubled; distinct
+    # files (distinct rel_path) are never affected.
+    try:
+        with db.session.begin_nested():
+            db.session.add(Artifact(
+                execution_id=ex.id,
+                kind=item["kind"], rel_path=item["rel_path"],
+                sha256=item["sha256"], size=item["size"],
+                mime=item["mime"],
+                mapped=item["kind"] == "junit",
+            ))
+            db.session.flush()
+    except IntegrityError:
+        # Replay of the SAME pass is benign — same content. If the
+        # stored row differs meaningfully, this is NOT a duplicate:
+        # the file changed between passes (or identities collided)
+        # and skipping it silently would discard evidence.
+        existing = Artifact.query.filter_by(
+            execution_id=ex.id, rel_path=item["rel_path"]).first()
+        return existing is None or (
+            existing.kind, existing.sha256, existing.size) != (
+            item["kind"], item["sha256"], item["size"])
+    return False
+
+
+def _collect_manifest_item(ex: Execution, item, policy):
+    """Collect one manifest entry. Returns ``(excluded, conflicted)``."""
+    if item["rel_path"].startswith("logs/"):
+        item["kind"] = "log"
+    from .capture import policy_allows
+    allowed, cat = policy_allows(policy, item["rel_path"], item["kind"])
+    if not allowed:
+        return {
+            "rel_path": item["rel_path"], "category": cat,
+            "sha256": item["sha256"], "size": item["size"],
+        }, False
+    return None, _insert_collected_artifact(ex, item)
+
+
+def _collect_manifest_items(ex: Execution, manifest, policy):
     excluded = []
     artifact_conflicts = []
     import time as _time
@@ -2557,58 +2640,29 @@ def _collect(ex: Execution, report_dir: Path, log_dir: Path,
         if _time.monotonic() - last_touch > 15:
             _touch_collection_lease(ex)
             last_touch = _time.monotonic()
-        if item["rel_path"].startswith("logs/"):
-            item["kind"] = "log"
-        allowed, cat = policy_allows(policy, item["rel_path"],
-                                     item["kind"])
-        if not allowed:
-            excluded.append({
-                "rel_path": item["rel_path"], "category": cat,
-                "sha256": item["sha256"], "size": item["size"],
-            })
-            continue
-        # Conflict-tolerant insertion: the collection claim serializes
-        # ownership, but a crash/replay window or a duplicated worker
-        # can still reach insertion twice for the same logical artifact.
-        # The (execution_id, rel_path) uniqueness is enforced at the DB
-        # level — an exact re-insert is skipped, never doubled; distinct
-        # files (distinct rel_path) are never affected.
-        try:
-            with db.session.begin_nested():
-                db.session.add(Artifact(
-                    execution_id=ex.id,
-                    kind=item["kind"], rel_path=item["rel_path"],
-                    sha256=item["sha256"], size=item["size"],
-                    mime=item["mime"],
-                    mapped=item["kind"] == "junit",
-                ))
-                db.session.flush()
-        except IntegrityError:
-            # Replay of the SAME pass is benign — same content. If the
-            # stored row differs meaningfully, this is NOT a duplicate:
-            # the file changed between passes (or identities collided)
-            # and skipping it silently would discard evidence.
-            existing = Artifact.query.filter_by(
-                execution_id=ex.id, rel_path=item["rel_path"]).first()
-            if existing is None or (
-                    existing.kind, existing.sha256, existing.size) != (
-                    item["kind"], item["sha256"], item["size"]):
-                artifact_conflicts.append(item["rel_path"])
-    if artifact_conflicts:
-        record_audit(
-            "system", "artifacts.content_conflict",
-            f"{ex.id}: {len(artifact_conflicts)} artifact row(s) already "
-            "existed with DIFFERENT content — stored originals kept, "
-            "conflicting re-collection discarded: "
-            + ", ".join(artifact_conflicts[:5]))
-        ex.error_text = ((ex.error_text + "\n") if ex.error_text else "")             + ("artifact content conflict on re-collection — stored "
-               "originals kept for: " + ", ".join(artifact_conflicts[:5]))
-    db.session.commit()
-    if excluded:
-        record_audit("system", "artifacts.capture_excluded",
-                     f"{ex.id}: {len(excluded)} generated file(s) "
-                     "excluded by capture policy")
-    _write_evidence_manifest(ex, report_dir, excluded)
+        excluded_item, conflicted = _collect_manifest_item(ex, item, policy)
+        if excluded_item is not None:
+            excluded.append(excluded_item)
+        elif conflicted:
+            artifact_conflicts.append(item["rel_path"])
+    return excluded, artifact_conflicts
+
+
+def _record_artifact_conflicts(ex: Execution, artifact_conflicts) -> None:
+    if not artifact_conflicts:
+        return
+    record_audit(
+        "system", "artifacts.content_conflict",
+        f"{ex.id}: {len(artifact_conflicts)} artifact row(s) already "
+        "existed with DIFFERENT content — stored originals kept, "
+        "conflicting re-collection discarded: "
+        + ", ".join(artifact_conflicts[:5]))
+    ex.error_text = ((ex.error_text + "\n") if ex.error_text else "") + (
+        "artifact content conflict on re-collection — stored "
+        "originals kept for: " + ", ".join(artifact_conflicts[:5]))
+
+
+def _store_durable_artifacts(ex: Execution, report_dir: Path) -> None:
     # Durable storage (M9): stage → store → verify; staging is kept
     # — workspace cleanup may only drop confirmed `stored` copies.
     try:
@@ -2625,6 +2679,9 @@ def _collect(ex: Execution, report_dir: Path, log_dir: Path,
                          f"{ex.id}: storage layer error {exc}")
         except Exception:
             pass  # storage must never break the execution pipeline
+
+
+def _refresh_local_report_status(ex: Execution) -> None:
     # Local-report status is tracked separately from state/outcome.
     try:
         from . import reporting
@@ -2635,6 +2692,38 @@ def _collect(ex: Execution, report_dir: Path, log_dir: Path,
         except Exception:
             pass  # reporting must never break the execution pipeline
 
+
+def _collect(ex: Execution, report_dir: Path, log_dir: Path,
+           results_code=None) -> None:
+    """Evidence collection: JUnit discovery + manifest with checksums;
+    every file is registered, unmapped files stay at run level (§9).
+    Runner logs are mirrored INTO the evidence root so every rel_path
+    resolves under report_dir — a logs/ entry is never registered for
+    a file the download path cannot reach."""
+    _mirror_runner_logs(report_dir, log_dir)
+    _ingest_native_collection(ex, report_dir, results_code)
+    junit_files = set(kre_adapter.discover_reports(report_dir))
+    manifest = results_mod.build_evidence_manifest(report_dir, junit_files)
+    # Capture policy (§storage-5): the immutable run_config snapshot
+    # controls which categories are COLLECTED. Excluded files are
+    # still generated on the worker — toggles never imply
+    # generation-time suppression — and are recorded in the sealed
+    # manifest so the evidence index stays honest about what the run
+    # produced vs. what was transferred.
+    from .capture import normalize_policy
+    policy = normalize_policy(
+        (ex.snapshot().get("run_config") or {}).get("capture_policy"))
+    excluded, artifact_conflicts = _collect_manifest_items(
+        ex, manifest, policy)
+    _record_artifact_conflicts(ex, artifact_conflicts)
+    db.session.commit()
+    if excluded:
+        record_audit("system", "artifacts.capture_excluded",
+                     f"{ex.id}: {len(excluded)} generated file(s) "
+                     "excluded by capture policy")
+    _write_evidence_manifest(ex, report_dir, excluded)
+    _store_durable_artifacts(ex, report_dir)
+    _refresh_local_report_status(ex)
 
 def _write_evidence_manifest(ex: Execution, report_dir: Path,
                              excluded: list = None) -> None:
@@ -2732,6 +2821,259 @@ def _katalon_engine_termination_logs(ex: Execution) -> list:
     return hits
 
 
+def _report_digest(path: Path, enforce_cap: bool):
+    if enforce_cap and path.stat().st_size > JUNIT_PARSE_CAP_BYTES:
+        return None, ("result file exceeds the supported 256 MiB parse "
+                      "bound — split the report or reduce captured output")
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest(), None
+    except OSError:
+        return None, None
+
+
+def _duplicate_report(seen_hash, digest: str, rel_path: str) -> bool:
+    prior = seen_hash.get(digest)
+    if prior is not None and _same_report_source(prior, rel_path):
+        return True
+    seen_hash.setdefault(digest, rel_path)
+    return False
+
+
+def _parse_report_artifact(ex: Execution, artifact, seen_hash, parser,
+                           unparsable, enforce_cap: bool,
+                           skip_not_junit: bool):
+    path = Path(ex.report_dir) / artifact.rel_path
+    try:
+        digest, error = _report_digest(path, enforce_cap)
+    except OSError:
+        return None
+    if error:
+        unparsable.append((artifact.rel_path, error))
+        return None
+    if digest is None:
+        return None
+    if _duplicate_report(seen_hash, digest, artifact.rel_path):
+        return None
+    try:
+        return parser(path)
+    except Exception as exc:
+        # "not JUnit XML" means a well-formed non-junit document was
+        # collected as evidence (e.g. Robot's native output.xml) —
+        # it was never a result report and is skipped quietly.
+        # Anything else (malformed syntax, broken structure) is
+        # corrupted result evidence: surfaced, never silent.
+        if not (skip_not_junit and "not JUnit XML" in str(exc)):
+            unparsable.append((artifact.rel_path,
+                               " ".join(str(exc).split())[:200]))
+        return None
+
+
+def _append_parsed_cases(cases, parsed, source_rel: str) -> None:
+    # Occurrence numbering is PER REPORT FILE, never global: a
+    # case's identity depends only on its source report's content —
+    # discovery order, interrupted passes and partial commits of
+    # OTHER reports cannot shift it. source_rel is recorded so the
+    # same case in two different reports is distinct even when the
+    # per-file counters coincide.
+    per_file = {}
+    for case in parsed.cases:
+        key = (case.classname, case.name)
+        per_file[key] = per_file.get(key, 0) + 1
+        cases.append((case, per_file[key], parsed, source_rel))
+
+
+def _parse_artifact_set(ex: Execution, artifacts, seen_hash, parser,
+                        cases, unparsable, parsed_docs,
+                        enforce_cap: bool, skip_not_junit: bool) -> None:
+    for artifact in artifacts:
+        parsed = _parse_report_artifact(
+            ex, artifact, seen_hash, parser, unparsable,
+            enforce_cap, skip_not_junit)
+        if parsed is not None:
+            parsed_docs.append(parsed)
+            _append_parsed_cases(cases, parsed, artifact.rel_path)
+
+
+def _source_item_framework(ex: Execution) -> str:
+    if not ex.source_item_id:
+        return ""
+    item = db.session.get(DiscoveredItem, ex.source_item_id)
+    return (item.framework or "") if item else ""
+
+
+def _jest_result_artifacts(ex: Execution):
+    if _source_item_framework(ex) != "jest":
+        return []
+    return [artifact for artifact in Artifact.query.filter_by(
+            execution_id=ex.id).all()
+            if Path(artifact.rel_path).name == "jest.json"]
+
+
+def _insert_test_result(ex: Execution, case, occurrence: int,
+                        parsed, source_rel: str):
+    """Insert one canonical result row; return a conflict key when the
+    existing row carries different content."""
+    # Same conflict tolerance as artifact insertion. The identity
+    # key (execution_id, classname, case_name, iteration, attempt)
+    # is unique by construction within one pass — `attempt` is the
+    # per-pass occurrence counter that keeps identical test names
+    # from DIFFERENT reports distinct — so only an exact re-insert
+    # from a replayed/duplicated pass can ever conflict.
+    try:
+        with db.session.begin_nested():
+            db.session.add(TestResult(
+                execution_id=ex.id,
+                case_ref=case.classname or case.name,
+                case_name=case.name,
+                classname=case.classname,
+                iteration=case.iteration,
+                attempt=occurrence,
+                source_rel=source_rel,
+                status=case.status,
+                duration_s=case.duration_s,
+                message=case.message[:4000],
+                unresolved=parsed.discrepant,
+            ))
+            db.session.flush()
+    except IntegrityError:
+        # Same content-comparison rule as artifacts: an exact
+        # replay is benign; DIFFERENT content under the same
+        # identity means the report changed between passes and the
+        # skip discarded real divergence — surfaced, never silent.
+        existing_r = TestResult.query.filter_by(
+            execution_id=ex.id, source_rel=source_rel,
+            classname=case.classname, case_name=case.name,
+            iteration=case.iteration, attempt=occurrence).first()
+        if existing_r is None or (
+                existing_r.status, existing_r.duration_s,
+                existing_r.message) != (
+                case.status, case.duration_s, case.message[:4000]):
+            return (f"{source_rel}:{case.classname}.{case.name}"
+                    f"#{occurrence}")
+    return None
+
+
+def _insert_case_results(ex: Execution, cases):
+    result_conflicts = []
+    import time as _time
+    last_touch_n = _time.monotonic()
+    for case, occurrence, parsed, source_rel in cases:
+        # A long normalize must not look dead: without renewal here a
+        # report large enough to outlast the lease would be redriven
+        # mid-pass by reconcile_stale even though the collector is alive.
+        if _time.monotonic() - last_touch_n > 15:
+            _touch_collection_lease(ex)
+            last_touch_n = _time.monotonic()
+        conflict = _insert_test_result(ex, case, occurrence, parsed,
+                                       source_rel)
+        if conflict:
+            result_conflicts.append(conflict)
+    return result_conflicts
+
+
+def _record_result_conflicts(ex: Execution, result_conflicts) -> bool:
+    if not result_conflicts:
+        return False
+    record_audit(
+        "system", "results.content_conflict",
+        f"{ex.id}: {len(result_conflicts)} result row(s) conflicted "
+        "with different content — stored originals kept: "
+        + ", ".join(result_conflicts[:5]))
+    ex.error_text = ((ex.error_text + "\n") if ex.error_text else "") + (
+        "result content conflict on re-collection — stored "
+        "originals kept for: " + ", ".join(result_conflicts[:5]))
+    return True
+
+
+def _base_normalized_outcome(ex: Execution, cases, completed: bool):
+    if (ex.snapshot().get("run_config") or {}).get("native_collect"):
+        # A collection op carries no test results — junit aggregation
+        # over zero cases would always read INCOMPLETE, even when the
+        # collection itself succeeded. The outcome reflects the
+        # operation: ingestion success = PASSED, ingest failure or a
+        # missing collect.json (error_message set above) = INCOMPLETE.
+        return Outcome.INCOMPLETE if ex.error_text else Outcome.PASSED
+    return Outcome(
+        aggregate_outcome([c[0] for c in cases], completed=completed))
+
+
+def _apply_engine_termination(ex: Execution) -> None:
+    termination_logs = _katalon_engine_termination_logs(ex)
+    if not termination_logs:
+        return
+    note = ("Katalon engine reported premature suite termination in "
+            + ", ".join(termination_logs[:3])
+            + " — collected results do not establish a complete pass")
+    ex.error_text = ((ex.error_text + "\n") if ex.error_text else "") + note
+    record_audit(
+        "system", "execution.engine_termination",
+        f"{ex.id}: premature suite termination evidence in "
+        + ", ".join(termination_logs[:5]))
+    if ex.outcome == Outcome.PASSED:
+        # A passing prefix of a suite is only a partial report when the
+        # engine says the suite ended unexpectedly. Never convert it to
+        # a green execution merely because KRE exited zero.
+        ex.outcome = Outcome.INCOMPLETE
+
+
+def _apply_unparsable_reports(ex: Execution, unparsable) -> None:
+    if not unparsable:
+        return
+    detail = "; ".join(f"{rel}: {err}" for rel, err in unparsable[:5])
+    record_audit(
+        "system", "execution.unparsable_report",
+        f"{ex.id}: {len(unparsable)} report artifact(s) could not be "
+        f"parsed — {detail}")
+    note = (f"{len(unparsable)} report artifact(s) unparsable — "
+            "their results are missing: " + detail)
+    ex.error_text = ((ex.error_text + "\n") if ex.error_text else "") + note
+    if ex.outcome == Outcome.PASSED:
+        # Missing evidence cannot prove a pass: the dropped report may
+        # have carried failures. Incomplete, never a silent green.
+        ex.outcome = Outcome.INCOMPLETE
+
+
+def _audit_interrupted_partial(ex: Execution, cases) -> None:
+    if (ex.outcome == Outcome.INCOMPLETE
+            and ex.exit_status not in (None, 0) and cases):
+        record_audit(
+            "system", "execution.interrupted_partial",
+            f"{ex.id}: exit={ex.exit_status} — {len(cases)} collected "
+            "case(s) from interrupted run; no-failure evidence cannot "
+            "assert a pass")
+
+
+def _fingerprint_inputs(parsed_docs):
+    suite_keys, timestamps, totals = [], [], 0
+    for parsed in parsed_docs:
+        for suite in parsed.suites:
+            suite_keys.append((suite["id"] or suite["name"],
+                               suite["timestamp"]))
+            if suite["timestamp"]:
+                timestamps.append(suite["timestamp"])
+        totals += parsed.producer_tests
+    return suite_keys, timestamps, totals
+
+
+def _stamp_content_fingerprint(ex: Execution, cases, parsed_docs) -> None:
+    # Stamp dedup fingerprints so repository imports match this
+    # live run — same canonicalisation the importer applies.
+    try:
+        from . import importer as _imp
+        _uuid_f = Path(ex.report_dir or "") / "execution.uuid"
+        if _uuid_f.is_file() and not ex.run_uuid:
+            ex.run_uuid = _uuid_f.read_text().strip()[:64]
+        if not ex.content_hash and cases:
+            suite_keys, timestamps, totals = _fingerprint_inputs(parsed_docs)
+            ex.content_hash = _imp.content_fingerprint(
+                suite_keys, timestamps, [c[0] for c in cases], totals)
+            if ex.suite_keys_json is None:
+                ex.suite_keys_json = json.dumps(
+                    sorted({tuple(k) for k in suite_keys}))
+    except Exception:
+        pass                        # fingerprinting never breaks normalize
+
+
 def _normalize(ex: Execution) -> None:
     """Canonical result rows from actual JUnit output. Discrepant producer
     totals and unmapped cases are surfaced, not guessed away (§8)."""
@@ -2760,224 +3102,36 @@ def _normalize(ex: Execution) -> None:
     # error machinery, never silent — rather than blocking normalize.
     # 256 MiB is orders above any realistic junit report (large suites
     # produce tens of MB; even 1M-case reports stay well under it).
-    for artifact in junit_artifacts:
-        path = Path(ex.report_dir) / artifact.rel_path
-        try:
-            if path.stat().st_size > JUNIT_PARSE_CAP_BYTES:
-                unparsable.append((artifact.rel_path,
-                                   "result file exceeds the supported "
-                                   "256 MiB parse bound — split the "
-                                   "report or reduce captured output"))
-                continue
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        except OSError:
-            continue
-        prior = seen_hash.get(digest)
-        if prior is not None and _same_report_source(
-                prior, artifact.rel_path):
-            continue
-        seen_hash.setdefault(digest, artifact.rel_path)
-        try:
-            parsed = _parse_junit_with_renewal(ex, path)
-        except Exception as exc:
-            # "not JUnit XML" means a well-formed non-junit document was
-            # collected as evidence (e.g. Robot's native output.xml) —
-            # it was never a result report and is skipped quietly.
-            # Anything else (malformed syntax, broken structure) is
-            # corrupted result evidence: surfaced, never silent.
-            if "not JUnit XML" not in str(exc):
-                unparsable.append((artifact.rel_path,
-                                   " ".join(str(exc).split())[:200]))
-            continue
-        parsed_docs.append(parsed)
-        # Occurrence numbering is PER REPORT FILE, never global: a
-        # case's identity depends only on its source report's content —
-        # discovery order, interrupted passes and partial commits of
-        # OTHER reports cannot shift it. source_rel is recorded so the
-        # same case in two different reports is distinct even when the
-        # per-file counters coincide.
-        per_file = {}
-        for case in parsed.cases:
-            key = (case.classname, case.name)
-            per_file[key] = per_file.get(key, 0) + 1
-            cases.append((case, per_file[key], parsed,
-                          artifact.rel_path))
+    _parse_artifact_set(
+        ex, junit_artifacts, seen_hash,
+        lambda path: _parse_junit_with_renewal(ex, path),
+        cases, unparsable, parsed_docs,
+        enforce_cap=True, skip_not_junit=True)
     # Jest's structured contract is Reports/jest.json, not junit XML —
     # without this its runs ingest zero result rows and a clean pass
     # still verdicts "incomplete".
-    _item_fw = ""
-    if ex.source_item_id:
-        _it = db.session.get(DiscoveredItem, ex.source_item_id)
-        _item_fw = (_it.framework or "") if _it else ""
-    if _item_fw == "jest":
-        for artifact in Artifact.query.filter_by(
-                execution_id=ex.id).all():
-            if Path(artifact.rel_path).name != "jest.json":
-                continue
-            path = Path(ex.report_dir) / artifact.rel_path
-            try:
-                digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            except OSError:
-                continue
-            prior = seen_hash.get(digest)
-            if prior is not None and _same_report_source(
-                    prior, artifact.rel_path):
-                continue
-            seen_hash.setdefault(digest, artifact.rel_path)
-            try:
-                parsed = results_mod.parse_jest(path)
-            except Exception as exc:
-                unparsable.append((artifact.rel_path,
-                                   " ".join(str(exc).split())[:200]))
-                continue
-            parsed_docs.append(parsed)
-            per_file = {}
-            for case in parsed.cases:
-                key = (case.classname, case.name)
-                per_file[key] = per_file.get(key, 0) + 1
-                cases.append((case, per_file[key], parsed,
-                              artifact.rel_path))
+    _parse_artifact_set(
+        ex, _jest_result_artifacts(ex), seen_hash, results_mod.parse_jest,
+        cases, unparsable, parsed_docs,
+        enforce_cap=False, skip_not_junit=False)
     # ISS-014: an interrupted run (killed step, nonzero exit) may assert
     # observed failures but never a pass — all-pass evidence that
     # survived a kill cannot prove the untested remainder passed.
     completed = (ex.exit_status == 0) or any(
         c.status in ("failed", "error") for c, _, _, _ in cases)
-    result_conflicts = []
-    conflicted_results = False
-    import time as _time
-    last_touch_n = _time.monotonic()
-    for case, occurrence, parsed, source_rel in cases:
-        # A long normalize must not look dead: without renewal here a
-        # report large enough to outlast the lease would be redriven
-        # mid-pass by reconcile_stale even though the collector is alive.
-        if _time.monotonic() - last_touch_n > 15:
-            _touch_collection_lease(ex)
-            last_touch_n = _time.monotonic()
-        # Same conflict tolerance as artifact insertion. The identity
-        # key (execution_id, classname, case_name, iteration, attempt)
-        # is unique by construction within one pass — `attempt` is the
-        # per-pass occurrence counter that keeps identical test names
-        # from DIFFERENT reports distinct — so only an exact re-insert
-        # from a replayed/duplicated pass can ever conflict.
-        try:
-            with db.session.begin_nested():
-                db.session.add(TestResult(
-                    execution_id=ex.id,
-                    case_ref=case.classname or case.name,
-                    case_name=case.name,
-                    classname=case.classname,
-                    iteration=case.iteration,
-                    attempt=occurrence,
-                    source_rel=source_rel,
-                    status=case.status,
-                    duration_s=case.duration_s,
-                    message=case.message[:4000],
-                    unresolved=parsed.discrepant,
-                ))
-                db.session.flush()
-        except IntegrityError:
-            # Same content-comparison rule as artifacts: an exact
-            # replay is benign; DIFFERENT content under the same
-            # identity means the report changed between passes and the
-            # skip discarded real divergence — surfaced, never silent.
-            existing_r = TestResult.query.filter_by(
-                execution_id=ex.id, source_rel=source_rel,
-                classname=case.classname, case_name=case.name,
-                iteration=case.iteration, attempt=occurrence).first()
-            if existing_r is None or (
-                    existing_r.status, existing_r.duration_s,
-                    existing_r.message) != (
-                    case.status, case.duration_s, case.message[:4000]):
-                result_conflicts.append(
-                    f"{source_rel}:{case.classname}.{case.name}"
-                    f"#{occurrence}")
-    if result_conflicts:
-        record_audit(
-            "system", "results.content_conflict",
-            f"{ex.id}: {len(result_conflicts)} result row(s) conflicted "
-            "with different content — stored originals kept: "
-            + ", ".join(result_conflicts[:5]))
-        ex.error_text = ((ex.error_text + "\n") if ex.error_text else "")             + ("result content conflict on re-collection — stored "
-               "originals kept for: " + ", ".join(result_conflicts[:5]))
-        conflicted_results = True
-    if (ex.snapshot().get("run_config") or {}).get("native_collect"):
-        # A collection op carries no test results — junit aggregation
-        # over zero cases would always read INCOMPLETE, even when the
-        # collection itself succeeded. The outcome reflects the
-        # operation: ingestion success = PASSED, ingest failure or a
-        # missing collect.json (error_message set above) = INCOMPLETE.
-        ex.outcome = (Outcome.INCOMPLETE if ex.error_text
-                      else Outcome.PASSED)
-    else:
-        ex.outcome = Outcome(
-            aggregate_outcome([c[0] for c in cases], completed=completed)
-        )
-    termination_logs = _katalon_engine_termination_logs(ex)
-    if termination_logs:
-        note = ("Katalon engine reported premature suite termination in "
-                + ", ".join(termination_logs[:3])
-                + " — collected results do not establish a complete pass")
-        ex.error_text = ((ex.error_text + "\n") if ex.error_text else "") + note
-        record_audit(
-            "system", "execution.engine_termination",
-            f"{ex.id}: premature suite termination evidence in "
-            + ", ".join(termination_logs[:5]))
-        if ex.outcome == Outcome.PASSED:
-            # A passing prefix of a suite is only a partial report when the
-            # engine says the suite ended unexpectedly. Never convert it to
-            # a green execution merely because KRE exited zero.
-            ex.outcome = Outcome.INCOMPLETE
+    result_conflicts = _insert_case_results(ex, cases)
+    conflicted_results = _record_result_conflicts(ex, result_conflicts)
+    ex.outcome = _base_normalized_outcome(ex, cases, completed)
+    _apply_engine_termination(ex)
     if conflicted_results and ex.outcome == Outcome.PASSED:
         # Conflicting re-collection means the stored evidence may not
         # represent the latest pass content — a clean green would be
         # misleading. Incomplete, never a cosmetic pass.
         ex.outcome = Outcome.INCOMPLETE
-    if unparsable:
-        detail = "; ".join(f"{rel}: {err}" for rel, err in unparsable[:5])
-        record_audit(
-            "system", "execution.unparsable_report",
-            f"{ex.id}: {len(unparsable)} report artifact(s) could not be "
-            f"parsed — {detail}")
-        note = (f"{len(unparsable)} report artifact(s) unparsable — "
-                "their results are missing: " + detail)
-        ex.error_text = ((ex.error_text + "\n") if ex.error_text else "") \
-            + note
-        if ex.outcome == Outcome.PASSED:
-            # Missing evidence cannot prove a pass: the dropped report may
-            # have carried failures. Incomplete, never a silent green.
-            ex.outcome = Outcome.INCOMPLETE
-    if (ex.outcome == Outcome.INCOMPLETE
-            and ex.exit_status not in (None, 0) and cases):
-        record_audit(
-            "system", "execution.interrupted_partial",
-            f"{ex.id}: exit={ex.exit_status} — {len(cases)} collected "
-            "case(s) from interrupted run; no-failure evidence cannot "
-            "assert a pass")
-    # Stamp dedup fingerprints so repository imports match this
-    # live run — same canonicalisation the importer applies.
-    try:
-        from . import importer as _imp
-        _uuid_f = Path(ex.report_dir or "") / "execution.uuid"
-        if _uuid_f.is_file() and not ex.run_uuid:
-            ex.run_uuid = _uuid_f.read_text().strip()[:64]
-        if not ex.content_hash and cases:
-            suite_keys, timestamps, totals = [], [], 0
-            for parsed in parsed_docs:
-                for s in parsed.suites:
-                    suite_keys.append((s["id"] or s["name"],
-                                       s["timestamp"]))
-                    if s["timestamp"]:
-                        timestamps.append(s["timestamp"])
-                totals += parsed.producer_tests
-            ex.content_hash = _imp.content_fingerprint(
-                suite_keys, timestamps, [c[0] for c in cases], totals)
-            if ex.suite_keys_json is None:
-                ex.suite_keys_json = json.dumps(
-                    sorted({tuple(k) for k in suite_keys}))
-    except Exception:
-        pass                        # fingerprinting never breaks normalize
+    _apply_unparsable_reports(ex, unparsable)
+    _audit_interrupted_partial(ex, cases)
+    _stamp_content_fingerprint(ex, cases, parsed_docs)
     db.session.commit()
-
 
 def _sync_git(ex: Execution) -> None:
     """Git export outbox (§11). Sync state is independent of outcome."""

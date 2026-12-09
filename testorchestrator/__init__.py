@@ -325,9 +325,65 @@ def create_app(config_object=Config) -> Flask:
     return app
 
 
-def _register_core_cli(app: Flask) -> None:
+def _seed_password(role, dev_defaults: bool, dev_passwords):
+    env_name = f"TO_SEED_{role.name}_PASSWORD"
+    password = os.environ.get(env_name)
+    if not password and dev_defaults:
+        password = dev_passwords[role]
+    return env_name, password
+
+
+def _upsert_seed_user(User, role, username: str, env_name: str,
+                      password: str) -> None:
+    import click
+    if len(password) < 12:
+        raise click.ClickException(
+            f"{env_name}: password must be at least 12 characters"
+        )
+    user = User.query.filter_by(username=username).first()
+    if user is None:
+        user = User(username=username, role=role)
+        db.session.add(user)
+    user.set_password(password)
+    db.session.commit()
+    click.echo(f"seeded {username} ({role.label})")
+
+
+def _run_seed_users(dev_defaults: bool) -> None:
     import click
     from .models import Role, User
+
+    # The Admin account is owned by the v1.8 bootstrap flow
+    # (Admin/Admin -> mandatory change); seeding only covers the
+    # remaining roles.
+    dev_passwords = {
+        Role.TEST_MANAGER: "DevOnly-Manager!1",
+        Role.TESTER: "DevOnly-Tester!1",
+        Role.PO: "DevOnly-Po!1",
+    }
+    usernames = {
+        Role.TEST_MANAGER: "manager",
+        Role.TESTER: "tester",
+        Role.PO: "po",
+    }
+
+    for role, username in usernames.items():
+        env_name, password = _seed_password(
+            role, dev_defaults, dev_passwords)
+        if not password:
+            click.echo(f"skip {username}: set {env_name} or --dev-defaults")
+            continue
+        _upsert_seed_user(User, role, username, env_name, password)
+
+    if dev_defaults:
+        click.echo(
+            "WARNING: development-only passwords in use. Rotate before "
+            "any real deployment."
+        )
+
+
+def _register_core_cli(app: Flask) -> None:
+    import click
 
     @app.cli.command("seed-users")
     @click.option(
@@ -341,46 +397,7 @@ def _register_core_cli(app: Flask) -> None:
         Passwords come from TO_SEED_<ROLE>_PASSWORD environment variables.
         --dev-defaults is a development convenience only.
         """
-
-        # The Admin account is owned by the v1.8 bootstrap flow
-        # (Admin/Admin -> mandatory change); seeding only covers the
-        # remaining roles.
-        dev_passwords = {
-            Role.TEST_MANAGER: "DevOnly-Manager!1",
-            Role.TESTER: "DevOnly-Tester!1",
-            Role.PO: "DevOnly-Po!1",
-        }
-        usernames = {
-            Role.TEST_MANAGER: "manager",
-            Role.TESTER: "tester",
-            Role.PO: "po",
-        }
-
-        for role, username in usernames.items():
-            env_name = f"TO_SEED_{role.name}_PASSWORD"
-            password = os.environ.get(env_name)
-            if not password and dev_defaults:
-                password = dev_passwords[role]
-            if not password:
-                click.echo(f"skip {username}: set {env_name} or --dev-defaults")
-                continue
-            if len(password) < 12:
-                raise click.ClickException(
-                    f"{env_name}: password must be at least 12 characters"
-                )
-            user = User.query.filter_by(username=username).first()
-            if user is None:
-                user = User(username=username, role=role)
-                db.session.add(user)
-            user.set_password(password)
-            db.session.commit()
-            click.echo(f"seeded {username} ({role.label})")
-
-        if dev_defaults:
-            click.echo(
-                "WARNING: development-only passwords in use. Rotate before "
-                "any real deployment."
-            )
+        _run_seed_users(dev_defaults)
 
     @app.cli.command("health")
     def health() -> None:
@@ -498,6 +515,109 @@ def _register_kre_cli(app: Flask) -> None:
                    "this smoke run only proves invocation + collection.")
 
 
+def _validate_buildbot_credential(app: Flask, credential_ref: str) -> None:
+    import click
+    from .secrets_store import read_secret
+    try:
+        read_secret(app, credential_ref)
+    except Exception as exc:
+        raise click.ClickException(
+            f"credential reference unusable: {exc}")
+
+
+def _buildbot_settings(endpoint, username, credential_ref, bb_home,
+                       pidfile, pb_port, www_port):
+    return {
+        "buildbot_endpoint": endpoint.rstrip("/"),
+        "buildbot_username": username,
+        "buildbot_credential_ref": credential_ref,
+        "buildbot_home": bb_home,
+        "buildbot_pidfile": pidfile or str(
+            Path(bb_home) / "master" / "twistd.pid"),
+        "buildbot_pb_port": pb_port,
+        "buildbot_www_port": www_port,
+    }
+
+
+def _check_buildbot_health() -> str:
+    import click
+    from .adapters.buildbot import BuildbotAdapter
+    try:
+        info = BuildbotAdapter.from_settings().health()
+    except Exception as exc:
+        raise click.ClickException(
+            f"Buildbot health check failed: {exc}")
+    return f"health: masters={info.get('masters')}"
+
+
+def _run_buildbot_config(app: Flask, endpoint, username, credential_ref,
+                         bb_home, pidfile, pb_port, www_port,
+                         check) -> None:
+    import click
+    from . import settings as settings_mod
+    _validate_buildbot_credential(app, credential_ref)
+    settings_mod.update(_buildbot_settings(
+        endpoint, username, credential_ref, bb_home, pidfile,
+        pb_port, www_port))
+    click.echo(f"saved buildbot_endpoint={endpoint.rstrip('/')} "
+               f"home={bb_home}")
+    if check:
+        click.echo(_check_buildbot_health())
+
+
+def _run_diag(root) -> None:
+    import click
+    import json as _json
+    from . import deploy_info
+    info = deploy_info.diagnose(Path(root) if root else None)
+    click.echo(_json.dumps(info, indent=2))
+    if info["mismatch"]:
+        raise click.ClickException(
+            "deployed-revision mismatch — running code is NOT the "
+            "payload tree; sync both trees and restart before "
+            "recording evidence")
+
+
+def _run_network_rollback(app: Flask) -> None:
+    import click
+    from .netconf import rollback_config, NetApplyError
+    try:
+        result = rollback_config(app)
+    except NetApplyError as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"rolled back: {result['restored']}")
+
+
+def _run_set_admin_password(password: str) -> None:
+    import click
+    from .models import User
+    from .settings import mark_setup_complete
+    if len(password) < 12:
+        raise click.ClickException("password must be >= 12 characters")
+    admin = User.query.filter_by(username="Admin").first()
+    if admin is None:
+        raise click.ClickException("no bootstrap Admin exists")
+    admin.set_password(password)
+    admin.must_change_password = False
+    admin.session_version += 1
+    mark_setup_complete()
+    from .settings import set as _set
+    if password != "Admin":
+        _set("admin_bootstrap_replaced", "yes")
+    db.session.commit()
+    click.echo("Admin password set; setup marked complete.")
+
+
+def _run_git_restore(project_id: str) -> None:
+    import click
+    from . import gitsync
+    try:
+        restored = gitsync.restore_definitions(project_id)
+    except Exception as exc:
+        raise click.ClickException(str(exc))
+    click.echo(f"restored: {restored}")
+
+
 def _register_operational_cli(app: Flask) -> None:
     import click
 
@@ -520,34 +640,9 @@ def _register_operational_cli(app: Flask) -> None:
         """Point the portal at the Buildbot master. The REST API is
         loopback-only — the adapter is its sole client. The credential
         is referenced by SecretRef NAME only."""
-        from . import settings as settings_mod
-        from .adapters.buildbot import BuildbotAdapter
-        from .secrets_store import read_secret
-        try:
-            read_secret(app, credential_ref)
-        except Exception as exc:
-            raise click.ClickException(
-                f"credential reference unusable: {exc}")
-        upd = {
-            "buildbot_endpoint": endpoint.rstrip("/"),
-            "buildbot_username": username,
-            "buildbot_credential_ref": credential_ref,
-            "buildbot_home": bb_home,
-            "buildbot_pidfile": pidfile or str(
-                Path(bb_home) / "master" / "twistd.pid"),
-            "buildbot_pb_port": pb_port,
-            "buildbot_www_port": www_port,
-        }
-        settings_mod.update(upd)
-        click.echo(f"saved buildbot_endpoint={endpoint.rstrip('/')} "
-                   f"home={bb_home}")
-        if check:
-            try:
-                info = BuildbotAdapter.from_settings().health()
-            except Exception as exc:
-                raise click.ClickException(
-                    f"Buildbot health check failed: {exc}")
-            click.echo(f"health: masters={info.get('masters')}")
+        _run_buildbot_config(
+            app, endpoint, username, credential_ref, bb_home,
+            pidfile, pb_port, www_port, check)
 
     @app.cli.command("diag")
     @click.option("--root", default="",
@@ -559,27 +654,14 @@ def _register_operational_cli(app: Flask) -> None:
         stale-tree mismatch where a deployment is a no-op for the
         running services — run this before recording acceptance
         evidence."""
-        import json as _json
-        from . import deploy_info
-        info = deploy_info.diagnose(Path(root) if root else None)
-        click.echo(_json.dumps(info, indent=2))
-        if info["mismatch"]:
-            raise click.ClickException(
-                "deployed-revision mismatch — running code is NOT the "
-                "payload tree; sync both trees and restart before "
-                "recording evidence")
+        _run_diag(root)
 
     @app.cli.command("network-rollback")
     def network_rollback():
         """Local recovery: restore the last known good network
         configuration when the UI is unreachable (staged-apply
         rollback — takes effect on the next service start)."""
-        from .netconf import rollback_config, NetApplyError
-        try:
-            result = rollback_config(app)
-        except NetApplyError as exc:
-            raise click.ClickException(str(exc))
-        click.echo(f"rolled back: {result['restored']}")
+        _run_network_rollback(app)
 
     @app.cli.command("set-admin-password")
     @click.argument("password")
@@ -587,34 +669,13 @@ def _register_operational_cli(app: Flask) -> None:
         """Headless bootstrap: replace the Admin bootstrap credential from
         the local console (v1.8). Marks setup complete and revokes any
         bootstrap session."""
-        from .models import User
-        from .settings import mark_setup_complete
-        if len(password) < 12:
-            raise click.ClickException("password must be >= 12 characters")
-        admin = User.query.filter_by(username="Admin").first()
-        if admin is None:
-            raise click.ClickException("no bootstrap Admin exists")
-        admin.set_password(password)
-        admin.must_change_password = False
-        admin.session_version += 1
-        mark_setup_complete()
-        from .settings import set as _set
-        if password != "Admin":
-            _set("admin_bootstrap_replaced", "yes")
-        db.session.commit()
-        click.echo("Admin password set; setup marked complete.")
+        _run_set_admin_password(password)
 
     @app.cli.command("git-restore")
     @click.argument("project_id")
     def git_restore(project_id):
         """Restore versioned definitions from the export repo (§11, A08)."""
-        from . import gitsync
-        try:
-            restored = gitsync.restore_definitions(project_id)
-        except Exception as exc:
-            raise click.ClickException(str(exc))
-        click.echo(f"restored: {restored}")
-
+        _run_git_restore(project_id)
 
 def _register_update_cli(app: Flask) -> None:
     import click

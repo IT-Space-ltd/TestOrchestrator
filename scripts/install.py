@@ -155,7 +155,7 @@ def port_free(port: int, host: str = "127.0.0.1") -> bool:
         return False
 
 
-def main() -> None:
+def _parse_install_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--payload", default="/opt/testorchestrator")
     parser.add_argument("--data", default="/var/lib/testorchestrator")
@@ -177,11 +177,11 @@ def main() -> None:
                              "The data may be unreadable by the older "
                              "code; restore-from-backup is the supported "
                              "rollback path instead")
-    args = parser.parse_args()
+    return parser.parse_args()
 
-    payload, data, config = (Path(args.payload), Path(args.data),
-                             Path(args.config))
 
+def _run_downgrade_guard(args, payload: Path, data: Path) -> None:
+    """Run the stdlib-only downgrade guard before any mutation."""
     # Downgrade guard — BEFORE any mutation. The guard module is
     # stdlib-only by design and loaded by file path so this installer
     # never needs the application dependency stack importable.
@@ -211,78 +211,104 @@ def main() -> None:
         print(f"[install] REFUSED: {e}")
         sys.exit(2)
 
+
+def _license_code(args) -> str:
+    code = os.environ.get("TO_LICENCE_CODE", "").strip()
+    if not code and not args.yes and not args.dry_run:
+        code = input("Licence code (optional — press Enter to skip): "
+                     ).strip()
+    return code
+
+
+def _load_licensing_module() -> tuple:
+    """Extract the crypto wheels and load licensing.py without requiring
+    the application dependency stack."""
+    # Licence check runs BEFORE deps install — extract the crypto
+    # wheels (native .so can't zip-import) to a scratch dir.
+    import sys as _s, zipfile as _zf, tempfile as _tf
+    _wd = _tf.mkdtemp(prefix="lic-wheels-")
+    for _w in (REPO / "3rdparty" / "python-wheels").glob("*.whl"):
+        _n = _w.name.split("-")[0].lower()
+        if _n in ("cryptography", "cffi", "pycparser"):
+            _zf.ZipFile(_w).extractall(_wd)
+    _s.path.insert(0, _wd)
+    import importlib.util as _ilu
+    _spec = _ilu.spec_from_file_location(
+        "to_licensing", REPO / "testorchestrator" / "licensing.py")
+    _lic = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_lic)
+    return _lic.parse, _lic.register_key
+
+
+def _licence_problem(parsed) -> str | None:
+    if isinstance(parsed, str):
+        return f"rejected — {parsed}"
+    import datetime as _dt
+    _now = _dt.datetime.now(_dt.timezone.utc)
+    if _now < parsed["_from"]:
+        return (f"not yet valid "
+                f"(starts {parsed['valid_from'][:10]} UTC)")
+    if _now >= parsed["_until"]:
+        return f"expired {parsed['valid_until'][:10]} UTC"
+    return None
+
+
+def _persist_licence(data_dir: str, parsed, code: str) -> None:
+    lic = {k: parsed[k] for k in ("licence_id", "customer",
+                                  "valid_from", "valid_until",
+                                  "key_id")}
+    lic["code"] = code
+    os.makedirs(data_dir, exist_ok=True)
+    import json as _j
+    (Path(data_dir) / "licence.json").write_text(_j.dumps([lic]))
+
+
+def _seed_application_license(args) -> None:
+    """Validate/persist the optional informational licence seed."""
     # Port policy (v1.8 §3): occupied 443 -> explicit alternative required.
     # Optional licence seed — the application licence is informational
     # only (it never gates install or functionality). When a code is
     # supplied via TO_LICENCE_CODE (never logged) it is validated early
     # and persisted for the portal's status display; invalid or absent
     # codes never abort the install.
-    code = os.environ.get("TO_LICENCE_CODE", "").strip()
-    if not code and not args.yes and not args.dry_run:
-        code = input("Licence code (optional — press Enter to skip): "
-                     ).strip()
-    if not args.dry_run and code:
-        # Licence check runs BEFORE deps install — extract the crypto
-        # wheels (native .so can't zip-import) to a scratch dir.
-        import sys as _s, zipfile as _zf, tempfile as _tf
-        _wd = _tf.mkdtemp(prefix="lic-wheels-")
-        for _w in (REPO / "3rdparty" / "python-wheels").glob("*.whl"):
-            _n = _w.name.split("-")[0].lower()
-            if _n in ("cryptography", "cffi", "pycparser"):
-                _zf.ZipFile(_w).extractall(_wd)
-        _s.path.insert(0, _wd)
-        import importlib.util as _ilu
-        _spec = _ilu.spec_from_file_location(
-            "to_licensing", REPO / "testorchestrator" / "licensing.py")
-        _lic = _ilu.module_from_spec(_spec)
-        _spec.loader.exec_module(_lic)
-        parse, register_key = _lic.parse, _lic.register_key
-        # Application licences are informational only: install never
-        # fails over licence state. A valid code is persisted so the
-        # portal can report status; rejected/expired codes warn and the
-        # installation proceeds without one.
-        pub = (REPO / "release" / "licence_pubkey.pem")
-        if not pub.exists():
-            print("[licence] warn: verification key missing "
-                  "(release/licence_pubkey.pem) — continuing without "
-                  "a licence")
-        else:
-            register_key("prod", pub.read_bytes())
-            r = parse(code)
-            bad = None
-            if isinstance(r, str):
-                bad = f"rejected — {r}"
-            else:
-                import datetime as _dt
-                _now = _dt.datetime.now(_dt.timezone.utc)
-                if _now < r["_from"]:
-                    bad = (f"not yet valid "
-                           f"(starts {r['valid_from'][:10]} UTC)")
-                elif _now >= r["_until"]:
-                    bad = f"expired {r['valid_until'][:10]} UTC"
-            if bad:
-                print(f"[licence] warn: licence {bad} — continuing "
-                      "without a licence")
-            else:
-                print(f"[licence] valid — {r['customer']} "
-                      f"({r['valid_from'][:10]} to "
-                      f"{r['valid_until'][:10]} UTC)")
-                # persist for the installed app's status display
-                lic = {k: r[k] for k in ("licence_id","customer",
-                                         "valid_from","valid_until",
-                                         "key_id")}
-                lic["code"] = code
-                os.makedirs(args.data, exist_ok=True)
-                import json as _j
-                (Path(args.data)/"licence.json").write_text(
-                    _j.dumps([lic]))
+    code = _license_code(args)
+    if args.dry_run or not code:
+        return
+    parse, register_key = _load_licensing_module()
+    # Application licences are informational only: install never
+    # fails over licence state. A valid code is persisted so the
+    # portal can report status; rejected/expired codes warn and the
+    # installation proceeds without one.
+    pub = (REPO / "release" / "licence_pubkey.pem")
+    if not pub.exists():
+        print("[licence] warn: verification key missing "
+              "(release/licence_pubkey.pem) — continuing without "
+              "a licence")
+        return
+    register_key("prod", pub.read_bytes())
+    parsed = parse(code)
+    bad = _licence_problem(parsed)
+    if bad:
+        print(f"[licence] warn: licence {bad} — continuing "
+              "without a licence")
+        return
+    print(f"[licence] valid — {parsed['customer']} "
+          f"({parsed['valid_from'][:10]} to "
+          f"{parsed['valid_until'][:10]} UTC)")
+    # persist for the installed app's status display
+    _persist_licence(args.data, parsed, code)
 
+
+def _validate_https_port(args) -> None:
     if not args.dry_run and not port_free(args.https_port):
         sys.exit(
             f"error: port {args.https_port} is occupied. Re-run with an "
             "explicit --https-port after validating the alternative."
         )
 
+
+def _create_install_directories(args, payload: Path, data: Path,
+                                config: Path) -> list:
     steps = [
         ("payload copy", payload, PAYLOAD_ITEMS),
         ("data dir", data, []),
@@ -293,147 +319,171 @@ def main() -> None:
         print(f"[install] {label}: {path}")
         if not args.dry_run:
             path.mkdir(parents=True, exist_ok=True)
+    return steps
 
-    stop_services_before_payload_copy(args, payload)
 
-    if not args.dry_run:
-        for item in steps[0][2]:
-            src, dst = REPO / item, payload / item
-            if not src.exists():
-                sys.exit(f"error: payload source missing: {item} — "
-                         "incomplete package, refusing to install")
-            if src.is_dir():
-                copy_payload_tree(src, dst)
-            else:
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src, dst)
-        missing = [r for r in REQUIRED_PAYLOAD_FILES
-                   if not (payload / r).is_file()]
-        if missing:
-            sys.exit("error: payload incomplete after copy — "
-                     f"missing: {', '.join(missing)}")
-        os.chmod(data / "certs", 0o700)
-
-        # Upgrade cleanup: 2.0 dropped bundled Allure/Node. The copy
-        # above merges into an existing payload, so remove ONLY the
-        # application-owned runtime dirs left over from a previous
-        # install. System-wide node installations are untouched.
-        for _stale in ("nodejs", "allure3"):
-            _d = payload / "3rdparty" / _stale
-            if _d.is_dir():
-                shutil.rmtree(_d, ignore_errors=True)
-                print(f"[install] removed stale {_d}")
-        # reporting_labs moved to 3rdparty/reporting_labs: drop a stale
-        # root-level copy (2.0.x payload or operator-applied workaround)
-        # so the vendored package exists exactly once in the payload.
-        _stale_rl = payload / "reporting_labs"
-        if _stale_rl.is_dir():
-            shutil.rmtree(_stale_rl, ignore_errors=True)
-            print(f"[install] removed superseded {_stale_rl} "
-                  "(now at 3rdparty/reporting_labs)")
-
-        # Bundled Buildbot-worker NSIS installer — the portal serves it as a
-        # download; the tarball ships it under packaging/windows but the
-        # app payload must hold it too.
-        install_worker_installer_asset(REPO, payload)
-
-        # Offline venv from the bundled runtime + vendored wheels —
-        # no host python/pip and no network required.
-        venv = create_venv_offline(payload)
-        print(f"[install] venv: {venv}")
-
-        # Buildbot orchestrator (docs/orchestration-replacement.md) —
-        # the sole execution backend. The stack needs its own
-        # interpreter env (buildbot + paramiko): a bundled
-        # buildbot-venv in packaged installs, or TO_BUILDBOT_PYTHON
-        # on development hosts. Files + units are always staged;
-        # --setup (basedir creation) needs the env.
-        bb_home = data / "buildbot"
-        bb_venv = payload / "buildbot-venv"
-        bb_py = str(bb_venv / "bin" / "python3")
-        # Rebuild when the venv is absent OR its interpreter resolves
-        # outside the payload — a pre-fix install left the symlink (and
-        # pyvenv.cfg home) on the installer's extraction path, which is
-        # either already deleted or dangling state an upgrade must not
-        # carry forward.
-        if not _buildbot_venv_ok(payload, bb_py):
-            bb_wheels = payload / "3rdparty" / "buildbot-wheels"
-            if bb_wheels.is_dir():
-                # `python -m venv` does not rewrite existing bin/
-                # symlinks — a symlink that still resolves (to an old
-                # extraction dir) would silently survive the rebuild.
-                # Remove the stale env before recreating it; the
-                # helper refuses links/paths outside the payload.
-                _remove_buildbot_venv(payload, bb_venv)
-                print(f"[install] buildbot venv: {bb_venv} "
-                      f"(offline from {bb_wheels})")
-                create_buildbot_venv_offline(payload, bb_wheels,
-                                             bb_venv)
-            else:
-                bb_py = os.environ.get("TO_BUILDBOT_PYTHON") or ""
-        sys.path.insert(0, str(REPO / "scripts"))
-        import provision_buildbot
-        bb_args = ["--home", str(bb_home),
-                   "--repo-root", str(REPO),
-                   "--service-user", args.service_user]
-        if bb_py:
-            bb_args += ["--python", bb_py, "--setup"]
+def _copy_payload(payload: Path, data: Path) -> None:
+    for item in PAYLOAD_ITEMS:
+        src, dst = REPO / item, payload / item
+        if not src.exists():
+            sys.exit(f"error: payload source missing: {item} — "
+                     "incomplete package, refusing to install")
+        if src.is_dir():
+            copy_payload_tree(src, dst)
         else:
-            print("[install] buildbot files+units staged; "
-                  "basedirs NOT created — set TO_BUILDBOT_PYTHON "
-                  "to a python with buildbot installed and re-run "
-                  "provision_buildbot.py --setup")
-        provision_buildbot.main(bb_args)
-        for unit in (bb_home / "units").glob("*.service"):
-            shutil.copy2(unit, config / unit.name)
-        print(f"[install] buildbot provisioned: {bb_home}")
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+    missing = [r for r in REQUIRED_PAYLOAD_FILES
+               if not (payload / r).is_file()]
+    if missing:
+        sys.exit("error: payload incomplete after copy — "
+                 f"missing: {', '.join(missing)}")
+    os.chmod(data / "certs", 0o700)
 
-        # Service units: web (Cheroot in-process tier), dispatch
-        # worker, buildbot master + workers — full lifecycle wiring,
-        # activation needs root on the target host.
-        _stage_web_unit(config, payload, data)
-        _write_web_env(config, data, args.https_port,
-                       args.http_port)
-        (config / "testorchestrator-worker.service").write_text(
-            f"[Unit]\nDescription=TestOrchestrator dispatch worker\n"
-            f"After=network.target\n\n[Service]\nType=simple\n"
-            f"User=testorchestrator\nGroup=testorchestrator\n"
-            f"WorkingDirectory={payload}\n"
-            f"EnvironmentFile={config}/web.env\n"
-            f"Environment=FLASK_APP=wsgi:app\n"
-            f"ExecStartPre={payload}/venv/bin/python "
-            "-m testorchestrator db-upgrade\n"
-            f"ExecStart={payload}/venv/bin/flask worker\n"
-            f"Restart=on-failure\nRestartSec=5\n"
-            f"NoNewPrivileges=true\nPrivateTmp=true\n"
-            f"ProtectSystem=strict\nProtectHome=true\n"
-            f"ReadWritePaths={data}\n\n"
-            f"[Install]\nWantedBy=multi-user.target\n")
 
-        # Migrate now so the first service start doesn't race an empty
-        # DB (the web/worker units also carry ExecStartPre=db-upgrade).
-        if not args.dry_run:
-            env = dict(os.environ)
-            for line in (config / "web.env").read_text().splitlines():
-                if "=" in line and not line.startswith("#"):
-                    k, v = line.split("=", 1)
-                    env[k.strip()] = v
-            subprocess.check_call(
-                [str(payload / "venv" / "bin" / "python"),
-                 "-m", "testorchestrator", "db-upgrade"],
-                cwd=payload, env=env)
-            print("[install] database migrated to head")
+def _remove_stale_payload_dirs(payload: Path) -> None:
+    # Upgrade cleanup: 2.0 dropped bundled Allure/Node. The copy
+    # above merges into an existing payload, so remove ONLY the
+    # application-owned runtime dirs left over from a previous
+    # install. System-wide node installations are untouched.
+    for _stale in ("nodejs", "allure3"):
+        _d = payload / "3rdparty" / _stale
+        if _d.is_dir():
+            shutil.rmtree(_d, ignore_errors=True)
+            print(f"[install] removed stale {_d}")
+    # reporting_labs moved to 3rdparty/reporting_labs: drop a stale
+    # root-level copy (2.0.x payload or operator-applied workaround)
+    # so the vendored package exists exactly once in the payload.
+    _stale_rl = payload / "reporting_labs"
+    if _stale_rl.is_dir():
+        shutil.rmtree(_stale_rl, ignore_errors=True)
+        print(f"[install] removed superseded {_stale_rl} "
+              "(now at 3rdparty/reporting_labs)")
 
-        # The staged units run as User=<service-user>: the account must
-        # exist (a fresh host fails 217/USER otherwise) and must own the
-        # writable data tree — ReadWritePaths grants capability, not
-        # ownership of a root-created directory.
-        _ensure_service_user(args.service_user, data, args.dry_run)
 
-        # Enable + start when authorized; --no-service-start or non-root
-        # leaves units staged under config for manual activation.
-        enable_services(args, config)
+def _buildbot_python(payload: Path) -> str:
+    bb_venv = payload / "buildbot-venv"
+    bb_py = str(bb_venv / "bin" / "python3")
+    # Rebuild when the venv is absent OR its interpreter resolves
+    # outside the payload — a pre-fix install left the symlink (and
+    # pyvenv.cfg home) on the installer's extraction path, which is
+    # either already deleted or dangling state an upgrade must not
+    # carry forward.
+    if _buildbot_venv_ok(payload, bb_py):
+        return bb_py
+    bb_wheels = payload / "3rdparty" / "buildbot-wheels"
+    if not bb_wheels.is_dir():
+        return os.environ.get("TO_BUILDBOT_PYTHON") or ""
+    # `python -m venv` does not rewrite existing bin/
+    # symlinks — a symlink that still resolves (to an old
+    # extraction dir) would silently survive the rebuild.
+    # Remove the stale env before recreating it; the
+    # helper refuses links/paths outside the payload.
+    _remove_buildbot_venv(payload, bb_venv)
+    print(f"[install] buildbot venv: {bb_venv} "
+          f"(offline from {bb_wheels})")
+    create_buildbot_venv_offline(payload, bb_wheels, bb_venv)
+    return bb_py
 
+
+def _provision_buildbot(args, payload: Path, data: Path,
+                        config: Path) -> None:
+    # Buildbot orchestrator (docs/orchestration-replacement.md) —
+    # the sole execution backend. The stack needs its own
+    # interpreter env (buildbot + paramiko): a bundled
+    # buildbot-venv in packaged installs, or TO_BUILDBOT_PYTHON
+    # on development hosts. Files + units are always staged;
+    # --setup (basedir creation) needs the env.
+    bb_home = data / "buildbot"
+    bb_py = _buildbot_python(payload)
+    sys.path.insert(0, str(REPO / "scripts"))
+    import provision_buildbot
+    bb_args = ["--home", str(bb_home),
+               "--repo-root", str(REPO),
+               "--service-user", args.service_user]
+    if bb_py:
+        bb_args += ["--python", bb_py, "--setup"]
+    else:
+        print("[install] buildbot files+units staged; "
+              "basedirs NOT created — set TO_BUILDBOT_PYTHON "
+              "to a python with buildbot installed and re-run "
+              "provision_buildbot.py --setup")
+    provision_buildbot.main(bb_args)
+    for unit in (bb_home / "units").glob("*.service"):
+        shutil.copy2(unit, config / unit.name)
+    print(f"[install] buildbot provisioned: {bb_home}")
+
+
+def _stage_service_units(args, payload: Path, data: Path,
+                         config: Path) -> None:
+    # Service units: web (Cheroot in-process tier), dispatch
+    # worker, buildbot master + workers — full lifecycle wiring,
+    # activation needs root on the target host.
+    _stage_web_unit(config, payload, data)
+    _write_web_env(config, data, args.https_port, args.http_port)
+    (config / "testorchestrator-worker.service").write_text(
+        f"[Unit]\nDescription=TestOrchestrator dispatch worker\n"
+        f"After=network.target\n\n[Service]\nType=simple\n"
+        f"User=testorchestrator\nGroup=testorchestrator\n"
+        f"WorkingDirectory={payload}\n"
+        f"EnvironmentFile={config}/web.env\n"
+        f"Environment=FLASK_APP=wsgi:app\n"
+        f"ExecStartPre={payload}/venv/bin/python "
+        "-m testorchestrator db-upgrade\n"
+        f"ExecStart={payload}/venv/bin/flask worker\n"
+        f"Restart=on-failure\nRestartSec=5\n"
+        f"NoNewPrivileges=true\nPrivateTmp=true\n"
+        f"ProtectSystem=strict\nProtectHome=true\n"
+        f"ReadWritePaths={data}\n\n"
+        f"[Install]\nWantedBy=multi-user.target\n")
+
+
+def _migrate_database(payload: Path, config: Path) -> None:
+    # Migrate now so the first service start doesn't race an empty
+    # DB (the web/worker units also carry ExecStartPre=db-upgrade).
+    env = dict(os.environ)
+    for line in (config / "web.env").read_text().splitlines():
+        if "=" in line and not line.startswith("#"):
+            k, v = line.split("=", 1)
+            env[k.strip()] = v
+    subprocess.check_call(
+        [str(payload / "venv" / "bin" / "python"),
+         "-m", "testorchestrator", "db-upgrade"],
+        cwd=payload, env=env)
+    print("[install] database migrated to head")
+
+
+def _install_payload(args, payload: Path, data: Path,
+                     config: Path) -> None:
+    _copy_payload(payload, data)
+    _remove_stale_payload_dirs(payload)
+
+    # Bundled Buildbot-worker NSIS installer — the portal serves it as a
+    # download; the tarball ships it under packaging/windows but the
+    # app payload must hold it too.
+    install_worker_installer_asset(REPO, payload)
+
+    # Offline venv from the bundled runtime + vendored wheels —
+    # no host python/pip and no network required.
+    venv = create_venv_offline(payload)
+    print(f"[install] venv: {venv}")
+
+    _provision_buildbot(args, payload, data, config)
+    _stage_service_units(args, payload, data, config)
+    _migrate_database(payload, config)
+
+    # The staged units run as User=<service-user>: the account must
+    # exist (a fresh host fails 217/USER otherwise) and must own the
+    # writable data tree — ReadWritePaths grants capability, not
+    # ownership of a root-created directory.
+    _ensure_service_user(args.service_user, data, args.dry_run)
+
+    # Enable + start when authorized; --no-service-start or non-root
+    # leaves units staged under config for manual activation.
+    enable_services(args, config)
+
+
+def _report_install_result(args, config: Path) -> None:
     print(f"[install] local URL: https://localhost"
           f"{'' if args.https_port == 443 else f':{args.https_port}'}/")
     print("[install] logs: journalctl -u testorchestrator-web "
@@ -456,6 +506,19 @@ def main() -> None:
               "Admin via local browser or `flask set-admin-password` "
               "(headless).")
 
+
+def main() -> None:
+    args = _parse_install_args()
+    payload, data, config = (Path(args.payload), Path(args.data),
+                             Path(args.config))
+    _run_downgrade_guard(args, payload, data)
+    _seed_application_license(args)
+    _validate_https_port(args)
+    _create_install_directories(args, payload, data, config)
+    stop_services_before_payload_copy(args, payload)
+    if not args.dry_run:
+        _install_payload(args, payload, data, config)
+    _report_install_result(args, config)
 
 def bundled_python(payload: Path) -> Path:
     rt = payload / "3rdparty" / "python-runtime" / "python" / "bin" / "python3"
