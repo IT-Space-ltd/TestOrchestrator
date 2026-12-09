@@ -34,9 +34,7 @@ if ! command -v pgrep >/dev/null 2>&1; then
   exit 1
 fi
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/to-install-XXXXXX")
-# flags: --dir <target> forces the install destination; else the
-# packaged default (installer-mode) applies.
-tail -n +"$LINE" "$SELF" | tar xzf - -C "$WORK"
+CHILD=
 # _collect records descendant pids (children before parents) so the
 # KILL pass still reaches processes reparented when a parent exits on
 # TERM. pgrep required — checked above.
@@ -51,12 +49,18 @@ _killtree() {
   sleep 0.2 2>/dev/null || :
   kill -KILL $TREE_PIDS 2>/dev/null || :
 }
+# Arm cleanup before extraction and before the installer child exists.
+# Otherwise an INT/TERM landing in the small child-start window can leave
+# the wrapper waiting for the full installer lifetime with no trap active.
+trap 'rc=$?; if [ -n "$CHILD" ]; then _killtree "$CHILD"; fi; rm -rf -- "$WORK"; exit "$rc"' INT TERM
+# flags: --dir <target> forces the install destination; else the
+# packaged default (installer-mode) applies.
+tail -n +"$LINE" "$SELF" | tar xzf - -C "$WORK"
 # the tarball nests one top-level <name>-<ver>-<plat> dir — locate
 # install.sh wherever it landed rather than assuming a flat layout
 INSTALL_SH=$(find "$WORK" -name install.sh -type f | head -1)
 [ -n "$INSTALL_SH" ] || { echo "corrupt installer: install.sh missing" >&2; rm -rf -- "$WORK"; exit 1; }
 "$INSTALL_SH" "$@" & CHILD=$!
-trap 'rc=$?; _killtree "$CHILD"; rm -rf -- "$WORK"; exit "$rc"' INT TERM
 wait "$CHILD"; rc=$?
 rm -rf -- "$WORK"
 exit $rc

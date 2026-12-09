@@ -127,6 +127,11 @@
   schema column errors as missing tables. `/login` remains usable as the recovery
   path on an unmigrated PostgreSQL instance instead of failing with
   `InFailedSqlTransaction`.
+- Hardened the self-extracting Linux installer against an interruption race:
+  cleanup/trap handling is now armed before payload extraction and installer
+  child startup, and tolerates a signal arriving before the child PID exists.
+  A Ctrl-C/TERM landing in that narrow startup window can no longer leave the
+  wrapper waiting for the full installer lifetime without cleanup.
 - Corrected the SAML flow verification data to use the product's canonical
   32-character hexadecimal provider IDs; PostgreSQL's enforcing `varchar(32)`
   contract exposed that the tests were creating non-canonical hyphenated UUID
