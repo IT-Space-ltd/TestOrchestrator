@@ -3534,7 +3534,7 @@ def _node_parallel_workers(node_kind: str, rc) -> int:
         workers = int(rc.get("parallel") or 0)
     else:
         workers = 0
-    if node_kind == "cypress" and workers:
+    if node_kind == "cypress" and workers > 1:
         raise DispatchError(
             "parallel is not supported for cypress — use spec "
             "partitioning (unit run) instead")
@@ -3562,6 +3562,9 @@ def _node_project_test_root(rc, st) -> str:
                 _it, "framework_project_id", ""):
             _fp = db.session.get(_FP, _it.framework_project_id)
     if _fp is not None:
+        fp_root = (_fp.project_root or "").strip("/")
+        if fp_root:
+            return fp_root
         _roots = [str(r).strip("/") for r in (_fp.test_roots() or [])]
         fp_root = next((r for r in _roots if r and r != "."), "")
     return fp_root
@@ -3972,10 +3975,12 @@ def _gtest_driver_script(rc, g, runs) -> str:
 
 
 def _gtest_ssh_spec(ex: Execution, runner: Runner,
-                    runtime: RuntimeConnection, script: str):
+                    runtime: RuntimeConnection, script: str,
+                    project_root: str = ""):
     buildbot_cfg.materialize_ssh_key(runner)
-    extra = {"exec_subdir": "src",
-             "report_rel": "proj/src/Reports"}
+    subdir = "src" + ("/" + project_root if project_root else "")
+    extra = {"exec_subdir": subdir,
+             "report_rel": "proj/" + subdir + REPORTS}
     spec_file = buildbot_cfg.write_ssh_run_spec(
         ex, runner, runtime, ["-c", script],
         executable="sh", extra=extra)
@@ -3988,7 +3993,8 @@ def _gtest_ssh_spec(ex: Execution, runner: Runner,
         spec_file=str(spec_file))
 
 
-def _gtest_windows_spec(ex: Execution, py: str, rc, g, runs):
+def _gtest_windows_spec(ex: Execution, py: str, rc, g, runs,
+                        project_root: str = ""):
     # Windows PB: staged Python driver — subprocess argv
     # lists, no cmd quoting, Job-object kill semantics via
     # posix=False.
@@ -4003,28 +4009,35 @@ def _gtest_windows_spec(ex: Execution, py: str, rc, g, runs):
         fail_if_no_test=bool(g.get("fail_if_no_test", True)),
         posix=False)
     return buildbot_cfg.node_exec_spec(
-        ex, py, [".to_gtest_run.py", manifest], posix=False)
+        ex, py, [".to_gtest_run.py", manifest], posix=False,
+        workdir=BUILD_SRC + ("/" + project_root if project_root else ""))
 
 
 def _gtest_local_spec(ex: Execution, py: str, rc, g, runs,
-                      script: str, win: bool):
+                      script: str, win: bool,
+                      project_root: str = ""):
     if win:
-        spec = _gtest_windows_spec(ex, py, rc, g, runs)
+        spec = _gtest_windows_spec(ex, py, rc, g, runs,
+                                   project_root)
     else:
         spec = buildbot_cfg.node_exec_spec(
-            ex, "sh", ["-c", script], posix=True)
+            ex, "sh", ["-c", script], posix=True,
+            workdir=BUILD_SRC + ("/" + project_root if project_root else ""))
     _write_local_run_spec(ex, spec)
     return spec
 
 
 def _gtest_exec_spec(ex: Execution, runner: Runner,
                      runtime: RuntimeConnection, py: str, rc, g,
-                     runs, script: str, win: bool):
+                     runs, script: str, win: bool,
+                     project_root: str = ""):
     # Driver runs inline as `sh -c <script>` — no file staged
     # into the checkout; the spec argv carries the whole driver.
     if runner.target_type == "ssh":
-        return _gtest_ssh_spec(ex, runner, runtime, script)
-    return _gtest_local_spec(ex, py, rc, g, runs, script, win)
+        return _gtest_ssh_spec(ex, runner, runtime, script,
+                               project_root)
+    return _gtest_local_spec(ex, py, rc, g, runs, script, win,
+                             project_root)
 
 
 def _submit_gtest_buildbot(ctx) -> None:
@@ -4051,8 +4064,10 @@ def _submit_gtest_buildbot(ctx) -> None:
         _submit_gtest_collection(ctx, py, win, g)
         return
     script = _gtest_driver_script(rc, g, runs)
+    project_root = _fp_project_root(rc, ctx.st)
     spec = _gtest_exec_spec(
-        ex, runner, runtime, py, rc, g, runs, script, win)
+        ex, runner, runtime, py, rc, g, runs, script, win,
+        project_root)
     builder = buildbot_cfg.builder_for(runner, ctx.slot)
     _submit_buildbot_spec(ctx, spec, builder, " (gtest)")
 

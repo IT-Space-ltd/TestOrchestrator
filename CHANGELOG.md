@@ -105,6 +105,13 @@
   semantics.
 
 ### Fixed
+- Corrected framework monorepo execution during installed acceptance:
+  Node framework dispatch now honors the documented FrameworkProject
+  `project_root` when selecting the npm-ci/working directory (while keeping
+  the legacy first-test-root fallback), Cypress `force sequential` is treated
+  as serial rather than rejected as parallelism, and gTest local/SSH/Windows
+  execution now runs from the framework project root so executables in
+  `project_root/build` are found instead of being sought at the checkout root.
 - Corrected Linux installer in-place upgrade/re-run ordering: managed
   testorchestrator services are stopped before the HTTPS-port preflight, so
   the service belonging to the installation being upgraded no longer makes

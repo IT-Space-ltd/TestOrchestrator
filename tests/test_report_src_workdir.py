@@ -26,7 +26,7 @@ def test_report_src_follows_workdir():
 
 def test_node_subdir_workdir_dispatch(app, monkeypatch, tmp_path):
     """D-NODE-SUBDIR-WORKDIR: for a framework project rooted in a repo
-    subdirectory (fp.test_roots=['jest']), the exec workdir must follow
+    subdirectory (fp.project_root='jest'), the exec workdir must follow
     the project root, the spec path must be rebased, and the lockfile
     check must resolve inside the project dir — not the repo root."""
     import json
@@ -63,7 +63,7 @@ def test_node_subdir_workdir_dispatch(app, monkeypatch, tmp_path):
         fp = FrameworkProject(project_id=p.id, binding_id=b.id,
                               framework="jest", name="jest",
                               discovery_status="ok", discovered_sha="abc")
-        fp.test_roots_json = json.dumps(["jest"])
+        fp.project_root = "jest"
         db.session.add(fp)
         db.session.flush()
         rt = RuntimeConnection(
