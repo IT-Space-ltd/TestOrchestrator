@@ -4035,9 +4035,10 @@ def _gtest_windows_spec(ex: Execution, py: str, rc, g, runs,
         run_disabled=bool(g.get("run_disabled")),
         fail_if_no_test=bool(g.get("fail_if_no_test", True)),
         posix=False)
+    workdir = BUILD_SRC + ("/" + project_root if project_root else "")
+    driver = posixpath.relpath(BUILD_SRC + "/.to_gtest_run.py", workdir)
     return buildbot_cfg.node_exec_spec(
-        ex, py, [".to_gtest_run.py", manifest], posix=False,
-        workdir=BUILD_SRC + ("/" + project_root if project_root else ""))
+        ex, py, [driver, manifest], posix=False, workdir=workdir)
 
 
 def _gtest_local_spec(ex: Execution, py: str, rc, g, runs,

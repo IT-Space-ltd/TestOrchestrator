@@ -1570,6 +1570,38 @@ def test_node_native_collect_uses_configured_toolchain_siblings():
     assert npm == "/opt/tc/bin/npm"
 
 
+def test_gtest_windows_driver_rebased_to_project_root(app, monkeypatch,
+                                                      tmp_path):
+    """Regression: the staged Windows gtest driver lives at the source
+    root. In a monorepo it must be referenced relative to the project-root
+    cwd, otherwise Windows executions fail before the binary starts."""
+    stub = _BBProbe()
+    with app.app_context():
+        monkeypatch.setattr(buildbot_cfg, "home", lambda: tmp_path)
+        _rid, rtid, diid = _fp_env(app, monkeypatch, stub, "gtest",
+                                   "gtest", "build/to_gtest.exe",
+                                   tmp_path)
+        di = db.session.get(DiscoveredItem, diid)
+        runner = db.session.get(Runner, di.project.runners[0].id) if False else None
+        # _fp_env uses a local runner; make it explicitly Windows so the
+        # staged-Python-driver branch is exercised.
+        rt = db.session.get(RuntimeConnection, rtid)
+        rt.runner.os_arch = "windows/amd64"
+        db.session.commit()
+        ex = d.create_execution(
+            "u", None, binding=db.session.get(GitBinding, di.binding_id),
+            run_config={"runtime_id": rtid,
+                        "framework": "gtest",
+                        "fp_id": di.framework_project_id,
+                        "gtest": {"executables": ["build/to_gtest*.exe"]}},
+            source_item=di)
+        d._handle_event(_event_for(ex))
+        assert len(stub.submits) == 1
+        spec = _decode_spec(stub.submits[0][2] or {})
+        assert spec["exec_workdir"] == "build/src/gtest"
+        assert spec["args"][0] == "../.to_gtest_run.py"
+
+
 def test_gtest_native_collect_rebased_to_project_root(app, monkeypatch,
                                                       tmp_path):
     """Regression: gtest executable patterns are project-root-relative.

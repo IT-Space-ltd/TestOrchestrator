@@ -105,6 +105,13 @@
   semantics.
 
 ### Fixed
+- Corrected Windows GoogleTest execution in monorepo framework projects:
+  the staged Python run driver is now referenced relative to the framework
+  project working directory instead of being invoked as if it were inside
+  that directory. Previously a Windows worker running a project such as
+  `gtest/` failed before the test binary started with
+  `.to_gtest_run.py` not found; regression coverage now pins the
+  `../.to_gtest_run.py` source-root reference.
 - Corrected native framework collection across monorepo and agentless-SSH
   layouts: Node native collection now executes the collector with the node
   binary sibling of the configured npx (while dependency preparation uses
