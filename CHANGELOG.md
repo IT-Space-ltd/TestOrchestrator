@@ -124,6 +124,10 @@
   paths are normalized to framework-project-relative portable paths before
   inventory reconciliation, preventing duplicate native rows that could not
   match statically discovered tests.
+- Corrected native-collection outcome honesty: a collect.json lacking
+  authoritative completion evidence still preserves inventory but now marks
+  the collection operation incomplete with an explicit untrusted-result
+  reason instead of presenting the partial collection as passed.
 - Corrected framework monorepo execution during installed acceptance:
   Node framework dispatch now honors the documented FrameworkProject
   `project_root` when selecting the npm-ci/working directory (while keeping

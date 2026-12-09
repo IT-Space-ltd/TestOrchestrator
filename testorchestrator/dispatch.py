@@ -2591,6 +2591,10 @@ def _ingest_native_collection(ex: Execution, report_dir: Path,
     if out.get("error"):
         ex.error_text = (
             "collection ingest failed: " + out["error"])[:512]
+    elif out.get("untrusted"):
+        ex.error_text = (
+            "collection result not trustworthy — inventory preserved, "
+            "re-run collection")[:512]
 
 
 def _insert_collected_artifact(ex: Execution, item) -> bool:

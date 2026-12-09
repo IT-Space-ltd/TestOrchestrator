@@ -345,6 +345,7 @@ def test_native_collect_outcome_reflects_operation(app, monkeypatch,
     stub.br_state["7"] = {"complete": True, "results": 0, "claimed": True}
     stub.br_state["8"] = {"complete": True, "results": 0, "claimed": True}
     stub.br_state["9"] = {"complete": True, "results": 0, "claimed": True}
+    stub.br_state["10"] = {"complete": True, "results": 0, "claimed": True}
     with app.app_context():
         monkeypatch.setattr(buildbot_cfg, "home", lambda: tmp_path)
         rid, rtid, diid = _env(app, monkeypatch, stub)
@@ -377,7 +378,7 @@ def test_native_collect_outcome_reflects_operation(app, monkeypatch,
         src = buildbot_cfg.artifacts_dir() / ex.id
         src.mkdir(parents=True)
         (src / "collect.json").write_text(_json.dumps({
-            "framework": fp.framework, "items": [
+            "framework": fp.framework, "complete": True, "items": [
                 {"kind": "test", "path": di.path, "name": "t1",
                  "node_id": di.path + "::t1", "granularity": "test",
                  "tags": []}], "warnings": []}))
@@ -393,7 +394,7 @@ def test_native_collect_outcome_reflects_operation(app, monkeypatch,
         nested = src3 / "proj" / "src" / "jest" / "Reports"
         nested.mkdir(parents=True)
         (nested / "collect.json").write_text(_json.dumps({
-            "framework": fp.framework, "items": [
+            "framework": fp.framework, "complete": True, "items": [
                 {"kind": "test", "path": di.path, "name": "t1",
                  "node_id": di.path + "::t1", "granularity": "test",
                  "tags": []}], "warnings": []}))
@@ -411,6 +412,50 @@ def test_native_collect_outcome_reflects_operation(app, monkeypatch,
         assert ex3.state == ExecutionState.COMPLETED, ex3.error_text
         assert ex3.outcome == Outcome.PASSED, ex3.error_text
         assert not ex3.error_text
+
+
+def test_native_collect_untrusted_inventory_is_not_passed(
+        app, monkeypatch, tmp_path):
+    """A collect document without authoritative completion evidence
+    preserves inventory but must not be presented as a passed collection
+    operation; partial collection is honest INCOMPLETE evidence."""
+    import json as _json
+    stub = _BBProbe()
+    stub.br_state["11"] = {"complete": True, "results": 0,
+                           "claimed": True}
+    with app.app_context():
+        monkeypatch.setattr(buildbot_cfg, "home", lambda: tmp_path)
+        rid, rtid, diid = _env(app, monkeypatch, stub)
+        from testorchestrator.execution import (FrameworkProject,
+                                                GitBinding)
+        di = db.session.get(DiscoveredItem, diid)
+        fp = FrameworkProject(project_id=di.project_id,
+                              binding_id=di.binding_id,
+                              framework="pytest", name="pytest",
+                              discovery_status="ok")
+        fp.test_roots_json = '["."]'
+        db.session.add(fp)
+        db.session.flush()
+        bnd = db.session.get(GitBinding, di.binding_id)
+        ex = d.create_execution(
+            "u", None, binding=bnd,
+            run_config={"runtime_id": rtid, "native_collect": True,
+                        "fp_id": fp.id, "collect_roots": ["."]})
+        ex.state = ExecutionState.DISPATCHED
+        ex.dispatch_id = "bb:11"
+        ex.runner_id = rid
+        ex.runtime_id = rtid
+        db.session.commit()
+        src = buildbot_cfg.artifacts_dir() / ex.id
+        src.mkdir(parents=True)
+        (src / "collect.json").write_text(_json.dumps({
+            "framework": fp.framework, "complete": False, "items": [],
+            "warnings": ["collection interrupted"]}))
+        d.reconcile_buildbot_runs()
+        db.session.refresh(ex)
+        assert ex.state == ExecutionState.COMPLETED
+        assert ex.outcome == Outcome.INCOMPLETE
+        assert "not trustworthy" in (ex.error_text or "")
 
 
 def test_kre_buildbot_failure_classifies_license(
