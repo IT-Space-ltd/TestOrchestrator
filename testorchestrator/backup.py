@@ -46,6 +46,8 @@ from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 from .extensions import db
 
+SECRET_KEY = 'secret.key'
+
 FORMAT_VERSION = 1
 MAGIC = b"TOBK"
 MAX_ARCHIVE_BYTES = 8 * 1024 * 1024   # aligned with MAX_CONTENT_LENGTH
@@ -92,7 +94,7 @@ def _config_models():
     ]
 
 
-ALLOWED_FILES = ("secret.key",)
+ALLOWED_FILES = (SECRET_KEY,)
 
 EXCLUDED = [
     ("executions/test_results/artifacts",
@@ -184,8 +186,8 @@ def _payload(app) -> dict:
     key_path = _fernet_key_path(app)
     if key_path.exists():
         raw = key_path.read_bytes()
-        files["secret.key"] = base64.b64encode(raw).decode()
-        manifest_files["secret.key"] = hashlib.sha256(raw).hexdigest()
+        files[SECRET_KEY] = base64.b64encode(raw).decode()
+        manifest_files[SECRET_KEY] = hashlib.sha256(raw).hexdigest()
     return {
         "manifest": {
             "format_version": FORMAT_VERSION,
@@ -534,7 +536,7 @@ def apply_restore(app, payload: dict, mode: str,
         raise
 
     # secret.key last — only after the DB commit succeeded.
-    key_b64 = payload.get("files", {}).get("secret.key")
+    key_b64 = payload.get("files", {}).get(SECRET_KEY)
     if key_b64:
         kp = _fernet_key_path(app)
         fd = os.open(kp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

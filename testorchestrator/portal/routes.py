@@ -43,6 +43,28 @@ from .forms import (BindingForm, FrameworkProjectForm, PlainForm,
                     ProjectForm, ScheduleForm, SuiteForm,
                     reject_url_password)
 
+PORTAL_EDIT_REPORT_DEFINITION = 'portal.edit_report_definition'
+PORTAL_FRAMEWORK_PROJECT_HTML = 'portal/framework_project.html'
+INVALID_REPORT_CHART_DATA = 'Invalid report chart data'
+PORTAL_COLLECTION_DETAIL = 'portal.collection_detail'
+PORTAL_DISCOVERED_DETAIL = 'portal.discovered_detail'
+REPORT_DEFINITION_EXPORT = 'report_definition.export'
+PORTAL_EXECUTION_DETAIL = 'portal.execution_detail'
+PORTAL_SUITE_EDIT_HTML = 'portal/suite_edit.html'
+PORTAL_PROJECT_DETAIL = 'portal.project_detail'
+PORTAL_RELEASE_DETAIL = 'portal.release_detail'
+PORTAL_SUITE_DETAIL = 'portal.suite_detail'
+PORTAL_AUTHOR_ITEM = 'portal.author_item'
+PORTAL_FP_DETAIL = 'portal.fp_detail'
+APPLICATION_ZIP = 'application/zip'
+PORTAL_REPORTS = 'portal.reports'
+REPORT_EXPORT = 'report.export'
+TEXT_PLAIN = 'text/plain'
+TEXT_HTML = 'text/html'
+TEXT_CSV = 'text/csv'
+PLAN = 'plan:'
+REPO = 'repo:'
+
 EDIT_ROLES = (Role.ADMIN, Role.TEST_MANAGER)
 RUN_ROLES = (Role.ADMIN, Role.TEST_MANAGER, Role.TESTER)
 
@@ -340,14 +362,14 @@ def reports():
                 candidate, current_user):
             active_definition = candidate
     if request.args.get("format") == "csv":
-        record_audit(current_user.username, "report.export",
+        record_audit(current_user.username, REPORT_EXPORT,
                      f"{report_type}-csv rows={len(report['rows'])} "
                      f"total={report['total']}")
         if active_definition is not None:
             record_audit(current_user.username,
-                         "report_definition.export", active_definition.id)
+                         REPORT_DEFINITION_EXPORT, active_definition.id)
         return Response(
-            csv_body, mimetype="text/csv",
+            csv_body, mimetype=TEXT_CSV,
             headers={"Content-Disposition":
                      f"attachment; filename={csv_name}"})
     comparison_rows_a = [{"key": k, "value": v}
@@ -455,7 +477,7 @@ def _export_dependency_guard(import_error, fmt):
     """Missing export dependencies are a deployment/incomplete-install
     condition, never an opaque 500: audit honestly and return a clean 503
     with an actionable message."""
-    record_audit(current_user.username, "report.export",
+    record_audit(current_user.username, REPORT_EXPORT,
                  f"{fmt} unavailable: missing dependency {import_error}")
     abort(503, description=(
         f"{fmt.upper()} export is unavailable because an export dependency "
@@ -467,11 +489,11 @@ def _export_dependency_guard(import_error, fmt):
 def _export_resource_failure(report_type, output_format, exc):
     """Missing/corrupt packaged export resources are operational failures,
     not generic Flask HTML 500s and not misleading chart-data errors."""
-    record_audit(current_user.username, "report.export",
+    record_audit(current_user.username, REPORT_EXPORT,
                  f"{report_type}-{output_format} export resource failure: {exc}")
     abort(Response(
         "Report export generation failed; no partial export was generated. "
-        f"Cause: {exc}\n", status=500, mimetype="text/plain"))
+        f"Cause: {exc}\n", status=500, mimetype=TEXT_PLAIN))
 
 
 def _server_rendered_chart_images(figs, report_type, output_format):
@@ -485,11 +507,11 @@ def _server_rendered_chart_images(figs, report_type, output_format):
         from ..reporting.chart_render import render_plotly_pngs
         return render_plotly_pngs(figs)
     except RuntimeError as exc:
-        record_audit(current_user.username, "report.export",
+        record_audit(current_user.username, REPORT_EXPORT,
                      f"{report_type}-{output_format} chart rendering failed: {exc}")
         abort(Response(
             "Report chart rendering failed; no chartless export was generated. "
-            f"Cause: {exc}\n", status=500, mimetype="text/plain"))
+            f"Cause: {exc}\n", status=500, mimetype=TEXT_PLAIN))
 
 
 def _chart_no_data_note(figs, expected_charts):
@@ -541,15 +563,15 @@ def export_report_pdf():
     except ExportResourceError as exc:
         _export_resource_failure(report_type, "pdf", exc)
     except ValueError as exc:
-        record_audit(current_user.username, "report.export",
+        record_audit(current_user.username, REPORT_EXPORT,
                      f"{report_type}-pdf invalid chart data: {exc}")
-        abort(400, description="Invalid report chart data")
-    record_audit(current_user.username, "report.export",
+        abort(400, description=INVALID_REPORT_CHART_DATA)
+    record_audit(current_user.username, REPORT_EXPORT,
                  f"{report_type}-pdf rows={len(report['rows'])} "
                  f"total={report['total']} charts={len(export_meta['charts'])}")
     if active_definition is not None:
         record_audit(current_user.username,
-                     "report_definition.export", active_definition.id)
+                     REPORT_DEFINITION_EXPORT, active_definition.id)
     filename = f"testorchestrator-{report_type}-report.pdf"
     return send_file(io.BytesIO(pdf_bytes), mimetype="application/pdf",
                      as_attachment=True, download_name=filename)
@@ -596,15 +618,15 @@ def export_report_docx():
     except ExportResourceError as exc:
         _export_resource_failure(report_type, "docx", exc)
     except ValueError as exc:
-        record_audit(current_user.username, "report.export",
+        record_audit(current_user.username, REPORT_EXPORT,
                      f"{report_type}-docx invalid chart data: {exc}")
-        abort(400, description="Invalid report chart data")
-    record_audit(current_user.username, "report.export",
+        abort(400, description=INVALID_REPORT_CHART_DATA)
+    record_audit(current_user.username, REPORT_EXPORT,
                  f"{report_type}-docx rows={len(report['rows'])} "
                  f"total={report['total']} charts={len(export_meta['charts'])}")
     if active_definition is not None:
         record_audit(current_user.username,
-                     "report_definition.export", active_definition.id)
+                     REPORT_DEFINITION_EXPORT, active_definition.id)
     filename = f"testorchestrator-{report_type}-report.docx"
     return send_file(
         io.BytesIO(docx_bytes),
@@ -650,16 +672,16 @@ def export_report_xlsx():
     except ExportResourceError as exc:
         _export_resource_failure(report_type, "xlsx", exc)
     except ValueError as exc:
-        record_audit(current_user.username, "report.export",
+        record_audit(current_user.username, REPORT_EXPORT,
                      f"{report_type}-xlsx invalid chart data: {exc}")
-        abort(400, description="Invalid report chart data")
-    record_audit(current_user.username, "report.export",
+        abort(400, description=INVALID_REPORT_CHART_DATA)
+    record_audit(current_user.username, REPORT_EXPORT,
                  f"{report_type}-xlsx rows={len(report['rows'])} "
                  f"total={report['total']} native_charts={export_meta['native_charts']} "
                  f"chart_images={export_meta['embedded_chart_images']}")
     if active_definition is not None:
         record_audit(current_user.username,
-                     "report_definition.export", active_definition.id)
+                     REPORT_DEFINITION_EXPORT, active_definition.id)
     filename = f"testorchestrator-{report_type}-report.xlsx"
     return send_file(
         io.BytesIO(xlsx_bytes),
@@ -861,17 +883,17 @@ def save_report_definition():
     scope = (request.form.get("scope") or "private").strip()
     if not name:
         flash("Report definition name is required.", "error")
-        return redirect(url_for("portal.reports"))
+        return redirect(url_for(PORTAL_REPORTS))
     if scope not in ("private", "shared"):
         abort(400)
     if ReportDefinition.query.filter_by(
             owner_username=current_user.username, name=name).first():
         flash("A report definition with that name already exists; use save a copy or rename it.", "error")
-        return redirect(url_for("portal.reports"))
+        return redirect(url_for(PORTAL_REPORTS))
     config, dropped, malformed = _definition_form_config()
     if malformed:
         flash("Report definition was not saved: malformed JSON configuration.", "error")
-        return redirect(url_for("portal.reports"))
+        return redirect(url_for(PORTAL_REPORTS))
     report_type = config["report_type"]
     definition = ReportDefinition(owner_username=current_user.username,
                                   name=name)
@@ -890,7 +912,7 @@ def save_report_definition():
         flash("Some unsupported saved filters were dropped: " +
               ", ".join(dropped[:8]), "warning")
     flash(f"Saved report definition '{name}'.", "success")
-    return redirect(url_for("portal.reports"))
+    return redirect(url_for(PORTAL_REPORTS))
 
 
 @portal_bp.route("/reports/definitions/<definition_id>/apply")
@@ -905,7 +927,7 @@ def apply_report_definition(definition_id):
     if dropped:
         flash("Some saved filters were dropped because they are unsupported: "
               + ", ".join(dropped[:8]), "warning")
-    return redirect(url_for("portal.reports") + "?" +
+    return redirect(url_for(PORTAL_REPORTS) + "?" +
                     _definition_query_string(definition))
 
 
@@ -925,7 +947,7 @@ def update_report_definition(definition_id):
     config, dropped, malformed = _definition_form_config()
     if malformed:
         flash("Report definition was not updated: malformed JSON configuration.", "error")
-        return redirect(url_for("portal.reports"))
+        return redirect(url_for(PORTAL_REPORTS))
     definition.report_type = config["report_type"]
     definition.config_json = json.dumps(config, sort_keys=True)
     db.session.commit()
@@ -935,7 +957,7 @@ def update_report_definition(definition_id):
         flash("Some unsupported saved filters were dropped: " +
               ", ".join(dropped[:8]), "warning")
     flash(f"Updated report definition '{definition.name}'.", "success")
-    return redirect(url_for("portal.reports") + "?" +
+    return redirect(url_for(PORTAL_REPORTS) + "?" +
                     _definition_query_string(definition))
 
 
@@ -957,7 +979,7 @@ def edit_report_definition(definition_id):
         scope = (request.form.get("scope") or "private").strip()
         if not name:
             flash("Report definition name is required.", "error")
-            return redirect(url_for("portal.edit_report_definition",
+            return redirect(url_for(PORTAL_EDIT_REPORT_DEFINITION,
                                   definition_id=definition.id))
         if scope not in ("private", "shared"):
             abort(400)
@@ -965,7 +987,7 @@ def edit_report_definition(definition_id):
             owner_username=definition.owner_username, name=name).first()
         if existing is not None and existing.id != definition.id:
             flash("The owner already has a report definition with that name.", "error")
-            return redirect(url_for("portal.edit_report_definition",
+            return redirect(url_for(PORTAL_EDIT_REPORT_DEFINITION,
                                   definition_id=definition.id))
         was_shared = definition.scope == "shared"
         definition.name = name
@@ -978,7 +1000,7 @@ def edit_report_definition(definition_id):
         record_audit(current_user.username, "report_definition.edited",
                      definition.id)
         flash("Report definition updated.", "success")
-        return redirect(url_for("portal.reports"))
+        return redirect(url_for(PORTAL_REPORTS))
     links = ReportShareLink.query.filter_by(definition_id=definition.id).order_by(
         ReportShareLink.created_at.desc()).all()
     schedules = ReportSchedule.query.filter_by(definition_id=definition.id).order_by(
@@ -1027,7 +1049,7 @@ def create_report_share_link(definition_id):
     flash("Share link (shown once): " +
           url_for("portal.open_report_share_link", token=token,
                   _external=True), "success")
-    return redirect(url_for("portal.edit_report_definition",
+    return redirect(url_for(PORTAL_EDIT_REPORT_DEFINITION,
                             definition_id=definition.id))
 
 
@@ -1059,7 +1081,7 @@ def open_report_share_link(token):
     db.session.commit()
     record_audit(current_user.username, "report_share_link.accessed",
                  f"{link.id} definition={definition.id}")
-    return redirect(url_for("portal.reports") + "?" +
+    return redirect(url_for(PORTAL_REPORTS) + "?" +
                     _definition_query_string(definition))
 
 
@@ -1080,7 +1102,7 @@ def revoke_report_share_link(link_id):
         db.session.commit()
     record_audit(current_user.username, "report_share_link.revoked", link.id)
     flash("Share link revoked.", "info")
-    return redirect(url_for("portal.edit_report_definition",
+    return redirect(url_for(PORTAL_EDIT_REPORT_DEFINITION,
                             definition_id=definition.id))
 
 
@@ -1108,7 +1130,7 @@ def create_report_schedule(definition_id):
     db.session.add(sched); db.session.commit()
     record_audit(current_user.username, "report_schedule.created", sched.id)
     flash(f"{output_format.upper()} report schedule created.", "success")
-    return redirect(url_for("portal.edit_report_definition", definition_id=definition.id))
+    return redirect(url_for(PORTAL_EDIT_REPORT_DEFINITION, definition_id=definition.id))
 
 
 @portal_bp.route("/reports/schedules/<schedule_id>/delete", methods=["POST"])
@@ -1132,7 +1154,7 @@ def delete_report_schedule(schedule_id):
         db.session.delete(run)
     db.session.delete(sched); db.session.commit()
     record_audit(current_user.username, "report_schedule.deleted", schedule_id)
-    return redirect(url_for("portal.edit_report_definition", definition_id=did))
+    return redirect(url_for(PORTAL_EDIT_REPORT_DEFINITION, definition_id=did))
 
 
 @portal_bp.route("/reports/runs/<run_id>/download")
@@ -1147,7 +1169,7 @@ def download_report_run(run_id):
               f"({run.error_text or 'retention limit'}). The run record is "
               "kept for audit; generate a new report from the schedule if "
               "you need the data again.", "error")
-        return redirect(url_for("portal.edit_report_definition",
+        return redirect(url_for(PORTAL_EDIT_REPORT_DEFINITION,
                                 definition_id=run.definition_id))
     if run.status != "complete":
         abort(404)
@@ -1157,7 +1179,7 @@ def download_report_run(run_id):
         flash("The generated file is missing on disk although the run is "
               "marked complete — this should not happen; the incident was "
               "not generated by retention pruning.", "error")
-        return redirect(url_for("portal.edit_report_definition",
+        return redirect(url_for(PORTAL_EDIT_REPORT_DEFINITION,
                                 definition_id=run.definition_id))
     record_audit(current_user.username, "report_schedule.downloaded", run.id)
     suffix = path.suffix.lower()
@@ -1166,7 +1188,7 @@ def download_report_run(run_id):
         ".pdf": "application/pdf",
         ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     }
-    mimetype = mimetypes.get(suffix, "text/csv")
+    mimetype = mimetypes.get(suffix, TEXT_CSV)
     return send_file(path, mimetype=mimetype, as_attachment=True,
                      download_name=f"scheduled-report-{run.id[:8]}{suffix or '.csv'}")
 
@@ -1192,7 +1214,7 @@ def duplicate_report_definition(definition_id):
     record_audit(current_user.username, "report_definition.created",
                  f"{copy.id} duplicate_of={source.id}")
     flash(f"Saved a private copy '{copy.name}'.", "success")
-    return redirect(url_for("portal.reports"))
+    return redirect(url_for(PORTAL_REPORTS))
 
 
 @portal_bp.route("/reports/definitions/<definition_id>/delete", methods=["POST"])
@@ -1218,7 +1240,7 @@ def delete_report_definition(definition_id):
     db.session.commit()
     record_audit(current_user.username, "report_definition.deleted", rid)
     flash("Report definition deleted.", "info")
-    return redirect(url_for("portal.reports"))
+    return redirect(url_for(PORTAL_REPORTS))
 
 
 @portal_bp.route("/reports/filters/save", methods=["POST"])
@@ -1229,7 +1251,7 @@ def save_report_filter():
     name = (request.form.get("filter_name") or "").strip()[:128]
     if not name:
         flash("Saved filter name is required.", "error")
-        return redirect(url_for("portal.reports"))
+        return redirect(url_for(PORTAL_REPORTS))
     try:
         raw = json.loads(request.form.get("filters_json") or "{}")
     except (TypeError, ValueError):
@@ -1237,7 +1259,7 @@ def save_report_filter():
     clean = _clean_report_filters(raw)
     if not clean:
         flash("No active filters to save.", "error")
-        return redirect(url_for("portal.reports"))
+        return redirect(url_for(PORTAL_REPORTS))
     saved = SavedReportFilter.query.filter_by(
         username=current_user.username, name=name).first()
     if saved is None:
@@ -1247,7 +1269,7 @@ def save_report_filter():
     db.session.commit()
     record_audit(current_user.username, "report_filter.saved", name)
     flash(f"Saved filter '{name}'.", "success")
-    return redirect(url_for("portal.reports", **clean))
+    return redirect(url_for(PORTAL_REPORTS, **clean))
 
 
 @portal_bp.route("/reports/filters/<filter_id>/apply")
@@ -1256,7 +1278,7 @@ def apply_report_filter(filter_id):
     saved = db.session.get(SavedReportFilter, filter_id)
     if saved is None or saved.username != current_user.username:
         abort(404)
-    return redirect(url_for("portal.reports",
+    return redirect(url_for(PORTAL_REPORTS,
                             **_clean_report_filters(saved.filters())))
 
 
@@ -1273,7 +1295,7 @@ def delete_report_filter(filter_id):
     db.session.commit()
     record_audit(current_user.username, "report_filter.deleted", name)
     flash(f"Deleted saved filter '{name}'.", "success")
-    return redirect(url_for("portal.reports"))
+    return redirect(url_for(PORTAL_REPORTS))
 
 
 # ---------- projects ----------
@@ -1455,7 +1477,7 @@ def project_detail(project_id):
                 cnt[k] = cnt.get(k, 0) + 1
         suite_exec[s.id] = {"ex": ex, "cnt": cnt}
     repo_targets = [
-        {"v": f"repo:{d.id}",
+        {"v": f"REPO{d.id}",
          "l": f"{d.name or d.path.split('/')[-1].rsplit('.', 1)[0]} "
              f"({d.kind}) · {bind_names.get(d.binding_id, '?')} · "
              f"{d.path}",
@@ -1468,11 +1490,11 @@ def project_detail(project_id):
         for d in repo_defs]
     from ..execution import Plan as _Plan
     schedule_form.target_id.choices = (
-        [(f"repo:{d.id}", f"{bind_names.get(d.binding_id, '?')} · "
+        [(f"REPO{d.id}", f"{bind_names.get(d.binding_id, '?')} · "
           f"{d.kind} · {d.path}") for d in repo_defs] +
         [(f"app:{s.id}", f"app-side suite · {s.name}")
          for s in project.suites] +
-        [(f"plan:{pl.id}", f"plan · {pl.name}")
+        [(f"PLAN{pl.id}", f"plan · {pl.name}")
          for pl in _Plan.query.filter_by(project_id=project.id).all()])
     schedule_form.framework.choices = _schedule_fw_choices(project)
     from ..execution import Runner, RuntimeConnection
@@ -1676,7 +1698,7 @@ def save_project_access(project_id):
         flash(f"Access updated ({len(changes)} change(s)).", "info")
     else:
         flash("No changes.", "info")
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                             project_id=project.id, tab="access"))
 
 
@@ -1852,7 +1874,7 @@ def project_analytics(project_id):
         w.writeheader()
         for r in rows:
             w.writerow({**r, "tz": zone})
-        return Response(buf.getvalue(), mimetype="text/csv",
+        return Response(buf.getvalue(), mimetype=TEXT_CSV,
                         headers={"Content-Disposition":
                                  f"attachment; filename={name}.csv"})
     return jsonify({"generated_at": adv["data"]["generated_at"],
@@ -1884,7 +1906,7 @@ def create_binding(project_id):
         url_err = reject_url_password(form.url.data.strip())
         if url_err:
             session["_bind_err"] = url_err
-            return redirect(url_for("portal.project_detail",
+            return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                     project_id=project_id))
         binding = GitBinding(
             authoring_writable=form.authoring_writable.data,
@@ -1911,7 +1933,7 @@ def create_binding(project_id):
         session["_bind_rw"] = bool(request.form.get("report_writable"))
         session["_bind_err"] = "; ".join(
             e for errs in form.errors.values() for e in errs)
-    return redirect(url_for("portal.project_detail", project_id=project_id))
+    return redirect(url_for(PORTAL_PROJECT_DETAIL, project_id=project_id))
 
 
 @portal_bp.route("/bindings/<binding_id>/edit", methods=["POST"])
@@ -1927,7 +1949,7 @@ def edit_binding(binding_id):
         if url_err:
             flash(url_err, "error")
             return redirect(url_for(
-                "portal.project_detail",
+                PORTAL_PROJECT_DETAIL,
                 project_id=binding.project_id))
         binding.name = form.name.data.strip()
         binding.url = form.url.data.strip()
@@ -1940,7 +1962,7 @@ def edit_binding(binding_id):
         db.session.commit()
         record_audit(current_user.username, "binding.edited", binding.id)
         flash("Binding updated.", "info")
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                           project_id=binding.project_id))
 
 
@@ -1957,7 +1979,7 @@ def sync_binding(binding_id):
         payload_json=json.dumps({"binding_id": binding.id})))
     db.session.commit()
     record_audit(current_user.username, "binding.sync_queued", binding.id)
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                           project_id=binding.project_id))
 
 
@@ -2027,7 +2049,7 @@ def fp_new(binding_id):
             fp.project_id = binding.project_id
             res = discover(fp, binding)   # static only, not persisted
             return render_template(
-                "portal/framework_project.html", form=form,
+                PORTAL_FRAMEWORK_PROJECT_HTML, form=form,
                 binding=binding, fp=fp, preview=res, saved=False,
                 items=None, plain_form=PlainForm(),
                 can_edit=True)
@@ -2040,11 +2062,11 @@ def fp_new(binding_id):
                      "framework_project.created", fp.id)
         flash(f"Framework project {fp.name!r} saved as draft — "
               "run discovery to validate before executing.", "info")
-        return redirect(url_for("portal.fp_detail", fp_id=fp.id))
+        return redirect(url_for(PORTAL_FP_DETAIL, fp_id=fp.id))
     for errs in form.errors.values():
         for e in errs:
             flash(e, "error")
-    return render_template("portal/framework_project.html",
+    return render_template(PORTAL_FRAMEWORK_PROJECT_HTML,
                            form=form, binding=binding, fp=None,
                            preview=None, saved=False, items=None,
                            plain_form=PlainForm(), can_edit=True)
@@ -2063,7 +2085,7 @@ def fp_detail(fp_id):
         DiscoveredItem.kind, DiscoveredItem.path).all()
     form = _fp_form(fp)
     return render_template(
-        "portal/framework_project.html", form=form, binding=binding,
+        PORTAL_FRAMEWORK_PROJECT_HTML, form=form, binding=binding,
         fp=fp, preview=None, saved=True, items=items,
         plain_form=PlainForm(),
         can_edit=current_user.role.value in
@@ -2097,7 +2119,7 @@ def fp_edit(fp_id):
         for errs in form.errors.values():
             for e in errs:
                 flash(e, "error")
-    return redirect(url_for("portal.fp_detail", fp_id=fp.id))
+    return redirect(url_for(PORTAL_FP_DETAIL, fp_id=fp.id))
 
 
 @portal_bp.route("/framework-projects/<fp_id>/preview",
@@ -2115,7 +2137,7 @@ def fp_preview(fp_id):
     items = DiscoveredItem.query.filter_by(
         framework_project_id=fp.id).all()
     return render_template(
-        "portal/framework_project.html", form=_fp_form(fp),
+        PORTAL_FRAMEWORK_PROJECT_HTML, form=_fp_form(fp),
         binding=binding, fp=fp, preview=res, saved=True,
         items=items, plain_form=PlainForm(), can_edit=True)
 
@@ -2143,7 +2165,7 @@ def fp_discover(fp_id):
             msg += (" Some items need native collection on a worker "
                     "to become selectable.")
         flash(msg, "info")
-    return redirect(url_for("portal.fp_detail", fp_id=fp.id))
+    return redirect(url_for(PORTAL_FP_DETAIL, fp_id=fp.id))
 
 
 @portal_bp.route("/framework-projects/<fp_id>/collect",
@@ -2191,7 +2213,7 @@ def fp_collect(fp_id):
                     "inventory reconciles when collect.json returns.",
                     "info")
                 return redirect(url_for(
-                    "portal.execution_detail", execution_id=ex.id))
+                    PORTAL_EXECUTION_DETAIL, execution_id=ex.id))
     return render_template(
         "portal/fp_collect.html", fp=fp, binding=binding,
         runtimes=runtimes, plain_form=PlainForm())
@@ -2310,7 +2332,7 @@ def store_test(project_id):
         project.id)
     if err:
         flash(err, "error")
-        return redirect(url_for("portal.project_detail",
+        return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                 project_id=project.id, tab="storage"))
     store = ArtifactStore(
         project_id=project.id, name=name[:128], kind=kind,
@@ -2328,7 +2350,7 @@ def store_test(project_id):
            if ok else "Connection test FAILED — fix the destination "
            "or ask an administrator for access, then test again."),
           "info" if ok else "error")
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                             project_id=project.id, tab="storage"))
 
 
@@ -2352,7 +2374,7 @@ def capture_policy_update(project_id):
                  f"{project.id}: {project.capture_policy()}")
     flash("Capture policy saved — applies to NEW executions; "
           "recorded policy on past runs is unchanged.", "info")
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                             project_id=project.id, tab="storage"))
 
 
@@ -2374,7 +2396,7 @@ def retention_update(project_id):
     except ValueError as exc:
         flash(f"Retention days must be a whole number ≥ 0. {exc}",
               "error")
-        return redirect(url_for("portal.project_detail",
+        return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                 project_id=project.id, tab="storage"))
     pol = {}
     if a_days is not None:
@@ -2388,7 +2410,7 @@ def retention_update(project_id):
     flash("Retention policy saved — it applies to existing eligible "
           "records at the next cleanup run, not only new runs. "
           "Saving a policy never deletes anything by itself.", "info")
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                             project_id=project.id, tab="storage"))
 
 
@@ -2410,7 +2432,7 @@ def retention_preview(project_id):
           f"would expire; {m['executions']} execution(s) including "
           "their summaries would be deleted. Nothing has been "
           "removed.", "info")
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                             project_id=project.id, tab="storage"))
 
 
@@ -2427,7 +2449,7 @@ def retention_run(project_id):
     if datetime.now().timestamp() - when > 600:
         flash("Run the preview first — the affected scope must be "
               "shown before deletion is allowed.", "error")
-        return redirect(url_for("portal.project_detail",
+        return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                 project_id=project.id, tab="storage"))
     from .. import retention
     out = retention.sweep(project_id=project.id,
@@ -2443,7 +2465,7 @@ def retention_run(project_id):
         flash(f"Cleanup complete: {out['artifacts_expired']} artifact "
               f"file(s) expired, {out['executions_removed']} "
               "execution record(s) removed.", "info")
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                             project_id=project.id, tab="storage"))
 
 
@@ -2461,7 +2483,7 @@ def store_new(project_id):
         project.id)
     if err:
         flash(err, "error")
-        return redirect(url_for("portal.project_detail",
+        return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                 project_id=project.id, tab="storage"))
     store = ArtifactStore(
         project_id=project.id, name=name[:128], kind=kind,
@@ -2481,7 +2503,7 @@ def store_new(project_id):
     flash(f"Store {name!r} saved — probe "
           f"{'passed' if ok else 'FAILED: ' + msg}.", "info" if ok
           else "error")
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                             project_id=project.id, tab="storage"))
 
 
@@ -2510,7 +2532,7 @@ def store_probe(store_id):
     _flash_probe_steps(steps)
     flash(f"Connection test {'passed' if ok else 'FAILED'}.",
           "info" if ok else "error")
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                             project_id=store.project_id,
                             tab="storage"))
 
@@ -2533,7 +2555,7 @@ def store_edit(store_id):
     if kind != store.kind:
         flash("A destination's provider cannot be changed — create "
               "a new destination instead.", "error")
-        return redirect(url_for("portal.project_detail",
+        return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                 project_id=store.project_id,
                                 tab="storage"))
     saved_provider = (store.config().get("provider")
@@ -2541,7 +2563,7 @@ def store_edit(store_id):
                           else store.kind))
     if err:
         flash(err, "error")
-        return redirect(url_for("portal.project_detail",
+        return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                 project_id=store.project_id,
                                 tab="storage"))
     store.name = (name or store.name)[:128]
@@ -2557,7 +2579,7 @@ def store_edit(store_id):
     flash(f"Store {store.name!r} updated — run Test connection to "
           "re-verify. Changes apply to new objects; existing "
           "artifacts keep their recorded keys.", "info")
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                             project_id=store.project_id,
                             tab="storage"))
 
@@ -2577,14 +2599,14 @@ def store_toggle(store_id):
     if store.retired:
         flash("Retired destinations cannot be re-activated — create "
               "a new destination instead.", "error")
-        return redirect(url_for("portal.project_detail",
+        return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                 project_id=store.project_id,
                                 tab="storage"))
     store.active = not store.active
     db.session.commit()
     record_audit(current_user.username, "artifact_store.toggled",
                  f"{store.id} active={store.active}")
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                             project_id=store.project_id,
                             tab="storage"))
 
@@ -2622,7 +2644,7 @@ def store_delete(store_id):
                      store_id)
         flash("Destination removed — no stored artifacts referenced "
               "it.", "info")
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                             project_id=store.project_id,
                             tab="storage"))
 
@@ -2641,7 +2663,7 @@ def fp_delete(fp_id):
     db.session.commit()
     record_audit(current_user.username,
                  "framework_project.deleted", fp_id)
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                             project_id=binding.project_id,
                             tab="bindings"))
 
@@ -2705,7 +2727,7 @@ def create_suite(project_id):
                 flash("Some cases are not in the selected binding's "
                       f"source: {', '.join(bad[:3])}", "error")
                 return redirect(url_for(
-                    "portal.project_detail", project_id=project.id))
+                    PORTAL_PROJECT_DETAIL, project_id=project.id))
         suite = Suite(project_id=project.id, name=form.name.data.strip(),
                       description=form.description.data or "",
                       imported=bool(binding))
@@ -2723,7 +2745,7 @@ def create_suite(project_id):
             for k, v in form.errors.items())
         if errs:
             flash(f"Suite not created — {errs}", "error")
-    return redirect(url_for("portal.project_detail", project_id=project_id))
+    return redirect(url_for(PORTAL_PROJECT_DETAIL, project_id=project_id))
 
 
 @portal_bp.route("/projects/<project_id>/suites/new")
@@ -2735,7 +2757,7 @@ def suite_new(project_id):
     cases = (gitsync.list_test_cases(binding)
              if binding else [])
     return render_template(
-        "portal/suite_edit.html", project=project, suite=None,
+        PORTAL_SUITE_EDIT_HTML, project=project, suite=None,
         binding=binding, bindings=bindings, cases=cases, selected=[],
         suite_form=SuiteForm(), can_edit=True)
 
@@ -2761,7 +2783,7 @@ def suite_edit(suite_id):
         if c not in cases:
             cases.append(c)
     return render_template(
-        "portal/suite_edit.html", project=project, suite=suite,
+        PORTAL_SUITE_EDIT_HTML, project=project, suite=suite,
         binding=binding, bindings=bindings, cases=cases,
         selected=selected,
         suite_form=SuiteForm(), can_edit=True)
@@ -2789,7 +2811,7 @@ def save_suite(suite_id):
         if bad:
             # re-render with the user's work preserved
             return render_template(
-                "portal/suite_edit.html", project=suite.project,
+                PORTAL_SUITE_EDIT_HTML, project=suite.project,
                 suite=suite, binding=binding, bindings=bindings,
                 cases=gitsync.list_test_cases(binding),
                 selected=refs,
@@ -2799,7 +2821,7 @@ def save_suite(suite_id):
                        + ", ".join(bad[:3])))
     if not name:
         return render_template(
-            "portal/suite_edit.html", project=suite.project,
+            PORTAL_SUITE_EDIT_HTML, project=suite.project,
             suite=suite, binding=binding, bindings=bindings,
             cases=(gitsync.list_test_cases(binding)
                    if binding else []),
@@ -2820,7 +2842,7 @@ def save_suite(suite_id):
     db.session.commit()
     record_audit(current_user.username, "suite.saved", suite.id)
     flash("Suite saved.", "info")
-    return redirect(url_for("portal.suite_detail", suite_id=suite.id))
+    return redirect(url_for(PORTAL_SUITE_DETAIL, suite_id=suite.id))
 
 
 @portal_bp.route("/suites/<suite_id>")
@@ -3001,12 +3023,12 @@ def collection_new(project_id):
     except collections_svc.CollectionError as exc:
         db.session.rollback()
         flash(str(exc), "error")
-        return redirect(url_for("portal.project_detail",
+        return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                 project_id=project_id, tab="test",
                                 subtab="collections"))
     record_audit(current_user.username, "collection.created", coll.id)
     flash(f"Collection {coll.name!r} created.", "info")
-    return redirect(url_for("portal.collection_detail", coll_id=coll.id))
+    return redirect(url_for(PORTAL_COLLECTION_DETAIL, coll_id=coll.id))
 
 
 @portal_bp.route("/collections/<coll_id>")
@@ -3066,16 +3088,16 @@ def collection_run(coll_id):
     except collections_svc.CollectionError as exc:
         db.session.rollback()
         flash(str(exc), "error")
-        return redirect(url_for("portal.collection_detail",
+        return redirect(url_for(PORTAL_COLLECTION_DETAIL,
                                 coll_id=coll.id))
     except dispatch.DispatchError as exc:
         db.session.rollback()
         flash(str(exc), "error")
-        return redirect(url_for("portal.collection_detail",
+        return redirect(url_for(PORTAL_COLLECTION_DETAIL,
                                 coll_id=coll.id))
     flash(f"Collection run dispatched: {len(children)} member(s) — "
           f"members run sequentially in entry order.", "success")
-    return redirect(url_for("portal.collection_detail",
+    return redirect(url_for(PORTAL_COLLECTION_DETAIL,
                             coll_id=coll.id))
 
 
@@ -3094,7 +3116,7 @@ def collection_add_entry(coll_id):
     except collections_svc.CollectionError as exc:
         db.session.rollback()
         flash(str(exc), "error")
-    return redirect(url_for("portal.collection_detail", coll_id=coll.id))
+    return redirect(url_for(PORTAL_COLLECTION_DETAIL, coll_id=coll.id))
 
 
 @portal_bp.route("/collections/<coll_id>/entries/<entry_id>/delete",
@@ -3110,7 +3132,7 @@ def collection_remove_entry(coll_id, entry_id):
     except collections_svc.CollectionError as exc:
         db.session.rollback()
         flash(str(exc), "error")
-    return redirect(url_for("portal.collection_detail", coll_id=coll.id))
+    return redirect(url_for(PORTAL_COLLECTION_DETAIL, coll_id=coll.id))
 
 
 @portal_bp.route("/collections/<coll_id>/entries/<entry_id>/move",
@@ -3136,7 +3158,7 @@ def collection_move_entry(coll_id, entry_id):
         entries[idx].order, entries[swap].order = (
             entries[swap].order, entries[idx].order)
         db.session.commit()
-    return redirect(url_for("portal.collection_detail", coll_id=coll.id))
+    return redirect(url_for(PORTAL_COLLECTION_DETAIL, coll_id=coll.id))
 
 
 @portal_bp.route("/collections/<coll_id>/delete", methods=["POST"])
@@ -3149,7 +3171,7 @@ def collection_delete(coll_id):
     db.session.delete(coll)
     db.session.commit()
     flash("Collection deleted.", "info")
-    return redirect(url_for("portal.project_detail", project_id=pid,
+    return redirect(url_for(PORTAL_PROJECT_DETAIL, project_id=pid,
                             tab="test", subtab="collections"))
 
 
@@ -3210,12 +3232,12 @@ def run_discovered(item_id):
             trigger_origin="manual")
     except dispatch.DispatchError as exc:
         flash(str(exc), "error")
-        return redirect(url_for("portal.discovered_detail",
+        return redirect(url_for(PORTAL_DISCOVERED_DETAIL,
                               item_id=item.id))
     record_audit(current_user.username, "execution.queued", ex.id)
     flash(f"Execution {ex.id[:8]} queued for "
           f"{item.kind} {item.path!r}.", "info")
-    return redirect(url_for("portal.execution_detail", execution_id=ex.id))
+    return redirect(url_for(PORTAL_EXECUTION_DETAIL, execution_id=ex.id))
 
 
 @portal_bp.route("/discovered/<item_id>/partition", methods=["POST"])
@@ -3238,7 +3260,7 @@ def partition_discovered(item_id):
                         request.form.get("runtime_id", "").strip())
     if rt is None or not rt.enabled:
         flash("Select a runtime for the partition run.", "error")
-        return redirect(url_for("portal.discovered_detail",
+        return redirect(url_for(PORTAL_DISCOVERED_DETAIL,
                                 item_id=item.id))
     kind = rt.runtime_kind or "kre"
     try:
@@ -3283,13 +3305,13 @@ def partition_discovered(item_id):
             run_config=run_config, source_item=item)
     except dispatch.DispatchError as exc:
         flash(str(exc), "error")
-        return redirect(url_for("portal.discovered_detail",
+        return redirect(url_for(PORTAL_DISCOVERED_DETAIL,
                                 item_id=item.id))
     record_audit(current_user.username, "execution.unit_run_queued",
                  parent.id)
     flash(f"Unit run {parent.id[:8]} queued — {len(exs)} units "
           f"dispatch independently through capacity.", "info")
-    return redirect(url_for("portal.execution_detail",
+    return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                             execution_id=parent.id))
 
 
@@ -3308,7 +3330,7 @@ def delete_execution(execution_id):
                  ex.id)
     flash("Deletion queued — the repository report will be removed "
           "first, then the execution record.", "info")
-    return redirect(url_for("portal.execution_detail",
+    return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                           execution_id=ex.id))
 
 
@@ -3325,7 +3347,7 @@ def publish_execution_report(execution_id):
     db.session.commit()
     record_audit(current_user.username, "execution.publish_queued",
                  ex.id)
-    return redirect(url_for("portal.execution_detail",
+    return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                           execution_id=ex.id))
 
 
@@ -3343,7 +3365,7 @@ def sync_suite_to_repo(suite_id):
         project_id=suite.project_id, authoring_writable=True).first()
     if binding is None:
         flash("Enable Source authoring on a binding first.", "error")
-        return redirect(url_for("portal.suite_detail",
+        return redirect(url_for(PORTAL_SUITE_DETAIL,
                               suite_id=suite.id))
     PlainForm().validate_on_submit()
     name = suite.name.replace(" ", "_")
@@ -3356,7 +3378,7 @@ def sync_suite_to_repo(suite_id):
     db.session.commit()
     record_audit(current_user.username, "suite.sync_to_repo", suite.id)
     flash("Draft created — review the diff and publish.", "info")
-    return redirect(url_for("portal.author_item",
+    return redirect(url_for(PORTAL_AUTHOR_ITEM,
                             item_id="", draft_id=d.id))
 
 
@@ -3376,7 +3398,7 @@ def author_new(binding_id):
     path = request.form.get("path", "").strip()
     if not path or ".." in path or path.startswith("/"):
         flash("A safe repository-relative path is required.", "error")
-        return redirect(url_for("portal.project_detail",
+        return redirect(url_for(PORTAL_PROJECT_DETAIL,
                               project_id=binding.project_id))
     refs = [x.strip() for x in
             request.form.getlist("case_refs") if x.strip()]
@@ -3389,7 +3411,7 @@ def author_new(binding_id):
                                   else list(dict.fromkeys(refs)))
         db.session.commit()
     item = _draft_item(d)
-    return redirect(url_for("portal.author_item",
+    return redirect(url_for(PORTAL_AUTHOR_ITEM,
                             item_id=item.id if item else "new",
                             draft_id=d.id))
 
@@ -3502,7 +3524,7 @@ def author_save(draft_id):
     db.session.commit()
     record_audit(current_user.username, "author.draft_saved", draft.id)
     item = _draft_item(draft)
-    return redirect(url_for("portal.author_item",
+    return redirect(url_for(PORTAL_AUTHOR_ITEM,
                             item_id=item.id if item else "",
                             draft_id=draft.id))
 
@@ -3534,7 +3556,7 @@ def author_publish(draft_id):
                 {"binding_id": draft.binding_id})))
         db.session.commit()
     item = _draft_item(draft)
-    return redirect(url_for("portal.author_item",
+    return redirect(url_for(PORTAL_AUTHOR_ITEM,
                             item_id=item.id if item else "",
                             draft_id=draft.id))
 
@@ -3551,7 +3573,7 @@ def author_abandon(draft_id):
     draft.status = "abandoned"
     db.session.commit()
     record_audit(current_user.username, "author.abandoned", draft.id)
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                           project_id=draft.project_id))
 
 
@@ -3880,15 +3902,15 @@ def create_release(project_id):
                 rel.end_date < rel.start_date):
             flash("Target end date must be on or after the "
                   "start date.", "error")
-            return redirect(url_for("portal.project_detail",
+            return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                   project_id=project.id))
         db.session.add(rel)
         db.session.commit()
         record_audit(current_user.username, "release.created",
                      rel.id)
-        return redirect(url_for("portal.release_detail",
+        return redirect(url_for(PORTAL_RELEASE_DETAIL,
                               release_id=rel.id))
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                           project_id=project_id))
 
 
@@ -4023,7 +4045,7 @@ def release_sync_preview(release_id):
     if len(bindings) > 1:
         flash("Release scope spans multiple bindings — sync exports "
               "only to the single binding the scope targets.", "error")
-        return redirect(url_for("portal.release_detail",
+        return redirect(url_for(PORTAL_RELEASE_DETAIL,
                               release_id=release.id))
     export = _release_export(release, items, binding)
     slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", release.name)
@@ -4062,7 +4084,7 @@ def release_sync(release_id):
     if not binding.authoring_writable:
         flash("Source authoring is not enabled on that binding.",
               "error")
-        return redirect(url_for("portal.release_detail",
+        return redirect(url_for(PORTAL_RELEASE_DETAIL,
                               release_id=release.id))
     from .. import authoring, git_backend
     items = ReleaseItem.query.filter_by(release_id=release.id).all()
@@ -4082,7 +4104,7 @@ def release_sync(release_id):
     content = json.dumps(export, indent=2, sort_keys=True) + "\n"
     if f.exists() and f.read_text() == content:
         flash("Already in sync — no change.", "info")
-        return redirect(url_for("portal.release_detail",
+        return redirect(url_for(PORTAL_RELEASE_DETAIL,
                               release_id=release.id))
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(content)
@@ -4096,7 +4118,7 @@ def release_sync(release_id):
     db.session.commit()
     record_audit(current_user.username, "release.synced", release.id)
     flash(f"Synced {release.name} -> {path}", "info")
-    return redirect(url_for("portal.release_detail",
+    return redirect(url_for(PORTAL_RELEASE_DETAIL,
                           release_id=release.id))
 
 
@@ -4118,7 +4140,7 @@ def release_scope_add(release_id):
                 path=item.path, source_item_id=item.id))
             release.sync_dirty = True
             db.session.commit()
-    return redirect(url_for("portal.release_detail",
+    return redirect(url_for(PORTAL_RELEASE_DETAIL,
                           release_id=release.id))
 
 
@@ -4136,7 +4158,7 @@ def release_scope_remove(release_id, item_id):
         db.session.delete(it)
         release.sync_dirty = True
         db.session.commit()
-    return redirect(url_for("portal.release_detail",
+    return redirect(url_for(PORTAL_RELEASE_DETAIL,
                           release_id=release.id))
 
 
@@ -4159,7 +4181,7 @@ def link_execution_release(execution_id):
     db.session.commit()
     record_audit(current_user.username, "execution.link_release",
                  ex.id)
-    return redirect(url_for("portal.execution_detail",
+    return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                           execution_id=ex.id))
 
 
@@ -4181,7 +4203,7 @@ def release_status(release_id):
             release.released_at = None   # reopened — re-release restamps
         db.session.commit()
         record_audit(current_user.username, "release.status", release.id)
-    return redirect(url_for("portal.release_detail",
+    return redirect(url_for(PORTAL_RELEASE_DETAIL,
                           release_id=release.id))
 
 
@@ -4227,7 +4249,7 @@ def run_release(release_id):
     record_audit(current_user.username, "release.run", release.id)
     flash(f"Queued {n} execution{'s' if n != 1 else ''} for "
           f"{release.name}.", "info")
-    return redirect(url_for("portal.release_detail",
+    return redirect(url_for(PORTAL_RELEASE_DETAIL,
                           release_id=release.id))
 
 
@@ -4247,7 +4269,7 @@ def edit_release(release_id):
         if sd and ed and ed < sd:
             flash("Target end date must be on or after the "
                   "start date.", "error")
-            return redirect(url_for("portal.release_detail",
+            return redirect(url_for(PORTAL_RELEASE_DETAIL,
                                   release_id=release.id))
         release.start_date = sd
         release.end_date = ed
@@ -4255,7 +4277,7 @@ def edit_release(release_id):
         db.session.commit()
         record_audit(current_user.username, "release.edited",
                      release.id)
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                           project_id=release.project_id))
 
 
@@ -4322,7 +4344,7 @@ def launch_execution(suite_id):
                 or item.kind not in ("suite", "collection")):
             flash("Selected source definition is invalid for this "
                   "project.", "error")
-            return redirect(url_for("portal.suite_detail",
+            return redirect(url_for(PORTAL_SUITE_DETAIL,
                                   suite_id=suite_id,
                                   release_id=(request.form.get(
                                       "release_id") or None)))
@@ -4333,7 +4355,7 @@ def launch_execution(suite_id):
         run_config=run_config, trigger_origin="manual")
     record_audit(current_user.username, "execution.queued", ex.id)
     flash(f"Execution {ex.id[:8]} queued.", "info")
-    return redirect(url_for("portal.execution_detail", execution_id=ex.id))
+    return redirect(url_for(PORTAL_EXECUTION_DETAIL, execution_id=ex.id))
 
 
 @portal_bp.route("/executions/<execution_id>")
@@ -4391,7 +4413,7 @@ def artifact_retry(artifact_id):
                 ex, Path(ex.report_dir or "")), timeout=120)
     except StoreError as exc:
         flash(f"Storage retry could not run: {exc}", "error")
-        return redirect(url_for("portal.execution_detail",
+        return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                                 execution_id=ex.id))
     record_audit(current_user.username, "artifact.store_retry",
                  f"{a.id} -> {out}")
@@ -4402,7 +4424,7 @@ def artifact_retry(artifact_id):
     flash(f"Storage retry: {out['stored']} stored, "
           f"{out['failed']} failed.", "info" if not out["failed"]
           else "error")
-    return redirect(url_for("portal.execution_detail",
+    return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                             execution_id=ex.id))
 
 
@@ -4422,7 +4444,7 @@ def cancel_execution(execution_id):
               "confirms termination.", "info")
     else:
         flash("Execution is already in a terminal state.", "info")
-    return redirect(url_for("portal.execution_detail",
+    return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                           execution_id=execution_id))
 
 
@@ -4446,12 +4468,12 @@ def resolve_unknown(execution_id):
               "a process; verify the original process and its children "
               "have stopped on the execution host before releasing its "
               "slot.", "error")
-        return redirect(url_for("portal.execution_detail",
+        return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                               execution_id=execution_id))
     if not reason:
         flash("A confirmation note is required — record how you "
               "verified the original process stopped.", "error")
-        return redirect(url_for("portal.execution_detail",
+        return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                               execution_id=execution_id))
     # CAS: only an execution still UNKNOWN can be resolved — a
     # concurrent terminal transition or double-resolve cannot
@@ -4471,13 +4493,13 @@ def resolve_unknown(execution_id):
         db.session.rollback()
         flash("Execution is no longer UNKNOWN — its state already "
               "resolved elsewhere.", "info")
-        return redirect(url_for("portal.execution_detail",
+        return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                               execution_id=execution_id))
     record_audit(current_user.username, "execution.unknown_resolved",
                  f"{ex.id}: {reason[:400]}")
     flash("Execution resolved — capacity released. Retry only when "
           "safe.", "info")
-    return redirect(url_for("portal.execution_detail",
+    return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                           execution_id=execution_id))
 
 
@@ -4492,9 +4514,9 @@ def retry_execution(execution_id):
         new_ex = dispatch.retry_execution(current_user.username, ex)
     except dispatch.DispatchError as exc:
         flash(str(exc), "error")
-        return redirect(url_for("portal.execution_detail",
+        return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                                 execution_id=execution_id))
-    return redirect(url_for("portal.execution_detail",
+    return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                           execution_id=new_ex.id))
 
 
@@ -4678,7 +4700,7 @@ def download_artifact(execution_id, artifact_id):
         return send_file(io.BytesIO(data), mimetype=mime,
                          download_name=download_name,
                          as_attachment=True)
-    if artifact.mime in ("text/html", "image/svg+xml"):
+    if artifact.mime in (TEXT_HTML, "image/svg+xml"):
         return send_file(target, as_attachment=True,
                          download_name=download_name)
     return send_file(target, mimetype=mime,
@@ -4698,7 +4720,7 @@ def view_report(execution_id):
     if ex.report_status != "ready" or not ex.report_path:
         flash(f"No viewable report for this run "
               f"(status: {ex.report_status}).", "info")
-        return redirect(url_for("portal.execution_detail",
+        return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                                 execution_id=execution_id))
     try:
         target = reporting.safe_under(reporting.report_root(ex),
@@ -4708,7 +4730,7 @@ def view_report(execution_id):
     if not target.is_file():
         abort(404)
     record_audit(current_user.username, "report.view", execution_id)
-    resp = send_file(target, mimetype="text/html")
+    resp = send_file(target, mimetype=TEXT_HTML)
     resp.headers["Content-Security-Policy"] = "sandbox"
     return resp
 
@@ -4727,7 +4749,7 @@ def report_asset(execution_id, rel):
     if not target.is_file():
         abort(404)
     mime, _ = mimetypes.guess_type(target.name)
-    if mime in ("text/html", "image/svg+xml"):  # active content policy
+    if mime in (TEXT_HTML, "image/svg+xml"):  # active content policy
         return send_file(target, as_attachment=True,
                          download_name=target.name)
     return send_file(target, mimetype=mime or "application/octet-stream")
@@ -4746,7 +4768,7 @@ def download_report(execution_id):
         abort(404)
     record_audit(current_user.username, "report.download", execution_id)
     return send_file(reporting.build_report_zip(ex),
-                     mimetype="application/zip", as_attachment=True,
+                     mimetype=APPLICATION_ZIP, as_attachment=True,
                      download_name=f"report-{execution_id[:8]}.zip")
 
 
@@ -4761,7 +4783,7 @@ def download_artifacts(execution_id):
     record_audit(current_user.username, "artifacts.download",
                  execution_id)
     return send_file(reporting.build_artifacts_zip(ex),
-                     mimetype="application/zip", as_attachment=True,
+                     mimetype=APPLICATION_ZIP, as_attachment=True,
                      download_name=f"artifacts-{execution_id[:8]}.zip")
 
 
@@ -4776,7 +4798,7 @@ def view_rlabs(execution_id):
     if not ex.rl_path:
         flash(f"No reporting-labs report for this run "
               f"(status: {ex.rl_status}).", "info")
-        return redirect(url_for("portal.execution_detail",
+        return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                                 execution_id=execution_id))
     from .. import reporting
     try:
@@ -4802,7 +4824,7 @@ def view_rlabs(execution_id):
             + f"/{gen}/")
     html = target.read_text(encoding="utf-8")
     html = html.replace("<head>", f'<head><base href="{base}">', 1)
-    resp = Response(html, mimetype="text/html")
+    resp = Response(html, mimetype=TEXT_HTML)
     # reporting-labs is a single-file interactive app — sandboxed.
     resp.headers["Content-Security-Policy"] = \
         "sandbox allow-scripts allow-same-origin"
@@ -4835,7 +4857,7 @@ def rlabs_file(execution_id, gen, subpath):
         return Response(
             "This report generation has expired. Reopen the report "
             "page to load the current version.",
-            status=404, mimetype="text/plain")
+            status=404, mimetype=TEXT_PLAIN)
     return send_file(target)
 
 
@@ -4866,7 +4888,7 @@ def download_rlabs(execution_id):
             "view": "open index.html — fully self-contained"}, indent=2))
     buf.seek(0)
     record_audit(current_user.username, "rlabs.download", execution_id)
-    return send_file(buf, mimetype="application/zip",
+    return send_file(buf, mimetype=APPLICATION_ZIP,
                      as_attachment=True,
                      download_name=f"rlabs-{execution_id[:8]}.zip")
 
@@ -4885,7 +4907,7 @@ def generate_rlabs(execution_id):
     flash(f"reporting-labs generation: {res['status']}"
           + (f" — {res.get('error')}" if res.get("error") else ""),
           "info" if res["status"] == "ready" else "error")
-    return redirect(url_for("portal.execution_detail",
+    return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                             execution_id=execution_id))
 
 
@@ -4907,7 +4929,7 @@ def refresh_report(execution_id):
     except Exception as exc:
         reporting.refresh_failed(ex, exc)
         flash(f"Report collection failed: {exc}", "error")
-    return redirect(url_for("portal.execution_detail",
+    return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                             execution_id=execution_id))
 
 
@@ -4926,7 +4948,7 @@ def view_log(execution_id, name):
     if not path.is_file():
         abort(404)
     record_audit(current_user.username, "log.view", f"{execution_id}/{name}")
-    return send_file(path, mimetype="text/plain")
+    return send_file(path, mimetype=TEXT_PLAIN)
 
 
 # ---------- plans & releases (definition level, §10) ----------
@@ -5008,11 +5030,11 @@ def create_schedule(project_id):
     from ..execution import Plan as _Plan
     form.target_id.choices = [
         ("", "— select via the target picker —")] + [
-        (f"repo:{d.id}", f"{d.kind} · {d.path}") for d in
+        (f"REPO{d.id}", f"{d.kind} · {d.path}") for d in
         DiscoveredItem.query.join(GitBinding).filter(
             GitBinding.project_id == project.id).all()] + [
         (s.id, f"Suite: {s.name}") for s in project.suites] + [
-        (f"plan:{pl.id}", f"plan · {pl.name}") for pl in
+        (f"PLAN{pl.id}", f"plan · {pl.name}") for pl in
         _Plan.query.filter_by(project_id=project.id).all()] + [
         (f"app:{s.id}", f"app-side suite · {s.name}")
         for s in project.suites]
@@ -5032,10 +5054,10 @@ def create_schedule(project_id):
     # message.
     _tid_raw = (request.form.get("target_id") or "").strip()
     _fw_raw = (request.form.get("framework") or "").strip()
-    if _tid_raw.startswith("plan:") and _fw_raw not in ("", "katalon"):
+    if _tid_raw.startswith(PLAN) and _fw_raw not in ("", "katalon"):
         flash(f"Framework mismatch — plans group Katalon suites, not "
               f"{SCHED_FW_LABELS.get(_fw_raw, _fw_raw)}.", "error")
-        return redirect(url_for("portal.project_detail",
+        return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                 project_id=project_id))
     if form.validate_on_submit():
         kind = form.kind.data
@@ -5046,7 +5068,7 @@ def create_schedule(project_id):
         if run_at is None:
             flash("First run time is required (UTC, YYYY-MM-DD HH:MM).",
                   "error")
-            return redirect(url_for("portal.project_detail",
+            return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                     project_id=project_id))
         # Discovered-repo targets: the GET form offers repo:<item_id>
         # choices — persist them into targets_json so fire_due_schedules
@@ -5057,28 +5079,28 @@ def create_schedule(project_id):
         suite_id = tid
         plan_id = None
         item_fw = ""
-        if tid.startswith("plan:"):
+        if tid.startswith(PLAN):
             pl = db.session.get(_Plan, tid[5:])
             if pl is None or pl.project_id != project.id:
                 flash("Selected plan is unavailable for this project.",
                       "error")
-                return redirect(url_for("portal.project_detail",
+                return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                         project_id=project_id))
             plan_id = pl.id
             suite_id = None
             item_fw = "katalon"     # plans group Katalon suites
-        elif tid.startswith("repo:"):
+        elif tid.startswith(REPO):
             d = db.session.get(DiscoveredItem, tid[5:])
             if d is None or d.project_id != project.id:
                 flash("Selected repository target is unavailable for "
                       "this project.", "error")
-                return redirect(url_for("portal.project_detail",
+                return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                         project_id=project_id))
             if _nonselectable_fp_item(d):
                 flash(f"{d.name or d.path} is a discovery candidate — "
                       "it needs native collection before it can be "
                       "scheduled.", "error")
-                return redirect(url_for("portal.project_detail",
+                return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                         project_id=project_id))
             targets = [{"kind": d.kind, "path": d.path,
                         "source_item_id": d.id,
@@ -5093,7 +5115,7 @@ def create_schedule(project_id):
         # kinds are valid; a mismatch is rejected, never coerced.
         target_kind = (request.form.get("target_kind") or "").strip()
         refs = [x for x in request.form.getlist("case_refs")
-                if x.startswith("repo:")]
+                if x.startswith(REPO)]
         if refs and not plan_id:
             targets = []
             bad_kind, missing = [], []
@@ -5106,7 +5128,7 @@ def create_schedule(project_id):
                     flash(f"{d.name or d.path} is a discovery candidate — "
                           "it needs native collection before it can be "
                           "scheduled.", "error")
-                    return redirect(url_for("portal.project_detail",
+                    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                             project_id=project_id))
                 if target_kind == "collection" \
                         and d.kind != "collection":
@@ -5124,7 +5146,7 @@ def create_schedule(project_id):
             if missing:
                 flash("Selected repository target is unavailable for "
                       "this project.", "error")
-                return redirect(url_for("portal.project_detail",
+                return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                         project_id=project_id))
             if bad_kind:
                 want = ("test suite collections" if
@@ -5133,7 +5155,7 @@ def create_schedule(project_id):
                 flash(f"Target type mismatch — the picker is set to "
                       f"{want}, but these do not fit: "
                       f"{', '.join(sorted(bad_kind))}.", "error")
-                return redirect(url_for("portal.project_detail",
+                return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                         project_id=project_id))
             if targets:
                 suite_id = None
@@ -5144,14 +5166,14 @@ def create_schedule(project_id):
         fw = (form.framework.data or "").strip() or item_fw
         if fw not in SCHED_FW_FIELDS:
             flash(f"Unknown framework {fw!r}.", "error")
-            return redirect(url_for("portal.project_detail",
+            return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                     project_id=project_id))
-        if tid.startswith("repo:") and item_fw and fw != item_fw \
-                or (tid.startswith("plan:") and fw != "katalon"):
+        if tid.startswith(REPO) and item_fw and fw != item_fw \
+                or (tid.startswith(PLAN) and fw != "katalon"):
             flash(f"Framework mismatch — the selected target is "
                   f"{SCHED_FW_LABELS.get(item_fw, item_fw)}, not "
                   f"{SCHED_FW_LABELS.get(fw, fw)}.", "error")
-            return redirect(url_for("portal.project_detail",
+            return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                     project_id=project_id))
         # Type-specific values that don't belong to the chosen
         # framework are REJECTED with a clear message — never silently
@@ -5196,7 +5218,7 @@ def create_schedule(project_id):
                   f"{SCHED_FW_LABELS.get(fw, fw)}: "
                   f"{', '.join(sorted(foreign))} — clear them or "
                   "switch the framework.", "error")
-            return redirect(url_for("portal.project_detail",
+            return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                     project_id=project_id))
         rc = {
             "timeout_seconds": form.timeout_seconds.data or 3600,
@@ -5242,7 +5264,7 @@ def create_schedule(project_id):
         if not targets and not plan_id and not (suite_id or "").strip():
             flash("No target — pick suites, collections or a plan.",
                   "error")
-            return redirect(url_for("portal.project_detail",
+            return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                     project_id=project_id))
         db.session.add(Schedule(
             project_id=project.id, name=form.name.data.strip(),
@@ -5263,7 +5285,7 @@ def create_schedule(project_id):
         errs = "; ".join(f"{k}: {', '.join(v[:2])}"
                          for k, v in form.errors.items())
         flash(f"Schedule not saved — {errs}", "error")
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                           project_id=project_id))
 
 
@@ -5280,7 +5302,7 @@ def toggle_schedule(schedule_id):
         sched.next_run_at = utcnow()
     db.session.commit()
     record_audit(current_user.username, "schedule.toggled", sched.id)
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                           project_id=sched.project_id))
 
 
@@ -5298,7 +5320,7 @@ def edit_schedule(schedule_id):
     # surfaced by legacy-schedule editing). The edit path reads only
     # raw request.form values; the form object exists for CSRF.
     form.target_id.choices = [
-        (f"repo:{d.id}", "x") for d in
+        (f"REPO{d.id}", "x") for d in
         DiscoveredItem.query.join(GitBinding).filter(
             GitBinding.project_id == sched.project_id).all()]
     form.runner_id.choices = [("", "Auto")]
@@ -5316,7 +5338,7 @@ def edit_schedule(schedule_id):
         if v is not None and v != "":
             setattr(sched, f if f != "kind" else "kind", v)
     refs = [x for x in request.form.getlist("case_refs")
-            if x.startswith("repo:")]
+            if x.startswith(REPO)]
     if refs:
         targets = []
         for ref in refs:
@@ -5328,7 +5350,7 @@ def edit_schedule(schedule_id):
                           "scheduled; no changes were saved.", "error")
                     db.session.rollback()
                     return redirect(url_for(
-                        "portal.project_detail",
+                        PORTAL_PROJECT_DETAIL,
                         project_id=sched.project_id))
                 targets.append({"kind": d.kind, "path": d.path,
                                 "source_item_id": d.id,
@@ -5339,7 +5361,7 @@ def edit_schedule(schedule_id):
             sched.plan_id = None
     db.session.commit()
     record_audit(current_user.username, "schedule.edited", sched.id)
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                           project_id=sched.project_id))
 
 
@@ -5360,7 +5382,7 @@ def run_schedule_now(schedule_id):
     if not sched.enabled:
         flash("Schedule is disabled — enable it before triggering "
               "manually.", "error")
-        return redirect(url_for("portal.project_detail",
+        return redirect(url_for(PORTAL_PROJECT_DETAIL,
                               project_id=sched.project_id))
     if (sched.overlap_policy == "skip"
             and db.session.query(Execution).filter(
@@ -5369,7 +5391,7 @@ def run_schedule_now(schedule_id):
         flash("A previous run from this schedule is still active — "
               "overlap policy 'skip' refused the manual trigger.",
               "error")
-        return redirect(url_for("portal.project_detail",
+        return redirect(url_for(PORTAL_PROJECT_DETAIL,
                               project_id=sched.project_id))
     # Submission idempotency: each form render carries a unique token;
     # a repeated submission of the SAME token maps back to the SAME
@@ -5384,7 +5406,7 @@ def run_schedule_now(schedule_id):
         if prior and prior.execution_id:
             flash("This submission was already processed — showing the "
                   "same execution.", "info")
-            return redirect(url_for("portal.execution_detail",
+            return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                                   execution_id=prior.execution_id))
     cfg = sched.run_config()
     binding = GitBinding.query.filter_by(
@@ -5413,7 +5435,7 @@ def run_schedule_now(schedule_id):
                 f"invalid schedule target {sched.target_type!r}")
     except dispatch.DispatchError as exc:
         flash(str(exc), "error")
-        return redirect(url_for("portal.project_detail",
+        return redirect(url_for(PORTAL_PROJECT_DETAIL,
                               project_id=sched.project_id))
     if tok and ex:
         try:
@@ -5431,12 +5453,12 @@ def run_schedule_now(schedule_id):
             if prior and prior.execution_id != ex.id:
                 # Lost to a DIFFERENT execution — report the winner.
                 return redirect(url_for(
-                    "portal.execution_detail",
+                    PORTAL_EXECUTION_DETAIL,
                     execution_id=prior.execution_id))
     record_audit(current_user.username, "schedule.run_now", sched.id)
     flash("Schedule triggered manually — execution queued. The next "
           "scheduled fire is unchanged.", "info")
-    return redirect(url_for("portal.execution_detail",
+    return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                           execution_id=ex.id if ex else ""))
 
 
@@ -5452,7 +5474,7 @@ def delete_schedule(schedule_id):
     db.session.delete(sched)
     db.session.commit()
     record_audit(current_user.username, "schedule.deleted", schedule_id)
-    return redirect(url_for("portal.project_detail",
+    return redirect(url_for(PORTAL_PROJECT_DETAIL,
                           project_id=project_id))
 
 

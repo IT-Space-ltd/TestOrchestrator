@@ -29,6 +29,22 @@ from .adapters import kre as kre_adapter
 from .adapters import (behavefw, brunofw, gtestfw, nodefw, postmanfw,
                        pytestfw, robotfw)
 
+EXECUTION_BUILDBOT_DISPATCHED = 'execution.buildbot_dispatched'
+EXECUTION_BUILDBOT_ADOPTED = 'execution.buildbot_adopted'
+EXECUTION_DISPATCH_SKIPPED = 'execution.dispatch_skipped'
+BUILD_SRC_TO_COLLECT_PY = 'build/src/.to_collect.py'
+KRE_REMOTE_RUN_LOG = 'kre-remote-run.log'
+CHROME_HEADLESS = 'Chrome (headless)'
+TO_COLLECT_PY = '.to_collect.py'
+TO_SSH_EXEC_PY = 'to_ssh_exec.py'
+MANIFEST_JSON = 'manifest.json'
+PYTHON_EXE = 'python.exe'
+BUILD_SRC = 'build/src'
+FORMAT_V3 = 'format:v3'
+REPORTS = '/Reports'
+BUILD = 'build/'
+PROJ = 'proj/'
+
 
 def _tag_list(raw) -> list:
     """Comma-separated tag list -> sanitized tokens (no empty items,
@@ -418,7 +434,7 @@ def create_execution(username: str, suite: Suite | None = None,  # NOSONAR — s
             elif fw == "postman":
                 rc.setdefault("postman_collection",
                               source_item.node_id)
-                if "format:v3" in (source_item.tags or ""):
+                if FORMAT_V3 in (source_item.tags or ""):
                     rc.setdefault("postman_format", "v3")
         elif source_item.node_id and \
                 source_item.granularity in ("folder", "request") and \
@@ -427,14 +443,14 @@ def create_execution(username: str, suite: Suite | None = None,  # NOSONAR — s
             # path selectors (definition.yaml folder / request file);
             # v2.1 folders are newman --folder NAME selectors.
             col = source_item.path
-            if "format:v3" in (source_item.tags or ""):
+            if FORMAT_V3 in (source_item.tags or ""):
                 # v3: the collection arg is the ROOT dir (in: tag),
                 # not the folder/request file.
                 for t in (source_item.tags or "").split(";"):
                     if t.startswith("in:"):
                         col = t[3:]
             rc.setdefault("postman_collection", col)
-            if "format:v3" in (source_item.tags or ""):
+            if FORMAT_V3 in (source_item.tags or ""):
                 rc.setdefault("postman_format", "v3")
                 rc.setdefault("postman_paths",
                               [source_item.node_id])
@@ -490,7 +506,7 @@ def create_execution(username: str, suite: Suite | None = None,  # NOSONAR — s
             # KRE default applies to KRE runtimes only — node runtimes
             # record the framework browser ("" = framework default).
             "browser": (str(rc.get("browser")
-                            or "Chrome (headless)")[:128]
+                            or CHROME_HEADLESS)[:128]
                         if _snapshot_runtime_kind(rc) == "kre"
                         else str(rc.get("browser") or "")[:128]),
             # Remote WebDriver (opt-in): browser runs on the WebDriver
@@ -1751,7 +1767,7 @@ def run_execution(execution_id: str) -> None:
     # an execution cancelled while its outbox event waited (user cancel
     # or plan stop-on-failure enforcement) is skipped, never launched.
     if ex.state not in (ExecutionState.QUEUED, ExecutionState.DISPATCHED):
-        record_audit("system", "execution.dispatch_skipped",
+        record_audit("system", EXECUTION_DISPATCH_SKIPPED,
                      f"{ex.id}: state={ex.state.value}")
         return
     # Authorization recheck at the dispatch boundary: work queued by a
@@ -1813,7 +1829,7 @@ def run_execution(execution_id: str) -> None:
             db.session.refresh(ex)
             if ex.state in (ExecutionState.CANCELED,
                             ExecutionState.CANCEL_REQUESTED):
-                record_audit("system", "execution.dispatch_skipped",
+                record_audit("system", EXECUTION_DISPATCH_SKIPPED,
                              f"{ex.id}: cancelled before launch boundary")
             # else: capacity won the race — stays queued for the next
             # tick; runner_id assignment is harmless until it starts.
@@ -1915,7 +1931,7 @@ def run_execution(execution_id: str) -> None:
             suite_path=_snapshot_suite_path(ex),
             report_dir=str(report_dir),
             profile=rc.get("profile", "default"),
-            browser=browser_val or "Chrome (headless)",
+            browser=browser_val or CHROME_HEADLESS,
             remote_webdriver_url=rc.get("remote_webdriver_url", ""),
             remote_webdriver_type=rc.get("remote_webdriver_type", ""),
             collection=bool(rc.get("collection")),
@@ -2397,7 +2413,7 @@ def _collect(ex: Execution, report_dir: Path, log_dir: Path,
     import time as _time
     last_touch = _time.monotonic()
     for item in manifest:
-        if item["rel_path"] == "manifest.json":
+        if item["rel_path"] == MANIFEST_JSON:
             continue  # sealed index — rewritten+registered separately
         if _time.monotonic() - last_touch > 15:
             _touch_collection_lease(ex)
@@ -2513,14 +2529,14 @@ def _write_evidence_manifest(ex: Execution, report_dir: Path,
             "excluded": sorted(excluded or [],
                                key=lambda e: e["rel_path"]),
         }
-        path = report_dir / "manifest.json"
+        path = report_dir / MANIFEST_JSON
         path.write_text(json.dumps(doc, indent=2, sort_keys=True),
                         encoding="utf-8")
         Artifact.query.filter_by(execution_id=ex.id,
                                  kind="manifest").delete()
         db.session.add(Artifact(
             execution_id=ex.id, kind="manifest",
-            rel_path="manifest.json",
+            rel_path=MANIFEST_JSON,
             sha256=results_mod.sha256_file(path),
             size=path.stat().st_size, mime="application/json",
             mapped=False))
@@ -3125,7 +3141,7 @@ def _submit_buildbot(ex: Execution, runner: Runner,
     if outcome == "adopt":
         ex.dispatch_id = "bb:" + info
         db.session.commit()
-        record_audit("system", "execution.buildbot_adopted",
+        record_audit("system", EXECUTION_BUILDBOT_ADOPTED,
                      f"{ex.id}: brid {ex.dispatch_id} (grant ledger)")
         return
     if outcome == "defer":
@@ -3147,7 +3163,7 @@ def _submit_buildbot(ex: Execution, runner: Runner,
                 (brid, __import__("time").time(), ex.id))
             conn2.commit()
             conn2.close()
-            record_audit("system", "execution.buildbot_adopted",
+            record_audit("system", EXECUTION_BUILDBOT_ADOPTED,
                          f"{ex.id}: brid {ex.dispatch_id} "
                          "(stale-grant reconcile)")
             return
@@ -3220,7 +3236,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
             ex.dispatch_id = "bb:" + str(
                 live[0]["buildrequestid"])
             db.session.commit()
-            record_audit("system", "execution.buildbot_adopted",
+            record_audit("system", EXECUTION_BUILDBOT_ADOPTED,
                          f"{ex.id}: brid {ex.dispatch_id}")
             return
     source = _resolve_source(ex)
@@ -3235,7 +3251,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
         _script = collectors.COLLECT_SCRIPTS.get(_cfw)
         if _script:
             _fn = (".to_collect.js" if _cfw in
-                   collectors.NODE_SCRIPTS else ".to_collect.py")
+                   collectors.NODE_SCRIPTS else TO_COLLECT_PY)
             _cscripts = {_fn: _script}
     _helper_sha = ""
     _kind0 = getattr(runtime, "runtime_kind", "") or "kre"
@@ -3338,7 +3354,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
             if fp_root and p.startswith(fp_root + "/"):
                 return p[len(fp_root) + 1:]
             return p
-        node_wd = "build/src" + ("/" + fp_root if fp_root else "")
+        node_wd = BUILD_SRC + ("/" + fp_root if fp_root else "")
         if rc.get("native_collect"):
             # node collectors are .js scripts — run under `node`,
             # not npx. The script is staged at the src root while the
@@ -3454,7 +3470,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
             _sub = "src" + ("/" + fp_root if fp_root else "")
             extra = {"exec_subdir": _sub, "env": node_env,
                      "deps_argv": deps_argv,
-                     "report_rel": "proj/" + _sub + "/Reports"}
+                     "report_rel": PROJ + _sub + REPORTS}
             npx_dir = str(Path(npx_path).parent)
             if Path(npx_path).is_absolute() and npx_dir != ".":
                 extra["path_prefix"] = npx_dir
@@ -3465,7 +3481,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
                 ex, python=_sys.executable,
                 dispatcher_script=str(
                     Path(__file__).resolve().parent.parent / "scripts"
-                    / "to_ssh_exec.py"),
+                    / TO_SSH_EXEC_PY),
                 spec_file=str(spec_file))
         else:
             spec = buildbot_cfg.node_exec_spec(
@@ -3483,7 +3499,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
         ex.dispatch_id = "bb:" + str(brid)
         ex.bb_slot = slot
         db.session.commit()
-        record_audit("system", "execution.buildbot_dispatched",
+        record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
                      f"{ex.id}: {builder} ({node_kind}) brid {brid}")
         return
     if node_kind == robotfw.KIND:
@@ -3491,7 +3507,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
         # no browser concept (browsers belong to the project and its
         # libraries), no deps step (deps live in the configured env).
         if rc.get("native_collect"):
-            robot_args = [".to_collect.py"] + list(
+            robot_args = [TO_COLLECT_PY] + list(
                 rc.get("collect_roots") or ["."])
         else:
             robot_args = robotfw.build_args(
@@ -3504,16 +3520,16 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
                     _gated_pabot(runtime, rc)))
         win = (runner.os_arch or "").lower().startswith("win")
         py = (runtime.executable_path or "").strip() \
-            or ("python.exe" if win else "python3")
+            or (PYTHON_EXE if win else "python3")
         fp_root = _fp_project_root(rc, st)
         subdir = "src" + ("/" + fp_root if fp_root else "")
         if rc.get("native_collect") and fp_root:
             robot_args[0] = posixpath.relpath(
-                "build/src/.to_collect.py", "build/" + subdir)
+                BUILD_SRC_TO_COLLECT_PY, BUILD + subdir)
         if runner.target_type == "ssh":
             buildbot_cfg.materialize_ssh_key(runner)
             extra = {"exec_subdir": subdir,
-                     "report_rel": "proj/" + subdir + "/Reports"}
+                     "report_rel": PROJ + subdir + REPORTS}
             py_dir = str(Path(py).parent)
             if Path(py).is_absolute() and py_dir != ".":
                 extra["path_prefix"] = py_dir
@@ -3525,12 +3541,12 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
                 ex, python=_sys.executable,
                 dispatcher_script=str(
                     Path(__file__).resolve().parent.parent / "scripts"
-                    / "to_ssh_exec.py"),
+                    / TO_SSH_EXEC_PY),
                 spec_file=str(spec_file))
         else:
             spec = buildbot_cfg.node_exec_spec(
                 ex, py, robot_args, posix=not win,
-                workdir="build/" + subdir)
+                workdir=BUILD + subdir)
             buildbot_cfg.run_specs_dir().mkdir(parents=True,
                                                exist_ok=True)
             (buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
@@ -3543,7 +3559,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
         ex.dispatch_id = "bb:" + str(brid)
         ex.bb_slot = slot
         db.session.commit()
-        record_audit("system", "execution.buildbot_dispatched",
+        record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
                      f"{ex.id}: {builder} (robot) brid {brid}")
         return
     if node_kind == pytestfw.KIND:
@@ -3568,7 +3584,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
                 _m = {}
             _serial = _m.get("opt_xdist") == "ok"
         if rc.get("native_collect"):
-            pytest_args = [".to_collect.py"] + list(
+            pytest_args = [TO_COLLECT_PY] + list(
                 rc.get("collect_roots") or ["."])
         else:
             pytest_args = pytestfw.build_args(
@@ -3579,16 +3595,16 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
                 numprocesses=_pprocs, force_serial=_serial)
         win = (runner.os_arch or "").lower().startswith("win")
         py = (runtime.executable_path or "").strip() \
-            or ("python.exe" if win else "python3")
+            or (PYTHON_EXE if win else "python3")
         fp_root = _fp_project_root(rc, st)
         subdir = "src" + ("/" + fp_root if fp_root else "")
         if rc.get("native_collect") and fp_root:
             pytest_args[0] = posixpath.relpath(
-                "build/src/.to_collect.py", "build/" + subdir)
+                BUILD_SRC_TO_COLLECT_PY, BUILD + subdir)
         if runner.target_type == "ssh":
             buildbot_cfg.materialize_ssh_key(runner)
             extra = {"exec_subdir": subdir,
-                     "report_rel": "proj/" + subdir + "/Reports"}
+                     "report_rel": PROJ + subdir + REPORTS}
             py_dir = str(Path(py).parent)
             if Path(py).is_absolute() and py_dir != ".":
                 extra["path_prefix"] = py_dir
@@ -3600,12 +3616,12 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
                 ex, python=_sys.executable,
                 dispatcher_script=str(
                     Path(__file__).resolve().parent.parent / "scripts"
-                    / "to_ssh_exec.py"),
+                    / TO_SSH_EXEC_PY),
                 spec_file=str(spec_file))
         else:
             spec = buildbot_cfg.node_exec_spec(
                 ex, py, pytest_args, posix=not win,
-                workdir="build/" + subdir)
+                workdir=BUILD + subdir)
             buildbot_cfg.run_specs_dir().mkdir(parents=True,
                                                exist_ok=True)
             (buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
@@ -3618,7 +3634,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
         ex.dispatch_id = "bb:" + str(brid)
         ex.bb_slot = slot
         db.session.commit()
-        record_audit("system", "execution.buildbot_dispatched",
+        record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
                      f"{ex.id}: {builder} (pytest) brid {brid}")
         return
     if node_kind == "behave":
@@ -3630,21 +3646,21 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
         if not targets and sp:
             targets = [sp]
         if rc.get("native_collect"):
-            behave_args = [".to_collect.py"] + targets
+            behave_args = [TO_COLLECT_PY] + targets
         else:
             behave_args = behavefw.build_args(targets=targets)
         win = (runner.os_arch or "").lower().startswith("win")
         py = (runtime.executable_path or "").strip() \
-            or ("python.exe" if win else "python3")
+            or (PYTHON_EXE if win else "python3")
         fp_root = _fp_project_root(rc, st)
         subdir = "src" + ("/" + fp_root if fp_root else "")
         if rc.get("native_collect") and fp_root:
             behave_args[0] = posixpath.relpath(
-                "build/src/.to_collect.py", "build/" + subdir)
+                BUILD_SRC_TO_COLLECT_PY, BUILD + subdir)
         if runner.target_type == "ssh":
             buildbot_cfg.materialize_ssh_key(runner)
             extra = {"exec_subdir": subdir,
-                     "report_rel": "proj/" + subdir + "/Reports"}
+                     "report_rel": PROJ + subdir + REPORTS}
             py_dir = str(Path(py).parent)
             if Path(py).is_absolute() and py_dir != ".":
                 extra["path_prefix"] = py_dir
@@ -3656,12 +3672,12 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
                 ex, python=_sys.executable,
                 dispatcher_script=str(
                     Path(__file__).resolve().parent.parent / "scripts"
-                    / "to_ssh_exec.py"),
+                    / TO_SSH_EXEC_PY),
                 spec_file=str(spec_file))
         else:
             spec = buildbot_cfg.node_exec_spec(
                 ex, py, behave_args, posix=not win,
-                workdir="build/" + subdir)
+                workdir=BUILD + subdir)
             buildbot_cfg.run_specs_dir().mkdir(parents=True,
                                                exist_ok=True)
             (buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
@@ -3674,7 +3690,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
         ex.dispatch_id = "bb:" + str(brid)
         ex.bb_slot = slot
         db.session.commit()
-        record_audit("system", "execution.buildbot_dispatched",
+        record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
                      f"{ex.id}: {builder} (behave) brid {brid}")
         return
     if node_kind == "gtest":
@@ -3704,7 +3720,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
         # collection and the Windows run driver — the test binary comes
         # from discovery/selection, never this field.
         py = ((runtime.executable_path or "").strip()
-              or ("python.exe" if win else "python3"))
+              or (PYTHON_EXE if win else "python3"))
         if rc.get("native_collect"):
             # The gtest collector lists each configured/discovered
             # binary via --gtest_list_tests; its interpreter is the
@@ -3716,7 +3732,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
             # (a "." root would be exec'd as a binary).
             exe_items = [e for e in gexes if e]
             spec = buildbot_cfg.node_exec_spec(
-                ex, py, [".to_collect.py"] + exe_items, posix=not win)
+                ex, py, [TO_COLLECT_PY] + exe_items, posix=not win)
             buildbot_cfg.run_specs_dir().mkdir(parents=True,
                                                exist_ok=True)
             (buildbot_cfg.run_specs_dir() / f"{ex.id}.spec.json"
@@ -3729,7 +3745,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
             ex.dispatch_id = "bb:" + str(brid)
             ex.bb_slot = slot
             db.session.commit()
-            record_audit("system", "execution.buildbot_dispatched",
+            record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
                          f"{ex.id}: {builder} (gtest-collect) "
                          f"brid {brid}")
             return
@@ -3756,7 +3772,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
                 ex, python=_sys.executable,
                 dispatcher_script=str(
                     Path(__file__).resolve().parent.parent / "scripts"
-                    / "to_ssh_exec.py"),
+                    / TO_SSH_EXEC_PY),
                 spec_file=str(spec_file))
         else:
             if win:
@@ -3792,7 +3808,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
         ex.dispatch_id = "bb:" + str(brid)
         ex.bb_slot = slot
         db.session.commit()
-        record_audit("system", "execution.buildbot_dispatched",
+        record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
                      f"{ex.id}: {builder} (gtest) brid {brid}")
         return
     if node_kind == postmanfw.KIND:
@@ -3837,7 +3853,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
             _pmroot = _fp_project_root(rc, st)
             _pmsub = "src" + ("/" + _pmroot if _pmroot else "")
             extra = {"exec_subdir": _pmsub,
-                     "report_rel": "proj/" + _pmsub + "/Reports"}
+                     "report_rel": PROJ + _pmsub + REPORTS}
             exe_dir = str(Path(exe).parent)
             if Path(exe).is_absolute() and exe_dir != ".":
                 extra["path_prefix"] = exe_dir
@@ -3849,13 +3865,13 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
                 ex, python=_sys.executable,
                 dispatcher_script=str(
                     Path(__file__).resolve().parent.parent / "scripts"
-                    / "to_ssh_exec.py"),
+                    / TO_SSH_EXEC_PY),
                 spec_file=str(spec_file))
         else:
             _pmroot = _fp_project_root(rc, st)
             spec = buildbot_cfg.node_exec_spec(
                 ex, exe, pm_args, posix=not win,
-                workdir="build/src" + ("/" + _pmroot if _pmroot
+                workdir=BUILD_SRC + ("/" + _pmroot if _pmroot
                                        else ""))
             buildbot_cfg.run_specs_dir().mkdir(parents=True,
                                                exist_ok=True)
@@ -3869,7 +3885,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
         ex.dispatch_id = "bb:" + str(brid)
         ex.bb_slot = slot
         db.session.commit()
-        record_audit("system", "execution.buildbot_dispatched",
+        record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
                      f"{ex.id}: {builder} (postman/{engine}) "
                      f"brid {brid}")
         return
@@ -3916,14 +3932,14 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
         bru_exe = (runtime.executable_path or "").strip() or "bru"
         _broot = _fp_project_root(rc, st)
         _bcol = col_root if col_root not in ("", ".") else ""
-        col_wd = ("build/src" + ("/" + _broot if _broot else "")
+        col_wd = (BUILD_SRC + ("/" + _broot if _broot else "")
                   + ("/" + _bcol if _bcol else ""))
         if runner.target_type == "ssh":
             buildbot_cfg.materialize_ssh_key(runner)
             _bsub = ("src" + ("/" + _broot if _broot else "")
                      + ("/" + _bcol if _bcol else ""))
             extra = {"exec_subdir": _bsub,
-                     "report_rel": "proj/" + _bsub + "/Reports"}
+                     "report_rel": PROJ + _bsub + REPORTS}
             bru_dir = str(Path(bru_exe).parent)
             if Path(bru_exe).is_absolute() and bru_dir != ".":
                 extra["path_prefix"] = bru_dir
@@ -3935,7 +3951,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
                 ex, python=_sys.executable,
                 dispatcher_script=str(
                     Path(__file__).resolve().parent.parent / "scripts"
-                    / "to_ssh_exec.py"),
+                    / TO_SSH_EXEC_PY),
                 spec_file=str(spec_file))
         else:
             spec = buildbot_cfg.node_exec_spec(
@@ -3953,7 +3969,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
         ex.dispatch_id = "bb:" + str(brid)
         ex.bb_slot = slot
         db.session.commit()
-        record_audit("system", "execution.buildbot_dispatched",
+        record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
                      f"{ex.id}: {builder} (bruno) brid {brid}")
         return
     flags, dropped = kre_adapter.gated_flags(
@@ -4020,9 +4036,9 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
             # root after untar is <workdir>/proj/src.
             project_path=remote + "/proj/src",
             suite_path=_snapshot_suite_path(ex),
-            report_dir=remote + "/Reports",
+            report_dir=remote + REPORTS,
             profile=rc.get("profile", "default"),
-            browser=browser_val or "Chrome (headless)",
+            browser=browser_val or CHROME_HEADLESS,
             remote_webdriver_url=rc.get("remote_webdriver_url", ""),
             remote_webdriver_type=rc.get("remote_webdriver_type", ""),
             collection=bool(rc.get("collection")),
@@ -4042,7 +4058,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
             python=_sys.executable,
             dispatcher_script=str(
                 Path(__file__).resolve().parent.parent / "scripts"
-                / "to_ssh_exec.py"),
+                / TO_SSH_EXEC_PY),
             spec_file=str(spec_file))
         builder = buildbot_cfg.builder_for(runner, slot)
     else:
@@ -4078,7 +4094,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
             suite_path=_snapshot_suite_path(ex),
             report_dir="Reports",
             profile=rc.get("profile", "default"),
-            browser=browser_val or "Chrome (headless)",
+            browser=browser_val or CHROME_HEADLESS,
             remote_webdriver_url=rc.get("remote_webdriver_url", ""),
             remote_webdriver_type=rc.get("remote_webdriver_type", ""),
             collection=bool(rc.get("collection")),
@@ -4108,7 +4124,7 @@ def _submit_buildbot_inner(ex: Execution, runner: Runner,
     ex.dispatch_id = "bb:" + str(brid)
     ex.bb_slot = slot
     db.session.commit()
-    record_audit("system", "execution.buildbot_dispatched",
+    record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
                  f"{ex.id}: {builder} brid {brid}")
 
 
@@ -4123,7 +4139,7 @@ def _buildbot_assign_and_submit(ex: Execution) -> None:
     # execution cancelled while its outbox event waited is skipped and
     # audited, never launched (same contract as run_execution's gate).
     if ex.state not in (ExecutionState.QUEUED,):
-        record_audit("system", "execution.dispatch_skipped",
+        record_audit("system", EXECUTION_DISPATCH_SKIPPED,
                      f"{ex.id}: state={ex.state.value}")
         return
     runner, runtime, sel_err = _select_runner_runtime(ex)
@@ -5213,7 +5229,7 @@ def _collect_buildbot(adapter: BuildbotAdapter, ex: Execution,
         if builds:
             # The terminal attempt's log — retries (worker loss)
             # produce multiple builds under one buildrequest.
-            (log_dir / "kre-remote-run.log").write_bytes(_scrub(
+            (log_dir / KRE_REMOTE_RUN_LOG).write_bytes(_scrub(
                 adapter.run_log(builds[-1]["buildid"])
                 .encode("utf-8", "replace")))
     except Exception:
@@ -5362,7 +5378,7 @@ def _collect_buildbot(adapter: BuildbotAdapter, ex: Execution,
                 # combined because each truncation window can lose a
                 # marker the other still holds.
                 parts = []
-                for cand in (log_dir / "kre-remote-run.log",
+                for cand in (log_dir / KRE_REMOTE_RUN_LOG,
                              report_dir / "run.out"):
                     try:
                         parts.append(cand.read_text(
@@ -5397,7 +5413,7 @@ def _collect_buildbot(adapter: BuildbotAdapter, ex: Execution,
                        == robotfw.KIND else pytestfw)
                 label = ""
                 for cand in (report_dir / "run.out",
-                             log_dir / "kre-remote-run.log",
+                             log_dir / KRE_REMOTE_RUN_LOG,
                              report_dir / "Reports" / "output.xml"):
                     try:
                         label = _fw.classify_log(

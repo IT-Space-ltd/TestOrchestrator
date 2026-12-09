@@ -5,6 +5,8 @@ from wtforms import (BooleanField, IntegerField, PasswordField, RadioField,
 from wtforms.validators import (DataRequired, Length, NumberRange,
                                 Optional, ValidationError)
 
+BACKUP_PASSPHRASE = 'Backup passphrase'
+
 
 class AddressForm(FlaskForm):
     """External/LAN address settings (v1.8 §3)."""
@@ -221,7 +223,7 @@ class BackupCreateForm(FlaskForm):
     """Create an encrypted settings backup — passphrase encrypts the
     archive, password re-authenticates the acting admin."""
     passphrase = PasswordField(
-        "Backup passphrase",
+        BACKUP_PASSPHRASE,
         validators=[DataRequired(), Length(min=12, max=256)],
         description="Min 12 characters — encrypts the archive; "
                     "unrecoverable if lost.")
@@ -236,7 +238,7 @@ class RestoreStageForm(FlaskForm):
         "Backup file (.tobackup)",
         validators=[FileRequired(), FileAllowed(["tobackup"])])
     passphrase = PasswordField(
-        "Backup passphrase", validators=[DataRequired()])
+        BACKUP_PASSPHRASE, validators=[DataRequired()])
     credential = PasswordField(
         "Your password / fresh-install setup token",
         validators=[DataRequired()])
@@ -249,7 +251,7 @@ class RestoreApplyForm(FlaskForm):
         choices=[("fresh", "Restore into a fresh installation"),
                  ("replace", "Replace current configuration")])
     passphrase = PasswordField(
-        "Backup passphrase", validators=[DataRequired()])
+        BACKUP_PASSPHRASE, validators=[DataRequired()])
     credential = PasswordField(
         "Your password / fresh-install setup token",
         validators=[DataRequired()])

@@ -26,6 +26,8 @@ import json
 from .base import (Item, Result, glob_match, iter_files,
                    read_text_bounded, rel_posix, setting)
 
+YAML_NAME_KEY = 'name:'
+
 KIND = "postman"
 ENGINES = ("newman", "postman-cli")
 _SCHEMA_MARKERS = ("collection", "schema.getpostman.com",
@@ -75,11 +77,11 @@ def _v3_request_name(text):
     if "definition.yaml" in head or \
             not any(k in head for k in
                     ("request:", "type: request", "method:",
-                     "name:")):
+                     YAML_NAME_KEY)):
         return None
     for line in head.splitlines():
         ls = line.strip()
-        if ls.startswith("name:"):
+        if ls.startswith(YAML_NAME_KEY):
             return ls.split(":", 1)[1].strip().strip("'\"") or None
     return ""
 
@@ -94,7 +96,7 @@ def _v3_scan(rd, base, rel_root, engine, res):
     txt = read_text_bounded(rd / _V3_MARKER, res.warnings,
                             rel_posix(rd / _V3_MARKER, base)) or ""
     for line in txt.splitlines()[:80]:
-        if line.strip().startswith("name:"):
+        if line.strip().startswith(YAML_NAME_KEY):
             cname = line.split(":", 1)[1].strip().strip("'\"") \
                 or cname
             break

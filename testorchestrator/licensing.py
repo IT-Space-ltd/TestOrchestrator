@@ -13,6 +13,8 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
+MALFORMED_CODE = 'malformed code'
+
 PRODUCT = "TestOrchestrator"
 FORMAT = "TO1"
 
@@ -53,15 +55,15 @@ def parse(code: str) -> dict | str:
     code = code.strip()
     parts = code.split(".")
     if len(parts) != 3 or parts[0] != FORMAT:
-        return "malformed code"
+        return MALFORMED_CODE
     try:
         payload = json.loads(base64.urlsafe_b64decode(
             parts[1] + "==").decode())
         sig = base64.urlsafe_b64decode(parts[2] + "==")
     except ValueError:
-        return "malformed code"
+        return MALFORMED_CODE
     if not isinstance(payload, dict):
-        return "malformed code"
+        return MALFORMED_CODE
     if payload.get("version") != 1:
         return "unsupported format"
     if payload.get("product") != PRODUCT:

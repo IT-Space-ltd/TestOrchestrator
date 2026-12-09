@@ -22,6 +22,9 @@ from .ldap_client import LdapError
 from .security import role_required
 from .sso import SsoProvider
 
+DIRECTORY_SEARCH = 'directory.search'
+DIRECTORY_PICK = 'directory.pick'
+
 directory_bp = Blueprint("directory", __name__, url_prefix="/system/users/import")
 
 PAGE_SIZE = 25
@@ -146,7 +149,7 @@ def test(provider_id):
     p = _provider(provider_id)
     if p is None or not _directory_usable(p):
         flash("provider unknown or has no SCIM directory connection", "error")
-        return redirect(url_for("directory.pick"))
+        return redirect(url_for(DIRECTORY_PICK))
     try:
         if p.directory_type == "ldap":
             from .ldap_client import test_connection as ldap_test_connection
@@ -160,7 +163,7 @@ def test(provider_id):
                  if "total_users" in result else ""), "success")
     except (ScimError, LdapError) as exc:
         flash(f"directory connection failed: {exc}", "error")
-    return redirect(url_for("directory.search", provider_id=p.id))
+    return redirect(url_for(DIRECTORY_SEARCH, provider_id=p.id))
 
 
 @directory_bp.route("/<provider_id>/search", methods=["GET"])
@@ -169,7 +172,7 @@ def search(provider_id):
     p = _provider(provider_id)
     if p is None:
         flash("provider unknown or disabled", "error")
-        return redirect(url_for("directory.pick"))
+        return redirect(url_for(DIRECTORY_PICK))
     status = directory_status(p)
     if not _directory_usable(p):
         return render_template("system/directory_search.html", provider=p,
@@ -196,16 +199,16 @@ def preview(provider_id):
     p = _provider(provider_id)
     if p is None or not _directory_usable(p):
         flash("provider has no usable directory connection", "error")
-        return redirect(url_for("directory.pick"))
+        return redirect(url_for(DIRECTORY_PICK))
     subjects = request.form.getlist("subject")
     if not subjects:
         flash("select at least one directory user", "error")
-        return redirect(url_for("directory.search", provider_id=p.id))
+        return redirect(url_for(DIRECTORY_SEARCH, provider_id=p.id))
     try:
         entries = _refetch_entries(p, subjects)
     except ScimError as exc:
         flash(f"directory re-verification failed: {exc}", "error")
-        return redirect(url_for("directory.search", provider_id=p.id))
+        return redirect(url_for(DIRECTORY_SEARCH, provider_id=p.id))
 
     classified = classify_entries(p, entries)
     from .execution import Project
@@ -229,19 +232,19 @@ def confirm(provider_id):
     p = _provider(provider_id)
     if p is None or not _directory_usable(p):
         flash("provider has no usable directory connection", "error")
-        return redirect(url_for("directory.pick"))
+        return redirect(url_for(DIRECTORY_PICK))
     if request.form.get("confirm") != "yes":
         flash("import requires the explicit confirmation checkbox", "error")
-        return redirect(url_for("directory.search", provider_id=p.id))
+        return redirect(url_for(DIRECTORY_SEARCH, provider_id=p.id))
     subjects = request.form.getlist("subject")
     if not subjects:
         flash("select at least one directory user", "error")
-        return redirect(url_for("directory.search", provider_id=p.id))
+        return redirect(url_for(DIRECTORY_SEARCH, provider_id=p.id))
     try:
         entries = _refetch_entries(p, subjects)
     except ScimError as exc:
         flash(f"directory re-verification failed: {exc} — nothing imported", "error")
-        return redirect(url_for("directory.search", provider_id=p.id))
+        return redirect(url_for(DIRECTORY_SEARCH, provider_id=p.id))
 
     classified = classify_entries(p, entries)
     try:
@@ -250,10 +253,10 @@ def confirm(provider_id):
             request.form.getlist("project_ids"), current_user.username)
     except ImportFailure as exc:
         flash(str(exc), "error")
-        return redirect(url_for("directory.search", provider_id=p.id))
+        return redirect(url_for(DIRECTORY_SEARCH, provider_id=p.id))
     except ValueError:
         flash("unknown role", "error")
-        return redirect(url_for("directory.search", provider_id=p.id))
+        return redirect(url_for(DIRECTORY_SEARCH, provider_id=p.id))
     flash(f"imported {len(result['created'])} users from {p.name}: "
           f"{', '.join(result['created']) or 'none'}; they can sign in "
           "through their linked provider immediately", "success")

@@ -24,6 +24,13 @@ import venv
 import zipfile
 from pathlib import Path
 
+CORRESPONDING_SOURCES_TXT = 'CORRESPONDING-SOURCES.txt'
+INSTALL_LINUX_WORKER_SH = 'install_linux_worker.sh'
+ONLY_BINARY_ALL = '--only-binary=:all:'
+SETUP_WORKER_PY = 'setup-worker.py'
+GET_PIP_PY = 'get-pip.py'
+WHL = '*.whl'
+
 REPO = Path(__file__).resolve().parent.parent
 BUILD_ROOT = REPO / "build"
 RELEASE_DIR = REPO / "dist" / "release"
@@ -191,7 +198,7 @@ def ensure_pip(vpy: Path, log: Log) -> None:
     if not spec:
         raise BuildError(
             "venv has no pip and no get-pip pin in assets.json")
-    gp = fetch(spec["url"], BUILD_ROOT / "downloads" / "get-pip.py",
+    gp = fetch(spec["url"], BUILD_ROOT / "downloads" / GET_PIP_PY,
                spec["sha256"], log)
     run([str(vpy), str(gp)], log)
 
@@ -284,10 +291,10 @@ def stage_buildbot_worker_payload(build_dir: Path, log: Log) -> Path:
                        REPO / "3rdparty" / "python" / "python-embed-amd64.zip",
                        spec["sha256"], log),
                  out / "python-embed")
-    fetch(ASSETS["get_pip"]["url"], out / "get-pip.py",
+    fetch(ASSETS["get_pip"]["url"], out / GET_PIP_PY,
           ASSETS["get_pip"]["sha256"], log)
     shutil.copy2(REPO / "packaging" / "windows" / "bb-worker-payload-src"
-                 / "setup-worker.py", out / "setup-worker.py")
+                 / SETUP_WORKER_PY, out / SETUP_WORKER_PY)
     shutil.copy2(REPO / "packaging" / "windows" / "bb-worker-payload-src"
                  / "worker-tray.py", out / "worker-tray.py")
     shutil.copy2(REPO / "packaging" / "windows" / "bb-worker-payload-src"
@@ -310,7 +317,7 @@ def stage_buildbot_worker_payload(build_dir: Path, log: Log) -> Path:
     # Windows-amd64 wheels for the embedded py3.12 — downloaded for the
     # target platform, never executed on the build host. Pure-python
     # wheels satisfy the platform filter, so one resolve covers both.
-    run([str(vpy), "-m", "pip", "download", "--only-binary=:all:",
+    run([str(vpy), "-m", "pip", "download", ONLY_BINARY_ALL,
          "--platform", "win_amd64", "--python-version", "312",
          "--implementation", "cp", "--abi", "cp312",
          "-d", str(wheels), f"buildbot-worker=={bbver}",
@@ -323,10 +330,10 @@ def stage_buildbot_worker_payload(build_dir: Path, log: Log) -> Path:
     # GPL/LGPL notices travel inside the .exe payload too
     lic = out / "licenses"
     lic.mkdir(exist_ok=True)
-    shutil.copy2(REPO / "3rdparty" / "CORRESPONDING-SOURCES.txt",
-                 lic / "CORRESPONDING-SOURCES.txt")
+    shutil.copy2(REPO / "3rdparty" / CORRESPONDING_SOURCES_TXT,
+                 lic / CORRESPONDING_SOURCES_TXT)
     import zipfile
-    for whl in wheels.glob("*.whl"):
+    for whl in wheels.glob(WHL):
         try:
             with zipfile.ZipFile(whl) as z:
                 for name in z.namelist():
@@ -372,7 +379,7 @@ def extract_wheel_licenses(wheels_dir: Path, log: Log) -> int:
     lic_dir = REPO / "3rdparty" / "licenses"
     lic_dir.mkdir(parents=True, exist_ok=True)
     n = 0
-    for whl in sorted(wheels_dir.glob("*.whl")):
+    for whl in sorted(wheels_dir.glob(WHL)):
         try:
             with zipfile.ZipFile(whl) as z:
                 for name in z.namelist():
@@ -410,14 +417,14 @@ def build_linux_worker_bundle(build_dir: Path, log: Log) -> Path:
     wheels.mkdir(parents=True)
     dl = build_dir / "downloads"
     dl.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(REPO / "scripts" / "install_linux_worker.sh",
-                 staging / "install_linux_worker.sh")
+    shutil.copy2(REPO / "scripts" / INSTALL_LINUX_WORKER_SH,
+                 staging / INSTALL_LINUX_WORKER_SH)
     # get-pip embeds the pip wheel itself — offline bootstrap when the
     # worker host's python lacks ensurepip (install script falls back
     # to it automatically).
-    shutil.copy2(fetch(ASSETS["get_pip"]["url"], dl / "get-pip.py",
+    shutil.copy2(fetch(ASSETS["get_pip"]["url"], dl / GET_PIP_PY,
                        ASSETS["get_pip"]["sha256"], log),
-                 staging / "get-pip.py")
+                 staging / GET_PIP_PY)
     vpy = venv_python(build_dir, log)
     ensure_pip(vpy, log)
     # no --platform: resolves for the linux/amd64 build host; the
@@ -426,14 +433,14 @@ def build_linux_worker_bundle(build_dir: Path, log: Log) -> Path:
     for pyver in ("3.10", "3.11", "3.12"):
         per = build_dir / f"bbw-dl-{pyver.replace('.', '')}"
         run([str(vpy), "-m", "pip", "download",
-             "--only-binary=:all:", "--python-version", pyver,
+             ONLY_BINARY_ALL, "--python-version", pyver,
              "-d", str(per), f"buildbot-worker=={bbver}"], log)
-        for w in per.glob("*.whl"):
+        for w in per.glob(WHL):
             shutil.move(str(w), wheels / w.name)
         shutil.rmtree(per)
     # a pip wheel too — get-pip --no-index --find-links needs one to
     # bootstrap on hosts that have no pip at all.
-    run([str(vpy), "-m", "pip", "download", "--only-binary=:all:",
+    run([str(vpy), "-m", "pip", "download", ONLY_BINARY_ALL,
          "-d", str(wheels),
          f"pip=={ASSETS['pip_wheel']['version']}"], log)
     log.write(f"  linux worker wheels: "
@@ -445,10 +452,10 @@ def build_linux_worker_bundle(build_dir: Path, log: Log) -> Path:
         out.unlink()
     import tarfile
     with tarfile.open(out, "w:gz") as t:
-        t.add(staging / "install_linux_worker.sh",
-              arcname="install_linux_worker.sh")
+        t.add(staging / INSTALL_LINUX_WORKER_SH,
+              arcname=INSTALL_LINUX_WORKER_SH)
         t.add(wheels, arcname="bb-wheels")
-        t.add(staging / "get-pip.py", arcname="get-pip.py")
+        t.add(staging / GET_PIP_PY, arcname=GET_PIP_PY)
     # beside the Windows .exe — the Admin UI serves every worker
     # install asset from this directory.
     shutil.copy2(out, REPO / "packaging" / "windows" / name)
@@ -498,9 +505,9 @@ def build_corresponding_sources(build_dir: Path, log: Log) -> Path:
     for src, dst in [
             ("scripts/provision_buildbot.py", "provision_buildbot.py"),
             ("deploy/buildbot/master.cfg", "master.cfg"),
-            ("scripts/install_linux_worker.sh", "install_linux_worker.sh"),
+            ("scripts/install_linux_worker.sh", INSTALL_LINUX_WORKER_SH),
             ("packaging/windows/bb-worker-payload-src/setup-worker.py",
-             "setup-worker.py"),
+             SETUP_WORKER_PY),
             ("packaging/windows/buildbot-worker-installer.nsi",
              "buildbot-worker-installer.nsi"),
             ("packaging/windows/app-installer.nsi",
@@ -515,8 +522,8 @@ def build_corresponding_sources(build_dir: Path, log: Log) -> Path:
     with tarfile.open(out, "w:gz") as t:
         t.add(sdist_dir, arcname="sdists")
         t.add(scripts, arcname="build-and-install")
-        t.add(REPO / "3rdparty" / "CORRESPONDING-SOURCES.txt",
-              arcname="CORRESPONDING-SOURCES.txt")
+        t.add(REPO / "3rdparty" / CORRESPONDING_SOURCES_TXT,
+              arcname=CORRESPONDING_SOURCES_TXT)
     # companion copy beside the worker .exe — the Admin UI serves it
     # from packaging/windows/ next to the installer download.
     shutil.copy2(out, REPO / "packaging" / "windows" / name)

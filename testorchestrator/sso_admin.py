@@ -17,6 +17,10 @@ from .sso import SsoProvider
 from .sso_guard import get_enforce_sso, set_enforce_sso, BreakGlassError
 from .security import role_required
 
+SSO_ADMIN_PROVIDERS = 'sso_admin.providers'
+UNKNOWN_PROVIDER = 'unknown provider'
+SSO_ADMIN_EDIT = 'sso_admin.edit'
+
 sso_admin_bp = Blueprint("sso_admin", __name__, url_prefix="/system/sso")
 
 # type -> (label, creatable, honest status note)
@@ -74,23 +78,23 @@ def create():
     kind = PROVIDER_KINDS.get(ptype)
     if kind is None:
         flash("unknown provider type", "error")
-        return redirect(url_for("sso_admin.providers"))
+        return redirect(url_for(SSO_ADMIN_PROVIDERS))
     if not kind[1]:
         flash(f"{kind[0]} cannot be configured yet: {kind[2]}", "error")
-        return redirect(url_for("sso_admin.providers"))
+        return redirect(url_for(SSO_ADMIN_PROVIDERS))
     name = request.form.get("name", "").strip()
     if not name:
         flash("provider name is required", "error")
-        return redirect(url_for("sso_admin.providers"))
+        return redirect(url_for(SSO_ADMIN_PROVIDERS))
     if SsoProvider.query.filter_by(name=name).first():
         flash(f"a provider named {name!r} already exists", "error")
-        return redirect(url_for("sso_admin.providers"))
+        return redirect(url_for(SSO_ADMIN_PROVIDERS))
     p = SsoProvider(type=ptype, name=name, enabled=False)
     db.session.add(p)
     db.session.commit()
     flash(f"provider {name!r} created — finish its configuration below; "
           "it stays disabled until you enable it", "success")
-    return redirect(url_for("sso_admin.edit", provider_id=p.id))
+    return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
 
 
 @sso_admin_bp.route("/<provider_id>", methods=["GET", "POST"])
@@ -98,8 +102,8 @@ def create():
 def edit(provider_id):
     p = db.session.get(SsoProvider, provider_id)
     if p is None:
-        flash("unknown provider", "error")
-        return redirect(url_for("sso_admin.providers"))
+        flash(UNKNOWN_PROVIDER, "error")
+        return redirect(url_for(SSO_ADMIN_PROVIDERS))
     if request.method == "POST":
         p.issuer = request.form.get("issuer", "").strip()
         p.client_id = request.form.get("client_id", "").strip()
@@ -112,26 +116,26 @@ def edit(provider_id):
         if pat and issuer and not _re.match(pat, issuer):
             flash(f"issuer does not match the {p.preset} preset shape — "
                   f"expected: {PRESETS[p.preset]['hint']}", "error")
-            return redirect(url_for("sso_admin.edit", provider_id=p.id))
+            return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
         secret_ref = request.form.get("secret_ref", "").strip()
         if secret_ref and secret_ref not in _secrets_names():
             flash(f"no credential named {secret_ref!r} — store it under "
                   "System → Credentials first; the client secret is never "
                   "saved here directly", "error")
-            return redirect(url_for("sso_admin.edit", provider_id=p.id))
+            return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
         p.secret_ref = secret_ref
         dir_type = request.form.get("directory_type", "").strip()
         allowed_dir_types = {"", "scim"} | ({"ldap"} if p.type == "ldap" else set())
         if dir_type not in allowed_dir_types:
             flash(f"unknown directory type {dir_type!r}", "error")
-            return redirect(url_for("sso_admin.edit", provider_id=p.id))
+            return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
         p.directory_type = dir_type
         p.directory_url = request.form.get("directory_url", "").strip()
         dir_secret = request.form.get("directory_secret_ref", "").strip()
         if dir_secret and dir_secret not in _secrets_names():
             flash(f"no credential named {dir_secret!r} — store the SCIM "
                   "bearer token under System → Credentials first", "error")
-            return redirect(url_for("sso_admin.edit", provider_id=p.id))
+            return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
         p.directory_secret_ref = dir_secret
         p.directory_subject_attr = (
             request.form.get("directory_subject_attr", "").strip() or "externalId")
@@ -161,7 +165,7 @@ def edit(provider_id):
                         "correlation would strand them and duplicate accounts "
                         "at next login. Tick the acknowledgment checkbox only "
                         "after reviewing every binding.", "error")
-                    return redirect(url_for("sso_admin.edit", provider_id=p.id))
+                    return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
             p.ldap_server_url = request.form.get("ldap_server_url", "").strip()
             p.ldap_base_dn = request.form.get("ldap_base_dn", "").strip()
             p.ldap_bind_dn = request.form.get("ldap_bind_dn", "").strip()
@@ -180,7 +184,7 @@ def edit(provider_id):
                 flash("the IdP signing certificate must be PEM-encoded "
                       "(-----BEGIN CERTIFICATE-----) — paste the public "
                       "certificate, never a private key", "error")
-                return redirect(url_for("sso_admin.edit", provider_id=p.id))
+                return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
             if cert:
                 # the certificate must actually parse — a malformed PEM
                 # stored here would surface only as an unexplained 401 at
@@ -192,18 +196,18 @@ def edit(provider_id):
                     flash("the IdP signing certificate does not parse as a "
                           "valid PEM x509 certificate — check for missing or "
                           "blank lines in the pasted text", "error")
-                    return redirect(url_for("sso_admin.edit", provider_id=p.id))
+                    return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
             if cert and "PRIVATE KEY" in cert:
                 flash("private key material must never be stored here — the "
                       "IdP signing certificate is public information; paste "
                       "the certificate only", "error")
-                return redirect(url_for("sso_admin.edit", provider_id=p.id))
+                return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
             p.saml_idp_cert_pem = cert
             if p.type == "saml" and not p.issuer:
                 p.issuer = p.saml_sp_entity_id
         db.session.commit()
         flash("provider configuration saved", "success")
-        return redirect(url_for("sso_admin.edit", provider_id=p.id))
+        return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
     try:
         mapping = json.loads(p.mapping_json or "{}")
     except json.JSONDecodeError:
@@ -221,8 +225,8 @@ def edit(provider_id):
 def toggle(provider_id):
     p = db.session.get(SsoProvider, provider_id)
     if p is None:
-        flash("unknown provider", "error")
-        return redirect(url_for("sso_admin.providers"))
+        flash(UNKNOWN_PROVIDER, "error")
+        return redirect(url_for(SSO_ADMIN_PROVIDERS))
     if not p.enabled:
         missing = []
         if p.type == "ldap":
@@ -248,13 +252,13 @@ def toggle(provider_id):
                 missing.append("client-secret credential reference")
         if missing:
             flash("cannot enable — missing: " + ", ".join(missing), "error")
-            return redirect(url_for("sso_admin.edit", provider_id=p.id))
+            return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
     p.enabled = not p.enabled
     db.session.commit()
     flash(f"provider {p.name!r} "
           f"{'enabled — it now appears on the login page' if p.enabled else 'disabled'}",
           "success")
-    return redirect(url_for("sso_admin.edit", provider_id=p.id))
+    return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
 
 
 @sso_admin_bp.route("/<provider_id>/preview", methods=["POST"])
@@ -266,23 +270,23 @@ def preview(provider_id):
     from . import sso_mapping as sm
     p = db.session.get(SsoProvider, provider_id)
     if p is None:
-        flash("unknown provider", "error")
-        return redirect(url_for("sso_admin.providers"))
+        flash(UNKNOWN_PROVIDER, "error")
+        return redirect(url_for(SSO_ADMIN_PROVIDERS))
     try:
         mapping = json.loads(request.form.get("mapping_json", "") or "{}")
     except json.JSONDecodeError as exc:
         flash(f"mapping JSON invalid: {exc}", "error")
-        return redirect(url_for("sso_admin.edit", provider_id=p.id))
+        return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
     try:
         claims = json.loads(request.form.get("claims_json", "") or "{}")
     except json.JSONDecodeError as exc:
         flash(f"sample-claims JSON invalid: {exc}", "error")
-        return redirect(url_for("sso_admin.edit", provider_id=p.id))
+        return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
     try:
         result = sm.evaluate_mapping(mapping, claims)
     except sm.MappingError as exc:
         flash(f"mapping invalid: {exc}", "error")
-        return redirect(url_for("sso_admin.edit", provider_id=p.id))
+        return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
     sid = session.get("_id", "") or session.setdefault("_id", __import__("os").urandom(8).hex())
     token = sm.issue_preview_token(mapping, claims, session_id=sid)
     # carry the exact payload in the session — saving re-validates both
@@ -302,7 +306,7 @@ def preview(provider_id):
           + (f" — {result.note}" if result.note else "")
           + ". Review it; only this exact mapping can now be saved.",
           "success" if not result.denied else "warning")
-    return redirect(url_for("sso_admin.edit", provider_id=p.id))
+    return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
 
 
 @sso_admin_bp.route("/<provider_id>/mapping", methods=["POST"])
@@ -311,37 +315,37 @@ def save_mapping(provider_id):
     from . import sso_mapping as sm
     p = db.session.get(SsoProvider, provider_id)
     if p is None:
-        flash("unknown provider", "error")
-        return redirect(url_for("sso_admin.providers"))
+        flash(UNKNOWN_PROVIDER, "error")
+        return redirect(url_for(SSO_ADMIN_PROVIDERS))
     staged = session.get("sso_preview") or {}
     if staged.get("provider_id") != p.id:
         flash("no preview in this session — evaluate the mapping with "
               "sample claims first; saving without a preview is refused "
               "by design", "error")
-        return redirect(url_for("sso_admin.edit", provider_id=p.id))
+        return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
     try:
         mapping = json.loads(request.form.get("mapping_json", "") or "{}")
     except json.JSONDecodeError as exc:
         flash(f"mapping JSON invalid: {exc}", "error")
-        return redirect(url_for("sso_admin.edit", provider_id=p.id))
+        return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
     try:
         sm.verify_preview_token(
             staged["token"], mapping, staged["claims"],
             session_id=session.get("_id", ""))
     except sm.MappingError as exc:
         flash(f"save refused: {exc}", "error")
-        return redirect(url_for("sso_admin.edit", provider_id=p.id))
+        return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
     if mapping != staged["mapping"]:
         flash("save refused: the submitted mapping differs from what was "
               "previewed — preview exactly what you intend to save", "error")
-        return redirect(url_for("sso_admin.edit", provider_id=p.id))
+        return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
     p.mapping_json = json.dumps(mapping, sort_keys=True)
     db.session.commit()
     session.pop("sso_preview", None)
     flash("mapping saved — it re-evaluates at every SSO login and "
           "overwrites local role/project edits (IdP is authoritative)",
           "success")
-    return redirect(url_for("sso_admin.edit", provider_id=p.id))
+    return redirect(url_for(SSO_ADMIN_EDIT, provider_id=p.id))
 
 
 @sso_admin_bp.route("/enforce", methods=["POST"])
@@ -352,8 +356,8 @@ def enforce():
         set_enforce_sso(want)
     except BreakGlassError as exc:
         flash(str(exc), "error")
-        return redirect(url_for("sso_admin.providers"))
+        return redirect(url_for(SSO_ADMIN_PROVIDERS))
     flash("enforce-SSO " + ("enabled — local logins other than the "
                             "break-glass admin are refused"
                             if want else "disabled"), "success")
-    return redirect(url_for("sso_admin.providers"))
+    return redirect(url_for(SSO_ADMIN_PROVIDERS))

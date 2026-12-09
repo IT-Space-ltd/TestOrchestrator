@@ -32,6 +32,8 @@ from .execution import (Artifact, Execution, ExecutionState,
 from .extensions import db
 from .results import ParsedRun, parse_junit
 
+EXECUTION_UUID = 'execution.uuid'
+
 PARSER_VERSION = "kre-junit/1"
 
 # Input limits — unsafe/hostile trees are bounded, never trusted.
@@ -187,13 +189,13 @@ def parse_run_dir(run_dir: Path, rel_dir: str,
     # producer-framework markers: KRE writes execution.uuid,
     # execution.properties and names its report JUnit_Report.xml.
     # A bare junit file proves the FORMAT, not the framework.
-    kre_markers = (run_dir / "execution.uuid").is_file() \
+    kre_markers = (run_dir / EXECUTION_UUID).is_file() \
         or (run_dir / "execution.properties").is_file() \
         or (run_dir / "tsc_id.txt").is_file() \
         or (run_dir / "testCaseBinding").is_file() \
         or any(f.name == "JUnit_Report.xml" for f, _p in pi.junit_files)
     pi.framework = "katalon" if kre_markers else "unknown"
-    uuid_file = run_dir / "execution.uuid"
+    uuid_file = run_dir / EXECUTION_UUID
     if uuid_file.is_file():
         try:
             pi.run_uuid = uuid_file.read_text().strip()[:64]
@@ -255,7 +257,7 @@ def fingerprint_live(ex: Execution) -> tuple[str, str]:
     if not report_dir.is_dir():
         ex.suite_keys_json = "[]"
         return "", ""
-    uuid_f = report_dir / "execution.uuid"
+    uuid_f = report_dir / EXECUTION_UUID
     run_uuid = ""
     if uuid_f.is_file():
         try:

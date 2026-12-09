@@ -20,6 +20,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+TESTORCHESTRATOR_WEB_SERVICE = 'testorchestrator-web.service'
+
 REPO = Path(__file__).resolve().parent.parent
 SERVICE_USER = "testorchestrator"
 
@@ -526,7 +528,7 @@ def _stage_web_unit(config: Path, payload: Path, data: Path) -> None:
     """Stage the web unit under its canonical name — the Cheroot
     in-process tier is the only shipped frontend. The deploy template
     carries the default /opt paths; substitute the requested dirs."""
-    text = (REPO / "deploy" / "testorchestrator-web.service").read_text()
+    text = (REPO / "deploy" / TESTORCHESTRATOR_WEB_SERVICE).read_text()
     text = (text
             .replace("/opt/testorchestrator", str(payload))
             .replace("/etc/testorchestrator", str(config))
@@ -537,7 +539,7 @@ def _stage_web_unit(config: Path, payload: Path, data: Path) -> None:
             .replace("ExecStart=",
                      f"ExecStartPre={payload}/venv/bin/python "
                      "-m testorchestrator db-upgrade\nExecStart=", 1))
-    (config / "testorchestrator-web.service").write_text(text)
+    (config / TESTORCHESTRATOR_WEB_SERVICE).write_text(text)
 
 
 def _enabled_units(_args) -> tuple:
@@ -589,7 +591,7 @@ def enable_services(args, config: Path) -> bool:
               "root/systemd is available")
         return False
     units = _enabled_units(args)
-    staged_web = (config / "testorchestrator-web.service").read_bytes()
+    staged_web = (config / TESTORCHESTRATOR_WEB_SERVICE).read_bytes()
     installed_web = Path(
         "/etc/systemd/system/testorchestrator-web.service")
     web_changed = (not installed_web.exists()

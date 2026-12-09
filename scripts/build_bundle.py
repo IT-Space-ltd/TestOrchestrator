@@ -26,6 +26,8 @@ import tarfile
 import time
 from pathlib import Path
 
+RELEASE_RELEASE_JSON = 'release/release.json'
+
 REPO = Path(__file__).resolve().parent.parent
 OUT = REPO / "dist"
 
@@ -64,7 +66,7 @@ INCLUDE = [
 # Hard gate: the bundle is invalid without every one of these.
 REQUIRED = [
     "wsgi.py", "testorchestrator/__init__.py", "requirements.txt",
-    "release/release.json", "install.sh", "scripts/install.py",
+    RELEASE_RELEASE_JSON, "install.sh", "scripts/install.py",
     "migrations", "deploy/testorchestrator-web.service",
     "deploy/buildbot/master.cfg",
     "scripts/provision_buildbot.py",
@@ -133,7 +135,7 @@ def check_frozen_fresh() -> str | None:
     repo stamp — a stale frozen dir (e.g. PyInstaller output moved or
     never refreshed) aborts the bundle instead of shipping old code."""
     emb = REPO / "dist/testorchestrator/_internal/release/release.json"
-    repo = REPO / "release/release.json"
+    repo = REPO / RELEASE_RELEASE_JSON
     try:
         eb = json.loads(emb.read_text()).get("build")
         rb = json.loads(repo.read_text()).get("build")
@@ -240,7 +242,7 @@ def main():
     t0 = time.time()
     with tarfile.open(bundle, "w:gz") as tar:
         for src, rel, _cat in files:
-            if rel == "release/release.json":
+            if rel == RELEASE_RELEASE_JSON:
                 src = _stamp.name          # stamped build identity
             tar.add(src, arcname=f"{name}/{rel}", recursive=False)
     build_s = round(time.time() - t0, 1)

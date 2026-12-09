@@ -33,6 +33,8 @@ from . import settings as settings_mod
 from .dbcompat import sqlite_database_path
 from .extensions import db
 
+SELECT_COUNT_SQL = 'SELECT COUNT(*) FROM '
+
 SECRET_REF = "postgresql-target"
 STATE_FILE = "postgresql-migration-state.json"
 ACTIVATION_FILE = "postgresql-activation-pending.json"
@@ -549,7 +551,7 @@ def _copy_data(app, uri: str, progress_cb) -> dict:
             # stable denominator. The SQLite write lock is already held.
             for dst_table in dst_tables:
                 count = sconn.execute(
-                    text("SELECT COUNT(*) FROM " + _quote_sqlite_ident(dst_table.name))
+                    text(SELECT_COUNT_SQL + _quote_sqlite_ident(dst_table.name))
                 ).scalar_one()
                 row_counts[dst_table.name] = {"source": count, "target": 0}
                 total_rows += count
@@ -727,11 +729,11 @@ def _table_counts(uri: str) -> dict:
                 # must not participate in row-count comparison either.
                 if table == "settings":
                     counts[table] = conn.execute(text(
-                        "SELECT COUNT(*) FROM " + quoted +
+                        SELECT_COUNT_SQL + quoted +
                         " WHERE \"key\" != 'pg_migration_operation'")).scalar_one()
                 else:
                     counts[table] = conn.execute(
-                        text("SELECT COUNT(*) FROM " + quoted)).scalar_one()
+                        text(SELECT_COUNT_SQL + quoted)).scalar_one()
         return counts
     finally:
         engine.dispose()

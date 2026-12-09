@@ -7,6 +7,8 @@ from ..settings import mark_setup_complete
 from . import auth_bp
 from .forms import AccountForm, ChangePasswordForm, LoginForm
 
+MAIN_DASHBOARD = 'main.dashboard'
+
 
 
 def _enabled_sso_providers():
@@ -49,7 +51,7 @@ def _licence_unsupported() -> bool:
 @auth_bp.route("/login", methods=["GET", "POST"])
 def login():
     if current_user.is_authenticated:
-        return redirect(url_for("main.dashboard"))
+        return redirect(url_for(MAIN_DASHBOARD))
 
     form = LoginForm()
     if form.validate_on_submit():
@@ -79,7 +81,7 @@ def login():
             # Only same-origin redirects — never an open redirector.
             if next_url and next_url.startswith("/") and not next_url.startswith("//"):
                 return redirect(next_url)
-            return redirect(url_for("main.dashboard"))
+            return redirect(url_for(MAIN_DASHBOARD))
         record_audit(username or "<empty>", "login.failure")
         form.password.errors = (*form.password.errors, "Invalid username or password.")
 
@@ -143,7 +145,7 @@ def change_password():
             session["session_version"] = user.session_version
 
             flash("Password updated.", "info")
-            return redirect(url_for("main.dashboard"))
+            return redirect(url_for(MAIN_DASHBOARD))
 
     return render_template(
         "auth/change_password.html", form=form,

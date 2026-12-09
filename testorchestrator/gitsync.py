@@ -26,6 +26,8 @@ from . import settings as settings_mod
 from .execution import Execution, GitBinding, utcnow
 from .extensions import db
 
+NO_SOURCE_BINDING = 'no source binding'
+
 EXPORT_ROOT = "TestOrchestrator"
 
 
@@ -962,9 +964,9 @@ def _publish_report_locked(execution_id: str) -> dict:
                if ex.binding_id else None)
     if binding is None:
         ex.report_pub_status = "failed"
-        ex.report_pub_error = "no source binding"
+        ex.report_pub_error = NO_SOURCE_BINDING
         db.session.commit()
-        return {"error": "no source binding"}
+        return {"error": NO_SOURCE_BINDING}
     with _pub_lock(binding.id):
         return _publish_report_inner(ex, binding)
 
@@ -1068,9 +1070,9 @@ def delete_report(execution_id: str) -> dict:
                if ex.binding_id else None)
     if binding is None:
         ex.deletion_status = "failed"
-        ex.deletion_error = "no source binding"
+        ex.deletion_error = NO_SOURCE_BINDING
         db.session.commit()
-        return {"error": "no source binding"}
+        return {"error": NO_SOURCE_BINDING}
     branch = ex.report_pub_branch or binding.ref or "main"
     # validate the recorded dir is the allowed root + this execution —
     # a stored path is not unrestricted deletion authority.

@@ -25,6 +25,8 @@ from ..models import record_audit
 from ..reporting import safe_under
 from . import api_bp
 
+API_AUTH_DENIED = 'api.auth.denied'
+
 _RUN_SCOPES = {"run"}
 
 
@@ -50,7 +52,7 @@ def api_token_required(write: bool = False):
                     token_hash=hashlib.sha256(
                         token.encode()).hexdigest()).first()
             if row is None or row.revoked_at is not None:
-                record_audit("api", "api.auth.denied",
+                record_audit("api", API_AUTH_DENIED,
                              request.path[:128])
                 return _error(401, "auth", "invalid or revoked token")
             exp = row.expires_at
@@ -58,7 +60,7 @@ def api_token_required(write: bool = False):
                 from datetime import timezone as _tz
                 exp = exp.replace(tzinfo=_tz.utc)   # sqlite drops tz
             if exp is not None and exp <= utcnow():
-                record_audit("api", "api.auth.denied",
+                record_audit("api", API_AUTH_DENIED,
                              f"{request.path[:96]} "
                              f"(token {row.name!r} expired "
                              f"{row.expires_at.isoformat()})")
@@ -68,7 +70,7 @@ def api_token_required(write: bool = False):
                 username=row.created_by).first()
             if owner is not None:
                 if not owner.is_active:
-                    record_audit("api", "api.auth.denied",
+                    record_audit("api", API_AUTH_DENIED,
                                  f"{request.path[:96]} "
                                  "(owner deactivated)")
                     return _error(

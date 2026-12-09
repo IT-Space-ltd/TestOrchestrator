@@ -21,6 +21,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+HEX_COLOR_FORMAT = '#%02x%02x%02x'
+
 RENDER_WIDTH = 1200
 RENDER_HEIGHT = 675
 MAX_TRACES = 24
@@ -188,7 +190,7 @@ def _color(value, fallback):
             parts = value[value.index("(") + 1:value.index(")")].split(",")[:3]
             rgb = tuple(max(0, min(255, int(float(p.strip())))) for p in parts)
             if len(rgb) == 3:
-                return "#%02x%02x%02x" % rgb
+                return HEX_COLOR_FORMAT % rgb
         except Exception:
             pass
     return fallback
@@ -583,7 +585,7 @@ def _hex_rgb(color):
 
 def _lerp_color(c1, c2, frac):
     a, b = _hex_rgb(c1), _hex_rgb(c2)
-    return "#%02x%02x%02x" % tuple(
+    return HEX_COLOR_FORMAT % tuple(
         int(a[i] + (b[i] - a[i]) * frac) for i in range(3))
 
 
@@ -616,7 +618,7 @@ def _scale_color(scale, value, zmin, zmax):
 
 def _blend_with_white(color, amount=0.86):
     r, g, b = _hex_rgb(color)
-    return "#%02x%02x%02x" % tuple(
+    return HEX_COLOR_FORMAT % tuple(
         int(channel + (255 - channel) * amount) for channel in (r, g, b))
 
 

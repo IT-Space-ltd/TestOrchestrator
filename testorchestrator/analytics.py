@@ -16,6 +16,9 @@ from statistics import median
 from .execution import (Execution, ExecutionState, Outcome, Project,
                         Suite, TestResult)
 
+NO_SUITE = '(no suite)'
+UNSET = '(unset)'
+
 TERMINAL = {ExecutionState.COMPLETED, ExecutionState.FAILED,
             ExecutionState.CANCELED}
 LOGICAL_ROLES = ("", "parent")          # unit children excluded
@@ -335,7 +338,7 @@ def project_analytics(project_id: str, days: int, suite: str = "",
     case_ids: list[str] = []
     cells: dict[tuple, dict] = {}
     for e in runs_cols:
-        sname = suite_names.get(e.suite_id, "(no suite)")
+        sname = suite_names.get(e.suite_id, NO_SUITE)
         for r in e.results:
             ident = (r.case_ref or r.case_name)
             if not suite:
@@ -353,7 +356,7 @@ def project_analytics(project_id: str, days: int, suite: str = "",
     run_meta = [{"id": e.id, "label": _day(e.finished_at, tz) + " · "
                  + e.id[:8], "attempt": _attempt(e),
                 "sha": (e.source_sha or "")[:8],
-                "env": e.environment or "(unset)",
+                "env": e.environment or UNSET,
                 "finished": _aw(e.finished_at).isoformat()}
            for e in runs_cols]
     history = {"cases": case_ids, "runs": run_meta,
@@ -371,7 +374,7 @@ def project_analytics(project_id: str, days: int, suite: str = "",
         secs = (_aw(f.finished_at) - _aw(f.started_at)).total_seconds()
         if secs < 0:
             continue
-        name = suite_names.get(f.suite_id, "(no suite)")
+        name = suite_names.get(f.suite_id, NO_SUITE)
         dur_by_suite.setdefault(
             name, {"suite": name, "durations": [],
                    "executions": [], "points": []})
@@ -392,8 +395,8 @@ def project_analytics(project_id: str, days: int, suite: str = "",
         f = r["final"]
         if not f:
             continue
-        sname = suite_names.get(f.suite_id, "(no suite)")
-        env = f.environment or "(unset)"
+        sname = suite_names.get(f.suite_id, NO_SUITE)
+        env = f.environment or UNSET
         cell = env_matrix.setdefault(
             (sname, env),
             {"suite": sname, "env": env, "suite_id": f.suite_id or "",
@@ -481,7 +484,7 @@ def project_analytics(project_id: str, days: int, suite: str = "",
             if s is None:
                 continue
             f = rr["final"]
-            name = suite_names.get(f.suite_id, "(no suite)")
+            name = suite_names.get(f.suite_id, NO_SUITE)
             row = out.setdefault(name, {"secs": [], "execs": []})
             row["secs"].append(s)
             row["execs"].append(f.id)
@@ -536,8 +539,8 @@ def project_analytics(project_id: str, days: int, suite: str = "",
         if not usable:
             continue
         u = usable[-1]          # latest attempt that produced results
-        sname = suite_names.get(u.suite_id, "(no suite)")
-        env = u.environment or "(unset)"
+        sname = suite_names.get(u.suite_id, NO_SUITE)
+        env = u.environment or UNSET
         key = (sname, env)
         cur = fr_combos.get(key)
         if cur is None or _aw(u.finished_at) > cur["at"]:
@@ -549,8 +552,8 @@ def project_analytics(project_id: str, days: int, suite: str = "",
                             project_id=project_id).all()
                         if not suite or s.id == suite})
     if any(e.suite_id is None for e in all_exes) and not suite:
-        fr_suites.append("(no suite)")
-    fr_envs = sorted({e.environment or "(unset)" for e in all_exes})
+        fr_suites.append(NO_SUITE)
+    fr_envs = sorted({e.environment or UNSET for e in all_exes})
     fr_trunc_s = len(fr_suites) > MAX_FRESHNESS_SUITES
     fr_trunc_e = len(fr_envs) > MAX_FRESHNESS_ENVS
     fr_suites = fr_suites[:MAX_FRESHNESS_SUITES]

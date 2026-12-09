@@ -28,6 +28,8 @@ import sys
 import time
 from pathlib import Path
 
+LOGIN_PATH = '/login'
+
 # Fixed synthetic identity — scan-forbidden strings must never include
 # these; conversely nothing else may appear. Keep in sync with the
 # exposure scan wordlist.
@@ -71,9 +73,9 @@ def plan(_base):
     def add(name, path, note="", vw=(1280, 900), wait="networkidle"):
         P.append({"file": f"shots/{name}", "path": path, "viewport": vw,
                   "wait": wait, "note": note})
-    add("um-first-run-01.png", "/login", "browser chrome with address bar")
-    add("um-first-run-02.png", "/login", "sign-in page, numbered callouts")
-    add("um-first-run-03.png", "/login", "filled sign-in form")
+    add("um-first-run-01.png", LOGIN_PATH, "browser chrome with address bar")
+    add("um-first-run-02.png", LOGIN_PATH, "sign-in page, numbered callouts")
+    add("um-first-run-03.png", LOGIN_PATH, "filled sign-in form")
     add("um-first-run-04.png", "/projects", "left menu Projects highlighted")
     add("um-first-run-05.png", "/projects", "empty project list state")
     add("um-first-run-06.png", "/projects/new", "new project form filled")
@@ -126,7 +128,7 @@ def main():
         ctx = browser.new_context(ignore_https_errors=True,
                                   viewport={"width": 1280, "height": 900})
         page = ctx.new_page()
-        page.goto(base.rstrip("/") + "/login")
+        page.goto(base.rstrip("/") + LOGIN_PATH)
         try:
             page.fill('input[name="username"]', user)
             page.fill('input[name="password"]', pw)

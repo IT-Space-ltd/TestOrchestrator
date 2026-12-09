@@ -17,6 +17,8 @@ import tempfile
 import time
 from pathlib import Path
 
+JUNIT_REPORT_XML = 'JUnit_Report.xml'
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 JUNIT = """<?xml version="1.0" encoding="UTF-8"?>
@@ -75,7 +77,7 @@ def kre_files(suite="TS_A", ts="2026-11-10T09:30:00", n_cases=5,
     cases = "\n    ".join(
         CASE.format(cls=suite, nm=f"case{i}") for i in range(n_cases))
     out = {
-        "JUnit_Report.xml": JUNIT.format(
+        JUNIT_REPORT_XML: JUNIT.format(
             suite=suite, ts=ts, n=n_cases, t=n_cases, cases=cases),
         "execution.properties": "os=Linux\n",
         "index.html": "<html/>",
@@ -112,7 +114,7 @@ def seed_history(_app, project_id, n, stamped_frac=1.0, tmp_path=None):
         db.session.add(ex)
         db.session.flush()
         if stamped:
-            parsed = results_mod.parse_junit(rd / "JUnit_Report.xml")
+            parsed = results_mod.parse_junit(rd / JUNIT_REPORT_XML)
             keys = [(s["id"] or s["name"], s["timestamp"])
                     for s in parsed.suites]
             ex.content_hash = importer.content_fingerprint(
@@ -120,9 +122,9 @@ def seed_history(_app, project_id, n, stamped_frac=1.0, tmp_path=None):
                 parsed.cases, parsed.producer_tests)
         db.session.add(Artifact(
             execution_id=ex.id, kind="junit",
-            rel_path="JUnit_Report.xml",
-            sha256=results_mod.sha256_file(rd / "JUnit_Report.xml"),
-            size=(rd / "JUnit_Report.xml").stat().st_size,
+            rel_path=JUNIT_REPORT_XML,
+            sha256=results_mod.sha256_file(rd / JUNIT_REPORT_XML),
+            size=(rd / JUNIT_REPORT_XML).stat().st_size,
             mime="", mapped=True))
     db.session.commit()
 

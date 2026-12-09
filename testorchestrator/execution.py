@@ -13,6 +13,14 @@ from datetime import datetime, timezone
 
 from .extensions import db
 
+DISCOVERED_ITEMS_ID = 'discovered_items.id'
+ALL_DELETE_ORPHAN = 'all, delete-orphan'
+GIT_BINDINGS_ID = 'git_bindings.id'
+EXECUTIONS_ID = 'executions.id'
+PROJECTS_ID = 'projects.id'
+SUITES_ID = 'suites.id'
+PLANS_ID = 'plans.id'
+
 
 def utcnow():
     return datetime.now(timezone.utc)
@@ -57,7 +65,7 @@ class GitBinding(db.Model):
 
     __tablename__ = "git_bindings"
     id = db.Column(db.String(32), primary_key=True, default=new_id)
-    project_id = db.Column(db.String(32), db.ForeignKey("projects.id"),
+    project_id = db.Column(db.String(32), db.ForeignKey(PROJECTS_ID),
                            nullable=False)
     name = db.Column(db.String(128), nullable=False)
     url = db.Column(db.String(512), nullable=False)          # https/ssh/local
@@ -93,7 +101,7 @@ class GitBinding(db.Model):
 class Suite(db.Model):
     __tablename__ = "suites"
     id = db.Column(db.String(32), primary_key=True, default=new_id)
-    project_id = db.Column(db.String(32), db.ForeignKey("projects.id"),
+    project_id = db.Column(db.String(32), db.ForeignKey(PROJECTS_ID),
                            nullable=False)
     name = db.Column(db.String(128), nullable=False)
     description = db.Column(db.Text, nullable=False, default="")
@@ -112,20 +120,20 @@ class SuiteEntry(db.Model):
 
     __tablename__ = "suite_entries"
     id = db.Column(db.String(32), primary_key=True, default=new_id)
-    suite_id = db.Column(db.String(32), db.ForeignKey("suites.id"),
+    suite_id = db.Column(db.String(32), db.ForeignKey(SUITES_ID),
                          nullable=False)
     order = db.Column(db.Integer, nullable=False, default=0)
     case_ref = db.Column(db.String(512), nullable=False)   # repo-relative path
     enabled = db.Column(db.Boolean, nullable=False, default=True)
     config_json = db.Column(db.Text, nullable=False, default="{}")
     suite = db.relationship("Suite", backref=db.backref(
-        "entries", order_by="SuiteEntry.order", cascade="all, delete-orphan"))
+        "entries", order_by="SuiteEntry.order", cascade=ALL_DELETE_ORPHAN))
 
 
 class Plan(db.Model):
     __tablename__ = "plans"
     id = db.Column(db.String(32), primary_key=True, default=new_id)
-    project_id = db.Column(db.String(32), db.ForeignKey("projects.id"),
+    project_id = db.Column(db.String(32), db.ForeignKey(PROJECTS_ID),
                            nullable=False)
     name = db.Column(db.String(128), nullable=False)
     description = db.Column(db.Text, nullable=False, default="")
@@ -141,7 +149,7 @@ class Collection(db.Model):
 
     __tablename__ = "collections"
     id = db.Column(db.String(32), primary_key=True, default=new_id)
-    project_id = db.Column(db.String(32), db.ForeignKey("projects.id"),
+    project_id = db.Column(db.String(32), db.ForeignKey(PROJECTS_ID),
                            nullable=False)
     name = db.Column(db.String(128), nullable=False)
     description = db.Column(db.Text, nullable=False, default="")
@@ -167,16 +175,16 @@ class CollectionEntry(db.Model):
     collection_id = db.Column(db.String(32), db.ForeignKey("collections.id"),
                               nullable=False)
     order = db.Column(db.Integer, nullable=False, default=0)
-    suite_id = db.Column(db.String(32), db.ForeignKey("suites.id"),
+    suite_id = db.Column(db.String(32), db.ForeignKey(SUITES_ID),
                          nullable=True)
     repo_item_id = db.Column(db.String(32),
-                             db.ForeignKey("discovered_items.id"),
+                             db.ForeignKey(DISCOVERED_ITEMS_ID),
                              nullable=True)
     config_json = db.Column(db.Text, nullable=False, default="{}")
     enabled = db.Column(db.Boolean, nullable=False, default=True)
     collection = db.relationship("Collection", backref=db.backref(
         "entries", order_by="CollectionEntry.order",
-        cascade="all, delete-orphan"))
+        cascade=ALL_DELETE_ORPHAN))
     suite = db.relationship("Suite")
     repo_item = db.relationship("DiscoveredItem")
 
@@ -184,27 +192,27 @@ class CollectionEntry(db.Model):
 class PlanEntry(db.Model):
     __tablename__ = "plan_entries"
     id = db.Column(db.String(32), primary_key=True, default=new_id)
-    plan_id = db.Column(db.String(32), db.ForeignKey("plans.id"),
+    plan_id = db.Column(db.String(32), db.ForeignKey(PLANS_ID),
                         nullable=False)
     order = db.Column(db.Integer, nullable=False, default=0)
-    suite_id = db.Column(db.String(32), db.ForeignKey("suites.id"),
+    suite_id = db.Column(db.String(32), db.ForeignKey(SUITES_ID),
                          nullable=False)
     config_json = db.Column(db.Text, nullable=False, default="{}")
     plan = db.relationship("Plan", backref=db.backref(
-        "entries", order_by="PlanEntry.order", cascade="all, delete-orphan"))
+        "entries", order_by="PlanEntry.order", cascade=ALL_DELETE_ORPHAN))
     suite = db.relationship("Suite")
 
 
 class Release(db.Model):
     __tablename__ = "releases"
     id = db.Column(db.String(32), primary_key=True, default=new_id)
-    project_id = db.Column(db.String(32), db.ForeignKey("projects.id"),
+    project_id = db.Column(db.String(32), db.ForeignKey(PROJECTS_ID),
                            nullable=False)
     name = db.Column(db.String(128), nullable=False)
     description = db.Column(db.Text, nullable=False, default="")
     owner = db.Column(db.String(64), nullable=False, default="")
     status = db.Column(db.String(32), nullable=False, default="draft")
-    plan_id = db.Column(db.String(32), db.ForeignKey("plans.id"), nullable=True)
+    plan_id = db.Column(db.String(32), db.ForeignKey(PLANS_ID), nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow)
     released_at = db.Column(db.DateTime(timezone=True), nullable=True)
     start_date = db.Column(db.Date, nullable=True)
@@ -229,7 +237,7 @@ class ReleaseItem(db.Model):
     kind = db.Column(db.String(16), nullable=False)
     path = db.Column(db.String(512), nullable=False)
     source_item_id = db.Column(
-        db.String(32), db.ForeignKey("discovered_items.id",
+        db.String(32), db.ForeignKey(DISCOVERED_ITEMS_ID,
                                      ondelete="SET NULL"),
         nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow)
@@ -244,14 +252,14 @@ class Schedule(db.Model):
 
     __tablename__ = "schedules"
     id = db.Column(db.String(32), primary_key=True, default=new_id)
-    project_id = db.Column(db.String(32), db.ForeignKey("projects.id"),
+    project_id = db.Column(db.String(32), db.ForeignKey(PROJECTS_ID),
                            nullable=False)
     name = db.Column(db.String(128), nullable=False)
     description = db.Column(db.Text, nullable=False, default="")
     target_type = db.Column(db.String(8), nullable=False)   # suite|plan
-    suite_id = db.Column(db.String(32), db.ForeignKey("suites.id"),
+    suite_id = db.Column(db.String(32), db.ForeignKey(SUITES_ID),
                          nullable=True)
-    plan_id = db.Column(db.String(32), db.ForeignKey("plans.id"),
+    plan_id = db.Column(db.String(32), db.ForeignKey(PLANS_ID),
                         nullable=True)
     kind = db.Column(db.String(16), nullable=False,
                      default="interval")                   # once|interval
@@ -277,7 +285,7 @@ class Schedule(db.Model):
     created_by = db.Column(db.String(64), nullable=False, default="")
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow)
     project = db.relationship("Project", backref=db.backref(
-        "schedules", cascade="all, delete-orphan"))
+        "schedules", cascade=ALL_DELETE_ORPHAN))
     suite = db.relationship("Suite")
     plan = db.relationship("Plan")
 
@@ -493,9 +501,9 @@ class Execution(db.Model):
 
     __tablename__ = "executions"
     id = db.Column(db.String(32), primary_key=True, default=new_id)
-    project_id = db.Column(db.String(32), db.ForeignKey("projects.id"),
+    project_id = db.Column(db.String(32), db.ForeignKey(PROJECTS_ID),
                            nullable=False)
-    suite_id = db.Column(db.String(32), db.ForeignKey("suites.id"),
+    suite_id = db.Column(db.String(32), db.ForeignKey(SUITES_ID),
                          nullable=True)
     collection_id = db.Column(db.String(32),
                               db.ForeignKey("collections.id"),
@@ -507,7 +515,7 @@ class Execution(db.Model):
     # DiscoveredItem index row (replaceable per-SHA — the durable
     # identity lives in the snapshot's source_target triple).
     source_item_id = db.Column(db.String(32),
-                               db.ForeignKey("discovered_items.id",
+                               db.ForeignKey(DISCOVERED_ITEMS_ID,
                                              ondelete="SET NULL"),
                                nullable=True)
     # Immutable snapshot: suite content hash + resolved source SHA per
@@ -518,7 +526,7 @@ class Execution(db.Model):
     # + the environment captured from the effective run_config.
     source_ref = db.Column(db.String(128), nullable=True)
     environment = db.Column(db.String(128), nullable=True)
-    binding_id = db.Column(db.String(32), db.ForeignKey("git_bindings.id"),
+    binding_id = db.Column(db.String(32), db.ForeignKey(GIT_BINDINGS_ID),
                            nullable=True)
     runner_id = db.Column(db.String(32), db.ForeignKey("runners.id"),
                           nullable=True)
@@ -573,7 +581,7 @@ class Execution(db.Model):
     # (shard/spec list) in its snapshot. role: "" ordinary | "parent" |
     # "unit". unit_count on the parent is the expected child count.
     role = db.Column(db.String(16), nullable=False, default="")
-    parent_id = db.Column(db.String(32), db.ForeignKey("executions.id"),
+    parent_id = db.Column(db.String(32), db.ForeignKey(EXECUTIONS_ID),
                           nullable=True)
     unit_index = db.Column(db.Integer, nullable=True)
     unit_key = db.Column(db.String(128), nullable=False, default="")
@@ -688,7 +696,7 @@ class ResourceReservation(db.Model):
 
     __tablename__ = "resource_reservations"
     id = db.Column(db.String(32), primary_key=True, default=new_id)
-    execution_id = db.Column(db.String(32), db.ForeignKey("executions.id"),
+    execution_id = db.Column(db.String(32), db.ForeignKey(EXECUTIONS_ID),
                              nullable=False, index=True)
     runner_id = db.Column(db.String(32), nullable=False, index=True)
     resource_kind = db.Column(db.String(16), nullable=False)  # slot|procs
@@ -698,7 +706,7 @@ class ResourceReservation(db.Model):
     released_at = db.Column(db.DateTime(timezone=True), nullable=True)
     release_state = db.Column(db.String(32), nullable=False, default="")
     execution = db.relationship("Execution", backref=db.backref(
-        "reservations", cascade="all, delete-orphan"))
+        "reservations", cascade=ALL_DELETE_ORPHAN))
 
 
 class CaseStatus(str, enum.Enum):
@@ -714,7 +722,7 @@ class TestResult(db.Model):
 
     __tablename__ = "test_results"
     id = db.Column(db.String(32), primary_key=True, default=new_id)
-    execution_id = db.Column(db.String(32), db.ForeignKey("executions.id"),
+    execution_id = db.Column(db.String(32), db.ForeignKey(EXECUTIONS_ID),
                              nullable=False, index=True)
     suite_entry_order = db.Column(db.Integer, nullable=True)
     case_ref = db.Column(db.String(512), nullable=False, default="")
@@ -733,7 +741,7 @@ class TestResult(db.Model):
     # deterministically — exposed honestly, never guessed (§8).
     unresolved = db.Column(db.Boolean, nullable=False, default=False)
     execution = db.relationship("Execution", backref=db.backref(
-        "results", cascade="all, delete-orphan"))
+        "results", cascade=ALL_DELETE_ORPHAN))
     # Identity is unique by construction within one normalize pass
     # (`attempt` is the per-pass occurrence counter separating identical
     # case names from distinct reports) — the constraint only ever
@@ -749,7 +757,7 @@ class Artifact(db.Model):
 
     __tablename__ = "artifacts"
     id = db.Column(db.String(32), primary_key=True, default=new_id)
-    execution_id = db.Column(db.String(32), db.ForeignKey("executions.id"),
+    execution_id = db.Column(db.String(32), db.ForeignKey(EXECUTIONS_ID),
                              nullable=False, index=True)
     result_id = db.Column(db.String(32), db.ForeignKey("test_results.id"),
                           nullable=True)
@@ -775,7 +783,7 @@ class Artifact(db.Model):
     storage_ref = db.Column(db.String(768), nullable=False, default="")
     stored_at = db.Column(db.DateTime(timezone=True), nullable=True)
     execution = db.relationship("Execution", backref=db.backref(
-        "artifacts", cascade="all, delete-orphan"))
+        "artifacts", cascade=ALL_DELETE_ORPHAN))
     # One logical artifact per (execution, rel_path) — distinct attempts
     # materialize under the same rel_path only when they ARE the same
     # logical output; re-insertion is replay, never new evidence.
@@ -793,7 +801,7 @@ class ArtifactStore(db.Model):
     __tablename__ = "artifact_stores"
     id = db.Column(db.String(32), primary_key=True, default=new_id)
     project_id = db.Column(db.String(32),
-                           db.ForeignKey("projects.id"), nullable=False)
+                           db.ForeignKey(PROJECTS_ID), nullable=False)
     name = db.Column(db.String(128), nullable=False)
     kind = db.Column(db.String(16), nullable=False)  # local|mounted|s3
     # local/mounted: {"root", "subdir"}; s3: {"bucket","prefix",
@@ -977,9 +985,9 @@ class DiscoveredItem(db.Model):
     never erases the last good set."""
     __tablename__ = "discovered_items"
     id = db.Column(db.String(32), primary_key=True, default=new_id)
-    binding_id = db.Column(db.String(32), db.ForeignKey("git_bindings.id"),
+    binding_id = db.Column(db.String(32), db.ForeignKey(GIT_BINDINGS_ID),
                            nullable=False)
-    project_id = db.Column(db.String(32), db.ForeignKey("projects.id"),
+    project_id = db.Column(db.String(32), db.ForeignKey(PROJECTS_ID),
                            nullable=False)
     sha = db.Column(db.String(64), nullable=False, default="")
     kind = db.Column(db.String(16), nullable=False)   # case|suite|collection|profile
@@ -1035,9 +1043,9 @@ class FrameworkProject(db.Model):
     user said so, never by filename inference."""
     __tablename__ = "framework_projects"
     id = db.Column(db.String(32), primary_key=True, default=new_id)
-    binding_id = db.Column(db.String(32), db.ForeignKey("git_bindings.id"),
+    binding_id = db.Column(db.String(32), db.ForeignKey(GIT_BINDINGS_ID),
                            nullable=False)
-    project_id = db.Column(db.String(32), db.ForeignKey("projects.id"),
+    project_id = db.Column(db.String(32), db.ForeignKey(PROJECTS_ID),
                            nullable=False)
     name = db.Column(db.String(128), nullable=False)
     framework = db.Column(db.String(20), nullable=False)
@@ -1113,9 +1121,9 @@ class ImportSession(db.Model):
     can be re-confirmed after restart or safely retried after failure."""
     __tablename__ = "import_sessions"
     id = db.Column(db.String(32), primary_key=True, default=new_id)
-    project_id = db.Column(db.String(32), db.ForeignKey("projects.id"),
+    project_id = db.Column(db.String(32), db.ForeignKey(PROJECTS_ID),
                            nullable=False)
-    binding_id = db.Column(db.String(32), db.ForeignKey("git_bindings.id"),
+    binding_id = db.Column(db.String(32), db.ForeignKey(GIT_BINDINGS_ID),
                            nullable=False)
     revision_input = db.Column(db.String(256), nullable=False, default="")
     resolved_sha = db.Column(db.String(64), nullable=False, default="")
@@ -1196,7 +1204,7 @@ class AuthoringDraft(db.Model):
     __tablename__ = "authoring_drafts"
     id = db.Column(db.String(32), primary_key=True, default=new_id)
     binding_id = db.Column(db.String(32),
-                           db.ForeignKey("git_bindings.id"),
+                           db.ForeignKey(GIT_BINDINGS_ID),
                            nullable=False)
     project_id = db.Column(db.String(32), nullable=False)
     owner = db.Column(db.String(128), nullable=False)

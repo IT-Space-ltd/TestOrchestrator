@@ -30,6 +30,18 @@ from .forms import (AddressForm, ApplyForm, GenerateCertForm, ImportCertForm,
                     PortsForm, ResetForm, RunnerForm, RuntimeForm, SecretForm,
                     UserForm, UserTimezoneForm)
 
+SYSTEM_ADD_RUNTIME_WIZARD = 'system.add_runtime_wizard'
+SYSTEM_INTEGRATIONS_PAGE = 'system.integrations_page'
+SYSTEM_INFRASTRUCTURE = 'system.infrastructure'
+SYSTEM_REPORTING_PAGE = 'system.reporting_page'
+SYSTEM_SYSTEM_HEALTH = 'system.system_health'
+SYSTEM_BACKUP_PAGE = 'system.backup_page'
+SYSTEM_USER_ACCESS = 'system.user_access'
+RUNNER_CREATED = 'runner.created'
+SYSTEM_NETWORK = 'system.network'
+SYSTEM_SECRETS = 'system.secrets'
+SYSTEM_USERS = 'system.users'
+
 
 def _runtime_cred_ref_error(ref: str):
     """Server-side guard for runtime credential_ref fields: the named
@@ -155,7 +167,7 @@ def save_address():
     form = AddressForm()
     if not form.validate_on_submit():
         flash("Invalid address settings.", "error")
-        return redirect(url_for("system.network"))
+        return redirect(url_for(SYSTEM_NETWORK))
 
     updates = {"external_enabled": bool(form.external_enabled.data)}
     if form.external_enabled.data:
@@ -166,7 +178,7 @@ def save_address():
             updates["external_host"] = parse_host(chosen)
         except ValidationError as exc:
             flash(f"External address rejected: {exc}", "error")
-            return redirect(url_for("system.network"))
+            return redirect(url_for(SYSTEM_NETWORK))
     settings_mod.update(updates)
     record_audit(
         current_user.username, "network.address",
@@ -174,7 +186,7 @@ def save_address():
         f"external_host={updates.get('external_host', '')}",
     )
     _apply_and_report()
-    return redirect(url_for("system.network"))
+    return redirect(url_for(SYSTEM_NETWORK))
 
 
 @system_bp.route("/network/ports", methods=["POST"])
@@ -183,7 +195,7 @@ def save_ports():
     form = PortsForm()
     if not form.validate_on_submit():
         flash("Invalid port settings (integers 1-65535 required).", "error")
-        return redirect(url_for("system.network"))
+        return redirect(url_for(SYSTEM_NETWORK))
 
     ports = {
         "https_port": validate_port(form.https_port.data, "HTTPS port"),
@@ -196,7 +208,7 @@ def save_ports():
         check_port_conflicts(ports)
     except ValidationError as exc:
         flash(str(exc), "error")
-        return redirect(url_for("system.network"))
+        return redirect(url_for(SYSTEM_NETWORK))
 
     for name, port in ports.items():
         if port_needs_privilege(port):
@@ -215,7 +227,7 @@ def save_ports():
         f"internal={ports['internal_app_port']} mode={form.http_mode.data}",
     )
     _apply_and_report()
-    return redirect(url_for("system.network"))
+    return redirect(url_for(SYSTEM_NETWORK))
 
 
 @system_bp.route("/network/certificate/generate", methods=["POST"])
@@ -226,7 +238,7 @@ def generate_certificate():
     form.san_hosts.choices = _san_choices(settings)
     if not form.validate_on_submit():
         flash("Select at least one hostname/IP for SAN coverage.", "error")
-        return redirect(url_for("system.network"))
+        return redirect(url_for(SYSTEM_NETWORK))
 
     try:
         meta = generate_local(
@@ -234,7 +246,7 @@ def generate_certificate():
         )
     except CertificateError as exc:
         flash(str(exc), "error")
-        return redirect(url_for("system.network"))
+        return redirect(url_for(SYSTEM_NETWORK))
 
     settings_mod.update(
         {
@@ -255,7 +267,7 @@ def generate_certificate():
         "explicit choice). The private key never leaves this server.",
         "info",
     )
-    return redirect(url_for("system.network"))
+    return redirect(url_for(SYSTEM_NETWORK))
 
 
 @system_bp.route("/network/certificate/import", methods=["POST"])
@@ -270,7 +282,7 @@ def import_certificate():
     form = ImportCertForm()
     if not form.validate_on_submit():
         flash("Certificate and matching private key files are required.", "error")
-        return redirect(url_for("system.network"))
+        return redirect(url_for(SYSTEM_NETWORK))
 
     cert_pem = form.certificate.data.read()
     key_pem = form.private_key.data.read()
@@ -286,7 +298,7 @@ def import_certificate():
     except CertificateError as exc:
         record_audit(current_user.username, "cert.import_rejected", str(exc)[:200])
         flash(f"Certificate rejected: {exc}", "error")
-        return redirect(url_for("system.network"))
+        return redirect(url_for(SYSTEM_NETWORK))
 
     settings_mod.update(
         {
@@ -305,7 +317,7 @@ def import_certificate():
         "client — imported certificates do not change CA trust on user "
         "devices.", "info",
     )
-    return redirect(url_for("system.network"))
+    return redirect(url_for(SYSTEM_NETWORK))
 
 
 @system_bp.route("/network/apply", methods=["POST"])
@@ -313,7 +325,7 @@ def import_certificate():
 def apply():
     ApplyForm().validate_on_submit()  # CSRF only
     _apply_and_report()
-    return redirect(url_for("system.network"))
+    return redirect(url_for(SYSTEM_NETWORK))
 
 
 @system_bp.route("/network/rollback", methods=["POST"])
@@ -324,10 +336,10 @@ def rollback():
         rollback_config(current_app)
     except NetApplyError as exc:
         flash(str(exc), "error")
-        return redirect(url_for("system.network"))
+        return redirect(url_for(SYSTEM_NETWORK))
     record_audit(current_user.username, "network.rollback")
     flash("Rolled back to the last known good configuration.", "info")
-    return redirect(url_for("system.network"))
+    return redirect(url_for(SYSTEM_NETWORK))
 
 
 @system_bp.route("/network/ca.pem")
@@ -337,11 +349,11 @@ def download_ca():
     offered as a download — this route only serves the public file."""
     if settings_mod.get("certificate_mode") != "local":
         flash("No locally generated CA exists.", "error")
-        return redirect(url_for("system.network"))
+        return redirect(url_for(SYSTEM_NETWORK))
     ca_path = current_app.config["CERT_DIR"] / "local-ca.pem"
     if not ca_path.exists():
         flash("Local CA file missing.", "error")
-        return redirect(url_for("system.network"))
+        return redirect(url_for(SYSTEM_NETWORK))
     return send_file(ca_path, as_attachment=True,
                      download_name="testorchestrator-local-ca.pem")
 
@@ -400,7 +412,7 @@ def create_api_token():
     if not name or scope not in ("read", "run"):
         flash("Token name and a valid scope (read|run) are required.",
               "error")
-        return redirect(url_for("system.integrations_page"))
+        return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
     projects = _json.dumps(request.form.getlist("project_ids"))
     token = "to_" + _secrets.token_hex(24)
     # Expiry: default 90 days (decision §A) — the admin may shorten/
@@ -430,7 +442,7 @@ def create_api_token():
                  f"{name} scope={scope} {expiry_note}")
     flash(f"API token for {name!r} ({expiry_note}) — store it now, "
           f"it will not be shown again: {token}", "info")
-    return redirect(url_for("system.integrations_page"))
+    return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
 
 
 @system_bp.route("/integrations/tokens/<token_id>/revoke",
@@ -446,7 +458,7 @@ def revoke_api_token(token_id):
         db.session.commit()
         record_audit(current_user.username, "api.token.revoked", row.name)
         flash(f"Token {row.name!r} revoked.", "info")
-    return redirect(url_for("system.integrations_page"))
+    return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
 
 
 @system_bp.route("/integrations/webhooks", methods=["POST"])
@@ -466,7 +478,7 @@ def create_webhook():
                       if e.strip()) or "completed,failed,canceled"
     if not name or not url.startswith(("http://", "https://")):
         flash("Webhook name and an http(s) URL are required.", "error")
-        return redirect(url_for("system.integrations_page"))
+        return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
     ep = WebhookEndpoint(
         name=name, url=url, events=events,
         project_scope=_json.dumps(request.form.getlist("project_ids")),
@@ -482,7 +494,7 @@ def create_webhook():
     record_audit(current_user.username, "webhook.endpoint.created",
                  f"{name} -> {url} events={events}")
     flash(f"Webhook {name!r} created.", "info")
-    return redirect(url_for("system.integrations_page"))
+    return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
 
 
 @system_bp.route("/integrations/webhooks/<endpoint_id>/toggle",
@@ -498,7 +510,7 @@ def toggle_webhook(endpoint_id):
     record_audit(current_user.username,
                  "webhook.endpoint." + ("enabled" if ep.enabled
                                         else "disabled"), ep.name)
-    return redirect(url_for("system.integrations_page"))
+    return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
 
 
 @system_bp.route("/integrations/webhooks/<endpoint_id>/delete",
@@ -517,7 +529,7 @@ def delete_webhook(endpoint_id):
     record_audit(current_user.username, "webhook.endpoint.deleted",
                  ep.name)
     flash(f"Webhook {ep.name!r} deleted.", "info")
-    return redirect(url_for("system.integrations_page"))
+    return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
 
 
 @system_bp.route("/integrations/save", methods=["POST"])
@@ -552,11 +564,11 @@ def integrations_save():
     except KeyError as exc:
         flash(f"Integration field {exc} rejected — expected format "
               "per its section.", "error")
-        return redirect(url_for("system.integrations_page"))
+        return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
     record_audit(current_user.username, "integrations.config.saved",
                  "integration settings updated (no values)")
     flash("Integration settings saved.", "info")
-    return redirect(url_for("system.integrations_page"))
+    return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
 
 
 
@@ -582,20 +594,20 @@ def reporting_save():
             upd[key] = max(0, int(raw or 0))
         except ValueError:
             flash(f"{key} must be a whole number ≥ 0.", "error")
-            return redirect(url_for("system.reporting_page"))
+            return redirect(url_for(SYSTEM_REPORTING_PAGE))
     raw = (request.form.get("report_files_keep_count") or "").strip()
     try:
         upd["report_files_keep_count"] = max(1, int(raw or 30))
     except ValueError:
         flash("report_files_keep_count must be a whole number ≥ 1.", "error")
-        return redirect(url_for("system.reporting_page"))
+        return redirect(url_for(SYSTEM_REPORTING_PAGE))
     settings_mod.update(upd)
     record_audit(current_user.username, "reporting.config.saved",
                  "reporting settings updated (no values)")
     flash("Reporting settings saved. No runs were published and "
           "no records were deleted — retention runs are a separate "
           "explicit action.", "info")
-    return redirect(url_for("system.reporting_page"))
+    return redirect(url_for(SYSTEM_REPORTING_PAGE))
 
 
 def _op_log_filters():
@@ -972,7 +984,7 @@ def create_user():
         username = form.username.data.strip()
         if User.query.filter_by(username=username).first():
             flash("Username already exists.", "error")
-            return redirect(url_for("system.users"))
+            return redirect(url_for(SYSTEM_USERS))
         user = User(
             username=username,
             display_name=form.display_name.data or "",
@@ -995,7 +1007,7 @@ def create_user():
                      "projects assigned)")
         flash(f"User {username} created; first login requires a password "
               "change.", "info")
-    return redirect(url_for("system.users"))
+    return redirect(url_for(SYSTEM_USERS))
 
 
 @system_bp.route("/users/<int:user_id>/reset", methods=["POST"])
@@ -1014,7 +1026,7 @@ def reset_user(user_id):
         record_audit(current_user.username, "user.reset", user.username)
         flash(f"Password reset for {user.username}; their sessions were "
               "revoked.", "info")
-    return redirect(url_for("system.users"))
+    return redirect(url_for(SYSTEM_USERS))
 
 
 @system_bp.route("/users/<int:user_id>/deactivate", methods=["POST"])
@@ -1032,12 +1044,12 @@ def deactivate_user(user_id):
         ).count()
         if others == 0:
             flash("Cannot deactivate the last active Admin.", "error")
-            return redirect(url_for("system.users"))
+            return redirect(url_for(SYSTEM_USERS))
     user.is_active = False
     user.session_version += 1
     db.session.commit()
     record_audit(current_user.username, "user.deactivated", user.username)
-    return redirect(url_for("system.users"))
+    return redirect(url_for(SYSTEM_USERS))
 
 
 @system_bp.route("/users/<int:user_id>/delete", methods=["POST"])
@@ -1053,20 +1065,20 @@ def delete_user(user_id):
         abort(404)
     if user.id == current_user.id:
         flash("Cannot delete your own account.", "error")
-        return redirect(url_for("system.users"))
+        return redirect(url_for(SYSTEM_USERS))
     if user.role == Role.ADMIN:
         others = User.query.filter(
             User.role == Role.ADMIN, User.is_active, User.id != user.id
         ).count()
         if others == 0:
             flash("Cannot delete the last active Admin.", "error")
-            return redirect(url_for("system.users"))
+            return redirect(url_for(SYSTEM_USERS))
     name = user.username
     db.session.delete(user)
     db.session.commit()
     record_audit(current_user.username, "user.deleted", name)
     flash(f"User {name} deleted.", "info")
-    return redirect(url_for("system.users"))
+    return redirect(url_for(SYSTEM_USERS))
 
 
 @system_bp.route("/users/<int:user_id>/access")
@@ -1099,7 +1111,7 @@ def save_user_access(user_id):
     if user.role == Role.ADMIN:
         flash("Administrators access all projects through the role "
               "— nothing to assign.", "info")
-        return redirect(url_for("system.user_access", user_id=user.id))
+        return redirect(url_for(SYSTEM_USER_ACCESS, user_id=user.id))
     before = set(user.assigned_project_ids())
     valid = {p.id for p in Project.query.with_entities(
         Project.id).all()}
@@ -1113,8 +1125,8 @@ def save_user_access(user_id):
     flash(f"Project access for {user.username} saved "
           f"({len(after)} assigned).", "info")
     if request.form.get("next") == "users":
-        return redirect(url_for("system.users"))
-    return redirect(url_for("system.user_access", user_id=user.id))
+        return redirect(url_for(SYSTEM_USERS))
+    return redirect(url_for(SYSTEM_USER_ACCESS, user_id=user.id))
 
 
 @system_bp.route("/users/<int:user_id>/timezone", methods=["POST"])
@@ -1142,8 +1154,8 @@ def save_user_timezone(user_id):
             for e in errs:
                 flash(str(e), "error")
     if request.form.get("next") == "users":
-        return redirect(url_for("system.users"))
-    return redirect(url_for("system.user_access", user_id=user.id))
+        return redirect(url_for(SYSTEM_USERS))
+    return redirect(url_for(SYSTEM_USER_ACCESS, user_id=user.id))
 
 
 # ---------- credentials (§12) ----------
@@ -1181,7 +1193,7 @@ def create_secret():
                 continue
             for e in errs:
                 flash(str(e), "error")
-    return redirect(url_for("system.secrets"))
+    return redirect(url_for(SYSTEM_SECRETS))
 
 
 @system_bp.route("/secrets/<name>/scope", methods=["POST"])
@@ -1198,25 +1210,25 @@ def update_secret_scope_route(name):
     sec = SecretRef.query.filter_by(name=name).first()
     if sec is None:
         flash(f"Credential {name!r} does not exist.", "error")
-        return redirect(url_for("system.secrets"))
+        return redirect(url_for(SYSTEM_SECRETS))
     if sec.kind in ("buildbot", "runner"):
         flash("System-managed credentials have no editable scope.",
               "error")
-        return redirect(url_for("system.secrets"))
+        return redirect(url_for(SYSTEM_SECRETS))
     raw = (request.form.get("scope") or "").strip()
     try:
         scope = _json.loads(raw) if raw else {"grants": [], "pending": []}
     except ValueError:
         flash("Scope must be valid JSON — not saved.", "error")
-        return redirect(url_for("system.secrets"))
+        return redirect(url_for(SYSTEM_SECRETS))
     try:
         update_secret_scope(name, scope)
     except SecretError as exc:
         flash(f"Scope rejected — {exc}", "error")
-        return redirect(url_for("system.secrets"))
+        return redirect(url_for(SYSTEM_SECRETS))
     record_audit(current_user.username, "secret.scope_updated", name)
     flash(f"Authorization scope for {name!r} updated.", "info")
-    return redirect(url_for("system.secrets"))
+    return redirect(url_for(SYSTEM_SECRETS))
 
 
 @system_bp.route("/secrets/<name>/delete", methods=["POST"])
@@ -1230,10 +1242,10 @@ def delete_secret(name):
         flash("System-managed credentials cannot be deleted here — "
               "they are provisioned by orchestration/worker "
               "enrollment.", "error")
-        return redirect(url_for("system.secrets"))
+        return redirect(url_for(SYSTEM_SECRETS))
     if delete_secret(name):
         record_audit(current_user.username, "secret.deleted", name)
-    return redirect(url_for("system.secrets"))
+    return redirect(url_for(SYSTEM_SECRETS))
 
 
 # ---------- runners & runtime connections (§5–§6) ----------
@@ -1579,23 +1591,23 @@ def restart_services():
         flash("No managed services — this installation runs without "
               "systemd units (isolated/dev mode). Nothing to restart.",
               "error")
-        return redirect(url_for("system.system_health"))
+        return redirect(url_for(SYSTEM_SYSTEM_HEALTH))
     if not status["config_valid"]:
         flash("Service configuration invalid — refusing to restart "
               "unrecognized unit names.", "error")
-        return redirect(url_for("system.system_health"))
+        return redirect(url_for(SYSTEM_SYSTEM_HEALTH))
     active = _active_work_count()
     if active:
         flash(f"Restart deferred — {active} execution(s) still active. "
               "Wait for them to finish or cancel them first; restarting "
               "mid-run loses the portal-side collect/normalize step.",
               "error")
-        return redirect(url_for("system.system_health"))
+        return redirect(url_for(SYSTEM_SYSTEM_HEALTH))
     marker = _restart_marker()
     if marker.exists():
         flash("A restart was already requested — refusing a duplicate "
               "request. Check System health for its result.", "error")
-        return redirect(url_for("system.system_health"))
+        return redirect(url_for(SYSTEM_SYSTEM_HEALTH))
     units = [s["unit"] for s in status["services"]]
     scope = _managed_config()["scope"]
     pre_inv = _unit_invocations(units, scope)
@@ -1658,7 +1670,7 @@ def restart_services():
         marker.unlink(missing_ok=True)
         flash("Restart could not be dispatched through the service "
               "manager.", "error")
-        return redirect(url_for("system.system_health"))
+        return redirect(url_for(SYSTEM_SYSTEM_HEALTH))
     # Bind this request to the exact helper unit/task it dispatched —
     # evidence collection and cleanup must not depend on globbing.
     rec = _j.loads(marker.read_text())
@@ -1666,7 +1678,7 @@ def restart_services():
     marker.write_text(_j.dumps(rec))
     flash(f"Restart dispatched via {launched} — watch System health "
           "for the writeback result.", "info")
-    return redirect(url_for("system.system_health"))
+    return redirect(url_for(SYSTEM_SYSTEM_HEALTH))
 
 
 def _launch_restart_helper(helper_path, scope: str) -> "bool | str":
@@ -1858,7 +1870,7 @@ def create_runner():
                 name=form.name.data.strip()).first() is not None:
             flash("An execution target with that name already "
                   "exists.", "error")
-            return redirect(url_for("system.infrastructure"))
+            return redirect(url_for(SYSTEM_INFRASTRUCTURE))
         runner = Runner(
             name=form.name.data.strip(),
             description=form.description.data or "",
@@ -1887,24 +1899,24 @@ def create_runner():
                 db.session.rollback()
                 flash(f"Worker credential could not be stored — {exc}",
                       "error")
-                return redirect(url_for("system.infrastructure"))
+                return redirect(url_for(SYSTEM_INFRASTRUCTURE))
             runner.bb_credential_ref = ref
             db.session.commit()
             buildbot_cfg.sync()
-            record_audit(current_user.username, "runner.created",
+            record_audit(current_user.username, RUNNER_CREATED,
                          runner.name)
             flash(
                 f"Buildbot worker credentials for {runner.name} — "
                 f"copy now, never shown again. workername: {worker} · "
                 f"password: {password}", "info")
-            return redirect(url_for("system.infrastructure"))
+            return redirect(url_for(SYSTEM_INFRASTRUCTURE))
         if kind == "ssh":
             host = (form.ssh_host.data or "").strip()
             user = (form.ssh_username.data or "").strip()
             if not host or not user:
                 flash("SSH targets require a host and SSH username.",
                       "error")
-                return redirect(url_for("system.infrastructure"))
+                return redirect(url_for(SYSTEM_INFRASTRUCTURE))
             runner.ssh_host = host
             runner.ssh_port = form.ssh_port.data or 22
             runner.ssh_username = user
@@ -1921,27 +1933,27 @@ def create_runner():
                     db.session.rollback()
                     flash(f"SSH key could not be stored — {exc}",
                           "error")
-                    return redirect(url_for("system.infrastructure"))
+                    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
             if not ref:
                 flash("SSH targets need a credential — select an "
                       "existing secret or paste a private key.",
                       "error")
-                return redirect(url_for("system.infrastructure"))
+                return redirect(url_for(SYSTEM_INFRASTRUCTURE))
             runner.ssh_credential_ref = ref
             db.session.add(runner)
             db.session.commit()
             buildbot_cfg.sync()
-            record_audit(current_user.username, "runner.created",
+            record_audit(current_user.username, RUNNER_CREATED,
                          runner.name)
             flash("SSH target saved — run Test Connection and approve "
                   "the host key before dispatch.", "info")
-            return redirect(url_for("system.infrastructure"))
+            return redirect(url_for(SYSTEM_INFRASTRUCTURE))
         db.session.add(runner)
         db.session.commit()
         buildbot_cfg.sync()
-        record_audit(current_user.username, "runner.created",
+        record_audit(current_user.username, RUNNER_CREATED,
                      runner.name)
-    return redirect(url_for("system.infrastructure"))
+    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
 @system_bp.route("/infrastructure/runners/<runner_id>/toggle",
@@ -1959,7 +1971,7 @@ def toggle_runner(runner_id):
     runner.enabled = not runner.enabled
     db.session.commit()
     record_audit(current_user.username, "runner.toggle", runner.name)
-    return redirect(url_for("system.infrastructure"))
+    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
 @system_bp.route("/infrastructure/runners/<runner_id>/remove",
@@ -1981,7 +1993,7 @@ def remove_runner(runner_id):
         flash(f"Cannot remove {runner.name} — {bound} runtime "
               "installation(s) still bound. Remove or rebind them "
               "first.", "error")
-        return redirect(url_for("system.infrastructure"))
+        return redirect(url_for(SYSTEM_INFRASTRUCTURE))
     active = Execution.query.filter(
         Execution.runner_id == runner.id,
         Execution.state.in_([
@@ -1994,7 +2006,7 @@ def remove_runner(runner_id):
         flash(f"Cannot remove {runner.name} — {active} execution(s) "
               "still reference it. Cancel or let them finish first.",
               "error")
-        return redirect(url_for("system.infrastructure"))
+        return redirect(url_for(SYSTEM_INFRASTRUCTURE))
     name = runner.name
     Execution.query.filter_by(runner_id=runner.id).update(
         {"runner_id": None}, synchronize_session=False)
@@ -2002,7 +2014,7 @@ def remove_runner(runner_id):
     db.session.commit()
     record_audit(current_user.username, "runner.removed", name)
     flash(f"Target {name} removed.", "info")
-    return redirect(url_for("system.infrastructure"))
+    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
 @system_bp.route("/infrastructure/runners/<runner_id>/test",
@@ -2085,7 +2097,7 @@ def test_runner(runner_id):
                       f"{res.error}", "error")
     db.session.commit()
     record_audit(current_user.username, "runner.test", runner.name)
-    return redirect(url_for("system.infrastructure"))
+    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
 @system_bp.route("/infrastructure/runners/<runner_id>/approve-hostkey",
@@ -2107,12 +2119,12 @@ def approve_hostkey(runner_id):
             runner.ssh_host, runner.ssh_port or 22)
     except Exception as exc:
         flash(f"Could not fetch host key — {exc}", "error")
-        return redirect(url_for("system.infrastructure"))
+        return redirect(url_for(SYSTEM_INFRASTRUCTURE))
     if not expected or fp != expected:
         flash(f"Refusing to pin — displayed fingerprint "
               f"{expected or '(none)'} does not match the host's "
               f"current key {fp}. Re-run Test Connection.", "error")
-        return redirect(url_for("system.infrastructure"))
+        return redirect(url_for(SYSTEM_INFRASTRUCTURE))
     runner.ssh_host_key_alg = alg
     runner.ssh_host_key_fingerprint = fp
     runner.check_status, runner.check_error = "", ""
@@ -2121,7 +2133,7 @@ def approve_hostkey(runner_id):
     record_audit(current_user.username, "runner.hostkey_approved",
                  runner.name)
     flash(f"Host key pinned: {alg} {fp}", "info")
-    return redirect(url_for("system.infrastructure"))
+    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
 @system_bp.route("/infrastructure/runners/<runner_id>/issue-bb-secret",
@@ -2151,7 +2163,7 @@ def issue_bb_secret(runner_id):
                  runner.name)
     flash(f"New Buildbot worker password for {runner.name} — copy "
           f"now: {password}", "info")
-    return redirect(url_for("system.infrastructure"))
+    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
 @system_bp.route("/infrastructure/runtimes", methods=["POST"])
@@ -2174,12 +2186,12 @@ def create_runtime():
         _runner = db.session.get(Runner, form.runner_id.data.strip())
         if _runner is None or not _runner.enabled:
             flash("Selected runner is unavailable.", "error")
-            return redirect(url_for("system.infrastructure"))
+            return redirect(url_for(SYSTEM_INFRASTRUCTURE))
         if _runner.connection_mode != want_mode:
             flash(f"Runner {_runner.name!r} is a "
                   f"{_runner.connection_mode} host — a {want_mode} "
                   "runtime cannot be bound to it.", "error")
-            return redirect(url_for("system.infrastructure"))
+            return redirect(url_for(SYSTEM_INFRASTRUCTURE))
     else:
         _runner = Runner.query.filter_by(
             connection_mode=want_mode).first()
@@ -2275,7 +2287,7 @@ def create_runtime():
             runner_form.allowed_projects.choices = [
                 (p.id, p.name) for p in _P.query.all()]
             return _render_infrastructure(runner_form, form)
-    return redirect(url_for("system.infrastructure"))
+    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
 @system_bp.route("/infrastructure/runtimes/<runtime_id>/probe",
@@ -2292,7 +2304,7 @@ def probe_runtime(runtime_id):
         flash("Remote installation — the portal-host check cannot "
               "verify a remote worker's KRE. Use the target's "
               "connection check instead.", "error")
-        return redirect(url_for("system.infrastructure"))
+        return redirect(url_for(SYSTEM_INFRASTRUCTURE))
     if rt is None:
         abort(404)
     try:
@@ -2312,7 +2324,7 @@ def probe_runtime(runtime_id):
         flash(f"Probe failed: {exc}", "error")
     db.session.commit()
     record_audit(current_user.username, "runtime.probe", rt.name)
-    return redirect(url_for("system.infrastructure"))
+    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
 @system_bp.route("/infrastructure/runtimes/<runtime_id>/readiness",
@@ -2333,11 +2345,11 @@ def runtime_readiness(runtime_id):
         flash("Runner readiness applies to non-KRE framework runtimes "
               "on the target worker — KRE uses the local executable "
               "probe instead.", "error")
-        return redirect(url_for("system.infrastructure"))
+        return redirect(url_for(SYSTEM_INFRASTRUCTURE))
     if runner_readiness.pending(rt):
         flash("A readiness check is already running for this "
               "runtime.", "info")
-        return redirect(url_for("system.infrastructure"))
+        return redirect(url_for(SYSTEM_INFRASTRUCTURE))
     ok, msg = runner_readiness.submit(
         rt, request.form.get("app_url", ""),
         required_libs=request.form.get("required_libs", ""))
@@ -2346,7 +2358,7 @@ def runtime_readiness(runtime_id):
           if ok else f"Readiness check failed to submit: {msg}",
           "info" if ok else "error")
     record_audit(current_user.username, "runtime.readiness", rt.name)
-    return redirect(url_for("system.infrastructure"))
+    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
 @system_bp.route("/runners/<runner_id>/edit", methods=["POST"])
@@ -2427,7 +2439,7 @@ def edit_runner(runner_id):
     from .. import buildbot_cfg
     buildbot_cfg.sync()
     record_audit(current_user.username, "runner.edited", runner.name)
-    return redirect(url_for("system.infrastructure"))
+    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
 def _python_family_exec_error(kind: str, executable_path: str) -> str:
@@ -2472,7 +2484,7 @@ def edit_runtime(runtime_id):
         ep_err = _python_family_exec_error(rt.runtime_kind or "", ep)
         if ep_err:
             flash(f"Executable path rejected — {ep_err}", "error")
-            return redirect(url_for("system.infrastructure"))
+            return redirect(url_for(SYSTEM_INFRASTRUCTURE))
         rt.executable_path = ep
     if wr is not None:
         rt.workspace_root = wr
@@ -2484,7 +2496,7 @@ def edit_runtime(runtime_id):
         err = _runtime_cred_ref_error(cr)
         if err:
             flash(f"Credential reference rejected — {err}", "error")
-            return redirect(url_for("system.infrastructure"))
+            return redirect(url_for(SYSTEM_INFRASTRUCTURE))
         rt.credential_ref = cr.strip()
         if cr.strip():
             from ..secrets_store import record_pending_association
@@ -2508,7 +2520,7 @@ def edit_runtime(runtime_id):
         if lref_err:
             flash(f"License configuration rejected — {lref_err}",
                   "error")
-            return redirect(url_for("system.infrastructure"))
+            return redirect(url_for(SYSTEM_INFRASTRUCTURE))
         if lrefs_json != (rt.license_refs or "[]"):
             rt.license_refs = lrefs_json
             probe_changed = True
@@ -2524,7 +2536,7 @@ def edit_runtime(runtime_id):
                 and not lsu.strip():
             flash("Private licensing mode requires a license "
                   "server URL.", "error")
-            return redirect(url_for("system.infrastructure"))
+            return redirect(url_for(SYSTEM_INFRASTRUCTURE))
     conc = request.form.get("concurrency")
     if conc:
         rt.concurrency = int(conc)
@@ -2546,7 +2558,7 @@ def edit_runtime(runtime_id):
             rt.readiness_state = "evidence-stale"
     db.session.commit()
     record_audit(current_user.username, "runtime.edited", rt.name)
-    return redirect(url_for("system.infrastructure"))
+    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
 @system_bp.route("/runtimes/<runtime_id>/toggle", methods=["POST"])
@@ -2562,7 +2574,7 @@ def toggle_runtime(runtime_id):
     rt.enabled = not rt.enabled
     db.session.commit()
     record_audit(current_user.username, "runtime.toggle", rt.name)
-    return redirect(url_for("system.infrastructure"))
+    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
 @system_bp.route("/infrastructure/runners/<runner_id>/drain",
@@ -2578,7 +2590,7 @@ def drain_runner(runner_id):
     runner.draining = not runner.draining
     db.session.commit()
     record_audit(current_user.username, "runner.drain", runner.name)
-    return redirect(url_for("system.infrastructure"))
+    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
 
@@ -2684,10 +2696,10 @@ def backup_create():
     if not form.validate_on_submit():
         flash("Backup request invalid — check the passphrase fields.",
               "error")
-        return redirect(url_for("system.backup_page"))
+        return redirect(url_for(SYSTEM_BACKUP_PAGE))
     if form.passphrase.data != form.confirm.data:
         flash("Backup passphrases do not match.", "error")
-        return redirect(url_for("system.backup_page"))
+        return redirect(url_for(SYSTEM_BACKUP_PAGE))
     ok, _ = _verify_credential(app, form.password.data or "")
     if not ok:
         record_audit(current_user.username, "backup.create_denied",
@@ -2695,14 +2707,14 @@ def backup_create():
         db.session.commit()
         flash("Re-authentication failed — enter your current password.",
               "error")
-        return redirect(url_for("system.backup_page"))
+        return redirect(url_for(SYSTEM_BACKUP_PAGE))
     try:
         data = _bk.create_backup(app, form.passphrase.data)
     except _bk.BackupError as exc:
         record_audit(current_user.username, "backup.create_failed", str(exc))
         db.session.commit()
         flash(str(exc), "error")
-        return redirect(url_for("system.backup_page"))
+        return redirect(url_for(SYSTEM_BACKUP_PAGE))
     header = _bk.parse_header(data)
     _bk.record_backup_marker(app, current_user.username, header)
     record_audit(current_user.username, "backup.created",
@@ -2730,7 +2742,7 @@ def backup_restore_stage():
     if not form.validate_on_submit():
         flash("Restore request invalid — a .tobackup file and its "
               "passphrase are required.", "error")
-        return redirect(url_for("system.backup_page"))
+        return redirect(url_for(SYSTEM_BACKUP_PAGE))
     data = form.backup_file.data.read(_bk.MAX_ARCHIVE_BYTES + 1)
     try:
         header = _bk.parse_header(data)
@@ -2739,7 +2751,7 @@ def backup_restore_stage():
         record_audit(actor, "backup.validate_failed", str(exc))
         db.session.commit()
         flash(str(exc), "error")
-        return redirect(url_for("system.backup_page"))
+        return redirect(url_for(SYSTEM_BACKUP_PAGE))
     record_audit(actor, "backup.validate_ok",
                  f"format=v{header['format_version']} "
                  f"app={header['app_version']}")
@@ -2762,7 +2774,7 @@ def backup_restore_cancel(stage_id):
         _bk.staged_path(app, stage_id).unlink(missing_ok=True)
     except _bk.BackupError:
         pass
-    return redirect(url_for("system.backup_page"))
+    return redirect(url_for(SYSTEM_BACKUP_PAGE))
 
 
 @system_bp.route("/backup/restore/apply", methods=["POST"])
@@ -2778,7 +2790,7 @@ def backup_restore_apply():
         abort(403)
     if not form.validate_on_submit():
         flash("Restore confirmation invalid.", "error")
-        return redirect(url_for("system.backup_page"))
+        return redirect(url_for(SYSTEM_BACKUP_PAGE))
     was_fresh = _fresh_install()
     mode = "fresh" if was_fresh else "replace"
     try:
@@ -2789,12 +2801,12 @@ def backup_restore_apply():
         record_audit(actor, "backup.restore_failed", str(exc))
         db.session.commit()
         flash(str(exc), "error")
-        return redirect(url_for("system.backup_page"))
+        return redirect(url_for(SYSTEM_BACKUP_PAGE))
     if mode == "replace":
         if _active_work_count():
             flash("Restore deferred — executions are still active. Wait "
                   "for them to finish or cancel them first.", "error")
-            return redirect(url_for("system.backup_page"))
+            return redirect(url_for(SYSTEM_BACKUP_PAGE))
         # Automatic pre-restore safety backup, protected the same way.
         safety = _bk.create_backup(app, form.passphrase.data)
         sname = _bk.backup_filename(app).replace(
@@ -2807,7 +2819,7 @@ def backup_restore_apply():
     except Exception as exc:
         flash(f"Restore failed — previous configuration kept intact. "
               f"({exc})", "error")
-        return redirect(url_for("system.backup_page"))
+        return redirect(url_for(SYSTEM_BACKUP_PAGE))
     path.unlink(missing_ok=True)
     _bk.consume_setup_token(app)
     # Keep the acting admin's own re-authenticated session alive; every
@@ -2829,7 +2841,7 @@ def backup_restore_apply():
 def backup_restore_report():
     stashed = _session.pop("restore_report", None)
     if stashed is None:
-        return redirect(url_for("system.backup_page"))
+        return redirect(url_for(SYSTEM_BACKUP_PAGE))
     return render_template("system/backup_report.html", **stashed)
 
 
@@ -2883,14 +2895,14 @@ def add_runtime_create():
     prof = profile(framework)
     if prof is None:
         flash("Unknown framework.", "error")
-        return redirect(url_for("system.add_runtime_wizard"))
+        return redirect(url_for(SYSTEM_ADD_RUNTIME_WIZARD))
     runner = db.session.get(Runner,
                             (request.form.get("runner_id") or ""))
     if runner is None or not runner.enabled:
         flash("Choose an existing enabled execution target — the "
               "wizard never provisions hosts.", "error")
         return redirect(url_for(
-            "system.add_runtime_wizard", framework=framework))
+            SYSTEM_ADD_RUNTIME_WIZARD, framework=framework))
     if framework == "katalon":
         return _add_runtime_create_kre(request, runner)
     cfg = {}
@@ -2909,7 +2921,7 @@ def add_runtime_create():
                   "Newman or Postman CLI; they support different "
                   "collection formats.", "error")
             return redirect(url_for(
-                "system.add_runtime_wizard", framework=framework))
+                SYSTEM_ADD_RUNTIME_WIZARD, framework=framework))
         cfg[ef[0]] = engine
     rt = RuntimeConnection(
         name=(request.form.get("name") or "").strip()[:128]
@@ -2934,7 +2946,7 @@ def add_runtime_create():
           "Run Check readiness before using it; project "
           "compatibility is validated when a repository is "
           "connected.", "info")
-    return redirect(url_for("system.infrastructure"))
+    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
 def _add_runtime_create_kre(request, runner):
@@ -2948,13 +2960,13 @@ def _add_runtime_create_kre(request, runner):
         flash("KRE requires the executable path on the selected "
               "target (katalonc / katalonc.exe).", "error")
         return redirect(url_for(
-            "system.add_runtime_wizard", framework="katalon"))
+            SYSTEM_ADD_RUNTIME_WIZARD, framework="katalon"))
     cred_ref = (request.form.get("cfg_credential_ref") or "").strip()
     cred_err = _runtime_cred_ref_error(cred_ref)
     if cred_err:
         flash(f"Credential reference rejected — {cred_err}", "error")
         return redirect(url_for(
-            "system.add_runtime_wizard", framework="katalon"))
+            SYSTEM_ADD_RUNTIME_WIZARD, framework="katalon"))
     try:
         conc = int((request.form.get("cfg_concurrency") or "1").strip())
         if conc < 1:
@@ -2963,7 +2975,7 @@ def _add_runtime_create_kre(request, runner):
         flash("Max parallel sessions must be an integer ≥ 1.",
               "error")
         return redirect(url_for(
-            "system.add_runtime_wizard", framework="katalon"))
+            SYSTEM_ADD_RUNTIME_WIZARD, framework="katalon"))
     rt = RuntimeConnection(
         name=(request.form.get("name") or "").strip()[:128]
             or f"KRE @ {runner.name}",
@@ -2989,7 +3001,7 @@ def _add_runtime_create_kre(request, runner):
     flash(f"KRE runtime {rt.name!r} saved — run its Check to probe "
           "the executable, launcher, and credential delivery on the "
           "target before using it.", "info")
-    return redirect(url_for("system.infrastructure"))
+    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
 @system_bp.route("/runtimes/<runtime_id>/projects", methods=["POST"])
@@ -3015,7 +3027,7 @@ def runtime_projects(runtime_id):
     record_audit(current_user.username, "runtime.projects_set",
                  f"{rt.id} -> {len(selected)} project(s)")
     flash("Project associations updated.", "info")
-    return redirect(url_for("system.infrastructure"))
+    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
 @system_bp.route("/runtimes/<runtime_id>/validate-project",
@@ -3036,12 +3048,12 @@ def runtime_validate_project(runtime_id):
     if (rt.runtime_kind or "kre") == "kre":
         flash("KRE runtimes use the existing readiness flow.",
               "error")
-        return redirect(url_for("system.infrastructure"))
+        return redirect(url_for(SYSTEM_INFRASTRUCTURE))
     project = db.session.get(
         Project, request.form.get("project_id") or "")
     if project is None:
         flash("Select a project to validate against.", "error")
-        return redirect(url_for("system.infrastructure"))
+        return redirect(url_for(SYSTEM_INFRASTRUCTURE))
     failed = execution_readiness.validate_project(
         rt, project, actor=current_user.username)
     if failed:
@@ -3050,4 +3062,4 @@ def runtime_validate_project(runtime_id):
     else:
         flash(f"Runtime is ready-execution for {project.name!r} — "
               "toolchain and project checks passed.", "info")
-    return redirect(url_for("system.infrastructure"))
+    return redirect(url_for(SYSTEM_INFRASTRUCTURE))

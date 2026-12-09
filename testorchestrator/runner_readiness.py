@@ -22,6 +22,9 @@ from .adapters.buildbot import BuildbotAdapter
 from . import buildbot_cfg
 from .extensions import db
 
+PROBE_TXT = 'probe.txt'
+WORKSPACE_NOT_WRITABLE = 'workspace not writable for the run account'
+
 
 def _rid(runtime) -> str:
     return f"rdy-{runtime.id}-{uuid.uuid4().hex[:8]}"
@@ -205,7 +208,7 @@ def _summarize(probe: dict, kind: str) -> str:
         # readiness promise: it surfaces verbatim in the versions
         # summary so the limitation is visible.
     if probe.get("workspace_write") not in (None, "ok"):
-        problems.append("workspace not writable for the run account")
+        problems.append(WORKSPACE_NOT_WRITABLE)
     if probe.get("app_url", "").startswith("UNREACHABLE"):
         problems.append("target/browser cannot reach the application "
                         "URL")
@@ -225,8 +228,7 @@ def _summarize(probe: dict, kind: str) -> str:
                 problems.append(f"required library {k[4:]} not "
                                 "importable")
         if probe.get("workspace_write") not in (None, "ok"):
-            problems.append("workspace not writable for the run "
-                            "account")
+            problems.append(WORKSPACE_NOT_WRITABLE)
         if probe.get("app_url", "").startswith("UNREACHABLE"):
             problems.append("target cannot reach the application "
                             "URL")
@@ -245,8 +247,7 @@ def _summarize(probe: dict, kind: str) -> str:
                             "under the target-native shell "
                             "(sh / powershell)")
         if probe.get("workspace_write") not in (None, "ok"):
-            problems.append("workspace not writable for the run "
-                            "account")
+            problems.append(WORKSPACE_NOT_WRITABLE)
         if probe.get("app_url", "").startswith("UNREACHABLE"):
             problems.append("target cannot reach the application "
                             "URL")
@@ -281,8 +282,7 @@ def _summarize(probe: dict, kind: str) -> str:
             problems.append("no C++ toolchain on this target "
                             "(g++/clang++ absent)")
         if probe.get("workspace_write") not in (None, "ok"):
-            problems.append("workspace not writable for the run "
-                            "account")
+            problems.append(WORKSPACE_NOT_WRITABLE)
         versions = ", ".join(
             f"{k[5:]}={v}" for k, v in probe.items()
             if k.startswith("tool_") and v == "present")
@@ -360,11 +360,11 @@ def poll(runtime) -> bool:
     pulled = False
     adir = buildbot_cfg.artifact_dir(pend["rid"])
     for probe_txt in (
-            adir / "probe.txt",
-            adir / "Reports" / "probe.txt",
-            adir / "src" / "Reports" / "probe.txt",
+            adir / PROBE_TXT,
+            adir / "Reports" / PROBE_TXT,
+            adir / "src" / "Reports" / PROBE_TXT,
             # agentless SSH collection preserves the remote tree
-            adir / "proj" / "src" / "Reports" / "probe.txt"):
+            adir / "proj" / "src" / "Reports" / PROBE_TXT):
         try:
             if probe_txt.is_file():
                 text += "\n" + probe_txt.read_text(errors="replace")

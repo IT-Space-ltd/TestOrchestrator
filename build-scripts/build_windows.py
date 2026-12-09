@@ -36,6 +36,8 @@ import shutil
 import sys
 from pathlib import Path
 
+REQUIREMENTS_TXT = 'requirements.txt'
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import (ASSETS, BUILD_ROOT, BuildError, Log, PARAMIKO_VERSION,
                      REPO, build_buildbot_worker_installer,
@@ -50,7 +52,7 @@ PAYLOAD = REPO / "packaging" / "windows" / "app-payload"
 # Mirrors packaging/windows/app-installer.nsi payload expectations.
 APP_COPY = [
     "testorchestrator", "migrations", "wsgi.py", "run_worker.py",
-    "requirements.txt", "release", "deploy", "scripts",
+    REQUIREMENTS_TXT, "release", "deploy", "scripts",
     # distributed ingestion client — /system/integrations/client
     # resolves <payload>/tools/ingest-client/to_ingest.py (ci_routes.py);
     # omitted it 404s on Windows installs exactly as on pre-fix Linux
@@ -157,7 +159,7 @@ def stage_app_payload(vpy: Path, dl: Path, log: Log) -> None:
 
     log.write("  win_amd64 wheels -> site-packages (pinned requirements)")
     _wheels_to_site_packages(
-        vpy, ["-r", str(REPO / "requirements.txt")],
+        vpy, ["-r", str(REPO / REQUIREMENTS_TXT)],
         PAYLOAD / "site-packages", PAYLOAD, log)
 
     log.write("  buildbot-py: embeddable python + buildbot 4.3.0 wheels "
@@ -199,7 +201,7 @@ def check_payload(log: Log) -> dict:
     for rel in ("python/python.exe",
                 "testorchestrator/templates", "testorchestrator/static",
                 "migrations", "wsgi.py", "run_worker.py",
-                "requirements.txt",
+                REQUIREMENTS_TXT,
                 "release/release.json",
                 "scripts/provision_buildbot.py",
                 "scripts/init_env.py",
@@ -247,7 +249,7 @@ def check_payload(log: Log) -> dict:
     # not part of the installed module name — strip it or the verifier
     # never matches the psycopg/ directory the extra pulls in.
     req_names = [l.split("[")[0].split("==")[0].split(">=")[0].strip()
-                 for l in (PAYLOAD / "requirements.txt").read_text()
+                 for l in (PAYLOAD / REQUIREMENTS_TXT).read_text()
                  .splitlines()
                  if l.strip() and not l.startswith(("#", "-"))]
     # match package dirs, dist-info dirs, and single-module .py files —

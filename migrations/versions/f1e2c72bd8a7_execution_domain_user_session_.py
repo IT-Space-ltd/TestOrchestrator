@@ -8,6 +8,9 @@ Create Date: 2026-11-03 08:29:11.764097
 from alembic import op
 import sqlalchemy as sa
 
+PROJECTS_ID = 'projects.id'
+SUITES_ID = 'suites.id'
+
 
 # revision identifiers, used by Alembic.
 revision = 'f1e2c72bd8a7'
@@ -80,7 +83,7 @@ def upgrade():
     sa.Column('last_synced_sha', sa.String(length=64), nullable=False),
     sa.Column('status', sa.String(length=32), nullable=False),
     sa.Column('last_error', sa.Text(), nullable=False),
-    sa.ForeignKeyConstraint(['project_id'], ['projects.id'], ),
+    sa.ForeignKeyConstraint(['project_id'], [PROJECTS_ID], ),
     sa.PrimaryKeyConstraint('id')
     )
     op.create_table('plans',
@@ -89,7 +92,7 @@ def upgrade():
     sa.Column('name', sa.String(length=128), nullable=False),
     sa.Column('description', sa.Text(), nullable=False),
     sa.Column('parallelism', sa.Integer(), nullable=False),
-    sa.ForeignKeyConstraint(['project_id'], ['projects.id'], ),
+    sa.ForeignKeyConstraint(['project_id'], [PROJECTS_ID], ),
     sa.PrimaryKeyConstraint('id')
     )
     op.create_table('runtime_connections',
@@ -120,7 +123,7 @@ def upgrade():
     sa.Column('imported', sa.Boolean(), nullable=False),
     sa.Column('readonly', sa.Boolean(), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), nullable=True),
-    sa.ForeignKeyConstraint(['project_id'], ['projects.id'], ),
+    sa.ForeignKeyConstraint(['project_id'], [PROJECTS_ID], ),
     sa.PrimaryKeyConstraint('id')
     )
     op.create_table('executions',
@@ -150,10 +153,10 @@ def upgrade():
     sa.Column('lease_expires_at', sa.DateTime(timezone=True), nullable=True),
     sa.Column('heartbeat_at', sa.DateTime(timezone=True), nullable=True),
     sa.ForeignKeyConstraint(['binding_id'], ['git_bindings.id'], ),
-    sa.ForeignKeyConstraint(['project_id'], ['projects.id'], ),
+    sa.ForeignKeyConstraint(['project_id'], [PROJECTS_ID], ),
     sa.ForeignKeyConstraint(['runner_id'], ['runners.id'], ),
     sa.ForeignKeyConstraint(['runtime_id'], ['runtime_connections.id'], ),
-    sa.ForeignKeyConstraint(['suite_id'], ['suites.id'], ),
+    sa.ForeignKeyConstraint(['suite_id'], [SUITES_ID], ),
     sa.PrimaryKeyConstraint('id')
     )
     op.create_table('plan_entries',
@@ -163,7 +166,7 @@ def upgrade():
     sa.Column('suite_id', sa.String(length=32), nullable=False),
     sa.Column('config_json', sa.Text(), nullable=False),
     sa.ForeignKeyConstraint(['plan_id'], ['plans.id'], ),
-    sa.ForeignKeyConstraint(['suite_id'], ['suites.id'], ),
+    sa.ForeignKeyConstraint(['suite_id'], [SUITES_ID], ),
     sa.PrimaryKeyConstraint('id')
     )
     op.create_table('releases',
@@ -177,7 +180,7 @@ def upgrade():
     sa.Column('created_at', sa.DateTime(timezone=True), nullable=True),
     sa.Column('released_at', sa.DateTime(timezone=True), nullable=True),
     sa.ForeignKeyConstraint(['plan_id'], ['plans.id'], ),
-    sa.ForeignKeyConstraint(['project_id'], ['projects.id'], ),
+    sa.ForeignKeyConstraint(['project_id'], [PROJECTS_ID], ),
     sa.PrimaryKeyConstraint('id')
     )
     op.create_table('suite_entries',
@@ -187,7 +190,7 @@ def upgrade():
     sa.Column('case_ref', sa.String(length=512), nullable=False),
     sa.Column('enabled', sa.Boolean(), nullable=False),
     sa.Column('config_json', sa.Text(), nullable=False),
-    sa.ForeignKeyConstraint(['suite_id'], ['suites.id'], ),
+    sa.ForeignKeyConstraint(['suite_id'], [SUITES_ID], ),
     sa.PrimaryKeyConstraint('id')
     )
     op.create_table('test_results',

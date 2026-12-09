@@ -35,6 +35,8 @@ from pathlib import Path
 
 import paramiko
 
+RUN_OUT = 'run.out'
+
 POLL_S = 3.0
 
 
@@ -501,7 +503,7 @@ def _collect(client, spec, local_dir: Path) -> None:
             pass
 
     try:
-        _get("run.out", "run.out")
+        _get(RUN_OUT, RUN_OUT)
         _get("exit_code", "exit_code")
         # The runner's -reportFolder is an ABSOLUTE path under the run
         # dir (dispatch passes <wd>/<report_rel>) — collect from there.
@@ -638,7 +640,7 @@ def main(argv=None) -> int:
             time.sleep(POLL_S)
         _tail_remote_log(client, spec)
         _collect(client, spec, local_artifacts)
-        reported_exit = _kre_reported_exit(local_artifacts / "run.out")
+        reported_exit = _kre_reported_exit(local_artifacts / RUN_OUT)
         if reported_exit is not None and reported_exit != exit_code:
             print(f"TO-SSH: runner-reported KRE exit_code={reported_exit} "
                   f"overrides launcher exit_code={exit_code}")

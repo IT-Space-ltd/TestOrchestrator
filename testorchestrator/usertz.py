@@ -18,6 +18,8 @@ import logging
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
+OCEANIA_PACIFIC = 'Oceania & Pacific'
+
 log = logging.getLogger(__name__)
 
 try:
@@ -235,8 +237,8 @@ def tz_choices(now: datetime | None = None) -> list[
 _REGION_LABELS = {
     "Africa": "Africa", "America": "Americas", "Antarctica": "Polar",
     "Arctic": "Polar", "Asia": "Asia", "Atlantic": "Atlantic",
-    "Australia": "Oceania & Pacific", "Europe": "Europe",
-    "Indian": "Indian Ocean", "Pacific": "Oceania & Pacific",
+    "Australia": OCEANIA_PACIFIC, "Europe": "Europe",
+    "Indian": "Indian Ocean", "Pacific": OCEANIA_PACIFIC,
 }
 
 
@@ -254,7 +256,7 @@ def tz_choice_groups(now: datetime | None = None
         region = _REGION_LABELS.get(name.split("/", 1)[0], "Other")
         groups.setdefault(region, []).append(row)
     order = ["UTC", "Europe", "Africa", "Americas", "Asia",
-             "Atlantic", "Indian Ocean", "Oceania & Pacific",
+             "Atlantic", "Indian Ocean", OCEANIA_PACIFIC,
              "Polar", "Other"]
     return [(g, groups[g]) for g in order if groups.get(g)]
 

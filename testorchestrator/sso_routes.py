@@ -16,6 +16,11 @@ from .oidc_flow import (OidcError, build_authorization_url, generate_nonce,
                         generate_pkce, generate_state, verify_callback)
 from .sso import SsoProvider
 
+AUTH_LDAP_LOGIN_HTML = 'auth/ldap_login.html'
+LOGIN_SSO_SAML = '/login/sso/saml'
+MAIN_DASHBOARD = 'main.dashboard'
+SSO_SAML_ACS = 'sso.saml_acs'
+
 bp = Blueprint("sso", __name__, url_prefix="/login/sso")
 
 
@@ -103,8 +108,8 @@ def callback():
     from .models import record_audit
     record_audit(user.username, "login.saml_success", f"provider {p.name}")
     db.session.commit()
-    resp = redirect(url_for("main.dashboard"))
-    resp.delete_cookie("saml_flow", path="/login/sso/saml")
+    resp = redirect(url_for(MAIN_DASHBOARD))
+    resp.delete_cookie("saml_flow", path=LOGIN_SSO_SAML)
     return resp
 
 
@@ -123,7 +128,7 @@ def saml_initiate(provider_id: str):
     from .saml_authn import (build_authn_request_xml, build_redirect_url,
                              generate_request_id)
     request_id = generate_request_id()
-    acs_url = url_for("sso.saml_acs", _external=True)
+    acs_url = url_for(SSO_SAML_ACS, _external=True)
     xml = build_authn_request_xml(request_id, p.saml_sp_entity_id, acs_url)
     session["sso_pending"] = {
         "provider_id": p.id, "saml_request_id": request_id,
@@ -141,7 +146,7 @@ def saml_initiate(provider_id: str):
     flow = signer.dumps({"provider_id": p.id, "rid": request_id})
     resp = redirect(build_redirect_url(p.saml_idp_sso_url, xml))
     resp.set_cookie("saml_flow", flow, max_age=600, httponly=True,
-                    secure=True, samesite="None", path="/login/sso/saml")
+                    secure=True, samesite="None", path=LOGIN_SSO_SAML)
     return resp
 
 
@@ -181,7 +186,7 @@ def saml_acs():
     from .saml_sp import SamlConfig, SamlError, validate_response
     config = SamlConfig(
         sp_entity_id=p.saml_sp_entity_id,
-        acs_url=url_for("sso.saml_acs", _external=True),
+        acs_url=url_for(SSO_SAML_ACS, _external=True),
         idp_cert_pem=p.saml_idp_cert_pem,
     )
     try:
@@ -225,8 +230,8 @@ def saml_acs():
     from .models import record_audit
     record_audit(user.username, "login.saml_success", f"provider {p.name}")
     db.session.commit()
-    resp = redirect(url_for("main.dashboard"))
-    resp.delete_cookie("saml_flow", path="/login/sso/saml")
+    resp = redirect(url_for(MAIN_DASHBOARD))
+    resp.delete_cookie("saml_flow", path=LOGIN_SSO_SAML)
     return resp
 
 
@@ -242,7 +247,7 @@ def saml_metadata():
          .order_by(SsoProvider.created_at).first())
     entity_id = (p.saml_sp_entity_id if p and p.saml_sp_entity_id
                  else url_for("sso.saml_metadata", _external=True))
-    acs_url = url_for("sso.saml_acs", _external=True)
+    acs_url = url_for(SSO_SAML_ACS, _external=True)
     from xml.sax.saxutils import escape
     doc = (
         '<?xml version="1.0" encoding="UTF-8"?>'
@@ -271,13 +276,13 @@ def ldap_login(provider_id: str):
     if p is None or p.type != "ldap" or not p.enabled:
         abort(404)
     if request.method == "GET":
-        return render_template("auth/ldap_login.html", provider=p)
+        return render_template(AUTH_LDAP_LOGIN_HTML, provider=p)
 
     username = request.form.get("username", "").strip()
     password = request.form.get("password", "")
     if not username or not password:
         flash("username and password are required", "error")
-        return render_template("auth/ldap_login.html", provider=p), 401
+        return render_template(AUTH_LDAP_LOGIN_HTML, provider=p), 401
 
     from .secrets_store import read_secret, SecretError
     try:
@@ -287,7 +292,7 @@ def ldap_login(provider_id: str):
     if p.secret_ref and not bind_password:
         flash("the provider service credential is unavailable — contact an "
               "administrator", "error")
-        return render_template("auth/ldap_login.html", provider=p), 503
+        return render_template(AUTH_LDAP_LOGIN_HTML, provider=p), 503
 
     from .ldap_client import authenticate, LdapError
     try:
@@ -302,7 +307,7 @@ def ldap_login(provider_id: str):
         # Never log or flash the password; LdapError messages carry no secrets.
         safe = "invalid username or password" if "bind" in msg.lower() or "rejected" in msg.lower() else msg
         flash(safe, "error")
-        return render_template("auth/ldap_login.html", provider=p), 401
+        return render_template(AUTH_LDAP_LOGIN_HTML, provider=p), 401
 
     issuer = p.issuer or p.ldap_server_url
     from .sso_linking import find_user_by_identity, provision_user, update_profile
@@ -324,7 +329,7 @@ def ldap_login(provider_id: str):
                         "configuration appears to have changed. Login is refused "
                         "rather than duplicating your account; an administrator "
                         "must review the identity binding explicitly.", "error")
-                    return render_template("auth/ldap_login.html", provider=p), 403
+                    return render_template(AUTH_LDAP_LOGIN_HTML, provider=p), 403
         from .models import Role
         user = provision_user(issuer, identity["subject"],
                               identity.get("email", ""),
@@ -338,7 +343,7 @@ def ldap_login(provider_id: str):
 
     if not user.is_active:
         flash("this account is disabled", "error")
-        return render_template("auth/ldap_login.html", provider=p), 403
+        return render_template(AUTH_LDAP_LOGIN_HTML, provider=p), 403
 
     # Group-to-role mapping: IdP-authoritative — rules re-evaluate at every
     # login and overwrite import-time/local role assignment, exactly as the
@@ -355,14 +360,14 @@ def ldap_login(provider_id: str):
             result = evaluate_mapping(mapping, {"groups": identity.get("groups", [])})
         except MappingError as exc:
             flash(f"provider mapping is invalid: {exc}", "error")
-            return render_template("auth/ldap_login.html", provider=p), 500
+            return render_template(AUTH_LDAP_LOGIN_HTML, provider=p), 500
         if result.denied:
             from .models import record_audit as _ra
             _ra(username, "login.ldap_denied_by_mapping", f"provider {p.name}")
             db.session.commit()
             flash("no mapping rule matched your directory groups — access "
                   "denied by provider policy", "error")
-            return render_template("auth/ldap_login.html", provider=p), 403
+            return render_template(AUTH_LDAP_LOGIN_HTML, provider=p), 403
         from .models import Role as _Role
         new_role = _Role(result.role.lower()) if result.role else user.role
         if new_role != user.role:
@@ -375,7 +380,7 @@ def ldap_login(provider_id: str):
     from .models import record_audit
     record_audit(user.username, "login.ldap_success", f"provider {p.name}")
     db.session.commit()
-    return redirect(url_for("main.dashboard"))
+    return redirect(url_for(MAIN_DASHBOARD))
 
 
 def _flask_app():

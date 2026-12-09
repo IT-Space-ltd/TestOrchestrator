@@ -1,3 +1,8 @@
+
+PYTHON_EXECUTABLE_OR_VIRTUALENV = 'Python executable or virtualenv'
+APPROVED_ENVIRONMENT_OVERRIDES = 'Approved environment overrides'
+NODE_JS_EXECUTABLE_OPTIONAL = 'Node.js executable (optional)'
+OPTIONAL_KEY_VALUE_LINES = 'Optional KEY=VALUE lines.'
 """Runtime-profile registry for the guided Add Runtime wizard (M16).
 
 Maps each supported framework to the toolchain fields the
@@ -56,10 +61,10 @@ RUNTIME_PROFILES = {
                 "checkout on the target via the configured "
                 "interpreter.",
         "fields": [
-            ("python_env", "path", "Python executable or virtualenv",
+            ("python_env", "path", PYTHON_EXECUTABLE_OR_VIRTUALENV,
              "Example: /opt/test-env/bin/python — required packages "
              "must already be installed in this environment."),
-            ("env", "kv", "Approved environment overrides",
+            ("env", "kv", APPROVED_ENVIRONMENT_OVERRIDES,
              "Optional KEY=VALUE lines applied to collection and "
              "execution."),
         ],
@@ -69,11 +74,11 @@ RUNTIME_PROFILES = {
         "desc": "BDD via pytest — collection and execution run "
                 "through pytest in the configured environment.",
         "fields": [
-            ("python_env", "path", "Python executable or virtualenv",
+            ("python_env", "path", PYTHON_EXECUTABLE_OR_VIRTUALENV,
              "Example: /opt/test-env/bin/python — pytest and "
              "pytest-bdd must be installed there."),
-            ("env", "kv", "Approved environment overrides",
-             "Optional KEY=VALUE lines."),
+            ("env", "kv", APPROVED_ENVIRONMENT_OVERRIDES,
+             OPTIONAL_KEY_VALUE_LINES),
         ],
     },
     "behave": {
@@ -82,11 +87,11 @@ RUNTIME_PROFILES = {
                 "project; the interpreter carries behave + step "
                 "dependencies.",
         "fields": [
-            ("python_env", "path", "Python executable or virtualenv",
+            ("python_env", "path", PYTHON_EXECUTABLE_OR_VIRTUALENV,
              "Example: /opt/test-env/bin/python — behave must be "
              "installed there."),
-            ("env", "kv", "Approved environment overrides",
-             "Optional KEY=VALUE lines."),
+            ("env", "kv", APPROVED_ENVIRONMENT_OVERRIDES,
+             OPTIONAL_KEY_VALUE_LINES),
         ],
     },
     "robot": {
@@ -94,11 +99,11 @@ RUNTIME_PROFILES = {
         "desc": "Keyword-driven framework — runs via the configured "
                 "Python interpreter (-m robot).",
         "fields": [
-            ("python_env", "path", "Python executable or virtualenv",
+            ("python_env", "path", PYTHON_EXECUTABLE_OR_VIRTUALENV,
              "Example: /opt/robot-venv/bin/python — robotframework "
              "must be installed there."),
-            ("env", "kv", "Approved environment overrides",
-             "Optional KEY=VALUE lines."),
+            ("env", "kv", APPROVED_ENVIRONMENT_OVERRIDES,
+             OPTIONAL_KEY_VALUE_LINES),
         ],
     },
     "jest": {
@@ -107,11 +112,11 @@ RUNTIME_PROFILES = {
                 "dependencies must already be installed in the "
                 "checkout.",
         "fields": [
-            ("node_bin", "path", "Node.js executable (optional)",
+            ("node_bin", "path", NODE_JS_EXECUTABLE_OPTIONAL,
              "Example: /usr/bin/node — used to resolve the "
              "project-local jest binary; leave empty to use PATH."),
-            ("env", "kv", "Approved environment overrides",
-             "Optional KEY=VALUE lines."),
+            ("env", "kv", APPROVED_ENVIRONMENT_OVERRIDES,
+             OPTIONAL_KEY_VALUE_LINES),
         ],
     },
     "playwright": {
@@ -119,10 +124,10 @@ RUNTIME_PROFILES = {
         "desc": "Node.js Playwright Test — resolved project-locally; "
                 "matching browsers must be installed on the target.",
         "fields": [
-            ("node_bin", "path", "Node.js executable (optional)",
+            ("node_bin", "path", NODE_JS_EXECUTABLE_OPTIONAL,
              "Example: /usr/bin/node — leave empty to use PATH."),
-            ("env", "kv", "Approved environment overrides",
-             "Optional KEY=VALUE lines."),
+            ("env", "kv", APPROVED_ENVIRONMENT_OVERRIDES,
+             OPTIONAL_KEY_VALUE_LINES),
         ],
     },
     "playwright-pytest": {
@@ -131,11 +136,11 @@ RUNTIME_PROFILES = {
                 "configured Python environment with "
                 "pytest-playwright installed; browsers on target.",
         "fields": [
-            ("python_env", "path", "Python executable or virtualenv",
+            ("python_env", "path", PYTHON_EXECUTABLE_OR_VIRTUALENV,
              "Choose the environment containing the approved pytest "
              "and Playwright integration."),
-            ("env", "kv", "Approved environment overrides",
-             "Optional KEY=VALUE lines."),
+            ("env", "kv", APPROVED_ENVIRONMENT_OVERRIDES,
+             OPTIONAL_KEY_VALUE_LINES),
         ],
     },
     "cypress": {
@@ -144,10 +149,10 @@ RUNTIME_PROFILES = {
                 "the project; browser availability checked on the "
                 "target.",
         "fields": [
-            ("node_bin", "path", "Node.js executable (optional)",
+            ("node_bin", "path", NODE_JS_EXECUTABLE_OPTIONAL,
              "Example: /usr/bin/node — leave empty to use PATH."),
-            ("env", "kv", "Approved environment overrides",
-             "Optional KEY=VALUE lines."),
+            ("env", "kv", APPROVED_ENVIRONMENT_OVERRIDES,
+             OPTIONAL_KEY_VALUE_LINES),
         ],
     },
     "gtest": {
@@ -159,7 +164,7 @@ RUNTIME_PROFILES = {
             ("exec_path", "path", "Prebuilt test executable (optional)",
              "Example: build/tests/unit_tests — repository-relative "
              "path on the target; blank = project supplies it."),
-            ("env", "kv", "Approved environment overrides",
+            ("env", "kv", APPROVED_ENVIRONMENT_OVERRIDES,
              "Optional KEY=VALUE lines. GTEST_* settings that affect "
              "execution are scrubbed unless explicitly approved."),
         ],
@@ -180,8 +185,8 @@ RUNTIME_PROFILES = {
              "Absolute path on the target, e.g. "
              "/usr/local/bin/newman — blank resolves via "
              "npx --no-install (never downloads)."),
-            ("env", "kv", "Approved environment overrides",
-             "Optional KEY=VALUE lines."),
+            ("env", "kv", APPROVED_ENVIRONMENT_OVERRIDES,
+             OPTIONAL_KEY_VALUE_LINES),
         ],
     },
     "bruno": {
@@ -195,8 +200,8 @@ RUNTIME_PROFILES = {
             ("sandbox", "select", "Sandbox policy",
              "safe is the default. developer_mode is configuration, "
              "not authorization — recorded and shown on every run."),
-            ("env", "kv", "Approved environment overrides",
-             "Optional KEY=VALUE lines."),
+            ("env", "kv", APPROVED_ENVIRONMENT_OVERRIDES,
+             OPTIONAL_KEY_VALUE_LINES),
         ],
     },
 }

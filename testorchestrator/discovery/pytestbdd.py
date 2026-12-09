@@ -11,6 +11,8 @@ from .base import (Item, Result, glob_match, iter_files, nodeid_for,
                    read_text_bounded, rel_posix, setting)
 from . import gherkin
 
+FEATURE_FILE_SUFFIX = '.feature'
+
 KIND = "pytest-bdd"
 
 
@@ -58,10 +60,10 @@ def _collect_bindings(py_files, base, res):
                 args = [_lit(a) for a in d.args]
                 feat = next((a for a in args
                              if isinstance(a, str) and
-                             a.endswith(".feature")), None)
+                             a.endswith(FEATURE_FILE_SUFFIX)), None)
                 scen = next((a for a in args
                              if isinstance(a, str) and
-                             not a.endswith(".feature")), None)
+                             not a.endswith(FEATURE_FILE_SUFFIX)), None)
                 if feat and scen:
                     bound[(_resolve(feat, rel), scen)] = \
                         nodeid_for(rel, [fn_name])
@@ -114,7 +116,7 @@ def parse(ctx) -> Result:
             rel = rel_posix(p, base)
             if exc and glob_match(rel, exc):
                 continue
-            if p.suffix == ".feature" and root in feat_roots:
+            if p.suffix == FEATURE_FILE_SUFFIX and root in feat_roots:
                 feats.append((rel, p))
             elif p.suffix == ".py":
                 py_files.append(rel)
@@ -144,7 +146,7 @@ def parse(ctx) -> Result:
             warn = ""
             wild_hit = rel in wildcard or any(
                 rel.startswith(w.rstrip("/") + "/")
-                for w in wildcard if not w.endswith(".feature"))
+                for w in wildcard if not w.endswith(FEATURE_FILE_SUFFIX))
             if nid is None and wild_hit:
                 # scenarios() generates test_<slug> node IDs — the
                 # exact selector is not statically derivable

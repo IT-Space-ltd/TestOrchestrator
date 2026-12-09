@@ -3,6 +3,15 @@ Figures serialize to JSON; templates render via vendored plotly.js.
 Aggregation stays in queries, NOT inside figures."""
 import json
 
+PLOTLY_HOVERTEMPLATE = '%{hovertext}<extra></extra>'
+TOTAL_ASCENDING = 'total ascending'
+LINES_MARKERS = 'lines+markers'
+DURATION_S = 'Duration (s)'
+LOGICAL_RUNS = 'Logical runs'
+NO_OUTCOME = 'no outcome'
+PLOTLY_EXTRA_CLOSE = '</extra>'
+PLOTLY_TEXT_TEMPLATE = '%{text}'
+
 _PALETTE = {"passed": "#2e7d32", "failed": "#c62828",
             "error": "#ef6c00", "skipped": "#757575",
             "running": "#1565c0", "queued": "#90a4ae",
@@ -49,7 +58,7 @@ def pass_rate_trend(rows) -> str:
         pts.append({"x": r["day"], "y": 100 * r["passed"] / denom})
     if not pts:
         return "null"
-    tr = [{"type": "scatter", "mode": "lines+markers",
+    tr = [{"type": "scatter", "mode": LINES_MARKERS,
            "name": "Pass rate %",
            "x": [p["x"] for p in pts], "y": [p["y"] for p in pts],
            "line": {"color": _PALETTE["passed"]}}]
@@ -61,12 +70,12 @@ def duration_trend(rows) -> str:
     """rows: [{day, seconds}] completed executions only."""
     if not rows:
         return "null"
-    tr = [{"type": "scatter", "mode": "lines+markers",
-           "name": "Duration (s)",
+    tr = [{"type": "scatter", "mode": LINES_MARKERS,
+           "name": DURATION_S,
            "x": [r["day"] for r in rows],
            "y": [r["seconds"] for r in rows],
            "line": {"color": _PALETTE["running"]}}]
-    return _fig(tr, {"yaxis": {"title": "Duration (s)"}})
+    return _fig(tr, {"yaxis": {"title": DURATION_S}})
 
 
 def failure_breakdown(rows) -> str:
@@ -88,7 +97,7 @@ def failure_breakdown(rows) -> str:
 
 _OUTCOME_ORDER = ("passed", "failed", "incomplete", "none")
 _OUTCOME_LABEL = {"passed": "passed", "failed": "failed",
-                  "incomplete": "incomplete", "none": "no outcome"}
+                  "incomplete": "incomplete", "none": NO_OUTCOME}
 _OUTCOME_COLOR = {"passed": _PALETTE["passed"],
                   "failed": _PALETTE["failed"],
                   "incomplete": _PALETTE["error"],
@@ -112,7 +121,7 @@ def logical_outcome_trend(rows) -> str:
     if not traces:
         return "null"
     return _fig(traces, {"barmode": "stack",
-                         "yaxis": {"title": "Logical runs"}})
+                         "yaxis": {"title": LOGICAL_RUNS}})
 
 
 def failure_kind_bars(rows) -> str:
@@ -124,14 +133,14 @@ def failure_kind_bars(rows) -> str:
               "infrastructure": _PALETTE["unknown"],
               "execution": _PALETTE["running"],
               "uncategorized": _PALETTE["unknown"]}
-    tr = [{"type": "bar", "orientation": "h", "name": "Logical runs",
+    tr = [{"type": "bar", "orientation": "h", "name": LOGICAL_RUNS,
            "x": [r["logical_runs"] for r in rows],
            "y": [r["kind"] for r in rows],
            "marker": {"color": [colors.get(r["kind"], _PALETTE["unknown"])
                                 for r in rows]}}]
-    return _fig(tr, {"xaxis": {"title": "Logical runs"},
+    return _fig(tr, {"xaxis": {"title": LOGICAL_RUNS},
                      "yaxis": {"automargin": True,
-                               "categoryorder": "total ascending"},
+                               "categoryorder": TOTAL_ASCENDING},
                      "height": max(215, 34 * len(rows) + 100)})
 
 
@@ -147,7 +156,7 @@ def schedule_reliability_bars(rows) -> str:
     return _fig(tr, {"xaxis": {"title": "Successful logical runs %",
                                "range": [0, 100]},
                      "yaxis": {"automargin": True,
-                               "categoryorder": "total ascending"},
+                               "categoryorder": TOTAL_ASCENDING},
                      "height": max(215, 30 * len(shown) + 100)})
 
 
@@ -162,7 +171,7 @@ def utilization_bars(rows) -> str:
            "marker": {"color": _PALETTE["running"]}}]
     return _fig(tr, {"xaxis": {"title": "Window capacity use %"},
                      "yaxis": {"automargin": True,
-                               "categoryorder": "total ascending"},
+                               "categoryorder": TOTAL_ASCENDING},
                      "height": max(215, 30 * len(shown) + 100)})
 
 
@@ -180,7 +189,7 @@ def framework_outcome_bars(rows) -> str:
     if not traces:
         return "null"
     return _fig(traces, {"barmode": "stack",
-                         "yaxis": {"title": "Logical runs"}})
+                         "yaxis": {"title": LOGICAL_RUNS}})
 
 
 def audit_event_bars(rows) -> str:
@@ -194,19 +203,19 @@ def audit_event_bars(rows) -> str:
            "marker": {"color": _PALETTE["running"]}}]
     return _fig(tr, {"xaxis": {"title": "Events"},
                      "yaxis": {"automargin": True,
-                               "categoryorder": "total ascending"},
+                               "categoryorder": TOTAL_ASCENDING},
                      "height": max(215, 28 * len(shown) + 100)})
 
 
 def traceability_coverage_bars(status_counts) -> str:
     """status_counts: {coverage: count} — release evidence coverage."""
-    order = ("passing", "failing", "incomplete", "no outcome", "no evidence")
+    order = ("passing", "failing", "incomplete", NO_OUTCOME, "no evidence")
     rows = [(k, status_counts.get(k, 0)) for k in order
             if status_counts.get(k, 0)]
     if not rows:
         return "null"
     colors = {"passing": _PALETTE["passed"], "failing": _PALETTE["failed"],
-              "incomplete": _PALETTE["error"], "no outcome": _PALETTE["unknown"],
+              "incomplete": _PALETTE["error"], NO_OUTCOME: _PALETTE["unknown"],
               "no evidence": _PALETTE["queued"]}
     tr = [{"type": "bar", "name": "Release items",
            "x": [k for k, _n in rows], "y": [n for _k, n in rows],
@@ -256,7 +265,7 @@ def project_outcome_bars(rows, mode: str = "count",
                          "xaxis": {"title": "% of terminal runs"
                                    if pct else "terminal runs"},
                          "yaxis": {"automargin": True,
-                                   "categoryorder": "total ascending"},
+                                   "categoryorder": TOTAL_ASCENDING},
                          "height": max(215, 30 * len(rows) + 90),
                          "uirevision": "adv-cmp"})
 
@@ -276,7 +285,7 @@ def first_final_trend(rows) -> str:
             cd.append({"num": r[field], "den": r["total"],
                        "retried": r["retried"],
                        "excl": r.get("excluded", 0)})
-        return {"type": "scatter", "mode": "lines+markers",
+        return {"type": "scatter", "mode": LINES_MARKERS,
                 "name": name, "x": days, "y": y, "customdata": cd,
                 "line": {"color": color},
                 "hovertemplate":
@@ -284,7 +293,7 @@ def first_final_trend(rows) -> str:
                     " logical runs, %{customdata.retried} retried,"
                     " %{customdata.excl} excluded — first attempt"
                     " never terminated)"
-                    "<extra>" + name + "</extra>"}
+                    "<extra>" + name + PLOTLY_EXTRA_CLOSE}
 
     return _fig([_series("first_passed", "First attempt",
                          _PALETTE["running"]),
@@ -318,7 +327,7 @@ def queue_wait_trend(wait_rows, turnaround_rows) -> str:
                        role="dispatch")}
                   for r in rows]
             traces.append({
-                "type": "scatter", "mode": "lines+markers",
+                "type": "scatter", "mode": LINES_MARKERS,
                 "name": f"{label} · {stat}",
                 "x": [r["day"] for r in rows],
                 "y": [r[stat] for r in rows],
@@ -326,7 +335,7 @@ def queue_wait_trend(wait_rows, turnaround_rows) -> str:
                 "line": {"color": color, "dash": dash_},
                 "hovertemplate":
                     "%{y}s  (n=%{customdata.n})<extra>" + label +
-                    " " + stat + "</extra>"})
+                    " " + stat + PLOTLY_EXTRA_CLOSE})
     return _fig(traces, {"yaxis": {"title": "Seconds"},
                          "uirevision": "adv-queue"})
 
@@ -365,8 +374,8 @@ def result_history(history) -> str:
     trace = {
         "type": "heatmap", "z": z,
         "x": [r["label"] for r in runs], "y": cases,
-        "text": txt, "texttemplate": "%{text}",
-        "hovertext": hov, "hovertemplate": "%{hovertext}<extra></extra>",
+        "text": txt, "texttemplate": PLOTLY_TEXT_TEMPLATE,
+        "hovertext": hov, "hovertemplate": PLOTLY_HOVERTEMPLATE,
         "customdata": cd,
         "zmin": 0, "zmax": 4, "showscale": False,
         "colorscale": [
@@ -400,9 +409,9 @@ def suite_duration_box(rows) -> str:
             "boxpoints": "outliers",
             "marker": {"color": _PALETTE["running"]},
             "line": {"color": _PALETTE["running"]},
-            "hovertemplate": "%{y}s<extra>" + r["suite"] + "</extra>"})
+            "hovertemplate": "%{y}s<extra>" + r["suite"] + PLOTLY_EXTRA_CLOSE})
     return _fig(traces, {"showlegend": False,
-                         "yaxis": {"title": "Duration (s)"},
+                         "yaxis": {"title": DURATION_S},
                          "xaxis": {"automargin": True},
                          "uirevision": "adv-box"})
 
@@ -442,9 +451,9 @@ def env_comparison(cells, suites, envs, metric: str) -> str:
                                         else c["env"])))
         z.append(zr); txt.append(tr); hov.append(hr); cd.append(cr)
     trace = {"type": "heatmap", "z": z, "x": envs, "y": suites,
-             "text": txt, "texttemplate": "%{text}",
+             "text": txt, "texttemplate": PLOTLY_TEXT_TEMPLATE,
              "hovertext": hov,
-             "hovertemplate": "%{hovertext}<extra></extra>",
+             "hovertemplate": PLOTLY_HOVERTEMPLATE,
              "customdata": cd,
              "colorscale": _SEQ_SCALE, "showscale": True,
              "colorbar": {"title": label}, "xgap": 2, "ygap": 2}
@@ -482,14 +491,14 @@ def activity_heatmap(rows, mode: str, from_date: str = "",
         z.append(zr); txt.append(tr); cd.append(cr)
     trace = {"type": "heatmap", "z": z,
              "x": [f"{h:02d}" for h in hours], "y": dows,
-             "text": txt, "texttemplate": "%{text}",
+             "text": txt, "texttemplate": PLOTLY_TEXT_TEMPLATE,
              "customdata": cd,
              "colorscale": _SEQ_SCALE, "showscale": True,
              "zmin": 0, "xgap": 1, "ygap": 1,
              "hovertemplate":
                  "%{y} %{x}:00–%{x}:59 " + zone +
                  " — %{z} logical run(s)"
-                 "<extra>" + mode + "</extra>"}
+                 "<extra>" + mode + PLOTLY_EXTRA_CLOSE}
     return _fig([trace],
                 {"showlegend": False,
                  "xaxis": {"title": "hour (" + zone + ")"},
@@ -541,7 +550,7 @@ def duration_regression_bars(rows, mode: str = "seconds") -> str:
              "marker": {"color": colors},
              "text": text, "textposition": "outside",
              "hovertext": hov,
-             "hovertemplate": "%{hovertext}<extra></extra>"}
+             "hovertemplate": PLOTLY_HOVERTEMPLATE}
     return _fig([trace],
                 {"showlegend": False,
                  "xaxis": {"title": ("median Δ %" if mode == "percent"
@@ -582,9 +591,9 @@ def freshness_heatmap(rows, suites, envs) -> str:
         z.append(zr); txt.append(tr); hov.append(hr); cd.append(cr)
     trace = {"type": "heatmap", "z": z,
              "x": envs, "y": suites,
-             "text": txt, "texttemplate": "%{text}",
+             "text": txt, "texttemplate": PLOTLY_TEXT_TEMPLATE,
              "hovertext": hov,
-             "hovertemplate": "%{hovertext}<extra></extra>",
+             "hovertemplate": PLOTLY_HOVERTEMPLATE,
              "customdata": cd,
              "colorscale": _SEQ_SCALE,
              "colorbar": {"title": "days"}, "zmin": 0,

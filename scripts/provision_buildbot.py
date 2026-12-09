@@ -40,6 +40,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+MASTER_CFG = 'master.cfg'
+
 LOCAL_WORKER = "to-local"
 SSH_WORKER = "to-ssh-dispatcher"
 
@@ -131,7 +133,7 @@ def main(argv=None):
     steps = [
         ("dirs", home, master_dir, local_dir, disp_dir,
          home / "staging", home / "artifacts", home / "run-specs"),
-        ("master.cfg", home / "master.cfg"),
+        (MASTER_CFG, home / MASTER_CFG),
         ("secrets.json (0600)", secrets_path),
         ("targets.json skeleton", targets_path),
         ("systemd units", units_dir) if not a.no_units else
@@ -148,11 +150,11 @@ def main(argv=None):
         d.mkdir(parents=True, exist_ok=True)
     os.chmod(home / "run-specs", 0o700)
 
-    master_cfg_src = repo / "deploy" / "buildbot" / "master.cfg"
+    master_cfg_src = repo / "deploy" / "buildbot" / MASTER_CFG
     # Install or refresh the shipped template; the JSON data files are
     # separate state and are never overwritten. master.cfg itself is
     # generated-only content.
-    shutil.copy2(master_cfg_src, home / "master.cfg")
+    shutil.copy2(master_cfg_src, home / MASTER_CFG)
 
     _secrets = {
         "api_user": "to-api",
@@ -221,10 +223,10 @@ def main(argv=None):
             print("[buildbot] create-master")
             subprocess.run(bb + ["create-master", str(master_dir)],
                            check=True)
-            tac_cfg = master_dir / "master.cfg"
+            tac_cfg = master_dir / MASTER_CFG
             if tac_cfg.exists() or tac_cfg.is_symlink():
                 tac_cfg.unlink()
-            _link_master_cfg(home / "master.cfg", tac_cfg)
+            _link_master_cfg(home / MASTER_CFG, tac_cfg)
         print("[buildbot] upgrade-master")
         subprocess.run(bb + ["upgrade-master", str(master_dir)],
                        check=True)

@@ -23,6 +23,8 @@ from .extensions import db
 from .models import record_audit
 from .results import JunitParseError, parse_junit
 
+INGEST_REJECTED = 'ingest.rejected'
+
 ingest_bp = Blueprint("ingest", __name__, url_prefix="/api/ingest")
 
 # D8 caps — server side, mirrored client-side for fast local failure.
@@ -156,7 +158,7 @@ def ingest_results():
         return _error(400, "shape", "metadata is not valid JSON")
     verr = _validate_envelope(meta)
     if verr:
-        record_audit("api", "ingest.rejected", verr)
+        record_audit("api", INGEST_REJECTED, verr)
         return _error(400, "shape", verr)
 
     # Integration binding: a token minted through Project → Settings → CI
@@ -175,7 +177,7 @@ def ingest_results():
             return _error(403, "scope",
                           "credential is bound to a different project")
         if meta["system"] != binding.system:
-            record_audit("api", "ingest.rejected",
+            record_audit("api", INGEST_REJECTED,
                          f"system mismatch: token bound to "
                          f"{binding.system}, push declared "
                          f"{meta['system']}")
@@ -188,7 +190,7 @@ def ingest_results():
         return _error(400, "shape", "results part required")
     xml_bytes = results_file.read(MAX_XML_BYTES + 1)
     if len(xml_bytes) > MAX_XML_BYTES:
-        record_audit("api", "ingest.rejected", "xml size cap")
+        record_audit("api", INGEST_REJECTED, "xml size cap")
         return _error(400, "shape", "results file exceeds size cap")
 
     # identity + dedup BEFORE parsing: exact re-push of the same
@@ -234,10 +236,10 @@ def ingest_results():
         finally:
             os.unlink(tmp)
     except JunitParseError as exc:
-        record_audit("api", "ingest.rejected", f"junit parse: {exc}")
+        record_audit("api", INGEST_REJECTED, f"junit parse: {exc}")
         return _error(400, "shape", f"results are not valid junit: {exc}")
     except Exception as exc:
-        record_audit("api", "ingest.rejected", f"junit error: {exc}")
+        record_audit("api", INGEST_REJECTED, f"junit error: {exc}")
         return _error(400, "shape", "results could not be parsed")
 
     # Materialize EXACTLY like the import pipeline's confirm path: an

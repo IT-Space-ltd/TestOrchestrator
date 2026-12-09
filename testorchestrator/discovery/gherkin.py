@@ -10,7 +10,9 @@ falsely validated selections.
 import re
 from .base import MAX_FILE
 
-KW = ("Feature:", "Background:", "Scenario Outline:",
+BACKGROUND = 'Background:'
+
+KW = ("Feature:", BACKGROUND, "Scenario Outline:",
       "Scenario Template:", "Scenario:", "Examples:", "Rule:")
 
 
@@ -58,9 +60,9 @@ def parse_feature(text, rel=""):
                 "still listed but rule grouping ignored")
             continue
         for kw in ("Scenario Outline:", "Scenario Template:",
-                   "Scenario:", "Background:"):
+                   "Scenario:", BACKGROUND):
             if line.startswith(kw):
-                if kw == "Background:":
+                if kw == BACKGROUND:
                     cur = None
                     pending_step_tags = []
                     continue

@@ -42,6 +42,13 @@ from pathlib import Path
 
 from flask import current_app
 
+WRITE_READ_DELETE_VERIFIED = 'write/read/delete verified'
+DESTINATION_REACHABLE = 'destination reachable'
+READ_BACK_CHECKSUM = 'read-back + checksum'
+TEMPORARY_DELETE = 'temporary delete'
+TEMPORARY_WRITE = 'temporary write'
+INSECURE_HTTP_SCHEME = 'http://'
+
 
 class StoreError(Exception):
     pass
@@ -164,32 +171,32 @@ class _FSStore:
         steps = []
         try:
             self.root.mkdir(parents=True, exist_ok=True)
-            steps.append(("destination reachable", True,
+            steps.append((DESTINATION_REACHABLE, True,
                           str(self.root)))
         except OSError as exc:
-            steps.append(("destination reachable", False, str(exc)))
+            steps.append((DESTINATION_REACHABLE, False, str(exc)))
             return steps
         probe = self.root / f".to-probe-{secrets.token_hex(4)}"
         try:
             probe.write_text("probe")
-            steps.append(("temporary write", True, ""))
+            steps.append((TEMPORARY_WRITE, True, ""))
         except OSError as exc:
-            steps.append(("temporary write", False, str(exc)))
+            steps.append((TEMPORARY_WRITE, False, str(exc)))
             return steps
         try:
             ok = probe.read_text() == "probe"
-            steps.append(("read-back + checksum", ok,
+            steps.append((READ_BACK_CHECKSUM, ok,
                           "" if ok else "content mismatch"))
             if not ok:
                 return steps
         except OSError as exc:
-            steps.append(("read-back + checksum", False, str(exc)))
+            steps.append((READ_BACK_CHECKSUM, False, str(exc)))
             return steps
         try:
             probe.unlink()
-            steps.append(("temporary delete", True, ""))
+            steps.append((TEMPORARY_DELETE, True, ""))
         except OSError as exc:
-            steps.append(("temporary delete", False,
+            steps.append((TEMPORARY_DELETE, False,
                           f"{exc} — leftover {probe.name}"))
         return steps
 
@@ -197,7 +204,7 @@ class _FSStore:
         steps = self.probe_steps()
         bad = next((s for s in steps if not s[1]), None)
         if bad is None:
-            return True, "write/read/delete verified"
+            return True, WRITE_READ_DELETE_VERIFIED
         return False, f"{bad[0]}: {bad[2]}"
 
 
@@ -213,7 +220,7 @@ class _S3Store:
         # never become a production default. Checked before the
         # dependency gate so the policy holds regardless of boto3.
         ep = (cfg.get("endpoint_url") or "")
-        if ep.startswith("http://") and not current_app.config.get(
+        if ep.startswith(INSECURE_HTTP_SCHEME) and not current_app.config.get(
                 "TO_S3_ALLOW_INSECURE_ENDPOINTS"):
             raise StoreError(
                 "non-TLS S3 endpoint refused — set TLS or mark the "
@@ -288,38 +295,38 @@ class _S3Store:
         return True
 
     def probe_steps(self):
-        steps = [("destination reachable", True,
+        steps = [(DESTINATION_REACHABLE, True,
                   f"bucket {self.bucket}"), ]
         k = self._key(f".to-probe-{secrets.token_hex(4)}")
         try:
             self._client.head_bucket(Bucket=self.bucket)
         except Exception as exc:
-            steps[0] = ("destination reachable", False, str(exc))
+            steps[0] = (DESTINATION_REACHABLE, False, str(exc))
             return steps
         steps.append(("authentication", True, ""))
         try:
             self._client.put_object(Bucket=self.bucket, Key=k,
                                     Body=b"probe")
-            steps.append(("temporary write", True, ""))
+            steps.append((TEMPORARY_WRITE, True, ""))
         except Exception as exc:
-            steps.append(("temporary write", False, str(exc)))
+            steps.append((TEMPORARY_WRITE, False, str(exc)))
             return steps
         try:
             got = self._client.get_object(
                 Bucket=self.bucket, Key=k)["Body"].read()
             ok = got == b"probe"
-            steps.append(("read-back + checksum", ok,
+            steps.append((READ_BACK_CHECKSUM, ok,
                           "" if ok else "content mismatch"))
             if not ok:
                 return steps
         except Exception as exc:
-            steps.append(("read-back + checksum", False, str(exc)))
+            steps.append((READ_BACK_CHECKSUM, False, str(exc)))
             return steps
         try:
             self._client.delete_object(Bucket=self.bucket, Key=k)
-            steps.append(("temporary delete", True, ""))
+            steps.append((TEMPORARY_DELETE, True, ""))
         except Exception as exc:
-            steps.append(("temporary delete", False,
+            steps.append((TEMPORARY_DELETE, False,
                           f"{exc} — leftover key {k}"))
         return steps
 
@@ -327,7 +334,7 @@ class _S3Store:
         steps = self.probe_steps()
         bad = next((s for s in steps if not s[1]), None)
         if bad is None:
-            return True, "write/read/delete verified"
+            return True, WRITE_READ_DELETE_VERIFIED
         return False, f"{bad[0]}: {bad[2]}"
 
 
@@ -367,13 +374,13 @@ class _AzureStore:
         self._requests = requests
         self.cfg = cfg
         url = (cfg.get("account_url") or "").strip().rstrip("/")
-        if url.startswith("http://") and not current_app.config.get(
+        if url.startswith(INSECURE_HTTP_SCHEME) and not current_app.config.get(
                 "TO_S3_ALLOW_INSECURE_ENDPOINTS"):
             raise StoreError(
                 "non-TLS Azure endpoint refused — set TLS or mark "
                 "the endpoint test-only in config")
         if not url.startswith("https://") and not (
-                url.startswith("http://")
+                url.startswith(INSECURE_HTTP_SCHEME)
                 and current_app.config.get(
                     "TO_S3_ALLOW_INSECURE_ENDPOINTS")):
             raise StoreError(
@@ -532,18 +539,18 @@ class _AzureStore:
         return True
 
     def probe_steps(self):
-        steps = [("destination reachable", True,
+        steps = [(DESTINATION_REACHABLE, True,
                   f"container {self.container}")]
         url = f"{self.base}/{self.container}?restype=container"
         try:
             resp = self._call("GET", url)
             if resp.status_code != 200:
-                steps[0] = ("destination reachable", False,
+                steps[0] = (DESTINATION_REACHABLE, False,
                             f"{resp.status_code}: "
                             f"{resp.text[:200]}")
                 return steps
         except Exception as exc:
-            steps[0] = ("destination reachable", False, str(exc))
+            steps[0] = (DESTINATION_REACHABLE, False, str(exc))
             return steps
         steps.append(("authentication", True,
                       f"{self.auth_mode}"))
@@ -553,32 +560,32 @@ class _AzureStore:
                               data=b"probe",
                               headers={"x-ms-blob-type": "BlockBlob"})
             ok = resp.status_code in (200, 201)
-            steps.append(("temporary write", ok,
+            steps.append((TEMPORARY_WRITE, ok,
                           "" if ok else f"{resp.status_code}: "
                                         f"{resp.text[:200]}"))
             if not ok:
                 return steps
         except Exception as exc:
-            steps.append(("temporary write", False, str(exc)))
+            steps.append((TEMPORARY_WRITE, False, str(exc)))
             return steps
         try:
             resp = self._call("GET", self._blob_url(k))
             ok = resp.status_code == 200 and resp.content == b"probe"
-            steps.append(("read-back + checksum", ok,
+            steps.append((READ_BACK_CHECKSUM, ok,
                           "" if ok else f"{resp.status_code}"))
             if not ok:
                 return steps
         except Exception as exc:
-            steps.append(("read-back + checksum", False, str(exc)))
+            steps.append((READ_BACK_CHECKSUM, False, str(exc)))
             return steps
         try:
             resp = self._call("DELETE", self._blob_url(k))
             ok = resp.status_code in (200, 202)
-            steps.append(("temporary delete", ok,
+            steps.append((TEMPORARY_DELETE, ok,
                           "" if ok else f"{resp.status_code} — "
                                         f"leftover blob {k}"))
         except Exception as exc:
-            steps.append(("temporary delete", False,
+            steps.append((TEMPORARY_DELETE, False,
                           f"{exc} — leftover blob {k}"))
         return steps
 
@@ -586,7 +593,7 @@ class _AzureStore:
         steps = self.probe_steps()
         bad = next((s for s in steps if not s[1]), None)
         if bad is None:
-            return True, "write/read/delete verified"
+            return True, WRITE_READ_DELETE_VERIFIED
         return False, f"{bad[0]}: {bad[2]}"
 
 

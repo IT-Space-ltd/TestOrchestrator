@@ -17,6 +17,10 @@ from PIL import Image
 from fpdf import FPDF
 from fpdf.enums import XPos, YPos
 
+NO_FILTERS_APPLIED = 'No filters applied.'
+NO_TABULAR_DATA = 'No tabular data.'
+FILTER_SNAPSHOT = 'Filter snapshot'
+
 MAX_IMAGE_COUNT = 8
 MAX_IMAGE_ENCODED_BYTES = 6 * 1024 * 1024
 MAX_IMAGE_DECODED_BYTES = 4 * 1024 * 1024
@@ -231,11 +235,11 @@ def _metadata_lines(report_type, table, report, viewer_tz, expected_charts,
 def _write_filters(pdf, report):
     filters = report.get("filters") if isinstance(report, dict) else {}
     pdf.set_font("DejaVu", "B", 9)
-    pdf.cell(0, 6, "Filter snapshot")
+    pdf.cell(0, 6, FILTER_SNAPSHOT)
     pdf.ln()
     pdf.set_font("DejaVu", "", 7)
     if not filters:
-        _multi_cell(pdf, 0, 4, "No filters applied.")
+        _multi_cell(pdf, 0, 4, NO_FILTERS_APPLIED)
         return
     text = json.dumps(filters, sort_keys=True, ensure_ascii=False)
     _multi_cell(pdf, 0, 4, text)
@@ -250,7 +254,7 @@ def _write_table(pdf, table):
     pdf.ln()
     if not headers:
         pdf.set_font("DejaVu", "", 8)
-        _multi_cell(pdf, 0, 5, "No tabular data.")
+        _multi_cell(pdf, 0, 5, NO_TABULAR_DATA)
         return
     usable = pdf.w - pdf.l_margin - pdf.r_margin
     count = len(headers)
@@ -382,10 +386,10 @@ def build_docx(report_type, csv_body, report, chart_submissions, viewer_tz,
                                 expected_charts, len(charts)):
         doc.add_paragraph(_docx_text(line))
 
-    doc.add_heading("Filter snapshot", level=2)
+    doc.add_heading(FILTER_SNAPSHOT, level=2)
     filters = report.get("filters") if isinstance(report, dict) else {}
     filter_text = json.dumps(filters, sort_keys=True, ensure_ascii=False) \
-        if filters else "No filters applied."
+        if filters else NO_FILTERS_APPLIED
     doc.add_paragraph(_docx_text(filter_text))
 
     if expected_charts:
@@ -407,7 +411,7 @@ def build_docx(report_type, csv_body, report, chart_submissions, viewer_tz,
     headers = table["headers"]
     rows = table["rows"]
     if not headers:
-        doc.add_paragraph("No tabular data.")
+        doc.add_paragraph(NO_TABULAR_DATA)
     else:
         grid = doc.add_table(rows=1, cols=len(headers))
         grid.style = "Table Grid"
@@ -537,10 +541,10 @@ def build_xlsx(report_type, csv_body, report, figures, chart_submissions,
         meta_ws.append([_xlsx_safe_text(line)])
     meta_ws.append([f"Chart slots in report definition: {expected_charts}"])
     filters = report.get("filters") if isinstance(report, dict) else {}
-    meta_ws.append(["Filter snapshot"])
+    meta_ws.append([FILTER_SNAPSHOT])
     meta_ws.append([_xlsx_safe_text(
         json.dumps(filters, sort_keys=True, ensure_ascii=False)
-        if filters else "No filters applied.")])
+        if filters else NO_FILTERS_APPLIED)])
     meta_ws.column_dimensions["A"].width = 120
 
     data_ws = wb.create_sheet("Report data")
@@ -555,7 +559,7 @@ def build_xlsx(report_type, csv_body, report, figures, chart_submissions,
         data_ws.freeze_panes = "A2"
         data_ws.auto_filter.ref = data_ws.dimensions
     else:
-        data_ws.append(["No tabular data."])
+        data_ws.append([NO_TABULAR_DATA])
 
     chart_data_ws = wb.create_sheet("Chart data")
     charts_ws = wb.create_sheet("Charts")

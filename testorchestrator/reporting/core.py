@@ -29,6 +29,8 @@ from ..execution import Artifact, Execution
 from ..results import build_evidence_manifest, sha256_file
 from ..adapters import kre as kre_adapter
 
+MANIFEST_JSON = 'manifest.json'
+
 ENTRY_CANDIDATES = ("report.html", "index.html")
 
 
@@ -149,7 +151,7 @@ def build_report_zip(ex: Execution) -> io.BytesIO:
             z.write(p, str(rel))
             manifest.append({"path": str(rel),
                              "sha256": sha256_file(p)})
-        z.writestr("manifest.json", json.dumps(
+        z.writestr(MANIFEST_JSON, json.dumps(
             {"execution_id": ex.id, "entry": ex.report_path,
              "files": manifest}, indent=2))
     buf.seek(0)
@@ -171,12 +173,12 @@ def build_artifacts_zip(ex: Execution) -> io.BytesIO:
                 continue
             if target.is_file():
                 z.write(target, a.rel_path)
-                if a.rel_path == "manifest.json":
+                if a.rel_path == MANIFEST_JSON:
                     manifest_rel_written = True
             manifest.append({"rel_path": a.rel_path, "kind": a.kind,
                              "sha256": a.sha256})
         if not manifest_rel_written:
-            z.writestr("manifest.json",
+            z.writestr(MANIFEST_JSON,
                        json.dumps({"execution_id": ex.id,
                                    "artifacts": manifest}, indent=2))
     buf.seek(0)

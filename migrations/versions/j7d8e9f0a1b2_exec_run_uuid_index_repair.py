@@ -17,6 +17,8 @@ harmless no-op-equivalent on sqlite, where the predicate already existed.
 import sqlalchemy as sa
 from alembic import op
 
+RUN_UUID_NOT_EMPTY_SQL = "run_uuid != ''"
+
 revision = "j7d8e9f0a1b2"
 down_revision = "i6c7d8e9f0a1"
 branch_labels = None
@@ -28,8 +30,8 @@ def upgrade():
     op.create_index(
         "uq_exec_project_run_uuid", "executions",
         ["project_id", "run_uuid"], unique=True,
-        sqlite_where=sa.text("run_uuid != ''"),
-        postgresql_where=sa.text("run_uuid != ''"))
+        sqlite_where=sa.text(RUN_UUID_NOT_EMPTY_SQL),
+        postgresql_where=sa.text(RUN_UUID_NOT_EMPTY_SQL))
 
 
 def downgrade():
@@ -37,5 +39,5 @@ def downgrade():
     op.create_index(
         "uq_exec_project_run_uuid", "executions",
         ["project_id", "run_uuid"], unique=True,
-        sqlite_where=sa.text("run_uuid != ''"),
-        postgresql_where=sa.text("run_uuid != ''"))
+        sqlite_where=sa.text(RUN_UUID_NOT_EMPTY_SQL),
+        postgresql_where=sa.text(RUN_UUID_NOT_EMPTY_SQL))

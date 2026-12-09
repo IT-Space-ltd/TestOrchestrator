@@ -36,6 +36,8 @@ from datetime import datetime, timedelta, timezone
 
 from .extensions import db
 
+PARTIAL_FILE_SUFFIX = '.part'
+
 COLUMNS = [
     "event_id", "timestamp_utc", "log_type", "severity", "category",
     "event_name", "actor_id", "actor_name", "project_id",
@@ -292,7 +294,7 @@ def purge_expired() -> None:
         if job.file_name:
             try:
                 (_export_dir() / job.file_name).unlink(missing_ok=True)
-                (_export_dir() / (job.file_name + ".part")).unlink(
+                (_export_dir() / (job.file_name + PARTIAL_FILE_SUFFIX)).unlink(
                     missing_ok=True)
             except OSError:
                 pass
@@ -305,7 +307,7 @@ def purge_expired() -> None:
         if job.file_name:
             try:
                 (_export_dir() / job.file_name).unlink(missing_ok=True)
-                (_export_dir() / (job.file_name + ".part")).unlink(
+                (_export_dir() / (job.file_name + PARTIAL_FILE_SUFFIX)).unlink(
                     missing_ok=True)
             except OSError:
                 pass
@@ -314,7 +316,7 @@ def purge_expired() -> None:
     # Files with no live job row are orphans — delete unconditionally.
     known = {j.file_name for j in LogExportJob.query.filter(
         LogExportJob.status.in_(("queued", "running", "done"))).all()}
-    known |= {j.file_name + ".part" for j in
+    known |= {j.file_name + PARTIAL_FILE_SUFFIX for j in
               LogExportJob.query.filter(
                   LogExportJob.status.in_(("queued", "running"))).all()}
     try:
@@ -409,7 +411,7 @@ def _run_job(app, job_id: str) -> None:
                     # by their own request time as a fallback.
                     q = query_for(job.kind, filters).filter(
                         _id_col(job.kind) <= _max_id(job.kind))
-                tmp = _export_dir() / (job.file_name + ".part")
+                tmp = _export_dir() / (job.file_name + PARTIAL_FILE_SUFFIX)
                 written = 0
                 with open(tmp, "w", encoding="utf-8", newline="") as fh:
                     for chunk in csv_lines(job.kind, q, job.cutoff_utc,
@@ -435,7 +437,7 @@ def _run_job(app, job_id: str) -> None:
                     job.error = str(exc)[:256]
                     db.session.commit()
                     try:
-                        (_export_dir() / (job.file_name + ".part")
+                        (_export_dir() / (job.file_name + PARTIAL_FILE_SUFFIX)
                          ).unlink(missing_ok=True)
                     except OSError:
                         pass
