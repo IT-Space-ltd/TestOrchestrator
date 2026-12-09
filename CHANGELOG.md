@@ -3,6 +3,9 @@
 ## [2.8.1] — 2026-12-09
 
 ### Changed
+- Opened the 2.8.1 maintenance line and updated packaged release
+  metadata so regression artifacts identify themselves as 2.8.1 rather
+  than the published 2.8.0 release.
 - Restyled the login page as a modern split-panel layout in IT-Space
   colours: the enlarged form sits in a focused left panel with shorter,
   more legible username/password inputs and a larger sign-in action, while
