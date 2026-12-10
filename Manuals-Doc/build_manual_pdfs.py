@@ -100,7 +100,9 @@ def add_pdf_outlines(pdf: Path, md_path: Path):
 
 def build(repo: Path, outdir: Path):
     outdir.mkdir(parents=True, exist_ok=True)
-    jobs=[('User-Manual.md','TestOrchestrator-2.8.1-User-Manual.pdf','TestOrchestrator 2.8.1 — User Manual'),('Admin-Manual.md','TestOrchestrator-2.8.1-Admin-Manual.pdf','TestOrchestrator 2.8.1 — Administrator Manual')]
+    import json as _json
+    _ver = _json.loads((repo/'release'/'release.json').read_text())['version']
+    jobs=[('User-Manual.md',f'TestOrchestrator-{_ver}-User-Manual.pdf',f'TestOrchestrator {_ver} — User Manual'),('Admin-Manual.md',f'TestOrchestrator-{_ver}-Admin-Manual.pdf',f'TestOrchestrator {_ver} — Administrator Manual')]
     results=[]
     for srcname,pdfname,title in jobs:
         src=repo/'Manuals-Doc'/srcname
