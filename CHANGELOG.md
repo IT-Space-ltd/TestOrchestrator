@@ -28,6 +28,9 @@
 - Malformed markup in the navigation template that broke the Settings
   submenu expansion in browsers (unclosed tags inside the workers menu
   entry corrupted the DOM around the submenu).
+- Dashboard period selector rendered as a native unstyled control —
+  now uses the same border/radius/padding/focus treatment as every
+  other dropdown in the app.
 - Settings submenu arrow never changed direction: the open-state rotation
   selector used a descendant combinator, so the outer Administration
   open-state forced the nested arrow rotated regardless of its own state;
