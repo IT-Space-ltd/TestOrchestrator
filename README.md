@@ -8,17 +8,16 @@ execution orchestration, Katalon Runtime Engine (KRE) execution via
 managed execution targets, and reporting-labs single-file reports —
 a pure-Python backend with no bundled Node.js.
 
-**Status: 2.8.1 released** ([CHANGELOG](CHANGELOG.md) ·
-[release](https://github.com/IT-Space-ltd/TestOrchestrator/releases/tag/2.8.1)).
-2.8.1 is the maintenance release on the 2.8.0 feature line: the login
-page redesign, refreshed pinned dependencies, reporting-labs 0.1.17,
-support for organization-assigned Katalon licences, and the defect
-fixes recorded in the CHANGELOG — validated by a full multi-platform
-regression (1,855 canonical tests, installed Linux and Windows lanes,
-licensed KRE execution, framework matrices, CI ingestion, object
-storage, and AD/LDAPS acceptance). Release notes, manual PDFs,
-checksums, and platform packages are published on the
-2.8.1 release page.
+**Status: 2.8.2 released** ([CHANGELOG](CHANGELOG.md) ·
+[release](https://github.com/IT-Space-ltd/TestOrchestrator/releases/tag/2.8.2)).
+2.8.2 is the second maintenance release on the 2.8.0 feature line: a
+restructured Administration navigation with a nested Settings submenu,
+project CI Integrations as an in-page tab, the Workers & Test Framework
+Runtimes rename reflecting multi-framework support, save-report form
+restyling, and defect fixes — including a dashboard regression shipped
+in 2.8.1 that left the live-updating charts permanently disconnected.
+Release notes, manual PDFs, checksums, and platform packages are
+published on the 2.8.2 release page.
 
 2.8.0 added single sign-on (OIDC, SAML 2.0, and LDAP/Active Directory),
 collections and the unified Test Tab, server-rendered report exports,
@@ -207,10 +206,10 @@ SQLite ──> project_dashboard.py ──> charts.py ──> template data-fig
 
 | Platform | Status | Package |
 |---|---|---|
-| Ubuntu x86_64 (central server) | **2.8.1 released** | `testorchestrator-2.8.1-linux-x86_64.tar.gz` / `.run` (GitHub release assets + `SHA256SUMS.txt` + `TestOrchestrator-Buildbot-Sources-4.3.0.tar.gz`) |
-| Windows amd64 (central server) | **2.8.1, unsigned** | `testorchestrator-2.8.1-windows-amd64-setup-UNSIGNED.exe` — Cheroot portal + Buildbot on Scheduled Tasks |
-| Windows amd64 (execution host) | **2.8.1, unsigned** | `TestOrchestrator-Buildbot-Worker-Setup-4.3.0-UNSIGNED.exe` — bundled in the packages + Admin UI |
-| Linux x86_64 (execution host) | **2.8.1** | `TestOrchestrator-Buildbot-Worker-4.3.0-linux-x86_64.tar.gz` — install script + offline wheels, bundled + Admin UI |
+| Ubuntu x86_64 (central server) | **2.8.2 released** | `testorchestrator-2.8.2-linux-x86_64.tar.gz` / `.run` (GitHub release assets + `SHA256SUMS.txt` + `TestOrchestrator-Buildbot-Sources-4.3.0.tar.gz`) |
+| Windows amd64 (central server) | **2.8.2, unsigned** | `testorchestrator-2.8.2-windows-amd64-setup-UNSIGNED.exe` — Cheroot portal + Buildbot on Scheduled Tasks |
+| Windows amd64 (execution host) | **2.8.2, unsigned** | `TestOrchestrator-Buildbot-Worker-Setup-4.3.0-UNSIGNED.exe` — bundled in the packages + Admin UI |
+| Linux x86_64 (execution host) | **2.8.2** | `TestOrchestrator-Buildbot-Worker-4.3.0-linux-x86_64.tar.gz` — install script + offline wheels, bundled + Admin UI |
 The worker installer (`TestOrchestrator-Buildbot-Worker-Setup-`
 `4.3.0-UNSIGNED.exe`) is **bundled inside the packages** — download
 it from the installed portal under **Admin → Workers & runtimes**
@@ -229,13 +228,13 @@ the portal as a runtime connection. Agentless SSH targets need only
 The Windows executable is **unsigned** — expect SmartScreen /
 publisher warnings; verify the SHA-256 from `SHA256SUMS.txt` instead.
 
-**Verification status at publication:** the 2.8.1 release notes record the
-final acceptance boundary, package hashes, manual hashes, and caveats. Linux
-and Windows release packages were built from the tagged release lineage;
-the Linux package was installed and smoke-tested, Windows installation and
-worker smoke paths were exercised, and LDAP/Active Directory acceptance was
-performed through the Linux product path against an isolated directory
-fixture. See `RELEASE-NOTES-2.8.1.md` on the release page for the exact
+**Verification status at publication:** the 2.8.2 release notes record the
+final acceptance boundary, package hashes, manual hashes, and caveats.
+The 2.8.2 packages were built from the tagged release lineage; the
+heavy multi-platform validation of the unchanged execution machinery is
+inherited from the 2.8.1 regression record, while every changed UI
+surface was browser-verified and covered by the canonical regression
+suite. See `RELEASE-NOTES-2.8.2.md` on the release page for the exact
 scope and limitations.
 
 ## Installing (Linux)
@@ -248,10 +247,10 @@ a matching screenshot (§4.2–§4.4):
 sha256sum -c SHA256SUMS.txt
 
 # 2. extract and install
-tar xzf testorchestrator-2.8.1-linux-x86_64.tar.gz
-cd testorchestrator-2.8.1-linux-x86_64
+tar xzf testorchestrator-2.8.2-linux-x86_64.tar.gz
+cd testorchestrator-2.8.2-linux-x86_64
 sudo ./install.sh            # → toctl install (frozen payload)
-# or: ./testorchestrator-2.8.1-linux-x86_64.run  (self-extracting)
+# or: ./testorchestrator-2.8.2-linux-x86_64.run  (self-extracting)
 
 # 3. open https://<host>/ and sign in as Admin / Admin —
 #    the first sign-in forces a password change
@@ -272,7 +271,7 @@ Buildbot credentials are preserved, data is never deleted.
 
 ## Installing (Windows)
 
-**Controller:** `testorchestrator-2.8.1-windows-amd64-setup-UNSIGNED.exe`
+**Controller:** `testorchestrator-2.8.2-windows-amd64-setup-UNSIGNED.exe`
 installs the complete controller on Windows amd64 — portal (Cheroot
 HTTPS + Waitress loopback), embedded Python, Buildbot 4.3.0 master,
 the two controller workers, and the downloadable remote-worker
@@ -692,10 +691,10 @@ assets, compiles the Windows worker installer, packages, validates,
 and emits checksums + manifest into `dist/release/linux/`.
 Prerequisites and output layout: `docs/build.md`.
 
-## Release assets & checksums (2.8.1)
+## Release assets & checksums (2.8.2)
 
 Published at
-<https://github.com/IT-Space-ltd/TestOrchestrator/releases/tag/2.8.1>
+<https://github.com/IT-Space-ltd/TestOrchestrator/releases/tag/2.8.2>
 — all binaries built from the tagged release commit. The release includes
 the Linux tarball and self-extracting installer, the Windows controller
 installer, the Buildbot corresponding-source archive, third-party license
@@ -710,55 +709,30 @@ The Windows/Linux worker installers are bundled inside the controller
 packages and served by the installed portal; they are not separate release
 assets. `dist/` is never tracked in the repo.
 
-## Validation and limitations (2.8.1)
+## Validation and limitations (2.8.2)
 
 The authoritative validation record is the published
-`RELEASE-NOTES-2.8.1.md` asset. In summary:
+`RELEASE-NOTES-2.8.2.md` asset. In summary:
 
-- Linux and Windows release builds completed from the final regression
-  commit with clean-tree manifests and `SHA256SUMS.txt` published.
-- The canonical regression on the release commit passed
-  **1855 tests with 0 failures**; PostgreSQL-backed regression and live
-  SQLite→PostgreSQL migration interruption proofs passed earlier in the
-  lineage.
-- Linux installed lanes: clean install and in-place upgrade, systemd
-  lifecycle, execution, artifact hashes, reporting-labs 0.1.17, XLSX
-  export, encrypted backup/replace-restore — all passed.
-- Windows installed lanes: upgrade with preserved state, SYSTEM/pywin32
-  imports, embedded and external worker execution, framework matrix
-  22/22, deep worker+SSH matrix 52/52, cancellation/capacity, clean-boot
-  lifecycle — all passed.
-- Framework execution was validated on both platforms across pytest,
-  pytest-bdd, behave, Robot, Playwright (JS+pytest), Cypress, Jest,
-  gTest, Postman, and Bruno, on worker and agentless-SSH transports,
-  with positive/negative outcome and artifact-hash verification.
-- Licensed Katalon Runtime Engine execution was validated end-to-end
-  with a genuine organization-assigned licence: suite and collection
-  positive/negative runs on Windows and Linux, worker and SSH
-  transports — 8/8 cells per platform, including `-orgID` invocation
-  evidence and HTML/JUnit report verification.
-- CI result ingestion, durable object-storage artifacts (TLS
-  S3-compatible store), and LDAP/Active Directory authentication
-  (positive, negative, certificate, hostname, outage, and recovery
-  phases) were acceptance-tested against isolated fixtures.
+- 2.8.2 is a UI-layer maintenance release: templates, stylesheets,
+  client-side scripts, and one dashboard wiring fix — the execution,
+  ingestion, storage, and authentication machinery validated by the
+  multi-platform 2.8.1 regression is unchanged.
+- The canonical regression suite passes on the release commit;
+  focused browser-driven verification covered every changed surface
+  (navigation persistence, tab behaviour, form layout, dashboard live
+  updates and charts, shared-report visibility across roles).
+- The dashboard chart/live-update defect fixed in this release was a
+  2.8.1 regression: first-paint charts never rendered and the live poll
+  pinned the "stale — reconnecting" badge. Upgrading to 2.8.2 is
+  recommended for all 2.8.1 installations.
+- The 2.8.1 platform validation (1,855 canonical tests, installed Linux
+  and Windows lanes, licensed KRE execution 8/8 per platform, framework
+  matrices, CI ingestion, object storage, AD/LDAPS acceptance) still
+  governs the unchanged execution machinery; see the 2.8.1 release
+  notes for that record.
 - The Administrator and User Manual PDFs are published with SHA-256
-  hashes in `SHA256SUMS.txt` and `RELEASE-NOTES-2.8.1.md`.
-
-Explicit limitations that are **not** claimed as passed:
-
-- Windows-hosted LDAP/LDAPS smoke remains a coverage gap; AD/LDAPS
-  acceptance was performed through the final-source Linux product path.
-- Live AWS/Azure/GCS object-provider acceptance is not claimed; durable
-  object storage was validated against a TLS S3-compatible store as
-  documented in the Admin Manual.
-- KRE 11.7.0 on Linux targets carries a vendor classpath regression
-  (nested-jar extraction) independent of TestOrchestrator — KRE 10.4.2
-  was used for Linux-target acceptance; Windows targets validate with
-  KRE 11.7.0. Direct KRE `.tc` case launches are unsupported by Katalon
-  itself (suites/collections only).
-- PostgreSQL support remains constrained by `docs/postgresql-support-policy.md`;
-  acceptance verification is not a blanket guarantee for every production
-  topology.
+  hashes in `SHA256SUMS.txt` and `RELEASE-NOTES-2.8.2.md`.
 
 ## Development
 
