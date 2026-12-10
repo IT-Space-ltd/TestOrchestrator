@@ -1,6 +1,6 @@
 # Changelog
 
-## [2.8.2] — unreleased
+## [2.8.2] — 2026-12-11
 
 ### Changed
 - Opened the 2.8.2 maintenance line and updated packaged release
