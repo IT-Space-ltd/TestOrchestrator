@@ -28,6 +28,10 @@
 - Malformed markup in the navigation template that broke the Settings
   submenu expansion in browsers (unclosed tags inside the workers menu
   entry corrupted the DOM around the submenu).
+- Settings submenu arrow never changed direction: the open-state rotation
+  selector used a descendant combinator, so the outer Administration
+  open-state forced the nested arrow rotated regardless of its own state;
+  now scoped to each submenu's own summary.
 
 ## [2.8.1] — 2026-12-10
 
