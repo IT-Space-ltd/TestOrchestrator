@@ -144,10 +144,12 @@ The left sidebar is the whole application:
 - **Projects** — your projects; each leads to bindings, discovered
   inventory, suites, schedules, imports, and releases.
 - **Executions** — the global execution history with filters.
-- **Admin** (administrators only) — Settings, Health & services,
-  Network & certificates, Users, Workers & runtimes, Infrastructure,
-  Credentials, Changelog, Audit, Operational Logs, Third-party
-  notices & licences.
+- **Administration** (administrators only) — a collapsible menu with a
+  nested **Settings** submenu (Overview, Health & services,
+  Network & certificates, Database, Users, SSO & authentication,
+  Workers & runtimes, Infrastructure, Credentials, Reconciliation,
+  Backup & restore) plus Audit, Operational Logs, Third-party
+  notices & licences, Changelog, and Licence directly beneath it.
 
 ![Dashboard](Screenshot-Doc/user/dashboard.png)
 
@@ -2211,7 +2213,7 @@ GitLab CI, CircleCI, TeamCity, Bitbucket Pipelines, and Harness**.
 
 ### 18.1 Creating a connection
 
-Open the project and choose **Settings → CI integrations** (you must be
+Open the project and choose the **CI Integrations** tab (you must be
 an Administrator, or a Test Manager assigned to the project). Choose the
 CI system and a connection name. TestOrchestrator then shows the
 connection's **bearer token exactly once** — copy it into your CI system's

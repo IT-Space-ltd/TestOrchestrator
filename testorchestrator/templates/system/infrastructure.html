@@ -3,10 +3,12 @@
 {% block content_class %}wide{% endblock %}
 {% block content %}
 <h1>System &rarr; Workers &amp; Test Framework Runtimes</h1>
-<p class="muted">Register an existing Katalon Runtime Engine (KRE)
-installation for executing tests. Select it in a launch to run
-against it. This page registers installations; it does not install
-or license KRE.</p>
+<p class="muted">Register execution machines and test framework
+runtimes — Katalon Runtime Engine (KRE) installations, Robot Framework
+and pytest interpreters, Node.js-based Playwright/Cypress/Jest runtimes
+— for executing tests. Select a runtime in a launch to run against it.
+This page registers existing installations; it does not install or
+license them.</p>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}
   <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>

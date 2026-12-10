@@ -142,7 +142,7 @@ object storage) and agentless SSH hosts.
 |---|---|---|
 | Portal | **Yes** — Python 3.12 payload + offline venv | Serves the web UI. Flask/Waitress sits behind in-process **Cheroot** HTTPS; the SQLite database lives in the instance directory and is migrated by Alembic. Example: an admin opens `https://localhost:8443`. |
 | Buildbot master + controller workers | **Yes** — bundled Python packages **4.3.0** (`buildbot`, `buildbot-worker`, `buildbot-www`, `paramiko`) | Accepts jobs from the portal and runs them on the selected target. The master REST API is loopback-only (`127.0.0.1:8010`); workers use their own passwords over PB `:9989`. |
-| Remote workers | **Yes, as installers** — Windows `.exe` and Linux offline script | A machine you choose connects outward to PB and runs jobs. Example: a Windows QA PC connects to the controller; no inbound port is needed on that PC. Workers are created and credentialed in Admin → Infrastructure. |
+| Remote workers | **Yes, as installers** — Windows `.exe` and Linux offline script | A machine you choose connects outward to PB and runs jobs. Example: a Windows QA PC connects to the controller; no inbound port is needed on that PC. Workers are created and credentialed in Administration → Settings → Workers & runtimes. |
 | Agentless SSH path | **Yes** — controller-side `paramiko` on the `to-ssh-dispatcher` worker | The controller connects to a host over SSH and runs there. The remote host needs **only** `sshd` + KRE — no installed worker or agent. |
 | reportingLabs | **Yes** — vendored `reporting_labs` (MIT) | Builds the static HTML report you open from an execution. |
 | KRE | **No — not shipped** | Install and license it on each execution host yourself. Example: install Katalon Runtime Engine on the Windows worker before registering that runtime. |
@@ -422,18 +422,18 @@ projects or executions yet — expected):
 ![Fresh install — empty dashboard](Screenshot-Doc/admin/install-dashboard.png)
 
 **Step 6 — create real user accounts.** **Users** lists only the
-bootstrap `Admin`; add accounts under **System → Users** (§12.3):
+bootstrap `Admin`; add accounts under **Administration → Settings → Users** (§12.3):
 
 ![Fresh install — user list with only the bootstrap Admin](Screenshot-Doc/admin/install-users.png)
 
-**Step 7 — check execution infrastructure.** **System →
-Infrastructure** starts with no workers/KRE — but the **Remote worker
+**Step 7 — check execution infrastructure.** **Administration → Settings → Workers &
+runtimes** starts with no workers/runtimes — but the **Remote worker
 installers** table already serves the pinned Windows `.exe` and Linux
 bundle with their SHA-256s (needed for §6):
 
 ![Fresh install — empty workers/KRE tables and remote-worker downloads](Screenshot-Doc/admin/install-infrastructure.png)
 
-**Step 8 — verify services.** **System → Health & services** shows
+**Step 8 — verify services.** **Administration → Settings → Health & services** shows
 every unit active after a root install; on a `--no-service-start` or
 non-root install units show `not installed` until enabled — expected,
 not a fault:
@@ -458,7 +458,7 @@ What the installer does, in order **[verified — every step observed]**:
    generated credentials under `config/buildbot/secrets.json` (0600)
    so the coordinator credential matches what the portal stores; if
    unset, a random token is generated and the installer warns — store
-   that token in the portal under **Admin → Credentials** afterwards.
+   that token in the portal under **Administration → Settings → Credentials** afterwards.
 5. Stages systemd units (`testorchestrator-web`, `-worker`,
    `-buildbot-master`, `-buildbot-local`, `-buildbot-ssh`) under the
    config dir. With root +
@@ -528,7 +528,7 @@ individual locations.
 
 | Who talks to whom | Default port, in plain words | Example | How to change it |
 |---|---|---|---|
-| Browser → front end (Cheroot) | the public HTTPS port people type in their browser | `https://portal.example.com` uses `443` | `--https-port`/`--http-port` at install; **Admin → Network & certificates** afterwards |
+| Browser → front end (Cheroot) | the public HTTPS port people type in their browser | `https://portal.example.com` uses `443` | `--https-port`/`--http-port` at install; **Administration → Settings → Network & certificates** afterwards |
 | Front end → application (Waitress) | an internal, machine-local port — users never see it | `127.0.0.1:18080` | same process; rarely changed |
 | Portal → job runner REST | internal channel the portal uses to submit jobs | `http://127.0.0.1:8010` | setting `buildbot_endpoint` — **loopback only** |
 | Worker → job runner | the port a worker collects jobs from | `9989` on the master host | setting `buildbot_pb_port`; per-worker password |
@@ -554,10 +554,10 @@ journalctl -u testorchestrator-web -u testorchestrator-worker \
 
 - `testorchestrator-worker` runs the dispatch loop
   (`flask worker`); without it, queued executions never dispatch.
-- In-app observability: **Admin → Health & services** (per-service
-  status), **Admin → Operational Logs** (application log, export,
-  tail), **Admin → Audit** (recorded administrative/security events),
-  **Admin → Changelog** (upgrade history).
+- In-app observability: **Administration → Settings → Health & services** (per-service
+  status), **Administration → Operational Logs** (application log, export,
+  tail), **Administration → Audit** (recorded administrative/security events),
+  **Administration → Changelog** (upgrade history).
 - `toctl readiness` probes the health endpoint on the configured port.
 
 ![Health and services](Screenshot-Doc/admin/health.png)
@@ -583,7 +583,7 @@ explicit separate step.
 
 Since 2.5.1 the HTTPS frontend is **Cheroot, served in-process** by the
 `testorchestrator-web` unit — there is no separate web-tier binary or
-unit. **Admin → Network & certificates** manages the certificate,
+unit. **Administration → Settings → Network & certificates** manages the certificate,
 private key, HTTPS listener port, and the optional HTTP→HTTPS redirect
 listener:
 
@@ -595,7 +595,7 @@ listener:
   prompt is shown because listener sockets only change on restart.
 
 If the portal does not come back after a listener change, fix
-`data/netconf-previous_good.json` values in **Admin → Network** or
+`data/netconf-previous_good.json` values in **Administration → Settings → Network & certificates** or
 restore the snapshot — the previous-good config is preserved
 across the failed apply.
 
@@ -665,7 +665,7 @@ Linux packages install:
   `/PORT=<n>`, `/ADDR=<name>`; uninstall retains data by default,
   `/PURGEDATA=1` removes it.
 - KRE is **not** shipped — install and license Katalon Runtime Engine
-  separately, then register it under Admin → Workers & runtimes.
+  separately, then register it under Administration → Settings → Workers & runtimes.
 
 **Status:** verified on a real Windows host — install, Scheduled
 Tasks, provisioning, first login, and finish-page browser launch
@@ -680,7 +680,7 @@ execution target only — no controller needed on it:
   <ver>-UNSIGNED.exe` installs the Buildbot worker on a Windows amd64
   host: offline, self-contained (embedded Python + dependencies), no
   preinstalled Python and no KRE/licence required.
-- Download it from the installed portal — **System → Infrastructure**
+- Download it from the installed portal — **Administration → Settings → Workers & runtimes**
   shows the installer and its matching corresponding-source archive
   side by side, each with its SHA-256. Verify the checksum before
   running; the installer is **unsigned**, so SmartScreen will warn.
@@ -691,7 +691,7 @@ execution target only — no controller needed on it:
 
 ## 6. Execution targets — installation and operation
 
-All execution targets are managed in **System → Infrastructure →
+All execution targets are managed in **Administration → Settings → Workers & runtimes →
 Execution targets** — add, edit, test, enable, disable, drain, and
 remove without controller files, commands, or restarts. Three types:
 
@@ -721,7 +721,7 @@ running work to another target — pinned runs fail visibly.
 
 ### 6.1 Windows Buildbot worker
 
-1. In **System → Infrastructure**, click **Download Windows worker
+1. In **Administration → Settings → Workers & runtimes**, click **Download Windows worker
    installer** — the portal serves the exact bundled
    `TestOrchestrator-Buildbot-Worker-Setup-<ver>-UNSIGNED.exe` and
    shows its version and SHA-256; verify the checksum after download.
@@ -768,7 +768,7 @@ running work to another target — pinned runs fail visibly.
 ### 6.2 Native Linux Buildbot worker
 
 1. Fetch `TestOrchestrator-Buildbot-Worker-<ver>-linux-x86_64.tar.gz`
-   from **System → Infrastructure → Remote worker installers** (the
+   from **Administration → Settings → Workers & runtimes → Remote worker installers** (the
    same row block as the Windows `.exe`, shown with its SHA-256 —
    verify before running). The bundle is fully offline:
    `install_linux_worker.sh` + `bb-wheels/` (pinned
@@ -1012,7 +1012,7 @@ on port 443 to Katalon.
 **TestOrchestrator's side.**
 
 - **Supported setup (all topologies):** store the KRE API key as a
-  `runtime`-kind secret under **System → Secrets**, then select it as
+  `runtime`-kind secret under **Administration → Settings → Credentials**, then select it as
   the runtime's **Credential reference**. The value is held encrypted
   in the secrets store, is never displayed back, and never travels in
   Buildbot properties, run specs, logs, argv (except KRE's own
@@ -1055,7 +1055,7 @@ on port 443 to Katalon.
 - **Concurrency rule:** per execution target,
   `capacity_limit = min(max_slots, license_slots)` — the declared
   hardware slots and the **License slots** field set on the runner
-  in Admin → Infrastructure. A floating KRE licence is consumed
+  in Administration → Settings → Workers & runtimes. A floating KRE licence is consumed
   per concurrent session, so dispatch never exceeds the declared
   seat count *on that runner*. This is per-runner: there is no
   cross-machine licence pool and no global seat ledger.
@@ -1181,7 +1181,7 @@ network, or a licence in use elsewhere.
 
 ### 7.1 Users and roles **[verified]**
 
-**Admin → Users**: create users with role Admin / Test Manager /
+**Administration → Settings → Users**: create users with role Admin / Test Manager /
 Tester / PO and a temporary password (≥12 chars, must be replaced at
 first sign-in); reset or deactivate accounts. Passwords are
 argon2-hashed; a session-version counter invalidates sessions on
@@ -1200,7 +1200,7 @@ needed) for them.
   page flags `none — needs assignment`); new projects are likewise
   unavailable to non-administrators until assigned.
 - Manage assignments from either side of the same list:
-  **Admin → Users → user → Edit (Project access)** with search,
+  **Administration → Settings → Users → user → Edit (Project access)** with search,
   select-all/clear, and the user's role displayed; or
   **Project → Access** with the inverse user/role matrix.
 - Membership **never grants capabilities beyond the role** — a
@@ -1252,7 +1252,7 @@ the audit trail is only meaningful when actions map to individuals.
 
 ### 7.2 Secrets **[verified]**
 
-**Admin → Credentials** stores `git` (HTTPS token / SSH key) and
+**Administration → Settings → Credentials** stores `git` (HTTPS token / SSH key) and
 `runtime` (KRE licence / invocation secret) values. Values are
 encrypted at rest with a key held *outside* the database
 (`secret.key` in the instance dir — protect and back it up), are
@@ -1278,7 +1278,7 @@ tokens for `agent`-mode connections.
   keep them that way; the units run as a dedicated `testorchestrator`
   user with `ProtectSystem=strict` and explicit `ReadWritePaths`.
 - TLS terminates in Cheroot using certs under `data/certs` (or
-  `TO_CERT_DIR`); **Admin → Network & certificates** can generate or
+  `TO_CERT_DIR`); **Administration → Settings → Network & certificates** can generate or
   import a certificate; listener changes use staged apply +
   rollback. The Waitress app binds loopback only — it is never meant
   to face the network directly.
@@ -1287,7 +1287,7 @@ tokens for `agent`-mode connections.
 
 ### 7.5 Logging and sensitive data
 
-Application logs (Admin → Operational Logs) avoid secrets by
+Application logs (Administration → Operational Logs) avoid secrets by
 construction — credential values are redacted **before persistence**,
 so local rows, CSV exports and the optional structured output share
 the same redaction (passwords, tokens, API keys, private/signing/
@@ -1295,7 +1295,7 @@ licence keys, client secrets, credentials, authorization/cookie/
 bearer values). Audit events record administrative actions (logins,
 config changes, deletions) without payloads.
 
-**CSV export** — both **Admin → Audit** and **Admin → Operational
+**CSV export** — both **Administration → Audit** and **Admin → Operational
 Logs** offer *Export CSV* covering **all records matching the current
 filters** (never just the rendered page), against a fixed UTC cutoff,
 in stable order, UTF-8 with headers and spreadsheet-formula
@@ -1481,7 +1481,7 @@ first start — the first start can take a minute longer than usual.
 
 ![The portal dashboard after upgrade with existing projects visible](shots/ad-upgrade-03-portal.png)
 
-**Step 6 — re-probe the runtimes.** Open **System → Infrastructure**.
+**Step 6 — re-probe the runtimes.** Open **Administration → Settings → Workers & runtimes**.
 Runtimes re-check themselves; watch the states return to
 `ready-execution`. If one stays `missing-dependency`, open it — the
 message names what changed.
@@ -1578,7 +1578,7 @@ the unhealthy states are staged deliberately.
 
 ### 10A.1 The infrastructure page
 
-**System → Infrastructure** is the machine room overview: execution
+**Administration → Settings → Workers & runtimes** is the machine room overview: execution
 targets on top, runtimes below, worker installers at the bottom.
 
 ![The infrastructure page with one healthy target and its runtimes](shots/ad-status-infra-ok.png)
@@ -2850,7 +2850,7 @@ workaround.
 
 ## 29. SSO, LDAP, and Active Directory administration
 
-Open **Administration → SSO & authentication** to configure providers.
+Open **Administration → Settings → SSO & authentication** to configure providers.
 
 ![SSO and authentication administration](shots/ad28-sso-providers.png)
 
@@ -3042,7 +3042,7 @@ portal host in production.
 2. Create a least-privilege synthetic access pair. In the capture the secret
    value had the form `access_key:secret_key`; it is intentionally not repeated
    here.
-3. Open **Administration → Credentials**, choose **Store credential**, enter
+3. Open **Administration → Settings → Credentials**, choose **Store credential**, enter
    reference name `docs-s3-seaweed`, store the value, and save. Use the
    user-managed credential kind that accepts colon-separated opaque values as
    described in §31.2.

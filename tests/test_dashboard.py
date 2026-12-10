@@ -226,3 +226,37 @@ def test_dashboard_project_cap_labelled(app):
         assert d["projects_capped"] is True
         # metrics still count everything, not just the preview
         assert d["metrics"]["projects_total"] == 55
+
+
+class TestDashboardKeyContract:
+    """Regression: the 2.8.1 refactor renamed the snapshot keys to
+    series/duration_series while the route and the live-poll client
+    still read chart_outcomes/chart_duration — charts never rendered
+    and the live poll permanently showed 'stale — reconnecting'."""
+
+    def test_snapshot_exposes_series_keys(self, app):
+        with app.app_context():
+            p1, s1 = _seed_project("KC")
+            _ex(p1, s1, ExecutionState.COMPLETED, Outcome.PASSED)
+            db.session.commit()
+
+            class U:
+                def project_allowed(self, _): return True
+            d = dash.snapshot(U())
+            assert "series" in d and isinstance(d["series"], list)
+            assert "duration_series" in d
+            day_rows = [r for r in d["series"] if r["total"]]
+            assert day_rows and day_rows[0]["passed"] == 1
+
+    def test_dashboard_page_renders_nonnull_outcome_fig(self, app, client, login_as):
+        login_as("admin")
+        with app.app_context():
+            p1, s1 = _seed_project("KF")
+            _ex(p1, s1, ExecutionState.COMPLETED, Outcome.PASSED)
+            db.session.commit()
+        r = client.get("/", follow_redirects=False)
+        assert r.status_code == 200
+        body = r.get_data(as_text=True)
+        # a rendered chart figure is embedded as JSON, not the literal
+        # string null — the empty-state caption must not appear either
+        assert 'data-plotly-fig="null"' not in body.split('chart-outcomes')[1][:200]

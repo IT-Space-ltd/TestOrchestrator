@@ -65,8 +65,8 @@ def dashboard():
         links=access_links(settings_mod.all_settings()),
         data=data,
         period=period,
-        outcome_fig=outcome_trend(data.get("chart_outcomes", [])),
-        duration_fig=duration_trend(data.get("chart_duration", [])),
+        outcome_fig=outcome_trend(data.get("series", [])),
+        duration_fig=duration_trend(data.get("duration_series", [])),
         adv=_main_adv(current_user, request.args),
     )
 

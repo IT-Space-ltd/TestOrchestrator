@@ -28,6 +28,17 @@
 - Malformed markup in the navigation template that broke the Settings
   submenu expansion in browsers (unclosed tags inside the workers menu
   entry corrupted the DOM around the submenu).
+- Dashboard live updates and charts were broken since 2.8.1: the
+  SonarLint refactor renamed the snapshot keys to series/duration_series
+  while the route and the live-poll client still read the old names, so
+  first-paint charts rendered empty and every poll threw internally,
+  pinning the "stale — reconnecting" badge — regression test added.
+- The infrastructure page introduction still described KRE-only
+  registration; it now reflects the multi-framework runtimes the page
+  manages, consistent with the rename.
+- Project tab bar could wrap CI Integrations onto a broken-looking
+  second row at common widths; tab padding tightened so all ten tabs
+  fit in one row.
 - Dashboard period selector rendered as a native unstyled control —
   now uses the same border/radius/padding/focus treatment as every
   other dropdown in the app.

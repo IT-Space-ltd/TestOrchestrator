@@ -95,7 +95,7 @@
     setText("next_schedule_at", m.next_schedule_at_local || (m.next_schedule_at || "—").slice(0, 19));
     renderProjects(data.projects);
     renderRecent(data.recent);
-    renderChart(data.chart_outcomes);
+    renderChart(data.series);
     setUpdated(data);
   }
 
