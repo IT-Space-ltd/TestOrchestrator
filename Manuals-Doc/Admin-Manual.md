@@ -1295,7 +1295,7 @@ licence keys, client secrets, credentials, authorization/cookie/
 bearer values). Audit events record administrative actions (logins,
 config changes, deletions) without payloads.
 
-**CSV export** — both **Administration → Audit** and **Admin → Operational
+**CSV export** — both **Administration → Audit** and **Administration → Operational
 Logs** offer *Export CSV* covering **all records matching the current
 filters** (never just the rendered page), against a fixed UTC cutoff,
 in stable order, UTF-8 with headers and spreadsheet-formula
@@ -1518,7 +1518,7 @@ the managed roots is touched.
 
 ### 9.3 Evidence export (optional)
 
-**Admin → Infrastructure & components → Git — evidence export
+**Administration → Settings → Infrastructure → Git — evidence export
 repository** configures an optional Git destination for
 explicitly-requested evidence pushes. Export is never automatic —
 local artifact storage is authoritative and works fully without it.
@@ -1677,7 +1677,7 @@ detail. These are the same steps, in order, with every required field.
 
 ### 12.1 Add an execution target
 
-Admin → System → Infrastructure → **Add target** (Execution targets
+Administration → Settings → Workers & runtimes → **Add execution target** (Execution targets
 card):
 
 1. Pick the type — *Local*, *Windows Buildbot worker*, *Linux
@@ -1695,7 +1695,7 @@ card):
 ### 12.2 Register a KRE installation (runtime connection)
 
 1. Install and licence KRE on the execution host.
-2. Admin → Infrastructure → **Register existing KRE installation**.
+2. Administration → Settings → Workers & runtimes → the runtime registration form.
 3. Choose the execution location: **local** (controller's own worker)
    or **remote**, then pick the target in the runner picker — the
    binding is explicit and validated, never auto-fallback.
@@ -1706,7 +1706,7 @@ card):
 
 ### 12.3 Add a user and assign a role
 
-1. **System → Users → New user**: *Username* (unique, ≤64 chars),
+1. **Administration → Settings → Users → New user**: *Username* (unique, ≤64 chars),
    *Display name*, *Role* (radio), *Temporary password* (≥12 chars).
 
    ![Create user form — username, display name, role, temporary password](Screenshot-Doc/admin/user-new.png)
@@ -1750,7 +1750,7 @@ recorded; skip it and the install proceeds identically (§4.2).
 
 **In the running portal (view status / record a code):**
 
-1. Sign in as **Admin** → **System → Licence** — the page shows the
+1. Sign in as **Admin** → **Administration → Licence** — the page shows the
    current state, every activated licence (ID, customer, validity),
    and the *Add licence* code field.
 
@@ -1808,7 +1808,7 @@ reaches that target one of two ways:
   key, and run **Test SSH Connection** until every stage is green.
 
 Either way, the target must exist and show a healthy status on
-**Admin → Infrastructure** before you register any runtime on it.
+**Administration → Settings → Workers & runtimes** before you register any runtime on it.
 
 ![Add execution target — SSH fields revealed](Screenshot-Doc/admin/runner-new-ssh.png)
 
@@ -1852,7 +1852,7 @@ target, once, before registering.
    C:\to\robot-venv\Scripts\python.exe -m robot --version
    ```
 
-3. In the portal: **Admin → Infrastructure → Register a test
+3. In the portal: **Administration → Settings → Workers & runtimes → Register a test
    runtime**.
 4. **Runner type** = `Robot Framework (Python)`.
 5. **Name** — a label you will recognise in run dropdowns, e.g.
@@ -1890,7 +1890,7 @@ target, once, before registering.
    /opt/robot-venv/bin/python -m robot --version
    ```
 
-3. Portal: **Admin → Infrastructure → Add Runtime (Manual)** →
+3. Portal: **Administration → Settings → Workers & runtimes → Add Runtime (Manual)** →
    Runner type `Robot Framework (Python)`, name (e.g. `robot-ssh01`),
    **On another machine** → pick the SSH target in **Remote runner**.
 4. **Executable location** = `/opt/robot-venv/bin/python` — the path
@@ -1914,7 +1914,7 @@ log first — Robot exit codes 250+ mean the *invocation* was bad
 ### 12.6 Connect pytest — step by step (worker + SSH)
 
 The transport setup is identical to Robot (§12.5 preamble — worker
-or SSH target registered and healthy on Admin → Infrastructure).
+or SSH target registered and healthy on Administration → Settings → Workers & runtimes).
 Only what you install and register differs.
 
 #### 12.6.1 What pytest needs on the target machine
@@ -1947,7 +1947,7 @@ Only what you install and register differs.
    C:\to\pytest-venv\Scripts\python.exe -m pytest --version
    ```
 
-2. Portal → **Admin → Infrastructure → Add Runtime (Manual)**.
+2. Portal → **Administration → Settings → Workers & runtimes → Add Runtime (Manual)**.
 3. **Runner type** = `pytest (Python)`; **Name** e.g.
    `pytest-ci01`; **On another machine** → your worker.
 4. **Executable location** = `/opt/pytest-venv/bin/python` (or the
@@ -2015,7 +2015,7 @@ browsers: you provision all three on the target first (§6.6).
    Windows worker: same commands in PowerShell;
    `npx playwright install` (no `--with-deps` needed on Windows).
 
-2. Portal → **Admin → Infrastructure → Add Runtime (Manual)**.
+2. Portal → **Administration → Settings → Workers & runtimes → Add Runtime (Manual)**.
 3. **Runner type** = `Playwright Test (Node.js)`; **Name** e.g.
    `pw-ci01`; **On another machine** → your worker.
 4. **Executable location** — the `npx` binary *on the worker*
@@ -2089,7 +2089,7 @@ different browser set.
    npx cypress version
    ```
 
-2. **Admin → Infrastructure → Add Runtime (Manual)** →
+2. **Administration → Settings → Workers & runtimes → Add Runtime (Manual)** →
    `Cypress E2E (Node.js)` → name e.g. `cy-ci01` → **On another
    machine** → your worker → executable = worker's `npx` path
    (empty = PATH) → Apply → **Check runner readiness**.
@@ -2248,7 +2248,7 @@ verified below]**
 
 ### 16.0 Portal settings backup & restore (2.6)
 
-System → Backup & restore produces one encrypted
+Administration → Settings → Backup & restore produces one encrypted
 `.tobackup` per backup — **settings only** (execution history/evidence
 stay with the instance). Administrator-only, recent re-authentication
 required, every action audited. The archive is AES-256-GCM with a
@@ -2499,7 +2499,7 @@ the next thing to check when the one before looks fine.
 |---|---|
 | The portal does not open at all | is the web service running: `systemctl status testorchestrator-web` → its recent log: `journalctl -u testorchestrator-web -n 50` → is the port it should listen on free → are the certificates in `data/certs` still valid |
 | A worker does not appear in the list | is its process alive on the worker machine → can it reach the coordinator (`--worker.coordinators` host:port) → is its credentials file present and readable only by its user (0600) → is the runner row heartbeat stale (older than about 2 minutes) → read the worker log |
-| A job sits in `queued` forever | is dispatch held for licensing (**System → Licence** — the held queue needs a licence plus **Resume dispatch**) → is there a live worker whose label matches, for example `kre=<label>` → are the worker's slots full (concurrency on runner + runtime) → does the schedule's overlap policy block it |
+| A job sits in `queued` forever | is dispatch held for licensing (**Administration → Licence** — the held queue needs a licence plus **Resume dispatch**) → is there a live worker whose label matches, for example `kre=<label>` → are the worker's slots full (concurrency on runner + runtime) → does the schedule's overlap policy block it |
 | Katalon stops before any test runs | is the executable path correct **on the worker** → are file permissions right → `Activation failed` means the worker's own Katalon licence is missing → the remote run log shows the exact exit |
 | Run finished but results are missing | look in the worker's run directory → transfer errors in coordinator/worker logs → the `remote-runs/` evidence folder → the execution row state (`UNKNOWN` means the transfer chain broke) |
 | reportingLabs report generation fails | `report_status` on the execution → the generation log → does `import reporting_labs` resolve from `payload/3rdparty/` → is the `reportinglabs_enabled` setting on → is the input evidence actually present |
@@ -2665,7 +2665,7 @@ Existing runtimes created before 2.7.0 migrate to `online` unchanged
 1. Obtain `.lic` files from Katalon for the machines that will run KRE.
 2. Copy them to the runner host — the exact directory depends on the
    KRE version; check Katalon's offline-activation documentation.
-3. In Admin → Runtimes, edit the KRE runtime and set **Licensing
+3. In Administration → Settings → Workers & runtimes, edit the KRE runtime and set **Licensing
    mode** to `offline`.
 4. Save. The readiness probe re-checks the runtime; offline mode does
    not require an API key, so the key field is not consulted.
@@ -2898,7 +2898,7 @@ and is **not** claimed as passed.
 
 ## 30. PostgreSQL database operations
 
-Open **System → Database** for backend status and the supported PostgreSQL
+Open **Administration → Settings → Database** for backend status and the supported PostgreSQL
 workflow.
 
 ![Database administration](shots/ad28-database.png)
@@ -3296,7 +3296,7 @@ sharing a custom definition cannot bypass audit-report authorization.
 ### Generated scheduled-report retention
 
 Generated files from report schedules are pruned by the worker tick with
-admin-configurable limits (Admin → Reporting, defaults in parentheses):
+admin-configurable limits (Administration → Settings → Reports, storage & retention, defaults in parentheses):
 
 - **Newest files kept per schedule** (30): older files beyond that count
   are deleted.

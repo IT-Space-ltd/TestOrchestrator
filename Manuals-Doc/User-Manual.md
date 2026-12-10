@@ -70,7 +70,7 @@ and records automated test runs for Katalon Studio projects:
 |---|---|---|
 | **TestOrchestrator portal** | The web page and API you use. It keeps projects, Git bindings, users, the execution database, evidence, and reports. It also gives authenticated users the worker installer and the Linux worker archive. | You open `https://tests.example.com`, choose a suite, and press **Run**. |
 | **Buildbot master** | The bundled job dispatcher (v4.3.0). The portal hands it a job; the master hands that job to the chosen runner. Its REST API listens only on the portal machine itself. | You do not open it directly. The portal uses it after you press **Run**. |
-| **Execution target** | The machine that really runs the tests: a worker on the controller, a remote Windows/Linux `buildbot-worker`, or a host reached over SSH. An administrator manages these in Admin → Infrastructure. | A Windows worker runs a pytest suite while you watch the execution page. |
+| **Execution target** | The machine that really runs the tests: a worker on the controller, a remote Windows/Linux `buildbot-worker`, or a host reached over SSH. An administrator manages these in Administration → Settings → Workers & runtimes. | A Windows worker runs a pytest suite while you watch the execution page. |
 | **KRE** | Katalon Runtime Engine — the licensed program that runs Katalon tests. It must be installed and licensed **on the worker/host** where the suite runs. TestOrchestrator starts it; it does not license it. | `katalonc` runs on the worker and writes the result files. |
 | **reportingLabs** | The bundled report generator (vendored, MIT). It turns stored results and evidence into one static HTML report for each execution. | You open an execution and choose the HTML report. |
 
@@ -181,7 +181,7 @@ On the project page, add a binding with:
 - **Subdirectory** — optional path inside the repo that is the Katalon
   project root, if the repo holds more than the project.
 - **Credentials** — for private repositories, reference a credential
-  stored under **Admin → Credentials** (`git` kind: an HTTPS token or
+  stored under **Administration → Settings → Credentials** (`git` kind: an HTTPS token or
   SSH private key). Stored values are write-only — they are never
   shown back, logged, or exported.
 - **Report write-back** — off by default; an admin can explicitly
@@ -838,7 +838,7 @@ Missed/blocked targets surface the same way as manual runs — check
 ### 7.1 What must exist first
 
 A run needs all of the following — an administrator sets these up
-(**Admin → Infrastructure** and **Admin → Workers & runtimes**):
+(**Administration → Settings → Workers & runtimes**):
 
 1. **A runner** — an execution-target destination. `remote` runners
    are Buildbot workers or agentless SSH targets.
@@ -987,7 +987,7 @@ informational and sign-in works normally.*
 That is all it does. You can still sign in normally and every
 feature — projects, runs, schedules, imports, reports — works
 exactly the same. Nothing is queued, held, or restricted. An
-administrator can record a licence at **System → Licence** to clear
+administrator can record a licence at **Administration → Licence** to clear
 the notice, but is not required to.
 
 This is the **application** licence — separate from the KRE licence
@@ -2247,8 +2247,9 @@ hides a failure.
 
 The snippets use the small zero-dependency client `to-ingest.pyz`, which
 any signed-in user can download once from
-**System → Integrations → client download** (the link is on the connection
-page as well). It runs on any Python 3.8+ with no packages to install.
+`/system/integrations/client` on the portal — the exact `curl` download
+line is included in every pipeline snippet on the project's CI
+Integrations tab. It runs on any Python 3.8+ with no packages to install.
 The client detects which CI system it runs in from the environment —
 Jenkins (`JOB_NAME`/`BUILD_NUMBER`), GitHub Actions
 (`GITHUB_WORKFLOW`/`GITHUB_RUN_NUMBER`), and so on — so inside a real
