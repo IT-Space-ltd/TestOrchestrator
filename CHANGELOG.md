@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.8.2] — unreleased
+
+### Changed
+- Opened the 2.8.2 maintenance line and updated packaged release
+  metadata so regression artifacts identify themselves as 2.8.2 rather
+  than the published 2.8.1 release.
+
 ## [2.8.1] — 2026-12-10
 
 ### Changed
