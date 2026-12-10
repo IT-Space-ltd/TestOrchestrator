@@ -95,6 +95,12 @@ def _license_refs_from_form() -> tuple:
     return _json.dumps(names), ""
 
 
+def _license_org_id_from_form() -> tuple:
+    from ..adapters.kre import validate_org_id
+    org_id = (request.form.get("license_org_id") or "").strip()
+    return org_id, validate_org_id(org_id)
+
+
 def _context():
     settings = settings_mod.all_settings()
     candidates = detect_address_candidates()
@@ -2236,16 +2242,22 @@ def _runtime_license_config(kind, credential_ref_error):
         mode = "online"
     refs_json, refs_error = _license_refs_from_form()
     server_url = (request.form.get("license_server_url") or "").strip()
+    org_id, org_error = _license_org_id_from_form()
+    if kind != "kre" or mode == "offline":
+        org_id, org_error = "", ""
+    refs_error = refs_error or org_error
     if mode == "offline" and not refs_error and credential_ref_error:
         credential_ref_error = ""  # offline needs no api-key credential
     if mode == "private" and not server_url:
         refs_error = (refs_error or "private licensing mode requires a license "
                       "server URL")
-    return mode, refs_json, refs_error, server_url, credential_ref_error
+    return (mode, refs_json, refs_error, server_url, org_id,
+            credential_ref_error)
 
 
 def _new_runtime_from_form(form, runner, is_remote, kind,
-                           licensing_mode, license_refs_json, license_server_url):
+                           licensing_mode, license_refs_json, license_server_url,
+                           license_org_id):
     from ..execution import RuntimeConnection
     return RuntimeConnection(
         name=form.name.data.strip(),
@@ -2260,6 +2272,7 @@ def _new_runtime_from_form(form, runner, is_remote, kind,
         licensing_mode=licensing_mode,
         license_refs=license_refs_json,
         license_server_url=license_server_url if licensing_mode == "private" else "",
+        license_org_id=license_org_id,
         concurrency=form.concurrency.data or 1,
         runtime_kind=kind,
     )
@@ -2327,13 +2340,14 @@ def create_runtime():
         kind, form.executable_path.data or "")
     credential_ref_error = _runtime_cred_ref_error(form.credential_ref.data)
     licensing_mode, license_refs_json, license_ref_error, license_server_url, \
-        credential_ref_error = _runtime_license_config(kind, credential_ref_error)
+        license_org_id, credential_ref_error = _runtime_license_config(
+            kind, credential_ref_error)
     if (form.validate_on_submit() and not kre_missing_path
             and not credential_ref_error and not license_ref_error
             and not pyfamily_err):
         runtime = _new_runtime_from_form(
             form, runner, is_remote, kind, licensing_mode,
-            license_refs_json, license_server_url)
+            license_refs_json, license_server_url, license_org_id)
         db.session.add(runtime)
         db.session.commit()
         _record_runtime_secret_associations(runtime)
@@ -2603,6 +2617,20 @@ def _edit_runtime_license_server(rt):
     return True
 
 
+def _edit_runtime_license_org(rt):
+    org_id = request.form.get("license_org_id")
+    if org_id is None:
+        return True
+    org_id = org_id.strip()
+    from ..adapters.kre import validate_org_id
+    error = validate_org_id(org_id)
+    if error:
+        flash(f"License configuration rejected — {error}", "error")
+        return False
+    rt.license_org_id = org_id
+    return True
+
+
 def _invalidate_runtime_probe(rt):
     rt.detected_version = ""
     from ..execution import utcnow
@@ -2648,7 +2676,8 @@ def edit_runtime(runtime_id):
         rt.credential_file = credential_file.strip()
     probe_changed = _edit_runtime_license_mode(rt, probe_changed)
     probe_changed, license_ok = _edit_runtime_license_refs(rt, probe_changed)
-    if not license_ok or not _edit_runtime_license_server(rt):
+    if (not license_ok or not _edit_runtime_license_server(rt)
+            or not _edit_runtime_license_org(rt)):
         return redirect(url_for(SYSTEM_INFRASTRUCTURE))
     concurrency = request.form.get("concurrency")
     if concurrency:
@@ -3085,6 +3114,13 @@ def _add_runtime_create_kre(request, runner):
         flash(f"Credential reference rejected — {cred_err}", "error")
         return redirect(url_for(
             SYSTEM_ADD_RUNTIME_WIZARD, framework="katalon"))
+    org_id = (request.form.get("cfg_license_org_id") or "").strip()
+    from ..adapters.kre import validate_org_id
+    org_err = validate_org_id(org_id)
+    if org_err:
+        flash(f"License configuration rejected — {org_err}", "error")
+        return redirect(url_for(
+            SYSTEM_ADD_RUNTIME_WIZARD, framework="katalon"))
     try:
         conc = int((request.form.get("cfg_concurrency") or "1").strip())
         if conc < 1:
@@ -3106,6 +3142,7 @@ def _add_runtime_create_kre(request, runner):
         credential_ref=cred_ref,
         credential_file=(request.form.get("cfg_credential_file")
                          or "").strip()[:512],
+        license_org_id=org_id,
         concurrency=conc,
         runtime_kind="kre",
         readiness_state="not-checked")

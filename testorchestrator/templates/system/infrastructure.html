@@ -389,6 +389,8 @@ or license KRE.</p>
                     <option value="private" {{ "selected" if (rt.licensing_mode or "online") == "private" }}>private — API key + private license server</option>
                   </select>
                   <small class="muted">KRE licensing mode — not a fallback: the runtime uses exactly the selected mechanism.</small></div>
+                <div class="field"><label for="license_org_id-{{ rt.id }}">Katalon organization ID</label><input id="license_org_id-{{ rt.id }}" name="license_org_id" value="{{ rt.license_org_id }}" inputmode="numeric" placeholder="Numeric orgID — organization-assigned licenses">
+                  <small class="muted">Optional for online/private; required when the license is assigned to a specific Katalon organization. Not a secret.</small></div>
                 <div class="field"><label for="license_refs-{{ rt.id }}">Offline license secrets</label><input id="license_refs-{{ rt.id }}" name="license_refs" value="{{ rt.license_refs | replace('[','') | replace(']','') | replace('"','') }}" placeholder="Comma-separated 'license'-kind secret names — one .lic each">
                   <small class="muted">One genuine Katalon-issued .lic per name; delivered to the execution account's <code>~/.katalon/license</code> (persistent). One .lic = one concurrent offline session.</small></div>
                 <div class="field"><label for="license_server_url-{{ rt.id }}">Private license server URL</label><input id="license_server_url-{{ rt.id }}" name="license_server_url" value="{{ rt.license_server_url }}" placeholder="https://license.internal — only for 'private' mode"></div>
@@ -525,6 +527,11 @@ or license KRE.</p>
       no API key needed; <em>private</em> is online against your own
       license server (<code>-serverUrl</code>). There is no hybrid
       execution mode — run different modes on different runtimes.</small></div>
+    <div class="field"><label for="license_org_id">Katalon organization ID</label>
+      <input id="license_org_id" name="license_org_id" inputmode="numeric" placeholder="Numeric orgID — organization-assigned licenses">
+      <small>Optional, KRE online/private only. Required when the
+      license is assigned to a specific Katalon organization; emitted
+      as <code>-orgID</code>. The organization ID is not a secret.</small></div>
     <div class="field"><label for="license_refs">Offline license secrets</label>
       <input id="license_refs" name="license_refs" placeholder="Comma-separated 'license'-kind secret names — one .lic each">
       <small>Optional, for <em>offline</em> mode. Each named secret

@@ -28,13 +28,13 @@ from conftest import login  # noqa: F401
 
 
 def _rt(mode="online", cred="", cred_file="", refs="[]", srv="",
-        rid="r1"):
+        rid="r1", org=""):
     return RuntimeConnection(
         id=rid, name="t", runner_id="rn1", transport="local",
         executable_path="/x/katalonc", credential_ref=cred,
         credential_file=cred_file, runtime_kind="kre",
         licensing_mode=mode, license_refs=refs,
-        license_server_url=srv)
+        license_server_url=srv, license_org_id=org)
 
 
 class TestGate:
@@ -86,6 +86,12 @@ class TestGate:
                 _rt(mode="private", cred="k",
                     srv="https://lic.internal")) == ""
 
+    def test_org_id_validation(self, app):
+        with app.app_context():
+            assert _kre_licensing_gate(_rt(cred="k", org="1124150")) == ""
+            err = _kre_licensing_gate(_rt(cred="k", org="12x"))
+            assert "organization ID" in err
+
     def test_unknown_mode_behaves_as_online(self, app):
         """A mistyped mode must not weaken the credential gate."""
         with app.app_context():
@@ -106,6 +112,26 @@ class TestArgs:
             executable="katalonc", project_path="/p/x.prj",
             suite_path="Test Suites/s", report_dir="/r")
         assert not any(a.startswith("-serverUrl") for a in args)
+
+    def test_org_id_flag(self):
+        args = kre_adapter.build_args(
+            executable="katalonc", project_path="/p/x.prj",
+            suite_path="Test Suites/s", report_dir="/r",
+            org_id="1124150")
+        assert "-orgID=1124150" in args
+
+    def test_no_org_id_flag_when_empty(self):
+        args = kre_adapter.build_args(
+            executable="katalonc", project_path="/p/x.prj",
+            suite_path="Test Suites/s", report_dir="/r")
+        assert not any(a.startswith("-orgID") for a in args)
+
+    def test_invalid_org_id_rejected(self):
+        with pytest.raises(kre_adapter.KreError):
+            kre_adapter.build_args(
+                executable="katalonc", project_path="/p/x.prj",
+                suite_path="Test Suites/s", report_dir="/r",
+                org_id="12x")
 
 
 class TestClassify:

@@ -10,9 +10,9 @@ versions, and the exact requirement text this implements).
 
 | mode | invocation | credential requirement |
 |---|---|---|
-| `online` (default) | `apiKey=<secret>` in per-run `console.properties` against admin.katalon.com | `credential_ref` or legacy `credential_file` REQUIRED |
+| `online` (default) | `apiKey=<secret>` in per-run `console.properties` against admin.katalon.com; optional numeric organization ID is emitted as `-orgID=<id>` | `credential_ref` or legacy `credential_file` REQUIRED |
 | `offline` | NO API key; KRE verifies .lic files under the execution account's `~/.katalon/license` on every run | managed `license_refs` (license-kind secrets) OR operator-placed .lic files |
-| `private` | `apiKey=<secret>` in per-run `console.properties` + `-serverUrl=<url>` (KRE v8.3.5+) | credential REQUIRED **and** `license_server_url` REQUIRED |
+| `private` | `apiKey=<secret>` in per-run `console.properties` + `-serverUrl=<url>` (KRE v8.3.5+); optional `-orgID=<id>` as in online mode | credential REQUIRED **and** `license_server_url` REQUIRED |
 
 For online/private modes the API key is not emitted as `-apiKey` argv:
 Katalon records launcher argv into `.metadata/.log`. The per-run

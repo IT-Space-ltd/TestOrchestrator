@@ -49,6 +49,9 @@ RUNTIME_PROFILES = {
              "placement. Linux example: "
              "/opt/to/cred/kre-api-key.txt — Windows example: "
              "C:\\to\\cred\\kre-api-key.txt"),
+            ("license_org_id", "text", "Katalon organization ID",
+             "Optional numeric orgID for organization-assigned "
+             "online licenses. Emitted as -orgID; not a secret."),
             ("concurrency", "text", "Max parallel sessions",
              "Required. Integer ≥ 1, capped by the worker's free "
              "slots. Example: 1 — a KRE licence typically allows "

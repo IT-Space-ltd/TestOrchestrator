@@ -2080,6 +2080,7 @@ def _build_local_kre_args(ex, runner, runtime, rc, project_dir,
         collection=bool(rc.get("collection")),
         extra=flags,
         server_url=_srv_url,
+        org_id=(runtime.license_org_id or "").strip(),
     )
 
 
@@ -2311,6 +2312,9 @@ def _kre_licensing_gate(runtime: RuntimeConnection) -> str:
     mode = (runtime.licensing_mode or "online").strip() or "online"
     if mode == "offline":
         return _offline_license_config_error(runtime)
+    org_error = kre_adapter.validate_org_id(runtime.license_org_id or "")
+    if org_error:
+        return org_error
     has_cred = bool(runtime.credential_ref
                     or (runtime.credential_file or "").strip())
     if mode == "private":
@@ -4385,7 +4389,8 @@ def _kre_build_args(ex: Execution, runtime: RuntimeConnection, rc,
         remote_webdriver_type=rc.get("remote_webdriver_type", ""),
         collection=bool(rc.get("collection")),
         extra=flags,
-        server_url=server_url)
+        server_url=server_url,
+        org_id=(runtime.license_org_id or "").strip())
 
 
 def _kre_ssh_credential(ex: Execution, runtime: RuntimeConnection,

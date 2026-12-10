@@ -482,8 +482,11 @@ def _register_kre_cli(app: Flask) -> None:
                   help="Execution profile name")
     @click.option("--browser", default="Chrome (headless)",
                   help="KRE browserType value")
+    @click.option("--org-id", default="",
+                  help="Numeric Katalon organization ID")
     @click.option("--timeout", default=300, type=int)
-    def kre_exec(executable, project, suite, profile, browser, timeout):
+    def kre_exec(executable, project, suite, profile, browser, org_id,
+                 timeout):
         """Direct smoke EXECUTION against an EXISTING KRE install (§5):
         one console invocation of the explicitly selected suite into an
         isolated report dir under the instance dir. Bypasses
@@ -503,7 +506,7 @@ def _register_kre_cli(app: Flask) -> None:
         args = kre_adapter.build_args(
             executable=exe, project_path=str(Path(project).resolve()),
             suite_path=suite, report_dir=str(report_dir),
-            profile=profile, browser=browser)
+            profile=profile, browser=browser, org_id=org_id)
         click.echo(f"argv: {' '.join(args)}")
         result = kre_adapter.run_invocation(args, work / "logs",
                                           timeout_s=timeout)

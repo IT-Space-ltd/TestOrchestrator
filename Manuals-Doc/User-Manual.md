@@ -2822,6 +2822,7 @@ could type.
 | `project_ids` | which projects may use this runtime; empty means every project | leave empty normally; fill in to reserve a runner for one project |
 | `license_refs` | the names of stored credentials for licensed engines — names only, never the secret values | `katalon-api-key` |
 | `licensing_mode` | how the licensed engine proves itself: `online` uses an API key, `offline` uses a machine-bound licence file, `private` uses your own licence server | `online — API-key credential` |
+| `license_org_id` | the numeric Katalon organization ID for an organization-assigned online/private KRE licence — not a secret | `1124150` |
 | `license_server_url` | the address of your private licence server — only in private mode | `https://licenses.example.com` |
 | framework checkboxes | which test frameworks this runtime offers | tick `Bruno (bru CLI)` — a framework left unticked never runs here |
 

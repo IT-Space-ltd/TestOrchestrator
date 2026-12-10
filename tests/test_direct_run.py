@@ -342,6 +342,7 @@ def test_infrastructure_renders_new_controls(app, client, login_as):
     assert b'name="runner_id"' in r.data
     assert b'rem-2' in r.data
     assert b'name="license_slots"' in r.data
+    assert b'name="license_org_id"' in r.data
 
 
 def test_license_slots_set_change_clear_via_route(app, client, login_as):

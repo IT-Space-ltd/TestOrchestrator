@@ -1056,6 +1056,11 @@ on port 443 to Katalon.
   credential required plus the **Private license server URL** field,
   emitted as `-serverUrl=<url>` (KRE v8.3.5+). An empty URL fails
   config — it never silently falls back to the public service.
+- **Katalon organization ID** is optional for online/private mode and
+  required when the licence is assigned to a specific Katalon
+  organization. Enter the numeric organization ID in the runtime;
+  TestOrchestrator emits it as `-orgID=<id>`. It is configuration,
+  not a secret.
 - **No hybrid execution mode:** a runtime uses exactly one
   mechanism; hybrid *deployments* run online- and
   offline-configured runtimes side by side. Delivery failures carry

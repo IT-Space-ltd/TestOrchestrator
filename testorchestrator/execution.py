@@ -432,6 +432,7 @@ class RuntimeConnection(db.Model):
     # from online/offline selection.
     license_server_url = db.Column(db.String(512), nullable=False,
                                    default="")
+    license_org_id = db.Column(db.String(32), nullable=False, default="")
     # Framework-adapted toolchain settings for non-KRE runtimes
     # (M16): python_env/node_bin/engine/sandbox-policy/env-allowlist
     # etc. — additive JSON; KRE rows keep "{}" and never read it.

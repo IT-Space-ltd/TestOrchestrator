@@ -105,6 +105,16 @@
   semantics.
 
 ### Fixed
+- Corrected KRE online/private licensing for organization-assigned
+  licenses: runtime connections now carry an optional numeric Katalon
+  organization ID and dispatch emits the documented `-orgID=<id>`
+  argument. Katalon requires this value for organization-assigned
+  licenses; without it, real KRE activations could fail with
+  "Failed to activate with API key" / "Failed to get organization or
+  project info" even when the API key itself was valid. The value is
+  validated as numeric configuration (not a secret), editable in the
+  runtime UI, covered by a database migration, and empty by default so
+  existing user-assigned licenses keep the previous invocation.
 - Made the release build hermetic against upstream pip bootstrap
   republication: `bootstrap.pypa.io/get-pip.py` is a moving target that
   PyPA regenerates on every pip release, so the pinned download in

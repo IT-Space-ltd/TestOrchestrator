@@ -109,6 +109,18 @@ def validate_browser(value: str, os_arch: str = "") -> tuple[bool, str]:
 LICENSING_MODES = ("online", "offline", "private")
 
 
+_ORG_ID_RE = re.compile(r"^[0-9]{1,32}$")
+
+
+def validate_org_id(value: str) -> str:
+    """Return a validation error for a Katalon organization ID, or ''."""
+    value = (value or "").strip()
+    if value and not _ORG_ID_RE.fullmatch(value):
+        return ("Katalon organization ID must be numeric "
+                "(1–32 digits)")
+    return ""
+
+
 def build_args(
     executable: str,
     project_path: str,
@@ -121,6 +133,7 @@ def build_args(
     extra: list | None = None,
     collection: bool = False,
     server_url: str = "",
+    org_id: str = "",
 ) -> list:
     # KRE console selectors want the project-relative path WITHOUT the
     # file extension — the discovered inventory path keeps it, so it is
@@ -160,6 +173,12 @@ def build_args(
         # -serverUrl=<url>: Private Instance license activation —
         # documented KRE argument from v8.3.5 onwards.
         args.append(f"-serverUrl={server_url}")
+    org_id = (org_id or "").strip()
+    if org_id:
+        err = validate_org_id(org_id)
+        if err:
+            raise KreError(err)
+        args.append(f"-orgID={org_id}")
     return args
 
 

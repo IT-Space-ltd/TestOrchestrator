@@ -788,6 +788,65 @@ def test_create_runtime_honors_selected_runner(app, client, login_as):
         assert rt.runner_id == r2_id
 
 
+def test_runtime_license_org_id_create_edit_validation(app, client,
+                                                       login_as):
+    with app.app_context():
+        runner = Runner(name="r-org", connection_mode="remote")
+        db.session.add(runner)
+        db.session.commit()
+        runner_id = runner.id
+    login_as("admin")
+    resp = client.post("/system/infrastructure/runtimes", data={
+        "name": "kre-org", "exec_location": "remote",
+        "runtime_kind": "kre", "runner_id": runner_id,
+        "executable_path": "/opt/katalonc",
+        "licensing_mode": "online", "license_org_id": "1124150"})
+    assert resp.status_code in (302, 303)
+    with app.app_context():
+        rt = RuntimeConnection.query.filter_by(name="kre-org").one()
+        assert rt.license_org_id == "1124150"
+        rtid = rt.id
+    client.post(f"/system/runtimes/{rtid}/edit", data={
+        "license_org_id": "223344"})
+    with app.app_context():
+        assert db.session.get(RuntimeConnection, rtid).license_org_id == "223344"
+    client.post(f"/system/runtimes/{rtid}/edit", data={
+        "license_org_id": "22x"})
+    with app.app_context():
+        assert db.session.get(RuntimeConnection, rtid).license_org_id == "223344"
+
+
+def test_runtime_wizard_license_org_id_ui_and_create(app, client,
+                                                     login_as):
+    with app.app_context():
+        runner = Runner(name="r-org-wizard", connection_mode="remote",
+                        enabled=True)
+        db.session.add(runner)
+        db.session.commit()
+        runner_id = runner.id
+    login_as("admin")
+    page = client.get("/system/infrastructure/add-runtime?framework=katalon")
+    body = page.get_data(as_text=True)
+    assert "Katalon organization ID" in body
+    assert 'name="cfg_license_org_id"' in body
+    resp = client.post("/system/infrastructure/add-runtime", data={
+        "framework": "katalon", "runner_id": runner_id,
+        "name": "kre-wizard-org", "cfg_exec_path": "/opt/katalonc",
+        "cfg_license_org_id": "1124150", "cfg_concurrency": "1"})
+    assert resp.status_code in (302, 303)
+    with app.app_context():
+        rt = RuntimeConnection.query.filter_by(name="kre-wizard-org").one()
+        assert rt.license_org_id == "1124150"
+    resp = client.post("/system/infrastructure/add-runtime", data={
+        "framework": "katalon", "runner_id": runner_id,
+        "name": "kre-wizard-bad-org", "cfg_exec_path": "/opt/katalonc",
+        "cfg_license_org_id": "11x", "cfg_concurrency": "1"})
+    assert resp.status_code in (302, 303)
+    with app.app_context():
+        assert RuntimeConnection.query.filter_by(
+            name="kre-wizard-bad-org").count() == 0
+
+
 def test_create_runtime_preserves_postman_bruno_kinds(app, client,
                                                         login_as):
     """The runtime-create UI offers postman/bruno kinds — they must
