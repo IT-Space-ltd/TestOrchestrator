@@ -134,16 +134,18 @@ def build_args(
     collection: bool = False,
     server_url: str = "",
     org_id: str = "",
+    posix_selector: bool = False,
 ) -> list:
     # KRE console selectors want the project-relative path WITHOUT the
     # file extension — the discovered inventory path keeps it, so it is
     # stripped at the adapter boundary. Katalon saves BOTH suites and
     # suite collections as .ts (the entity tag, not the filename, is
     # what discovery classifies on); .tsc spellings are tolerated too.
-    selector = suite_path
+    selector = (suite_path.replace("\\", "/") if posix_selector
+                else suite_path)
     for ext in (".ts", ".tsc") if collection else (".ts",):
-        if suite_path.lower().endswith(ext):
-            selector = suite_path[:-len(ext)]
+        if selector.lower().endswith(ext):
+            selector = selector[:-len(ext)]
             break
     args = [
         executable,

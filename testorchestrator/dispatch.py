@@ -4420,7 +4420,8 @@ def _kre_license_settings(ex: Execution,
 
 def _kre_build_args(ex: Execution, runtime: RuntimeConnection, rc,
                     browser_val: str, flags, project_path: str,
-                    report_dir: str, server_url: str):
+                    report_dir: str, server_url: str,
+                    posix_selector: bool = False):
     return kre_adapter.build_args(
         executable=runtime.executable_path,
         project_path=project_path,
@@ -4433,7 +4434,8 @@ def _kre_build_args(ex: Execution, runtime: RuntimeConnection, rc,
         collection=bool(rc.get("collection")),
         extra=flags,
         server_url=server_url,
-        org_id=(runtime.license_org_id or "").strip())
+        org_id=(runtime.license_org_id or "").strip(),
+        posix_selector=posix_selector)
 
 
 def _kre_ssh_credential(ex: Execution, runtime: RuntimeConnection,
@@ -4474,8 +4476,10 @@ def _kre_ssh_spec(ex: Execution, runner: Runner,
     args = _kre_build_args(
         ex, runtime, rc, browser_val, flags,
         # source.tar holds a top-level src/ — the remote project
-        # root after untar is <workdir>/proj/src.
-        remote + "/proj/src", remote + REPORTS, server_url)
+        # root after untar is <workdir>/proj/src. SSH execution is
+        # POSIX even when the controller/discovery host is Windows.
+        remote + "/proj/src", remote + REPORTS, server_url,
+        posix_selector=True)
     spec_file = buildbot_cfg.write_ssh_run_spec(
         ex, runner, runtime, args[1:], cred_file,
         credential_stage=cred_stage,

@@ -156,6 +156,9 @@ def test_kre_ssh_executes_from_project_root(app, monkeypatch, tmp_path):
         monkeypatch.setattr(buildbot_cfg, "home", lambda: tmp_path)
         _, rtid, diid = _env(app, monkeypatch, stub, target_type="ssh",
                              worktree=tmp_path / "wt")
+        item = db.session.get(DiscoveredItem, diid)
+        item.path = r"Test Suites\TS1.ts"
+        db.session.commit()
         ex = d.create_execution(
             "u", None, run_config={"runtime_id": rtid},
             source_item=db.session.get(DiscoveredItem, diid))
@@ -164,6 +167,8 @@ def test_kre_ssh_executes_from_project_root(app, monkeypatch, tmp_path):
                           .read_text())
         assert spec["exec_subdir"] == "src"
         assert spec["report_rel"] == "Reports"
+        assert "-testSuitePath=Test Suites/TS1" in spec["args"]
+        assert not any("Test Suites\\TS1" in str(a) for a in spec["args"])
 
 
 def test_cancel_between_assign_and_submit(app, monkeypatch, tmp_path):

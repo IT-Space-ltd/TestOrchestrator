@@ -115,6 +115,14 @@
   validated as numeric configuration (not a secret), editable in the
   runtime UI, covered by a database migration, and empty by default so
   existing user-assigned licenses keep the previous invocation.
+- Corrected Katalon suite and suite-collection selector serialization for
+  Windows-controller-to-POSIX-SSH execution. Inventory discovered on Windows
+  naturally stores backslash-separated paths, but the agentless SSH runtime
+  untars and executes the project on a POSIX filesystem; dispatch now
+  normalizes only the KRE selector to forward slashes for SSH while leaving
+  Windows worker invocation unchanged. Previously KRE started and activated
+  correctly on the remote host but aborted before execution with
+  `InvalidConsoleArgumentException: Test suite 'Test Suites\\TS1' not found`.
 - Corrected result normalization for Katalon test-suite collections.
   KRE writes the same member-suite execution both into the collection
   aggregate JUnit report and into the member-suite detail report; those
