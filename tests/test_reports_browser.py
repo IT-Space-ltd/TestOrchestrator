@@ -203,13 +203,20 @@ def test_filter_bar_uniform_readable_layout(page):
     # spread assertion mismeasures that inset as a layout defect. Measured
     # evidence: primary row all 222px, advanced rows all 215px — both
     # internally uniform; the 7px delta is exactly the card inset.
+    # The save-report form is a third distinct visual group: it borrows the
+    # filter-bar grid base but lays its fields out in a single compact row
+    # (narrow name, wide description) by design, so it is excluded from the
+    # filter-bar measurement exactly like the advanced card is measured on
+    # its own.
     groups = pg.evaluate("""(() => {
         const measure = sel => Array.from(document.querySelectorAll(sel))
             .map(e => Math.round(e.getBoundingClientRect().width))
             .filter(w => w > 0);
         return {
-            primary: measure('.filter-bar > .field input, .filter-bar > .field select, '
-                           + '.filter-bar > input, .filter-bar > select'),
+            primary: measure('.filter-bar:not(.save-report-form) > .field input, '
+                           + '.filter-bar:not(.save-report-form) > .field select, '
+                           + '.filter-bar:not(.save-report-form) > input, '
+                           + '.filter-bar:not(.save-report-form) > select'),
             advanced: measure('.advanced-filters input, .advanced-filters select'),
         };
     })()""")
