@@ -4,6 +4,9 @@ flowchart LR
         GIT["Git repository"]
         KLS["Katalon licence service"]
         SSHH["agentless SSH host<br/>sshd + runtimes only<br/>(no agent installed)"]
+        CI["CI systems<br/>Jenkins - GitHub Actions -<br/>GitLab CI - Azure DevOps -<br/>Bitbucket - TeamCity -<br/>Bamboo - CircleCI"]
+        IDP["SSO identity providers<br/>OIDC - SAML 2.0 -<br/>LDAP / Active Directory"]
+        S3[("object storage<br/>S3-compatible<br/>artifact store")]
     end
 
     subgraph HOST["Portal host (single machine, systemd)"]
@@ -46,9 +49,13 @@ flowchart LR
     end
 
     BR -->|HTTPS| CHR
+    CI -->|"push test results<br/>HTTPS + integration token"| CHR
     WKR -->|"outbound PB :9989<br/>(per-worker password)"| BBM
     BBS -->|"SSH exec + SFTP collect"| SSHH
     APP -->|clone/fetch SSH or HTTPS| GIT
+    APP -->|"durable artifact upload<br/>+ retrieval (TLS)"| S3
+    BR -.->|"SSO login redirect<br/>(OIDC / SAML 2.0)"| IDP
+    APP -.->|"LDAP/LDAPS bind<br/>+ assertion validation"| IDP
     KRE -.->|activation| KLS
 
     classDef bundled fill:#f1f5f9,stroke:#334155,color:#0f172a
@@ -56,6 +63,6 @@ flowchart LR
     classDef own fill:#fde68a,stroke:#92400e,color:#0f172a
     classDef data fill:#fef9c3,stroke:#a16207,color:#0f172a
     class CHR,APP,RLAB,BBM,BBL,BBS,WKR bundled
-    class BR,GIT,KLS,SSHH external
+    class BR,GIT,KLS,SSHH,CI,IDP,S3 external
     class KRE,NODE,PYF,WWS own
     class DB,FS data

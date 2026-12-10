@@ -4,6 +4,9 @@ flowchart LR
         GIT["Git repository<br/>suite sources"]
         KLS["Katalon licence service<br/>(optional, KRE activation)"]
         SSHH["Agentless SSH host<br/>sshd + KRE or Node.js/Python<br/>runtimes + browser + run dir<br/>(no agent installed)"]
+        CI["CI system<br/>Jenkins - GitHub Actions -<br/>GitLab CI - Azure DevOps -<br/>Bitbucket - TeamCity -<br/>Bamboo - CircleCI"]
+        IDP["SSO identity provider<br/>OIDC - SAML 2.0 -<br/>LDAP / Active Directory"]
+        S3[("Object storage<br/>S3-compatible<br/>artifact store")]
     end
 
     subgraph PH["Portal host"]
@@ -29,9 +32,9 @@ flowchart LR
         KRE["KRE runtime<br/>katalonc subprocess"]
         NODE["Node.js runtime<br/>npx playwright test /<br/>npx cypress run"]
         ROB["Python runtime<br/>python -m robot /<br/>python -m pytest"]
-        BRW["target-local browser<br/>Chromium · Firefox ·<br/>WebKit · Electron"]
+        BRW["target-local browser<br/>Chromium - Firefox -<br/>WebKit - Electron"]
         WWS["job workspace +<br/>worker credential file"]
-        OUT["Katalon Reports/ +<br/>JUnit · traces ·<br/>screenshots · videos"]
+        OUT["Katalon Reports/ +<br/>JUnit - traces -<br/>screenshots - videos"]
     end
 
     U -->|"① HTTPS :443"| CHR
@@ -61,6 +64,10 @@ flowchart LR
     GIT -->|"⑱ checkout"| WS
     APP -->|"⑲ stage - confirm - ingest"| STG
     APP -.->|"⑳ pages, status, logs, reports,<br/>evidence links"| CHR
+    CI -->|"㉑ HTTPS push JUnit results<br/>one-time integration token -<br/>idempotent - project/system scoped"| CHR
+    U -.->|"㉒ SSO login redirect<br/>(OIDC / SAML 2.0)"| IDP
+    APP -.->|"㉒ LDAP/LDAPS bind +<br/>group-role mapping -<br/>assertion/token validation"| IDP
+    APP -->|"㉓ durable artifact upload<br/>+ retrieval (TLS, optional)"| S3
     APP --> KEY
     KRE --> WWS
     NODE --> WWS
@@ -69,7 +76,7 @@ flowchart LR
     classDef proc fill:#f1f5f9,stroke:#334155,color:#0f172a
     classDef store fill:#fef9c3,stroke:#a16207,color:#0f172a
     classDef worker fill:#dcfce7,stroke:#166534,color:#0f172a
-    class U,GIT,KLS,SSHH actor
+    class U,GIT,KLS,SSHH,CI,IDP,S3 actor
     class CHR,APP,BBM,BBL,BBS,RLAB proc
     class DB,EV,WS,STG,GEN,KEY store
     class WKR,KRE,NODE,ROB,BRW,OUT,WWS worker

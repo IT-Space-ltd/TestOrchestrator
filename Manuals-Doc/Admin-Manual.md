@@ -61,7 +61,10 @@ flowchart LR
         BR["browser<br/>admin + end users"]
         GIT["Git repository"]
         KLS["Katalon licence service"]
-        SSHH["agentless SSH host<br/>sshd + KRE only"]
+        SSHH["agentless SSH host<br/>sshd + runtimes only<br/>(no agent installed)"]
+        CI["CI systems<br/>Jenkins - GitHub Actions -<br/>GitLab CI - Azure DevOps -<br/>Bitbucket - TeamCity -<br/>Bamboo - CircleCI"]
+        IDP["SSO identity providers<br/>OIDC - SAML 2.0 -<br/>LDAP / Active Directory"]
+        S3[("object storage<br/>S3-compatible<br/>artifact store")]
     end
 
     subgraph HOST["Portal host (single machine, systemd)"]
@@ -92,15 +95,25 @@ flowchart LR
         direction TB
         WKR["buildbot-worker 4.3.0<br/>from bundled offline installer"]
         KRE["KRE / katalonc<br/>NOT SHIPPED - install<br/>and licence it yourself"]
+        NODE["Node.js runtime<br/>npx playwright test /<br/>npx cypress run"]
+        PYF["Python runtime<br/>python -m robot /<br/>python -m pytest"]
         WWS["job workspace +<br/>worker credential file"]
         WKR --> KRE
+        WKR --> NODE
+        WKR --> PYF
         KRE --> WWS
+        NODE --> WWS
+        PYF --> WWS
     end
 
     BR -->|HTTPS| CHR
+    CI -->|"push test results<br/>HTTPS + integration token"| CHR
     WKR -->|"outbound PB :9989<br/>(per-worker password)"| BBM
     BBS -->|"SSH exec + SFTP collect"| SSHH
     APP -->|clone/fetch SSH or HTTPS| GIT
+    APP -->|"durable artifact upload<br/>+ retrieval (TLS)"| S3
+    BR -.->|"SSO login redirect<br/>(OIDC / SAML 2.0)"| IDP
+    APP -.->|"LDAP/LDAPS bind<br/>+ assertion validation"| IDP
     KRE -.->|activation| KLS
 
     classDef bundled fill:#f1f5f9,stroke:#334155,color:#0f172a
@@ -108,8 +121,8 @@ flowchart LR
     classDef own fill:#fde68a,stroke:#92400e,color:#0f172a
     classDef data fill:#fef9c3,stroke:#a16207,color:#0f172a
     class CHR,APP,RLAB,BBM,BBL,BBS,WKR bundled
-    class BR,GIT,KLS,SSHH external
-    class KRE,WWS own
+    class BR,GIT,KLS,SSHH,CI,IDP,S3 external
+    class KRE,NODE,PYF,WWS own
     class DB,FS data
 ```
 
@@ -120,7 +133,9 @@ flowchart LR
 Colour key: grey = shipped components (Cheroot + Flask/Waitress app,
 reporting_labs, Buildbot master/workers); yellow = persistent data;
 amber = **not shipped** — KRE and worker-side files you install and
-licence yourself; blue = external services and agentless SSH hosts.
+licence yourself; blue = external services (Git hosting, CI systems,
+SSO identity providers, the Katalon licence service, S3-compatible
+object storage) and agentless SSH hosts.
 
 
 | Piece | Do we install it? | What it does — example |
@@ -158,7 +173,10 @@ flowchart LR
         U["End user / administrator<br/>web browser"]
         GIT["Git repository<br/>suite sources"]
         KLS["Katalon licence service<br/>(optional, KRE activation)"]
-        SSHH["Agentless SSH host<br/>sshd + KRE + run dir"]
+        SSHH["Agentless SSH host<br/>sshd + KRE or Node.js/Python<br/>runtimes + browser + run dir<br/>(no agent installed)"]
+        CI["CI system<br/>Jenkins - GitHub Actions -<br/>GitLab CI - Azure DevOps -<br/>Bitbucket - TeamCity -<br/>Bamboo - CircleCI"]
+        IDP["SSO identity provider<br/>OIDC - SAML 2.0 -<br/>LDAP / Active Directory"]
+        S3[("Object storage<br/>S3-compatible<br/>artifact store")]
     end
 
     subgraph PH["Portal host"]
@@ -182,8 +200,11 @@ flowchart LR
     subgraph WH["Remote worker host"]
         WKR["buildbot-worker<br/>(offline installer)"]
         KRE["KRE runtime<br/>katalonc subprocess"]
+        NODE["Node.js runtime<br/>npx playwright test /<br/>npx cypress run"]
+        ROB["Python runtime<br/>python -m robot /<br/>python -m pytest"]
+        BRW["target-local browser<br/>Chromium - Firefox -<br/>WebKit - Electron"]
         WWS["job workspace +<br/>worker credential file"]
-        OUT["Katalon Reports/<br/>test output"]
+        OUT["Katalon Reports/ +<br/>JUnit - traces -<br/>screenshots - videos"]
     end
 
     U -->|"① HTTPS :443"| CHR
@@ -194,31 +215,41 @@ flowchart LR
     BBM -->|"⑥ assign to builder's worker"| BBL
     WKR -->|"⑦ outbound PB +<br/>worker password"| BBM
     BBM -->|"⑧ run step commands<br/>(local or remote)"| BBL
-    BBL -->|"⑨ spawn katalonc"| KRE
+    BBL -->|"⑨ spawn katalonc / npx /<br/>python -m (pure argv)"| KRE
+    BBL --> NODE
+    BBL --> ROB
     KRE -.->|"⑩ optional licence activation"| KLS
-    KRE -->|"⑪ writes"| OUT
-    BBL -->|"⑫ upload artifacts<br/>(junit, logs)"| BBM
-    BBS -->|"⑬ SSH exec launch/monitor<br/>+ SFTP collect"| SSHH
+    NODE -->|"⑪ launch under<br/>worker account"| BRW
+    KRE -->|"⑫ writes"| OUT
+    NODE --> OUT
+    ROB --> OUT
+    BBL -->|"⑬ upload artifacts<br/>(junit, logs, trace, video)"| BBM
+    BBS -->|"⑭ SSH exec launch/monitor<br/>+ SFTP collect<br/>(npx run on host, no agent)"| SSHH
     SSHH --> BBS
-    APP -->|"⑭ REST poll state, reconcile<br/>download artifacts"| BBM
-    APP -->|"⑮ normalize results +<br/>store evidence"| EV
+    APP -->|"⑮ REST poll state, reconcile<br/>download artifacts"| BBM
+    APP -->|"⑯ normalize JUnit → case rows<br/>+ store evidence"| EV
     APP -->|"⑯ generate report"| RLAB
     RLAB --> GEN
     APP -->|"⑰ clone/fetch<br/>SSH or HTTPS + stored credential"| GIT
     GIT -->|"⑱ checkout"| WS
     APP -->|"⑲ stage - confirm - ingest"| STG
     APP -.->|"⑳ pages, status, logs, reports,<br/>evidence links"| CHR
+    CI -->|"㉑ HTTPS push JUnit results<br/>one-time integration token -<br/>idempotent - project/system scoped"| CHR
+    U -.->|"㉒ SSO login redirect<br/>(OIDC / SAML 2.0)"| IDP
+    APP -.->|"㉒ LDAP/LDAPS bind +<br/>group-role mapping -<br/>assertion/token validation"| IDP
+    APP -->|"㉓ durable artifact upload<br/>+ retrieval (TLS, optional)"| S3
     APP --> KEY
     KRE --> WWS
+    NODE --> WWS
 
     classDef actor fill:#dbeafe,stroke:#1e40af,color:#0f172a
     classDef proc fill:#f1f5f9,stroke:#334155,color:#0f172a
     classDef store fill:#fef9c3,stroke:#a16207,color:#0f172a
     classDef worker fill:#dcfce7,stroke:#166534,color:#0f172a
-    class U,GIT,KLS,SSHH actor
+    class U,GIT,KLS,SSHH,CI,IDP,S3 actor
     class CHR,APP,BBM,BBL,BBS,RLAB proc
     class DB,EV,WS,STG,GEN,KEY store
-    class WKR,KRE,OUT,WWS worker
+    class WKR,KRE,NODE,ROB,BRW,OUT,WWS worker
 ```
 
 ![Data-flow diagram — rendered copy](Screenshot-Doc/admin/dataflow-diagram.png)
@@ -232,16 +263,27 @@ submitted to the Buildbot master over its loopback REST API as a
 buildrequest carrying an `exec_spec` (no secrets). ⑥–⑫ the master
 assigns it to the target's builder: `to-local` runs on the controller;
 remote `buildbot-worker`s connect outbound over PB with per-worker
-passwords; the `to-ssh-dispatcher` runs jobs on agentless hosts over
-SSH and collects over SFTP (⑬). ⑭–⑮ the app polls/reconciles the
-buildrequest, downloads artifacts, normalizes results, and stores
-`evidence/` + execution rows — TestOrchestrator stays authoritative
-for run state. **Cancellation** flows the reverse path: the app cancels
-the buildrequest (queued or running); SSH targets are reported
-`CANCELED` only after the remote process tree is confirmed dead.
-⑯ reportingLabs renders a report in-process; ⑰–⑲ cover repository
-bindings; ⑳ status, logs, reports, and evidence are served back to
-the browser.
+passwords (⑦); the worker spawns the framework runtime as pure argv
+(⑨), target-local browsers launch under the worker account for Node
+frameworks (⑪), output is written (⑫), and artifacts are uploaded
+back to the master (⑬); the `to-ssh-dispatcher` instead runs jobs on
+agentless hosts over SSH and collects over SFTP (⑭). ⑮–⑯ the app
+polls/reconciles the buildrequest, downloads artifacts, normalizes
+JUnit into case rows, and stores `evidence/` + execution rows —
+TestOrchestrator stays authoritative for run state. **Cancellation**
+flows the reverse path: the app cancels the buildrequest (queued or
+running); SSH targets are reported `CANCELED` only after the remote
+process tree is confirmed dead. reportingLabs renders the report
+in-process as part of the same ⑯ evidence pipeline; ⑰–⑲ cover
+repository bindings; ⑳ status, logs, reports, and evidence are served
+back to the browser. ㉑ CI systems push JUnit results over HTTPS with
+a per-integration one-time token — ingestion is idempotent and
+project/system-scoped. ㉒ SSO authentication: OIDC/SAML logins are
+browser-mediated redirects, while LDAP/Active Directory uses an
+app-side LDAPS bind with group-to-role mapping. ㉓ artifacts may
+optionally be uploaded to the durable S3-compatible object store
+after evidence collection and are retrieved from it when the local
+staging copy is gone.
 
 
 **Historical-result import** follows the same storage path minus the
