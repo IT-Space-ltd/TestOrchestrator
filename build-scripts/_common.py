@@ -187,6 +187,32 @@ def venv_python(build_dir: Path, log: Log) -> Path:
     return py
 
 
+def stage_get_pip(dest: Path, log: Log) -> Path:
+    """Copy the vendored offline pip bootstrap to dest, verifying it
+    against the pin in assets.json. The bootstrap is vendored in
+    3rdparty/ because bootstrap.pypa.io/get-pip.py is a moving
+    upstream target — republished on every pip release — so fetching
+    it at build time makes builds non-reproducible and breaks the
+    pin verification whenever upstream republishes."""
+    spec = ASSETS.get("get_pip")
+    if not spec:
+        raise BuildError("no get-pip pin in assets.json")
+    vendored = REPO / "3rdparty" / GET_PIP_PY
+    if not vendored.is_file():
+        raise BuildError(
+            f"vendored pip bootstrap missing: {vendored} — restore "
+            "the pinned file verified against assets.json")
+    actual = sha256_file(vendored)
+    if actual != spec["sha256"]:
+        raise BuildError(
+            f"vendored {GET_PIP_PY} does not match the assets.json "
+            f"pin\n  expected {spec['sha256']}\n  got      {actual}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(vendored, dest)
+    log.write(f"  vendored, sha256 ok: {dest.name}")
+    return dest
+
+
 def ensure_pip(vpy: Path, log: Log) -> None:
     """Guarantee pip inside the build venv — bootstrap via the pinned
     get-pip.py when ensurepip was unavailable."""
@@ -194,12 +220,7 @@ def ensure_pip(vpy: Path, log: Log) -> None:
                        capture_output=True, text=True)
     if r.returncode == 0:
         return
-    spec = ASSETS.get("get_pip")
-    if not spec:
-        raise BuildError(
-            "venv has no pip and no get-pip pin in assets.json")
-    gp = fetch(spec["url"], BUILD_ROOT / "downloads" / GET_PIP_PY,
-               spec["sha256"], log)
+    gp = stage_get_pip(BUILD_ROOT / "downloads" / GET_PIP_PY, log)
     run([str(vpy), str(gp)], log)
 
 
@@ -291,8 +312,7 @@ def stage_buildbot_worker_payload(build_dir: Path, log: Log) -> Path:
                        REPO / "3rdparty" / "python" / "python-embed-amd64.zip",
                        spec["sha256"], log),
                  out / "python-embed")
-    fetch(ASSETS["get_pip"]["url"], out / GET_PIP_PY,
-          ASSETS["get_pip"]["sha256"], log)
+    stage_get_pip(out / GET_PIP_PY, log)
     shutil.copy2(REPO / "packaging" / "windows" / "bb-worker-payload-src"
                  / SETUP_WORKER_PY, out / SETUP_WORKER_PY)
     shutil.copy2(REPO / "packaging" / "windows" / "bb-worker-payload-src"
@@ -422,8 +442,7 @@ def build_linux_worker_bundle(build_dir: Path, log: Log) -> Path:
     # get-pip embeds the pip wheel itself — offline bootstrap when the
     # worker host's python lacks ensurepip (install script falls back
     # to it automatically).
-    shutil.copy2(fetch(ASSETS["get_pip"]["url"], dl / GET_PIP_PY,
-                       ASSETS["get_pip"]["sha256"], log),
+    shutil.copy2(stage_get_pip(dl / GET_PIP_PY, log),
                  staging / GET_PIP_PY)
     vpy = venv_python(build_dir, log)
     ensure_pip(vpy, log)

@@ -105,6 +105,14 @@
   semantics.
 
 ### Fixed
+- Made the release build hermetic against upstream pip bootstrap
+  republication: `bootstrap.pypa.io/get-pip.py` is a moving target that
+  PyPA regenerates on every pip release, so the pinned download in
+  `assets.json` began failing checksum verification the moment pip 26.3.1
+  was published upstream. The pinned bootstrap (sha256 unchanged,
+  verified byte-identical against the original pin) is now vendored at
+  `3rdparty/get-pip.py` and every build consumer stages the vendored copy
+  with pin verification instead of fetching the moving URL.
 - Corrected execution producer-framework attribution: executions created
   for framework-project items and native collection operations now record
   their actual framework (pytest, robot, cypress, and so on) in the

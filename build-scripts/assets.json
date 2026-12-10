@@ -12,7 +12,8 @@
   "get_pip": {
     "version": "pip 25.x bootstrap (pinned 2026-11-16; only used when ensurepip is absent)",
     "url": "https://bootstrap.pypa.io/get-pip.py",
-    "sha256": "356e0d0de21cdc348c3394084d90939b85e4246c4d14c76aee6ca4f46646ea98"
+    "sha256": "356e0d0de21cdc348c3394084d90939b85e4246c4d14c76aee6ca4f46646ea98",
+    "note": "vendored at 3rdparty/get-pip.py (pinned 2026-11-16; only used when ensurepip is absent) \u2014 bootstrap.pypa.io/get-pip.py is a moving target republished on every pip release, so the build must not fetch it"
   },
   "pip_wheel": {
     "version": "26.3",
