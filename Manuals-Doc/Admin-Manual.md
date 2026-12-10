@@ -127,8 +127,8 @@ flowchart LR
 ```
 
 ![Component/deployment diagram — rendered copy](Screenshot-Doc/admin/architecture-diagram.png)
-*(rendered from the diagram above for PDF/offline readers — source:
-`Screenshot-Doc/admin/architecture-diagram.mmd`)*
+*(rendered from the mermaid source `Screenshot-Doc/admin/architecture-diagram.mmd` —
+in the web/GitHub view the interactive diagram renders in place of this image)*
 
 Colour key: grey = shipped components (Cheroot + Flask/Waitress app,
 reporting_labs, Buildbot master/workers); yellow = persistent data;
@@ -253,8 +253,8 @@ flowchart LR
 ```
 
 ![Data-flow diagram — rendered copy](Screenshot-Doc/admin/dataflow-diagram.png)
-*(rendered from the diagram above for PDF/offline readers — source:
-`Screenshot-Doc/admin/dataflow-diagram.mmd`)*
+*(rendered from the mermaid source `Screenshot-Doc/admin/dataflow-diagram.mmd` —
+in the web/GitHub view the interactive diagram renders in place of this image)*
 
 Flow summary: ①–③ the browser reaches the portal over HTTPS served
 by the in-process **Cheroot** tier → Waitress; the app reads/writes

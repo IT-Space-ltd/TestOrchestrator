@@ -41,6 +41,10 @@ hr { border: 0; border-top: 1px solid #b9c3cc; margin: 6mm 0; }
 
 def render(md_path: Path, html_path: Path, title: str):
     text = md_path.read_text()
+    # Mermaid sources are for the GitHub web renderer; the print edition carries
+    # the rendered PNG copies instead, so the raw diagram source is dropped here
+    # rather than dumped as pages of illegible code.
+    text = re.sub(r'```mermaid\n.*?```\n', '', text, flags=re.S)
     body = markdown.markdown(text, extensions=['tables','fenced_code','toc','attr_list','def_list','footnotes','sane_lists'])
     ids=set(re.findall(r'id="([^"]+)"',body))
     missing=[]
