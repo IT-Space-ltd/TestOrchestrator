@@ -38,6 +38,14 @@ unchanged; their original provenance is preserved for auditability.
   (`architecture-diagram`, `dataflow-diagram`) were re-rendered
   from updated `.mmd` sources covering KRE + Node.js + Python
   runtimes on both transports.
+- **Login frames re-captured for 2.8.1:** `user/login.png` and
+  `user/login-unsupported.png` now show the 2.8.1 split-panel sign-in
+  design, captured at 1440×900 through Chromium headless against the
+  live final-build regression install (Linux `.run`, commit
+  `08cd7fed`). The instance carries no application licence, so the
+  informational unsupported-version notice is genuinely visible in
+  both frames — matching the manual text that a fresh unlicensed
+  install shows the notice while sign-in remains fully usable.
 - **Retained 2.5.x frames (not recaptured):**
   `admin/storage-layout.png` and `admin/evidence-prune.png` are
   command-output renders — the instance layout and `toctl

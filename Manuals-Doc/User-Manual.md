@@ -40,6 +40,7 @@ software, that is stated on the screenshot caption and in the text.
 - [15. Unified Test tab and product collections](#15-unified-test-tab-and-product-collections-280)
 - [16. Reports, sharing, schedules, and exports](#16-reports-sharing-schedules-and-exports-280)
 - [17. Signing in with SSO](#17-signing-in-with-sso-when-configured)
+- [18. Pushing test results from CI systems](#18-pushing-test-results-from-ci-systems-280)
 
 ## 1. Introduction
 
@@ -2194,7 +2195,117 @@ your organization.
   fallback. Only the protected administrator break-glass path remains for
   recovery, and its use is audited.
 
-The deferred login-page redesign is **not** part of 2.8.0.
+The login page uses the 2.8.1 split-panel design shown at the start of this manual.
+
+
+## 18. Pushing test results from CI systems (2.8.0)
+
+Besides running tests itself, TestOrchestrator accepts results produced by
+your own continuous-integration pipelines. A pipeline that already runs
+pytest, JUnit, or any other JUnit-XML-producing step can push its result
+file into a project's execution history — including the failures, because
+a failed test run is exactly the evidence you want to keep.
+
+Eight CI systems are supported: **Jenkins, Azure DevOps, GitHub Actions,
+GitLab CI, CircleCI, TeamCity, Bitbucket Pipelines, and Harness**.
+
+### 18.1 Creating a connection
+
+Open the project and choose **Settings → CI integrations** (you must be
+an Administrator, or a Test Manager assigned to the project). Choose the
+CI system and a connection name. TestOrchestrator then shows the
+connection's **bearer token exactly once** — copy it into your CI system's
+secret store immediately (for Jenkins: a secret-text credential; for
+GitHub Actions: a repository secret; and so on). The token itself is never
+stored anywhere in TestOrchestrator, only its hash, so it can never be
+shown or recovered later. If you lose it, rotate the connection (below)
+and store the new token.
+
+Each connection's token is locked to that one project and to the chosen
+CI system. It physically cannot:
+
+- submit results into any other project — the server rejects the push
+  with a scope error;
+- submit results claiming a different CI system — a token created for a
+  Jenkins connection cannot push as GitHub Actions;
+- read anything — it is a write-only ingest credential, useless for
+  browsing or API reads;
+- keep working after rotation or deletion — revocation is instant.
+
+### 18.2 The pipeline step
+
+The connection page shows a **copyable pipeline snippet for your CI
+system** with the correct job/build variables already filled in. Every
+snippet follows the same contract: the upload runs **even when the test
+step failed** (`post { always }` in Jenkins, `if: always()` in GitHub
+Actions, `when: always` in GitLab, and so on), because the results of a
+failed run are evidence, not noise. Whether the pipeline itself goes red
+is decided by your test step, exactly as before — pushing results never
+hides a failure.
+
+The snippets use the small zero-dependency client `to-ingest.pyz`, which
+any signed-in user can download once from
+**System → Integrations → client download** (the link is on the connection
+page as well). It runs on any Python 3.8+ with no packages to install.
+The client detects which CI system it runs in from the environment —
+Jenkins (`JOB_NAME`/`BUILD_NUMBER`), GitHub Actions
+(`GITHUB_WORKFLOW`/`GITHUB_RUN_NUMBER`), and so on — so inside a real
+pipeline you normally pass no system or job arguments at all:
+
+```
+python3 to-ingest.pyz --server https://to.example.com --project <project-id> \
+  --token-file .to-token reports/*.xml
+```
+
+Store the token in a file only for the lifetime of the step (`umask 077`
+first, delete afterwards — the snippets do exactly that). Do not paste
+the token into pipeline source.
+
+### 18.3 What a push creates
+
+A successful push creates one execution in the project's history:
+
+- **origin** `imported` with framework `ci-push`, so you can filter CI
+  executions apart from runs TestOrchestrator executed itself;
+- the provenance envelope — CI system, job name, build number, attempt,
+  build URL, and VCS revision — recorded on the execution;
+- every test case from the JUnit file with its status, duration, and
+  failure message;
+- the outcome aggregated from the cases — a push containing failures
+  becomes a FAILED execution;
+- the raw result XML kept as a checksummed evidence artifact.
+
+Re-pushing the same build (for example a retry of a flaky pipeline step
+that uploads twice) does **not** create duplicates: the push is
+idempotent on system + job + build number + attempt. A retry with a
+higher attempt number is a separate execution, as it should be.
+
+A pipeline that fails before producing any results can still report
+itself with `--status-only`, so the connection page shows what happened
+without inventing an empty test run.
+
+### 18.4 Rotating and removing connections
+
+**Rotate** on the connection mints a new token and revokes the old one
+instantly — use it when a token may have leaked, or routinely. The new
+token is again shown exactly once. **Delete** removes the connection and
+revokes its token; previously ingested executions stay in history — they
+are evidence and are never rewritten.
+
+### 18.5 When a push is rejected
+
+The server answers with a clear error and audits every rejection:
+
+| Rejection | What it means, in plain words | What to do — example |
+|---|---|---|
+| `401 invalid or revoked token` | the token is wrong, rotated, or deleted | update the CI secret after a rotation |
+| `403 token lacks the ingest scope` | the credential is not an ingest token | use the connection token, not a personal API token |
+| `403 project outside token scope` | the push names another project | check the `--project` id in the snippet |
+| `403 credential is bound to a different system` | a Jenkins token pushed as another CI | create a connection per CI system |
+| `429 rate limit exceeded` | too many pushes in one minute | serialize the upload step; contact your administrator |
+| `400 shape` errors | missing metadata or oversized/malformed files | push the JUnit XML, not the full build log |
+
+---
 
 ## Appendix A. Field reference
 

@@ -18,6 +18,18 @@
   authenticated shell so the redesign is not hidden by a stale cache. No
   third-party social-buttons, signup copy, or password-recovery copy were
   introduced.
+- Documentation maintenance pass: the User Manual gained a full
+  "Pushing test results from CI systems" section (the eight supported CI
+  systems, one-time token disclosure, the zero-dependency ingestion
+  client, idempotent push semantics, rotation, and the rejection table),
+  the Admin Manual gained the matching "CI result-ingestion operations"
+  section (endpoint exposure, token lifecycle, server-side guardrails,
+  audit monitoring, network/certificate requirements), the runtime-wizard
+  reference now documents the KRE licensing fields including the Katalon
+  organization ID, and the object-storage chapter records the 2.8.1
+  MinIO end-to-end validation. The login-page screenshots were
+  re-captured from the live final build so the manuals show the 2.8.1
+  split-panel design rather than the pre-redesign centered card.
 - Refreshed pinned Linux runtime wheels after the dependency review:
   SQLAlchemy 2.1.10, cryptography 51.0.1, idna 3.21, packaging 26.4,
   boto3/botocore 1.44.21, narwhals 2.31.0, psycopg/psycopg-binary 3.3.10,

@@ -50,6 +50,7 @@ is unchanged; the index lists frame provenance.
 - [29. SSO, LDAP, and Active Directory administration](#29-sso-ldap-and-active-directory-administration)
 - [30. PostgreSQL database operations](#30-postgresql-database-operations)
 - [31. Object-storage artifact stores](#31-object-storage-artifact-stores)
+- [32. CI result-ingestion operations](#32-ci-result-ingestion-operations)
 - [Reports operations (2.8.0)](#reports-operations-280)
 
 ## 1. Architecture and components
@@ -2697,6 +2698,16 @@ entry-point (`/usr/bin/pytest`) instead of the interpreter for
 Python-family runtimes — the edit form validates this and explains
 the correct value.
 
+For **KRE (desktop engine)** runtimes the wizard also carries the
+licensing fields (§24): the licensing mode (`online`, `offline`,
+`private`), the credential reference, the private license server URL
+when applicable, and the **Katalon organization ID**. Enter the
+numeric organization ID when — and only when — the licence is
+assigned to a specific Katalon organization; the runtime then emits
+`-orgID=<id>` on every activation. The same fields are editable later
+on the runtime edit form, so a licence reassignment does not require
+recreating the runtime.
+
 The advanced runtime editor stores the chosen framework in the
 `runtime_kind` field. The exact choices shown in the picker are:
 **KRE (desktop engine)**, **Playwright Test (Node.js)**, **Cypress E2E
@@ -2913,6 +2924,14 @@ S3-compatible stand-in because it can run isolated on loopback with a disposable
 CA and synthetic credentials. Passing SeaweedFS does **not** prove every object
 service, every AWS feature, or every vendor-specific authentication policy.
 
+The 2.8.1 regression additionally validated the manual S3-compatible
+provider end-to-end against **MinIO** (`RELEASE.2025-09-07`, loopback,
+TLS with a disposable CA configured through the custom-CA field): store
+probe write/read/delete, activation upload of all execution artifacts
+into execution-scoped keys, size+SHA-256 object verification, and — after
+the local staging copy was deleted — durable download through the portal
+with exact checksum equality.
+
 ### 31.2 Prerequisites
 
 Before opening the project storage form:
@@ -3105,6 +3124,101 @@ project/execution/attempt path. Do not edit those objects outside the product.
 - Large-object behavior is bounded by the service and the approved runtime
   dependencies; do not use object storage as a workaround for broad checkout
   uploads, which remain prohibited by artifact capture policy.
+
+
+## 32. CI result-ingestion operations
+
+Projects can accept JUnit results pushed by external CI pipelines (User
+Manual §18). This section is the operator side of that channel: what the
+security model guarantees, what to monitor, and how to respond when
+something looks wrong.
+
+### 32.1 What is exposed
+
+Enabling the feature exposes exactly two unauthenticated-but-token-gated
+endpoints on the portal: `POST /api/ingest/results` and
+`POST /api/ingest/status`. Everything else — connection creation,
+rotation, deletion, client download — sits behind normal signed-in
+project-member or administrator authorization. There is no separate
+service, port, or worker channel for ingestion; it is the same HTTPS
+listener as the portal.
+
+### 32.2 Token lifecycle and storage
+
+- Each CI integration owns exactly one **ingest-scope** API token locked
+  to its project. The plaintext is shown once at creation or rotation
+  and is never stored — only its SHA-256. There is no recovery path:
+  rotation is the only remedy for a lost token, by design.
+- Tokens follow the expiry policy described in the system credentials
+  documentation; expired and revoked tokens are denied identically and
+  every denial is audited.
+- Rotation revokes the old token instantly — there is no grace overlap.
+  Plan pipeline secret updates accordingly: rotate, then update the CI
+  secret before the next build.
+- Deleting an integration revokes its token but never touches already
+  ingested executions — pushed results are evidence and are not rewritten.
+
+### 32.3 Server-side guardrails
+
+The ingestion endpoint enforces, in this order:
+
+| Guardrail | Limit/behavior | Operator note |
+|---|---|---|
+| bearer authentication | token must be an unrevoked, unexpired `ingest`-scope credential | denials audited as `api.auth.denied` or `ingest.denied` |
+| project binding | the query project must be the integration's own project | cross-project pushes are rejected even if the project id exists |
+| system binding | the declared CI system must match the integration's system | prevents a leaked Jenkins token being repurposed for another lane |
+| rate limit | 30 calls per token per 60 seconds | a `429` here usually means a misconfigured matrix job looping |
+| metadata cap | 16 KiB JSON envelope, required fields `system`, `job`, `build_number` | client-reported values are display data only — never executable |
+| result-file cap | 64 MiB XML, 128 MiB total payload | oversized pushes are rejected before parsing |
+| idempotent identity | system + job + build number + attempt + project | exact re-push records an `ingest.duplicate` audit and creates nothing |
+
+Pushed content is parsed as JUnit XML only; it is never executed,
+never written into a repository checkout, and never interpreted as
+configuration. Ingested executions are created already-COMPLETED —
+no worker, runner, or queue is involved.
+
+### 32.4 Audit and monitoring
+
+Every lifecycle event is audited: `ci.integration.created`,
+`ci.integration.rotated`, `ci.integration.deleted`,
+`ci.integration.denied` for unauthorized management attempts, and
+`ingest.rejected` / `ingest.duplicate` / `ingest.rate_limited` on the
+push path. The integration row itself records the last receipt time,
+job, build, and verdict — the project's CI settings page is the first
+place to look when a team reports "our pipeline pushes but nothing
+arrives".
+
+A sudden burst of `ingest.rejected` rows from one integration typically
+means the pipeline snippet was copied across projects (scope mismatch)
+or the token was rotated without updating the CI secret. A burst of
+`ingest.duplicate` is usually benign — retried pipeline steps re-upload
+the same build.
+
+### 32.5 Network and certificate requirements
+
+The pipeline runner must reach the portal HTTPS endpoint and trust its
+certificate — the client verifies TLS with normal system trust and has
+no insecure-skip option, by design. For portals using the installer-
+generated local CA, distribute `instance/certs/local-ca.pem` to the CI
+runners (the public certificate only) and point the client at it with
+the standard `SSL_CERT_FILE` mechanism, or terminate TLS at a properly
+certified reverse proxy. The client never prints the token; pipelines
+should still avoid echoing the token file, and the shipped snippets
+create it `umask 077` and delete it in the same step.
+
+### 32.6 Live regression evidence
+
+The 2.8.1 regression validated the channel end-to-end on the final
+installed Linux build: portal-created Jenkins integration, one-time
+token disclosure, client download, genuine pytest-produced JUnit XML
+pushed through the `to-ingest.pyz` client with Jenkins-environment
+auto-detection, correct outcome aggregation for passing and failing
+pushes, idempotent re-push, cross-project and cross-system rejection,
+old-token revocation at rotation, new-token acceptance, status-only
+reporting, and the audit trail — all with the token value never present
+in the database.
+
+---
 
 ## Reports operations (2.8.0)
 
