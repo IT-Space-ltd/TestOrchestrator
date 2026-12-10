@@ -26,7 +26,7 @@ from flask_wtf.csrf import generate_csrf
 
 from .. import dispatch, gitsync
 from ..capture import CAPTURE_CATEGORIES
-from ..execution import (Collection, ArtifactStore, DiscoveredItem, Execution,
+from ..execution import (ApiToken, CiIntegration, Collection, ArtifactStore, DiscoveredItem, Execution,
                          ExecutionState, FrameworkProject,
                          ReleaseItem, RuntimeConnection,
                        GitBinding, OutboxEvent,
@@ -1704,6 +1704,19 @@ def project_detail(project_id):
     repo_defs = test_ctx.pop("repo_defs")
     schedule_form = _project_schedule_form(project, repo_defs, bind_names)
     dash = _project_dashboard_summary(project)
+    from ..ci_routes import SYSTEMS as _CI_SYSTEMS, _snippet_for, _can_manage
+    ci_integrations = CiIntegration.query.filter_by(
+        project_id=project.id).order_by(CiIntegration.created_at).all()
+    ci_ctx = dict(
+        integrations=ci_integrations,
+        tokens={t.id: t for t in ApiToken.query.filter(
+            ApiToken.id.in_([i.token_id for i in ci_integrations])).all()}
+            if ci_integrations else {},
+        systems=_CI_SYSTEMS,
+        snippets={sys_key: _snippet_for(sys_key, project)
+                  for sys_key in _CI_SYSTEMS},
+        can_manage=_can_manage(project),
+    )
     progress, rel_summary = _release_progress_context(project)
     active, dated_active, undated_active, overdue_active, tlo, thi = \
         _release_overview_context(project)
@@ -1740,6 +1753,7 @@ def project_detail(project_id):
         product_colls=Collection.query.filter_by(
             project_id=project.id).order_by(Collection.name).all(),
         **test_ctx,
+        **ci_ctx,
         **(_project_dashboard_ctx(project)
            if request.args.get("tab") == "analytics" else {}),
     )

@@ -250,16 +250,16 @@ def ci_integration_new(project_id):
     name = (request.form.get("name") or "").strip()
     if system not in SYSTEMS:
         flash("Unknown CI system.", "error")
-        return redirect(url_for(PORTAL_CI_INTEGRATIONS, project_id=project.id))
+        return redirect(url_for('portal.project_detail', project_id=project.id, tab='ci'))
     if not name or len(name) > 128:
         flash("Connection name is required (max 128 characters).", "error")
-        return redirect(url_for(PORTAL_CI_INTEGRATIONS, project_id=project.id))
+        return redirect(url_for('portal.project_detail', project_id=project.id, tab='ci'))
     clash = CiIntegration.query.filter_by(
         project_id=project.id, system=system, name=name).first()
     if clash is not None:
         flash(f"A {SYSTEMS[system]} connection named {name!r} already "
               "exists in this project.", "error")
-        return redirect(url_for(PORTAL_CI_INTEGRATIONS, project_id=project.id))
+        return redirect(url_for('portal.project_detail', project_id=project.id, tab='ci'))
     token_row, plaintext = _mint_token(name, project.id)
     db.session.add(token_row)
     db.session.flush()
@@ -273,7 +273,7 @@ def ci_integration_new(project_id):
                  f"{project.name}: {system}/{name}")
     flash(f"Connection {name!r} created. Bearer token — store it now, it "
           f"will never be shown again: {plaintext}", "success")
-    return redirect(url_for(PORTAL_CI_INTEGRATIONS, project_id=project.id))
+    return redirect(url_for('portal.project_detail', project_id=project.id, tab='ci'))
 
 
 @portal_bp.route("/projects/<project_id>/settings/ci/<integration_id>/rotate",
@@ -297,7 +297,7 @@ def ci_integration_rotate(project_id, integration_id):
                  f"{project.name}: {row.system}/{row.name}")
     flash(f"Token rotated — store the new token now, it will never be "
           f"shown again: {plaintext}", "success")
-    return redirect(url_for(PORTAL_CI_INTEGRATIONS, project_id=project.id))
+    return redirect(url_for('portal.project_detail', project_id=project.id, tab='ci'))
 
 
 @portal_bp.route("/projects/<project_id>/settings/ci/<integration_id>/delete",
@@ -318,4 +318,4 @@ def ci_integration_delete(project_id, integration_id):
     db.session.commit()
     flash(f"Connection {row.name!r} deleted and its credential revoked.",
           "info")
-    return redirect(url_for(PORTAL_CI_INTEGRATIONS, project_id=project.id))
+    return redirect(url_for('portal.project_detail', project_id=project.id, tab='ci'))

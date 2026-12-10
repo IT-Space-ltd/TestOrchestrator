@@ -28,6 +28,19 @@
         "; path=/; SameSite=Lax";
     });
   }
+  var settingsNav = document.querySelector("[data-nav-settings]");
+  if (settingsNav) {
+    settingsNav.addEventListener("toggle", function (e) {
+      if (e.target !== settingsNav) { return; }
+      document.cookie = "to_settings_nav_open=" + (settingsNav.open ? "1" : "0") +
+        "; path=/; SameSite=Lax";
+      // Opening Settings implies the parent Administration menu must be
+      // open on the next page load as well, otherwise this state is invisible.
+      if (settingsNav.open) {
+        document.cookie = "to_admin_nav_open=1; path=/; SameSite=Lax";
+      }
+    });
+  }
   // --- data-confirm: former onsubmit/onclick="return confirm('…')" ---
   document.addEventListener("submit", function (e) {
     var msg = e.target.getAttribute &&

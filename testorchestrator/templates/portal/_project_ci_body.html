@@ -1,0 +1,93 @@
+<p>Project-bound ingestion connections. Each connection owns exactly one
+   ingest-scope credential locked to <b>this project</b> — it cannot submit
+   results anywhere else, and deleting the connection revokes it. Token
+   values are shown once at creation or rotation and are never stored.
+   Management is restricted to Administrators and Test Managers assigned
+   to this project.</p>
+
+{% if integrations %}
+<section class="card">
+<h2>Connections</h2>
+<table class="audit-table">
+  <thead><tr><th>Name</th><th>System</th><th>Credential</th><th>Last ingestion</th><th></th></tr></thead>
+  <tbody>
+  {% for i in integrations %}
+  <tr>
+    <td>{{ i.name }}</td>
+    <td>{{ systems[i.system] }}</td>
+    <td>
+      {% set t = tokens.get(i.token_id) %}
+      {% if t is none %}missing
+      {% elif t.revoked_at is not none %}revoked {{ t.revoked_at.strftime('%Y-%m-%d %H:%M') }} UTC
+      {% else %}active — created {{ t.created_at.strftime('%Y-%m-%d') }} by {{ t.created_by }}{% endif %}
+    </td>
+    <td>
+      {% if i.last_receipt_at %}
+        {{ i.last_verdict }} — {{ i.last_job }} #{{ i.last_build }},
+        {{ i.last_receipt_at.strftime('%Y-%m-%d %H:%M') }} UTC
+      {% else %}nothing received yet{% endif %}
+    </td>
+    <td>
+      {% if can_manage %}
+      <form method="post" style="display:inline"
+            action="{{ url_for('portal.ci_integration_rotate', project_id=project.id, integration_id=i.id) }}">
+        {{ plain_form.csrf_token }}
+        <button class="button secondary sm" type="submit">Rotate token</button>
+      </form>
+      <form method="post" style="display:inline"
+            action="{{ url_for('portal.ci_integration_delete', project_id=project.id, integration_id=i.id) }}"
+            data-confirm="Delete this connection and revoke its credential?">
+        {{ plain_form.csrf_token }}
+        <button class="button danger sm" type="submit">Delete</button>
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</section>
+{% else %}
+<p class="empty">No CI connections configured for this project yet.</p>
+{% endif %}
+
+{% if can_manage %}
+<section class="card">
+<h2>Add connection</h2>
+<form method="post" action="{{ url_for('portal.ci_integration_new', project_id=project.id) }}">
+  {{ plain_form.csrf_token }}
+  <div class="field">
+    <label for="system">CI system</label>
+    <select name="system" id="system">
+      {% for key, label in systems.items() %}
+      <option value="{{ key }}">{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="name">Connection name</label>
+    <input type="text" name="name" id="name" maxlength="128" required
+           placeholder="e.g. nightly regression">
+  </div>
+  <button class="button primary" type="submit">Create connection</button>
+</form>
+</section>
+
+<section class="card">
+<h2>Pipeline snippets</h2>
+<p>Copy the snippet for your system into the pipeline. Store the bearer
+   token as a CI secret named <code>TO_TOKEN</code> — never inline it.
+   Every snippet pushes results <b>even when the test step fails</b>:
+   failed-test evidence is exactly what must reach TestOrchestrator.
+   <code>to-ingest.py</code> is the official ingestion client.</p>
+{% for key, label in systems.items() %}
+<details>
+  <summary>{{ label }}</summary>
+  <pre><code>{{ snippets[key] }}</code></pre>
+</details>
+{% endfor %}
+</section>
+{% else %}
+<p>You can view this project's CI connections, but only Administrators
+   and Test Managers assigned to this project may manage them.</p>
+{% endif %}

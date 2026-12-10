@@ -199,26 +199,27 @@
       {% endif %}
     </section>
     {% endif %}
-    <form method="post" action="{{ url_for('portal.save_report_definition') }}" class="inline-form">
+    <form method="post" action="{{ url_for('portal.save_report_definition') }}" class="filter-bar save-report-form">
       {{ plain_form.csrf_token }}
       <input type="hidden" name="config_json" value="{{ definition_config_json }}">
-      <label for="definition_name">Save current report as</label>
-      <input type="text" id="definition_name" name="definition_name" maxlength="128" required>
-      <input type="text" name="description" maxlength="1000" placeholder="description (optional)">
-      <label for="definition_scope">Visibility</label>
-      <select id="definition_scope" name="scope">
-        <option value="private">Private to me (default)</option>
-        <option value="shared">Shared with all signed-in users</option>
-      </select>
-      <button class="button secondary sm" type="submit">Save report</button>
+      <div class="field"><label for="definition_name">Save current report as</label>
+        <input type="text" id="definition_name" name="definition_name" maxlength="128" required></div>
+      <div class="field"><label for="definition_description">Description (optional)</label>
+        <input type="text" id="definition_description" name="description" maxlength="1000"></div>
+      <div class="field"><label for="definition_scope">Visibility</label>
+        <select id="definition_scope" name="scope">
+          <option value="private">Private</option>
+          <option value="shared">Public</option>
+        </select></div>
+      <div class="form-actions"><button class="button secondary sm" type="submit">Save report</button></div>
     </form>
-    <p class="muted"><small>Shared means authenticated signed-in users only — never anonymous access. The viewer's project scope is evaluated when the report is opened; hidden projects remain hidden.</small></p>
+    <p class="muted"><small>Public means visible to all authenticated signed-in users — never anonymous access. The viewer's project scope is evaluated when the report is opened; hidden projects remain hidden.</small></p>
 
     <h2>My reports</h2>
     {% if my_report_definitions %}
     <table class="data-table"><thead><tr><th>Name</th><th>Type</th><th>Visibility</th><th>Description</th><th>Actions</th></tr></thead><tbody>
       {% for rd in my_report_definitions %}<tr>
-        <td>{{ rd.name }}</td><td>{{ rd.report_type }}</td><td>{{ rd.scope }}</td><td>{{ rd.description }}</td>
+        <td>{{ rd.name }}</td><td>{{ rd.report_type }}</td><td>{{ 'Private' if rd.scope == 'private' else 'Public' }}</td><td>{{ rd.description }}</td>
         <td><a class="button ghost sm" href="{{ url_for('portal.apply_report_definition', definition_id=rd.id) }}">Open</a>
           <a class="button ghost sm" href="{{ url_for('portal.edit_report_definition', definition_id=rd.id) }}">Rename/edit</a>
           <form method="post" action="{{ url_for('portal.duplicate_report_definition', definition_id=rd.id) }}" class="inline">

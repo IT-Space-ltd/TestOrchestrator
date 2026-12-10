@@ -6,6 +6,28 @@
 - Opened the 2.8.2 maintenance line and updated packaged release
   metadata so regression artifacts identify themselves as 2.8.2 rather
   than the published 2.8.1 release.
+- Administration navigation restructured: the former flat settings
+  entries (Health & services, Network & certificates, Database, Users,
+  SSO & authentication, Workers & runtimes, Infrastructure, Credentials,
+  Reconciliation, Backup & restore) are now a nested Settings submenu
+  under Administration with cookie-based open-state persistence, matching
+  the task-oriented Settings hub.
+- Settings hub gained Database and SSO & authentication cards so every
+  2.8.x feature area is reachable from the hub; the KRE card and page
+  were renamed to "Workers & Test Framework Runtimes" reflecting the
+  multi-framework runtime support.
+- Project CI Integrations moved from a standalone page into a proper
+  in-page project tab, consistent with the other project tabs; the
+  standalone URL still works as a deep link and all management actions
+  return to the project tab.
+- Save-report form restyled to the design system: single aligned row
+  with grid layout, consistent control sizing, and the visibility choice
+  reduced to Private/Public labels.
+
+### Fixed
+- Malformed markup in the navigation template that broke the Settings
+  submenu expansion in browsers (unclosed tags inside the workers menu
+  entry corrupted the DOM around the submenu).
 
 ## [2.8.1] — 2026-12-10
 

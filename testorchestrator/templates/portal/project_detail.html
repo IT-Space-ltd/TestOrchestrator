@@ -18,6 +18,7 @@
   <input type="radio" name="ptabs" id="tab-inventory" class="tab-input" {% if request.args.get("tab")=="inventory" %}checked{% endif %}>
   <input type="radio" name="ptabs" id="tab-bindings" class="tab-input" {% if request.args.get("tab")=="bindings" %}checked{% endif %}>
   <input type="radio" name="ptabs" id="tab-storage" class="tab-input" {% if request.args.get("tab")=="storage" %}checked{% endif %}>
+  <input type="radio" name="ptabs" id="tab-ci" class="tab-input" aria-label="CI Integrations tab" {% if request.args.get("tab")=="ci" %}checked{% endif %}>
   {% if current_user.role.value == "admin" %}
   <input type="radio" name="ptabs" id="tab-access" class="tab-input" aria-label="Access tab" {% if request.args.get("tab")=="access" %}checked{% endif %}>
   {% endif %}
@@ -36,8 +37,7 @@
     {% if current_user.role.value == "admin" %}
     <label for="tab-access">Access</label>
     {% endif %}
-    <a class="tsub"
-       href="{{ url_for('portal.ci_integrations', project_id=project.id) }}">CI Integrations</a>
+    <label for="tab-ci">CI Integrations</label>
   </nav>
 
 <!-- ============ PLANS ============ -->
@@ -1392,6 +1392,11 @@
   Source changes, snapshots, environment exports, and raw
   sensitive API traffic are excluded by default. Publication status
   is shown per execution, separately from durable storage.</p>
+</section>
+
+<section class="tab-panel card" id="panel-ci">
+  <h2>CI Integrations</h2>
+  {% include "portal/_project_ci_body.html" %}
 </section>
 
 </div>

@@ -602,6 +602,10 @@ a { color: var(--accent); }
 .pagination .button { padding: 0.3rem 0.7rem; }
 .field small { display: block; color: var(--muted); margin-top: 0.2rem; font-weight: 400; }
 .form-actions { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.5rem; }
+/* Compact horizontal forms (e.g. save-report row): button aligns with
+ * the input row, no extra top margin. */
+.filter-bar .form-actions { margin-top: 0; }
+
 .form-actions .button { height: 2.2rem; }
 details.example-block { margin: 0.5rem 0; }
 pre.example {
@@ -687,6 +691,10 @@ pre.example {
 .nav-sub-list { list-style: none; margin: 0; padding: 0; }
 .nav-sub-list a { padding-left: 2.4rem; display: block; }
 .nav-sub:not([open]) .nav-sub-list { display: none; }
+/* Nested Settings submenu: summary aligns with sibling links, its
+ * items indent one step further. */
+.nav-sub-nested > summary { padding-left: 2.4rem; font-weight: 400; }
+.nav-sub-list-deep a { padding-left: 3.2rem; }
 
 
 /* --- project-page tabs --- */
@@ -700,6 +708,7 @@ pre.example {
                  text-decoration: none; }
 .tab-bar label:hover, .tab-bar a.tsub:hover { color: #dfe7ee; }
 #tab-analytics:checked ~ .tab-bar a.tsub-analytics,
+#tab-ci:checked ~ .tab-bar label[for=tab-ci],
 #tab-bindings:checked ~ .tab-bar label[for=tab-bindings],
 #tab-storage:checked ~ .tab-bar label[for=tab-storage],
 #tab-access:checked ~ .tab-bar label[for=tab-access],
@@ -711,6 +720,7 @@ pre.example {
   { color: #eef3f7; border-color: #334; background: #1c2630; }
 .tab-panel { display: none; }
 #tab-analytics:checked ~ #panel-analytics,
+#tab-ci:checked ~ #panel-ci,
 #tab-bindings:checked ~ #panel-bindings,
 #tab-storage:checked ~ #panel-storage,
 #tab-access:checked ~ #panel-access,
@@ -1703,4 +1713,17 @@ details.adv-card ul { margin-top: .6rem; }
 .content-wide {
   min-width: 0;
   overflow-x: auto;
+}
+
+/* Save-report form: compact single-row variant of the filter-bar grid.
+   Must come after the generic .filter-bar rules so equal-specificity
+   overrides resolve in its favour. */
+.save-report-form {
+  grid-template-columns: minmax(10rem, 15rem) minmax(12rem, 22rem) max-content max-content;
+  align-items: end;
+}
+.save-report-form .form-actions { grid-column: auto; margin-top: 0; }
+@media (max-width: 60rem) {
+  .save-report-form { grid-template-columns: 1fr; }
+  .save-report-form .form-actions { grid-column: 1 / -1; }
 }

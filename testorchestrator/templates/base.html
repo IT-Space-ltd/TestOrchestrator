@@ -29,19 +29,26 @@
           <details class="nav-sub" data-nav-admin{% if request.cookies.get('to_admin_nav_open') == '1' %} open{% endif %}>
             <summary>Administration</summary>
             <ul class="nav-sub-list">
-              <li><a href="{{ url_for('system.settings_home') }}">Settings</a></li>
-              <li><a href="{{ url_for('system.system_health') }}">Health &amp; services</a></li>
-              <li><a href="{{ url_for('system.network') }}">Network &amp; certificates</a></li>
-              <li><a href="{{ url_for('system.database_status') }}">Database</a></li>
-              <li><a href="{{ url_for('system.users') }}">Users</a></li>
-              <li><a href="{{ url_for('sso_admin.providers') }}">SSO &amp; authentication</a></li>
-              <li><a href="{{ url_for('system.infrastructure') }}">Workers &amp; runtimes</a></li>
-              <li><a href="{{ url_for('system.integrations_page') }}">Infrastructure</a></li>
-              <li><a href="{{ url_for('system.secrets') }}">Credentials</a></li>
-              <li><a href="{{ url_for('portal.reconciliation') }}">Reconciliation</a></li>
+              <li>
+                <details class="nav-sub nav-sub-nested" data-nav-settings{% if request.cookies.get('to_settings_nav_open') == '1' %} open{% endif %}>
+                  <summary>Settings</summary>
+                  <ul class="nav-sub-list nav-sub-list-deep">
+                    <li><a href="{{ url_for('system.settings_home') }}">Overview</a></li>
+                    <li><a href="{{ url_for('system.system_health') }}">Health &amp; services</a></li>
+                    <li><a href="{{ url_for('system.network') }}">Network &amp; certificates</a></li>
+                    <li><a href="{{ url_for('system.database_status') }}">Database</a></li>
+                    <li><a href="{{ url_for('system.users') }}">Users</a></li>
+                    <li><a href="{{ url_for('sso_admin.providers') }}">SSO &amp; authentication</a></li>
+                    <li><a href="{{ url_for('system.infrastructure') }}">Workers &amp; runtimes</a></li>
+                    <li><a href="{{ url_for('system.integrations_page') }}">Infrastructure</a></li>
+                    <li><a href="{{ url_for('system.secrets') }}">Credentials</a></li>
+                    <li><a href="{{ url_for('portal.reconciliation') }}">Reconciliation</a></li>
+                    <li><a href="{{ url_for('system.backup_page') }}">Backup &amp; restore</a></li>
+                  </ul>
+                </details>
+              </li>
               <li><a href="{{ url_for('main.audit') }}">Audit</a></li>
               <li><a href="{{ url_for('system.operational_logs') }}">Operational Logs</a></li>
-              <li><a href="{{ url_for('system.backup_page') }}">Backup &amp; restore</a></li>
               <li><a href="{{ url_for('main.notices') }}">Third-party notices &amp; licences</a></li>
               <li><a href="{{ url_for('main.changelog') }}">Changelog</a></li>
               <li><a href="{{ url_for('system.licence_admin') }}">Licence</a></li>
