@@ -105,6 +105,16 @@
   semantics.
 
 ### Fixed
+- Corrected execution producer-framework attribution: executions created
+  for framework-project items and native collection operations now record
+  their actual framework (pytest, robot, cypress, and so on) in the
+  execution `framework` column instead of the legacy static `katalon`
+  default. The column feeds webhook `framework` payload fields, the
+  execution-history framework filter and filter choices, and the gate
+  that restricts Katalon premature-termination log scanning to genuine
+  KRE runs — all of which misattributed non-KRE executions before.
+  KRE suite and repository-targeted executions are unchanged, and
+  regression coverage now pins suite/item/collection attribution.
 - Corrected Windows GoogleTest execution in monorepo framework projects:
   the staged Python run driver is now referenced relative to the framework
   project working directory instead of being invoked as if it were inside

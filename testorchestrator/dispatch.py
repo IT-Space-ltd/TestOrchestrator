@@ -717,8 +717,25 @@ def create_execution(username: str, suite: Suite | None = None,  # NOSONAR — s
     from . import deploy_info
     snapshot["deployed_rev"] = deploy_info.deployed_revision()
     snapshot.update(extra_snapshot or {})
+    # Producer-framework attribution: framework-project items stamp
+    # their own framework; native collection ops derive it from their
+    # framework project; KRE suite/repository-targeted runs keep the
+    # legacy 'katalon' producer. The column feeds webhook payloads,
+    # execution-history framework filtering, and the KRE termination
+    # scan gate — the static default misattributed every non-KRE run.
+    framework = ""
+    if source_item is not None:
+        framework = (source_item.framework or "")[:32]
+    if not framework and rc0.get("native_collect") and rc0.get("fp_id"):
+        from .execution import FrameworkProject
+        fp_row = db.session.get(FrameworkProject, rc0.get("fp_id"))
+        if fp_row is not None:
+            framework = (fp_row.framework or "")[:32]
+    if not framework:
+        framework = "katalon"
     execution = Execution(
         project_id=project_id,
+        framework=framework,
         suite_id=suite.id if suite else None,
         release_id=release_id or None,
         source_item_id=source_item.id if source_item else None,

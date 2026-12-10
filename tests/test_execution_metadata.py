@@ -56,3 +56,55 @@ def test_source_sha_matches_staged_content(tmp_path):
     (src / "case.krec").write_text("recorded content")
     staged = prepare_workspace(src, tmp_path / "work", sha="deadbeef")
     assert (staged / "case.krec").read_text() == "recorded content"
+
+
+def test_framework_attribution_suite_is_katalon(app):
+    """KRE suite-targeted runs keep the legacy 'katalon' producer."""
+    with app.app_context():
+        b, s = _mk()
+        ex = dispatch.create_execution("u", suite=s, binding=b)
+        assert ex.framework == "katalon"
+
+
+def test_framework_attribution_framework_item(app):
+    """Framework-project items stamp their own framework — webhook
+    payloads, history filtering and the KRE termination gate all read
+    this column; the static default misattributed non-KRE runs."""
+    with app.app_context():
+        b, s = _mk()
+        from testorchestrator.execution import (DiscoveredItem,
+                                                FrameworkProject)
+        fp = FrameworkProject(id="fp1", binding_id=b.id, project_id="p1",
+                              name="pytest-proj", framework="pytest",
+                              discovery_status="ok")
+        db.session.add(fp)
+        db.session.flush()
+        di = DiscoveredItem(id="di1", project_id="p1", binding_id=b.id,
+                            kind="suite", path="test_smoke.py",
+                            name="smoke", sha="s", order_idx=0,
+                            framework="pytest",
+                            framework_project_id=fp.id)
+        db.session.add(di)
+        db.session.commit()
+        ex = dispatch.create_execution(
+            "u", binding=b, run_config={},
+            source_item=db.session.get(DiscoveredItem, "di1"))
+        assert ex.framework == "pytest"
+
+
+def test_framework_attribution_native_collection(app):
+    """Native collection ops derive the framework from their framework
+    project — they carry no source item."""
+    with app.app_context():
+        b, s = _mk()
+        from testorchestrator.execution import FrameworkProject
+        fp = FrameworkProject(id="fp2", binding_id=b.id, project_id="p1",
+                              name="robot-proj", framework="robot",
+                              discovery_status="ok")
+        db.session.add(fp)
+        db.session.commit()
+        ex = dispatch.create_execution(
+            "u", binding=b,
+            run_config={"native_collect": True, "fp_id": "fp2",
+                        "collect_roots": ["."]})
+        assert ex.framework == "robot"
