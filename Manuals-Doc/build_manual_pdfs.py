@@ -96,7 +96,7 @@ def add_pdf_outlines(pdf: Path, md_path: Path):
 
 def build(repo: Path, outdir: Path):
     outdir.mkdir(parents=True, exist_ok=True)
-    jobs=[('User-Manual.md','TestOrchestrator-2.8.0-User-Manual.pdf','TestOrchestrator 2.8.0 — User Manual'),('Admin-Manual.md','TestOrchestrator-2.8.0-Admin-Manual.pdf','TestOrchestrator 2.8.0 — Administrator Manual')]
+    jobs=[('User-Manual.md','TestOrchestrator-2.8.1-User-Manual.pdf','TestOrchestrator 2.8.1 — User Manual'),('Admin-Manual.md','TestOrchestrator-2.8.1-Admin-Manual.pdf','TestOrchestrator 2.8.1 — Administrator Manual')]
     results=[]
     for srcname,pdfname,title in jobs:
         src=repo/'Manuals-Doc'/srcname
