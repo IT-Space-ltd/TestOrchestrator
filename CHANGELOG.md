@@ -112,6 +112,18 @@
   `gtest/` failed before the test binary started with
   `.to_gtest_run.py` not found; regression coverage now pins the
   `../.to_gtest_run.py` source-root reference.
+- Corrected cross-platform Node toolchain path derivation for agentless
+  SSH: the configured `npx` sibling `node`/`npm` paths now use the target
+  platform's path syntax rather than the controller's. Previously a Windows
+  controller dispatching to a POSIX SSH runner rewrote
+  `/home/.../bin/npm` with backslashes, so Playwright/Cypress/Jest dependency
+  preparation never started remotely; regression coverage pins both POSIX
+  and Windows target shapes.
+- Corrected the KRE browser token for Chromium Edge: selecting Edge now
+  emits KRE's documented current-browser value `Edge Chromium` instead of
+  the legacy `Edge` token, which current KRE rejects before execution. The
+  legacy identifier remains explicitly Windows-only, and regression coverage
+  pins the emitted command-line token.
 - Corrected native framework collection across monorepo and agentless-SSH
   layouts: Node native collection now executes the collector with the node
   binary sibling of the configured npx (while dependency preparation uses

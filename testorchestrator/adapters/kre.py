@@ -55,11 +55,11 @@ SUPPORTED_BROWSERS = {
     "chrome_headless": {"label": "Chrome (headless)", "platforms": None},
     "firefox":         {"label": "Firefox",           "platforms": None},
     "firefox_headless": {"label": "Firefox (headless)", "platforms": None},
-    # Edge Chromium (Chromium-based) ships Linux drivers per Katalon 8.x
-    # notes — NOT the discontinued legacy Edge, which was Windows-only.
-    # "edge_legacy" stays Windows-only; plain "edge" means Chromium.
-    "edge":            {"label": "Edge",              "platforms": None},
-    "edge_legacy":     {"label": "Edge (legacy)",     "platforms": ("windows",)},
+    # KRE's command-line token for Chromium Edge is exactly "Edge
+    # Chromium" (no parentheses). Plain "Edge" denotes the discontinued
+    # legacy Edge line and is rejected by current KRE installations.
+    "edge":            {"label": "Edge Chromium",     "platforms": None},
+    "edge_legacy":     {"label": "Edge",              "platforms": ("windows",)},
     "safari":          {"label": "Safari",            "platforms": ("darwin", "macos")},
 }
 

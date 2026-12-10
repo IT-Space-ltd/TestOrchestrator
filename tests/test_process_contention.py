@@ -412,6 +412,12 @@ def test_browser_validation_and_remote_override(app, tmp_path):
     assert not ok                      # platform-incompatible
     ok, v = kre.validate_browser("Netscape", "linux/amd64")
     assert not ok                      # unknown value, never guessed
+    ok, v = kre.validate_browser("edge", "windows-x86_64")
+    assert ok
+    assert v == "Edge Chromium"        # exact current-KRE token
+    args = kre.build_args("/x", "/p", "/s", "/r", browser="Edge Chromium")
+    assert "-browserType=Edge Chromium" in args
+    assert "-browserType=Edge" not in args
     args = kre.build_args("/x", "/p", "/s", "/r", browser="Firefox")
     assert "-browserType=Firefox" in args
     args = kre.build_args(

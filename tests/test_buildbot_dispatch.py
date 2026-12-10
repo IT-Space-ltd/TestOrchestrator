@@ -1570,6 +1570,22 @@ def test_node_native_collect_uses_configured_toolchain_siblings():
     assert npm == "/opt/tc/bin/npm"
 
 
+def test_node_toolchain_paths_follow_target_platform_not_controller():
+    """A Windows controller targeting POSIX SSH must not rewrite the
+    configured POSIX npx sibling path with backslashes (matrix wave:
+    npm ci never started remotely). Windows targets keep ntpath shape."""
+    rt = RuntimeConnection(
+        name="node-rt", executable_path="/home/to-target/node24/bin/npx",
+        runtime_kind="jest")
+    node, npm = d._node_npm_paths(rt, False, True)
+    assert node == "/home/to-target/node24/bin/node"
+    assert npm == "/home/to-target/node24/bin/npm"
+    rt.executable_path = r"C:\tools\nodejs24\npx.cmd"
+    node, npm = d._node_npm_paths(rt, True, True)
+    assert node == r"C:\tools\nodejs24\node.exe"
+    assert npm == r"C:\tools\nodejs24\npm.cmd"
+
+
 def test_gtest_windows_driver_rebased_to_project_root(app, monkeypatch,
                                                       tmp_path):
     """Regression: the staged Windows gtest driver lives at the source

@@ -20,7 +20,9 @@ import shutil
 import threading
 import time
 from datetime import timedelta
+import ntpath
 from pathlib import Path
+import posixpath
 from types import SimpleNamespace
 
 from flask import current_app
@@ -3624,17 +3626,19 @@ def _node_npm_paths(runtime: RuntimeConnection, win: bool,
     # preparation must still use the configured toolchain's npm.
     configured = runtime.executable_path or (
         "npx.cmd" if win else "npx")
+    # The path flavour belongs to the TARGET, not the controller OS.
+    # A Windows controller dispatching to a POSIX SSH runner must keep
+    # ``/home/.../npx`` POSIX-shaped; pathlib.Path would otherwise emit
+    # backslashes and the remote dependency-prepare step cannot start.
+    pathmod = ntpath if win else posixpath
+    parent = pathmod.dirname(configured)
     if native_collect:
         node_name = "node.exe" if win else "node"
-        npx_path = str(Path(configured).with_name(node_name)) \
-            if Path(configured).parent != Path(".") else node_name
+        npx_path = pathmod.join(parent, node_name) if parent else node_name
     else:
         npx_path = configured
     npm_name = "npm.cmd" if win else "npm"
-    if Path(configured).parent != Path("."):
-        npm = str(Path(configured).with_name(npm_name))
-    else:
-        npm = npm_name
+    npm = pathmod.join(parent, npm_name) if parent else npm_name
     return npx_path, npm
 
 
