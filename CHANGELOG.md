@@ -115,6 +115,17 @@
   validated as numeric configuration (not a secret), editable in the
   runtime UI, covered by a database migration, and empty by default so
   existing user-assigned licenses keep the previous invocation.
+- Corrected result normalization for Katalon test-suite collections.
+  KRE writes the same member-suite execution both into the collection
+  aggregate JUnit report and into the member-suite detail report; those
+  files are separate artifacts but not separate test executions. Live
+  ingestion now parses suite identity metadata and removes only exact
+  aggregate/detail duplicates when suite id/name, timestamp, host, test
+  occurrence, status, duration, and message all match. Timestamp-less
+  shard/unit reports remain distinct, and divergent rows are preserved
+  rather than allowing deduplication to hide a failure. This prevents
+  collection executions and reporting metrics from double-counting
+  Katalon test cases while retaining complete evidence artifacts.
 - Made the release build hermetic against upstream pip bootstrap
   republication: `bootstrap.pypa.io/get-pip.py` is a moving target that
   PyPA regenerates on every pip release, so the pinned download in

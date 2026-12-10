@@ -2919,6 +2919,48 @@ def _append_parsed_cases(cases, parsed, source_rel: str) -> None:
         cases.append((case, per_file[key], parsed, source_rel))
 
 
+def _suite_evidence_key(case):
+    """Stable producer identity for one suite execution, or None when
+    the report does not carry enough evidence to dedup safely."""
+    suite = case.suite_id or case.suite_name
+    if not suite or not case.suite_timestamp:
+        return None
+    return (suite, case.suite_timestamp, case.suite_hostname)
+
+
+def _dedup_replayed_suite_cases(cases):
+    """Remove aggregate/detail duplicates of the same suite execution.
+
+    Katalon suite collections write both a collection-level JUnit file
+    and member-suite JUnit files. Those are distinct artifacts, but the
+    testcase rows inside them can describe the *same* suite execution
+    (same suite id/name, timestamp and host). Counting both inflates
+    collection results. Timestamp-less shard/unit reports have no such
+    identity and stay distinct; divergent rows also stay distinct so a
+    failure is never hidden by dedup.
+    """
+    out = []
+    per_report_occurrence = {}
+    seen = {}
+    for case, occurrence, parsed, source_rel in cases:
+        suite_key = _suite_evidence_key(case)
+        if suite_key is None:
+            out.append((case, occurrence, parsed, source_rel))
+            continue
+        occurrence_key = (source_rel, suite_key, case.classname,
+                          case.name, case.iteration)
+        logical_occurrence = per_report_occurrence.get(occurrence_key, 0) + 1
+        per_report_occurrence[occurrence_key] = logical_occurrence
+        evidence_key = (suite_key, case.classname, case.name,
+                        case.iteration, logical_occurrence)
+        content = (case.status, case.duration_s, case.message)
+        if evidence_key in seen and seen[evidence_key] == content:
+            continue
+        seen.setdefault(evidence_key, content)
+        out.append((case, occurrence, parsed, source_rel))
+    return out
+
+
 def _parse_artifact_set(ex: Execution, artifacts, seen_hash, parser,
                         cases, unparsable, parsed_docs,
                         enforce_cap: bool, skip_not_junit: bool) -> None:
@@ -3156,6 +3198,7 @@ def _normalize(ex: Execution) -> None:
     # survived a kill cannot prove the untested remainder passed.
     completed = (ex.exit_status == 0) or any(
         c.status in ("failed", "error") for c, _, _, _ in cases)
+    cases = _dedup_replayed_suite_cases(cases)
     result_conflicts = _insert_case_results(ex, cases)
     conflicted_results = _record_result_conflicts(ex, result_conflicts)
     ex.outcome = _base_normalized_outcome(ex, cases, completed)

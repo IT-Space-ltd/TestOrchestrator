@@ -35,6 +35,15 @@ class ParsedCase:
     message: str
     iteration: int = 0
     attempt: int = 1
+    # Producer suite identity for the testcase's enclosing <testsuite>.
+    # Katalon collection runs emit the same suite execution both in the
+    # collection aggregate and in the member-suite detail report; these
+    # fields let normalization recognise that duplication without
+    # collapsing timestamp-less shard/unit reports.
+    suite_id: str = ""
+    suite_name: str = ""
+    suite_timestamp: str = ""
+    suite_hostname: str = ""
 
 
 @dataclass
@@ -82,7 +91,7 @@ def _add_suite_totals(run, suite):
             run.partial = True
 
 
-def _parsed_junit_case(case, run):
+def _parsed_junit_case(case, run, suite=None):
     status, message = _case_status(case)
     try:
         duration = float(case.get("time", "0") or 0)
@@ -90,10 +99,16 @@ def _parsed_junit_case(case, run):
         duration, run.partial = 0.0, True
     # Data-driven rows / retries can repeat the same name — attempt
     # numbering follows document order, not identity guessing.
-    return ParsedCase(
+    parsed = ParsedCase(
         name=case.get("name", "") or "<unnamed>",
         classname=case.get("classname", "") or "",
         status=status, duration_s=duration, message=message)
+    if suite is not None:
+        parsed.suite_id = suite.get("id", "") or ""
+        parsed.suite_name = suite.get("name", "") or ""
+        parsed.suite_timestamp = suite.get("timestamp", "") or ""
+        parsed.suite_hostname = suite.get("hostname", "") or ""
+    return parsed
 
 
 def parse_junit(path: Path) -> ParsedRun:
@@ -121,7 +136,7 @@ def parse_junit(path: Path) -> ParsedRun:
         })
         _add_suite_totals(run, suite)
         for case in suite.iter("testcase"):
-            run.cases.append(_parsed_junit_case(case, run))
+            run.cases.append(_parsed_junit_case(case, run, suite))
 
     if run.producer_tests and run.producer_tests != len(run.cases):
         run.discrepant = True

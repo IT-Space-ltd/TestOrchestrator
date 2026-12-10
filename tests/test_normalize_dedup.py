@@ -512,3 +512,96 @@ def test_katalon_complete_pass_without_engine_termination_stays_pass(
         db.session.commit()
         db.session.refresh(ex)
         assert ex.outcome == Outcome.PASSED
+
+
+KRE_DETAIL = """<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="TS1" id="Test Suites/TS1" timestamp="2026-12-10T11:52:18.817Z" hostname="host-a" tests="2" failures="0" skipped="0">
+  <testcase classname="Test Cases/TC1" name="Test Cases/TC1" time="0.1"/>
+  <testcase classname="Test Cases/TC2" name="Test Cases/TC2" time="0.2"/>
+</testsuite>
+"""
+
+KRE_COLLECTION_AGGREGATE = """<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="TSC1" tests="2" failures="0" errors="0">
+  <testsuite name="TS1" id="Test Suites/TS1" timestamp="2026-12-10T11:52:18.817Z" hostname="host-a" tests="2" failures="0" skipped="0">
+    <testcase classname="Test Cases/TC1" name="Test Cases/TC1" time="0.1"/>
+    <testcase classname="Test Cases/TC2" name="Test Cases/TC2" time="0.2"/>
+  </testsuite>
+</testsuites>
+"""
+
+
+def test_kre_collection_aggregate_detail_duplicates_count_once(tmp_path, app):
+    """A Katalon collection emits the same member-suite execution in
+    both the collection aggregate and detail report. Those are separate
+    artifacts but not separate test executions — results must not
+    double-count when suite id+timestamp+host and case content match."""
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        ex.exit_status = 0
+        _junit_artifact(
+            ex, "20261210/TS1/20261210/JUnit_Report.xml",
+            _write(rd, "20261210/TS1/20261210/JUnit_Report.xml",
+                   KRE_DETAIL))
+        _junit_artifact(
+            ex, "20261210/TSC1/20261210/JUnit_Report.xml",
+            _write(rd, "20261210/TSC1/20261210/JUnit_Report.xml",
+                   KRE_COLLECTION_AGGREGATE))
+        db.session.commit()
+        d._normalize(ex)
+        db.session.commit()
+        from testorchestrator.execution import TestResult
+        rows = TestResult.query.filter_by(execution_id=ex.id).all()
+        assert len(rows) == 2
+        assert {r.source_rel for r in rows} == {
+            "20261210/TS1/20261210/JUnit_Report.xml"}
+        assert ex.outcome == Outcome.PASSED
+
+
+def test_kre_collection_different_timestamp_stays_distinct(tmp_path, app):
+    """Suite identity without the same execution timestamp is a rerun,
+    not aggregate/detail duplication — both rows must remain."""
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        ex.exit_status = 0
+        other_ts = KRE_DETAIL.replace(
+            "2026-12-10T11:52:18.817Z", "2026-12-10T11:52:19.817Z")
+        _junit_artifact(ex, "Reports/detail.xml",
+                        _write(rd, "Reports/detail.xml", KRE_DETAIL))
+        _junit_artifact(ex, "Reports/rerun.xml",
+                        _write(rd, "Reports/rerun.xml", other_ts))
+        db.session.commit()
+        d._normalize(ex)
+        db.session.commit()
+        from testorchestrator.execution import TestResult
+        assert TestResult.query.filter_by(execution_id=ex.id).count() == 4
+
+
+def test_kre_collection_divergent_duplicate_content_not_hidden(tmp_path, app):
+    """If aggregate/detail rows disagree they are not 'duplicates':
+    keep both rather than hiding a failure behind a passing copy."""
+    with app.app_context():
+        ex, rd = _mk_execution(tmp_path)
+        ex.exit_status = 0
+        divergent = KRE_COLLECTION_AGGREGATE.replace(
+            '<testcase classname="Test Cases/TC1" name="Test Cases/TC1" time="0.1"/>',
+            '<testcase classname="Test Cases/TC1" name="Test Cases/TC1" time="0.1"><failure message="boom">x</failure></testcase>')
+        _junit_artifact(
+            ex, "20261210/TS1/20261210/JUnit_Report.xml",
+            _write(rd, "20261210/TS1/20261210/JUnit_Report.xml",
+                   KRE_DETAIL))
+        _junit_artifact(
+            ex, "20261210/TSC1/20261210/JUnit_Report.xml",
+            _write(rd, "20261210/TSC1/20261210/JUnit_Report.xml",
+                   divergent))
+        db.session.commit()
+        d._normalize(ex)
+        db.session.commit()
+        from testorchestrator.execution import TestResult
+        rows = TestResult.query.filter_by(execution_id=ex.id).all()
+        # The passing TC2 copy still dedups; both conflicting TC1 rows
+        # remain, so the failure is visible rather than hidden.
+        assert len(rows) == 3
+        assert sorted(r.status.value for r in rows
+                      if r.case_name == "Test Cases/TC1") == ["failed", "passed"]
+        assert ex.outcome == Outcome.FAILED
