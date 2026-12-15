@@ -1,0 +1,39 @@
+# Delta 1 implementation tracker
+
+Source: `docs/tm/TestManagement_Specification_Delta_1.md` (2026-12-15).
+Every item Must for the first release. Status legend: ☐ open ◐ partial ☑ done.
+
+| # | Item | Scope sizing | Status | Notes |
+|---|---|---|---|---|
+| D1 | Copy between projects (CPY-01..87: wizard, preview, origin refs, dependency matching, atomicity, copy reports, background jobs, audit) | XL — largest single feature | ☐ | engine first, then per-object types |
+| D2 | Milestones on plans (MIL states reached/on-track/at-risk/missed) | M | ☐ | |
+| D3 | Priority = importance × urgency, project option | M | ☐ | depends D4 |
+| D4 | Project options (per-project feature switches) | M | ☐ | foundation for D3/D5 |
+| D5 | Plan-level access + "assigned entries only" visibility | M | ☐ | matrix rows exist in §4 |
+| D6 | Test environment inventory | M | ☐ | execution references it |
+| D7 | Custom field enhancements (validation, visibility flags) | S | ☐ | extends commit 59286cc5 |
+| D8 | Requirement specifications, status rules, relations (REQ-11/12) | L | ☐ | changes req model — belongs-to-specification |
+| D9 | Case additions (postconditions, suite details+attachments, search criteria) | S | ☐ | |
+| D10 | Execution view additions (filters, counters, latest, printing) | M | ☐ | |
+| D11 | Reports additions | M | ☐ | |
+| D12 | Document generation + output formats (header/footer, confidentiality) | L | ☐ | REP-20 formats Must |
+| D13 | Builds active/inactive flag | S | ☐ | good first slice |
+| D14 | Time summaries (estimated vs actual) | S | ☐ | data exists already |
+| D15 | Rich text: Markdown with preview (decided) | M | ☐ | decision recorded |
+| D16 | Plan copy extended within project | M | ☐ | folds into D1 engine |
+| D17 | Permission matrix/data model/settings/acceptance delta | — | ☐ | rows added per item |
+| D19 | Attachment storage on existing destinations incl. S3, migration job, checksums, resumable (STO-*) | XL | ☐ | depends attachments area itself |
+| D20 | UI alignment with TO look & feel: two-pane spec tree, execution run panel, project headers/tabs, no missing classes, no inline handlers, keyboard flows, acceptance tests UIX-23/24 | XL | ☐ | includes automated template-lint acceptance |
+
+## Sequencing rationale (proposed)
+
+1. **Small, independent**: D13 build flag → D9 case postconditions/suite details → D14 time summaries → D7 CF enhancements.
+2. **Foundations**: D4 project options (gates D3/D5) → D2 milestones → D3 priority → D5 plan access → D6 inventory.
+3. **D1 copy engine** — after attachments exist (CPY-44) — largest single block.
+4. **Attachments baseline** (main spec §7.12) must precede D19 and D1-complete.
+5. **D8 requirement specifications** — model change, do before heavy copy work touches requirements.
+6. **D10/D11/D12** reporting wave after execution data stabilises.
+7. **D20 UI overhaul** continuous, with the template-lint acceptance tests (UIX-23) added early so violations cannot creep in.
+8. **D19 storage** after attachments; migration job last.
+
+Acceptance criteria §6.2 (31 items) are the release gate — including UI screenshot sets per role/theme and keyboard-operability checks.
