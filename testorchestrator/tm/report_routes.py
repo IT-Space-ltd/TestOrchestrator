@@ -23,6 +23,8 @@ REPORTS = {
     "failed_blocked": "REP-03 Failed / blocked cases",
     "not_run": "REP-04 Not run cases",
     "build_comparison": "REP-05 Build comparison",
+    "req_coverage": "REP-06 Requirements coverage",
+    "traceability": "REP-07 Traceability matrix",
     "platform_matrix": "REP-08 Platform matrix",
     "execution_history": "REP-10 Execution history",
 }
@@ -129,6 +131,47 @@ def compute_report(project, plan, kind, args):
                           r["version"].title if r["version"] else "",
                           r["a"], r["b"], "yes" if r["regression"] else ""]
                          for r in rows]}
+    if kind in ("req_coverage", "traceability"):
+        from .models import TMReqCaseLink, TMRequirement
+        from .req_routes import coverage_for_project
+        rows, counts = coverage_for_project(project, plan)
+        if kind == "req_coverage":
+            out_rows = []
+            for r in rows:
+                latest = "not run"
+                stats = list(r["results"].values())
+                if stats:
+                    # worst result wins for the requirement rollup
+                    for cand in ("failed", "blocked", "not run", "skipped",
+                                 "passed"):
+                        if cand in stats:
+                            latest = cand
+                            break
+                out_rows.append({
+                    "req": r["req"], "version": r["version"],
+                    "cases": r["cases"], "bucket": r["bucket"],
+                    "latest": latest})
+            return {"cov_rows": out_rows, "counts": counts,
+                    "headers": ["identifier", "title", "status",
+                                "coverage", "cases", "latest result"],
+                    "rows": [[r["req"].identifier,
+                              r["version"].title if r["version"] else "",
+                              r["req"].status.value, r["bucket"],
+                              len(r["cases"]), r["latest"]]
+                             for r in out_rows]}
+        # traceability matrix: requirements x cases with result flags
+        matrix = []
+        for r in rows:
+            matrix.append({
+                "req": r["req"], "version": r["version"],
+                "cells": [{"case": c,
+                           "result": r["results"].get(c.id, "not run")}
+                          for c in r["cases"]]})
+        return {"matrix": matrix,
+                "headers": ["requirement", "case", "result"],
+                "rows": [[m["req"].identifier, c["case"].identifier,
+                          c["result"]]
+                         for m in matrix for c in m["cells"]]}
     if kind == "platform_matrix":
         matrix = []
         for r in entries:

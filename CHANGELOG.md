@@ -221,6 +221,14 @@
   according to the viewer's role and the case's current status; every
   transition is audited.
 
+- **Coverage reports (spec §7.14 REP-06/07):** requirements coverage
+  and the traceability matrix are now report kinds on the plan reports
+  page, reusing the coverage engine — per-requirement linked cases
+  with worst-result rollup against the selected build, project
+  covered/uncovered/not-testable counts, and the full requirements ×
+  cases matrix with per-case results. Both export to CSV like every
+  other report.
+
 ## [2.8.2] — 2026-12-11
 
 ### Changed
