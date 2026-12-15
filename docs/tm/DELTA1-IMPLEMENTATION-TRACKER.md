@@ -13,7 +13,7 @@ Every item Must for the first release. Status legend: ☐ open ◐ partial ☑ d
 | D6 | Test environment inventory | M | ☐ | execution references it |
 | D7 | Custom field enhancements (validation, visibility flags) | S | ☐ | extends commit 59286cc5 |
 | D8 | Requirement specifications, status rules, relations (REQ-11/12) | L | ☐ | changes req model — belongs-to-specification |
-| D9 | Case additions (postconditions, suite details+attachments, search criteria) | S | ☐ | |
+| D9 | Case additions (postconditions, suite details+attachments, search criteria) | S | ◐ | ATT-01 suite attachments pending attachments area; SRC-03 CF-value + origin filters pending |
 | D10 | Execution view additions (filters, counters, latest, printing) | M | ☐ | |
 | D11 | Reports additions | M | ☐ | |
 | D12 | Document generation + output formats (header/footer, confidentiality) | L | ☐ | REP-20 formats Must |
