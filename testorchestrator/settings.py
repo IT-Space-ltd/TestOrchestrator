@@ -31,6 +31,9 @@ DEFAULTS = {
     # Default workspace for users without a per-user override (WS-03):
     # "to" | "tm" | "last" (last used workspace per user).
     "default_workspace": "to",
+    # TM project short-code format rules (§9) — a regular expression the
+    # code must fully match; embedded in identifiers, never reused.
+    "tm_project_code_pattern": "^[A-Z0-9]{2,10}$",
     # Local access (default https://localhost, HTTPS port 443 omitted in URLs).
     "local_host": "localhost",
     # External/LAN-facing address: disabled until bootstrap completes AND an

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}{{ "Edit" if project else "New" }} project · Test Management{% endblock %}
+{% block content %}
+<h1>{{ "Edit project" if project else "New project" }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+<p class="muted">A Test Management project needs no connection to
+  automation — no Git, no runtimes, no targets. You can always link it
+  later.</p>
+<form method="post" class="form-grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field">
+    <label for="name">Name *</label>
+    <input type="text" id="name" name="name" required maxlength="255"
+           value="{{ project.name if project else '' }}">
+  </div>
+  <div class="field">
+    <label for="code">Short code * <span class="muted">(prefix for identifiers, e.g. SHOP-TC-0007)</span></label>
+    <input type="text" id="code" name="code" required maxlength="16"
+           class="mono" style="text-transform: uppercase"
+           value="{{ project.code if project else '' }}">
+  </div>
+  <div class="field">
+    <label for="description">Description</label>
+    <textarea id="description" name="description" rows="3">{{ project.description if project else '' }}</textarea>
+  </div>
+  <div class="field">
+    <label for="visibility">Visibility</label>
+    <select id="visibility" name="visibility">
+      <option value="private"{% if not project or project.visibility.value == "private" %} selected{% endif %}>Private — members only</option>
+      <option value="internal"{% if project and project.visibility.value == "internal" %} selected{% endif %}>Internal — read-only for all Test Management users</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="start_date">Start date</label>
+    <input type="date" id="start_date" name="start_date"
+           value="{{ project.start_date.isoformat() if project and project.start_date else '' }}">
+  </div>
+  <div class="field">
+    <label for="end_date">End date</label>
+    <input type="date" id="end_date" name="end_date"
+           value="{{ project.end_date.isoformat() if project and project.end_date else '' }}">
+  </div>
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">{{ "Save" if project else "Create project" }}</button>
+    <a class="btn btn-secondary" href="{{ url_for('tm.projects') }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

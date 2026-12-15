@@ -4,11 +4,24 @@
 <h1>Test Management</h1>
 <p class="muted">Manual and hybrid test management: specification trees,
   test plans, builds, executions and coverage.</p>
+{% if not projects %}
 <div class="empty-state">
   <h2>Welcome to your Test Management workspace</h2>
-  <p class="muted">Projects you belong to, your assigned executions and
-    your recent items will appear here. Start by creating a project —
-    no connection to automation is needed.</p>
+  <p class="muted">You are not a member of any project yet. Create your
+    first project — no connection to automation is needed — or ask a
+    Test Manager to add you to one.</p>
   <p><a class="btn btn-primary" href="{{ url_for('tm.projects') }}">Open projects</a></p>
 </div>
+{% else %}
+<h2>My projects</h2>
+<div class="card-grid">
+  {% for p in projects %}
+  <a class="card link-card" href="{{ url_for('tm.project_detail', project_id=p.id) }}">
+    <span class="hub-text">
+      <h2>{{ p.name }} <span class="muted mono">{{ p.code }}</span></h2>
+      <p class="muted">{{ p.status.label }}{% if p.description %} — {{ p.description[:120] }}{% endif %}</p>
+    </span></a>
+  {% endfor %}
+</div>
+{% endif %}
 {% endblock %}

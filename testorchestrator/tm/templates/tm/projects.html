@@ -1,20 +1,41 @@
 {% extends "base.html" %}
 {% block title %}Projects · Test Management{% endblock %}
 {% block content %}
-<h1>Projects</h1>
+<div class="page-head">
+  <h1>Projects</h1>
+  {% if can_create %}
+  <a class="btn btn-primary" href="{{ url_for('tm.project_new') }}">New project</a>
+  {% endif %}
+</div>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
 {% if not projects %}
 <div class="empty-state">
   <p class="muted">No Test Management projects yet. Create your first
-    project to build a specification, plan tests and record results.</p>
+    project to build a specification, plan tests and record results —
+    no automation connection is needed.</p>
 </div>
 {% else %}
 <table class="table">
-  <thead><tr><th>Code</th><th>Name</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th>Code</th><th>Name</th><th>Status</th><th>Visibility</th><th>Owner</th></tr></thead>
   <tbody>
     {% for p in projects %}
-    <tr><td>{{ p.code }}</td><td>{{ p.name }}</td><td>{{ p.status }}</td><td></td></tr>
+    <tr>
+      <td class="mono">{{ p.code }}</td>
+      <td><a href="{{ url_for('tm.project_detail', project_id=p.id) }}">{{ p.name }}</a></td>
+      <td>{{ p.status.label }}</td>
+      <td>{{ "Internal" if p.visibility.value == "internal" else "Private" }}</td>
+      <td class="muted">{{ p.owner }}</td>
+    </tr>
     {% endfor %}
   </tbody>
 </table>
 {% endif %}
+<p class="muted">
+  {% if show_archived %}<a href="{{ url_for('tm.projects') }}">Hide archived</a>
+  {% else %}<a href="{{ url_for('tm.projects', archived=1) }}">Show archived</a>{% endif %}
+</p>
 {% endblock %}

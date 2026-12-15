@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}{{ project.name }} · Test Management{% endblock %}
+{% block content %}
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+<div class="page-head">
+  <h1>{{ project.name }} <span class="muted mono">{{ project.code }}</span></h1>
+  <span class="badge{% if project.status.value == 'active' %} badge-pass{% endif %}">{{ project.status.label }}</span>
+</div>
+{% if project.description %}<p>{{ project.description }}</p>{% endif %}
+<dl class="about-facts">
+  <dt>Visibility</dt><dd>{{ "Internal" if project.visibility.value == "internal" else "Private" }}</dd>
+  <dt>Owner</dt><dd>{{ project.owner or "—" }}</dd>
+  {% if project.start_date %}<dt>Start</dt><dd>{{ project.start_date.isoformat() }}</dd>{% endif %}
+  {% if project.end_date %}<dt>End</dt><dd>{{ project.end_date.isoformat() }}</dd>{% endif %}
+</dl>
+<nav class="tab-bar" aria-label="Project areas">
+  <span class="tab active">Overview</span>
+  <a class="tab" href="{{ url_for('tm.project_members', project_id=project.id) }}">Members</a>
+</nav>
+<section class="card">
+  <h2>Project dashboard</h2>
+  <p class="muted">Specification, plans, builds and executions appear
+    here as the module grows — case counts by status, coverage, latest
+    execution summary and pass-rate trend (PRJ-10).</p>
+</section>
+<section class="card">
+  <h2>Administration</h2>
+  <div class="form-actions">
+    <a class="btn btn-secondary" href="{{ url_for('tm.project_edit', project_id=project.id) }}">Edit project</a>
+    {% if project.status.value == "active" %}
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="status" value="on_hold">
+      <button type="submit" class="btn btn-secondary">Put on hold</button>
+    </form>
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="status" value="closed">
+      <button type="submit" class="btn btn-secondary">Close (read-only)</button>
+    </form>
+    {% endif %}
+    {% if project.status.value == "on_hold" %}
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="status" value="active">
+      <button type="submit" class="btn btn-secondary">Reactivate</button>
+    </form>
+    {% endif %}
+    {% if project.status.value in ("active", "on_hold", "closed") %}
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="status" value="archived">
+      <button type="submit" class="btn btn-secondary">Archive</button>
+    </form>
+    {% endif %}
+    {% if project.status.value == "archived" %}
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="status" value="active">
+      <button type="submit" class="btn btn-secondary">Restore</button>
+    </form>
+    <form method="post" action="{{ url_for('tm.project_delete', project_id=project.id) }}" class="inline-form"
+          onsubmit="return confirm('Deletion is permanent and cannot be undone.');">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="muted" for="confirm_code">Type <span class="mono">{{ project.code }}</span> to delete permanently:
+        <input type="text" id="confirm_code" name="confirm_code" class="mono" autocomplete="off"></label>
+      <button type="submit" class="btn btn-danger">Delete</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

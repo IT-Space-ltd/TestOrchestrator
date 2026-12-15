@@ -1,29 +1,34 @@
-"""Test Management workspace routes — the module's shell.
+"""Test Management workspace routes — projects and membership (§7.1/7.2).
 
-Phase 1 delivers the workspace frame: home, projects list placeholder
-and the workspace identity (WS-05). Functional areas land incrementally
-on top of this shell; every route here is owned by the TM module in the
-registry, so switching the module off blocks them all centrally
-(OFF-02) without per-route checks.
+Every route here is owned by the TM module in the registry, so a
+switched-off module blocks them all centrally (OFF-02); the per-user
+access gate is this blueprint's before_request. Permission checks
+follow the fixed matrix (§12) through tm.permissions — never inline
+role guessing.
 """
 
-from flask import render_template
-from flask_login import login_required
+import re
+from datetime import datetime
 
+from flask import abort, flash, redirect, render_template, request, url_for
+from flask_login import current_user, login_required
+
+from .. import settings as settings_mod
+from ..extensions import db
+from ..models import User, record_audit
 from ..modules import effective_tm_access
 from . import tm_bp
+from .models import (TMProject, TMProjectMember, TMProjectStatus,
+                     TMVisibility)
+from .permissions import can, can_view_project, membership_role_choices
 
 
 def _tm_forbidden(user) -> bool:
-    """Users without Test Management access never see TM pages, even
-    when the module is on (ACC-03)."""
     return not effective_tm_access(user)
 
 
 @tm_bp.before_request
 def _require_tm_access():
-    from flask import abort
-    from flask_login import current_user
     if not current_user.is_authenticated:
         from flask import current_app
         return current_app.login_manager.unauthorized()
@@ -32,14 +37,333 @@ def _require_tm_access():
     return None
 
 
+def _get_project_or_404(project_id) -> TMProject:
+    project = db.session.get(TMProject, project_id)
+    if project is None or not can_view_project(current_user, project):
+        abort(404)  # invisible projects are indistinguishable from missing
+    return project
+
+
+def _code_pattern() -> re.Pattern:
+    fmt = settings_mod.get("tm_project_code_pattern", "^[A-Z0-9]{2,10}$")
+    try:
+        return re.compile(fmt)
+    except re.error:
+        return re.compile(r"^[A-Z0-9]{2,10}$")
+
+
+def _validate_project_form(form) -> list[str]:
+    errors = []
+    name = (form.get("name") or "").strip()
+    code = (form.get("code") or "").strip().upper()
+    if not name:
+        errors.append("Name is required.")
+    if len(name) > 255:
+        errors.append("Name must be at most 255 characters.")
+    if not code:
+        errors.append("Short code is required.")
+    elif not _code_pattern().match(code):
+        errors.append("Short code does not match the configured format "
+                      f"({_code_pattern().pattern}).")
+    start = (form.get("start_date") or "").strip()
+    end = (form.get("end_date") or "").strip()
+    for label, value in (("Start date", start), ("End date", end)):
+        if value:
+            try:
+                datetime.strptime(value, "%Y-%m-%d")
+            except ValueError:
+                errors.append(f"{label} must be YYYY-MM-DD.")
+    return errors
+
+
+# ---------- home ----------
+
+
 @tm_bp.route("/")
 @tm_bp.route("/home")
 @login_required
 def home():
-    return render_template("tm/home.html")
+    """TM home (HOME-01 shell): projects the user belongs to with health
+    indicators. Assigned executions and recent items land with the
+    execution areas."""
+    memberships = TMProjectMember.query.filter_by(
+        user_id=current_user.id).all()
+    projects = []
+    for m in memberships:
+        p = db.session.get(TMProject, m.project_id)
+        if p is not None and p.status != TMProjectStatus.ARCHIVED:
+            projects.append(p)
+    if current_user.is_admin:
+        projects = TMProject.query.filter(
+            TMProject.status != TMProjectStatus.ARCHIVED
+        ).order_by(TMProject.name).all()
+    return render_template("tm/home.html", projects=projects)
+
+
+# ---------- projects ----------
 
 
 @tm_bp.route("/projects")
 @login_required
 def projects():
-    return render_template("tm/projects.html", projects=[])
+    """Projects list (ACC-05): own projects plus internal-visibility
+    projects; archived hidden by default (PRJ-03)."""
+    show_archived = request.args.get("archived") == "1"
+    rows = []
+    for p in TMProject.query.order_by(TMProject.name).all():
+        if not can_view_project(current_user, p):
+            continue
+        if p.status == TMProjectStatus.ARCHIVED and not show_archived:
+            continue
+        rows.append(p)
+    return render_template("tm/projects.html", projects=rows,
+                           show_archived=show_archived,
+                           can_create=can(current_user, None,
+                                          "project.create"))
+
+
+@tm_bp.route("/projects/new", methods=["GET", "POST"])
+@login_required
+def project_new():
+    """PRJ-01: create a TM project directly in the Test Management
+    workspace — no TO project, no automation questions. This is the
+    default path."""
+    if not can(current_user, None, "project.create"):
+        abort(403)
+    if request.method == "POST":
+        errors = _validate_project_form(request.form)
+        name = (request.form.get("name") or "").strip()
+        code = (request.form.get("code") or "").strip().upper()
+        # PRJ-02: name unique among active projects, code unique overall.
+        clash = TMProject.query.filter(
+            TMProject.name == name,
+            TMProject.status.in_([TMProjectStatus.ACTIVE,
+                                  TMProjectStatus.ON_HOLD])).first()
+        if clash:
+            errors.append("A project with this name already exists.")
+        if TMProject.query.filter_by(code=code).first():
+            errors.append("This short code is already in use — codes are "
+                          "never reused because identifiers embed them.")
+        if not errors:
+            vis = (request.form.get("visibility") or "private")
+            project = TMProject(
+                code=code, name=name,
+                description=(request.form.get("description") or "").strip(),
+                visibility=(TMVisibility.INTERNAL if vis == "internal"
+                            else TMVisibility.PRIVATE),
+                owner=current_user.username,
+                created_by=current_user.username,
+            )
+            for field in ("start_date", "end_date"):
+                raw = (request.form.get(field) or "").strip()
+                if raw:
+                    setattr(project, field,
+                            datetime.strptime(raw, "%Y-%m-%d").date())
+            db.session.add(project)
+            db.session.flush()
+            # The creator is the first member with the manager role.
+            db.session.add(TMProjectMember(
+                project_id=project.id, user_id=current_user.id,
+                project_role="test_manager",
+                added_by=current_user.username))
+            db.session.commit()
+            record_audit(current_user.username, "tm.project.created",
+                         f"{project.code} {project.name}")
+            flash(f"Project {project.name} created.", "info")
+            return redirect(url_for("tm.project_detail",
+                                    project_id=project.id))
+        for e in errors:
+            flash(e, "error")
+    return render_template("tm/project_form.html", project=None)
+
+
+@tm_bp.route("/projects/<project_id>")
+@login_required
+def project_detail(project_id):
+    """Project dashboard shell (PRJ-10). Counts fill in as the
+    specification/execution areas land; the structure is final."""
+    project = _get_project_or_404(project_id)
+    return render_template("tm/project_detail.html", project=project)
+
+
+@tm_bp.route("/projects/<project_id>/edit", methods=["GET", "POST"])
+@login_required
+def project_edit(project_id):
+    project = _get_project_or_404(project_id)
+    if not can(current_user, project, "project.edit"):
+        abort(403)
+    if project.is_readonly:
+        flash("Closed and archived projects are read-only — reopen or "
+              "restore them first.", "error")
+        return redirect(url_for("tm.project_detail", project_id=project.id))
+    if request.method == "POST":
+        errors = _validate_project_form(request.form)
+        name = (request.form.get("name") or "").strip()
+        clash = TMProject.query.filter(
+            TMProject.name == name, TMProject.id != project.id,
+            TMProject.status.in_([TMProjectStatus.ACTIVE,
+                                  TMProjectStatus.ON_HOLD])).first()
+        if clash:
+            errors.append("A project with this name already exists.")
+        if not errors:
+            # The code is immutable once identifiers exist — identifiers
+            # embed it (ID-01/PRJ-02).
+            new_code = (request.form.get("code") or "").strip().upper()
+            if new_code != project.code and (project.tc_seq or
+                                             project.req_seq or
+                                             project.plan_seq):
+                flash("The short code cannot change once identifiers "
+                      "exist — they embed it.", "error")
+                return redirect(url_for("tm.project_edit",
+                                        project_id=project.id))
+            if new_code != project.code and TMProject.query.filter_by(
+                    code=new_code).first():
+                errors.append("This short code is already in use.")
+            if not errors:
+                project.code = new_code
+                project.name = name
+                project.description = (
+                    request.form.get("description") or "").strip()
+                vis = (request.form.get("visibility") or "private")
+                project.visibility = (TMVisibility.INTERNAL
+                                      if vis == "internal"
+                                      else TMVisibility.PRIVATE)
+                for field in ("start_date", "end_date"):
+                    raw = (request.form.get(field) or "").strip()
+                    setattr(project, field,
+                            datetime.strptime(raw, "%Y-%m-%d").date()
+                            if raw else None)
+                db.session.commit()
+                record_audit(current_user.username, "tm.project.updated",
+                             project.code)
+                flash("Project saved.", "info")
+                return redirect(url_for("tm.project_detail",
+                                        project_id=project.id))
+        for e in errors:
+            flash(e, "error")
+    return render_template("tm/project_form.html", project=project)
+
+
+@tm_bp.route("/projects/<project_id>/status", methods=["POST"])
+@login_required
+def project_status(project_id):
+    """PRJ-03 lifecycle transitions. Closing makes the project read-only;
+    archiving hides it; both are reversible except deletion (PRJ-09)."""
+    project = _get_project_or_404(project_id)
+    if not can(current_user, project, "project.archive"):
+        abort(403)
+    target = (request.form.get("status") or "").strip()
+    mapping = {"active": TMProjectStatus.ACTIVE,
+               "on_hold": TMProjectStatus.ON_HOLD,
+               "closed": TMProjectStatus.CLOSED,
+               "archived": TMProjectStatus.ARCHIVED}
+    if target not in mapping:
+        abort(400)
+    old = project.status
+    project.status = mapping[target]
+    db.session.commit()
+    record_audit(current_user.username, "tm.project.status",
+                 f"{project.code}: {old.value} -> {target}")
+    flash(f"Project is now {mapping[target].label}.", "info")
+    return redirect(url_for("tm.project_detail", project_id=project.id))
+
+
+@tm_bp.route("/projects/<project_id>/delete", methods=["POST"])
+@login_required
+def project_delete(project_id):
+    """PRJ-09: only archived projects, only administrators, typing the
+    project code to confirm, object counts shown beforehand, audited."""
+    project = _get_project_or_404(project_id)
+    if not can(current_user, project, "project.delete"):
+        abort(403)
+    if project.status != TMProjectStatus.ARCHIVED:
+        flash("Only archived projects can be deleted.", "error")
+        return redirect(url_for("tm.project_detail", project_id=project.id))
+    typed = (request.form.get("confirm_code") or "").strip().upper()
+    if typed != project.code:
+        flash("Type the project code exactly to confirm deletion.", "error")
+        return redirect(url_for("tm.project_detail", project_id=project.id))
+    code, name = project.code, project.name
+    members = len(project.members)
+    db.session.delete(project)
+    db.session.commit()
+    record_audit(current_user.username, "tm.project.deleted",
+                 f"{code} {name} ({members} members removed)")
+    flash(f"Project {name} deleted permanently.", "info")
+    return redirect(url_for("tm.projects"))
+
+
+# ---------- membership (ACC-04) ----------
+
+
+@tm_bp.route("/projects/<project_id>/members", methods=["GET", "POST"])
+@login_required
+def project_members(project_id):
+    """Project membership management. A project owner/Test Manager may
+    manage membership without being a system administrator — but can
+    never touch system-level user fields (ACC-04)."""
+    project = _get_project_or_404(project_id)
+    if not can(current_user, project, "members.manage"):
+        abort(403)
+    if project.is_readonly:
+        flash("Read-only project — membership is frozen.", "error")
+        return redirect(url_for("tm.project_detail", project_id=project.id))
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "add":
+            username = (request.form.get("username") or "").strip()
+            user = User.query.filter_by(username=username).first()
+            if user is None or not user.is_active:
+                flash("No active user with that username.", "error")
+            elif not effective_tm_access(user):
+                flash("That user has no Test Management access — an "
+                      "administrator can grant it on the user record.",
+                      "error")
+            elif TMProjectMember.query.filter_by(
+                    project_id=project.id, user_id=user.id).first():
+                flash("Already a member.", "error")
+            else:
+                role = (request.form.get("project_role") or "").strip()
+                valid_roles = {r for r, _ in membership_role_choices()}
+                db.session.add(TMProjectMember(
+                    project_id=project.id, user_id=user.id,
+                    project_role=role if role in valid_roles else "",
+                    added_by=current_user.username))
+                db.session.commit()
+                record_audit(current_user.username, "tm.member.added",
+                             f"{project.code}: {username}")
+                flash(f"{username} added to the project.", "info")
+        elif action == "remove":
+            member_id = request.form.get("member_id", type=int)
+            row = db.session.get(TMProjectMember, member_id)
+            if row is not None and row.project_id == project.id:
+                uname = db.session.get(User, row.user_id)
+                db.session.delete(row)
+                db.session.commit()
+                record_audit(current_user.username, "tm.member.removed",
+                             f"{project.code}: "
+                             f"{uname.username if uname else row.user_id}")
+                flash("Member removed.", "info")
+        elif action == "role":
+            member_id = request.form.get("member_id", type=int)
+            row = db.session.get(TMProjectMember, member_id)
+            role = (request.form.get("project_role") or "").strip()
+            valid_roles = {r for r, _ in membership_role_choices()}
+            if row is not None and row.project_id == project.id \
+                    and (role in valid_roles or role == ""):
+                row.project_role = role
+                db.session.commit()
+                uname = db.session.get(User, row.user_id)
+                record_audit(current_user.username, "tm.member.role",
+                             f"{project.code}: "
+                             f"{uname.username if uname else row.user_id} "
+                             f"-> {role or 'default'}")
+                flash("Project role updated.", "info")
+        return redirect(url_for("tm.project_members",
+                                project_id=project.id))
+    rows = []
+    for m in project.members:
+        u = db.session.get(User, m.user_id)
+        rows.append({"member": m, "user": u})
+    return render_template("tm/members.html", project=project, rows=rows,
+                           role_choices=membership_role_choices())

@@ -45,6 +45,24 @@
   database engines; authentication, SSO and user lifecycle are
   unchanged.
 
+- **Test Management projects and membership (spec §7.1/§7.2):** TM
+  projects can be created directly in the Test Management workspace
+  without any automation information (PRJ-01) — name, unique short
+  code (format-validated, immutable once identifiers exist),
+  description, visibility, dates and owner. Full lifecycle: Active /
+  On hold / Closed (read-only) / Archived (hidden, restorable), with
+  permanent deletion restricted to administrators on archived projects
+  after typing the project code (PRJ-03/PRJ-09, audited). Project
+  visibility Private (members only) or Internal (read-only for all TM
+  users) is enforced server-side — invisible projects are
+  indistinguishable from missing ones (ACC-05). Membership management
+  with per-project role overrides (ACC-01/04): project owners and Test
+  Managers manage members without system-administrator rights, the
+  fixed permission matrix (§12) is enforced centrally, and human
+  readable identifiers allocate monotonically per project and are never
+  reused (ID-01). TM home lists the user's projects; the project
+  dashboard shell is in place for the specification/execution areas.
+
 ## [2.8.2] — 2026-12-11
 
 ### Changed

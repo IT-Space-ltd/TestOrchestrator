@@ -1,0 +1,87 @@
+"""Test Management permission matrix (spec §12).
+
+Fixed role matrix — there are no custom roles and no permission editor
+in version 1 (ACC-02). The effective role in a project is the
+project-specific membership role when set, else the user's default TM
+role (ACC-01); system Admins always act as full admins. Project
+visibility (ACC-05) gates sight before the matrix gates action:
+private projects are members-only, internal projects are read-only
+visible to any user with Test Management access.
+"""
+
+from ..modules import effective_tm_access, effective_tm_role
+from .models import TMProjectMember, TMVisibility
+
+# capability -> roles allowed (fixed matrix, spec §12). "own" markers
+# are resolved by the caller where ownership matters.
+MATRIX = {
+    "project.create": {"admin", "test_manager"},
+    "project.edit": {"admin", "test_manager"},
+    "project.archive": {"admin", "test_manager"},
+    "project.delete": {"admin"},
+    "members.manage": {"admin", "test_manager"},
+    "spec.edit": {"admin", "test_manager", "test_designer"},
+    "requirements.manage": {"admin", "test_manager", "test_designer"},
+    "keywords.manage": {"admin", "test_manager", "test_designer"},
+    "plans.edit": {"admin", "test_manager"},
+    "assignments.manage": {"admin", "test_manager"},
+    "execute": {"admin", "test_manager", "tester"},
+    "results.correct_own": {"admin", "test_manager", "tester"},
+    "results.correct_others": {"admin", "test_manager"},
+    "results.delete": {"admin"},
+    "issues.link": {"admin", "test_manager", "tester"},
+    "view": {"admin", "test_manager", "test_designer", "tester", "viewer"},
+    "import_export": {"admin", "test_manager"},
+    "links.manage": {"admin", "test_manager"},
+    "api.tokens": {"admin", "test_manager", "test_designer", "tester"},
+}
+
+
+def role_in_project(user, project_id) -> str | None:
+    """Effective TM role of the user in one project, or None when the
+    user is not a member. Admins are never membership-bound."""
+    if getattr(user, "is_admin", False):
+        return "admin"
+    row = TMProjectMember.query.filter_by(
+        project_id=project_id, user_id=user.id).first()
+    if row is None:
+        return None
+    return row.project_role or effective_tm_role(user)
+
+
+def can_view_project(user, project) -> bool:
+    """Sight gate (ACC-05): members see their projects; internal projects
+    are read-only visible to any TM-access user; admins see all."""
+    if getattr(user, "is_admin", False):
+        return True
+    if not effective_tm_access(user):
+        return False
+    if project.visibility == TMVisibility.INTERNAL:
+        return True
+    return role_in_project(user, project.id) is not None
+
+
+def can(user, project, capability: str) -> bool:
+    """Full permission check: sight first, then the fixed matrix.
+    Internal-visibility non-members are always read-only regardless of
+    their role elsewhere."""
+    if project is not None and not can_view_project(user, project):
+        return False
+    allowed = MATRIX.get(capability, set())
+    if getattr(user, "is_admin", False):
+        return "admin" in allowed
+    if not effective_tm_access(user):
+        return False
+    if capability == "project.create":
+        return effective_tm_role(user) in allowed
+    if project is None:
+        return False
+    role = role_in_project(user, project.id)
+    if role is None:
+        return False  # internal-visibility non-member: read-only at most
+    return role in allowed
+
+
+def membership_role_choices():
+    from ..modules import TM_ROLE_LABELS, TM_ROLES
+    return [(r, TM_ROLE_LABELS[r]) for r in TM_ROLES]

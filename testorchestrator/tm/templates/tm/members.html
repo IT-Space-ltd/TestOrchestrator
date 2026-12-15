@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Members · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
+<h1>Members — {{ project.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+<table class="table">
+  <thead><tr><th>User</th><th>Project role</th><th></th></tr></thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td>{{ row.user.display_name or row.user.username if row.user else '—' }}
+          <span class="muted">({{ row.user.username if row.user else row.member.user_id }})</span></td>
+      <td>
+        <form method="post" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="role">
+          <input type="hidden" name="member_id" value="{{ row.member.id }}">
+          <select name="project_role" onchange="this.form.submit()">
+            <option value=""{% if not row.member.project_role %} selected{% endif %}>Default role</option>
+            {% for value, label in role_choices %}
+            <option value="{{ value }}"{% if row.member.project_role == value %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </form>
+      </td>
+      <td>
+        <form method="post" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="remove">
+          <input type="hidden" name="member_id" value="{{ row.member.id }}">
+          <button type="submit" class="btn btn-secondary btn-sm">Remove</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<section class="card">
+  <h2>Add member</h2>
+  <form method="post" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="add">
+    <div class="field">
+      <label for="username">Username</label>
+      <input type="text" id="username" name="username" required>
+    </div>
+    <div class="field">
+      <label for="project_role">Project role</label>
+      <select id="project_role" name="project_role">
+        <option value="">Default role</option>
+        {% for value, label in role_choices %}
+        <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-actions"><button type="submit" class="btn btn-primary">Add</button></div>
+  </form>
+</section>
+{% endblock %}
