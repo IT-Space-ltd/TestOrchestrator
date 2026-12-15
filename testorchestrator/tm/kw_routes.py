@@ -6,13 +6,16 @@ from flask_login import current_user, login_required
 from ..extensions import db
 from ..models import record_audit
 from . import tm_bp
-from .models import TMCaseKeyword, TMKeyword, TMTestCase, TMProject, TMProjectStatus
+from .models import (TMCaseKeyword, TMKeyword, TMRequirement,
+                     TMRequirementKeyword, TMTestCase, TMProject,
+                     TMProjectStatus)
 from .permissions import can, can_view_project
 from .routes import _get_project_or_404
 
 
 def _usage(keyword_id) -> int:
-    return TMCaseKeyword.query.filter_by(keyword_id=keyword_id).count()
+    return (TMCaseKeyword.query.filter_by(keyword_id=keyword_id).count()
+            + TMRequirementKeyword.query.filter_by(keyword_id=keyword_id).count())
 
 
 @tm_bp.route("/projects/<project_id>/keywords", methods=["GET", "POST"])
@@ -82,6 +85,16 @@ def keywords(project_id):
                             keyword_id=dst.id, case_id=row.case_id))
                         moved += 1
                     db.session.delete(row)
+                for row in TMRequirementKeyword.query.filter_by(
+                        keyword_id=src.id).all():
+                    if not TMRequirementKeyword.query.filter_by(
+                            keyword_id=dst.id,
+                            requirement_id=row.requirement_id).first():
+                        db.session.add(TMRequirementKeyword(
+                            keyword_id=dst.id,
+                            requirement_id=row.requirement_id))
+                        moved += 1
+                    db.session.delete(row)
                 db.session.delete(src)
                 db.session.commit()
                 record_audit(current_user.username, "tm.keyword.merged",
@@ -94,10 +107,13 @@ def keywords(project_id):
                 abort(404)
             uses = _usage(kw.id)
             if uses and request.form.get("confirm_uses") != "1":
-                flash(f"Keyword is used on {uses} cases — confirm removal "
+                flash(f"Keyword is used on {uses} objects — confirm removal "
                       "from all of them.", "error")
             else:
                 for row in TMCaseKeyword.query.filter_by(
+                        keyword_id=kw.id).all():
+                    db.session.delete(row)
+                for row in TMRequirementKeyword.query.filter_by(
                         keyword_id=kw.id).all():
                     db.session.delete(row)
                 db.session.delete(kw)
@@ -143,6 +159,38 @@ def case_keywords(project_id, case_id):
 
 def keywords_of(case_id) -> list:
     rows = TMCaseKeyword.query.filter_by(case_id=case_id).all()
+    return [db.session.get(TMKeyword, r.keyword_id) for r in rows]
+
+
+@tm_bp.route("/projects/<project_id>/requirements/<req_id>/keywords",
+             methods=["POST"])
+@login_required
+def requirement_keywords(project_id, req_id):
+    """KW-02: assign keywords to a requirement as a checked set."""
+    project = _get_project_or_404(project_id)
+    req = db.session.get(TMRequirement, req_id)
+    if req is None or req.project_id != project.id:
+        abort(404)
+    if not can(current_user, project, "requirements.manage") or project.is_readonly:
+        abort(403)
+    valid = {k.id for k in TMKeyword.query.filter_by(project_id=project.id)}
+    want = {kid for kid in request.form.getlist("keyword_ids")
+            if kid in valid}
+    for row in TMRequirementKeyword.query.filter_by(requirement_id=req.id).all():
+        if row.keyword_id not in want:
+            db.session.delete(row)
+    have = {r.keyword_id for r in
+            TMRequirementKeyword.query.filter_by(requirement_id=req.id).all()}
+    for kid in want - have:
+        db.session.add(TMRequirementKeyword(keyword_id=kid, requirement_id=req.id))
+    db.session.commit()
+    flash("Keywords updated.", "info")
+    return redirect(url_for("tm.req_detail", project_id=project.id,
+                            req_id=req.id))
+
+
+def keywords_of_requirement(req_id) -> list:
+    rows = TMRequirementKeyword.query.filter_by(requirement_id=req_id).all()
     return [db.session.get(TMKeyword, r.keyword_id) for r in rows]
 
 

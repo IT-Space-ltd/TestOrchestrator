@@ -11,14 +11,15 @@ from ..extensions import db
 from ..models import record_audit
 from . import tm_bp
 from .exec_models import TMExecution, TMResultStatus, effective_execution
-from .models import (TMPlan, TMReqCaseLink, TMRequirement,
+from .models import (TMKeyword, TMPlan, TMReqCaseLink, TMRequirement,
                      TMRequirementGroup, TMRequirementRelation,
                      TMRequirementRelationType, TMRequirementSpecification,
                      TMRequirementSpecificationStatus,
                      TMRequirementSpecificationType, TMRequirementStatus,
                      TMRequirementType, TMRequirementVersion, TMSuite,
-                     TMTestCase)
-from .permissions import can
+                     TMTestCase, origin_reference_text)
+from .kw_routes import keywords_of_requirement
+from .permissions import can, can_any_active_project
 from .routes import _get_project_or_404
 
 
@@ -136,10 +137,15 @@ def req_tree(project_id):
             links[row.requirement_id] = links.get(row.requirement_id, 0) + 1
     stats = {row["spec"].id: requirement_specification_stats(project, row["spec"])
              for row in spec_rows}
+    group_origins = {
+        item["group"].id: origin_reference_text(item["group"])
+        for spec_row in spec_rows for item in spec_row["tree"]}
     return render_template(
         "tm/req_tree.html", project=project, spec_rows=spec_rows,
         versions=versions, links=links, editable=_editable(project),
-        stats=stats,
+        copy_available=can_any_active_project(
+            current_user, "requirements.manage"),
+        stats=stats, group_origins=group_origins,
         relation_types=list(TMRequirementRelationType))
 
 
@@ -282,7 +288,10 @@ def req_spec_detail(project_id, spec_id):
     return render_template(
         "tm/req_spec_detail.html", project=project, spec=spec, tree=tree,
         ungrouped=ungrouped, versions=versions, stats=stats,
-        editable=_editable(project))
+        editable=_editable(project),
+        copy_available=can_any_active_project(
+            current_user, "requirements.manage"),
+        origin_text=origin_reference_text(spec))
 
 
 @tm_bp.route("/projects/<project_id>/requirements/specifications/<spec_id>/document")
@@ -450,6 +459,12 @@ def req_detail(project_id, req_id):
     return render_template(
         "tm/req_detail.html", project=project, req=req, version=version,
         linked=linked, versions=versions, editable=_editable(project),
+        copy_available=can_any_active_project(
+            current_user, "requirements.manage"),
+        origin_text=origin_reference_text(req),
+        keywords=keywords_of_requirement(req.id),
+        all_keywords=TMKeyword.query.filter_by(project_id=project.id)
+        .order_by(TMKeyword.name).all(),
         req_attachments=attachment_rows(current_user, project,
                                         "requirement", req.id),
         all_cases=[{"case": c, "version": c.version_row()} for c in cases],

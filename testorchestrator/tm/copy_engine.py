@@ -1,11 +1,11 @@
-"""Specification copy engine core (delta D1 phase 1).
+"""Copy engine core (delta D1 phases 1-2).
 
 The engine is deliberately shared by the wizard preview and the confirming
 execution: the preview is a real dry-run plan built by the same dependency,
-conflict and already-copied rules that execution then consumes.  Phase 1
-implements immediate within-project suite/case copies; the data structures
-already carry source/target projects and dependency outcomes needed by the
-later cross-project and background-job phases.
+conflict and already-copied rules that execution then consumes.  Phase 2
+generalises suite/case copying across projects; requirement_copy builds on
+these primitives for specifications, groups, requirements, typed relations
+and covering-test-case operations in one atomic copy run.
 """
 
 from __future__ import annotations
@@ -27,9 +27,9 @@ from .copy_models import TMCopyItem, TMCopyRun
 from .permissions import can
 from .models import (TMCaseKeyword, TMCustomField, TMCustomFieldProject,
                      TMCustomFieldValue, TMKeyword, TMMainStatus,
-                     TMProjectStatus, TMReqCaseLink, TMRequirement, TMStep,
-                     TMSuite, TMTestCase, TMTestCaseVersion, new_id,
-                     tm_setting, utcnow)
+                     TMProjectStatus, TMReqCaseLink, TMRequirement,
+                     TMRequirementKeyword, TMStep, TMSuite, TMTestCase,
+                     TMTestCaseVersion, new_id, tm_setting, utcnow)
 
 
 class CopyValidationError(ValueError):
@@ -42,7 +42,12 @@ class CopyExecutionError(RuntimeError):
 
 @dataclass
 class NormalizedCopyOptions:
+    target_project_id: str | None
     target_suite_id: str | None
+    target_specification_id: str | None
+    target_group_id: str | None
+    copy_covering_cases: bool
+    covering_target_suite_id: str | None
     include_cases: bool
     status_filter: str
     keyword_filter: str
@@ -61,7 +66,12 @@ class NormalizedCopyOptions:
 
     def as_dict(self) -> dict:
         return {
+            "target_project_id": self.target_project_id or "",
             "target_suite_id": self.target_suite_id or "",
+            "target_specification_id": self.target_specification_id or "",
+            "target_group_id": self.target_group_id or "",
+            "copy_covering_cases": self.copy_covering_cases,
+            "covering_target_suite_id": self.covering_target_suite_id or "",
             "include_cases": self.include_cases,
             "status_filter": self.status_filter,
             "keyword_filter": self.keyword_filter,
@@ -104,7 +114,12 @@ def normalize_options(raw: dict | None, same_project: bool) -> NormalizedCopyOpt
         default_status = "keep" if configured_reset in ("0", "false", "no") else "reset"
 
     return NormalizedCopyOptions(
+        target_project_id=(raw.get("target_project_id") or "").strip() or None,
         target_suite_id=(raw.get("target_suite_id") or "").strip() or None,
+        target_specification_id=(raw.get("target_specification_id") or "").strip() or None,
+        target_group_id=(raw.get("target_group_id") or "").strip() or None,
+        copy_covering_cases=truth("copy_covering_cases", False),
+        covering_target_suite_id=(raw.get("covering_target_suite_id") or "").strip() or None,
         include_cases=truth("include_cases", True),
         status_filter=(raw.get("status_filter") or "").strip(),
         keyword_filter=(raw.get("keyword_filter") or "").strip(),
@@ -292,10 +307,11 @@ def _custom_field_dependencies(object_type: str, object_id: str,
     return deps
 
 
-def _keyword_dependencies(case, target_project, missing_mode: str,
-                          keyword_state: dict) -> list[dict]:
+def _keyword_dependencies_for_links(keyword_links, target_project,
+                                    missing_mode: str,
+                                    keyword_state: dict) -> list[dict]:
     deps = []
-    for link in TMCaseKeyword.query.filter_by(case_id=case.id).all():
+    for link in keyword_links:
         keyword = db.session.get(TMKeyword, link.keyword_id)
         if keyword is None:
             deps.append({
@@ -323,6 +339,20 @@ def _keyword_dependencies(case, target_project, missing_mode: str,
             "outcome": outcome, "note": note,
         })
     return deps
+
+
+def _keyword_dependencies(case, target_project, missing_mode: str,
+                          keyword_state: dict) -> list[dict]:
+    return _keyword_dependencies_for_links(
+        TMCaseKeyword.query.filter_by(case_id=case.id).all(),
+        target_project, missing_mode, keyword_state)
+
+
+def _requirement_keyword_dependencies(req, target_project, missing_mode: str,
+                                      keyword_state: dict) -> list[dict]:
+    return _keyword_dependencies_for_links(
+        TMRequirementKeyword.query.filter_by(requirement_id=req.id).all(),
+        target_project, missing_mode, keyword_state)
 
 
 def _coverage_dependencies(case, target_project, match_by_title: bool) -> list[dict]:
@@ -798,11 +828,22 @@ def _process_dependencies(deps, target_project, object_type, object_id, user,
                 db.session.flush()
             if keyword is not None:
                 keyword_map[name] = keyword
-                if TMCaseKeyword.query.filter_by(
-                        keyword_id=keyword.id, case_id=object_id).first() is None:
-                    db.session.add(TMCaseKeyword(
-                        keyword_id=keyword.id, case_id=object_id))
-                new_identifier, new_object_id = keyword.name, keyword.id
+                if object_type == "case":
+                    if TMCaseKeyword.query.filter_by(
+                            keyword_id=keyword.id, case_id=object_id).first() is None:
+                        db.session.add(TMCaseKeyword(
+                            keyword_id=keyword.id, case_id=object_id))
+                elif object_type == "requirement":
+                    if TMRequirementKeyword.query.filter_by(
+                            keyword_id=keyword.id,
+                            requirement_id=object_id).first() is None:
+                        db.session.add(TMRequirementKeyword(
+                            keyword_id=keyword.id,
+                            requirement_id=object_id))
+                else:
+                    outcome, note = "dropped", "keywords cannot be assigned to this object type"
+                if outcome in ("copied", "reused"):
+                    new_identifier, new_object_id = keyword.name, keyword.id
             else:
                 outcome, note = "dropped", "keyword could not be created in target"
         elif dep["type"] == "coverage_link" and outcome == "copied":
@@ -816,6 +857,10 @@ def _process_dependencies(deps, target_project, object_type, object_id, user,
                 new_identifier, new_object_id = req.identifier, req.id
             else:
                 outcome, note = "dropped", "matched requirement no longer exists in target"
+        elif dep["type"] == "user" and outcome == "copied":
+            # User dependencies are mapping decisions made while planning;
+            # object ownership is applied by the object copier itself.
+            new_identifier = dep.get("source_identifier", "")
         _append_copy_item(
             run, dep["type"], dep.get("source_identifier", ""),
             dep.get("source_id", ""), new_identifier, new_object_id,
@@ -875,19 +920,163 @@ def _copy_versions(source_case, new_case, user, options, run, target_project,
                 new_step.expected, step_attachment_map)
 
 
-def execute_spec_copy(plan) -> TMCopyRun:
-    """Execute a confirmed dry-run plan atomically and store its report."""
+def _execute_spec_copy_items(plan, run, written_files):
+    """Create/reuse the suite and case rows of a specification plan inside
+    an already-open copy-run transaction. Returns source-object → target-object
+    maps so composite copies can recreate links across object types."""
+    source_project = plan["source_project"]
+    target_project = plan["target_project"]
+    user = plan["user"]
+    options: NormalizedCopyOptions = plan["normalized_options"]
+    created_suite_keys: dict[str, str] = {}
+    keyword_map: dict[str, TMKeyword] = {}
+    suite_map: dict[str, TMSuite] = {}
+    case_map: dict[str, TMTestCase] = {}
+
+    for item in plan["suite_items"]:
+        parent_id = _resolve_parent_suite_id(
+            item["parent_key"], created_suite_keys)
+        if item["outcome"] == "copied":
+            source = item["source"]
+            suite = TMSuite(
+                project_id=target_project.id, parent_id=parent_id,
+                name=item["name"][:255], description=item["description"],
+                details=item["details"], order=item["order"])
+            db.session.add(suite)
+            db.session.flush()
+            created_suite_keys[item["key"]] = suite.id
+            if source is not None:
+                suite_map[source.id] = suite
+                if options.keep_origin:
+                    _set_origin(suite, source_project,
+                                _suite_source_key(source), None, user, run)
+            attachment_map: dict[str, str] = {}
+            _process_dependencies(
+                item["dependencies"], target_project, "suite", suite.id,
+                user, run, written_files, keyword_map, attachment_map)
+            suite.description = _remap_attachment_refs(
+                suite.description, attachment_map)
+            suite.details = _remap_attachment_refs(
+                suite.details, attachment_map)
+            _append_copy_item(
+                run, "suite", item["source_identifier"], item["source_id"],
+                suite.id, suite.id, "copied", item["note"])
+        elif item["outcome"] == "reused":
+            created_suite_keys[item["key"]] = item["existing_target_id"]
+            existing = db.session.get(TMSuite, item["existing_target_id"])
+            if existing is not None and item["source_id"]:
+                suite_map[item["source_id"]] = existing
+            _append_copy_item(
+                run, "suite", item["source_identifier"], item["source_id"],
+                item["existing_target_identifier"], item["existing_target_id"],
+                "reused", item["note"])
+        else:
+            _append_copy_item(
+                run, "suite", item["source_identifier"], item["source_id"],
+                "", "", "skipped", item["note"])
+
+    for item in plan["case_items"]:
+        source = item["source"]
+        if item["outcome"] == "copied":
+            parent_id = _resolve_parent_suite_id(
+                item["parent_key"], created_suite_keys)
+            case = TMTestCase(
+                project_id=target_project.id, suite_id=parent_id,
+                execution_type=source.execution_type,
+                importance=source.importance,
+                status=(source.status if options.status_mode == "keep"
+                        else TMMainStatus.DRAFT),
+                owner=user.username,
+                estimated_minutes=source.estimated_minutes,
+                order=source.order,
+                current_version=(source.current_version
+                                 if options.version_mode == "full" else 1),
+                not_automatable=source.not_automatable,
+                not_automatable_reason=source.not_automatable_reason,
+                created_by=user.username)
+            case.identifier = target_project.next_identifier("TC")
+            db.session.add(case)
+            db.session.flush()
+            case_map[source.id] = case
+            if options.keep_origin:
+                _set_origin(case, source_project, source.identifier,
+                            source.current_version, user, run)
+            # Dependency rows are carried on the transient ORM object for
+            # step-version copying; it is never persisted as a column.
+            case._copy_dependencies = item["dependencies"]
+            case_attachment_map: dict[str, str] = {}
+            case_level_attachments = [
+                dep for dep in item["dependencies"]
+                if dep["type"] == "attachment"
+                and not dep.get("owner_step_source_id")]
+            _process_dependencies(
+                case_level_attachments, target_project, "case", case.id,
+                user, run, written_files, keyword_map, case_attachment_map)
+            _copy_versions(
+                source, case, user, options, run, target_project,
+                written_files, keyword_map, case_attachment_map,
+                title_override=item["title"])
+            non_attachment_deps = [
+                dep for dep in item["dependencies"]
+                if dep["type"] != "attachment"]
+            empty_map: dict[str, str] = {}
+            _process_dependencies(
+                non_attachment_deps, target_project, "case", case.id,
+                user, run, written_files, keyword_map, empty_map)
+            _append_copy_item(
+                run, "case", source.identifier, source.id,
+                case.identifier, case.id, "copied", item["note"])
+        elif item["outcome"] == "reused":
+            existing = db.session.get(TMTestCase, item["existing_target_id"])
+            if existing is not None:
+                case_map[source.id] = existing
+            _append_copy_item(
+                run, "case", item["source_identifier"], item["source_id"],
+                item["existing_target_identifier"], item["existing_target_id"],
+                "reused", item["note"])
+        else:
+            _append_copy_item(
+                run, "case", item["source_identifier"], item["source_id"],
+                "", "", "skipped", item["note"])
+    return {"suites": suite_map, "cases": case_map}
+
+
+def _store_run_counts(run):
+    counts: dict[str, dict[str, int]] = {}
+    for row in run.items:
+        bucket = counts.setdefault(row.object_type, {
+            "copied": 0, "reused": 0, "skipped": 0, "dropped": 0,
+            "total": 0})
+        bucket[row.outcome] = bucket.get(row.outcome, 0) + 1
+        bucket["total"] += 1
+    run.counts_json = json.dumps(counts, sort_keys=True)
+
+
+def _discard_written_files(written_files):
+    root = attachment_root().resolve()
+    for relative in written_files:
+        try:
+            path = (root / relative).resolve()
+            if path != root and root in path.parents and path.is_file():
+                path.unlink()
+        except OSError:
+            pass
+
+
+def _execute_atomic_copy(plan, content_mode: str, worker) -> TMCopyRun:
+    """Run one confirmed plan in a single database transaction. Attachment
+    bytes written before a failure are removed because database rollback
+    cannot undo filesystem storage."""
     if plan.get("errors"):
         raise CopyValidationError("; ".join(plan["errors"]))
     source_project = plan["source_project"]
     target_project = plan["target_project"]
     user = plan["user"]
-    options: NormalizedCopyOptions = plan["normalized_options"]
     now = utcnow()
     run = TMCopyRun(
         source_project_id=source_project.id,
         target_project_id=target_project.id,
-        content_mode="specification",
+        content_mode=content_mode,
         options_json=json.dumps(plan["options"], sort_keys=True),
         status="running", created_by=user.username,
         created_by_id=getattr(user, "id", None), started_at=now)
@@ -895,135 +1084,19 @@ def execute_spec_copy(plan) -> TMCopyRun:
     written_files: list[str] = []
     try:
         db.session.flush()
-        created_suite_keys: dict[str, str] = {}
-        keyword_map: dict[str, TMKeyword] = {}
-
-        for item in plan["suite_items"]:
-            parent_id = _resolve_parent_suite_id(
-                item["parent_key"], created_suite_keys)
-            if item["outcome"] == "copied":
-                source = item["source"]
-                suite = TMSuite(
-                    project_id=target_project.id, parent_id=parent_id,
-                    name=item["name"][:255], description=item["description"],
-                    details=item["details"], order=item["order"])
-                db.session.add(suite)
-                db.session.flush()
-                created_suite_keys[item["key"]] = suite.id
-                if source is not None and options.keep_origin:
-                    _set_origin(suite, source_project,
-                                _suite_source_key(source), None, user, run)
-                attachment_map: dict[str, str] = {}
-                _process_dependencies(
-                    item["dependencies"], target_project, "suite", suite.id,
-                    user, run, written_files, keyword_map, attachment_map)
-                suite.description = _remap_attachment_refs(
-                    suite.description, attachment_map)
-                suite.details = _remap_attachment_refs(
-                    suite.details, attachment_map)
-                _append_copy_item(
-                    run, "suite", item["source_identifier"], item["source_id"],
-                    suite.id, suite.id, "copied", item["note"])
-            elif item["outcome"] == "reused":
-                created_suite_keys[item["key"]] = item["existing_target_id"]
-                _append_copy_item(
-                    run, "suite", item["source_identifier"], item["source_id"],
-                    item["existing_target_identifier"], item["existing_target_id"],
-                    "reused", item["note"])
-            else:
-                _append_copy_item(
-                    run, "suite", item["source_identifier"], item["source_id"],
-                    "", "", "skipped", item["note"])
-
-        for item in plan["case_items"]:
-            source = item["source"]
-            if item["outcome"] == "copied":
-                parent_id = _resolve_parent_suite_id(
-                    item["parent_key"], created_suite_keys)
-                case = TMTestCase(
-                    project_id=target_project.id, suite_id=parent_id,
-                    execution_type=source.execution_type,
-                    importance=source.importance,
-                    status=(source.status if options.status_mode == "keep"
-                            else TMMainStatus.DRAFT),
-                    owner=user.username,
-                    estimated_minutes=source.estimated_minutes,
-                    order=source.order,
-                    current_version=(source.current_version
-                                     if options.version_mode == "full" else 1),
-                    not_automatable=source.not_automatable,
-                    not_automatable_reason=source.not_automatable_reason,
-                    created_by=user.username)
-                case.identifier = target_project.next_identifier("TC")
-                db.session.add(case)
-                db.session.flush()
-                if options.keep_origin:
-                    _set_origin(case, source_project, source.identifier,
-                                source.current_version, user, run)
-                # Dependency rows are carried on the transient ORM object for
-                # step-version copying; it is never persisted as a column.
-                case._copy_dependencies = item["dependencies"]
-                case_attachment_map: dict[str, str] = {}
-                case_level_attachments = [
-                    dep for dep in item["dependencies"]
-                    if dep["type"] == "attachment"
-                    and not dep.get("owner_step_source_id")]
-                _process_dependencies(
-                    case_level_attachments, target_project, "case", case.id,
-                    user, run, written_files, keyword_map, case_attachment_map)
-                _copy_versions(
-                    source, case, user, options, run, target_project,
-                    written_files, keyword_map, case_attachment_map,
-                    title_override=item["title"])
-                non_attachment_deps = [
-                    dep for dep in item["dependencies"]
-                    if dep["type"] != "attachment"]
-                empty_map: dict[str, str] = {}
-                _process_dependencies(
-                    non_attachment_deps, target_project, "case", case.id,
-                    user, run, written_files, keyword_map, empty_map)
-                _append_copy_item(
-                    run, "case", source.identifier, source.id,
-                    case.identifier, case.id, "copied", item["note"])
-            elif item["outcome"] == "reused":
-                _append_copy_item(
-                    run, "case", item["source_identifier"], item["source_id"],
-                    item["existing_target_identifier"], item["existing_target_id"],
-                    "reused", item["note"])
-            else:
-                _append_copy_item(
-                    run, "case", item["source_identifier"], item["source_id"],
-                    "", "", "skipped", item["note"])
-
-        counts: dict[str, dict[str, int]] = {}
-        for row in run.items:
-            bucket = counts.setdefault(row.object_type, {
-                "copied": 0, "reused": 0, "skipped": 0, "dropped": 0,
-                "total": 0})
-            bucket[row.outcome] = bucket.get(row.outcome, 0) + 1
-            bucket["total"] += 1
-        run.counts_json = json.dumps(counts, sort_keys=True)
+        worker(run, written_files)
+        _store_run_counts(run)
         run.status = "completed"
         run.finished_at = utcnow()
         db.session.commit()
     except Exception as exc:
-        # Capture storage paths before rollback expires the pending metadata
-        # objects; database atomicity alone cannot remove bytes already moved
-        # into the local store.
         written_paths = list(written_files)
         db.session.rollback()
-        root = attachment_root().resolve()
-        for relative in written_paths:
-            try:
-                path = (root / relative).resolve()
-                if path != root and root in path.parents and path.is_file():
-                    path.unlink()
-            except OSError:
-                pass
+        _discard_written_files(written_paths)
         failure = TMCopyRun(
             source_project_id=source_project.id,
             target_project_id=target_project.id,
-            content_mode="specification",
+            content_mode=content_mode,
             options_json=json.dumps(plan["options"], sort_keys=True),
             status="failed", error=str(exc)[:4000], created_by=user.username,
             created_by_id=getattr(user, "id", None), started_at=now,
@@ -1040,9 +1113,20 @@ def execute_spec_copy(plan) -> TMCopyRun:
     skipped = sum(row.outcome in ("skipped", "dropped") for row in run.items)
     detail = (f"{source_project.code}->{target_project.code}: "
               f"{copied} copied, {reused} reused, {skipped} skipped/dropped")
+    # The audit store is global rather than project-keyed; the source and
+    # target halves of a cross-project operation are therefore explicit,
+    # separate entries (CPY-52).
     record_audit(user.username, "tm.copy.completed",
                  f"source {detail}")
     if source_project.id != target_project.id:
         record_audit(user.username, "tm.copy.completed",
                      f"target {detail}")
     return run
+
+
+def execute_spec_copy(plan) -> TMCopyRun:
+    """Execute a confirmed specification dry-run plan atomically."""
+    def worker(run, written_files):
+        _execute_spec_copy_items(plan, run, written_files)
+
+    return _execute_atomic_copy(plan, "specification", worker)

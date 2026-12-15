@@ -3,6 +3,92 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Copy engine phase 2: cross-project suites/cases and requirement copying
+  with dependency matching (delta 1 — D1 phase 2, CPY-01, CPY-10/11,
+  CPY-20..22, CPY-30..42, CPY-44..46, CPY-48, CPY-50..52, CPY-54,
+  CPY-60..75).** Suite and test-case copies can now target any Active
+  project visible to the signed-in user for which they have
+  specification-create rights; requirement copies use requirement-management
+  rights, users without the target capability receive 403 before any object
+  or copy-run row is created, and closed or otherwise inactive targets are
+  refused. Source projects remain read-only inputs. The target-project
+  selector loads real target suite/specification/group locations, while the
+  target-side “Copy from another project…” pull entry points open a readable
+  source project's specification or requirement tree with the target
+  preselected. Copy entry points are shown only when the user holds the
+  matching create capability in at least one Active possible target project.
+  The specification and requirement source browsers support text, status and
+  keyword filters before items are ticked. Cross-project copies now default
+  to resetting object status to Draft (within-project copies still default
+  to keeping status), allocate fresh target identifiers, store the immutable
+  origin reference unless disabled, and retain the phase-1 mandatory dry-run
+  preview, explicit confirmation, per-run already-copied policy, name-conflict
+  policy, latest-only or full-version-history modes, copy-valid-items versus
+  atomic all-or-nothing mode, stored mapping report, CSV export, audit entries
+  for both sides of a cross-project operation and immediate visibility in the
+  target trees.
+
+  Cross-project dependency matching is data-driven and reported item by item:
+  keywords are matched by name in the target project, created by default or
+  dropped by option; custom-field values are copied only when the target
+  project uses custom fields and the field is valid and enabled there, with
+  the Admin/Test-Manager-only option able to enable missing fields during the
+  atomic operation; attachments are revalidated against the target settings
+  and copied as independent files with Markdown `attachment:<id>` references
+  remapped; requirement-coverage links outside the copied object set are
+  dropped and reported by default or reused only when the exact-title target
+  match is unambiguous. Users preserved as requirement owners are mapped only
+  when that username is a member of the target project — otherwise the owner
+  is dropped in the report and the copying user becomes owner as required.
+  Platform matching is a plan-copy-only dependency (CPY-43) and therefore
+  remains with the later plan-copy slice; plan-entry mapping likewise remains
+  there. Opt-in automation-link copying remains tied to the later link-bridge
+  slice because Test Orchestrator object links do not exist yet; automation
+  links are therefore never carried by this phase, while execution type and
+  the not-automatable flag are copied.
+
+  Requirement copying is now a first-class wizard and engine operation
+  (CPY-70..75). One or more requirement specifications, groups or individual
+  requirements can be selected; specifications and groups include all their
+  children. Copied specifications keep title, scope, type, status option and
+  order; groups keep hierarchy, name and order; requirements keep title,
+  description, type, status option, priority, owner subject to target
+  membership, external reference, custom-field values, keywords, attachments,
+  order and either latest-only or full version history. Target locations may
+  be an existing target specification or group, or the project root, where
+  loose content is placed in the target's first/default specification or a
+  structural default specification is created as part of the same atomic run.
+  The requirement tree now offers copy actions for specifications, groups and
+  individual requirements (including ungrouped requirements) and displays
+  read-only provenance for copied groups, which have no separate detail page.
+  Already-copied specifications, groups, requirements and covering cases are
+  detected through origin references and are reused by default, including on
+  repeated composite copies, so structures, typed relations and coverage links
+  do not duplicate. Requirement relations are re-created when both endpoints
+  belong to the same operation, symmetric existing target relations are
+  reused, and outside endpoints are dropped with precise report notes unless
+  the exact-title option yields one unambiguous target requirement. The
+  “copy covering test cases too” option copies every covering case into a
+  chosen target suite or into a newly created suite named after the source
+  requirement specification, then re-creates coverage links among objects of
+  the same run; execution results and result-derived coverage are never
+  copied. The composite requirement+case operation executes in one database
+  transaction, and attachment bytes written before a failure are discarded
+  with the rollback.
+
+  The additive `d8e9f0a1b2c3` migration adds nullable origin-reference columns
+  for requirement groups, an ordered-tree position for requirements, and the
+  missing keyword-to-requirement association table. Requirement keyword
+  assignment is now available on the requirement detail page, and keyword
+  usage counts, merge and deletion handle both case and requirement
+  associations so copied keyword data remains consistent. Plan-copy content
+  modes a/b/c, empty-shell builds, milestones, platform matching, the enhanced
+  copy-history view and background execution/cancellation above the configured
+  threshold remain the separately queued D1 phase-3 slice (T09). REST API
+  dry-run copying remains the later API row (T15), and the complete
+  origin-reference search-criteria/saved-filter work remains T20; the current
+  free-text case search already includes copied-case origin fields.
+
 - **Copy engine phase 1: specification copy wizard, dry-run preview,
   provenance and copy reports (delta 1 — D1/D16 phase 1, CPY-20..22,
   CPY-30..46, CPY-50..52, CPY-54, CPY-60..65).** Test suites and test cases can

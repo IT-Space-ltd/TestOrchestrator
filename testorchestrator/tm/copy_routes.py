@@ -1,4 +1,4 @@
-"""Copy wizard and copy-report routes (delta D1 phase 1)."""
+"""Copy wizard, pull entry point and copy-report routes (delta D1)."""
 
 import csv
 import hashlib
@@ -14,36 +14,57 @@ from . import tm_bp
 from .copy_engine import (CopyExecutionError, build_spec_copy_plan,
                           execute_spec_copy, normalize_options)
 from .copy_models import TMCopyRun
-from .models import (TMKeyword, TMMainStatus, TMProjectStatus, TMSuite,
-                     TMTestCase)
+from .models import (TMCaseKeyword, TMKeyword, TMMainStatus, TMProject,
+                     TMProjectStatus, TMRequirementGroup,
+                     TMRequirementKeyword, TMRequirementSpecification,
+                     TMRequirementStatus, TMSuite, TMTestCase)
 from .permissions import can, can_view_project
+from .req_routes import _tree as _requirement_tree
+from .requirement_copy import (build_requirement_copy_plan,
+                               execute_requirement_copy)
 from .routes import _get_project_or_404
 from .spec_routes import _suite_tree
 
 _PREVIEW_SESSION_KEY = "tm_copy_spec_preview"
+_REQ_PREVIEW_SESSION_KEY = "tm_copy_req_preview"
 
 
-def _copy_editable(project) -> bool:
-    return (project.status == TMProjectStatus.ACTIVE
-            and can(current_user, project, "spec.edit"))
+def _target_projects(capability: str):
+    rows = TMProject.query.filter_by(status=TMProjectStatus.ACTIVE).order_by(
+        TMProject.name).all()
+    return [row for row in rows if can(current_user, row, capability)]
+
+
+def _target_or_redirect(target_id, source_project, capability: str):
+    target = db.session.get(TMProject, target_id) if target_id else source_project
+    if target is None or not can_view_project(current_user, target):
+        abort(404)
+    if target.status != TMProjectStatus.ACTIVE:
+        flash("The target project must be Active.", "error")
+        return None
+    if not can(current_user, target, capability):
+        abort(403)
+    return target
 
 
 def _raw_options_from_form(form) -> dict:
     keys = (
-        "target_suite_id", "include_cases", "status_filter",
-        "keyword_filter", "wrapper_suite", "keep_origin", "version_mode",
-        "status_mode", "keep_original_author", "copy_attachments",
-        "keyword_missing", "enable_custom_fields", "already_copied",
-        "name_conflict", "invalid_policy", "match_links_by_title",
+        "target_project_id", "target_suite_id", "include_cases",
+        "status_filter", "keyword_filter", "wrapper_suite", "keep_origin",
+        "version_mode", "status_mode", "keep_original_author",
+        "copy_attachments", "keyword_missing", "enable_custom_fields",
+        "already_copied", "name_conflict", "invalid_policy",
+        "match_links_by_title",
     )
     return {key: (form.get(key) or "") for key in keys}
 
 
-def _default_options(target_suite_id="") -> dict:
+def _default_options(target_project_id="", target_suite_id="") -> dict:
     return {
-        "target_suite_id": target_suite_id, "include_cases": "1", "status_filter": "",
-        "keyword_filter": "", "wrapper_suite": "0", "keep_origin": "1",
-        "version_mode": "latest", "status_mode": "keep",
+        "target_project_id": target_project_id,
+        "target_suite_id": target_suite_id, "include_cases": "1",
+        "status_filter": "", "keyword_filter": "", "wrapper_suite": "0",
+        "keep_origin": "1", "version_mode": "latest", "status_mode": "keep",
         "keep_original_author": "0", "copy_attachments": "1",
         "keyword_missing": "create", "enable_custom_fields": "0",
         "already_copied": "reuse",
@@ -53,7 +74,8 @@ def _default_options(target_suite_id="") -> dict:
 
 
 def _fingerprint(project, user, suite_ids, case_ids, raw_options) -> str:
-    normalized = normalize_options(raw_options, True).as_dict()
+    normalized = normalize_options(
+        raw_options, project.id == (raw_options.get("target_project_id") or project.id)).as_dict()
     payload = {
         "project_id": project.id, "user_id": user.id,
         "suite_ids": list(suite_ids), "case_ids": list(case_ids),
@@ -63,8 +85,54 @@ def _fingerprint(project, user, suite_ids, case_ids, raw_options) -> str:
         payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def _selection_context(project, selected_suites=(), selected_cases=()):
+def _selection_context(project, selected_suites=(), selected_cases=(),
+                       browser_filters=None):
     tree, root_cases, cases = _suite_tree(project.id)
+    browser_filters = browser_filters or {}
+    filter_status = (browser_filters.get("status") or "").strip()
+    filter_keyword = (browser_filters.get("keyword") or "").strip()
+    filter_text = (browser_filters.get("text") or "").strip().lower()
+    filtering = bool(filter_status or filter_keyword or filter_text)
+    if filtering:
+        def case_matches(case):
+            if filter_status and case.status.value != filter_status:
+                return False
+            if filter_keyword:
+                linked = {row.keyword_id for row in TMCaseKeyword.query.filter_by(
+                    case_id=case.id).all()}
+                if filter_keyword not in linked:
+                    return False
+            if filter_text:
+                version = case.version_row()
+                haystack = " ".join([
+                    case.identifier,
+                    version.title if version else "",
+                    version.summary if version else "",
+                ]).lower()
+                if filter_text not in haystack:
+                    return False
+            return True
+
+        cases = [case for case in cases if case_matches(case)]
+        root_cases = [case for case in root_cases if case_matches(case)]
+
+        suites = {row["suite"].id: row["suite"] for row in tree}
+        keep_suite_ids = set()
+
+        def add_with_ancestors(suite_id):
+            current = suites.get(suite_id)
+            while current is not None and current.id not in keep_suite_ids:
+                keep_suite_ids.add(current.id)
+                current = suites.get(current.parent_id)
+
+        for case in cases:
+            if case.suite_id:
+                add_with_ancestors(case.suite_id)
+        if filter_text:
+            for suite in suites.values():
+                if filter_text in suite.name.lower():
+                    add_with_ancestors(suite.id)
+        tree = [row for row in tree if row["suite"].id in keep_suite_ids]
     return {
         "tree": tree,
         "cases": sorted(cases, key=lambda c: c.identifier),
@@ -74,17 +142,29 @@ def _selection_context(project, selected_suites=(), selected_cases=()):
         "statuses": list(TMMainStatus),
         "keywords": TMKeyword.query.filter_by(project_id=project.id)
         .order_by(TMKeyword.name).all(),
-        "may_enable_dependencies": can(current_user, project, "project.edit"),
+        "filter_status": filter_status,
+        "filter_keyword": filter_keyword,
+        "filter_text": browser_filters.get("text", ""),
     }
 
 
-def _validate_copy_target(project):
-    if project.status != TMProjectStatus.ACTIVE:
-        flash("The target project must be Active.", "error")
-        return False
-    if not can(current_user, project, "spec.edit"):
-        abort(403)
-    return True
+def _target_spec_context(target_project):
+    target_tree, _root_cases, _cases = _suite_tree(target_project.id)
+    return {
+        "target_project": target_project,
+        "target_tree": target_tree,
+        "target_projects": _target_projects("spec.edit"),
+        "may_enable_dependencies": can(current_user, target_project,
+                                       "project.edit"),
+    }
+
+
+def _merged_options(defaults, form):
+    merged = dict(defaults)
+    for key, value in _raw_options_from_form(form).items():
+        if key in form:
+            merged[key] = value
+    return merged
 
 
 @tm_bp.route("/projects/<project_id>/copy/specification",
@@ -92,10 +172,9 @@ def _validate_copy_target(project):
 @login_required
 def copy_spec_wizard(project_id):
     """CPY-20/21: selection → target/options → mandatory dry-run preview →
-    confirm. Phase 1 fixes source and target to the same active project."""
+    confirm. The signed-in user needs only read access here; create rights
+    are checked against the chosen target project (CPY-01)."""
     project = _get_project_or_404(project_id)
-    if not _validate_copy_target(project):
-        return redirect(url_for("tm.spec_tree", project_id=project.id))
 
     if request.method == "GET":
         suite_ids = request.args.getlist("suite_ids")
@@ -104,11 +183,20 @@ def copy_spec_wizard(project_id):
             suite_ids.append(request.args["suite_id"])
         if request.args.get("case_id"):
             case_ids.append(request.args["case_id"])
-        ctx = _selection_context(project, suite_ids, case_ids)
+        browser_filters = {
+            "status": request.args.get("filter_status") or "",
+            "keyword": request.args.get("filter_keyword") or "",
+            "text": request.args.get("filter_text") or "",
+        }
+        ctx = _selection_context(project, suite_ids, case_ids, browser_filters)
         return render_template(
-            "tm/copy_wizard.html", project=project, mode="select", **ctx)
+            "tm/copy_wizard.html", project=project, mode="select",
+            preselect_target_project_id=request.args.get("target_project_id") or "",
+            **ctx)
 
     step = request.form.get("step") or "options"
+    if request.form.get("load_target"):
+        step = "options"
     suite_ids = request.form.getlist("suite_ids")
     case_ids = request.form.getlist("case_ids")
     ctx = _selection_context(project, suite_ids, case_ids)
@@ -117,27 +205,47 @@ def copy_spec_wizard(project_id):
         if not suite_ids and not case_ids:
             flash("Select at least one suite or test case.", "error")
             return render_template(
-                "tm/copy_wizard.html", project=project, mode="select", **ctx)
+                "tm/copy_wizard.html", project=project, mode="select",
+                preselect_target_project_id="", **ctx)
+        target = _target_or_redirect(
+            request.form.get("target_project_id") or "", project, "spec.edit")
+        if target is None:
+            return redirect(url_for("tm.copy_spec_wizard", project_id=project.id))
         default_target = ""
-        if len(case_ids) == 1 and not suite_ids:
-            source_case = db.session.get(TMTestCase, case_ids[0])
-            if source_case is not None and source_case.project_id == project.id:
-                default_target = source_case.suite_id or ""
-        elif len(suite_ids) == 1 and not case_ids:
-            source_suite = db.session.get(TMSuite, suite_ids[0])
-            if source_suite is not None and source_suite.project_id == project.id:
-                default_target = source_suite.parent_id or ""
+        if target.id == project.id:
+            if len(case_ids) == 1 and not suite_ids:
+                source_case = db.session.get(TMTestCase, case_ids[0])
+                if source_case is not None and source_case.project_id == project.id:
+                    default_target = source_case.suite_id or ""
+            elif len(suite_ids) == 1 and not case_ids:
+                source_suite = db.session.get(TMSuite, suite_ids[0])
+                if source_suite is not None and source_suite.project_id == project.id:
+                    default_target = source_suite.parent_id or ""
+        form_options = _merged_options(
+            _default_options(target.id, default_target), request.form)
+        if "status_mode" not in request.form or request.form.get("load_target"):
+            form_options["status_mode"] = normalize_options(
+                {}, target.id == project.id).status_mode
+        form_options["target_project_id"] = target.id
+        if request.form.get("load_target"):
+            form_options["target_suite_id"] = ""
         return render_template(
             "tm/copy_wizard.html", project=project, mode="options",
-            form_options=_default_options(default_target), errors=[], **ctx)
+            form_options=form_options, errors=[],
+            **_target_spec_context(target), **ctx)
 
     if step not in ("preview", "confirm"):
         abort(400)
     raw_options = _raw_options_from_form(request.form)
+    target = _target_or_redirect(
+        raw_options.get("target_project_id") or "", project, "spec.edit")
+    if target is None:
+        return redirect(url_for("tm.copy_spec_wizard", project_id=project.id))
+    raw_options["target_project_id"] = target.id
     fingerprint = _fingerprint(project, current_user, suite_ids, case_ids,
                                raw_options)
     plan = build_spec_copy_plan(
-        current_user, project, project, suite_ids, case_ids, raw_options)
+        current_user, project, target, suite_ids, case_ids, raw_options)
 
     if step == "preview":
         if not plan["errors"]:
@@ -146,7 +254,8 @@ def copy_spec_wizard(project_id):
             session.pop(_PREVIEW_SESSION_KEY, None)
         return render_template(
             "tm/copy_preview.html", project=project, plan=plan,
-            form_options=raw_options, errors=plan["errors"], **ctx)
+            form_options=raw_options, errors=plan["errors"],
+            **_target_spec_context(target), **ctx)
 
     if session.get(_PREVIEW_SESSION_KEY) != fingerprint:
         flash("Review the mandatory dry-run preview before confirming this "
@@ -156,7 +265,8 @@ def copy_spec_wizard(project_id):
         flash("; ".join(plan["errors"]), "error")
         return render_template(
             "tm/copy_preview.html", project=project, plan=plan,
-            form_options=raw_options, errors=plan["errors"], **ctx)
+            form_options=raw_options, errors=plan["errors"],
+            **_target_spec_context(target), **ctx)
     try:
         run = execute_spec_copy(plan)
     except CopyExecutionError as exc:
@@ -168,6 +278,303 @@ def copy_spec_wizard(project_id):
           "info")
     return redirect(url_for("tm.copy_report", project_id=project.id,
                             run_id=run.id))
+
+
+# ---------- requirement copy wizard (CPY-70..75) ----------
+
+
+def _raw_req_options_from_form(form) -> dict:
+    keys = (
+        "target_project_id", "target_specification_id", "target_group_id",
+        "copy_covering_cases", "covering_target_suite_id", "keep_origin",
+        "version_mode", "status_mode", "keep_original_author",
+        "copy_attachments", "keyword_missing", "enable_custom_fields", "already_copied",
+        "name_conflict", "invalid_policy", "match_links_by_title",
+    )
+    return {key: (form.get(key) or "") for key in keys}
+
+
+def _default_req_options(target_project_id="") -> dict:
+    return {
+        "target_project_id": target_project_id,
+        "target_specification_id": "", "target_group_id": "",
+        "copy_covering_cases": "0", "covering_target_suite_id": "",
+        "keep_origin": "1", "version_mode": "latest", "status_mode": "keep",
+        "keep_original_author": "0", "copy_attachments": "1",
+        "keyword_missing": "create", "enable_custom_fields": "0", "already_copied": "reuse",
+        "name_conflict": normalize_options({}, True).name_conflict,
+        "invalid_policy": "atomic", "match_links_by_title": "0",
+    }
+
+
+def _merged_req_options(defaults, form):
+    merged = dict(defaults)
+    for key, value in _raw_req_options_from_form(form).items():
+        if key in form:
+            merged[key] = value
+    return merged
+
+
+def _req_fingerprint(project, user, specification_ids, group_ids,
+                     requirement_ids, raw_options) -> str:
+    normalized = normalize_options(
+        raw_options, project.id == (raw_options.get("target_project_id") or project.id)).as_dict()
+    payload = {
+        "project_id": project.id, "user_id": user.id,
+        "specification_ids": list(specification_ids),
+        "group_ids": list(group_ids),
+        "requirement_ids": list(requirement_ids),
+        "options": normalized,
+    }
+    return hashlib.sha256(json.dumps(
+        payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _req_selection_context(project, selected_specs=(), selected_groups=(),
+                           selected_requirements=(), browser_filters=None):
+    spec_rows = _requirement_tree(project)
+    browser_filters = browser_filters or {}
+    filter_status = (browser_filters.get("status") or "").strip()
+    filter_keyword = (browser_filters.get("keyword") or "").strip()
+    filter_text = (browser_filters.get("text") or "").strip().lower()
+    filtering = bool(filter_status or filter_keyword or filter_text)
+    if filtering:
+        keyword_req_ids = None
+        if filter_keyword:
+            keyword_req_ids = {row.requirement_id for row in
+                               TMRequirementKeyword.query.filter_by(
+                                   keyword_id=filter_keyword).all()}
+
+        def requirement_matches(req):
+            if filter_status and req.status.value != filter_status:
+                return False
+            if keyword_req_ids is not None and req.id not in keyword_req_ids:
+                return False
+            if filter_text:
+                version = req.version_row()
+                haystack = " ".join([
+                    req.identifier,
+                    version.title if version else "",
+                    version.description if version else "",
+                    req.external_ref or "",
+                ]).lower()
+                if filter_text not in haystack:
+                    return False
+            return True
+
+        filtered_rows = []
+        for spec_row in spec_rows:
+            items = spec_row["tree"]
+            item_by_id = {item["group"].id: item for item in items}
+            keep_group_ids = set()
+            matching_reqs = {}
+
+            def add_with_ancestors(group_id):
+                current = item_by_id.get(group_id)
+                while current is not None and current["group"].id not in keep_group_ids:
+                    keep_group_ids.add(current["group"].id)
+                    current = item_by_id.get(current["group"].parent_id)
+
+            for item in items:
+                group = item["group"]
+                matches = [req for req in item["reqs"] if requirement_matches(req)]
+                matching_reqs[group.id] = matches
+                if matches or (filter_text and filter_text in group.name.lower()):
+                    add_with_ancestors(group.id)
+            ungrouped = [req for req in spec_row["ungrouped"]
+                         if requirement_matches(req)]
+            spec_text_match = bool(
+                filter_text and
+                (filter_text in spec_row["spec"].title.lower()
+                 or filter_text in (spec_row["spec"].scope or "").lower()))
+            new_tree = []
+            for item in items:
+                if item["group"].id in keep_group_ids:
+                    copied = dict(item)
+                    copied["reqs"] = matching_reqs[item["group"].id]
+                    new_tree.append(copied)
+            if new_tree or ungrouped or spec_text_match:
+                filtered_rows.append({"spec": spec_row["spec"],
+                                      "tree": new_tree,
+                                      "ungrouped": ungrouped})
+        spec_rows = filtered_rows
+    return {
+        "spec_rows": spec_rows,
+        "selected_specification_ids": list(selected_specs),
+        "selected_group_ids": list(selected_groups),
+        "selected_requirement_ids": list(selected_requirements),
+        "statuses": list(TMRequirementStatus),
+        "keywords": TMKeyword.query.filter_by(project_id=project.id)
+        .order_by(TMKeyword.name).all(),
+        "filter_status": filter_status,
+        "filter_keyword": filter_keyword,
+        "filter_text": filter_text,
+    }
+
+
+def _target_req_context(target_project):
+    target_tree, _root_cases, _cases = _suite_tree(target_project.id)
+    specs = TMRequirementSpecification.query.filter_by(
+        project_id=target_project.id).order_by(
+        TMRequirementSpecification.order,
+        TMRequirementSpecification.title).all()
+    groups = TMRequirementGroup.query.filter_by(
+        project_id=target_project.id).order_by(
+        TMRequirementGroup.order, TMRequirementGroup.name).all()
+    return {
+        "target_project": target_project,
+        "target_specifications": specs,
+        "target_groups": groups,
+        "target_tree": target_tree,
+        "target_projects": _target_projects("requirements.manage"),
+        "may_enable_dependencies": can(current_user, target_project,
+                                       "project.edit"),
+    }
+
+
+@tm_bp.route("/projects/<project_id>/copy/requirements",
+             methods=["GET", "POST"])
+@login_required
+def copy_req_wizard(project_id):
+    """CPY-20/21 + CPY-70..75 requirement copy wizard."""
+    project = _get_project_or_404(project_id)
+
+    if request.method == "GET":
+        spec_ids = request.args.getlist("specification_ids")
+        group_ids = request.args.getlist("group_ids")
+        req_ids = request.args.getlist("requirement_ids")
+        for arg, target in (("specification_id", spec_ids),
+                            ("group_id", group_ids),
+                            ("requirement_id", req_ids)):
+            if request.args.get(arg):
+                target.append(request.args[arg])
+        ctx = _req_selection_context(
+            project, spec_ids, group_ids, req_ids,
+            browser_filters={
+                "status": request.args.get("filter_status"),
+                "keyword": request.args.get("filter_keyword"),
+                "text": request.args.get("filter_text"),
+            })
+        return render_template(
+            "tm/copy_req_wizard.html", project=project, mode="select",
+            preselect_target_project_id=request.args.get("target_project_id") or "",
+            **ctx)
+
+    step = request.form.get("step") or "options"
+    if request.form.get("load_target"):
+        step = "options"
+    spec_ids = request.form.getlist("specification_ids")
+    group_ids = request.form.getlist("group_ids")
+    req_ids = request.form.getlist("requirement_ids")
+    ctx = _req_selection_context(project, spec_ids, group_ids, req_ids)
+
+    if step == "options":
+        if not spec_ids and not group_ids and not req_ids:
+            flash("Select at least one requirement specification, group or requirement.", "error")
+            return render_template(
+                "tm/copy_req_wizard.html", project=project, mode="select",
+                preselect_target_project_id="", **ctx)
+        target = _target_or_redirect(
+            request.form.get("target_project_id") or "", project,
+            "requirements.manage")
+        if target is None:
+            return redirect(url_for("tm.copy_req_wizard", project_id=project.id))
+        form_options = _merged_req_options(
+            _default_req_options(target.id), request.form)
+        if "status_mode" not in request.form or request.form.get("load_target"):
+            form_options["status_mode"] = normalize_options(
+                {}, target.id == project.id).status_mode
+        form_options["target_project_id"] = target.id
+        if request.form.get("load_target"):
+            form_options["target_specification_id"] = ""
+            form_options["target_group_id"] = ""
+            form_options["covering_target_suite_id"] = ""
+        return render_template(
+            "tm/copy_req_wizard.html", project=project, mode="options",
+            form_options=form_options, errors=[],
+            **_target_req_context(target), **ctx)
+
+    if step not in ("preview", "confirm"):
+        abort(400)
+    raw_options = _raw_req_options_from_form(request.form)
+    target = _target_or_redirect(
+        raw_options.get("target_project_id") or "", project,
+        "requirements.manage")
+    if target is None:
+        return redirect(url_for("tm.copy_req_wizard", project_id=project.id))
+    raw_options["target_project_id"] = target.id
+    wants_covering = raw_options.get("copy_covering_cases") in ("1", "true", "on")
+    if wants_covering and not can(current_user, target, "spec.edit"):
+        abort(403)
+    fingerprint = _req_fingerprint(
+        project, current_user, spec_ids, group_ids, req_ids, raw_options)
+    plan = build_requirement_copy_plan(
+        current_user, project, target, spec_ids, group_ids, req_ids,
+        raw_options)
+
+    if step == "preview":
+        if not plan["errors"]:
+            session[_REQ_PREVIEW_SESSION_KEY] = fingerprint
+        else:
+            session.pop(_REQ_PREVIEW_SESSION_KEY, None)
+        return render_template(
+            "tm/copy_req_preview.html", project=project, plan=plan,
+            form_options=raw_options, errors=plan["errors"],
+            **_target_req_context(target), **ctx)
+
+    if session.get(_REQ_PREVIEW_SESSION_KEY) != fingerprint:
+        flash("Review the mandatory dry-run preview before confirming this "
+              "copy.", "error")
+        return redirect(url_for("tm.copy_req_wizard", project_id=project.id))
+    if plan["errors"]:
+        flash("; ".join(plan["errors"]), "error")
+        return render_template(
+            "tm/copy_req_preview.html", project=project, plan=plan,
+            form_options=raw_options, errors=plan["errors"],
+            **_target_req_context(target), **ctx)
+    try:
+        run = execute_requirement_copy(plan)
+    except CopyExecutionError as exc:
+        flash(f"Copy failed atomically; no partial objects were created. "
+              f"Reason: {exc}", "error")
+        return redirect(url_for("tm.copy_req_wizard", project_id=project.id))
+    session.pop(_REQ_PREVIEW_SESSION_KEY, None)
+    flash("Requirement copy completed — the stored report shows the exact mapping.",
+          "info")
+    return redirect(url_for("tm.copy_report", project_id=project.id,
+                            run_id=run.id))
+
+
+# ---------- pull entry point (CPY-11) ----------
+
+
+@tm_bp.route("/projects/<project_id>/copy/pull/<kind>",
+             methods=["GET", "POST"])
+@login_required
+def copy_pull(project_id, kind):
+    """CPY-11 pull entry: choose a readable source project from the target
+    project, then continue in that source tree with the target preselected."""
+    if kind not in ("specification", "requirements"):
+        abort(404)
+    target = _get_project_or_404(project_id)
+    capability = "spec.edit" if kind == "specification" else "requirements.manage"
+    checked = _target_or_redirect(target.id, target, capability)
+    if checked is None:
+        return redirect(url_for("tm.project_detail", project_id=target.id))
+    if request.method == "POST":
+        source = db.session.get(TMProject,
+                                request.form.get("source_project_id") or "")
+        if source is None or not can_view_project(current_user, source):
+            abort(404)
+        endpoint = ("tm.copy_spec_wizard" if kind == "specification"
+                    else "tm.copy_req_wizard")
+        return redirect(url_for(endpoint, project_id=source.id,
+                                target_project_id=target.id))
+    sources = [row for row in TMProject.query.filter(
+        TMProject.id != target.id).order_by(TMProject.name).all()
+        if can_view_project(current_user, row)]
+    return render_template("tm/copy_pull.html", project=target, kind=kind,
+                           sources=sources)
 
 
 def _copy_run_or_404(project, run_id):

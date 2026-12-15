@@ -13,9 +13,24 @@
 {% if mode == 'select' %}
 <section class="card">
   <h2>1. Selection</h2>
+  <form method="get" action="{{ url_for('tm.copy_spec_wizard', project_id=project.id) }}" class="form-grid">
+    {% if preselect_target_project_id %}<input type="hidden" name="target_project_id" value="{{ preselect_target_project_id }}">{% endif %}
+    <div class="field"><label for="filter_text">Text filter</label>
+      <input type="text" id="filter_text" name="filter_text" value="{{ filter_text }}" placeholder="identifier, title or summary"></div>
+    <div class="field"><label for="filter_status">Status filter</label>
+      <select id="filter_status" name="filter_status"><option value="">all statuses</option>
+        {% for st in statuses %}<option value="{{ st.value }}"{% if filter_status == st.value %} selected{% endif %}>{{ st.label }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label for="filter_keyword">Keyword filter</label>
+      <select id="filter_keyword" name="filter_keyword"><option value="">all keywords</option>
+        {% for kw in keywords %}<option value="{{ kw.id }}"{% if filter_keyword == kw.id %} selected{% endif %}>{{ kw.name }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label>&nbsp;</label><button type="submit" class="btn btn-secondary btn-sm">Filter source tree</button></div>
+  </form>
   <form method="post" action="{{ url_for('tm.copy_spec_wizard', project_id=project.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="step" value="options">
+    {% if preselect_target_project_id %}<input type="hidden" name="target_project_id" value="{{ preselect_target_project_id }}">{% endif %}
     <h3>Suites</h3>
     <p class="muted">Selecting a suite includes its child suites and, by default, its contained test cases.</p>
     <table class="table">
@@ -57,11 +72,18 @@
     <input type="hidden" name="step" value="preview">
     {% for sid in selected_suite_ids %}<input type="hidden" name="suite_ids" value="{{ sid }}">{% endfor %}
     {% for cid in selected_case_ids %}<input type="hidden" name="case_ids" value="{{ cid }}">{% endfor %}
-    <p>Target project: <strong>{{ project.name }}</strong> <span class="muted">(within-project copy; cross-project dependency matching is a later phase)</span></p>
+    <div class="field"><label for="target_project_id">Target project</label>
+      <select id="target_project_id" name="target_project_id">
+        {% for target in target_projects %}<option value="{{ target.id }}"{% if form_options.get('target_project_id') == target.id %} selected{% endif %}>{{ target.name }} <span class="mono">({{ target.code }})</span></option>{% endfor %}
+      </select>
+      <p class="muted">The source is only read. Choose another project, load its locations, then pick the target suite.</p>
+      <button type="submit" name="load_target" value="1" class="btn btn-secondary btn-sm">Load target locations</button>
+    </div>
+    <p>Current target: <strong>{{ target_project.name }}</strong> <span class="mono">({{ target_project.code }})</span></p>
     <div class="field"><label for="target_suite_id">Target suite</label>
       <select id="target_suite_id" name="target_suite_id">
         <option value="">— project root —</option>
-        {% for row in tree %}<option value="{{ row.suite.id }}"{% if form_options.get('target_suite_id') == row.suite.id %} selected{% endif %}>{{ "—" * row.depth }} {{ row.suite.name }}</option>{% endfor %}
+        {% for row in target_tree %}<option value="{{ row.suite.id }}"{% if form_options.get('target_suite_id') == row.suite.id %} selected{% endif %}>{{ "—" * row.depth }} {{ row.suite.name }}</option>{% endfor %}
       </select></div>
 
     <h2>3. Options</h2>

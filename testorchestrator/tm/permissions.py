@@ -85,6 +85,15 @@ def can(user, project, capability: str) -> bool:
     return role in allowed
 
 
+def can_any_active_project(user, capability: str) -> bool:
+    """Whether the user holds a capability in at least one Active project.
+    Copy entry points use this because the source project only needs read
+    access while the create check belongs to the chosen target project."""
+    from .models import TMProject, TMProjectStatus
+    rows = TMProject.query.filter_by(status=TMProjectStatus.ACTIVE).all()
+    return any(can(user, row, capability) for row in rows)
+
+
 def membership_role_choices():
     from ..modules import TM_ROLE_LABELS, TM_ROLES
     return [(r, TM_ROLE_LABELS[r]) for r in TM_ROLES]

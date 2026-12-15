@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Copy from another project · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
+<div class="page-head">
+  <h1>Copy from another project</h1>
+  <p class="muted">Choose a readable source project. The wizard then opens that project's {{ 'specification' if kind == 'specification' else 'requirement' }} tree with {{ project.name }} preselected as the target.</p>
+</div>
+<section class="card">
+  {% if sources %}
+  <form method="post" action="{{ url_for('tm.copy_pull', project_id=project.id, kind=kind) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label for="source_project_id">Source project</label>
+      <select id="source_project_id" name="source_project_id">
+        {% for source in sources %}<option value="{{ source.id }}">{{ source.name }} ({{ source.code }})</option>{% endfor %}
+      </select></div>
+    <div class="form-actions"><button type="submit" class="btn btn-primary">Browse source tree</button></div>
+  </form>
+  {% else %}
+  <p class="muted">No other readable projects are available.</p>
+  {% endif %}
+</section>
+{% endblock %}

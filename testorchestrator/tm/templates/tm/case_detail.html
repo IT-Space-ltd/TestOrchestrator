@@ -13,7 +13,6 @@
   {% if editable %}
   <span>
     <a class="btn btn-primary" href="{{ url_for('tm.case_edit', project_id=project.id, case_id=case.id) }}">Edit</a>
-    <a class="btn btn-secondary" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, case_id=case.id) }}">Copy to…</a>
     <form method="post" action="{{ url_for('tm.case_delete', project_id=project.id, case_id=case.id) }}" class="inline-form"
           onsubmit="return confirm('Delete this test case?');">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -21,6 +20,7 @@
     </form>
   </span>
   {% endif %}
+  {% if copy_available %}<a class="btn btn-secondary" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, case_id=case.id) }}">Copy to…</a>{% endif %}
 </div>
 <dl class="about-facts">
   <dt>Status</dt><dd>{{ case.status.label }}</dd>

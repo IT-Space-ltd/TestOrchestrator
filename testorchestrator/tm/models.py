@@ -361,6 +361,18 @@ class TMCaseKeyword(db.Model):
                         primary_key=True, index=True)
 
 
+class TMRequirementKeyword(db.Model):
+    """Many-to-many between keywords and requirements (KW-02)."""
+
+    __tablename__ = "tm_requirement_keywords"
+
+    keyword_id = db.Column(db.String(32), db.ForeignKey("tm_keywords.id"),
+                           primary_key=True)
+    requirement_id = db.Column(
+        db.String(32), db.ForeignKey("tm_requirements.id"),
+        primary_key=True, index=True)
+
+
 class TMPlatform(db.Model):
     """PLAT-01: platforms are defined per project."""
 
@@ -664,6 +676,16 @@ class TMRequirementGroup(db.Model):
                           nullable=True, index=True)
     name = db.Column(db.String(255), nullable=False)
     order = db.Column(db.Integer, nullable=False, default=0)
+    # CPY-31 origin reference. Groups have no human-readable identifier,
+    # so the stable source identifier is the source group's internal id.
+    origin_project_code = db.Column(db.String(16), nullable=True)
+    origin_identifier = db.Column(db.String(64), nullable=True)
+    origin_version = db.Column(db.Integer, nullable=True)
+    origin_copied_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    origin_copied_by = db.Column(db.String(64), nullable=True)
+    origin_copy_run_id = db.Column(
+        db.String(32), db.ForeignKey("tm_copy_runs.id"), nullable=True,
+        index=True)
 
 
 class TMRequirement(db.Model):
@@ -689,6 +711,9 @@ class TMRequirement(db.Model):
     owner = db.Column(db.String(64), nullable=False, default="")
     external_ref = db.Column(db.String(512), nullable=False, default="")
     current_version = db.Column(db.Integer, nullable=False, default=1)
+    # REQ tree ordering is preserved by copies (CPY-72). Existing rows use
+    # the additive migration default until ordering UI arrives.
+    order = db.Column(db.Integer, nullable=False, default=0)
     created_by = db.Column(db.String(64), nullable=False, default="")
     # CPY-31 origin reference for requirement copies.
     origin_project_code = db.Column(db.String(16), nullable=True)

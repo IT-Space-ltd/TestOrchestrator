@@ -12,9 +12,27 @@
   {% if req.specification %} · <a href="{{ url_for('tm.req_spec_detail', project_id=project.id, spec_id=req.specification.id) }}">{{ req.specification.title }}</a>{% endif %}
   {% if req.owner %} · owner {{ req.owner }}{% endif %}
   {% if req.external_ref %} · <span class="muted">{{ req.external_ref }}</span>{% endif %}
-  {% if editable %} · <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_edit', project_id=project.id, req_id=req.id) }}">Edit</a>{% endif %}
+  {% if copy_available %} · <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, requirement_id=req.id) }}">Copy to…</a>{% endif %}{% if editable %} · <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_edit', project_id=project.id, req_id=req.id) }}">Edit</a>{% endif %}
 </p>
+{% if origin_text %}<p class="muted">{{ origin_text }} (read-only; no live synchronisation)</p>{% endif %}
 {% if version and version.description %}<div class="rich-text">{{ version.description | rich_text('requirement', req.id) }}</div>{% endif %}
+
+<section class="card">
+  <h2>Keywords</h2>
+  {% if keywords %}
+  <p>{% for kw in keywords %}<span class="badge">{{ kw.name }}</span> {% endfor %}</p>
+  {% else %}<p class="muted">No keywords assigned.</p>{% endif %}
+  {% if editable and all_keywords %}
+  <form method="post" action="{{ url_for('tm.requirement_keywords', project_id=project.id, req_id=req.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% for kw in all_keywords %}
+    <label style="margin-right: 0.8rem"><input type="checkbox" name="keyword_ids" value="{{ kw.id }}"
+           {% if kw in keywords %} checked{% endif %}> {{ kw.name }}</label>
+    {% endfor %}
+    <button type="submit" class="btn btn-secondary btn-sm">Save keywords</button>
+  </form>
+  {% endif %}
+</section>
 
 {{ att.attachment_panel(project, 'requirement', req.id, req_attachments,
                         editable, 'Requirement attachments', request.path) }}

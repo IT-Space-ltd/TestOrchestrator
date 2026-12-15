@@ -8,6 +8,9 @@
 {% endwith %}
 <p>
   <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.coverage', project_id=project.id) }}">Coverage</a>
+  {% if copy_available %}<a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id) }}">Copy to…</a>
+  <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_pull', project_id=project.id, kind='requirements') }}">Copy from another project…</a>{% endif %}
+  <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_runs', project_id=project.id) }}">Copy reports</a>
   {% if editable %}
   <a class="btn btn-primary btn-sm" href="{{ url_for('tm.req_new', project_id=project.id) }}">New requirement</a>
   <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_spec_new', project_id=project.id) }}">New specification</a>
@@ -16,7 +19,7 @@
 {% if spec_rows %}
 {% for spec_row in spec_rows %}
 <section class="card">
-  <h2>{{ spec_row.spec.title }} <span class="badge">{{ spec_row.spec.status.label }}</span></h2>
+  <h2>{{ spec_row.spec.title }} <span class="badge">{{ spec_row.spec.status.label }}</span> {% if copy_available %}<a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, specification_id=spec_row.spec.id) }}">Copy to…</a>{% endif %}</h2>
   {% if spec_row.spec.scope %}<div class="rich-text muted">{{ spec_row.spec.scope | rich_text }}</div>{% endif %}
   {% set st = stats[spec_row.spec.id] %}
   <p>
@@ -29,18 +32,19 @@
   </p>
   {% if spec_row.tree or spec_row.ungrouped %}
     {% for item in spec_row.tree %}
-    <h3 style="margin-left: {{ item.depth * 1.5 }}rem">▸ {{ item.group.name }}</h3>
+    <h3 style="margin-left: {{ item.depth * 1.5 }}rem">▸ {{ item.group.name }}{% if copy_available %} <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, group_id=item.group.id) }}">Copy to…</a>{% endif %}</h3>
+    {% if group_origins.get(item.group.id) %}<p class="muted">{{ group_origins.get(item.group.id) }} (read-only; no live synchronisation)</p>{% endif %}
     {% for r in item.reqs %}
     <p style="margin-left: {{ (item.depth + 1) * 1.5 }}rem">
       <span class="mono">{{ r.identifier }}</span>
-      <a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}">{{ versions[r.id].title if versions[r.id] else '—' }}</a>
+      <a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}">{{ versions[r.id].title if versions[r.id] else '—' }}</a> {% if copy_available %}<a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, requirement_id=r.id) }}">Copy to…</a>{% endif %}
       <span class="badge">{{ r.status.label }}</span>
       <span class="muted">{{ links.get(r.id, 0) }} cases</span></p>
     {% endfor %}
     {% endfor %}
     {% for r in spec_row.ungrouped %}
     <p><span class="mono">{{ r.identifier }}</span>
-      <a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}">{{ versions[r.id].title if versions[r.id] else '—' }}</a>
+      <a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}">{{ versions[r.id].title if versions[r.id] else '—' }}</a> {% if copy_available %}<a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, requirement_id=r.id) }}">Copy to…</a>{% endif %}
       <span class="badge">{{ r.status.label }}</span>
       <span class="muted">{{ links.get(r.id, 0) }} cases</span></p>
     {% endfor %}

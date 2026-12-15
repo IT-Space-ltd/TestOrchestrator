@@ -5,7 +5,8 @@
 <h1>{{ spec.title }}</h1>
 <p><span class="badge">{{ spec.status.label }}</span> <span class="badge">{{ spec.type.label }}</span>
   {% if editable %} · <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_spec_edit', project_id=project.id, spec_id=spec.id) }}">Edit specification</a>{% endif %}
-  · <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_spec_document', project_id=project.id, spec_id=spec.id) }}">Printable document</a></p>
+  · <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_spec_document', project_id=project.id, spec_id=spec.id) }}">Printable document</a>{% if copy_available %} · <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, specification_id=spec.id) }}">Copy to…</a>{% endif %}</p>
+{% if origin_text %}<p class="muted">{{ origin_text }} (read-only; no live synchronisation)</p>{% endif %}
 {% if spec.scope %}<div class="rich-text">{{ spec.scope | rich_text }}</div>{% endif %}
 <section class="card">
   <h2>Specification statistics</h2>

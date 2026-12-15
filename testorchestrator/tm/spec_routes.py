@@ -17,7 +17,7 @@ from . import tm_bp
 from .models import (TMCaseKeyword, TMExecutionType, TMImportance, TMKeyword, TMMainStatus, TMReqCaseLink, TMRequirement, TMReviewComment, TMStep,
                      TMSuite, TMTestCase, TMTestCaseVersion,
                      origin_reference_text)
-from .permissions import can
+from .permissions import can, can_any_active_project
 from .routes import _get_project_or_404
 
 
@@ -184,6 +184,7 @@ def spec_tree(project_id):
         statuses=list(TMMainStatus), types=list(TMExecutionType),
         importances=list(TMImportance),
         editable=_editable(project),
+        copy_available=can_any_active_project(current_user, "spec.edit"),
         suite_attachment_map=suite_attachment_map,
         suite_origin_map={row["suite"].id: origin_reference_text(row["suite"])
                           for row in tree},
@@ -390,7 +391,9 @@ def case_detail(project_id, case_id):
                            all_keywords=TMKeyword.query.filter_by(
                                project_id=project.id)
                            .order_by(TMKeyword.name).all(),
-                           editable=_editable(project))
+                           editable=_editable(project),
+                           copy_available=can_any_active_project(
+                               current_user, "spec.edit"))
 
 
 @tm_bp.route("/projects/<project_id>/cases/<case_id>/edit",
