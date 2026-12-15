@@ -484,6 +484,70 @@ class TMBuild(db.Model):
     )
 
 
+class TMRequirementSpecificationType(str, enum.Enum):
+    FUNCTIONAL = "functional"
+    NON_FUNCTIONAL = "non_functional"
+    CONSTRAINT = "constraint"
+    INTERFACE = "interface"
+    OTHER = "other"
+
+    @property
+    def label(self):
+        return {"functional": "Functional",
+                "non_functional": "Non-functional",
+                "constraint": "Constraint", "interface": "Interface",
+                "other": "Other"}[self.value]
+
+
+class TMRequirementSpecificationStatus(str, enum.Enum):
+    """Lifecycle of a requirement specification document (REQ-01)."""
+
+    DRAFT = "draft"
+    VALID = "valid"
+    IMPLEMENTED = "implemented"
+    OBSOLETE = "obsolete"
+
+    @property
+    def label(self):
+        return {"draft": "Draft", "valid": "Valid",
+                "implemented": "Implemented",
+                "obsolete": "Obsolete"}[self.value]
+
+
+class TMRequirementSpecification(db.Model):
+    """REQ-01 (delta D8): the document-like top level of the requirement
+    tree. Groups and requirements always live inside one specification;
+    projects that do not need several use an automatically created
+    default specification."""
+
+    __tablename__ = "tm_requirement_specifications"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    project_id = db.Column(db.String(32), db.ForeignKey("tm_projects.id"),
+                           nullable=False, index=True)
+    title = db.Column(db.String(255), nullable=False)
+    scope = db.Column(db.Text, nullable=False, default="")
+    type = db.Column(db.Enum(TMRequirementSpecificationType),
+                     nullable=False,
+                     default=TMRequirementSpecificationType.FUNCTIONAL)
+    status = db.Column(db.Enum(TMRequirementSpecificationStatus),
+                       nullable=False,
+                       default=TMRequirementSpecificationStatus.DRAFT)
+    order = db.Column(db.Integer, nullable=False, default=0)
+    created_by = db.Column(db.String(64), nullable=False, default="")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=utcnow)
+
+    groups = db.relationship(
+        "TMRequirementGroup", backref="specification", lazy="select",
+        primaryjoin="TMRequirementSpecification.id == "
+                    "TMRequirementGroup.specification_id")
+    requirements = db.relationship(
+        "TMRequirement", backref="specification", lazy="select",
+        primaryjoin="TMRequirementSpecification.id == "
+                    "TMRequirement.specification_id")
+
+
 class TMRequirementType(str, enum.Enum):
     FUNCTIONAL = "functional"
     NON_FUNCTIONAL = "non_functional"
@@ -522,6 +586,9 @@ class TMRequirementGroup(db.Model):
     id = db.Column(db.String(32), primary_key=True, default=new_id)
     project_id = db.Column(db.String(32), db.ForeignKey("tm_projects.id"),
                            nullable=False, index=True)
+    specification_id = db.Column(
+        db.String(32), db.ForeignKey("tm_requirement_specifications.id"),
+        nullable=True, index=True)
     parent_id = db.Column(db.String(32),
                           db.ForeignKey("tm_requirement_groups.id"),
                           nullable=True, index=True)
@@ -537,6 +604,9 @@ class TMRequirement(db.Model):
     id = db.Column(db.String(32), primary_key=True, default=new_id)
     project_id = db.Column(db.String(32), db.ForeignKey("tm_projects.id"),
                            nullable=False, index=True)
+    specification_id = db.Column(
+        db.String(32), db.ForeignKey("tm_requirement_specifications.id"),
+        nullable=True, index=True)
     group_id = db.Column(db.String(32),
                          db.ForeignKey("tm_requirement_groups.id"),
                          nullable=True, index=True)
@@ -578,8 +648,74 @@ class TMRequirementVersion(db.Model):
     )
 
 
+class TMRequirementRelationType(str, enum.Enum):
+    """REQ-11 typed relations. Direction matters for the first three;
+    RELATED and DUPLICATE are symmetric."""
+
+    PARENT_CHILD = "parent_child"
+    DEPENDS_ON = "depends_on"
+    BLOCKS = "blocks"
+    RELATED = "related"
+    DUPLICATE = "duplicate"
+
+    @property
+    def label(self):
+        return {"parent_child": "parent/child",
+                "depends_on": "depends on", "blocks": "blocks",
+                "related": "related", "duplicate": "duplicate"}[self.value]
+
+    @property
+    def forward_label(self):
+        return {"parent_child": "parent of",
+                "depends_on": "depends on", "blocks": "blocks",
+                "related": "related to", "duplicate": "duplicates"}[self.value]
+
+    @property
+    def inverse_label(self):
+        return {"parent_child": "child of",
+                "depends_on": "depended on by", "blocks": "blocked by",
+                "related": "related to", "duplicate": "duplicates"}[self.value]
+
+
+class TMRequirementRelation(db.Model):
+    """REQ-11: a typed relation between two requirements in the same
+    project. It is stored once and rendered from both endpoints."""
+
+    __tablename__ = "tm_requirement_relations"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    project_id = db.Column(db.String(32), db.ForeignKey("tm_projects.id"),
+                           nullable=False, index=True)
+    requirement_id = db.Column(
+        db.String(32), db.ForeignKey("tm_requirements.id"),
+        nullable=False, index=True)
+    related_requirement_id = db.Column(
+        db.String(32), db.ForeignKey("tm_requirements.id"),
+        nullable=False, index=True)
+    relation_type = db.Column(db.Enum(TMRequirementRelationType),
+                              nullable=False)
+    created_by = db.Column(db.String(64), nullable=False, default="")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=utcnow)
+
+    requirement = db.relationship(
+        "TMRequirement", foreign_keys=[requirement_id], lazy="joined")
+    related_requirement = db.relationship(
+        "TMRequirement", foreign_keys=[related_requirement_id],
+        lazy="joined")
+
+    __table_args__ = (
+        db.UniqueConstraint("requirement_id", "related_requirement_id",
+                            "relation_type",
+                            name="uq_tm_req_relation_typed_pair"),
+        db.CheckConstraint("requirement_id <> related_requirement_id",
+                           name="ck_tm_req_relation_not_self"),
+    )
+
+
 class TMReqCaseLink(db.Model):
-    """REQ-04: many-to-many traceability between requirements and cases."""
+    """REQ-04/REQ-12: many-to-many traceability between requirements and
+    cases, pinned to the requirement revision covered at link time."""
 
     __tablename__ = "tm_req_case_links"
 
@@ -588,6 +724,7 @@ class TMReqCaseLink(db.Model):
                                primary_key=True)
     case_id = db.Column(db.String(32), db.ForeignKey("tm_test_cases.id"),
                         primary_key=True, index=True)
+    requirement_version = db.Column(db.Integer, nullable=False, default=1)
 
 
 class TMModuleSetting(db.Model):

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Requirement specification document · {{ spec.title }}{% endblock %}
+{% block content %}
+<article class="card printable-document">
+  <h1>Requirement specification document — {{ spec.title }}</h1>
+  <p><strong>Project:</strong> {{ project.name }} · <strong>Status:</strong> {{ spec.status.label }} · <strong>Type:</strong> {{ spec.type.label }}</p>
+  {% if spec.scope %}<p><strong>Scope:</strong> {{ spec.scope }}</p>{% endif %}
+  <p><strong>Coverage:</strong> {{ stats.counts.covered }} covered, {{ stats.counts.uncovered }} uncovered,
+    {{ stats.counts.not_testable }} not testable ({{ stats.coverage_percent }}% of testable requirements covered).</p>
+  {% macro requirement_row(r) -%}
+    <h3>{{ r.identifier }} — {{ versions[r.id].title if versions[r.id] else '—' }}</h3>
+    <p><span class="badge">{{ r.status.label }}</span> <span class="badge">{{ r.type.label }}</span> <span class="muted">revision {{ r.current_version }}</span></p>
+    {% if versions[r.id] and versions[r.id].description %}<p>{{ versions[r.id].description }}</p>{% endif %}
+    {% if links.get(r.id) %}
+    <p><strong>Covering cases:</strong>
+      {% for row in links[r.id] %}<span class="mono">{{ row.case.identifier }}</span>{% if row.outdated %} <span class="badge">covered at revision {{ row.link.requirement_version }}, current revision {{ r.current_version }}</span>{% endif %} {% endfor %}
+    </p>
+    {% endif %}
+    {% if relations.get(r.id) %}
+    <p><strong>Relations:</strong>
+      {% for row in relations[r.id] %}{{ row.label }} <span class="mono">{{ row.other.identifier }}</span>{% if not loop.last %}; {% endif %}{% endfor %}
+    </p>
+    {% endif %}
+  {%- endmacro %}
+  {% for item in tree %}
+    <h2 style="margin-left: {{ item.depth * 1.5 }}rem">{{ item.group.name }}</h2>
+    {% for r in item.reqs %}<section style="margin-left: {{ (item.depth + 1) * 1.5 }}rem">{{ requirement_row(r) }}</section>{% endfor %}
+  {% endfor %}
+  {% if ungrouped %}<h2>Ungrouped requirements</h2>{% for r in ungrouped %}{{ requirement_row(r) }}{% endfor %}{% endif %}
+  {% if not tree and not ungrouped %}<p class="muted">No requirements in this specification.</p>{% endif %}
+</article>
+<p><a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_spec_detail', project_id=project.id, spec_id=spec.id) }}">Back to statistics</a></p>
+{% endblock %}

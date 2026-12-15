@@ -87,15 +87,17 @@
 <p><span class="badge">{{ data.counts.covered }} covered</span>
   <span class="badge">{{ data.counts.uncovered }} uncovered</span>
   <span class="badge">{{ data.counts.not_testable }} not testable</span></p>
-<table class="table"><thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Coverage</th><th>Cases</th><th>Latest result</th></tr></thead>
+<table class="table"><thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Coverage</th><th>Cases</th><th>Latest result</th><th>Revision flag</th></tr></thead>
 <tbody>{% for r in data.cov_rows %}<tr>
   <td class="mono">{{ r.req.identifier }}</td>
   <td><a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.req.id) }}">{{ r.version.title if r.version else '—' }}</a></td>
   <td><span class="badge">{{ r.req.status.label }}</span></td>
   <td>{{ r.bucket.replace('_', ' ') }}</td>
   <td>{{ r.cases | length }}</td>
-  <td><span class="badge">{{ r.latest }}</span></td></tr>{% endfor %}
-  {% if not data.cov_rows %}<tr><td colspan="6" class="muted">No requirements in this project.</td></tr>{% endif %}
+  <td><span class="badge">{{ r.latest }}</span></td>
+  <td>{% for link_row in r.link_rows %}{% if link_row.outdated %}<span class="badge">covered at revision {{ link_row.covered_version }}, current revision {{ link_row.current_version }}</span>{% endif %}{% endfor %}
+    {% if not r.outdated_links %}<span class="muted">—</span>{% endif %}</td></tr>{% endfor %}
+  {% if not data.cov_rows %}<tr><td colspan="7" class="muted">No requirements in this project.</td></tr>{% endif %}
 </tbody></table>
 
 {% elif kind == 'traceability' %}
@@ -103,7 +105,7 @@
 <tbody>{% for m in data.matrix %}{% for cell in m.cells %}<tr>
   <td class="mono">{{ m.req.identifier }}</td>
   <td class="mono">{{ cell.case.identifier }}</td>
-  <td><span class="badge">{{ cell.result }}</span></td></tr>{% endfor %}
+  <td><span class="badge">{{ cell.result }}</span>{% if cell.link and cell.link.outdated %}<br><span class="badge">covered at revision {{ cell.link.covered_version }}, current revision {{ cell.link.current_version }}</span>{% endif %}</td></tr>{% endfor %}
   {% if not m.cells %}<tr><td class="mono">{{ m.req.identifier }}</td><td class="muted" colspan="2">no linked cases</td></tr>{% endif %}
 {% endfor %}
 {% if not data.matrix %}<tr><td colspan="3" class="muted">No requirements in this project.</td></tr>{% endif %}

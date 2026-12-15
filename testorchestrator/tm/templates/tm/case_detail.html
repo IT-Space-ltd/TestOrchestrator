@@ -103,8 +103,9 @@
 {% if requirements is not none %}
 <section class="card">
   <h2>Requirements</h2>
-  {% if req_linked %}
-  <p>{% for r in req_linked %}<a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}"><span class="badge">{{ r.identifier }}</span></a> {% endfor %}</p>
+  {% if req_link_rows %}
+  <p>{% for row in req_link_rows %}<a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=row.requirement.id) }}"><span class="badge">{{ row.requirement.identifier }}</span></a>
+    <span class="muted">covered at revision {{ row.link.requirement_version }}{% if row.outdated %}, current revision {{ row.requirement.current_version }} — outdated revision{% endif %}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}</p>
   {% else %}<p class="muted">No requirements linked.</p>{% endif %}
   {% if editable and requirements %}
   <form method="post" action="{{ url_for('tm.case_reqs', project_id=project.id, case_id=case.id) }}">

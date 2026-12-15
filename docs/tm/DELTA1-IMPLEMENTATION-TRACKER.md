@@ -12,7 +12,7 @@ Every item Must for the first release. Status legend: ☐ open ◐ partial ☑ d
 | D5 | Plan-level access + "assigned entries only" visibility | M | ☑ | ACC-30..33 done; ACC-32 execute filter untested |
 | D6 | Test environment inventory | M | ☑ | CRUD/sorting/audit + option gate; execution run-on references, delete-blocking/deactivation, history display and report filter/group; external verification passed: fresh migration chain + 146 TM regression tests |
 | D7 | Custom field enhancements (validation, visibility flags) | S | ☑ | validation+visibility+exec editing; CF-07 filter usage pending |
-| D8 | Requirement specifications, status rules, relations (REQ-11/12) | L | ☐ | changes req model — belongs-to-specification |
+| D8 | Requirement specifications, status rules, relations (REQ-11/12) | L | ☑ | specifications/groups/requirements hierarchy + migration backfill, stats/printable HTML document, not-testable exclusion, typed relations, revisioned coverage links and outdated-revision reporting implemented; external verification passed: fresh migration chain + 156 TM regression tests. Caveats: D12 output formats are later; specification FK columns stay nullable for additive-upgrade compatibility |
 | D9 | Case additions (postconditions, suite details+attachments, search criteria) | S | ◐ | ATT-01 suite attachments pending attachments area; SRC-03 CF-value + origin filters pending |
 | D10 | Execution view additions (filters, counters, latest, printing) | M | ☐ | |
 | D11 | Reports additions | M | ☐ | |

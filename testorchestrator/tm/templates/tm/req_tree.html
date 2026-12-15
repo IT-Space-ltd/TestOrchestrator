@@ -8,55 +8,82 @@
 {% endwith %}
 <p>
   <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.coverage', project_id=project.id) }}">Coverage</a>
-  {% if editable %}<a class="btn btn-primary btn-sm" href="{{ url_for('tm.req_new', project_id=project.id) }}">New requirement</a>{% endif %}
+  {% if editable %}
+  <a class="btn btn-primary btn-sm" href="{{ url_for('tm.req_new', project_id=project.id) }}">New requirement</a>
+  <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_spec_new', project_id=project.id) }}">New specification</a>
+  {% endif %}
 </p>
-{% if tree or ungrouped %}
-{% for item in tree %}
-<h3 style="margin-left: {{ item.depth * 1.5 }}rem">▸ {{ item.group.name }}</h3>
-{% for r in item.reqs %}
-<p style="margin-left: {{ (item.depth + 1) * 1.5 }}rem">
-  <span class="mono">{{ r.identifier }}</span>
-  <a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}">{{ versions[r.id].title if versions[r.id] else '—' }}</a>
-  <span class="badge">{{ r.status.label }}</span>
-  <span class="muted">{{ links.get(r.id, 0) }} cases</span></p>
-{% endfor %}
-{% endfor %}
-{% for r in ungrouped %}
-<p><span class="mono">{{ r.identifier }}</span>
-  <a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}">{{ versions[r.id].title if versions[r.id] else '—' }}</a>
-  <span class="badge">{{ r.status.label }}</span>
-  <span class="muted">{{ links.get(r.id, 0) }} cases</span></p>
+{% if spec_rows %}
+{% for spec_row in spec_rows %}
+<section class="card">
+  <h2>{{ spec_row.spec.title }} <span class="badge">{{ spec_row.spec.status.label }}</span></h2>
+  {% if spec_row.spec.scope %}<p class="muted">{{ spec_row.spec.scope }}</p>{% endif %}
+  {% set st = stats[spec_row.spec.id] %}
+  <p>
+    <span class="badge">{{ st.counts.covered }} covered</span>
+    <span class="badge">{{ st.counts.uncovered }} uncovered</span>
+    <span class="badge">{{ st.counts.not_testable }} not testable</span>
+    <span class="muted">{{ st.coverage_percent }}% coverage of testable requirements</span>
+    · <a href="{{ url_for('tm.req_spec_detail', project_id=project.id, spec_id=spec_row.spec.id) }}">Specification statistics</a>
+    · <a href="{{ url_for('tm.req_spec_document', project_id=project.id, spec_id=spec_row.spec.id) }}">Printable document</a>
+  </p>
+  {% if spec_row.tree or spec_row.ungrouped %}
+    {% for item in spec_row.tree %}
+    <h3 style="margin-left: {{ item.depth * 1.5 }}rem">▸ {{ item.group.name }}</h3>
+    {% for r in item.reqs %}
+    <p style="margin-left: {{ (item.depth + 1) * 1.5 }}rem">
+      <span class="mono">{{ r.identifier }}</span>
+      <a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}">{{ versions[r.id].title if versions[r.id] else '—' }}</a>
+      <span class="badge">{{ r.status.label }}</span>
+      <span class="muted">{{ links.get(r.id, 0) }} cases</span></p>
+    {% endfor %}
+    {% endfor %}
+    {% for r in spec_row.ungrouped %}
+    <p><span class="mono">{{ r.identifier }}</span>
+      <a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}">{{ versions[r.id].title if versions[r.id] else '—' }}</a>
+      <span class="badge">{{ r.status.label }}</span>
+      <span class="muted">{{ links.get(r.id, 0) }} cases</span></p>
+    {% endfor %}
+  {% else %}
+  <p class="muted">No requirements in this specification yet.</p>
+  {% endif %}
+  {% if editable %}
+  <details><summary class="btn btn-secondary btn-sm">New group in {{ spec_row.spec.title }}</summary>
+    <form method="post" action="{{ url_for('tm.group_new', project_id=project.id) }}" class="filter-bar">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="specification_id" value="{{ spec_row.spec.id }}">
+      <div class="field"><label for="gname-{{ spec_row.spec.id }}">Name</label><input type="text" id="gname-{{ spec_row.spec.id }}" name="name" required></div>
+      <div class="field"><label for="gparent-{{ spec_row.spec.id }}">Parent group</label>
+        <select id="gparent-{{ spec_row.spec.id }}" name="parent_id"><option value="">— root —</option>
+          {% for item in spec_row.tree %}<option value="{{ item.group.id }}">{{ item.group.name }}</option>{% endfor %}
+        </select></div>
+      <div class="form-actions"><button type="submit" class="btn btn-secondary">Create group</button></div>
+    </form>
+  </details>
+  {% endif %}
+</section>
 {% endfor %}
 {% if editable %}
+<section class="card">
 <details><summary class="btn btn-secondary btn-sm">Generate placeholder cases</summary>
   <form method="post" action="{{ url_for('tm.req_generate', project_id=project.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <p class="muted">Creates one Draft placeholder case per ticked requirement, pre-linked.</p>
-    {% for item in tree %}{% for r in item.reqs %}
-    <label style="margin-right: 0.8rem"><input type="checkbox" name="requirement_ids" value="{{ r.id }}"> {{ r.identifier }}</label>
-    {% endfor %}{% endfor %}
-    {% for r in ungrouped %}
-    <label style="margin-right: 0.8rem"><input type="checkbox" name="requirement_ids" value="{{ r.id }}"> {{ r.identifier }}</label>
+    <p class="muted">Creates one Draft placeholder case per ticked requirement, pre-linked at the current requirement revision.</p>
+    {% for spec_row in spec_rows %}
+      <h3>{{ spec_row.spec.title }}</h3>
+      {% for item in spec_row.tree %}{% for r in item.reqs %}
+      <label style="margin-right: 0.8rem"><input type="checkbox" name="requirement_ids" value="{{ r.id }}"> {{ r.identifier }}</label>
+      {% endfor %}{% endfor %}
+      {% for r in spec_row.ungrouped %}
+      <label style="margin-right: 0.8rem"><input type="checkbox" name="requirement_ids" value="{{ r.id }}"> {{ r.identifier }}</label>
+      {% endfor %}
     {% endfor %}
     <div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">Generate</button></div>
   </form>
 </details>
+</section>
 {% endif %}
 {% else %}
-<p class="muted">No requirements yet.</p>
-{% endif %}
-{% if editable %}
-<section class="card">
-  <h2>New group</h2>
-  <form method="post" action="{{ url_for('tm.group_new', project_id=project.id) }}" class="filter-bar">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="field"><label for="gname">Name</label><input type="text" id="gname" name="name" required></div>
-    <div class="field"><label for="gparent">Parent group</label>
-      <select id="gparent" name="parent_id"><option value="">— root —</option>
-        {% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}
-      </select></div>
-    <div class="form-actions"><button type="submit" class="btn btn-secondary">Create group</button></div>
-  </form>
-</section>
+<p class="muted">No requirement specifications yet.</p>
 {% endif %}
 {% endblock %}

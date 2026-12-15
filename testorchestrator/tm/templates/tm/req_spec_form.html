@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{% if spec %}Edit {{ spec.title }}{% else %}New requirement specification{% endif %} · {{ project.name }}{% endblock %}
+{% block content %}
+<h1>{% if spec %}Edit requirement specification{% else %}New requirement specification{% endif %} — {{ project.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<form method="post" class="form-grid" style="max-width: 46rem">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field"><label for="title">Title</label>
+    <input type="text" id="title" name="title" required maxlength="255" value="{{ spec.title if spec else '' }}"></div>
+  <div class="field"><label for="scope">Scope description</label>
+    <textarea id="scope" name="scope" rows="4">{{ spec.scope if spec else '' }}</textarea></div>
+  <div class="field"><label for="type">Type</label>
+    <select id="type" name="type">
+      {% for t in types %}<option value="{{ t.value }}"{% if spec and spec.type == t %} selected{% endif %}>{{ t.label }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="status">Status</label>
+    <select id="status" name="status">
+      {% for s in statuses %}<option value="{{ s.value }}"{% if spec and spec.status == s %} selected{% endif %}>{{ s.label }}</option>{% endfor %}
+    </select></div>
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">{% if spec %}Save{% else %}Create specification{% endif %}</button>
+    <a class="btn btn-secondary" href="{{ url_for('tm.req_tree', project_id=project.id) }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

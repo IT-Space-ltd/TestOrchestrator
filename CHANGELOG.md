@@ -3,6 +3,40 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Requirement specifications, relations and revisioned coverage
+  (delta 1 — D8 / REQ-01, REQ-09..12).** The requirement area is now a
+  three-level tree: document-like requirement specifications (title,
+  scope description, type, status), optional nested groups, and
+  requirements. New projects receive a default “Requirements”
+  specification automatically; upgraded projects receive one through
+  the additive migration, which also attaches every existing group and
+  requirement to it. Specifications can be created and edited by Test
+  Designers and above, are shown as separate tree sections, and offer a
+  statistics page with counts by status, covered/uncovered/not-testable
+  totals, testable coverage percentage, and latest-execution-based
+  covered-by-executed/passed counts. A printable HTML requirement
+  specification document renders the hierarchy, requirement content,
+  typed relations, covering cases and revision staleness. Requirements
+  keep the Valid and Not testable statuses; Not testable remains
+  visible as its own count while staying outside coverage metrics
+  (REQ-10). REQ-11 adds typed same-project relations — parent/child,
+  depends on, blocks, related and duplicate — validated against self
+  and duplicate relations, audited, editable by Test Designer and
+  above, and displayed with directionally correct labels on both
+  endpoints. REQ-12 completes requirement revisioning: Draft and
+  unused requirements may edit in place, while Valid or coverage-used
+  requirements create immutable revisions with mandatory change notes;
+  a comparison page shows field-level unified diffs between revisions.
+  Coverage links now pin the requirement revision current when the link
+  is created from either side or by automatic placeholder generation;
+  existing links migrate to the then-current revision. Requirement and
+  case detail pages, the coverage view, coverage report, traceability
+  matrix, CSV export rows and the printable document flag outdated
+  coverage explicitly as “covered at revision X, current revision Y”.
+  The requirement tree and generation workflow are organized by
+  specification and preserve the specification/group/requirement
+  structure needed by the later copy engine.
+
 - **Test environment inventory (delta 1 — D6 / INV-01..04).** Projects
   with the Inventory option enabled now have a test-environment item
   inventory for hosts, devices and other execution environments. Items

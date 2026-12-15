@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Compare {{ req.identifier }} · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.req_detail', project_id=project.id, req_id=req.id) }}">← {{ req.identifier }}</a></p>
+<h1>Compare {{ req.identifier }} v{{ left.version }} with v{{ right.version }}</h1>
+<form method="get" class="filter-bar">
+  <div class="field"><label for="from">From</label><select id="from" name="from">
+    {% for v in versions %}<option value="{{ v.version }}"{% if v.version == left.version %} selected{% endif %}>v{{ v.version }}</option>{% endfor %}
+  </select></div>
+  <div class="field"><label for="to">To</label><select id="to" name="to">
+    {% for v in versions %}<option value="{{ v.version }}"{% if v.version == right.version %} selected{% endif %}>v{{ v.version }}</option>{% endfor %}
+  </select></div>
+  <div class="form-actions"><button type="submit" class="btn btn-secondary">Compare</button></div>
+</form>
+{% for section in sections %}
+<section class="card">
+  <h2>{{ section.label }} {% if not section.changed %}<span class="badge">unchanged</span>{% endif %}</h2>
+  {% if section.changed %}
+  <pre class="diff">{% for line in section.lines %}{{ line }}
+{% endfor %}</pre>
+  {% else %}<p class="muted">No difference.</p>{% endif %}
+</section>
+{% endfor %}
+{% endblock %}

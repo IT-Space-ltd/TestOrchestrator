@@ -12,9 +12,13 @@
   <div class="field"><label for="description">Description</label>
     <textarea id="description" name="description" rows="4">{{ version.description if version else '' }}</textarea></div>
   {% if not req %}
+  <div class="field"><label for="specification_id">Requirement specification</label>
+    <select id="specification_id" name="specification_id">
+      {% for spec in specs %}<option value="{{ spec.id }}">{{ spec.title }}</option>{% endfor %}
+    </select></div>
   <div class="field"><label for="group_id">Group</label>
     <select id="group_id" name="group_id"><option value="">— ungrouped —</option>
-      {% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}
+      {% for g in groups %}<option value="{{ g.id }}">{{ g.name }}{% if g.specification %} — {{ g.specification.title }}{% endif %}</option>{% endfor %}
     </select></div>
   {% endif %}
   <div class="field"><label for="type">Type</label>

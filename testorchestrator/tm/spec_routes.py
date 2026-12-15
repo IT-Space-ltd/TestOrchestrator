@@ -349,15 +349,26 @@ def case_detail(project_id, case_id):
     if case is None or case.project_id != project.id:
         abort(404)
     version = case.version_row()
+    req_link_rows = []
+    if project.opt_requirements:
+        for link in TMReqCaseLink.query.filter_by(case_id=case.id).all():
+            req = db.session.get(TMRequirement, link.requirement_id)
+            if req is not None:
+                req_link_rows.append({
+                    "requirement": req, "link": link,
+                    "outdated": link.requirement_version
+                    != req.current_version})
     return render_template("tm/case_detail.html", project=project,
                            case=case, version=version,
                            keywords=keywords_of(case.id),
                            transitions=_transitions_ctx(current_user, project, case),
                            cf_rows=_cf_ctx(project, case),
                            review_comments=TMReviewComment.query.filter_by(case_id=case.id).order_by(TMReviewComment.created_at.desc()).all(),
-                           requirements=TMRequirement.query.filter_by(
-                               project_id=project.id).all(),
-                           req_linked=[db.session.get(TMRequirement, r.requirement_id) for r in TMReqCaseLink.query.filter_by(case_id=case.id).all()],
+                           requirements=(TMRequirement.query.filter_by(
+                               project_id=project.id).all()
+                               if project.opt_requirements else None),
+                           req_linked=[row["requirement"] for row in req_link_rows],
+                           req_link_rows=req_link_rows,
                            all_keywords=TMKeyword.query.filter_by(
                                project_id=project.id)
                            .order_by(TMKeyword.name).all(),

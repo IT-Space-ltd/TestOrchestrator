@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}{{ spec.title }} · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.req_tree', project_id=project.id) }}">← Requirements</a></p>
+<h1>{{ spec.title }}</h1>
+<p><span class="badge">{{ spec.status.label }}</span> <span class="badge">{{ spec.type.label }}</span>
+  {% if editable %} · <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_spec_edit', project_id=project.id, spec_id=spec.id) }}">Edit specification</a>{% endif %}
+  · <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_spec_document', project_id=project.id, spec_id=spec.id) }}">Printable document</a></p>
+{% if spec.scope %}<p>{{ spec.scope }}</p>{% endif %}
+<section class="card">
+  <h2>Specification statistics</h2>
+  <h3>Counts by status</h3>
+  <p>{% for status, count in stats.status_counts.items() %}<span class="badge">{{ status.replace('_', ' ') }}: {{ count }}</span> {% endfor %}
+    {% if stats.total == 0 %}<span class="muted">No requirements.</span>{% endif %}</p>
+  <h3>Coverage</h3>
+  <p><span class="badge">{{ stats.counts.covered }} covered</span>
+    <span class="badge">{{ stats.counts.uncovered }} uncovered</span>
+    <span class="badge">{{ stats.counts.not_testable }} not testable</span></p>
+  <p>{{ stats.coverage_percent }}% of testable requirements covered ·
+    {{ stats.covered_by_executed }} covered by executed tests ·
+    {{ stats.covered_by_passed }} covered by passed tests</p>
+  <p class="muted">Not-testable requirements are excluded from coverage and metrics except their separate count.</p>
+</section>
+<section class="card">
+  <h2>Contents</h2>
+  {% for item in tree %}
+  <h3 style="margin-left: {{ item.depth * 1.5 }}rem">▸ {{ item.group.name }}</h3>
+  {% for r in item.reqs %}
+  <p style="margin-left: {{ (item.depth + 1) * 1.5 }}rem"><span class="mono">{{ r.identifier }}</span>
+    <a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}">{{ versions[r.id].title if versions[r.id] else '—' }}</a>
+    <span class="badge">{{ r.status.label }}</span></p>
+  {% endfor %}
+  {% endfor %}
+  {% for r in ungrouped %}
+  <p><span class="mono">{{ r.identifier }}</span>
+    <a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}">{{ versions[r.id].title if versions[r.id] else '—' }}</a>
+    <span class="badge">{{ r.status.label }}</span></p>
+  {% endfor %}
+  {% if not tree and not ungrouped %}<p class="muted">No requirements in this specification yet.</p>{% endif %}
+</section>
+{% endblock %}

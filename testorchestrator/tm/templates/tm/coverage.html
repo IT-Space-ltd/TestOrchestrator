@@ -8,6 +8,7 @@
   <span class="badge">{{ counts.uncovered }} uncovered</span>
   <span class="badge">{{ counts.not_testable }} not testable</span>
 </p>
+<p class="muted">Not-testable requirements remain visible but are excluded from coverage metrics.</p>
 <form method="get" class="filter-bar">
   {% if plans %}
   <div class="field"><label for="plan">Plan for result coverage</label>
@@ -22,21 +23,24 @@
   <div class="form-actions"><button type="submit" class="btn btn-secondary">Filter</button></div>
 </form>
 <table class="table">
-  <thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Coverage</th><th>Cases</th>{% if plan %}<th>Latest results{% if build %} ({{ build.name }}){% endif %}</th>{% endif %}</tr></thead>
+  <thead><tr><th>Identifier</th><th>Title</th><th>Specification</th><th>Status</th><th>Coverage</th><th>Cases</th>{% if plan %}<th>Latest results{% if build %} ({{ build.name }}){% endif %}</th>{% endif %}</tr></thead>
   <tbody>
     {% for row in rows %}
     <tr>
       <td class="mono">{{ row.req.identifier }}</td>
       <td><a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=row.req.id) }}">{{ row.version.title if row.version else '—' }}</a></td>
+      <td>{% if row.specification %}<a href="{{ url_for('tm.req_spec_detail', project_id=project.id, spec_id=row.specification.id) }}">{{ row.specification.title }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
       <td><span class="badge">{{ row.req.status.label }}</span></td>
-      <td>{{ row.bucket.replace('_', ' ') }}</td>
-      <td>{% for c in row.cases %}<span class="mono">{{ c.identifier }}</span> {% endfor %}{% if not row.cases %}<span class="muted">—</span>{% endif %}</td>
+      <td>{{ row.bucket.replace('_', ' ') }}{% if row.outdated_links %}<br><span class="badge">{{ row.outdated_links }} outdated revision link{{ 's' if row.outdated_links != 1 }}</span>{% endif %}</td>
+      <td>{% for link_row in row.link_rows %}<span class="mono">{{ link_row.case.identifier }}</span>
+        {% if link_row.outdated %}<span class="badge">covered at revision {{ link_row.covered_version }}, current revision {{ link_row.current_version }}</span>{% endif %}
+        {% endfor %}{% if not row.link_rows %}<span class="muted">—</span>{% endif %}</td>
       {% if plan %}
       <td>{% for c in row.cases %}<span class="badge">{{ row.results.get(c.id, 'not run') }}</span> {% endfor %}{% if not row.cases %}<span class="muted">—</span>{% endif %}</td>
       {% endif %}
     </tr>
     {% endfor %}
-    {% if not rows %}<tr><td colspan="6" class="muted">No requirements match.</td></tr>{% endif %}
+    {% if not rows %}<tr><td colspan="7" class="muted">No requirements match.</td></tr>{% endif %}
   </tbody>
 </table>
 {% endblock %}

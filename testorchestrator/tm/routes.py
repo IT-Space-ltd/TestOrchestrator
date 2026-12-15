@@ -19,7 +19,9 @@ from ..models import User, record_audit
 from ..modules import effective_tm_access
 from . import tm_bp
 from .models import (TMProject, TMProjectMember, TMProjectStatus,
-                     TMVisibility)
+                     TMRequirementSpecification,
+                     TMRequirementSpecificationStatus,
+                     TMRequirementSpecificationType, TMVisibility)
 from .permissions import can, can_view_project, membership_role_choices
 
 
@@ -179,6 +181,14 @@ def project_new():
                             datetime.strptime(raw, "%Y-%m-%d").date())
             db.session.add(project)
             db.session.flush()
+            # REQ-01 (delta): every project starts with a usable default
+            # requirement specification; additional ones are optional.
+            db.session.add(TMRequirementSpecification(
+                project_id=project.id, title="Requirements",
+                scope="Default requirement specification.",
+                type=TMRequirementSpecificationType.FUNCTIONAL,
+                status=TMRequirementSpecificationStatus.VALID,
+                created_by=current_user.username))
             # The creator is the first member with the manager role.
             db.session.add(TMProjectMember(
                 project_id=project.id, user_id=current_user.id,

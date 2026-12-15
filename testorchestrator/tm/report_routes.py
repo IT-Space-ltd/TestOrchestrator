@@ -158,22 +158,32 @@ def compute_report(project, plan, kind, args):
                 out_rows.append({
                     "req": r["req"], "version": r["version"],
                     "cases": r["cases"], "bucket": r["bucket"],
-                    "latest": latest})
+                    "latest": latest,
+                    "outdated_links": r["outdated_links"],
+                    "link_rows": r["link_rows"]})
             return {"cov_rows": out_rows, "counts": counts,
                     "headers": ["identifier", "title", "status",
-                                "coverage", "cases", "latest result"],
+                                "coverage", "cases", "latest result",
+                                "revision flag"],
                     "rows": [[r["req"].identifier,
                               r["version"].title if r["version"] else "",
                               r["req"].status.value, r["bucket"],
-                              len(r["cases"]), r["latest"]]
+                              len(r["cases"]), r["latest"],
+                              (f"covered at revision "
+                               f"{r['link_rows'][0]['covered_version']}, "
+                               f"current revision "
+                               f"{r['req'].current_version}")
+                              if r["outdated_links"] else ""]
                              for r in out_rows]}
         # traceability matrix: requirements x cases with result flags
         matrix = []
         for r in rows:
+            link_by_case = {row["case"].id: row for row in r["link_rows"]}
             matrix.append({
                 "req": r["req"], "version": r["version"],
                 "cells": [{"case": c,
-                           "result": r["results"].get(c.id, "not run")}
+                           "result": r["results"].get(c.id, "not run"),
+                           "link": link_by_case.get(c.id)}
                           for c in r["cases"]]})
         return {"matrix": matrix,
                 "headers": ["requirement", "case", "result"],
