@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Reports · {{ plan.identifier }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=plan.id) }}">← {{ plan.identifier }}</a></p>
+<h1>Reports — {{ plan.identifier }} {{ plan.name }}</h1>
+<form method="get" class="filter-bar">
+  <div class="field"><label for="report">Report</label>
+    <select id="report" name="report" onchange="this.form.submit()">
+      {% for key, label in reports.items() %}<option value="{{ key }}"{% if kind == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></div>
+  {% if builds %}
+  <div class="field"><label for="build">Build</label>
+    <select id="build" name="build">
+      {% for b in builds %}<option value="{{ b.id }}"{% if args.get('build') == b.id or (not args.get('build') and loop.last) %} selected{% endif %}>{{ b.name }}</option>{% endfor %}
+    </select></div>
+  {% if kind == 'build_comparison' %}
+  <div class="field"><label for="build_a">Build A</label>
+    <select id="build_a" name="build_a">
+      {% for b in builds %}<option value="{{ b.id }}"{% if args.get('build_a') == b.id %} selected{% endif %}>{{ b.name }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="build_b">Build B</label>
+    <select id="build_b" name="build_b">
+      {% for b in builds %}<option value="{{ b.id }}"{% if args.get('build_b') == b.id %} selected{% endif %}>{{ b.name }}</option>{% endfor %}
+    </select></div>
+  {% endif %}
+  {% endif %}
+  <div class="form-actions">
+    <button type="submit" class="btn btn-secondary">Apply</button>
+    <button type="submit" name="format" value="csv" class="btn btn-secondary">Export CSV</button>
+    <button type="button" class="btn btn-secondary" onclick="window.print()">Print</button>
+  </div>
+</form>
+
+{% if kind == 'plan_status' %}
+<section class="card"><h2>Overall</h2>
+  <p>{% for key in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}
+    <span class="badge">{{ data.counts[key] }} {{ key }} ({{ data.pct[key] }}%)</span>{% endfor %}
+    — of {{ data.total }} cases</p></section>
+<section class="card"><h2>By suite</h2>
+  <table class="table"><thead><tr><th>Suite</th><th>not run</th><th>passed</th><th>failed</th><th>blocked</th><th>skipped</th></tr></thead>
+  <tbody>{% for suite, c in data.per_suite.items() %}<tr><td>{{ suite }}</td>
+    {% for st in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}<td>{{ c.get(st, 0) }}</td>{% endfor %}</tr>{% endfor %}
+  </tbody></table></section>
+{% if data.per_tester %}
+<section class="card"><h2>By tester</h2>
+  <table class="table"><thead><tr><th>Tester</th><th>passed</th><th>failed</th><th>blocked</th><th>skipped</th></tr></thead>
+  <tbody>{% for who, c in data.per_tester.items() %}<tr><td>{{ who }}</td>
+    {% for st in ['passed', 'failed', 'blocked', 'skipped'] %}<td>{{ c.get(st, 0) }}</td>{% endfor %}</tr>{% endfor %}
+  </tbody></table></section>
+{% endif %}
+
+{% elif kind in ('case_overview', 'failed_blocked', 'not_run') %}
+<table class="table"><thead><tr><th>Identifier</th><th>Title</th><th>Result</th><th>Executor</th><th>Notes</th></tr></thead>
+<tbody>{% for r in data.entries %}<tr>
+  <td class="mono">{{ r.case.identifier }}</td><td>{{ r.version.title if r.version else '—' }}</td>
+  <td><span class="badge">{{ r.status }}</span></td><td>{{ r.executor }}</td><td class="muted">{{ r.notes }}</td></tr>{% endfor %}
+  {% if not data.entries %}<tr><td colspan="5" class="muted">No matching cases.</td></tr>{% endif %}
+</tbody></table>
+
+{% elif kind == 'build_comparison' %}
+{% if data.build_a and data.build_b %}
+<p>Comparing <strong>{{ data.build_a.name }}</strong> (A) with <strong>{{ data.build_b.name }}</strong> (B) —
+  {{ data.rows_in | length }} changed, <strong>{{ data.regressions }} regression{{ 's' if data.regressions != 1 }}</strong>.</p>
+<table class="table"><thead><tr><th>Identifier</th><th>Title</th><th>A</th><th>B</th><th></th></tr></thead>
+<tbody>{% for r in data.rows_in %}<tr{% if r.regression %} style="outline: 2px solid var(--danger, #c33); outline-offset: -2px"{% endif %}>
+  <td class="mono">{{ r.case.identifier }}</td><td>{{ r.version.title if r.version else '—' }}</td>
+  <td>{{ r.a }}</td><td>{{ r.b }}</td><td>{% if r.regression %}<strong>regression</strong>{% endif %}</td></tr>{% endfor %}
+  {% if not data.rows_in %}<tr><td colspan="5" class="muted">No differences.</td></tr>{% endif %}
+</tbody></table>
+{% else %}<p class="muted">Choose two different builds to compare.</p>{% endif %}
+
+{% elif kind == 'platform_matrix' %}
+{% if data.platforms %}
+<table class="table"><thead><tr><th>Identifier</th><th>Title</th>{% for p in data.platforms %}<th>{{ p.name }}</th>{% endfor %}</tr></thead>
+<tbody>{% for m in data.matrix %}<tr>
+  <td class="mono">{{ m.case.identifier }}</td><td>{{ m.version.title if m.version else '—' }}</td>
+  {% for cell in m.cells %}<td><span class="badge">{{ cell }}</span></td>{% endfor %}</tr>{% endfor %}
+</tbody></table>
+{% else %}<p class="muted">This plan has no platforms.</p>{% endif %}
+
+{% elif kind == 'execution_history' %}
+<table class="table"><thead><tr><th>When (UTC)</th><th>Case</th><th>Build</th><th>Result</th><th>Origin</th><th>Executor</th><th>Notes</th></tr></thead>
+<tbody>{% for r in data.history %}<tr>
+  <td>{{ r.ex.executed_at }}</td><td class="mono">{{ r.case.identifier if r.case else '—' }}</td>
+  <td>{{ r.build.name if r.build else '—' }}</td><td><span class="badge">{{ r.ex.status.value }}</span></td>
+  <td>{{ r.ex.origin.label }}</td><td>{{ r.ex.executor }}</td><td class="muted">{{ r.ex.notes }}</td></tr>{% endfor %}
+  {% if not data.history %}<tr><td colspan="7" class="muted">No executions recorded yet.</td></tr>{% endif %}
+</tbody></table>
+{% endif %}
+{% endblock %}

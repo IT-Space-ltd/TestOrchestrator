@@ -22,6 +22,7 @@
   {% endif %}
   {% if not plan.is_readonly %}
   <a class="btn btn-primary btn-sm" href="{{ url_for('tm.execute_view', project_id=project.id, plan_id=plan.id) }}">Execute</a>
+  <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.plan_reports', project_id=project.id, plan_id=plan.id) }}">Reports</a>
   {% endif %}
   {% if editable %}
   {% endif %}

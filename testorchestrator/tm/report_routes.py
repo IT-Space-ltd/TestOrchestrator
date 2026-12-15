@@ -1,0 +1,185 @@
+"""TM reports (spec §7.14): server-computed, permission-scoped,
+CSV-exportable. REP-06/07/12/13 land with requirements and the link
+bridge; REP-09 is the workload report."""
+
+import csv
+import io
+
+from flask import abort, render_template, request, Response
+from flask_login import login_required
+
+from ..extensions import db
+from . import tm_bp
+from .assign_models import TMAssignment
+from .exec_models import (TMExecution, TMResultOrigin, effective_execution)
+from .models import (TMBuild, TMPlan, TMPlanEntry, TMProject, TMSuite,
+                     TMTestCase)
+from .plan_routes import _get_plan_or_404
+from .routes import _get_project_or_404
+
+REPORTS = {
+    "plan_status": "REP-01 Plan status",
+    "case_overview": "REP-02 Test case overview",
+    "failed_blocked": "REP-03 Failed / blocked cases",
+    "not_run": "REP-04 Not run cases",
+    "build_comparison": "REP-05 Build comparison",
+    "platform_matrix": "REP-08 Platform matrix",
+    "execution_history": "REP-10 Execution history",
+}
+
+
+def _entries_ctx(plan):
+    rows = []
+    for e in plan.entries:
+        if e.detached:
+            continue
+        case = db.session.get(TMTestCase, e.case_id)
+        rows.append({"entry": e, "case": case,
+                     "version": case.version_row() if case else None})
+    return rows
+
+
+def compute_report(project, plan, kind, args):
+    """REP-23: aggregation computed on the server in Python."""
+    entries = _entries_ctx(plan)
+    builds = {b.id: b for b in plan.builds}
+    build_id = args.get("build") or (plan.builds[-1].id if plan.builds
+                                     else None)
+    platforms = plan.platforms
+    pids = [p.id for p in platforms] or [None]
+
+    def eff(case_id, bid=None, pid=None):
+        return effective_execution(plan.id, case_id, bid or build_id, pid)
+
+    if kind == "plan_status":
+        counts = {"not run": 0, "passed": 0, "failed": 0, "blocked": 0,
+                  "skipped": 0}
+        per_suite, per_tester = {}, {}
+        for r in entries:
+            st = "not run"
+            for pid in pids:
+                e = eff(r["case"].id, pid=pid)
+                if e is not None:
+                    st = e.status.value
+                    who = e.executor
+                    per_tester[who] = per_tester.get(who, {})
+                    per_tester[who][st] = per_tester[who].get(st, 0) + 1
+                    break
+            counts[st] = counts.get(st, 0) + 1
+            suite = db.session.get(TMSuite, r["case"].suite_id) \
+                if r["case"].suite_id else None
+            key = suite.name if suite else "(no suite)"
+            per_suite.setdefault(key, {"not run": 0, "passed": 0,
+                                       "failed": 0, "blocked": 0,
+                                       "skipped": 0})
+            per_suite[key][st] = per_suite[key].get(st, 0) + 1
+        total = len(entries) or 1
+        return {"counts": counts,
+                "pct": {k: round(100 * v / total) for k, v in
+                        counts.items()},
+                "total": len(entries), "per_suite": per_suite,
+                "per_tester": per_tester,
+                "headers": ["suite", "not run", "passed", "failed",
+                            "blocked", "skipped"],
+                "rows": [[k] + [v.get(s, 0) for s in
+                                ("not run", "passed", "failed", "blocked",
+                                 "skipped")]
+                         for k, v in sorted(per_suite.items())]}
+    if kind in ("case_overview", "failed_blocked", "not_run"):
+        rows = []
+        for r in entries:
+            e = eff(r["case"].id)
+            st = e.status.value if e else "not run"
+            if kind == "failed_blocked" and st not in ("failed", "blocked"):
+                continue
+            if kind == "not_run" and st != "not run":
+                continue
+            rows.append({
+                "case": r["case"], "version": r["version"], "status": st,
+                "notes": e.notes if e else "",
+                "executor": e.executor if e else ""})
+        return {"entries": rows,
+                "headers": ["identifier", "title", "result", "executor",
+                            "notes"],
+                "rows": [[r["case"].identifier,
+                          r["version"].title if r["version"] else "",
+                          r["status"], r["executor"], r["notes"]]
+                         for r in rows]}
+    if kind == "build_comparison":
+        a_id, b_id = args.get("build_a"), args.get("build_b")
+        rows = []
+        regressions = 0
+        rank = {"passed": 3, "skipped": 2, "blocked": 1, "failed": 0}
+        if a_id and b_id and a_id != b_id:
+            for r in entries:
+                ea, eb = eff(r["case"].id, a_id), eff(r["case"].id, b_id)
+                sa = ea.status.value if ea else "not run"
+                sb = eb.status.value if eb else "not run"
+                if sa != sb:
+                    reg = rank.get(sb, -1) < rank.get(sa, -1) \
+                        and sa != "not run"
+                    regressions += 1 if reg else 0
+                    rows.append({"case": r["case"], "version": r["version"],
+                                 "a": sa, "b": sb, "regression": reg})
+        return {"rows_in": rows, "regressions": regressions,
+                "build_a": builds.get(a_id), "build_b": builds.get(b_id),
+                "headers": ["identifier", "title", "build A", "build B",
+                            "regression"],
+                "rows": [[r["case"].identifier,
+                          r["version"].title if r["version"] else "",
+                          r["a"], r["b"], "yes" if r["regression"] else ""]
+                         for r in rows]}
+    if kind == "platform_matrix":
+        matrix = []
+        for r in entries:
+            row = {"case": r["case"], "version": r["version"], "cells": []}
+            for p in platforms:
+                e = eff(r["case"].id, pid=p.id)
+                row["cells"].append(e.status.value if e else "not run")
+            matrix.append(row)
+        return {"matrix": matrix, "platforms": platforms,
+                "headers": ["identifier", "title"] + [p.name for p in
+                                                      platforms],
+                "rows": [[m["case"].identifier,
+                          m["version"].title if m["version"] else ""]
+                         + m["cells"] for m in matrix]}
+    if kind == "execution_history":
+        rows = []
+        for ex in TMExecution.query.filter_by(plan_id=plan.id).order_by(
+                TMExecution.executed_at.desc()).all():
+            case = db.session.get(TMTestCase, ex.case_id)
+            build = db.session.get(TMBuild, ex.build_id)
+            rows.append({"ex": ex, "case": case, "build": build})
+        return {"history": rows,
+                "headers": ["when", "identifier", "build", "result",
+                            "origin", "executor", "notes"],
+                "rows": [[str(r["ex"].executed_at),
+                          r["case"].identifier if r["case"] else "",
+                          r["build"].name if r["build"] else "",
+                          r["ex"].status.value, r["ex"].origin.value,
+                          r["ex"].executor, r["ex"].notes] for r in rows]}
+    abort(400)
+
+
+@tm_bp.route("/projects/<project_id>/plans/<plan_id>/reports")
+@login_required
+def plan_reports(project_id, plan_id):
+    project = _get_project_or_404(project_id)
+    plan = _get_plan_or_404(project, plan_id)
+    kind = request.args.get("report") or "plan_status"
+    if kind not in REPORTS:
+        abort(400)
+    data = compute_report(project, plan, kind, request.args)
+    if request.args.get("format") == "csv":
+        # REP-20: CSV export of the current report table
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(data["headers"])
+        w.writerows(data["rows"])
+        return Response(
+            buf.getvalue(), mimetype="text/csv",
+            headers={"Content-Disposition":
+                     f"attachment; filename={plan.identifier}-{kind}.csv"})
+    return render_template("tm/reports.html", project=project, plan=plan,
+                           kind=kind, reports=REPORTS, data=data,
+                           builds=plan.builds, args=request.args)

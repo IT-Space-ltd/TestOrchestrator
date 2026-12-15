@@ -163,6 +163,20 @@
   time when case estimates exist (ASG-04). Plan copy in full mode
   carries assignments to the copy, matching builds by name (PLAN-05).
 
+- **TM reports (spec §7.14, first wave):** per-plan reports computed
+  on the server in Python (REP-23) and viewable in the browser with
+  CSV export and print support (REP-20): plan status with counts and
+  percentages overall, per suite and per tester (REP-01); test case
+  overview with latest result per build (REP-02); failed/blocked cases
+  with notes (REP-03); not-run cases as remaining work (REP-04); build
+  comparison with differences and regressions highlighted (REP-05,
+  BLD-04); platform matrix cases × platforms (REP-08, PLAT-03); full
+  execution history with versions, origin labels and notes (REP-10).
+  Reports respect project visibility and membership through the
+  existing sight gates (REP-21). Requirements coverage, traceability,
+  automation coverage and release readiness arrive with requirements
+  and the link bridge.
+
 ## [2.8.2] — 2026-12-11
 
 ### Changed
