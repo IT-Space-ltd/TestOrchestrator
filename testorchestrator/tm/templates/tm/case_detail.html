@@ -44,6 +44,35 @@
 </table>
 {% endif %}
 {% endif %}
+{% if transitions %}
+<section class="card">
+  <h2>Workflow</h2>
+  <p>Current status: <span class="badge">{{ case.status.label }}</span></p>
+  {% for action, label in transitions %}
+  <form method="post" action="{{ url_for('tm.transition', project_id=project.id, case_id=case.id) }}" class="inline-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="{{ action }}">
+    <button type="submit" class="btn btn-secondary btn-sm">{{ label }}</button>
+  </form>
+  {% endfor %}
+</section>
+{% endif %}
+<section class="card">
+  <h2>Review comments</h2>
+  {% if review_comments %}
+  <table class="table"><thead><tr><th>When</th><th>Author</th><th>Comment</th></tr></thead>
+  <tbody>{% for cm in review_comments %}<tr>
+    <td class="muted">{{ cm.created_at }}</td><td>{{ cm.author }}</td><td>{{ cm.text }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted">No review comments yet.</p>{% endif %}
+  {% if editable %}
+  <form method="post" action="{{ url_for('tm.review_comment', project_id=project.id, case_id=case.id) }}" class="filter-bar">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label for="rc-text">Add comment</label><input type="text" id="rc-text" name="text" required></div>
+    <div class="form-actions"><button type="submit" class="btn btn-secondary btn-sm">Comment</button></div>
+  </form>
+  {% endif %}
+</section>
 {% if requirements is not none %}
 <section class="card">
   <h2>Requirements</h2>

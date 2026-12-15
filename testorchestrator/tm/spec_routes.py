@@ -14,7 +14,7 @@ from ..extensions import db
 from ..models import record_audit
 from ..settings import get as get_setting
 from . import tm_bp
-from .models import (TMCaseKeyword, TMExecutionType, TMImportance, TMKeyword, TMMainStatus, TMReqCaseLink, TMRequirement, TMStep,
+from .models import (TMCaseKeyword, TMExecutionType, TMImportance, TMKeyword, TMMainStatus, TMReqCaseLink, TMRequirement, TMReviewComment, TMStep,
                      TMSuite, TMTestCase, TMTestCaseVersion)
 from .permissions import can
 from .routes import _get_project_or_404
@@ -349,6 +349,8 @@ def case_detail(project_id, case_id):
     return render_template("tm/case_detail.html", project=project,
                            case=case, version=version,
                            keywords=keywords_of(case.id),
+                           transitions=_transitions_ctx(current_user, project, case),
+                           review_comments=TMReviewComment.query.filter_by(case_id=case.id).order_by(TMReviewComment.created_at.desc()).all(),
                            requirements=TMRequirement.query.filter_by(
                                project_id=project.id).all(),
                            req_linked=[db.session.get(TMRequirement, r.requirement_id) for r in TMReqCaseLink.query.filter_by(case_id=case.id).all()],
@@ -465,3 +467,12 @@ def _case_in_use(case) -> str:
     except Exception:
         return ""
     return ""
+
+
+def _transitions_ctx(user, project, case):
+    try:
+        from .review_routes import ACTION_LABELS, allowed_actions
+        return [(a, ACTION_LABELS[a]) for a in
+                allowed_actions(user, project, case)]
+    except ImportError:
+        return []

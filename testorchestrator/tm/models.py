@@ -534,3 +534,43 @@ class TMReqCaseLink(db.Model):
                                primary_key=True)
     case_id = db.Column(db.String(32), db.ForeignKey("tm_test_cases.id"),
                         primary_key=True, index=True)
+
+
+class TMModuleSetting(db.Model):
+    """Module-level settings for TM (REV-01/03 and future toggles)."""
+
+    __tablename__ = "tm_module_settings"
+
+    key = db.Column(db.String(64), primary_key=True)
+    value = db.Column(db.Text, nullable=False, default="")
+
+
+def tm_setting(key, default=""):
+    row = db.session.get(TMModuleSetting, key)
+    return row.value if row is not None else default
+
+
+def tm_set_setting(key, value):
+    row = db.session.get(TMModuleSetting, key)
+    if row is None:
+        row = TMModuleSetting(key=key, value=value)
+        db.session.add(row)
+    else:
+        row.value = value
+
+
+class TMReviewComment(db.Model):
+    """REV-02: review comments stored with the case version."""
+
+    __tablename__ = "tm_review_comments"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    case_id = db.Column(db.String(32), db.ForeignKey("tm_test_cases.id"),
+                        nullable=False, index=True)
+    version_id = db.Column(
+        db.String(32), db.ForeignKey("tm_test_case_versions.id"),
+        nullable=False)
+    author = db.Column(db.String(64), nullable=False)
+    text = db.Column(db.Text, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=utcnow)

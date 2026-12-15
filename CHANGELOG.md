@@ -207,6 +207,20 @@
   list (REQ-05). Optional automatic generation creates one placeholder
   Draft case per selected requirement, pre-linked (REQ-07).
 
+- **Review workflow (spec §7.3.4):** controlled status transitions on
+  test cases — Draft → Ready for review → In review → Approved or
+  Rework, Approved → Obsolete, any → Future, with revive — enforced
+  server-side per TM role (REV-01). Transition rules are
+  administrator-configurable in the new review settings page
+  (per-transition role lists stored as a module-level override); the
+  default matrix lets designers submit and run reviews while approval
+  and obsolescence stay with managers. Review comments are stored with
+  the case version and shown on the case page (REV-02). The optional
+  "only Approved cases may be added to a plan" setting is enforced in
+  plan building (REV-03). Transition actions render on the case page
+  according to the viewer's role and the case's current status; every
+  transition is audited.
+
 ## [2.8.2] — 2026-12-11
 
 ### Changed

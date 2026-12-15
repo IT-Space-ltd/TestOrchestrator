@@ -321,10 +321,18 @@ def plan_entries_add(project_id, plan_id):
         seen, added = set(), 0
         have = {e.case_id for e in plan.entries if not e.detached}
         top = max([e.position for e in plan.entries] or [0])
+        approved_only = False
+        try:
+            from .review_routes import require_approved_for_plan
+            approved_only = require_approved_for_plan()
+        except ImportError:
+            pass
         for c in chosen:
             if c.id in seen or c.id in have:
                 continue
             seen.add(c.id)
+            if approved_only and c.status.value != "approved":
+                continue  # REV-03: only approved cases may enter a plan
             v = c.version_row()
             if v is None:
                 continue

@@ -1,0 +1,160 @@
+"""Review workflow (spec §7.3.4): controlled status transitions, review
+comments, optional approved-only plan addition."""
+
+import json
+
+from flask import abort, flash, redirect, request, url_for
+from flask_login import current_user, login_required
+
+from ..extensions import db
+from ..models import record_audit
+from . import tm_bp
+from .models import (TMMainStatus, TMReviewComment, TMTestCase,
+                     tm_set_setting, tm_setting)
+from .permissions import can, role_in_project
+from .routes import _get_project_or_404
+
+# REV-01 default transition rules: which TM roles may perform which
+# transition. Administrators may override per-transition role lists in
+# the module settings (key review.rules as JSON).
+DEFAULT_RULES = {
+    "submit": {"from": ["draft", "rework", "future"], "to": "ready_for_review",
+               "roles": ["admin", "test_manager", "test_designer"]},
+    "start_review": {"from": ["ready_for_review"], "to": "in_review",
+                     "roles": ["admin", "test_manager", "test_designer"]},
+    "approve": {"from": ["in_review", "ready_for_review"], "to": "approved",
+                "roles": ["admin", "test_manager"]},
+    "rework": {"from": ["in_review", "ready_for_review"], "to": "rework",
+               "roles": ["admin", "test_manager", "test_designer"]},
+    "obsolete": {"from": ["approved", "draft", "rework", "future"],
+                 "to": "obsolete",
+                 "roles": ["admin", "test_manager"]},
+    "revive": {"from": ["obsolete"], "to": "draft",
+               "roles": ["admin", "test_manager", "test_designer"]},
+    "defer": {"from": ["draft", "ready_for_review", "in_review", "rework"],
+              "to": "future",
+              "roles": ["admin", "test_manager", "test_designer"]},
+}
+
+ACTION_LABELS = {
+    "submit": "Submit for review", "start_review": "Start review",
+    "approve": "Approve", "rework": "Send back to rework",
+    "obsolete": "Mark obsolete", "revive": "Revive to draft",
+    "defer": "Defer (future)",
+}
+
+
+def rules():
+    raw = tm_setting("review.rules", "")
+    if raw:
+        try:
+            custom = json.loads(raw)
+            merged = dict(DEFAULT_RULES)
+            merged.update(custom)
+            return merged
+        except (ValueError, TypeError):
+            pass
+    return DEFAULT_RULES
+
+
+def allowed_actions(user, project, case):
+    """Transitions available to this user for the case's current status."""
+    role = role_in_project(user, project.id) or (
+        "admin" if getattr(user, "is_admin", False) else None)
+    if role is None:
+        return []
+    out = []
+    for action, rule in rules().items():
+        if role in rule["roles"] and case.status.value in rule["from"]:
+            out.append(action)
+    return out
+
+
+def require_approved_for_plan() -> bool:
+    return tm_setting("review.require_approved", "0") == "1"
+
+
+@tm_bp.route("/projects/<project_id>/cases/<case_id>/transition",
+             methods=["POST"])
+@login_required
+def transition(project_id, case_id):
+    project = _get_project_or_404(project_id)
+    case = db.session.get(TMTestCase, case_id)
+    if case is None or case.project_id != project.id:
+        abort(404)
+    action = request.form.get("action")
+    rule = rules().get(action)
+    if rule is None:
+        abort(400)
+    if action not in allowed_actions(current_user, project, case):
+        abort(403)
+    old = case.status
+    case.status = TMMainStatus(rule["to"])
+    db.session.commit()
+    record_audit(current_user.username, "tm.case.transition",
+                 f"{case.identifier}: {old.value} -> {case.status.value}")
+    flash(f"{case.identifier}: {ACTION_LABELS[action]} — now "
+          f"{case.status.label}.", "info")
+    return redirect(url_for("tm.case_detail", project_id=project.id,
+                            case_id=case.id))
+
+
+@tm_bp.route("/projects/<project_id>/cases/<case_id>/review-comment",
+             methods=["POST"])
+@login_required
+def review_comment(project_id, case_id):
+    """REV-02: reviewers comment on the current version."""
+    project = _get_project_or_404(project_id)
+    case = db.session.get(TMTestCase, case_id)
+    if case is None or case.project_id != project.id:
+        abort(404)
+    role = role_in_project(current_user, project.id)
+    if role not in ("admin", "test_manager", "test_designer"):
+        abort(403)
+    text = (request.form.get("text") or "").strip()
+    if not text:
+        flash("Comment text is required.", "error")
+    else:
+        v = case.version_row()
+        db.session.add(TMReviewComment(
+            case_id=case.id, version_id=v.id if v else "",
+            author=current_user.username, text=text[:4000]))
+        db.session.commit()
+        flash("Review comment added.", "info")
+    return redirect(url_for("tm.case_detail", project_id=project.id,
+                            case_id=case.id))
+
+
+@tm_bp.route("/tm/settings/review", methods=["GET", "POST"])
+@login_required
+def review_settings():
+    """REV-01/03: administrator-editable transition roles and the
+    approved-only plan setting."""
+    if not getattr(current_user, "is_admin", False):
+        abort(403)
+    if request.method == "POST":
+        if request.form.get("require_approved") is not None or \
+                request.form.get("form") == "general":
+            tm_set_setting(
+                "review.require_approved",
+                "1" if request.form.get("require_approved") == "1" else "0")
+        custom = {}
+        for action in DEFAULT_RULES:
+            roles = sorted(r for r in request.form.getlist(f"roles_{action}")
+                           if r in ("admin", "test_manager", "test_designer",
+                                    "tester", "viewer"))
+            if roles and roles != sorted(DEFAULT_RULES[action]["roles"]):
+                custom[action] = dict(DEFAULT_RULES[action])
+                custom[action]["roles"] = roles
+        tm_set_setting("review.rules", json.dumps(custom) if custom else "")
+        db.session.commit()
+        record_audit(current_user.username, "tm.settings.review", "updated")
+        flash("Review workflow settings saved.", "info")
+        return redirect(url_for("tm.review_settings"))
+    from flask import render_template
+    current = rules()
+    return render_template("tm/review_settings.html", rules=current,
+                           labels=ACTION_LABELS,
+                           require_approved=require_approved_for_plan(),
+                           all_roles=["admin", "test_manager", "test_designer",
+                                      "tester", "viewer"])

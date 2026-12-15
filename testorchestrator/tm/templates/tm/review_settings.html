@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Review workflow settings{% endblock %}
+{% block content %}
+<h1>Review workflow settings</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="form" value="general">
+  <section class="card">
+    <h2>Plans</h2>
+    <label><input type="checkbox" name="require_approved" value="1"{% if require_approved %} checked{% endif %}> only Approved cases may be added to a test plan (REV-03)</label>
+  </section>
+  <section class="card">
+    <h2>Transition roles (REV-01)</h2>
+    <p class="muted">Which TM roles may perform each transition. Saved as a module-level override; empty selection keeps the default.</p>
+    <table class="table"><thead><tr><th>Transition</th><th>Roles</th></tr></thead>
+    <tbody>{% for action, rule in rules.items() %}<tr>
+      <td>{{ labels[action] }} <span class="muted">({{ rule.from | join(', ') }} → {{ rule.to }})</span></td>
+      <td>{% for r in all_roles %}<label style="margin-right: 0.6rem"><input type="checkbox" name="roles_{{ action }}" value="{{ r }}"{% if r in rule.roles %} checked{% endif %}> {{ r.replace('_', ' ') }}</label>{% endfor %}</td>
+    </tr>{% endfor %}</tbody></table>
+  </section>
+  <div class="form-actions"><button type="submit" class="btn btn-primary">Save settings</button></div>
+</form>
+{% endblock %}
