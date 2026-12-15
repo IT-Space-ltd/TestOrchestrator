@@ -3,6 +3,30 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Test environment inventory (delta 1 — D6 / INV-01..04).** Projects
+  with the Inventory option enabled now have a test-environment item
+  inventory for hosts, devices and other execution environments. Items
+  carry a project-unique required name, address, purpose, hardware
+  description, notes capped at 2,000 characters, an owning user and an
+  active flag. Test Managers and administrators can create, edit,
+  deactivate/reactivate and delete items through the new project
+  inventory page; all project members may browse it, server-side sorting
+  is available on the inventory columns, and every mutation is audited.
+  The project option hides the inventory area and run-on selectors
+  without deleting data, exactly like the other OPT-01 feature switches.
+  Execution recording — both the per-case run panel and bulk execution —
+  can optionally reference an active item as “run on”; foreign, missing,
+  inactive or disabled-option references are rejected server-side. The
+  reference is immutable execution history and is shown with the recent
+  execution history in the execution view. Referenced items cannot be
+  deleted and must be deactivated instead, preserving the historical
+  execution record. The execution-history report has a Run on column and
+  CSV field, can filter executions by inventory item (including “no
+  inventory item”), and can group result counts by item. Inventory items
+  are project-local and are not copied between projects; the additive
+  migration creates the inventory table and the nullable execution
+  reference.
+
 - **Test plan milestones (delta 1 — D2 / MIL-01..06).** Test plans now
   support any number of milestones with name, ISO target date, optional
   description, percentage goals and a selectable goal basis — *executed*

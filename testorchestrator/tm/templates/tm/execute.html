@@ -39,6 +39,11 @@
     <p class="muted">Apply one result to all cases ticked in the table below. A note is mandatory.</p>
     <div class="field"><label>Result</label>
       <select name="status">{% for st in statuses %}<option value="{{ st }}">{{ st }}</option>{% endfor %}</select></div>
+    {% if inventory_items %}
+    <div class="field"><label>Run on</label><select name="inventory_item_id"><option value="">—</option>
+      {% for item in inventory_items %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}
+    </select></div>
+    {% endif %}
     <div class="field"><label>Note (mandatory)</label><input type="text" name="notes" required></div>
     <div class="form-actions"><button type="submit" class="btn btn-primary">Apply to ticked cases</button></div>
   </form>
@@ -82,7 +87,7 @@
         {% endif %}
       </td>
       <td class="muted">{{ prev.get((row.case.id, platform_id), '—') if build else '—' }}</td>
-      <td>{% if row.history %}{% for h in row.history %}<span class="badge" title="{{ h.executed_at }} by {{ h.executor }}">{{ h.status.value }}</span> {% endfor %}{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{% if row.history %}{% for h in row.history %}<span class="badge" title="{{ h.executed_at }} by {{ h.executor }}">{{ h.status.value }}</span>{% if project.opt_inventory and h.inventory_item %}<span class="muted">on {{ h.inventory_item.name }}</span>{% endif %} {% endfor %}{% else %}<span class="muted">—</span>{% endif %}</td>
       {% if can_execute %}
       <td>
         <details class="inline-details"><summary class="btn btn-primary btn-sm">Record result</summary>
@@ -92,6 +97,11 @@
             <input type="hidden" name="platform_id" value="{{ platform_id or '' }}">
             <div class="field"><label>Result</label>
               <select name="status">{% for st in statuses %}<option value="{{ st }}">{{ st }}</option>{% endfor %}</select></div>
+            {% if inventory_items %}
+            <div class="field"><label>Run on</label><select name="inventory_item_id"><option value="">—</option>
+              {% for item in inventory_items %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}
+            </select></div>
+            {% endif %}
             {% if row.effective and row.effective.executor == current_user.username %}
             <label><input type="checkbox" name="correct" value="1"> correct my latest result (within the grace window)</label>
             {% endif %}

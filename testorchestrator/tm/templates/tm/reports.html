@@ -14,6 +14,19 @@
       {% for b in builds %}<option value="{{ b.id }}"{% if args.get('build') == b.id or (not args.get('build') and loop.last) %} selected{% endif %}>{{ b.name }}{% if not b.active %} (inactive){% endif %}</option>{% endfor %}
     </select></div>
   <div class="field"><label><input type="checkbox" name="include_inactive" value="1"{% if args.get('include_inactive') == '1' %} checked{% endif %}> include inactive builds</label></div>
+  {% if kind == 'execution_history' and project.opt_inventory %}
+  <div class="field"><label for="inventory_item">Inventory item</label>
+    <select id="inventory_item" name="inventory_item">
+      <option value="">any</option>
+      <option value="none"{% if args.get('inventory_item') == 'none' %} selected{% endif %}>(no inventory item)</option>
+      {% for item in data.inventory_items %}<option value="{{ item.id }}"{% if args.get('inventory_item') == item.id %} selected{% endif %}>{{ item.name }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="group">Grouping</label>
+    <select id="group" name="group">
+      <option value="">execution rows</option>
+      <option value="inventory"{% if args.get('group') == 'inventory' %} selected{% endif %}>group by inventory item</option>
+    </select></div>
+  {% endif %}
   {% if kind == 'build_comparison' %}
   <div class="field"><label for="build_a">Build A</label>
     <select id="build_a" name="build_a">
@@ -128,12 +141,20 @@
 {% endfor %}
 
 {% elif kind == 'execution_history' %}
-<table class="table"><thead><tr><th>When (UTC)</th><th>Case</th><th>Build</th><th>Result</th><th>Origin</th><th>Executor</th><th>Notes</th></tr></thead>
+{% if data.group_inventory %}
+<section class="card"><h2>Grouped by inventory item</h2>
+<table class="table"><thead><tr><th>Inventory item</th><th>Total</th><th>passed</th><th>failed</th><th>blocked</th><th>skipped</th></tr></thead>
+<tbody>{% for g in data.grouped_inventory %}<tr>
+  <td>{{ g.label }}</td><td>{{ g.total }}</td><td>{{ g.passed }}</td><td>{{ g.failed }}</td><td>{{ g.blocked }}</td><td>{{ g.skipped }}</td></tr>{% endfor %}
+  {% if not data.grouped_inventory %}<tr><td colspan="6" class="muted">No executions match.</td></tr>{% endif %}
+</tbody></table></section>
+{% endif %}
+<table class="table"><thead><tr><th>When (UTC)</th><th>Case</th><th>Build</th><th>Result</th><th>Origin</th><th>Executor</th>{% if data.inventory_enabled %}<th>Run on</th>{% endif %}<th>Notes</th></tr></thead>
 <tbody>{% for r in data.history %}<tr>
   <td>{{ r.ex.executed_at }}</td><td class="mono">{{ r.case.identifier if r.case else '—' }}</td>
   <td>{{ r.build.name if r.build else '—' }}</td><td><span class="badge">{{ r.ex.status.value }}</span></td>
-  <td>{{ r.ex.origin.label }}</td><td>{{ r.ex.executor }}</td><td class="muted">{{ r.ex.notes }}</td></tr>{% endfor %}
-  {% if not data.history %}<tr><td colspan="7" class="muted">No executions recorded yet.</td></tr>{% endif %}
+  <td>{{ r.ex.origin.label }}</td><td>{{ r.ex.executor }}</td>{% if data.inventory_enabled %}<td>{{ r.item.name if r.item else '—' }}</td>{% endif %}<td class="muted">{{ r.ex.notes }}</td></tr>{% endfor %}
+  {% if not data.history %}<tr><td colspan="{{ 8 if data.inventory_enabled else 7 }}" class="muted">No executions recorded yet.</td></tr>{% endif %}
 </tbody></table>
 {% endif %}
 {% endblock %}

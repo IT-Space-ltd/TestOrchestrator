@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Inventory · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
+<h1>Test environment inventory — {{ project.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<p class="muted">Hosts, devices and other test environment items that executions can reference as “run on”. Inactive items keep their history but cannot be selected for new executions.</p>
+<table class="table">
+  <thead><tr>
+    <th><a href="{{ url_for('tm.inventory', project_id=project.id, sort='name', direction='desc' if sort == 'name' and direction == 'asc' else 'asc') }}">Name</a></th>
+    <th><a href="{{ url_for('tm.inventory', project_id=project.id, sort='address', direction='desc' if sort == 'address' and direction == 'asc' else 'asc') }}">Address</a></th>
+    <th><a href="{{ url_for('tm.inventory', project_id=project.id, sort='purpose', direction='desc' if sort == 'purpose' and direction == 'asc' else 'asc') }}">Purpose</a></th>
+    <th><a href="{{ url_for('tm.inventory', project_id=project.id, sort='hardware', direction='desc' if sort == 'hardware' and direction == 'asc' else 'asc') }}">Hardware</a></th>
+    <th><a href="{{ url_for('tm.inventory', project_id=project.id, sort='owner', direction='desc' if sort == 'owner' and direction == 'asc' else 'asc') }}">Owner</a></th>
+    <th><a href="{{ url_for('tm.inventory', project_id=project.id, sort='state', direction='desc' if sort == 'state' and direction == 'asc' else 'asc') }}">State</a></th>
+    <th>Executions</th>
+    {% if editable %}<th>Actions</th>{% endif %}
+  </tr></thead>
+  <tbody>
+    {% for row in rows %}
+    {% set item = row.item %}
+    <tr>
+      <td><strong>{{ item.name }}</strong>{% if item.notes %}<br><span class="muted">{{ item.notes }}</span>{% endif %}</td>
+      <td>{{ item.address or '—' }}</td>
+      <td>{{ item.purpose or '—' }}</td>
+      <td class="muted">{{ item.hardware or '—' }}</td>
+      <td>{{ item.owner.username if item.owner else '—' }}</td>
+      <td>{% if item.active %}<span class="badge">active</span>{% else %}<span class="badge">inactive</span>{% endif %}</td>
+      <td>{{ row.uses }}</td>
+      {% if editable %}
+      <td>
+        <details class="inline-details"><summary class="btn btn-secondary btn-sm">Edit</summary>
+          <form method="post" class="form-grid">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="edit">
+            <input type="hidden" name="item_id" value="{{ item.id }}">
+            <div class="field"><label>Name</label><input type="text" name="name" value="{{ item.name }}" required maxlength="128"></div>
+            <div class="field"><label>Address</label><input type="text" name="address" value="{{ item.address }}" maxlength="255"></div>
+            <div class="field"><label>Purpose</label><input type="text" name="purpose" value="{{ item.purpose }}" maxlength="255"></div>
+            <div class="field"><label>Hardware</label><input type="text" name="hardware" value="{{ item.hardware }}" maxlength="512"></div>
+            <div class="field"><label>Owner</label><select name="owner_user_id"><option value="">—</option>
+              {% for u in users %}<option value="{{ u.id }}"{% if item.owner_user_id == u.id %} selected{% endif %}>{{ u.username }}</option>{% endfor %}
+            </select></div>
+            <div class="field"><label>Notes (max 2,000)</label><textarea name="notes" rows="3" maxlength="2000">{{ item.notes }}</textarea></div>
+            <div class="form-actions"><button type="submit" class="btn btn-secondary btn-sm">Save</button></div>
+          </form>
+          <form method="post" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="toggle">
+            <input type="hidden" name="item_id" value="{{ item.id }}">
+            <button type="submit" class="btn btn-secondary btn-sm">{% if item.active %}Deactivate{% else %}Reactivate{% endif %}</button>
+          </form>
+          <form method="post" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="delete">
+            <input type="hidden" name="item_id" value="{{ item.id }}">
+            <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+          </form>
+        </details>
+      </td>
+      {% endif %}
+    </tr>
+    {% endfor %}
+    {% if not rows %}<tr><td colspan="8" class="muted">No inventory items defined.</td></tr>{% endif %}
+  </tbody>
+</table>
+{% if editable %}
+<section class="card">
+  <h2>New inventory item</h2>
+  <form method="post" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="create">
+    <div class="field"><label for="inv-name">Name (unique, required)</label><input type="text" id="inv-name" name="name" required maxlength="128"></div>
+    <div class="field"><label for="inv-address">Address</label><input type="text" id="inv-address" name="address" maxlength="255"></div>
+    <div class="field"><label for="inv-purpose">Purpose</label><input type="text" id="inv-purpose" name="purpose" maxlength="255"></div>
+    <div class="field"><label for="inv-hardware">Hardware description</label><input type="text" id="inv-hardware" name="hardware" maxlength="512"></div>
+    <div class="field"><label for="inv-owner">Owner</label><select id="inv-owner" name="owner_user_id"><option value="">—</option>
+      {% for u in users %}<option value="{{ u.id }}">{{ u.username }}</option>{% endfor %}
+    </select></div>
+    <div class="field"><label for="inv-notes">Notes (max 2,000 characters)</label><textarea id="inv-notes" name="notes" rows="3" maxlength="2000"></textarea></div>
+    <div class="form-actions"><button type="submit" class="btn btn-primary">Create</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

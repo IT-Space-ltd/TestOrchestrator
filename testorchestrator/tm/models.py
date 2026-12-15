@@ -339,6 +339,34 @@ class TMPlatform(db.Model):
     )
 
 
+class TMInventoryItem(db.Model):
+    """INV-01: a test environment item owned by one project."""
+
+    __tablename__ = "tm_inventory_items"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    project_id = db.Column(db.String(32), db.ForeignKey("tm_projects.id"),
+                           nullable=False, index=True)
+    name = db.Column(db.String(128), nullable=False)
+    address = db.Column(db.String(255), nullable=False, default="")
+    purpose = db.Column(db.String(255), nullable=False, default="")
+    hardware = db.Column(db.String(512), nullable=False, default="")
+    notes = db.Column(db.Text, nullable=False, default="")
+    owner_user_id = db.Column(db.Integer, db.ForeignKey("users.id"),
+                              nullable=True, index=True)
+    active = db.Column(db.Boolean, nullable=False, default=True)
+    created_by = db.Column(db.String(64), nullable=False, default="")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=utcnow)
+
+    owner = db.relationship("User", lazy="joined")
+
+    __table_args__ = (
+        db.UniqueConstraint("project_id", "name",
+                            name="uq_tm_inventory_project_name"),
+    )
+
+
 class TMPlanStatus(str, enum.Enum):
     DRAFT = "draft"
     ACTIVE = "active"

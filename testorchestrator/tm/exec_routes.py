@@ -9,8 +9,8 @@ from . import tm_bp
 from .exec_models import (TMExecution, TMExecutionStep, TMResultOrigin,
                           TMResultStatus, effective_execution,
                           executions_for, previous_results, within_grace)
-from .models import (TMBuild, TMBuildState, TMPlanEntry, TMTestCase,
-                     TMTestCaseVersion)
+from .models import (TMBuild, TMBuildState, TMInventoryItem, TMPlanEntry,
+                     TMTestCase, TMTestCaseVersion)
 from .permissions import can, role_in_project
 from .plan_routes import _get_plan_or_404, plan_progress  # noqa: F401
 from .routes import _get_project_or_404
@@ -95,6 +95,12 @@ def execute_view(project_id, plan_id):
                     mine.add(r["entry"].id)
             entries = [r for r in entries if r["entry"].id in mine]
 
+    inventory_items = []
+    if project.opt_inventory:
+        inventory_items = TMInventoryItem.query.filter_by(
+            project_id=project.id, active=True).order_by(
+            TMInventoryItem.name).all()
+
     # CF-01/03 (delta): execution-type custom fields — shown per the
     # visibility flag, editable in the run panel when flagged
     cf_exec, cf_exec_edit = [], []
@@ -111,7 +117,7 @@ def execute_view(project_id, plan_id):
         pass
     return render_template(
         "tm/execute.html", project=project, plan=plan, builds=sel_builds,
-        cf_exec=cf_exec,
+        cf_exec=cf_exec, inventory_items=inventory_items,
         assignable=_assignable_users(project),
         can_assign=can(current_user, project, "assignments.manage")
         and not plan.is_readonly,
@@ -121,6 +127,25 @@ def execute_view(project_id, plan_id):
         and not plan.is_readonly
         and build is not None and build.state == TMBuildState.OPEN,
         args=request.args)
+
+
+def _inventory_from_form(project):
+    """Validate the optional INV-03 run-on reference.
+
+    Returns (item, error). Blank means no reference; inactive, foreign or
+    missing items are rejected rather than silently dropped.
+    """
+    raw = (request.form.get("inventory_item_id") or "").strip()
+    if not raw:
+        return None, None
+    if not project.opt_inventory:
+        return None, "Inventory is disabled for this project."
+    item = db.session.get(TMInventoryItem, raw)
+    if item is None or item.project_id != project.id:
+        return None, "Choose an inventory item from this project."
+    if not item.active:
+        return None, "Inactive inventory items cannot be selected for new executions."
+    return item, None
 
 
 def _validate_recordable(project, plan, build):
@@ -158,6 +183,12 @@ def record_result(project_id, plan_id, case_id):
     if status not in STATUSES:
         abort(400)
     platform_id = request.form.get("platform_id") or None
+    inventory_item, inventory_error = _inventory_from_form(project)
+    if inventory_error:
+        flash(inventory_error, "error")
+        return redirect(url_for("tm.execute_view", project_id=project.id,
+                                plan_id=plan.id, build=build.id,
+                                platform=platform_id or ""))
     notes = (request.form.get("notes") or "").strip()
     try:
         duration = int(request.form.get("duration") or 0) or None
@@ -191,6 +222,7 @@ def record_result(project_id, plan_id, case_id):
     exe = TMExecution(
         plan_id=plan.id, case_id=case_id, build_id=build.id,
         platform_id=platform_id, case_version_id=entry.pinned_version_id,
+        inventory_item_id=inventory_item.id if inventory_item else None,
         status=TMResultStatus(status), origin=TMResultOrigin.MANUAL,
         executor=current_user.username, duration_seconds=duration,
         notes=notes)
@@ -250,6 +282,12 @@ def bulk_record(project_id, plan_id):
         return redirect(url_for("tm.execute_view", project_id=project.id,
                                 plan_id=plan.id, build=build.id))
     platform_id = request.form.get("platform_id") or None
+    inventory_item, inventory_error = _inventory_from_form(project)
+    if inventory_error:
+        flash(inventory_error, "error")
+        return redirect(url_for("tm.execute_view", project_id=project.id,
+                                plan_id=plan.id, build=build.id,
+                                platform=platform_id or ""))
     count = 0
     for case_id in request.form.getlist("case_ids"):
         entry = TMPlanEntry.query.filter_by(plan_id=plan.id,
@@ -260,6 +298,7 @@ def bulk_record(project_id, plan_id):
             plan_id=plan.id, case_id=case_id, build_id=build.id,
             platform_id=platform_id,
             case_version_id=entry.pinned_version_id,
+            inventory_item_id=inventory_item.id if inventory_item else None,
             status=TMResultStatus(status), origin=TMResultOrigin.MANUAL,
             executor=current_user.username, notes=notes))
         count += 1

@@ -52,6 +52,11 @@ class TMExecution(db.Model):
     # Null platform = the plan has no platforms (the single implicit run).
     platform_id = db.Column(db.String(32), db.ForeignKey("tm_platforms.id"),
                             nullable=True, index=True)
+    # INV-03: optional "run on" test environment item. Kept when the item
+    # is deactivated; referenced items cannot be deleted.
+    inventory_item_id = db.Column(
+        db.String(32), db.ForeignKey("tm_inventory_items.id"),
+        nullable=True, index=True)
     case_version_id = db.Column(
         db.String(32), db.ForeignKey("tm_test_case_versions.id"),
         nullable=False)
@@ -65,6 +70,7 @@ class TMExecution(db.Model):
     notes = db.Column(db.Text, nullable=False, default="")
     corrections = db.Column(db.Integer, nullable=False, default=0)
 
+    inventory_item = db.relationship("TMInventoryItem", lazy="joined")
     step_results = db.relationship("TMExecutionStep", backref="execution",
                                    cascade="all, delete-orphan",
                                    order_by="TMExecutionStep.position")

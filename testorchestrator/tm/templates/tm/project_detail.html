@@ -24,6 +24,7 @@
   {% if project.opt_requirements %}<a class="tab" href="{{ url_for('tm.req_tree', project_id=project.id) }}">Requirements</a>{% endif %}
   <a class="tab" href="{{ url_for('tm.keywords', project_id=project.id) }}">Keywords</a>
   {% if project.opt_platforms %}<a class="tab" href="{{ url_for('tm.platforms', project_id=project.id) }}">Platforms</a>{% endif %}
+  {% if project.opt_inventory %}<a class="tab" href="{{ url_for('tm.inventory', project_id=project.id) }}">Inventory</a>{% endif %}
   {% if project.opt_custom_fields %}<a class="tab" href="{{ url_for('tm.cf_project', project_id=project.id) }}">Custom fields</a>{% endif %}
   <a class="tab" href="{{ url_for('tm.project_members', project_id=project.id) }}">Members</a>
 </nav>

@@ -12,8 +12,8 @@ from ..extensions import db
 from . import tm_bp
 from .assign_models import TMAssignment
 from .exec_models import (TMExecution, TMResultOrigin, effective_execution)
-from .models import (TMBuild, TMPlan, TMPlanEntry, TMProject, TMSuite,
-                     TMTestCase)
+from .models import (TMBuild, TMInventoryItem, TMPlan, TMPlanEntry,
+                     TMProject, TMSuite, TMTestCase)
 from .plan_routes import _get_plan_or_404
 from .routes import _get_project_or_404
 
@@ -196,6 +196,12 @@ def compute_report(project, plan, kind, args):
                          + m["cells"] for m in matrix]}
     if kind == "execution_history":
         rows = []
+        inventory_enabled = project.opt_inventory
+        inventory_items = TMInventoryItem.query.filter_by(
+            project_id=project.id).order_by(TMInventoryItem.name).all() \
+            if inventory_enabled else []
+        inventory_filter = (args.get("inventory_item") or "") \
+            if inventory_enabled else ""
         for ex in TMExecution.query.filter_by(plan_id=plan.id).order_by(
                 TMExecution.executed_at.desc()).all():
             case = db.session.get(TMTestCase, ex.case_id)
@@ -203,15 +209,53 @@ def compute_report(project, plan, kind, args):
             if build is not None and not build.active \
                     and not include_inactive:
                 continue  # BLD-06 (delta)
-            rows.append({"ex": ex, "case": case, "build": build})
-        return {"history": rows,
-                "headers": ["when", "identifier", "build", "result",
-                            "origin", "executor", "notes"],
-                "rows": [[str(r["ex"].executed_at),
-                          r["case"].identifier if r["case"] else "",
-                          r["build"].name if r["build"] else "",
-                          r["ex"].status.value, r["ex"].origin.value,
-                          r["ex"].executor, r["ex"].notes] for r in rows]}
+            if inventory_filter == "none" and ex.inventory_item_id:
+                continue
+            if inventory_filter and inventory_filter != "none" \
+                    and ex.inventory_item_id != inventory_filter:
+                continue  # INV-03: report filter by inventory item
+            rows.append({"ex": ex, "case": case, "build": build,
+                         "item": ex.inventory_item})
+
+        grouped = {}
+        for row in rows:
+            item = row["item"]
+            key = item.id if item else ""
+            label = item.name if item else "(no inventory item)"
+            bucket = grouped.setdefault(
+                key, {"item": item, "label": label, "total": 0,
+                      "passed": 0, "failed": 0, "blocked": 0,
+                      "skipped": 0})
+            bucket["total"] += 1
+            bucket[row["ex"].status.value] += 1
+        grouped_rows = sorted(grouped.values(),
+                              key=lambda r: r["label"].lower())
+
+        headers = ["when", "identifier", "build", "result",
+                   "origin", "executor"]
+        if inventory_enabled:
+            headers.append("inventory item")
+        headers.append("notes")
+        csv_rows = []
+        for r in rows:
+            out = [str(r["ex"].executed_at),
+                   r["case"].identifier if r["case"] else "",
+                   r["build"].name if r["build"] else "",
+                   r["ex"].status.value, r["ex"].origin.value,
+                   r["ex"].executor]
+            if inventory_enabled:
+                out.append(r["item"].name if r["item"] else "")
+            out.append(r["ex"].notes)
+            csv_rows.append(out)
+
+        return {"history": rows, "inventory_items": inventory_items,
+                "inventory_enabled": inventory_enabled,
+                "inventory_filter": inventory_filter,
+                "group_inventory": inventory_enabled
+                and args.get("group") == "inventory",
+                "grouped_inventory": grouped_rows,
+                "headers": headers,
+                "rows": csv_rows}
     if kind == "milestones":
         from .milestones import milestone_rows, ordered_builds
         candidates = ordered_builds(plan)
