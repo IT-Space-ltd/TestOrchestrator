@@ -17,8 +17,8 @@ Every item Must for the first release. Status legend: ☐ open ◐ partial ☑ d
 | D10 | Execution view additions (filters, counters, latest, printing) | M | ☐ | |
 | D11 | Reports additions | M | ☐ | |
 | D12 | Document generation + output formats (header/footer, confidentiality) | L | ☐ | REP-20 formats Must |
-| D13 | Builds active/inactive flag | S | ☐ | good first slice |
-| D14 | Time summaries (estimated vs actual) | S | ☐ | data exists already |
+| D13 | Builds active/inactive flag | S | ☑ | commit 23848ffd |
+| D14 | Time summaries (estimated vs actual) | S | ☑ | commit 23848ffd — REP-39 |
 | D15 | Rich text: Markdown with preview (decided) | M | ☐ | decision recorded |
 | D16 | Plan copy extended within project | M | ☐ | folds into D1 engine |
 | D17 | Permission matrix/data model/settings/acceptance delta | — | ☐ | rows added per item |
