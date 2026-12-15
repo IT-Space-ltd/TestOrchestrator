@@ -3,6 +3,20 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Builds: active/inactive flag (delta 1 — D13 / BLD-01, BLD-06).**
+  Builds now carry an Active flag independent of the Open/Closed state.
+  Inactive builds are hidden from the execution view's selection list
+  (deep links still work) and are excluded from reports — including
+  execution history — unless the new "include inactive builds" report
+  option is checked. All data is kept and builds can be reactivated at
+  any time; both directions are audited.
+
+- **Time summaries (delta 1 — D14 / TIM-01..03).** New report REP-39
+  "Time summary" shows estimated vs. actual execution time plus the
+  remaining estimated time of not-run entries per suite, tester and
+  build. Actual time comes from the duration already recorded on
+  executions; billing-level time tracking stays out of scope.
+
 - **Module registry (spec §3.4/§6, foundation of the Test Management
   module):** the product now consists of exactly two switchable modules —
   Test Orchestrator and Test Management — governed by a central registry
