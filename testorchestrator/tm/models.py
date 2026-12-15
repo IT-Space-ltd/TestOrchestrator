@@ -269,3 +269,32 @@ class TMStep(db.Model):
     order = db.Column(db.Integer, nullable=False, default=0)
     action = db.Column(db.Text, nullable=False, default="")
     expected = db.Column(db.Text, nullable=False, default="")
+
+
+class TMKeyword(db.Model):
+    """Keywords are defined per project (KW-01): name unique, optional
+    description. Renaming follows all uses; deleting shows usage."""
+
+    __tablename__ = "tm_keywords"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    project_id = db.Column(db.String(32), db.ForeignKey("tm_projects.id"),
+                           nullable=False, index=True)
+    name = db.Column(db.String(128), nullable=False)
+    description = db.Column(db.String(512), nullable=False, default="")
+
+    __table_args__ = (
+        db.UniqueConstraint("project_id", "name",
+                            name="uq_tm_keyword_project_name"),
+    )
+
+
+class TMCaseKeyword(db.Model):
+    """Many-to-many between keywords and test cases (KW-02)."""
+
+    __tablename__ = "tm_case_keywords"
+
+    keyword_id = db.Column(db.String(32), db.ForeignKey("tm_keywords.id"),
+                           primary_key=True)
+    case_id = db.Column(db.String(32), db.ForeignKey("tm_test_cases.id"),
+                        primary_key=True, index=True)

@@ -1,0 +1,179 @@
+"""Keywords (spec §7.5) and TM search (spec §7.16 basics)."""
+
+from flask import abort, flash, redirect, render_template, request, url_for
+from flask_login import current_user, login_required
+
+from ..extensions import db
+from ..models import record_audit
+from . import tm_bp
+from .models import TMCaseKeyword, TMKeyword, TMTestCase, TMProject, TMProjectStatus
+from .permissions import can, can_view_project
+from .routes import _get_project_or_404
+
+
+def _usage(keyword_id) -> int:
+    return TMCaseKeyword.query.filter_by(keyword_id=keyword_id).count()
+
+
+@tm_bp.route("/projects/<project_id>/keywords", methods=["GET", "POST"])
+@login_required
+def keywords(project_id):
+    """KW-01/03: per-project keyword management — create, rename (all
+    uses follow automatically since rows reference the keyword), merge,
+    delete with the usage count shown."""
+    project = _get_project_or_404(project_id)
+    editable = can(current_user, project, "keywords.manage") \
+        and not project.is_readonly
+    if request.method == "POST":
+        if not editable:
+            abort(403)
+        action = request.form.get("action")
+        if action == "create":
+            name = (request.form.get("name") or "").strip()
+            if not name:
+                flash("Keyword name is required.", "error")
+            elif TMKeyword.query.filter_by(project_id=project.id,
+                                           name=name).first():
+                flash("A keyword with this name already exists.", "error")
+            else:
+                db.session.add(TMKeyword(
+                    project_id=project.id, name=name[:128],
+                    description=(request.form.get("description") or "")
+                    .strip()[:512]))
+                db.session.commit()
+                record_audit(current_user.username, "tm.keyword.created",
+                             f"{project.code}: {name}")
+                flash(f"Keyword {name} created.", "info")
+        elif action == "rename":
+            kw = db.session.get(TMKeyword, request.form.get("keyword_id"))
+            name = (request.form.get("name") or "").strip()
+            if kw is None or kw.project_id != project.id:
+                abort(404)
+            if not name:
+                flash("Keyword name is required.", "error")
+            elif TMKeyword.query.filter(
+                    TMKeyword.project_id == project.id,
+                    TMKeyword.name == name, TMKeyword.id != kw.id).first():
+                flash("A keyword with this name already exists — use "
+                      "merge instead.", "error")
+            else:
+                old = kw.name
+                kw.name = name[:128]
+                kw.description = (
+                    request.form.get("description") or "").strip()[:512]
+                db.session.commit()
+                record_audit(current_user.username, "tm.keyword.renamed",
+                             f"{project.code}: {old} -> {name}")
+                flash("Keyword renamed — all uses follow automatically.",
+                      "info")
+        elif action == "merge":
+            src = db.session.get(TMKeyword, request.form.get("keyword_id"))
+            dst = db.session.get(TMKeyword, request.form.get("merge_into"))
+            if src is None or dst is None or src.project_id != project.id \
+                    or dst.project_id != project.id or src.id == dst.id:
+                flash("Choose two different keywords to merge.", "error")
+            else:
+                moved = 0
+                for row in TMCaseKeyword.query.filter_by(
+                        keyword_id=src.id).all():
+                    if not TMCaseKeyword.query.filter_by(
+                            keyword_id=dst.id, case_id=row.case_id).first():
+                        db.session.add(TMCaseKeyword(
+                            keyword_id=dst.id, case_id=row.case_id))
+                        moved += 1
+                    db.session.delete(row)
+                db.session.delete(src)
+                db.session.commit()
+                record_audit(current_user.username, "tm.keyword.merged",
+                             f"{project.code}: {src.name} into {dst.name} "
+                             f"({moved} assignments moved)")
+                flash(f"Merged into {dst.name}.", "info")
+        elif action == "delete":
+            kw = db.session.get(TMKeyword, request.form.get("keyword_id"))
+            if kw is None or kw.project_id != project.id:
+                abort(404)
+            uses = _usage(kw.id)
+            if uses and request.form.get("confirm_uses") != "1":
+                flash(f"Keyword is used on {uses} cases — confirm removal "
+                      "from all of them.", "error")
+            else:
+                for row in TMCaseKeyword.query.filter_by(
+                        keyword_id=kw.id).all():
+                    db.session.delete(row)
+                db.session.delete(kw)
+                db.session.commit()
+                record_audit(current_user.username, "tm.keyword.deleted",
+                             f"{project.code}: {kw.name} ({uses} uses)")
+                flash("Keyword deleted.", "info")
+        return redirect(url_for("tm.keywords", project_id=project.id))
+    rows = [{"kw": k, "uses": _usage(k.id)} for k in
+            TMKeyword.query.filter_by(project_id=project.id)
+            .order_by(TMKeyword.name).all()]
+    return render_template("tm/keywords.html", project=project, rows=rows,
+                           editable=editable,
+                           all_keywords=[r["kw"] for r in rows])
+
+
+@tm_bp.route("/projects/<project_id>/cases/<case_id>/keywords",
+             methods=["POST"])
+@login_required
+def case_keywords(project_id, case_id):
+    """KW-02: assign keywords to a case as a checked set."""
+    project = _get_project_or_404(project_id)
+    case = db.session.get(TMTestCase, case_id)
+    if case is None or case.project_id != project.id:
+        abort(404)
+    if not can(current_user, project, "spec.edit") or project.is_readonly:
+        abort(403)
+    valid = {k.id for k in TMKeyword.query.filter_by(project_id=project.id)}
+    want = {kid for kid in request.form.getlist("keyword_ids")
+            if kid in valid}
+    for row in TMCaseKeyword.query.filter_by(case_id=case.id).all():
+        if row.keyword_id not in want:
+            db.session.delete(row)
+    have = {r.keyword_id for r in
+            TMCaseKeyword.query.filter_by(case_id=case.id).all()}
+    for kid in want - have:
+        db.session.add(TMCaseKeyword(keyword_id=kid, case_id=case.id))
+    db.session.commit()
+    flash("Keywords updated.", "info")
+    return redirect(url_for("tm.case_detail", project_id=project.id,
+                            case_id=case.id))
+
+
+def keywords_of(case_id) -> list:
+    rows = TMCaseKeyword.query.filter_by(case_id=case_id).all()
+    return [db.session.get(TMKeyword, r.keyword_id) for r in rows]
+
+
+# ---------- search (SRC-01/02 basics) ----------
+
+
+@tm_bp.route("/search")
+@login_required
+def search():
+    """SRC-01: global TM search — identifiers exact/substring, titles
+    case-insensitive substring, across projects the user may see
+    (SRC-04). Scoped search inside a tree is the specification filter."""
+    q = (request.args.get("q") or "").strip()
+    results = []
+    if q:
+        needle = q.lower()
+        projects = [p for p in TMProject.query.filter(
+            TMProject.status != TMProjectStatus.ARCHIVED).all()
+            if can_view_project(current_user, p)]
+        visible = {p.id: p for p in projects}
+        for case in TMTestCase.query.filter(
+                TMTestCase.project_id.in_(visible.keys())).all():
+            v = case.version_row()
+            hay_id = case.identifier.lower()
+            hay_title = v.title.lower() if v else ""
+            hay_text = " ".join(filter(None, [
+                v.summary.lower() if v else "",
+                v.preconditions.lower() if v else ""]))
+            if needle in hay_id or needle in hay_title or needle in hay_text:
+                results.append({"case": case, "version": v,
+                                "project": visible[case.project_id]})
+            if len(results) >= 200:
+                break
+    return render_template("tm/search.html", q=q, results=results)

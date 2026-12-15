@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Keywords · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
+<h1>Keywords — {{ project.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+<table class="table">
+  <thead><tr><th>Name</th><th>Description</th><th>Used on</th>{% if editable %}<th>Actions</th>{% endif %}</tr></thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td><strong>{{ row.kw.name }}</strong></td>
+      <td class="muted">{{ row.kw.description }}</td>
+      <td>{{ row.uses }} cases</td>
+      {% if editable %}
+      <td>
+        <details class="inline-details"><summary class="btn btn-secondary btn-sm">Edit</summary>
+          <form method="post" class="form-grid">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="rename">
+            <input type="hidden" name="keyword_id" value="{{ row.kw.id }}">
+            <div class="field"><label>Name</label><input type="text" name="name" value="{{ row.kw.name }}" required></div>
+            <div class="field"><label>Description</label><input type="text" name="description" value="{{ row.kw.description }}"></div>
+            <div class="form-actions"><button type="submit" class="btn btn-secondary btn-sm">Rename</button></div>
+          </form>
+          <form method="post" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="merge">
+            <input type="hidden" name="keyword_id" value="{{ row.kw.id }}">
+            <label class="muted">Merge into
+              <select name="merge_into">
+                {% for other in all_keywords %}{% if other.id != row.kw.id %}
+                <option value="{{ other.id }}">{{ other.name }}</option>
+                {% endif %}{% endfor %}
+              </select></label>
+            <button type="submit" class="btn btn-secondary btn-sm">Merge</button>
+          </form>
+          <form method="post" class="inline-form" onsubmit="return confirm('Delete this keyword?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="delete">
+            <input type="hidden" name="keyword_id" value="{{ row.kw.id }}">
+            {% if row.uses %}<label class="muted"><input type="checkbox" name="confirm_uses" value="1"> remove from {{ row.uses }} cases</label>{% endif %}
+            <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+          </form>
+        </details>
+      </td>
+      {% endif %}
+    </tr>
+    {% endfor %}
+    {% if not rows %}<tr><td colspan="4" class="muted">No keywords yet — keywords label cases for filtering and reporting.</td></tr>{% endif %}
+  </tbody>
+</table>
+{% if editable %}
+<section class="card">
+  <h2>New keyword</h2>
+  <form method="post" class="filter-bar">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="create">
+    <div class="field"><label for="kw-name">Name</label><input type="text" id="kw-name" name="name" required maxlength="128"></div>
+    <div class="field"><label for="kw-desc">Description</label><input type="text" id="kw-desc" name="description" maxlength="512"></div>
+    <div class="form-actions"><button type="submit" class="btn btn-primary">Create</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

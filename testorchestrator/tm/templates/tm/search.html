@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Search · Test Management{% endblock %}
+{% block content %}
+<h1>Search</h1>
+<form method="get" class="filter-bar">
+  <div class="field"><label for="q">Identifier, title or text</label>
+    <input type="search" id="q" name="q" value="{{ q }}" autofocus></div>
+  <div class="form-actions"><button type="submit" class="btn btn-primary">Search</button></div>
+</form>
+{% if q %}
+<p class="muted">{{ results | length }} result{{ "s" if results | length != 1 }} in projects you can see.</p>
+{% if results %}
+<table class="table">
+  <thead><tr><th>Identifier</th><th>Title</th><th>Project</th><th>Status</th></tr></thead>
+  <tbody>
+    {% for r in results %}
+    <tr>
+      <td class="mono">{{ r.case.identifier }}</td>
+      <td><a href="{{ url_for('tm.case_detail', project_id=r.project.id, case_id=r.case.id) }}">{{ r.version.title if r.version else '—' }}</a></td>
+      <td>{{ r.project.name }}</td>
+      <td>{{ r.case.status.label }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endif %}
+{% endblock %}

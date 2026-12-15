@@ -20,6 +20,7 @@
 <nav class="tab-bar" aria-label="Project areas">
   <span class="tab active">Overview</span>
   <a class="tab" href="{{ url_for('tm.spec_tree', project_id=project.id) }}">Test Specification</a>
+  <a class="tab" href="{{ url_for('tm.keywords', project_id=project.id) }}">Keywords</a>
   <a class="tab" href="{{ url_for('tm.project_members', project_id=project.id) }}">Members</a>
 </nav>
 <section class="card">

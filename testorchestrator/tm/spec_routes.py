@@ -5,6 +5,8 @@ status values already exist, and editing an approved case always
 creates a new immutable version (VER-01) so no history is ever lost.
 """
 
+from .kw_routes import keywords_of  # noqa: E402  (re-exported helper)
+
 from flask import abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
@@ -12,7 +14,7 @@ from ..extensions import db
 from ..models import record_audit
 from ..settings import get as get_setting
 from . import tm_bp
-from .models import (TMExecutionType, TMImportance, TMMainStatus, TMStep,
+from .models import (TMCaseKeyword, TMExecutionType, TMImportance, TMKeyword, TMMainStatus, TMStep,
                      TMSuite, TMTestCase, TMTestCaseVersion)
 from .permissions import can
 from .routes import _get_project_or_404
@@ -154,7 +156,13 @@ def spec_tree(project_id):
         filtered = [c for c in filtered if c.execution_type.value == type_f]
     if importance_f:
         filtered = [c for c in filtered if c.importance.value == importance_f]
-    filtering = bool(q or status_f or type_f or importance_f)
+    kw_f = (request.args.get("keyword") or "").strip()
+    if kw_f:
+        from .models import TMCaseKeyword
+        tagged = {r.case_id for r in
+                  TMCaseKeyword.query.filter_by(keyword_id=kw_f).all()}
+        filtered = [c for c in filtered if c.id in tagged]
+    filtering = bool(q or status_f or type_f or importance_f or kw_f)
     visible = filtered if filtering else all_cases
     by_suite: dict = {}
     root_cases_out = []
@@ -170,6 +178,8 @@ def spec_tree(project_id):
         statuses=list(TMMainStatus), types=list(TMExecutionType),
         importances=list(TMImportance),
         editable=_editable(project),
+        keywords=TMKeyword.query.filter_by(project_id=project.id)
+        .order_by(TMKeyword.name).all(),
         args=request.args)
 
 
@@ -338,6 +348,10 @@ def case_detail(project_id, case_id):
     version = case.version_row()
     return render_template("tm/case_detail.html", project=project,
                            case=case, version=version,
+                           keywords=keywords_of(case.id),
+                           all_keywords=TMKeyword.query.filter_by(
+                               project_id=project.id)
+                           .order_by(TMKeyword.name).all(),
                            editable=_editable(project))
 
 

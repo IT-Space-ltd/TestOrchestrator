@@ -80,6 +80,20 @@
   cases is in place and activates automatically when execution areas
   land (SPEC-30).
 
+- **Keywords (spec §7.5):** per-project keyword management — create,
+  rename (all uses follow automatically), merge and delete with the
+  usage count shown; deleting a keyword in use requires explicit
+  confirmation to strip it from all cases. Keywords assign to test
+  cases as a checked set on the case page (KW-02) and filter the
+  specification tree (SPEC-04). Keyword names are unique per project.
+
+- **Test Management search (spec §7.16 basics):** global TM search page
+  in the workspace navigation matching identifiers exactly/substring and
+  titles, summaries and preconditions case-insensitively across all
+  projects the user may see (SRC-01/04); scoped search inside a
+  specification tree is the tree filter. Results link directly to the
+  cases.
+
 ## [2.8.2] — 2026-12-11
 
 ### Changed

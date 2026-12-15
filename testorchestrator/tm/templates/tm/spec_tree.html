@@ -28,6 +28,10 @@
     <select id="importance" name="importance"><option value="">any</option>
       {% for im in importances %}<option value="{{ im.value }}"{% if args.get('importance') == im.value %} selected{% endif %}>{{ im.label }}</option>{% endfor %}
     </select></div>
+  <div class="field"><label for="keyword">Keyword</label>
+    <select id="keyword" name="keyword"><option value="">any</option>
+      {% for kw in keywords %}<option value="{{ kw.id }}"{% if args.get('keyword') == kw.id %} selected{% endif %}>{{ kw.name }}</option>{% endfor %}
+    </select></div>
   <div class="form-actions"><button type="submit" class="btn btn-secondary">Filter</button>
     <a class="btn btn-secondary" href="{{ url_for('tm.spec_tree', project_id=project.id) }}">Reset</a></div>
 </form>

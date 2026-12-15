@@ -45,6 +45,22 @@
 {% endif %}
 {% endif %}
 <section class="card">
+  <h2>Keywords</h2>
+  {% if keywords %}
+  <p>{% for kw in keywords %}<span class="badge">{{ kw.name }}</span> {% endfor %}</p>
+  {% else %}<p class="muted">No keywords assigned.</p>{% endif %}
+  {% if editable and all_keywords %}
+  <form method="post" action="{{ url_for('tm.case_keywords', project_id=project.id, case_id=case.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% for kw in all_keywords %}
+    <label style="margin-right: 0.8rem"><input type="checkbox" name="keyword_ids" value="{{ kw.id }}"
+           {% if kw in keywords %} checked{% endif %}> {{ kw.name }}</label>
+    {% endfor %}
+    <button type="submit" class="btn btn-secondary btn-sm">Save keywords</button>
+  </form>
+  {% endif %}
+</section>
+<section class="card">
   <h2>Version history</h2>
   <table class="table">
     <thead><tr><th>Version</th><th>Author</th><th>When</th><th>Change note</th></tr></thead>
