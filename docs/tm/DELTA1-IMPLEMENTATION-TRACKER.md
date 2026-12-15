@@ -9,7 +9,7 @@ Every item Must for the first release. Status legend: ☐ open ◐ partial ☑ d
 | D2 | Milestones on plans (MIL states reached/on-track/at-risk/missed) | M | ☐ | |
 | D3 | Priority = importance × urgency, project option | M | ☑ | calc+display+bulk; report grouping/filter pending |
 | D4 | Project options (per-project feature switches) | M | ☑ | core done; hide-in-reports coverage partial |
-| D5 | Plan-level access + "assigned entries only" visibility | M | ☐ | matrix rows exist in §4 |
+| D5 | Plan-level access + "assigned entries only" visibility | M | ☑ | ACC-30..33 done; ACC-32 execute filter untested |
 | D6 | Test environment inventory | M | ☐ | execution references it |
 | D7 | Custom field enhancements (validation, visibility flags) | S | ☑ | validation+visibility+exec editing; CF-07 filter usage pending |
 | D8 | Requirement specifications, status rules, relations (REQ-11/12) | L | ☐ | changes req model — belongs-to-specification |
