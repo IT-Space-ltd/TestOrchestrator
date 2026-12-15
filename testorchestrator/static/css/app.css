@@ -1791,3 +1791,8 @@ details.adv-card ul { margin-top: .6rem; }
   border-radius: 0.375rem;
   display: inline-block;
 }
+
+/* TM delta1 PRI-02: priority class badges — hue plus weight/pattern cue */
+.badge.priority-high { border: 1px solid var(--danger, #c0392b); font-weight: 700; }
+.badge.priority-medium { border: 1px solid var(--warning, #b7791f); font-weight: 500; }
+.badge.priority-low { border: 1px solid var(--border, #888); font-weight: 400; }

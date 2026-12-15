@@ -44,6 +44,14 @@
     <input type="date" id="end_date" name="end_date"
            value="{{ project.end_date.isoformat() if project and project.end_date else '' }}">
   </div>
+  <fieldset class="field"><legend>Project options</legend>
+    <p class="muted">Switching an option off only hides its areas — no data is deleted, and switching back on restores everything.</p>
+    {% for key, label, default in project_options %}
+    <div><input type="hidden" name="optform_{{ key }}" value="0">
+      <label><input type="checkbox" name="optform_{{ key }}" value="1"
+        {% if project %}{% if project[key] %} checked{% endif %}{% elif default %} checked{% endif %}> {{ label }}</label></div>
+    {% endfor %}
+  </fieldset>
   <div class="form-actions">
     <button type="submit" class="btn btn-primary">{{ "Save" if project else "Create project" }}</button>
     <a class="btn btn-secondary" href="{{ url_for('tm.projects') }}">Cancel</a>

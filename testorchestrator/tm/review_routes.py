@@ -158,3 +158,47 @@ def review_settings():
                            require_approved=require_approved_for_plan(),
                            all_roles=["admin", "test_manager", "test_designer",
                                       "tester", "viewer"])
+
+
+@tm_bp.route("/settings/project-options", methods=["GET", "POST"])
+@login_required
+def project_option_settings():
+    """OPT-02 + PRI-02: administrator defaults for new projects and the
+    priority class limits."""
+    from flask import render_template
+    from .models import (PROJECT_OPTIONS, option_defaults,
+                         priority_class_limits)
+    if not getattr(current_user, "is_admin", False):
+        abort(403)
+    if request.method == "POST":
+        if request.form.get("form") == "defaults":
+            import json as _json
+            vals = {}
+            for key, _label in PROJECT_OPTIONS:
+                posted = request.form.getlist(f"opt_{key}")
+                vals[key] = (posted[-1] == "1") if posted else False
+            tm_set_setting("project.option_defaults", _json.dumps(vals))
+        elif request.form.get("form") == "limits":
+            import json as _json
+            try:
+                high_min = int(request.form.get("high_min") or 6)
+                medium_min = int(request.form.get("medium_min") or 3)
+                if not (2 <= medium_min < high_min <= 9):
+                    raise ValueError
+            except ValueError:
+                flash("Class limits must satisfy 2 ≤ medium < high ≤ 9.",
+                      "error")
+                return redirect(url_for("tm.project_option_settings"))
+            tm_set_setting("priority.class_limits", _json.dumps(
+                {"high_min": high_min, "medium_min": medium_min}))
+        db.session.commit()
+        record_audit(current_user.username, "tm.settings.project_options",
+                     "updated")
+        flash("Settings saved.", "info")
+        return redirect(url_for("tm.project_option_settings"))
+    high_min, medium_min = priority_class_limits()
+    return render_template(
+        "tm/project_option_settings.html",
+        options=[(k, label) for k, label in PROJECT_OPTIONS],
+        defaults=option_defaults(), high_min=high_min,
+        medium_min=medium_min)

@@ -48,6 +48,8 @@ def _tree(project):
 @login_required
 def req_tree(project_id):
     project = _get_project_or_404(project_id)
+    if not project.opt_requirements:
+        abort(404)  # OPT-03: option off hides the area
     tree, ungrouped = _tree(project)
     versions = {r.id: r.version_row() for r in
                 TMRequirement.query.filter_by(project_id=project.id)}

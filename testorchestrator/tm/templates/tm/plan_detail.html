@@ -69,7 +69,7 @@
   <h2>Cases</h2>
   {% if entries %}
   <table class="table">
-    <thead><tr><th>#</th><th>Identifier</th><th>Title</th><th>Urgency</th>{% if editable %}<th>Actions</th>{% endif %}</tr></thead>
+    <thead><tr><th>#</th><th>Identifier</th><th>Title</th>{% if project.opt_prioritization %}<th>Urgency</th><th>Priority</th>{% endif %}{% if editable %}<th>Actions</th>{% endif %}</tr></thead>
     <tbody>
       {% for row in entries %}
       <tr>
@@ -77,7 +77,16 @@
         <td class="mono">{{ row.case.identifier if row.case else '—' }}</td>
         <td><a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=row.case.id) }}">{{ row.version.title if row.version else '—' }}</a>
           <span class="muted">pinned v{{ row.entry.pinned_version_id and row.version.version or '?' }}</span></td>
-        <td>{{ row.entry.urgency }}</td>
+        {% if project.opt_prioritization %}
+        <td>{% if editable %}
+          <form method="post" action="{{ url_for('tm.plan_entry_urgency', project_id=project.id, plan_id=plan.id, entry_id=row.entry.id) }}" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <select name="urgency" onchange="this.form.submit()">
+              {% for u in ['low', 'medium', 'high'] %}<option value="{{ u }}"{% if (row.entry.urgency or 'medium') == u %} selected{% endif %}>{{ u }}</option>{% endfor %}
+            </select></form>
+          {% else %}{{ row.entry.urgency or 'medium' }}{% endif %}</td>
+        <td>{% if row.priority %}<span class="badge priority-{{ row.priority[1] }}">{{ row.priority[1] }} ({{ row.priority[0] }})</span>{% endif %}</td>
+        {% endif %}
         {% if editable %}
         <td>
           <form method="post" action="{{ url_for('tm.plan_entry_move', project_id=project.id, plan_id=plan.id, entry_id=row.entry.id) }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="direction" value="up"><button class="btn btn-secondary btn-sm" {% if loop.first %}disabled{% endif %}>↑</button></form>

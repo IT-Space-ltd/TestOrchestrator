@@ -24,6 +24,8 @@ def _editable(project, capability):
 @login_required
 def platforms(project_id):
     project = _get_project_or_404(project_id)
+    if not project.opt_platforms:
+        abort(404)  # OPT-03: option off hides the area
     editable = _editable(project, "platforms.manage")
     if request.method == "POST":
         if not editable:
@@ -180,7 +182,12 @@ def plan_detail(project_id, plan_id):
         if e.detached:
             continue
         case = db.session.get(TMTestCase, e.case_id)
-        entries.append({"entry": e, "case": case,
+        # PRI-02/03: calculated priority per entry when the option is on
+        prio = None
+        if project.opt_prioritization and case is not None:
+            from .models import priority_of
+            prio = priority_of(case, e)
+        entries.append({"entry": e, "case": case, "priority": prio,
                         "version": case.version_row() if case else None})
     return render_template(
         "tm/plan_detail.html", project=project, plan=plan,
@@ -381,6 +388,60 @@ def plan_entries_add(project_id, plan_id):
     return render_template("tm/plan_entries_add.html", project=project,
                            plan=plan, rows=rows, suites=suites,
                            keywords=keywords, args=request.args)
+
+
+@tm_bp.route("/projects/<project_id>/plans/<plan_id>/entries/<entry_id>/urgency",
+             methods=["POST"])
+@login_required
+def plan_entry_urgency(project_id, plan_id, entry_id):
+    """PRI-04: urgency is set per entry (default Medium); bulk setting
+    happens through multi-selection in the entries table."""
+    project = _get_project_or_404(project_id)
+    plan = _get_plan_or_404(project, plan_id)
+    if not _editable(project, "plans.edit"):
+        abort(403)
+    if not project.opt_prioritization:
+        abort(404)  # PRI-05: hidden when the option is off
+    entry = db.session.get(TMPlanEntry, entry_id)
+    if entry is None or entry.plan_id != plan.id:
+        abort(404)
+    urg = (request.form.get("urgency") or "").lower()
+    if urg not in ("low", "medium", "high"):
+        abort(400)
+    entry.urgency = urg
+    db.session.commit()
+    flash(f"Urgency set to {urg}.", "info")
+    return redirect(request.form.get("next") or
+                    url_for("tm.plan_detail", project_id=project.id,
+                            plan_id=plan.id))
+
+
+@tm_bp.route("/projects/<project_id>/plans/<plan_id>/urgency-bulk",
+             methods=["POST"])
+@login_required
+def plan_urgency_bulk(project_id, plan_id):
+    """PRI-04: bulk-set urgency for a selection of entries."""
+    project = _get_project_or_404(project_id)
+    plan = _get_plan_or_404(project, plan_id)
+    if not _editable(project, "plans.edit"):
+        abort(403)
+    if not project.opt_prioritization:
+        abort(404)
+    urg = (request.form.get("urgency") or "").lower()
+    if urg not in ("low", "medium", "high"):
+        abort(400)
+    ids = set(request.form.getlist("entry_ids"))
+    count = 0
+    for e in plan.entries:
+        if e.id in ids and not e.detached:
+            e.urgency = urg
+            count += 1
+    db.session.commit()
+    record_audit(current_user.username, "tm.plan.urgency_bulk",
+                 f"{plan.identifier}: {count} -> {urg}")
+    flash(f"Urgency set to {urg} for {count} entries.", "info")
+    return redirect(url_for("tm.plan_detail", project_id=project.id,
+                            plan_id=plan.id))
 
 
 @tm_bp.route("/projects/<project_id>/plans/<plan_id>/entries/<entry_id>/remove",

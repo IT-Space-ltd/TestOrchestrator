@@ -3,6 +3,22 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Project options and prioritization (delta 1 — D4 + D3).** Each
+  project now carries eight feature switches (OPT-01): Requirements,
+  Prioritization, Automation support, Platforms, Custom fields,
+  Assignments, Issue tracker, Inventory — set at creation, changeable by
+  the project owner or Test Manager in the project form, hiding their
+  areas without deleting anything (OPT-03, enforced in navigation and
+  at route level). Administrator-configurable defaults for new projects
+  (OPT-02) and priority class limits (PRI-02) live on a new TM settings
+  page. When Prioritization is on, plan entries carry urgency
+  (low/medium/high, inline-editable per entry plus a bulk action) and
+  the calculated priority — importance × urgency, 1–9, classed by the
+  configured limits — is displayed in the plan and the execution view
+  (PRI-03); changing limits recalculates display without touching
+  stored data. Existing projects migrate with every option ON so no
+  feature disappears on upgrade.
+
 - **Custom field enhancements (delta 1 — D7 / CF-01/02/03).** Field
   definitions gain validation settings (regex pattern, min/max length
   for text, min/max for numbers and ISO dates, possible-values

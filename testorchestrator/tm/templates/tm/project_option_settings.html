@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Project options · Test Management{% endblock %}
+{% block content %}
+<h1>Project options and priority</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<section class="card">
+  <h2>Defaults for new projects (OPT-02)</h2>
+  <p class="muted">These switches only show or hide areas — no data is ever deleted. Existing projects are unaffected.</p>
+  <form method="post" class="form-grid" style="max-width: 30rem">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="form" value="defaults">
+    {% for key, label in options %}
+    <div><input type="hidden" name="opt_{{ key }}" value="0">
+      <label><input type="checkbox" name="opt_{{ key }}" value="1"{% if defaults.get(key) %} checked{% endif %}> {{ label }}</label></div>
+    {% endfor %}
+    <div class="form-actions"><button type="submit" class="btn btn-primary">Save defaults</button></div>
+  </form>
+</section>
+<section class="card">
+  <h2>Priority class limits (PRI-02)</h2>
+  <p class="muted">Priority = importance weight × urgency weight (1–9). Changing the limits recalculates displayed priorities everywhere without altering stored data.</p>
+  <form method="post" class="form-grid" style="max-width: 30rem">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="form" value="limits">
+    <div class="field"><label>High = value ≥ </label><input type="number" name="high_min" min="3" max="9" value="{{ high_min }}"></div>
+    <div class="field"><label>Medium = value ≥ </label><input type="number" name="medium_min" min="2" max="8" value="{{ medium_min }}"></div>
+    <div class="form-actions"><button type="submit" class="btn btn-primary">Save limits</button></div>
+  </form>
+</section>
+{% endblock %}

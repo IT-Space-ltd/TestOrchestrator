@@ -122,6 +122,14 @@ def projects():
                                           "project.create"))
 
 
+def _project_options_ctx(project):
+    """(key, label, current/default) triples for the project form."""
+    from .models import PROJECT_OPTIONS, option_defaults
+    defaults = option_defaults()
+    return [(k, label, getattr(project, k) if project is not None
+             else defaults.get(k, True)) for k, label in PROJECT_OPTIONS]
+
+
 @tm_bp.route("/projects/new", methods=["GET", "POST"])
 @login_required
 def project_new():
@@ -154,6 +162,16 @@ def project_new():
                 owner=current_user.username,
                 created_by=current_user.username,
             )
+            # OPT-01/02: options come from the admin defaults; the
+            # creation form may explicitly override them
+            from .models import PROJECT_OPTIONS, option_defaults
+            defaults = option_defaults()
+            for key, _label in PROJECT_OPTIONS:
+                if f"optform_{key}" in request.form:
+                    setattr(project, key,
+                            request.form.get(f"optform_{key}") == "1")
+                else:
+                    setattr(project, key, defaults.get(key, True))
             for field in ("start_date", "end_date"):
                 raw = (request.form.get(field) or "").strip()
                 if raw:
@@ -174,7 +192,8 @@ def project_new():
                                     project_id=project.id))
         for e in errors:
             flash(e, "error")
-    return render_template("tm/project_form.html", project=None)
+    return render_template("tm/project_form.html", project=None,
+                           project_options=_project_options_ctx(None))
 
 
 @tm_bp.route("/projects/<project_id>")
@@ -228,6 +247,13 @@ def project_edit(project_id):
                 project.visibility = (TMVisibility.INTERNAL
                                       if vis == "internal"
                                       else TMVisibility.PRIVATE)
+                # OPT-01: project owner or Test Manager may toggle the
+                # options — nothing is deleted by switching off
+                from .models import PROJECT_OPTIONS
+                for key, _label in PROJECT_OPTIONS:
+                    vals = request.form.getlist(f"optform_{key}")
+                    if vals:
+                        setattr(project, key, vals[-1] == "1")
                 for field in ("start_date", "end_date"):
                     raw = (request.form.get(field) or "").strip()
                     setattr(project, field,
@@ -241,7 +267,8 @@ def project_edit(project_id):
                                         project_id=project.id))
         for e in errors:
             flash(e, "error")
-    return render_template("tm/project_form.html", project=project)
+    return render_template("tm/project_form.html", project=project,
+                           project_options=_project_options_ctx(project))
 
 
 @tm_bp.route("/projects/<project_id>/status", methods=["POST"])

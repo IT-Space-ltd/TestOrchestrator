@@ -25,8 +25,12 @@ def _exec_ctx(project, plan, build, platform_id):
             continue
         case = db.session.get(TMTestCase, e.case_id)
         eff = effective_execution(plan.id, e.case_id, build.id, platform_id)
+        prio = None
+        if project.opt_prioritization and case is not None:
+            from .models import priority_of
+            prio = priority_of(case, e)  # PRI-03: shown in execution
         entries.append({
-            "entry": e, "case": case,
+            "entry": e, "case": case, "priority": prio,
             "version": db.session.get(TMTestCaseVersion,
                                       e.pinned_version_id),
             "effective": eff,

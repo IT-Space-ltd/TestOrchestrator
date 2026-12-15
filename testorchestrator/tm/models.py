@@ -77,6 +77,16 @@ class TMProject(db.Model):
     created_by = db.Column(db.String(64), nullable=False, default="")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False,
                            default=utcnow)
+    # OPT-01 (delta): per-project feature switches. They only show or
+    # hide areas — no data is ever deleted by switching one off.
+    opt_requirements = db.Column(db.Boolean, nullable=False, default=True)
+    opt_prioritization = db.Column(db.Boolean, nullable=False, default=True)
+    opt_automation = db.Column(db.Boolean, nullable=False, default=True)
+    opt_platforms = db.Column(db.Boolean, nullable=False, default=True)
+    opt_custom_fields = db.Column(db.Boolean, nullable=False, default=True)
+    opt_assignments = db.Column(db.Boolean, nullable=False, default=True)
+    opt_issue_tracker = db.Column(db.Boolean, nullable=False, default=True)
+    opt_inventory = db.Column(db.Boolean, nullable=False, default=True)
 
     members = db.relationship("TMProjectMember", backref="project",
                               cascade="all, delete-orphan", lazy="select")
@@ -649,3 +659,77 @@ class TMCustomFieldValue(db.Model):
         db.UniqueConstraint("field_id", "object_type", "object_id",
                             name="uq_tm_cf_value"),
     )
+
+
+# OPT-01 keys in display order, with their labels
+PROJECT_OPTIONS = [
+    ("opt_requirements", "Requirements"),
+    ("opt_prioritization", "Prioritization"),
+    ("opt_automation", "Automation support"),
+    ("opt_platforms", "Platforms"),
+    ("opt_custom_fields", "Custom fields"),
+    ("opt_assignments", "Assignments"),
+    ("opt_issue_tracker", "Issue tracker"),
+    ("opt_inventory", "Inventory"),
+]
+
+# OPT-02: administrator defaults for newly created projects
+OPTION_DEFAULTS = {
+    "opt_requirements": True, "opt_prioritization": False,
+    "opt_automation": False, "opt_platforms": False,
+    "opt_custom_fields": False, "opt_assignments": True,
+    "opt_issue_tracker": False, "opt_inventory": False,
+}
+
+
+def option_defaults():
+    """Admin-configured defaults for new projects (OPT-02)."""
+    import json as _json
+    raw = tm_setting("project.option_defaults", "")
+    if raw:
+        try:
+            stored = _json.loads(raw)
+            return {k: bool(stored.get(k, v))
+                    for k, v in OPTION_DEFAULTS.items()}
+        except ValueError:
+            pass
+    return dict(OPTION_DEFAULTS)
+
+
+def priority_class_limits():
+    """PRI-02: administrator-configurable class limits. Result range is
+    1..9; High = high_min..9, Medium = medium_min..(high_min-1)."""
+    import json as _json
+    raw = tm_setting("priority.class_limits", "")
+    high_min, medium_min = 6, 3
+    if raw:
+        try:
+            stored = _json.loads(raw)
+            high_min = int(stored.get("high_min", 6))
+            medium_min = int(stored.get("medium_min", 3))
+        except (ValueError, TypeError):
+            pass
+    return high_min, medium_min
+
+
+_WEIGHT = {"low": 1, "medium": 2, "high": 3}
+
+
+def priority_of(case, entry):
+    """PRI-02: importance weight x urgency weight -> (value, class).
+    Returns None when prioritization is off or data is missing. Class
+    boundaries follow the administrator's limits; changing them
+    recalculates displayed priorities without touching stored data."""
+    imp = getattr(getattr(case, "importance", None), "value", "")
+    urg = (getattr(entry, "urgency", "") or "medium").lower()
+    if imp not in _WEIGHT or urg not in _WEIGHT:
+        return None
+    value = _WEIGHT[imp] * _WEIGHT[urg]
+    high_min, medium_min = priority_class_limits()
+    if value >= high_min:
+        cls = "high"
+    elif value >= medium_min:
+        cls = "medium"
+    else:
+        cls = "low"
+    return value, cls

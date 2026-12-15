@@ -242,6 +242,8 @@ def cf_admin():
 def cf_project(project_id):
     """CF-04: which fields are enabled in this project."""
     project = _get_project_or_404(project_id)
+    if not project.opt_custom_fields:
+        abort(404)  # OPT-03: option off hides the area
     from .permissions import can
     if not can(current_user, project, "project.edit") \
             or project.is_readonly:
