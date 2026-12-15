@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}Execute · {{ plan.identifier }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=plan.id) }}">← {{ plan.identifier }}</a></p>
+<h1>Execute — {{ plan.identifier }} {{ plan.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+{% if not builds %}
+<p class="muted">Create a build first — results are always recorded against a build.</p>
+{% else %}
+<form method="get" class="filter-bar">
+  <div class="field"><label for="build">Build</label>
+    <select id="build" name="build" onchange="this.form.submit()">
+      {% for b in builds %}<option value="{{ b.id }}"{% if build and b.id == build.id %} selected{% endif %}>{{ b.name }}{% if b.state.value == 'closed' %} (closed){% endif %}</option>{% endfor %}
+    </select></div>
+  {% if platforms %}
+  <div class="field"><label for="platform">Platform</label>
+    <select id="platform" name="platform" onchange="this.form.submit()">
+      {% for p in platforms %}<option value="{{ p.id }}"{% if platform_id == p.id %} selected{% endif %}>{{ p.name }}</option>{% endfor %}
+    </select></div>
+  {% endif %}
+  <div class="field"><label for="q">Text</label><input type="search" id="q" name="q" value="{{ args.get('q', '') }}"></div>
+  <div class="field"><label for="status">Result</label>
+    <select id="status" name="status"><option value="">any</option>
+      <option value="not run"{% if args.get('status') == 'not run' %} selected{% endif %}>not run</option>
+      {% for st in statuses %}<option value="{{ st }}"{% if args.get('status') == st %} selected{% endif %}>{{ st }}</option>{% endfor %}
+    </select></div>
+  <div class="form-actions"><button type="submit" class="btn btn-secondary">Filter</button></div>
+</form>
+{% if build and build.state.value == 'closed' %}<p class="flash flash-error">This build is closed — results are locked.</p>{% endif %}
+
+{% if can_execute and entries %}
+<details class="card"><summary class="btn btn-secondary btn-sm">Bulk execution</summary>
+  <form method="post" action="{{ url_for('tm.bulk_record', project_id=project.id, plan_id=plan.id) }}" id="bulk-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="build_id" value="{{ build.id }}">
+    <input type="hidden" name="platform_id" value="{{ platform_id or '' }}">
+    <p class="muted">Apply one result to all cases ticked in the table below. A note is mandatory.</p>
+    <div class="field"><label>Result</label>
+      <select name="status">{% for st in statuses %}<option value="{{ st }}">{{ st }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Note (mandatory)</label><input type="text" name="notes" required></div>
+    <div class="form-actions"><button type="submit" class="btn btn-primary">Apply to ticked cases</button></div>
+  </form>
+</details>
+{% endif %}
+
+{% if entries %}
+<table class="table">
+  <thead><tr><th></th><th>Identifier</th><th>Title</th><th>Effective result</th><th>Previous</th><th>History</th>{% if can_execute %}<th>Run</th>{% endif %}</tr></thead>
+  <tbody>
+    {% for row in entries %}
+    <tr>
+      <td>{% if can_execute %}<input type="checkbox" form="bulk-form" name="case_ids" value="{{ row.case.id }}" aria-label="select {{ row.case.identifier }}">{% endif %}</td>
+      <td class="mono">{{ row.case.identifier }}</td>
+      <td>{{ row.version.title if row.version else '—' }}
+        {% if row.version and row.version.steps %}
+        <details><summary class="muted">steps</summary>
+          <ol>{% for s in row.version.steps %}<li>{{ s.action }} — <em>{{ s.expected }}</em></li>{% endfor %}</ol>
+        </details>{% endif %}
+        {% if row.version and row.version.preconditions %}<p class="muted">preconditions: {{ row.version.preconditions }}</p>{% endif %}
+      </td>
+      <td>{% if row.effective %}<span class="badge">{{ row.effective.status.value }}</span> <span class="muted">{{ row.effective.origin.label }} · {{ row.effective.executor }}</span>{% else %}<span class="muted">not run</span>{% endif %}</td>
+      <td class="muted">{{ prev.get((row.case.id, platform_id), '—') if build else '—' }}</td>
+      <td>{% if row.history %}{% for h in row.history %}<span class="badge" title="{{ h.executed_at }} by {{ h.executor }}">{{ h.status.value }}</span> {% endfor %}{% else %}<span class="muted">—</span>{% endif %}</td>
+      {% if can_execute %}
+      <td>
+        <details class="inline-details"><summary class="btn btn-primary btn-sm">Record result</summary>
+          <form method="post" action="{{ url_for('tm.record_result', project_id=project.id, plan_id=plan.id, case_id=row.case.id) }}" class="form-grid">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="build_id" value="{{ build.id }}">
+            <input type="hidden" name="platform_id" value="{{ platform_id or '' }}">
+            <div class="field"><label>Result</label>
+              <select name="status">{% for st in statuses %}<option value="{{ st }}">{{ st }}</option>{% endfor %}</select></div>
+            {% if row.effective and row.effective.executor == current_user.username %}
+            <label><input type="checkbox" name="correct" value="1"> correct my latest result (within the grace window)</label>
+            {% endif %}
+            <div class="field"><label>Notes</label><textarea name="notes" rows="2"></textarea></div>
+            <div class="field"><label>Duration (seconds, optional)</label><input type="number" name="duration" min="0"></div>
+            {% if row.version and row.version.steps %}
+            <fieldset class="field"><legend>Step results (optional)</legend>
+              {% for s in row.version.steps %}
+              <p><strong>{{ loop.index }}. {{ s.action }}</strong><br>
+                <select name="step_status"><option value="">—</option>{% for st in statuses %}<option value="{{ st }}">{{ st }}</option>{% endfor %}</select>
+                <input type="text" name="step_actual" placeholder="actual result" size="30"></p>
+              {% endfor %}
+            </fieldset>
+            {% endif %}
+            <div class="form-actions"><button type="submit" class="btn btn-primary">Save result</button></div>
+          </form>
+        </details>
+      </td>
+      {% endif %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No cases match — the plan may be empty or filters too narrow.</p>
+{% endif %}
+{% endif %}
+{% endblock %}

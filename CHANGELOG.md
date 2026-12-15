@@ -131,6 +131,25 @@
   (admin/test_manager), with test designers explicitly verified unable
   to create or edit plans.
 
+- **Manual execution (spec §7.10):** the execution view per plan shows
+  entries for the chosen build and platform with effective-result
+  badges, filters (text, result) and execution history (EXE-01). The
+  run panel renders title, preconditions and steps, previous result
+  (BLD-03 carry-forward), and records results with executor, timestamp,
+  build, platform, pinned case version, duration and notes (EXE-02/05).
+  Step-level results with actual-result notes are recorded per step
+  (EXE-04). Re-execution appends a new record — the latest is always
+  the effective result and history is kept (EXE-07/20). Correcting
+  one's own latest result inside the 30-minute grace window updates in
+  place and is audited with old and new values (EXE-08); after the
+  window a new record is created. Bulk execution sets one result for
+  several cases with a mandatory note, one record per case (EXE-06).
+  Only Open builds accept executions; closed builds reject with a clear
+  message (BLD-02). Entry removal now activates its execution guard —
+  plain removal is blocked once executions exist and Test Managers may
+  detach with history (PLAN-04). Plan progress counts are driven by
+  real execution data (PLAN-07).
+
 ## [2.8.2] — 2026-12-11
 
 ### Changed

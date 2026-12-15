@@ -20,6 +20,11 @@
   <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.plan_edit', project_id=project.id, plan_id=plan.id) }}">Edit</a>
   <a class="btn btn-primary btn-sm" href="{{ url_for('tm.plan_entries_add', project_id=project.id, plan_id=plan.id) }}">Add cases</a>
   {% endif %}
+  {% if not plan.is_readonly %}
+  <a class="btn btn-primary btn-sm" href="{{ url_for('tm.execute_view', project_id=project.id, plan_id=plan.id) }}">Execute</a>
+  {% endif %}
+  {% if editable %}
+  {% endif %}
   {% if manager %}
   {% if plan.status.value == 'draft' %}
   <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="activate"><button class="btn btn-primary btn-sm">Activate</button></form>
