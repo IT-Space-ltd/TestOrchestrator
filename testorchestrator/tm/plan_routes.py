@@ -6,10 +6,12 @@ from flask_login import current_user, login_required
 from ..extensions import db
 from ..models import record_audit
 from . import tm_bp
+from .milestones import (milestone_chip_rows, milestone_rows,
+                         ordered_builds, selected_build)
 from .models import (TMBuild, TMBuildState, TMCaseKeyword, TMKeyword,
-                     TMPlan, TMPlanEntry, TMPlanPlatform, TMPlanStatus,
-                     TMPlatform, TMSuite, TMTestCase)
-from .permissions import can, role_in_project
+                     TMMilestone, TMPlan, TMPlanEntry, TMPlanPlatform,
+                     TMPlanStatus, TMPlatform, TMSuite, TMTestCase)
+from .permissions import MATRIX, can, role_in_project
 from .routes import _get_project_or_404
 
 
@@ -99,10 +101,13 @@ def plans(project_id):
     # ACC-30: restricted members never see other plans in any list
     from .models import plan_visible_to
     rows = [p for p in rows if plan_visible_to(current_user, p)]
+    chips = {c["plan"].id: c
+             for c in milestone_chip_rows(project, rows)}
     summaries = []
     for plan in rows:
         active = [e for e in plan.entries if not e.detached]
-        summaries.append({"plan": plan, "cases": len(active)})
+        summaries.append({"plan": plan, "cases": len(active),
+                          "milestone_chip": chips.get(plan.id)})
     return render_template(
         "tm/plans.html", project=project, summaries=summaries,
         editable=_editable(project, "plans.edit"))
@@ -197,15 +202,184 @@ def plan_detail(project_id, plan_id):
             prio = priority_of(case, e)
         entries.append({"entry": e, "case": case, "priority": prio,
                         "version": case.version_row() if case else None})
+    build_id = request.args.get("build") or None
+    milestone_build = selected_build(plan, build_id)
+    build_rows = ordered_builds(plan)
+    active_ids = {b.id for b in build_rows if b.active}
+    milestone_builds = [b for b in build_rows if b.active]
+    if milestone_build is not None and milestone_build.id not in active_ids:
+        milestone_builds.append(milestone_build)
     return render_template(
         "tm/plan_detail.html", project=project, plan=plan,
         entries=entries, progress=plan_progress(plan),
-        builds=TMBuild.query.filter_by(plan_id=plan.id)
-        .order_by(TMBuild.created_at).all(),
+        builds=build_rows,
+        milestones=milestone_rows(project, plan, milestone_build),
+        milestone_build=milestone_build,
+        milestone_builds=milestone_builds,
         editable=_editable(project, "plans.edit")
         and not plan.is_readonly,
+        milestones_editable=_milestone_editable(project, plan),
         manager=role_in_project(current_user, project.id)
         in ("admin", "test_manager"))
+
+
+def _milestone_editable(project, plan):
+    if not can(current_user, project, "view"):
+        return False
+    from .models import role_in_plan
+    base_role = role_in_project(current_user, project.id)
+    effective_role = role_in_plan(current_user, plan, base_role)
+    return effective_role in MATRIX.get("milestones.manage", set()) \
+        and not project.is_readonly and not plan.is_readonly
+
+
+def _valid_iso_date(raw):
+    import re
+    from datetime import datetime as _dt
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw or ""):
+        return False
+    try:
+        _dt.strptime(raw, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return True
+
+
+def _parse_percentage(form, field):
+    """Parse one optional percentage goal, defaulting to 100."""
+    raw = (form.get(field) or "").strip()
+    if raw == "":
+        return 100, None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None, f"{field.replace('goal_', '').replace('_', ' ')} " \
+            "goal must be a whole number."
+    if not 0 <= value <= 100:
+        return None, f"{field.replace('goal_', '').replace('_', ' ')} " \
+            "goal must be between 0 and 100."
+    return value, None
+
+
+def _parse_milestone_form(project, form):
+    errors = []
+    name = (form.get("name") or "").strip()
+    if not name:
+        errors.append("Milestone name is required.")
+    target_date = (form.get("target_date") or "").strip()
+    if not target_date:
+        errors.append("Target date is required.")
+    elif not _valid_iso_date(target_date):
+        errors.append("Target date must be an ISO date (YYYY-MM-DD).")
+    basis = (form.get("goal_basis") or "executed").strip()
+    if basis not in ("executed", "passed"):
+        errors.append("Goal basis must be executed or passed.")
+    goals = {}
+    fields = ("goal_high", "goal_medium", "goal_low") \
+        if project.opt_prioritization else ("goal_overall",)
+    for field in fields:
+        value, error = _parse_percentage(form, field)
+        if error:
+            errors.append(error)
+        goals[field] = value
+    if project.opt_prioritization:
+        goals["goal_overall"] = None
+    else:
+        for field in ("goal_high", "goal_medium", "goal_low"):
+            goals[field] = None
+    values = {
+        "name": name[:255],
+        "target_date": target_date[:10],
+        "description": (form.get("description") or "").strip(),
+        "goal_basis": basis,
+        **goals,
+    }
+    return values, errors
+
+
+def _milestone_or_404(plan, milestone_id):
+    milestone = db.session.get(TMMilestone, milestone_id)
+    if milestone is None or milestone.plan_id != plan.id:
+        abort(404)
+    return milestone
+
+
+def _milestones_redirect(project, plan):
+    return redirect(url_for("tm.plan_detail", project_id=project.id,
+                            plan_id=plan.id, _anchor="milestones"))
+
+
+@tm_bp.route("/projects/<project_id>/plans/<plan_id>/milestones/new",
+             methods=["POST"])
+@login_required
+def milestone_new(project_id, plan_id):
+    """MIL-01/02/03: create a plan milestone; Test Manager and above."""
+    project = _get_project_or_404(project_id)
+    plan = _get_plan_or_404(project, plan_id)
+    if not _milestone_editable(project, plan):
+        abort(403)
+    values, errors = _parse_milestone_form(project, request.form)
+    if errors:
+        for error in errors:
+            flash(error, "error")
+        return _milestones_redirect(project, plan)
+    top = max([m.position for m in TMMilestone.query.filter_by(
+        plan_id=plan.id).all()] or [0])
+    milestone = TMMilestone(plan_id=plan.id, position=top + 1,
+                            created_by=current_user.username, **values)
+    db.session.add(milestone)
+    db.session.commit()
+    record_audit(current_user.username, "tm.milestone.created",
+                 f"{plan.identifier}: {milestone.name}")
+    flash(f"Milestone {milestone.name} created.", "info")
+    return _milestones_redirect(project, plan)
+
+
+@tm_bp.route(
+    "/projects/<project_id>/plans/<plan_id>/milestones/<milestone_id>/edit",
+    methods=["POST"])
+@login_required
+def milestone_edit(project_id, plan_id, milestone_id):
+    project = _get_project_or_404(project_id)
+    plan = _get_plan_or_404(project, plan_id)
+    if not _milestone_editable(project, plan):
+        abort(403)
+    milestone = _milestone_or_404(plan, milestone_id)
+    values, errors = _parse_milestone_form(project, request.form)
+    if errors:
+        for error in errors:
+            flash(error, "error")
+        return _milestones_redirect(project, plan)
+    changed = []
+    for key, value in values.items():
+        if getattr(milestone, key) != value:
+            changed.append(key)
+            setattr(milestone, key, value)
+    db.session.commit()
+    record_audit(current_user.username, "tm.milestone.updated",
+                 f"{plan.identifier}: {milestone.name} "
+                 f"({', '.join(changed) if changed else 'no changes'})")
+    flash(f"Milestone {milestone.name} updated.", "info")
+    return _milestones_redirect(project, plan)
+
+
+@tm_bp.route(
+    "/projects/<project_id>/plans/<plan_id>/milestones/<milestone_id>/delete",
+    methods=["POST"])
+@login_required
+def milestone_delete(project_id, plan_id, milestone_id):
+    project = _get_project_or_404(project_id)
+    plan = _get_plan_or_404(project, plan_id)
+    if not _milestone_editable(project, plan):
+        abort(403)
+    milestone = _milestone_or_404(plan, milestone_id)
+    name = milestone.name
+    db.session.delete(milestone)
+    db.session.commit()
+    record_audit(current_user.username, "tm.milestone.deleted",
+                 f"{plan.identifier}: {name}")
+    flash(f"Milestone {name} deleted.", "info")
+    return _milestones_redirect(project, plan)
 
 
 @tm_bp.route("/projects/<project_id>/plans/<plan_id>/edit",
@@ -559,6 +733,19 @@ def plan_copy(project_id, plan_id):
         db.session.add(clone)
         db.session.flush()
         id_map[e.id] = clone.id
+    for milestone in TMMilestone.query.filter_by(plan_id=plan.id).order_by(
+            TMMilestone.position).all():
+        db.session.add(TMMilestone(
+            plan_id=new_plan.id, name=milestone.name,
+            target_date=milestone.target_date,
+            description=milestone.description,
+            goal_basis=milestone.goal_basis,
+            goal_overall=milestone.goal_overall,
+            goal_high=milestone.goal_high,
+            goal_medium=milestone.goal_medium,
+            goal_low=milestone.goal_low,
+            position=milestone.position,
+            created_by=current_user.username))
     if mode in ("cases_builds", "full"):
         for b in plan.builds:
             db.session.add(TMBuild(

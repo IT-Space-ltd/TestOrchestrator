@@ -1,6 +1,6 @@
 """TM delta1 D9: case postconditions + suite details (SPEC-40/41)
 
-Revision ID: a2b3c4d5e6f7
+Revision ID: a2b3c4d5e6f8
 Revises: z1a2b3c4d5e6
 Create Date: 2026-12-16
 
@@ -9,7 +9,7 @@ Additive only.
 from alembic import op
 import sqlalchemy as sa
 
-revision = "a2b3c4d5e6f7"
+revision = "a2b3c4d5e6f8"
 down_revision = "z1a2b3c4d5e6"
 branch_labels = None
 depends_on = None

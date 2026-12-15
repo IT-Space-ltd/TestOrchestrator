@@ -6,7 +6,7 @@ Every item Must for the first release. Status legend: ☐ open ◐ partial ☑ d
 | # | Item | Scope sizing | Status | Notes |
 |---|---|---|---|---|
 | D1 | Copy between projects (CPY-01..87: wizard, preview, origin refs, dependency matching, atomicity, copy reports, background jobs, audit) | XL — largest single feature | ☐ | engine first, then per-object types |
-| D2 | Milestones on plans (MIL states reached/on-track/at-risk/missed) | M | ☐ | |
+| D2 | Milestones on plans (MIL states reached/on-track/at-risk/missed) | M | ☑ | CRUD+audit, build-selected completion, plan-report/detail/overview/dashboard display, copy support; external verification passed: fresh migration chain + 139 TM regression tests |
 | D3 | Priority = importance × urgency, project option | M | ☑ | calc+display+bulk; report grouping/filter pending |
 | D4 | Project options (per-project feature switches) | M | ☑ | core done; hide-in-reports coverage partial |
 | D5 | Plan-level access + "assigned entries only" visibility | M | ☑ | ACC-30..33 done; ACC-32 execute filter untested |

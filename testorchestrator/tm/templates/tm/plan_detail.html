@@ -1,6 +1,25 @@
 {% extends "base.html" %}
 {% block title %}{{ plan.identifier }} · {{ project.name }}{% endblock %}
 {% block content %}
+{% macro milestone_inputs(m=None) %}
+  <div class="field"><label>Name</label><input type="text" name="name" required maxlength="255" value="{{ m.name if m else '' }}"></div>
+  <div class="field"><label>Target date</label><input type="date" name="target_date" required value="{{ m.target_date if m else '' }}"></div>
+  <div class="field"><label>Goal basis</label>
+    <select name="goal_basis">
+      {% for basis in ['executed', 'passed'] %}<option value="{{ basis }}"{% if m and m.goal_basis == basis %} selected{% endif %}>{{ basis }}</option>{% endfor %}
+    </select>
+    <span class="muted">executed = any result other than not run</span>
+  </div>
+  {% if project.opt_prioritization %}
+    {% for level in ['high', 'medium', 'low'] %}
+    {% set goal_value = m|attr('goal_' + level) if m else none %}
+    <div class="field"><label>{{ level }} priority goal (%)</label><input type="number" name="goal_{{ level }}" min="0" max="100" required value="{{ goal_value if goal_value is not none else 100 }}"></div>
+    {% endfor %}
+  {% else %}
+  <div class="field"><label>Overall goal (%)</label><input type="number" name="goal_overall" min="0" max="100" required value="{{ m.goal_overall if m and m.goal_overall is not none else 100 }}"></div>
+  {% endif %}
+  <div class="field"><label>Description</label><textarea name="description" rows="2">{{ m.description if m else '' }}</textarea></div>
+{% endmacro %}
 <p><a class="button ghost sm" href="{{ url_for('tm.plans', project_id=project.id) }}">← Test plans</a></p>
 <h1>{{ plan.identifier }} — {{ plan.name }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
@@ -62,6 +81,71 @@
   </p>
   {% else %}
   <p class="muted">No cases in this plan yet.</p>
+  {% endif %}
+</section>
+
+<section class="card" id="milestones">
+  <h2>Milestones</h2>
+  {% if milestone_builds %}
+  <form method="get" action="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=plan.id) }}" class="filter-bar">
+    <div class="field"><label for="milestone-build">Build for completion</label>
+      <select id="milestone-build" name="build">
+        {% for b in milestone_builds %}<option value="{{ b.id }}"{% if milestone_build and b.id == milestone_build.id %} selected{% endif %}>{{ b.name }}{% if not b.active %} (inactive){% endif %}</option>{% endfor %}
+      </select></div>
+    <div class="form-actions"><button type="submit" class="btn btn-secondary btn-sm">Apply build</button></div>
+  </form>
+  {% if milestone_build %}<p class="muted">Completion below uses the latest effective result per entry in build <strong>{{ milestone_build.name }}</strong>.</p>{% endif %}
+  {% else %}
+  <p class="muted">Create a build to count milestone completion; goals and dates can already be managed.</p>
+  {% endif %}
+
+  {% if milestones %}
+  <table class="table">
+    <thead><tr><th>Name</th><th>Target</th><th>Basis</th><th>State</th><th>Completion / goals</th>{% if milestones_editable %}<th>Actions</th>{% endif %}</tr></thead>
+    <tbody>
+      {% for row in milestones %}
+      {% set m = row.milestone %}
+      <tr>
+        <td><strong>{{ m.name }}</strong>{% if m.description %}<br><span class="muted">{{ m.description }}</span>{% endif %}</td>
+        <td>{{ m.target_date }}</td>
+        <td>{{ m.goal_basis }}</td>
+        <td><span class="badge milestone-{{ row.state }}">{{ row.state_label }}</span></td>
+        <td>
+          {% for scope, d in row.details.items() %}
+          <span class="badge">{{ scope }}: {{ d.done }}/{{ d.total }} · {{ d.pct }}% of {{ d.goal }}%</span>
+          {% endfor %}
+        </td>
+        {% if milestones_editable %}
+        <td>
+          <details class="inline-details"><summary class="btn btn-secondary btn-sm">Edit</summary>
+            <form method="post" action="{{ url_for('tm.milestone_edit', project_id=project.id, plan_id=plan.id, milestone_id=m.id) }}" class="form-grid">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              {{ milestone_inputs(m) }}
+              <div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">Save milestone</button></div>
+            </form>
+          </details>
+          <form method="post" action="{{ url_for('tm.milestone_delete', project_id=project.id, plan_id=plan.id, milestone_id=m.id) }}" class="inline-form" data-confirm="Delete this milestone?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+          </form>
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No milestones yet.</p>
+  {% endif %}
+
+  {% if milestones_editable %}
+  <details><summary class="btn btn-secondary btn-sm">New milestone</summary>
+    <form method="post" action="{{ url_for('tm.milestone_new', project_id=project.id, plan_id=plan.id) }}" class="form-grid">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {{ milestone_inputs(none) }}
+      <div class="form-actions"><button type="submit" class="btn btn-primary">Create milestone</button></div>
+    </form>
+  </details>
   {% endif %}
 </section>
 

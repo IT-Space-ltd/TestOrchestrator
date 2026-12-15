@@ -29,9 +29,28 @@
 </nav>
 <section class="card">
   <h2>Project dashboard</h2>
-  <p class="muted">Specification, plans, builds and executions appear
-    here as the module grows — case counts by status, coverage, latest
-    execution summary and pass-rate trend (PRJ-10).</p>
+  {% if milestone_chips %}
+  <h3>Milestones</h3>
+  <table class="table">
+    <thead><tr><th>Plan</th><th>Nearest milestone</th><th>State</th><th>Target</th><th>Reached</th></tr></thead>
+    <tbody>
+      {% for chip in milestone_chips %}
+      {% if chip.current %}
+      <tr>
+        <td><a href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=chip.plan.id) }}">{{ chip.plan.identifier }} — {{ chip.plan.name }}</a></td>
+        <td>{{ chip.current.milestone.name }}</td>
+        <td><span class="badge milestone-{{ chip.current.state }}">{{ chip.current.state_label }}</span></td>
+        <td>{{ chip.current.milestone.target_date }}</td>
+        <td>{{ chip.reached }}/{{ chip.count }}</td>
+      </tr>
+      {% endif %}
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  <p class="muted">Specification, coverage, latest execution summary and
+    pass-rate trend appear here as the remaining dashboard areas land
+    (PRJ-10).</p>
 </section>
 <section class="card">
   <h2>Administration</h2>

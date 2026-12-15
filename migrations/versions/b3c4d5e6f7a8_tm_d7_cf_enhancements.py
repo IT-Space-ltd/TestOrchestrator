@@ -1,7 +1,7 @@
 """TM delta1 D7: custom field validation + visibility flags (CF-01/02)
 
 Revision ID: b3c4d5e6f7a8
-Revises: a2b3c4d5e6f7
+Revises: a2b3c4d5e6f8
 Create Date: 2026-12-16
 
 Additive only.
@@ -10,7 +10,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision = "b3c4d5e6f7a8"
-down_revision = "a2b3c4d5e6f7"
+down_revision = "a2b3c4d5e6f8"
 branch_labels = None
 depends_on = None
 

@@ -10,7 +10,7 @@
 <p><a class="btn btn-primary" href="{{ url_for('tm.plan_new', project_id=project.id) }}">New test plan</a></p>
 {% endif %}
 <table class="table">
-  <thead><tr><th>Identifier</th><th>Name</th><th>Status</th><th>Cases</th><th>Owner</th><th>Planned</th></tr></thead>
+  <thead><tr><th>Identifier</th><th>Name</th><th>Status</th><th>Cases</th><th>Milestones</th><th>Owner</th><th>Planned</th></tr></thead>
   <tbody>
     {% for s in summaries %}
     <tr>
@@ -18,11 +18,12 @@
       <td><a href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=s.plan.id) }}">{{ s.plan.name }}</a></td>
       <td>{{ s.plan.status.label }}</td>
       <td>{{ s.cases }}</td>
+      <td>{% if s.milestone_chip and s.milestone_chip.current %}<span class="badge milestone-{{ s.milestone_chip.current.state }}">{{ s.milestone_chip.current.state_label }}</span> <span class="muted">{{ s.milestone_chip.current.milestone.name }} · {{ s.milestone_chip.current.milestone.target_date }} · {{ s.milestone_chip.reached }}/{{ s.milestone_chip.count }} reached</span>{% else %}<span class="muted">—</span>{% endif %}</td>
       <td>{{ s.plan.owner }}</td>
       <td class="muted">{{ s.plan.planned_start }}{% if s.plan.planned_end %} → {{ s.plan.planned_end }}{% endif %}</td>
     </tr>
     {% endfor %}
-    {% if not summaries %}<tr><td colspan="6" class="muted">No test plans yet — a plan groups cases for execution against builds.</td></tr>{% endif %}
+    {% if not summaries %}<tr><td colspan="7" class="muted">No test plans yet — a plan groups cases for execution against builds.</td></tr>{% endif %}
   </tbody>
 </table>
 {% endblock %}

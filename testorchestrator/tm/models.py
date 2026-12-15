@@ -375,6 +375,8 @@ class TMPlan(db.Model):
                               cascade="all, delete-orphan")
     builds = db.relationship("TMBuild", backref="plan",
                              cascade="all, delete-orphan")
+    milestones = db.relationship("TMMilestone", backref="plan",
+                                 cascade="all, delete-orphan")
     platforms = db.relationship(
         "TMPlatform", secondary="tm_plan_platforms", lazy="joined")
 
@@ -788,3 +790,96 @@ def role_in_plan(user, plan, project_role):
         if row is not None and row.role_override:
             return row.role_override
     return project_role
+
+
+class TMMilestone(db.Model):
+    """MIL-01/02/03: a milestone on a test plan with percentage goals."""
+
+    __tablename__ = "tm_milestones"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    plan_id = db.Column(db.String(32), db.ForeignKey("tm_plans.id"),
+                        nullable=False, index=True)
+    name = db.Column(db.String(255), nullable=False)
+    target_date = db.Column(db.String(10), nullable=False, default="")
+    description = db.Column(db.Text, nullable=False, default="")
+    goal_basis = db.Column(db.String(16), nullable=False,
+                           default="executed")
+    goal_overall = db.Column(db.Integer, nullable=True)
+    goal_high = db.Column(db.Integer, nullable=True)
+    goal_medium = db.Column(db.Integer, nullable=True)
+    goal_low = db.Column(db.Integer, nullable=True)
+    position = db.Column(db.Integer, nullable=False, default=0)
+    created_by = db.Column(db.String(64), nullable=False, default="")
+
+
+def milestone_state(plan, milestone, completions, today=None):
+    """MIL-04: compute a milestone's state with the numbers behind it.
+
+    completions: {scope: (done, total)} where scope is "overall" or a
+    priority class, counted per the milestone's goal basis.
+    Returns (state, details) — state in reached/on_track/at_risk/missed.
+    Linear projection compares the elapsed fraction of the span from the
+    plan's creation to the target date with the completion fraction of
+    the least-complete unmet goal."""
+    from datetime import date as _date, datetime as _dt
+    today = today or _date.today()
+    if isinstance(today, _dt):
+        today = today.date()
+    goals = {}
+    overall_goal = getattr(milestone, "goal_overall", None)
+    if overall_goal is not None:
+        goals["overall"] = overall_goal
+    for lvl in ("high", "medium", "low"):
+        goal = getattr(milestone, f"goal_{lvl}")
+        if goal is not None:
+            goals[lvl] = goal
+    if not goals:
+        goals["overall"] = 100
+
+    details = {}
+    unmet = []
+    exact = {}
+    for scope, goal in goals.items():
+        done, total = completions.get(scope, (0, 0))
+        exact_pct = 100 * done / total if total else 100.0
+        pct = round(exact_pct)
+        exact[scope] = exact_pct
+        details[scope] = {"done": done, "total": total, "pct": pct,
+                          "goal": goal}
+        if exact_pct < goal:
+            unmet.append(scope)
+    if not unmet:
+        return "reached", details
+
+    raw_target = milestone.target_date
+    if isinstance(raw_target, _dt):
+        target = raw_target.date()
+    elif isinstance(raw_target, _date):
+        target = raw_target
+    else:
+        try:
+            target = _dt.strptime(raw_target, "%Y-%m-%d").date() \
+                if raw_target else None
+        except (TypeError, ValueError):
+            target = None
+    if target is not None and target < today:
+        return "missed", details
+    if target is None:
+        return "on_track", details
+
+    created = getattr(plan, "created_at", None)
+    if isinstance(created, _dt):
+        start = created.date()
+    elif isinstance(created, _date):
+        start = created
+    else:
+        start = today
+    span = max((target - start).days, 1)
+    elapsed = max((today - start).days, 0)
+    needed_fraction = min(elapsed / span, 1.0)
+    worst = min(exact[scope] / details[scope]["goal"]
+                for scope in unmet if details[scope]["goal"] > 0)
+    if worst + 1e-9 >= needed_fraction or elapsed == 0:
+        return "on_track", details
+    return "at_risk", details

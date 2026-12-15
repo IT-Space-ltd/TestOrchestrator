@@ -200,9 +200,17 @@ def project_new():
 @login_required
 def project_detail(project_id):
     """Project dashboard shell (PRJ-10). Counts fill in as the
-    specification/execution areas land; the structure is final."""
+    specification/execution areas land; milestone chips are live (MIL-06)."""
     project = _get_project_or_404(project_id)
-    return render_template("tm/project_detail.html", project=project)
+    from .milestones import milestone_chip_rows
+    from .models import TMPlan, plan_visible_to
+    plans = [p for p in TMPlan.query.filter_by(project_id=project.id)
+             .order_by(TMPlan.identifier).all()
+             if plan_visible_to(current_user, p)]
+    milestone_chips = [c for c in milestone_chip_rows(project, plans)
+                       if c["current"] is not None]
+    return render_template("tm/project_detail.html", project=project,
+                           milestone_chips=milestone_chips)
 
 
 @tm_bp.route("/projects/<project_id>/edit", methods=["GET", "POST"])

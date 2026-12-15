@@ -27,6 +27,7 @@ REPORTS = {
     "traceability": "REP-07 Traceability matrix",
     "platform_matrix": "REP-08 Platform matrix",
     "execution_history": "REP-10 Execution history",
+    "milestones": "REP-38 Milestone goals",
     "time_summary": "REP-39 Time summary (estimated vs actual)",
 }
 
@@ -211,6 +212,29 @@ def compute_report(project, plan, kind, args):
                           r["build"].name if r["build"] else "",
                           r["ex"].status.value, r["ex"].origin.value,
                           r["ex"].executor, r["ex"].notes] for r in rows]}
+    if kind == "milestones":
+        from .milestones import milestone_rows, ordered_builds
+        candidates = ordered_builds(plan)
+        if not include_inactive:
+            candidates = [b for b in candidates if b.active]
+        requested_build = args.get("build") or None
+        build = next((b for b in candidates if b.id == requested_build), None)
+        if requested_build is None:
+            build = candidates[-1] if candidates else None
+        milestone_data = milestone_rows(project, plan, build)
+
+        def backing(row):
+            return "; ".join(
+                f"{scope}: {d['done']}/{d['total']} · "
+                f"{d['pct']}% of {d['goal']}%"
+                for scope, d in row["details"].items())
+
+        return {"milestone_rows": milestone_data, "milestone_build": build,
+                "headers": ["milestone", "target date", "goal basis",
+                            "state", "completion / goals"],
+                "rows": [[r["milestone"].name, r["milestone"].target_date,
+                          r["milestone"].goal_basis, r["state_label"],
+                          backing(r)] for r in milestone_data]}
     if kind == "time_summary":
         # TIM-03 (delta): estimated vs actual totals and remaining
         # estimated time of not-run entries per suite, tester and build.

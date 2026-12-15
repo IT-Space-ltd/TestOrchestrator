@@ -3,6 +3,28 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Test plan milestones (delta 1 — D2 / MIL-01..06).** Test plans now
+  support any number of milestones with name, ISO target date, optional
+  description, percentage goals and a selectable goal basis — *executed*
+  (any result other than Not run) or *passed*. The form adapts to the
+  project's Prioritization option: one overall goal when it is off,
+  separate High/Medium/Low priority goals when it is on. Test Managers
+  and administrators (including per-plan manager overrides) can create,
+  edit and delete milestones; every mutation is audited and invalid
+  names, dates or percentages are rejected server-side. Milestone
+  completion is computed from latest-wins effective results in the
+  selected build, detached entries are excluded, and platformed entries
+  count only when every required platform run satisfies the basis. The
+  plan detail page has a build selector and the milestone report shows
+  Reached / On track / At risk / Missed with the underlying done/total
+  and percent/goal numbers; At risk uses the required simple linear
+  projection. The report is CSV-exportable like the other plan reports.
+  Compact milestone chips also appear on the plan overview and project
+  dashboard, milestones are carried into plan copies without copying
+  results, and the additive migration chain revision identifiers were
+  corrected so the TM migrations no longer collide with earlier
+  orchestrator revisions.
+
 - **Plan-level access and visibility (delta 1 — D5).** ACC-30: a member's
   access can be restricted to selected plans — others are invisible in
   lists and at route level (404, like private projects). ACC-31: per-plan

@@ -105,6 +105,19 @@
 </tbody></table>
 {% else %}<p class="muted">This plan has no platforms.</p>{% endif %}
 
+{% elif kind == 'milestones' %}
+{% if data.milestone_build %}<p class="muted">Milestone completion uses build <strong>{{ data.milestone_build.name }}</strong>.</p>{% else %}<p class="muted">No active build is selected for milestone completion.</p>{% endif %}
+<table class="table"><thead><tr><th>Milestone</th><th>Target</th><th>Basis</th><th>State</th><th>Completion / goals</th></tr></thead>
+<tbody>{% for r in data.milestone_rows %}<tr>
+  <td><strong>{{ r.milestone.name }}</strong>{% if r.milestone.description %}<br><span class="muted">{{ r.milestone.description }}</span>{% endif %}</td>
+  <td>{{ r.milestone.target_date }}</td>
+  <td>{{ r.milestone.goal_basis }}</td>
+  <td><span class="badge milestone-{{ r.state }}">{{ r.state_label }}</span></td>
+  <td>{% for scope, d in r.details.items() %}<span class="badge">{{ scope }}: {{ d.done }}/{{ d.total }} · {{ d.pct }}% of {{ d.goal }}%</span> {% endfor %}</td>
+</tr>{% endfor %}
+{% if not data.milestone_rows %}<tr><td colspan="5" class="muted">No milestones defined for this plan.</td></tr>{% endif %}
+</tbody></table>
+
 {% elif kind == 'time_summary' %}
 {% for label, rows in [('Per suite', data.per_suite_t), ('Per tester', data.per_tester_t), ('Per build', data.per_build_t)] %}
 <section class="card"><h2>{{ label }}</h2>
