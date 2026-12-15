@@ -7,8 +7,8 @@ Every item Must for the first release. Status legend: ☐ open ◐ partial ☑ d
 |---|---|---|---|---|
 | D1 | Copy between projects (CPY-01..87: wizard, preview, origin refs, dependency matching, atomicity, copy reports, background jobs, audit) | XL — largest single feature | ☐ | engine first, then per-object types |
 | D2 | Milestones on plans (MIL states reached/on-track/at-risk/missed) | M | ☐ | |
-| D3 | Priority = importance × urgency, project option | M | ☐ | depends D4 |
-| D4 | Project options (per-project feature switches) | M | ☐ | foundation for D3/D5 |
+| D3 | Priority = importance × urgency, project option | M | ☑ | calc+display+bulk; report grouping/filter pending |
+| D4 | Project options (per-project feature switches) | M | ☑ | core done; hide-in-reports coverage partial |
 | D5 | Plan-level access + "assigned entries only" visibility | M | ☐ | matrix rows exist in §4 |
 | D6 | Test environment inventory | M | ☐ | execution references it |
 | D7 | Custom field enhancements (validation, visibility flags) | S | ☑ | validation+visibility+exec editing; CF-07 filter usage pending |
