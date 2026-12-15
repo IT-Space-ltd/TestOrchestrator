@@ -420,6 +420,9 @@ class TMBuild(db.Model):
                       default=TMBuildState.OPEN)
     product_version = db.Column(db.String(128), nullable=False, default="")
     carry_forward = db.Column(db.Boolean, nullable=False, default=False)
+    # BLD-01 (delta): independent of state; inactive hides from selection
+    # lists and default reports but keeps all data.
+    active = db.Column(db.Boolean, nullable=False, default=True)
     created_by = db.Column(db.String(64), nullable=False)
     created_at = db.Column(db.DateTime, nullable=False,
                            default=datetime.utcnow)

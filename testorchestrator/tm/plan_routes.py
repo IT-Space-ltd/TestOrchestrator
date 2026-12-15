@@ -579,3 +579,28 @@ def build_state(project_id, plan_id, build_id):
     flash(f"Build {build.state.label.lower()}.", "info")
     return redirect(url_for("tm.plan_detail", project_id=project.id,
                             plan_id=plan.id))
+
+
+@tm_bp.route("/projects/<project_id>/plans/<plan_id>/builds/<build_id>/active",
+             methods=["POST"])
+@login_required
+def build_active(project_id, plan_id, build_id):
+    """BLD-01 (delta): active/inactive is independent of open/closed;
+    inactive hides the build from selection lists and default reports."""
+    project = _get_project_or_404(project_id)
+    plan = _get_plan_or_404(project, plan_id)
+    build = db.session.get(TMBuild, build_id)
+    if build is None or build.plan_id != plan.id:
+        abort(404)
+    if not can(current_user, project, "plans.edit"):
+        abort(403)
+    build.active = not build.active
+    db.session.commit()
+    record_audit(current_user.username,
+                 "tm.build." + ("activated" if build.active else "deactivated"),
+                 f"{plan.identifier}: {build.name}")
+    flash(f"Build {'activated' if build.active else 'deactivated'}."
+          + ("" if build.active else " Hidden from selection lists and"
+             " default reports; all data is kept."), "info")
+    return redirect(url_for("tm.plan_detail", project_id=project.id,
+                            plan_id=plan.id))

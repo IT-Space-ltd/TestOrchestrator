@@ -27,6 +27,7 @@ REPORTS = {
     "traceability": "REP-07 Traceability matrix",
     "platform_matrix": "REP-08 Platform matrix",
     "execution_history": "REP-10 Execution history",
+    "time_summary": "REP-39 Time summary (estimated vs actual)",
 }
 
 
@@ -45,8 +46,14 @@ def compute_report(project, plan, kind, args):
     """REP-23: aggregation computed on the server in Python."""
     entries = _entries_ctx(plan)
     builds = {b.id: b for b in plan.builds}
-    build_id = args.get("build") or (plan.builds[-1].id if plan.builds
-                                     else None)
+    include_inactive = args.get("include_inactive") == "1"
+    active = [b for b in plan.builds if b.active]
+    # BLD-06 (delta): inactive builds are excluded unless requested.
+    if not include_inactive:
+        builds = {bid: b for bid, b in builds.items() if b.active}
+    build_id = args.get("build") or (active[-1].id if active else
+                                     (plan.builds[-1].id if plan.builds
+                                      else None))
     platforms = plan.platforms
     pids = [p.id for p in platforms] or [None]
 
@@ -192,6 +199,9 @@ def compute_report(project, plan, kind, args):
                 TMExecution.executed_at.desc()).all():
             case = db.session.get(TMTestCase, ex.case_id)
             build = db.session.get(TMBuild, ex.build_id)
+            if build is not None and not build.active \
+                    and not include_inactive:
+                continue  # BLD-06 (delta)
             rows.append({"ex": ex, "case": case, "build": build})
         return {"history": rows,
                 "headers": ["when", "identifier", "build", "result",
@@ -201,6 +211,73 @@ def compute_report(project, plan, kind, args):
                           r["build"].name if r["build"] else "",
                           r["ex"].status.value, r["ex"].origin.value,
                           r["ex"].executor, r["ex"].notes] for r in rows]}
+    if kind == "time_summary":
+        # TIM-03 (delta): estimated vs actual totals and remaining
+        # estimated time of not-run entries per suite, tester and build.
+        def mins(secs):
+            return round((secs or 0) / 60, 1)
+
+        per_suite, per_tester, per_build = {}, {}, {}
+        for r in entries:
+            est = r["case"].estimated_minutes or 0
+            e = eff(r["case"].id)
+            suite = db.session.get(TMSuite, r["case"].suite_id) \
+                if r["case"].suite_id else None
+            skey = suite.name if suite else "(no suite)"
+            srow = per_suite.setdefault(skey, {"est": 0, "act": 0.0,
+                                               "rem": 0})
+            srow["est"] += est
+            if e is None:
+                srow["rem"] += est
+            acts = [x for x in TMExecution.query.filter_by(
+                plan_id=plan.id, case_id=r["case"].id,
+                build_id=build_id).all() if x.duration_seconds]
+            act_total = sum(mins(x.duration_seconds) for x in acts)
+            srow["act"] += act_total
+            for x in acts:
+                trow = per_tester.setdefault(
+                    x.executor, {"est": 0, "act": 0.0, "rem": 0})
+                trow["act"] += mins(x.duration_seconds)
+            bobj = builds.get(build_id)
+            brow = per_build.setdefault(
+                bobj.name if bobj else "(build)", {"est": 0, "act": 0.0,
+                                                   "rem": 0})
+            brow["est"] += est
+            brow["act"] += act_total
+            if e is None:
+                brow["rem"] += est
+        # remaining estimated time per tester: not-run entries assigned
+        # to them in this build
+        from .assign_models import TMAssignment
+        for r in entries:
+            if eff(r["case"].id) is not None:
+                continue
+            for pid in pids:
+                a = TMAssignment.query.filter_by(
+                    entry_id=r["entry"].id, build_id=build_id,
+                    platform_id=pid).first()
+                if a is not None:
+                    from ..models import User
+                    au = db.session.get(User, a.user_id)
+                    trow = per_tester.setdefault(
+                        au.username if au else "?", {"est": 0, "act": 0.0,
+                                                     "rem": 0})
+                    trow["rem"] += r["case"].estimated_minutes or 0
+                    break
+        hdr = ["scope", "estimated (min)", "actual (min)",
+               "remaining est. (min)"]
+
+        def trows(d):
+            return [[k, round(v["est"], 1), round(v["act"], 1),
+                     round(v["rem"], 1)] for k, v in sorted(d.items())]
+
+        return {"per_suite_t": trows(per_suite),
+                "per_tester_t": trows(per_tester),
+                "per_build_t": trows(per_build),
+                "headers": hdr,
+                "rows": [["(per suite)"]] + trows(per_suite)
+                + [["(per tester)"]] + trows(per_tester)
+                + [["(per build)"]] + trows(per_build)}
     abort(400)
 
 

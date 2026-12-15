@@ -11,8 +11,9 @@
   {% if builds %}
   <div class="field"><label for="build">Build</label>
     <select id="build" name="build">
-      {% for b in builds %}<option value="{{ b.id }}"{% if args.get('build') == b.id or (not args.get('build') and loop.last) %} selected{% endif %}>{{ b.name }}</option>{% endfor %}
+      {% for b in builds %}<option value="{{ b.id }}"{% if args.get('build') == b.id or (not args.get('build') and loop.last) %} selected{% endif %}>{{ b.name }}{% if not b.active %} (inactive){% endif %}</option>{% endfor %}
     </select></div>
+  <div class="field"><label><input type="checkbox" name="include_inactive" value="1"{% if args.get('include_inactive') == '1' %} checked{% endif %}> include inactive builds</label></div>
   {% if kind == 'build_comparison' %}
   <div class="field"><label for="build_a">Build A</label>
     <select id="build_a" name="build_a">
@@ -103,6 +104,15 @@
   {% for cell in m.cells %}<td><span class="badge">{{ cell }}</span></td>{% endfor %}</tr>{% endfor %}
 </tbody></table>
 {% else %}<p class="muted">This plan has no platforms.</p>{% endif %}
+
+{% elif kind == 'time_summary' %}
+{% for label, rows in [('Per suite', data.per_suite_t), ('Per tester', data.per_tester_t), ('Per build', data.per_build_t)] %}
+<section class="card"><h2>{{ label }}</h2>
+<table class="table"><thead><tr><th>Scope</th><th>Estimated (min)</th><th>Actual (min)</th><th>Remaining est. (min)</th></tr></thead>
+<tbody>{% for r in rows %}<tr><td>{{ r[0] }}</td><td>{{ r[1] }}</td><td>{{ r[2] }}</td><td>{{ r[3] }}</td></tr>{% endfor %}
+  {% if not rows %}<tr><td colspan="4" class="muted">No data.</td></tr>{% endif %}
+</tbody></table></section>
+{% endfor %}
 
 {% elif kind == 'execution_history' %}
 <table class="table"><thead><tr><th>When (UTC)</th><th>Case</th><th>Build</th><th>Result</th><th>Origin</th><th>Executor</th><th>Notes</th></tr></thead>

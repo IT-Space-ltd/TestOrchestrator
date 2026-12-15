@@ -101,7 +101,7 @@
     <tbody>
       {% for b in builds %}
       <tr>
-        <td><strong>{{ b.name }}</strong>{% if b.carry_forward %} <span class="badge">carry-forward</span>{% endif %}
+        <td><strong>{{ b.name }}</strong>{% if b.carry_forward %} <span class="badge">carry-forward</span>{% endif %}{% if not b.active %} <span class="badge">inactive</span>{% endif %}
           {% if b.description %}<br><span class="muted">{{ b.description }}</span>{% endif %}</td>
         <td>{{ b.state.label }}</td>
         <td>{{ b.product_version }}</td>
@@ -112,6 +112,9 @@
           <form method="post" action="{{ url_for('tm.build_state', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline-form" onsubmit="return confirm('Close this build? Results become locked.');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="close"><button class="btn btn-secondary btn-sm">Close</button></form>
           {% elif b.state.value == 'closed' and manager %}
           <form method="post" action="{{ url_for('tm.build_state', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline-form" onsubmit="return confirm('Reopen this closed build? This is audited.');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reopen"><button class="btn btn-secondary btn-sm">Reopen</button></form>
+          {% endif %}
+          {% if editable %}
+          <form method="post" action="{{ url_for('tm.build_active', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-secondary btn-sm">{{ 'Deactivate' if b.active else 'Activate' }}</button></form>
           {% endif %}
         </td>
         {% endif %}

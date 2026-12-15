@@ -44,7 +44,17 @@ def execute_view(project_id, plan_id):
     project = _get_project_or_404(project_id)
     plan = _get_plan_or_404(project, plan_id)
     builds = plan.builds
-    build_id = request.args.get("build") or (builds[-1].id if builds else "")
+    # BLD-01 (delta): inactive builds are hidden from selection lists; a
+    # deep link to one still works (it is appended to the selector).
+    active_builds = [b for b in builds if b.active]
+    # the default is the last active build — never an inactive one
+    build_id = request.args.get("build") or (
+        active_builds[-1].id if active_builds else "")
+    sel_builds = list(active_builds)
+    if build_id and all(b.id != build_id for b in sel_builds):
+        extra = db.session.get(TMBuild, build_id)
+        if extra is not None and extra.plan_id == plan.id:
+            sel_builds.append(extra)
     build = db.session.get(TMBuild, build_id) if build_id else None
     platform_id = request.args.get("platform") or None
     platforms = plan.platforms
@@ -70,7 +80,7 @@ def execute_view(project_id, plan_id):
         r["assignment"] = assignment_for(r["entry"].id, build.id,
                                          platform_id) if build else None
     return render_template(
-        "tm/execute.html", project=project, plan=plan, builds=builds,
+        "tm/execute.html", project=project, plan=plan, builds=sel_builds,
         assignable=_assignable_users(project),
         can_assign=can(current_user, project, "assignments.manage")
         and not plan.is_readonly,
