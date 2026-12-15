@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Copy report · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.copy_runs', project_id=project.id) }}">← Copy reports</a></p>
+<div class="page-head">
+  <h1>6. Copy report</h1>
+  <a class="btn btn-secondary" href="{{ url_for('tm.copy_report_csv', project_id=project.id, run_id=run.id) }}">Download CSV</a>
+</div>
+<dl class="about-facts">
+  <dt>Status</dt><dd><span class="badge">{{ run.status }}</span></dd>
+  <dt>Source project</dt><dd class="mono">{{ run.source_project_id }}</dd>
+  <dt>Target project</dt><dd class="mono">{{ run.target_project_id }}</dd>
+  <dt>Copied by</dt><dd>{{ run.created_by }}</dd>
+  <dt>Started</dt><dd>{{ run.started_at | localtime if run.started_at else '—' }}</dd>
+  <dt>Finished</dt><dd>{{ run.finished_at | localtime if run.finished_at else '—' }}</dd>
+</dl>
+{% if run.error %}<p class="flash flash-error">{{ run.error }}</p>{% endif %}
+<section class="card">
+  <h2>Counts</h2>
+  <table class="table"><thead><tr><th>Object type</th><th>Copied</th><th>Reused</th><th>Skipped</th><th>Dropped</th><th>Total</th></tr></thead>
+  <tbody>{% for object_type, row in counts|dictsort %}<tr><td>{{ object_type }}</td><td>{{ row.copied }}</td><td>{{ row.reused }}</td><td>{{ row.skipped }}</td><td>{{ row.dropped }}</td><td>{{ row.total }}</td></tr>{% else %}<tr><td colspan="6" class="muted">No item rows stored.</td></tr>{% endfor %}</tbody></table>
+</section>
+<section class="card">
+  <h2>Mapping table and item notes</h2>
+  <table class="table">
+    <thead><tr><th>#</th><th>Type</th><th>Source identifier</th><th>New identifier</th><th>Outcome</th><th>Note</th></tr></thead>
+    <tbody>
+    {% for item in run.items %}
+    <tr><td class="muted">{{ loop.index }}</td><td>{{ item.object_type }}</td><td class="mono">{{ item.source_identifier or '—' }}</td><td class="mono">{{ item.new_identifier or '—' }}</td><td><span class="badge">{{ item.outcome }}</span></td><td>{{ item.note }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">No mapping rows stored.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="card">
+  <h2>Options chosen</h2>
+  <table class="table"><tbody>{% for key, value in options|dictsort %}<tr><th>{{ key }}</th><td>{{ value }}</td></tr>{% endfor %}</tbody></table>
+</section>
+{% endblock %}

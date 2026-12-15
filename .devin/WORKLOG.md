@@ -6,3 +6,4 @@
 - 2026-12-15 — T04 done: main-spec §7.12/delta ATT-01 attachments baseline finalized; external verification passed (py_compile, Jinja parse, fresh-database migration chain, 164 TM regression tests).
 - 2026-12-15 — T05 done: delta D10 execution view additions finalized; external verification passed (py_compile, Jinja parse, fresh-database migration chain, 172 TM regression tests).
 - 2026-12-15 — T06 done: delta D15 Markdown-with-preview rich text finalized; external verification passed (py_compile, Jinja parse, fresh-database migration chain, 179 TM regression tests).
+- 2026-12-15 — T07 done: delta D1 phase-1 specification copy engine finalized; external verification passed after final permission hardening (py_compile, Jinja parse, fresh-database migration chain, 189 TM regression tests incl. 10 copy tests).

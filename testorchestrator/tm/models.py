@@ -161,6 +161,17 @@ class TMSuite(db.Model):
     # included in the specification document
     details = db.Column(db.Text, nullable=False, default="")
     order = db.Column(db.Integer, nullable=False, default=0)
+    # CPY-31 origin reference (delta D1): immutable provenance for copied
+    # objects. Suites have no human-readable ID-01 identifier, so their
+    # stable source identifier is the source suite's internal id.
+    origin_project_code = db.Column(db.String(16), nullable=True)
+    origin_identifier = db.Column(db.String(64), nullable=True)
+    origin_version = db.Column(db.Integer, nullable=True)
+    origin_copied_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    origin_copied_by = db.Column(db.String(64), nullable=True)
+    origin_copy_run_id = db.Column(
+        db.String(32), db.ForeignKey("tm_copy_runs.id"), nullable=True,
+        index=True)
 
     @validates("description", "details")
     def _sanitize_suite_markdown(self, _key, value):
@@ -240,6 +251,16 @@ class TMTestCase(db.Model):
     created_by = db.Column(db.String(64), nullable=False, default="")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False,
                            default=utcnow)
+    # CPY-31 origin reference: source project/code identifier/version plus
+    # copy provenance. Never user-editable; no live synchronisation exists.
+    origin_project_code = db.Column(db.String(16), nullable=True)
+    origin_identifier = db.Column(db.String(64), nullable=True)
+    origin_version = db.Column(db.Integer, nullable=True)
+    origin_copied_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    origin_copied_by = db.Column(db.String(64), nullable=True)
+    origin_copy_run_id = db.Column(
+        db.String(32), db.ForeignKey("tm_copy_runs.id"), nullable=True,
+        index=True)
 
     versions = db.relationship(
         "TMTestCaseVersion", backref="case", lazy="select",
@@ -416,6 +437,15 @@ class TMPlan(db.Model):
     created_by = db.Column(db.String(64), nullable=False)
     created_at = db.Column(db.DateTime, nullable=False,
                            default=datetime.utcnow)
+    # CPY-31 origin reference for plan copies (phase 3 uses these columns).
+    origin_project_code = db.Column(db.String(16), nullable=True)
+    origin_identifier = db.Column(db.String(64), nullable=True)
+    origin_version = db.Column(db.Integer, nullable=True)
+    origin_copied_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    origin_copied_by = db.Column(db.String(64), nullable=True)
+    origin_copy_run_id = db.Column(
+        db.String(32), db.ForeignKey("tm_copy_runs.id"), nullable=True,
+        index=True)
 
     entries = db.relationship("TMPlanEntry", backref="plan",
                               order_by="TMPlanEntry.position",
@@ -564,6 +594,15 @@ class TMRequirementSpecification(db.Model):
     created_by = db.Column(db.String(64), nullable=False, default="")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False,
                            default=utcnow)
+    # CPY-31 origin reference for requirement-specification copies.
+    origin_project_code = db.Column(db.String(16), nullable=True)
+    origin_identifier = db.Column(db.String(64), nullable=True)
+    origin_version = db.Column(db.Integer, nullable=True)
+    origin_copied_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    origin_copied_by = db.Column(db.String(64), nullable=True)
+    origin_copy_run_id = db.Column(
+        db.String(32), db.ForeignKey("tm_copy_runs.id"), nullable=True,
+        index=True)
 
     groups = db.relationship(
         "TMRequirementGroup", backref="specification", lazy="select",
@@ -651,6 +690,15 @@ class TMRequirement(db.Model):
     external_ref = db.Column(db.String(512), nullable=False, default="")
     current_version = db.Column(db.Integer, nullable=False, default=1)
     created_by = db.Column(db.String(64), nullable=False, default="")
+    # CPY-31 origin reference for requirement copies.
+    origin_project_code = db.Column(db.String(16), nullable=True)
+    origin_identifier = db.Column(db.String(64), nullable=True)
+    origin_version = db.Column(db.Integer, nullable=True)
+    origin_copied_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    origin_copied_by = db.Column(db.String(64), nullable=True)
+    origin_copy_run_id = db.Column(
+        db.String(32), db.ForeignKey("tm_copy_runs.id"), nullable=True,
+        index=True)
 
     def version_row(self, number=None):
         want = number or self.current_version
@@ -956,6 +1004,21 @@ class TMMemberPlan(db.Model):
     plan_id = db.Column(db.String(32), db.ForeignKey("tm_plans.id"),
                         primary_key=True)
     role_override = db.Column(db.String(32), nullable=False, default="")
+
+
+def origin_reference_text(obj) -> str:
+    """CPY-31 read-only provenance line, or empty for native objects."""
+    code = getattr(obj, "origin_project_code", None)
+    identifier = getattr(obj, "origin_identifier", None)
+    if not code or not identifier:
+        return ""
+    version = getattr(obj, "origin_version", None)
+    copied_at = getattr(obj, "origin_copied_at", None)
+    copied_by = getattr(obj, "origin_copied_by", None) or "unknown user"
+    date = copied_at.date().isoformat() if copied_at is not None else "unknown date"
+    ver = f", version {version}" if version is not None else ""
+    shown = identifier if identifier.startswith(f"{code}-") else f"{code}-{identifier}"
+    return f"Copied from {shown}{ver}, on {date} by {copied_by}"
 
 
 def member_for(user, project_id):

@@ -15,7 +15,8 @@ from ..models import record_audit
 from ..settings import get as get_setting
 from . import tm_bp
 from .models import (TMCaseKeyword, TMExecutionType, TMImportance, TMKeyword, TMMainStatus, TMReqCaseLink, TMRequirement, TMReviewComment, TMStep,
-                     TMSuite, TMTestCase, TMTestCaseVersion)
+                     TMSuite, TMTestCase, TMTestCaseVersion,
+                     origin_reference_text)
 from .permissions import can
 from .routes import _get_project_or_404
 
@@ -184,6 +185,10 @@ def spec_tree(project_id):
         importances=list(TMImportance),
         editable=_editable(project),
         suite_attachment_map=suite_attachment_map,
+        suite_origin_map={row["suite"].id: origin_reference_text(row["suite"])
+                          for row in tree},
+        case_origin_map={case.id: origin_reference_text(case)
+                         for case in all_cases},
         keywords=TMKeyword.query.filter_by(project_id=project.id)
         .order_by(TMKeyword.name).all(),
         args=request.args)
@@ -373,6 +378,7 @@ def case_detail(project_id, case_id):
                                current_user, project, "case", case.id),
                            step_attachment_map=step_rows,
                            keywords=keywords_of(case.id),
+                           origin_text=origin_reference_text(case),
                            transitions=_transitions_ctx(current_user, project, case),
                            cf_rows=_cf_ctx(project, case),
                            review_comments=TMReviewComment.query.filter_by(case_id=case.id).order_by(TMReviewComment.created_at.desc()).all(),

@@ -3,6 +3,82 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Copy engine phase 1: specification copy wizard, dry-run preview,
+  provenance and copy reports (delta 1 — D1/D16 phase 1, CPY-20..22,
+  CPY-30..46, CPY-50..52, CPY-54, CPY-60..65).** Test suites and test cases can
+  now be copied within a project through a server-rendered wizard with the
+  required sequence of selection, target location, options, mandatory
+  dry-run preview, explicit confirmation and a stored result report. The
+  specification tree and case detail page expose “Copy to…” only to users
+  with specification-create rights; the target must be the same Active
+  project in this phase, source objects are never modified, and closed or
+  otherwise inactive targets are refused. Copying a suite preserves its
+  descendant suite hierarchy, ordering and contained cases, with optional
+  keyword/status filtering, suite-structure-only copies, root or suite
+  target locations and an optional wrapper suite. Mixed selections of
+  suites and individual cases are supported, and a within-project case
+  copy defaults to the source suite as required by the replacement for
+  the former duplicate action. Copied cases carry title, summary,
+  preconditions, postconditions, ordered steps and expected results,
+  importance, execution type, estimated duration, not-automatable flag
+  and reason, keywords, enabled valid custom-field values and independent
+  attachment copies; review comments and execution/results data are never
+  copied. Markdown `attachment:<id>` image references are remapped to the
+  new attachment ids so inline images remain object-scoped and
+  permission-checked. Case copies support latest-version-only mode (the
+  default, starting at version 1 with a change note naming the source) or
+  full-version-history mode retaining version numbers, plus keep-status
+  or reset-to-Draft choices; the copying user becomes owner and version
+  author unless preservation of original author names is selected.
+
+  The dry-run planner is the same engine consumed by confirmation, so the
+  preview counts per object type and outcome match the stored outcome for
+  deterministic inputs. It shows target name conflicts before copying and
+  applies the chosen rule — the default `(copy)` suffix, skip, or allow
+  duplicate names — while reserving names created earlier in the same run.
+  Copies receive fresh target identifiers and immutable origin references
+  containing source project code, source identifier or stable suite key,
+  source version, copy timestamp, copying user and copy-run reference.
+  Origin information is read-only on detail/tree pages, included in
+  global search, and never implies live synchronisation. A second copy of
+  the same source detects earlier copies through those origin references
+  and defaults to reuse rather than creating duplicates; copy-again and
+  skip are explicit per-run options. Keyword dependencies are matched by
+  name and can be created or dropped with report notes, custom-field
+  values are copied only when valid and enabled in the target (with
+  project-option and validation failures reported as drops). The option
+  that enables missing custom fields in the target project is shown only
+  to Admin/Test Manager users and is enforced again server-side; other
+  users receive the drop-and-report behaviour. Attachments are
+  revalidated and stored as independent files or listed as skipped,
+  and requirement coverage links are dropped by default unless the
+  exact-title matching option finds one unambiguous target requirement.
+  Operations are transactional in the default atomic mode: a mid-copy
+  failure rolls back every created database object and removes any bytes
+  already written for copied attachments, while the separate
+  copy-valid-items mode permits intentional skips. The setting-backed
+  `copy.max_objects` ceiling rejects oversized selections before work
+  starts and the configured default name-conflict rule is honoured (the
+  administrator-facing settings editor remains the later D17 slice);
+  large-background-job execution and cancellation remain the D1
+  phase-3 slice.
+
+  The additive `c7d8e9f0a1b2` migration introduces `tm_copy_runs` and
+  `tm_copy_items` plus nullable origin-reference columns on suites,
+  cases, requirement specifications, requirements and plans for the later
+  copy phases. Every completed immediate operation stores its
+  source/target, structured options, counts and mapping table of source
+  identifier to new identifier; failed atomic operations store the
+  source/target, options and error state while their rolled-back item
+  rows remain empty by design. The report is visible in the project's
+  copy-report list, downloadable as formula-injection-safe CSV, and
+  successful operations are audited; failures are also written to the
+  operational log without leaving partial target objects. Cross-project
+  dependency matching, requirement copy and the
+  test-plan content modes/history/background-job execution remain the
+  separately queued D1 phases 2 and 3 rather than being implied by this
+  phase-1 engine slice.
+
 - **Markdown rich text with live server-rendered preview (delta 1 — D15 /
   RTE-01..03, SEC-02, UIX-15).** Test Management now uses the product-owner
   selected Markdown-plus-preview option for rich text rather than adding a

@@ -1,0 +1,1048 @@
+"""Specification copy engine core (delta D1 phase 1).
+
+The engine is deliberately shared by the wizard preview and the confirming
+execution: the preview is a real dry-run plan built by the same dependency,
+conflict and already-copied rules that execution then consumes.  Phase 1
+implements immediate within-project suite/case copies; the data structures
+already carry source/target projects and dependency outcomes needed by the
+later cross-project and background-job phases.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from typing import Iterable
+
+from ..extensions import db
+from ..logs import emit as emit_operational
+from ..models import record_audit
+from .attachment_models import (AttachmentValidationError, TMAttachment,
+                                attachment_file_path, attachment_root,
+                                max_attachment_bytes, store_upload,
+                                type_is_allowed)
+from .cf_routes import validate_value
+from .copy_models import TMCopyItem, TMCopyRun
+from .permissions import can
+from .models import (TMCaseKeyword, TMCustomField, TMCustomFieldProject,
+                     TMCustomFieldValue, TMKeyword, TMMainStatus,
+                     TMProjectStatus, TMReqCaseLink, TMRequirement, TMStep,
+                     TMSuite, TMTestCase, TMTestCaseVersion, new_id,
+                     tm_setting, utcnow)
+
+
+class CopyValidationError(ValueError):
+    """User-correctable copy selection/option failure."""
+
+
+class CopyExecutionError(RuntimeError):
+    """Atomic copy execution failure after rollback."""
+
+
+@dataclass
+class NormalizedCopyOptions:
+    target_suite_id: str | None
+    include_cases: bool
+    status_filter: str
+    keyword_filter: str
+    wrapper_suite: bool
+    keep_origin: bool
+    version_mode: str
+    status_mode: str
+    keep_original_author: bool
+    copy_attachments: bool
+    keyword_missing: str
+    enable_custom_fields: bool
+    already_copied: str
+    name_conflict: str
+    invalid_policy: str
+    match_links_by_title: bool
+
+    def as_dict(self) -> dict:
+        return {
+            "target_suite_id": self.target_suite_id or "",
+            "include_cases": self.include_cases,
+            "status_filter": self.status_filter,
+            "keyword_filter": self.keyword_filter,
+            "wrapper_suite": self.wrapper_suite,
+            "keep_origin": self.keep_origin,
+            "version_mode": self.version_mode,
+            "status_mode": self.status_mode,
+            "keep_original_author": self.keep_original_author,
+            "copy_attachments": self.copy_attachments,
+            "keyword_missing": self.keyword_missing,
+            "enable_custom_fields": self.enable_custom_fields,
+            "already_copied": self.already_copied,
+            "name_conflict": self.name_conflict,
+            "invalid_policy": self.invalid_policy,
+            "match_links_by_title": self.match_links_by_title,
+        }
+
+
+def normalize_options(raw: dict | None, same_project: bool) -> NormalizedCopyOptions:
+    raw = raw or {}
+
+    def truth(key, default=False):
+        value = raw.get(key, default)
+        if isinstance(value, str):
+            return value in ("1", "true", "yes", "on")
+        return bool(value)
+
+    def choice(key, default, allowed):
+        value = raw.get(key) or default
+        return value if value in allowed else default
+
+    configured_conflict = tm_setting(
+        "copy.default_name_conflict", "suffix") or "suffix"
+    if configured_conflict not in ("suffix", "skip", "allow"):
+        configured_conflict = "suffix"
+    if same_project:
+        default_status = "keep"
+    else:
+        configured_reset = tm_setting("copy.default_reset_status", "1")
+        default_status = "keep" if configured_reset in ("0", "false", "no") else "reset"
+
+    return NormalizedCopyOptions(
+        target_suite_id=(raw.get("target_suite_id") or "").strip() or None,
+        include_cases=truth("include_cases", True),
+        status_filter=(raw.get("status_filter") or "").strip(),
+        keyword_filter=(raw.get("keyword_filter") or "").strip(),
+        wrapper_suite=truth("wrapper_suite", False),
+        keep_origin=truth("keep_origin", True),
+        version_mode=choice("version_mode", "latest", ("latest", "full")),
+        status_mode=choice(
+            "status_mode", default_status,
+            ("keep", "reset")),
+        keep_original_author=truth("keep_original_author", False),
+        copy_attachments=truth("copy_attachments", True),
+        keyword_missing=choice("keyword_missing", "create", ("create", "drop")),
+        enable_custom_fields=truth("enable_custom_fields", False),
+        already_copied=choice(
+            "already_copied", "reuse", ("reuse", "copy_again", "skip")),
+        name_conflict=choice(
+            "name_conflict", configured_conflict, ("suffix", "skip", "allow")),
+        invalid_policy=choice(
+            "invalid_policy", "atomic", ("atomic", "skip_invalid")),
+        match_links_by_title=truth("match_links_by_title", False),
+    )
+
+
+def _copy_max_objects() -> int:
+    try:
+        return max(1, int(tm_setting("copy.max_objects", "10000") or 10000))
+    except (TypeError, ValueError):
+        return 10000
+
+
+def _ordered_children(children, parent_id):
+    return sorted(children.get(parent_id, []),
+                  key=lambda row: (row.order, row.name.lower(), row.id))
+
+
+def _suite_source_key(suite) -> str:
+    # Suites deliberately have no ID-01 human identifier in the main spec;
+    # their immutable internal id is the stable origin key.
+    return suite.id
+
+
+def _case_source_key(case) -> str:
+    return case.identifier
+
+
+def _existing_copy(model, project_id, source_project_code, source_identifier):
+    rows = model.query.filter_by(
+        project_id=project_id, origin_project_code=source_project_code,
+        origin_identifier=source_identifier).all()
+    rows.sort(key=lambda row: row.origin_copied_at or utcnow(), reverse=True)
+    return rows[0] if rows else None
+
+
+def _existing_suite_names(project_id, parent_id):
+    return {row.name for row in TMSuite.query.filter_by(
+        project_id=project_id, parent_id=parent_id).all()}
+
+
+def _existing_case_titles(project_id, suite_id):
+    out = set()
+    for row in TMTestCase.query.filter_by(
+            project_id=project_id, suite_id=suite_id).all():
+        version = row.version_row()
+        if version is not None:
+            out.add(version.title)
+    return out
+
+
+def _copy_suffix(base: str, taken: set[str]) -> str:
+    candidate = f"{base} (copy)"[:255]
+    if candidate not in taken:
+        return candidate
+    index = 2
+    while True:
+        suffix = f" (copy {index})"
+        candidate = f"{base[:255 - len(suffix)]}{suffix}"
+        if candidate not in taken:
+            return candidate
+        index += 1
+
+
+def _resolve_name(desired: str, taken: set[str], rule: str):
+    """Return (name, conflicted, skip). ``taken`` is mutated for copies."""
+    conflicted = desired in taken
+    if not conflicted or rule == "allow":
+        taken.add(desired)
+        return desired, conflicted, False
+    if rule == "suffix":
+        name = _copy_suffix(desired, taken)
+        taken.add(name)
+        return name, True, False
+    return desired, True, True
+
+
+def _parent_existing_id(parent_key: str) -> str | None:
+    if parent_key == "root":
+        return None
+    if parent_key.startswith("existing:"):
+        return parent_key.split(":", 1)[1]
+    return None
+
+
+def _taken_suite_names(project_id, parent_key, reserved):
+    if parent_key in reserved:
+        return reserved[parent_key]
+    names = set(_existing_suite_names(project_id, _parent_existing_id(parent_key)))
+    reserved[parent_key] = names
+    return names
+
+
+def _taken_case_titles(project_id, parent_key, reserved):
+    if parent_key in reserved:
+        return reserved[parent_key]
+    names = set(_existing_case_titles(project_id, _parent_existing_id(parent_key)))
+    reserved[parent_key] = names
+    return names
+
+
+def _target_key_for_suite(item) -> str | None:
+    if item["outcome"] == "copied":
+        return "planned:" + item["key"]
+    if item["outcome"] == "reused":
+        return "existing:" + item["existing_target_id"]
+    return None
+
+
+def _attachment_dependencies(object_type: str, object_id: str, copy_files: bool,
+                             owner_step_source_id: str = "") -> list[dict]:
+    rows = TMAttachment.query.filter_by(
+        object_type=object_type, object_id=object_id).order_by(
+        TMAttachment.created_at).all()
+    deps = []
+    limit = max_attachment_bytes()
+    for row in rows:
+        outcome = "copied"
+        note = ""
+        if not copy_files:
+            outcome, note = "dropped", "attachments disabled for this copy"
+        else:
+            try:
+                path = attachment_file_path(row)
+                if not path.is_file():
+                    outcome, note = "dropped", "stored file is missing"
+            except AttachmentValidationError:
+                outcome, note = "dropped", "stored file path is invalid"
+            if outcome == "copied" and row.size_bytes > limit:
+                outcome, note = "dropped", "file exceeds the target attachment size limit"
+            if outcome == "copied" and not type_is_allowed(row.content_type):
+                outcome, note = "dropped", "file type is not allowed by the target attachment settings"
+        deps.append({
+            "type": "attachment", "source_id": row.id,
+            "source_identifier": row.filename, "outcome": outcome,
+            "note": note, "owner_step_source_id": owner_step_source_id,
+        })
+    return deps
+
+
+def _custom_field_dependencies(object_type: str, object_id: str,
+                               target_project, enable_missing: bool) -> list[dict]:
+    enabled = {row.field_id for row in TMCustomFieldProject.query.filter_by(
+        project_id=target_project.id).all()}
+    deps = []
+    for value in TMCustomFieldValue.query.filter_by(
+            object_type=object_type, object_id=object_id).all():
+        field = db.session.get(TMCustomField, value.field_id)
+        outcome, note = "copied", ""
+        if not target_project.opt_custom_fields:
+            outcome, note = "dropped", "custom fields are disabled in the target project"
+        elif field is None or field.retired:
+            outcome, note = "dropped", "custom field no longer exists or is retired"
+        elif object_type not in field.applies_to.split(","):
+            outcome, note = "dropped", "custom field does not apply to this object type"
+        elif field.id not in enabled and not enable_missing:
+            outcome, note = "dropped", "custom field is not enabled in the target project"
+        elif validate_value(field, value.value):
+            outcome, note = "dropped", validate_value(field, value.value)
+        elif field.id not in enabled:
+            note = "custom field will be enabled in the target project"
+        deps.append({
+            "type": "custom_field_value", "source_id": value.id,
+            "source_identifier": field.name if field else value.field_id,
+            "field_id": value.field_id, "value": value.value,
+            "outcome": outcome, "note": note,
+        })
+    return deps
+
+
+def _keyword_dependencies(case, target_project, missing_mode: str,
+                          keyword_state: dict) -> list[dict]:
+    deps = []
+    for link in TMCaseKeyword.query.filter_by(case_id=case.id).all():
+        keyword = db.session.get(TMKeyword, link.keyword_id)
+        if keyword is None:
+            deps.append({
+                "type": "keyword", "source_id": link.keyword_id,
+                "source_identifier": link.keyword_id, "keyword_name": "",
+                "outcome": "dropped", "note": "source keyword no longer exists",
+            })
+            continue
+        existing = TMKeyword.query.filter_by(
+            project_id=target_project.id, name=keyword.name).first()
+        state_key = keyword.name
+        if existing is not None:
+            outcome, note = "reused", "matched by name in target"
+        elif state_key in keyword_state:
+            outcome, note = "reused", "created earlier in this copy run"
+        elif missing_mode == "create":
+            outcome, note = "copied", "missing keyword will be created in target"
+            keyword_state[state_key] = True
+        else:
+            outcome, note = "dropped", "missing keywords are dropped by option"
+        deps.append({
+            "type": "keyword", "source_id": keyword.id,
+            "source_identifier": keyword.name, "keyword_name": keyword.name,
+            "keyword_description": keyword.description,
+            "outcome": outcome, "note": note,
+        })
+    return deps
+
+
+def _coverage_dependencies(case, target_project, match_by_title: bool) -> list[dict]:
+    deps = []
+    if not target_project.opt_requirements:
+        for link in TMReqCaseLink.query.filter_by(case_id=case.id).all():
+            req = db.session.get(TMRequirement, link.requirement_id)
+            deps.append({
+                "type": "coverage_link", "source_id": link.requirement_id,
+                "source_identifier": req.identifier if req else link.requirement_id,
+                "outcome": "dropped",
+                "note": "requirements are disabled in the target project",
+            })
+        return deps
+    for link in TMReqCaseLink.query.filter_by(case_id=case.id).all():
+        source_req = db.session.get(TMRequirement, link.requirement_id)
+        if source_req is None:
+            deps.append({
+                "type": "coverage_link", "source_id": link.requirement_id,
+                "source_identifier": link.requirement_id, "outcome": "dropped",
+                "note": "source requirement no longer exists",
+            })
+            continue
+        target_req = None
+        note = ""
+        if match_by_title:
+            if source_req.project_id == target_project.id:
+                target_req = source_req
+            else:
+                source_version = source_req.version_row()
+                title = source_version.title if source_version else ""
+                matches = []
+                for candidate in TMRequirement.query.filter_by(
+                        project_id=target_project.id).all():
+                    version = candidate.version_row()
+                    if version is not None and version.title == title:
+                        matches.append(candidate)
+                if len(matches) == 1:
+                    target_req = matches[0]
+                elif len(matches) > 1:
+                    note = "exact-title match is ambiguous in target"
+                else:
+                    note = "no exact-title requirement match in target"
+        else:
+            note = "links outside the copied object set are dropped by option"
+        if target_req is not None:
+            deps.append({
+                "type": "coverage_link", "source_id": source_req.id,
+                "source_identifier": source_req.identifier,
+                "target_requirement_id": target_req.id,
+                "target_identifier": target_req.identifier,
+                "outcome": "copied", "note": "matched by exact title in target",
+            })
+        else:
+            deps.append({
+                "type": "coverage_link", "source_id": source_req.id,
+                "source_identifier": source_req.identifier,
+                "outcome": "dropped", "note": note,
+            })
+    return deps
+
+
+def _copied_versions(case, version_mode: str):
+    versions = sorted(case.versions, key=lambda row: row.version)
+    if version_mode == "full":
+        return versions
+    current = case.version_row()
+    if current is not None:
+        return [current]
+    return versions[-1:] if versions else []
+
+
+def _case_dependencies(case, target_project, options: NormalizedCopyOptions,
+                       keyword_state: dict) -> list[dict]:
+    deps = []
+    deps.extend(_attachment_dependencies(
+        "case", case.id, options.copy_attachments))
+    deps.extend(_custom_field_dependencies(
+        "case", case.id, target_project, options.enable_custom_fields))
+    deps.extend(_keyword_dependencies(
+        case, target_project, options.keyword_missing, keyword_state))
+    deps.extend(_coverage_dependencies(
+        case, target_project, options.match_links_by_title))
+    for version in _copied_versions(case, options.version_mode):
+        for step in version.steps:
+            deps.extend(_attachment_dependencies(
+                "step", step.id, options.copy_attachments,
+                owner_step_source_id=step.id))
+    return deps
+
+
+def _summarize_plan(plan) -> dict:
+    counts: dict[str, dict[str, int]] = {}
+
+    def add(object_type, outcome):
+        row = counts.setdefault(object_type, {
+            "copied": 0, "reused": 0, "skipped": 0, "dropped": 0, "total": 0})
+        row[outcome] = row.get(outcome, 0) + 1
+        row["total"] += 1
+
+    for item in plan["suite_items"] + plan["case_items"]:
+        if item.get("source_id") or item.get("wrapper"):
+            add(item["type"], item["outcome"])
+        for dep in item.get("dependencies", []):
+            add(dep["type"], dep["outcome"])
+    return counts
+
+
+def build_spec_copy_plan(user, source_project, target_project,
+                         suite_ids: Iterable[str], case_ids: Iterable[str],
+                         raw_options: dict | None) -> dict:
+    """Build the mandatory dry-run plan without changing any source/target
+    object. The same plan object shape is consumed by execution."""
+    options = normalize_options(raw_options, source_project.id == target_project.id)
+    plan = {
+        "source_project": source_project, "target_project": target_project,
+        "user": user, "options": options.as_dict(),
+        "normalized_options": options,
+        "suite_items": [], "case_items": [], "errors": [], "counts": {},
+    }
+    if target_project.status != TMProjectStatus.ACTIVE:
+        plan["errors"].append("The target project must be Active.")
+        return plan
+    if options.enable_custom_fields and not can(user, target_project, "project.edit"):
+        plan["errors"].append(
+            "Only Admin or Test Manager users may enable missing custom "
+            "fields in the target project.")
+        return plan
+
+    target_suite = None
+    if options.target_suite_id:
+        target_suite = db.session.get(TMSuite, options.target_suite_id)
+        if target_suite is None or target_suite.project_id != target_project.id:
+            plan["errors"].append("Target suite is not in the target project.")
+            return plan
+    initial_parent_key = (f"existing:{target_suite.id}" if target_suite else "root")
+
+    explicit_suite_ids = list(dict.fromkeys(
+        sid for sid in (suite_ids or []) if sid))
+    explicit_case_ids = list(dict.fromkeys(
+        cid for cid in (case_ids or []) if cid))
+    if not explicit_suite_ids and not explicit_case_ids:
+        plan["errors"].append("Select at least one suite or test case.")
+        return plan
+
+    all_suites = TMSuite.query.filter_by(project_id=source_project.id).all()
+    suite_by_id = {row.id: row for row in all_suites}
+    children: dict[str | None, list] = {}
+    for row in all_suites:
+        children.setdefault(row.parent_id, []).append(row)
+    missing_suites = [sid for sid in explicit_suite_ids if sid not in suite_by_id]
+    if missing_suites:
+        plan["errors"].append("Some selected suites no longer exist.")
+
+    # Copying a suite into itself or its descendant would create a cycle.
+    def marks_subtree(root_id, needle):
+        if root_id == needle:
+            return True
+        return any(marks_subtree(child.id, needle)
+                   for child in children.get(root_id, []))
+
+    if target_suite is not None and source_project.id == target_project.id:
+        if any(marks_subtree(sid, target_suite.id)
+               for sid in explicit_suite_ids if sid in suite_by_id):
+            plan["errors"].append(
+                "A suite cannot be copied into itself or its own descendant.")
+            return plan
+
+    cases = TMTestCase.query.filter_by(project_id=source_project.id).all()
+    case_by_id = {row.id: row for row in cases}
+    cases_by_suite: dict[str | None, list] = {}
+    for row in cases:
+        cases_by_suite.setdefault(row.suite_id, []).append(row)
+    for rows in cases_by_suite.values():
+        rows.sort(key=lambda row: (row.order, row.identifier))
+    missing_cases = [cid for cid in explicit_case_ids if cid not in case_by_id]
+    if missing_cases:
+        plan["errors"].append("Some selected test cases no longer exist.")
+    if plan["errors"]:
+        return plan
+
+    reserved_suites: dict[str, set[str]] = {}
+    reserved_cases: dict[str, set[str]] = {}
+    keyword_state: dict[str, bool] = {}
+    ordered_case_ids: list[str] = []
+    suite_actions: dict[str, tuple[str, str | None]] = {}
+
+    def plan_suite_item(suite, key, parent_key, outcome, note="", existing=None):
+        item = {
+            "type": "suite", "key": key, "source": suite,
+            "source_id": suite.id if suite else "",
+            "source_identifier": _suite_source_key(suite) if suite else "",
+            "parent_key": parent_key, "outcome": outcome, "note": note,
+            "existing_target_id": existing.id if existing else "",
+            "existing_target_identifier": existing.id if existing else "",
+            "name": suite.name if suite else "", "description": suite.description if suite else "",
+            "details": suite.details if suite else "", "order": suite.order if suite else 0,
+            "dependencies": [], "wrapper": False,
+        }
+        if outcome == "copied" and suite is not None:
+            item["dependencies"] = (
+                _attachment_dependencies("suite", suite.id, options.copy_attachments)
+                + _custom_field_dependencies(
+                    "suite", suite.id, target_project,
+                    options.enable_custom_fields))
+        plan["suite_items"].append(item)
+        return item
+
+    def plan_selected_suite(suite, parent_key, inherited_skip=False):
+        key = f"suite:{suite.id}"
+        outcome, note, existing = "copied", "", None
+        if inherited_skip:
+            outcome, note = "skipped", "ancestor suite was skipped"
+        else:
+            existing = _existing_copy(
+                TMSuite, target_project.id, source_project.code,
+                _suite_source_key(suite))
+            if existing is not None and options.already_copied == "reuse":
+                outcome, note = "reused", "already copied from this source object"
+            elif existing is not None and options.already_copied == "skip":
+                outcome, note = "skipped", "already copied from this source object"
+            elif existing is not None:
+                note = "copied before; copy-again option selected"
+        if outcome == "copied":
+            taken = _taken_suite_names(target_project.id, parent_key, reserved_suites)
+            name, conflicted, skip = _resolve_name(
+                suite.name, taken, options.name_conflict)
+            if skip:
+                outcome, note = "skipped", "name conflict at target location"
+            else:
+                item_name = name
+                if conflicted and options.name_conflict == "suffix":
+                    note = (note + "; " if note else "") + "renamed because of a target name conflict"
+        else:
+            item_name = existing.name if existing is not None and outcome == "reused" else suite.name
+        item = plan_suite_item(suite, key, parent_key, outcome, note, existing)
+        item["name"] = item_name if outcome == "copied" else suite.name
+        if outcome == "reused":
+            item["name"] = existing.name
+        target_key = _target_key_for_suite(item)
+        suite_actions[suite.id] = (outcome, target_key)
+        return item
+
+    def walk_suite(suite, inherited, nearest_parent_key, ancestor_skip):
+        selected = inherited or suite.id in explicit_suite_ids
+        child_nearest = nearest_parent_key
+        child_inherited = inherited
+        child_skip = ancestor_skip
+        if selected:
+            item = plan_selected_suite(
+                suite, nearest_parent_key, ancestor_skip)
+            child_inherited = True
+            child_skip = ancestor_skip or item["outcome"] == "skipped"
+            key = _target_key_for_suite(item)
+            if key is not None:
+                child_nearest = key
+            if options.include_cases:
+                for case in cases_by_suite.get(suite.id, []):
+                    if options.status_filter and case.status.value != options.status_filter:
+                        continue
+                    if options.keyword_filter:
+                        linked = {row.keyword_id for row in TMCaseKeyword.query.filter_by(case_id=case.id)}
+                        if options.keyword_filter not in linked:
+                            continue
+                    ordered_case_ids.append(case.id)
+        for child in _ordered_children(children, suite.id):
+            walk_suite(child, child_inherited, child_nearest, child_skip)
+
+    if options.wrapper_suite:
+        if len(explicit_suite_ids) == 1:
+            wrapper_base = suite_by_id[explicit_suite_ids[0]].name
+        else:
+            wrapper_base = f"{source_project.code} specification copy"
+        taken = _taken_suite_names(target_project.id, initial_parent_key, reserved_suites)
+        wrapper_name, conflicted, wrapper_skip = _resolve_name(
+            wrapper_base, taken, options.name_conflict)
+        if wrapper_skip:
+            plan["errors"].append("Wrapper suite conflicts at the target location.")
+            return plan
+        wrapper = {
+            "type": "suite", "key": "wrapper", "source": None, "source_id": "",
+            "source_identifier": "", "parent_key": initial_parent_key,
+            "outcome": "copied", "note": "wrapper suite created by option",
+            "existing_target_id": "", "existing_target_identifier": "",
+            "name": wrapper_name, "description": "", "details": "", "order": 0,
+            "dependencies": [], "wrapper": True,
+        }
+        plan["suite_items"].append(wrapper)
+        initial_for_selection = "planned:wrapper"
+    else:
+        initial_for_selection = initial_parent_key
+
+    for root in _ordered_children(children, None):
+        walk_suite(root, False, initial_for_selection, False)
+
+    # Explicitly selected cases are appended after suite-contained cases;
+    # containment wins when both were selected so hierarchy is preserved.
+    for cid in explicit_case_ids:
+        if cid not in ordered_case_ids:
+            ordered_case_ids.append(cid)
+    ordered_case_ids = list(dict.fromkeys(ordered_case_ids))
+
+    selected_object_count = len([i for i in plan["suite_items"] if not i.get("wrapper")]) + len(ordered_case_ids)
+    if selected_object_count > _copy_max_objects():
+        plan["errors"].append(
+            f"The selection contains {selected_object_count} objects, above the "
+            f"configured maximum of {_copy_max_objects()} — split the selection.")
+        return plan
+
+    for cid in ordered_case_ids:
+        case = case_by_id[cid]
+        parent_key = initial_for_selection
+        inherited_skip = False
+        if case.suite_id in suite_actions:
+            suite_outcome, suite_target_key = suite_actions[case.suite_id]
+            if suite_outcome == "skipped":
+                inherited_skip = True
+            elif suite_target_key is not None:
+                parent_key = suite_target_key
+        existing = _existing_copy(
+            TMTestCase, target_project.id, source_project.code,
+            _case_source_key(case))
+        outcome, note = "copied", ""
+        if inherited_skip:
+            outcome, note = "skipped", "containing suite was skipped"
+        elif existing is not None and options.already_copied == "reuse":
+            outcome, note = "reused", "already copied from this source object"
+        elif existing is not None and options.already_copied == "skip":
+            outcome, note = "skipped", "already copied from this source object"
+        elif existing is not None:
+            note = "copied before; copy-again option selected"
+        version = case.version_row()
+        title = version.title if version else case.identifier
+        item_name = title
+        if outcome == "copied":
+            taken = _taken_case_titles(target_project.id, parent_key, reserved_cases)
+            item_name, conflicted, skip = _resolve_name(
+                title, taken, options.name_conflict)
+            if skip:
+                outcome, note = "skipped", "name conflict at target location"
+            elif conflicted and options.name_conflict == "suffix":
+                note = (note + "; " if note else "") + "renamed because of a target name conflict"
+        item = {
+            "type": "case", "key": f"case:{case.id}", "source": case,
+            "source_id": case.id, "source_identifier": case.identifier,
+            "parent_key": parent_key, "outcome": outcome, "note": note,
+            "existing_target_id": existing.id if existing else "",
+            "existing_target_identifier": existing.identifier if existing else "",
+            "title": item_name if outcome == "copied" else title,
+            "dependencies": [],
+        }
+        if outcome == "copied":
+            item["dependencies"] = _case_dependencies(
+                case, target_project, options, keyword_state)
+        plan["case_items"].append(item)
+
+    if options.invalid_policy == "atomic":
+        skipped = [i for i in plan["suite_items"] + plan["case_items"]
+                   if i.get("source_id") and i["outcome"] == "skipped"]
+        if skipped:
+            plan["errors"].append(
+                "Atomic copy cannot complete every selected object; choose "
+                "'copy valid items, skip the rest' or adjust the copy options.")
+
+    plan["counts"] = _summarize_plan(plan)
+    return plan
+
+
+def _append_copy_item(run, object_type, source_identifier, source_object_id,
+                      new_identifier, new_object_id, outcome, note):
+    position = len(run.items)
+    row = TMCopyItem(
+        copy_run_id=run.id, position=position, object_type=object_type,
+        source_identifier=(source_identifier or "")[:64],
+        source_object_id=source_object_id or "",
+        new_identifier=(new_identifier or "")[:64],
+        new_object_id=new_object_id or "", outcome=outcome,
+        note=note or "")
+    db.session.add(row)
+    # ``run.items`` is not reliably refreshed while rows are pending, so track
+    # positions explicitly on the instance as well.
+    run.items.append(row)
+    return row
+
+
+def _set_origin(obj, source_project, source_identifier, source_version, user, run):
+    obj.origin_project_code = source_project.code
+    obj.origin_identifier = source_identifier
+    obj.origin_version = source_version
+    obj.origin_copied_at = utcnow()
+    obj.origin_copied_by = user.username
+    obj.origin_copy_run_id = run.id
+
+
+def _remap_attachment_refs(text: str, id_map: dict[str, str]) -> str:
+    if not text or not id_map:
+        return text or ""
+
+    def replace(match):
+        old = match.group(1)
+        return f"attachment:{id_map.get(old, old)}"
+
+    return re.sub(r"attachment:([A-Za-z0-9]+)", replace, text)
+
+
+def _copy_one_attachment(dep, target_project, object_type, object_id, user,
+                         written_files):
+    source = db.session.get(TMAttachment, dep["source_id"])
+    if source is None:
+        raise AttachmentValidationError("source attachment no longer exists")
+    new_attachment_id = new_id()
+    with open(attachment_file_path(source), "rb") as stream:
+        content_type, size, checksum, relative = store_upload(
+            stream, source.filename, target_project.id, new_attachment_id)
+    row = TMAttachment(
+        id=new_attachment_id, project_id=target_project.id,
+        object_type=object_type, object_id=object_id,
+        filename=source.filename, content_type=content_type,
+        size_bytes=size, checksum_sha256=checksum, storage_path=relative,
+        description=source.description, uploaded_by=user.username,
+        uploaded_by_id=getattr(user, "id", None))
+    db.session.add(row)
+    db.session.flush()
+    written_files.append(relative)
+    return row
+
+
+def _process_dependencies(deps, target_project, object_type, object_id, user,
+                          run, written_files, keyword_map,
+                          attachment_map_out, step_source_id=""):
+    for dep in deps:
+        if step_source_id:
+            if dep.get("owner_step_source_id") != step_source_id:
+                continue
+        elif dep.get("owner_step_source_id"):
+            continue
+        outcome = dep["outcome"]
+        note = dep.get("note", "")
+        new_identifier, new_object_id = "", ""
+        if dep["type"] == "attachment" and outcome == "copied":
+            try:
+                copied = _copy_one_attachment(
+                    dep, target_project, object_type, object_id, user,
+                    written_files)
+                new_identifier, new_object_id = copied.filename, copied.id
+                attachment_map_out[dep["source_id"]] = copied.id
+            except (AttachmentValidationError, OSError) as exc:
+                outcome, note = "dropped", str(exc)
+        elif dep["type"] == "custom_field_value" and outcome == "copied":
+            field = db.session.get(TMCustomField, dep["field_id"])
+            if field is not None:
+                if TMCustomFieldProject.query.filter_by(
+                        project_id=target_project.id, field_id=field.id).first() is None:
+                    db.session.add(TMCustomFieldProject(
+                        project_id=target_project.id, field_id=field.id))
+                db.session.add(TMCustomFieldValue(
+                    field_id=field.id, object_type=object_type,
+                    object_id=object_id, value=dep.get("value", "")))
+                new_identifier, new_object_id = field.name, field.id
+            else:
+                outcome, note = "dropped", "custom field no longer exists"
+        elif dep["type"] == "keyword" and outcome in ("copied", "reused"):
+            name = dep.get("keyword_name", "")
+            keyword = keyword_map.get(name)
+            if keyword is None:
+                keyword = TMKeyword.query.filter_by(
+                    project_id=target_project.id, name=name).first()
+            if keyword is None and outcome == "copied":
+                keyword = TMKeyword(
+                    project_id=target_project.id, name=name,
+                    description=dep.get("keyword_description", ""))
+                db.session.add(keyword)
+                db.session.flush()
+            if keyword is not None:
+                keyword_map[name] = keyword
+                if TMCaseKeyword.query.filter_by(
+                        keyword_id=keyword.id, case_id=object_id).first() is None:
+                    db.session.add(TMCaseKeyword(
+                        keyword_id=keyword.id, case_id=object_id))
+                new_identifier, new_object_id = keyword.name, keyword.id
+            else:
+                outcome, note = "dropped", "keyword could not be created in target"
+        elif dep["type"] == "coverage_link" and outcome == "copied":
+            req = db.session.get(TMRequirement, dep.get("target_requirement_id", ""))
+            if req is not None and req.project_id == target_project.id:
+                if TMReqCaseLink.query.filter_by(
+                        requirement_id=req.id, case_id=object_id).first() is None:
+                    db.session.add(TMReqCaseLink(
+                        requirement_id=req.id, case_id=object_id,
+                        requirement_version=req.current_version))
+                new_identifier, new_object_id = req.identifier, req.id
+            else:
+                outcome, note = "dropped", "matched requirement no longer exists in target"
+        _append_copy_item(
+            run, dep["type"], dep.get("source_identifier", ""),
+            dep.get("source_id", ""), new_identifier, new_object_id,
+            outcome, note)
+
+
+def _resolve_parent_suite_id(parent_key, created_suite_keys):
+    if parent_key == "root":
+        return None
+    if parent_key.startswith("existing:"):
+        return parent_key.split(":", 1)[1]
+    if parent_key.startswith("planned:"):
+        return created_suite_keys.get(parent_key.split(":", 1)[1])
+    return None
+
+
+def _copy_versions(source_case, new_case, user, options, run, target_project,
+                   written_files, keyword_map, case_attachment_map,
+                   title_override=""):
+    versions = _copied_versions(source_case, options.version_mode)
+    full = options.version_mode == "full"
+    for copied_index, source_version in enumerate(versions):
+        number = source_version.version if full else 1
+        if full:
+            change_note = source_version.change_note
+        else:
+            change_note = (f"Copied from {source_case.identifier} "
+                           f"v{source_version.version}")
+        author = source_version.author if options.keep_original_author else user.username
+        use_title = (title_override if title_override and
+                     number == new_case.current_version else source_version.title)
+        new_version = TMTestCaseVersion(
+            case_id=new_case.id, version=number,
+            title=_remap_attachment_refs(use_title, case_attachment_map),
+            summary=_remap_attachment_refs(source_version.summary, case_attachment_map),
+            preconditions=_remap_attachment_refs(source_version.preconditions, case_attachment_map),
+            postconditions=_remap_attachment_refs(source_version.postconditions, case_attachment_map),
+            author=author, change_note=change_note)
+        db.session.add(new_version)
+        db.session.flush()
+        for step in source_version.steps:
+            new_step = TMStep(
+                version_id=new_version.id, order=step.order,
+                action=step.action, expected=step.expected)
+            db.session.add(new_step)
+            db.session.flush()
+            step_attachment_map: dict[str, str] = {}
+            step_deps = [dep for dep in new_case._copy_dependencies
+                         if dep["type"] == "attachment"]
+            _process_dependencies(
+                step_deps, target_project, "step", new_step.id, user, run,
+                written_files, keyword_map, step_attachment_map,
+                step_source_id=step.id)
+            new_step.action = _remap_attachment_refs(
+                new_step.action, step_attachment_map)
+            new_step.expected = _remap_attachment_refs(
+                new_step.expected, step_attachment_map)
+
+
+def execute_spec_copy(plan) -> TMCopyRun:
+    """Execute a confirmed dry-run plan atomically and store its report."""
+    if plan.get("errors"):
+        raise CopyValidationError("; ".join(plan["errors"]))
+    source_project = plan["source_project"]
+    target_project = plan["target_project"]
+    user = plan["user"]
+    options: NormalizedCopyOptions = plan["normalized_options"]
+    now = utcnow()
+    run = TMCopyRun(
+        source_project_id=source_project.id,
+        target_project_id=target_project.id,
+        content_mode="specification",
+        options_json=json.dumps(plan["options"], sort_keys=True),
+        status="running", created_by=user.username,
+        created_by_id=getattr(user, "id", None), started_at=now)
+    db.session.add(run)
+    written_files: list[str] = []
+    try:
+        db.session.flush()
+        created_suite_keys: dict[str, str] = {}
+        keyword_map: dict[str, TMKeyword] = {}
+
+        for item in plan["suite_items"]:
+            parent_id = _resolve_parent_suite_id(
+                item["parent_key"], created_suite_keys)
+            if item["outcome"] == "copied":
+                source = item["source"]
+                suite = TMSuite(
+                    project_id=target_project.id, parent_id=parent_id,
+                    name=item["name"][:255], description=item["description"],
+                    details=item["details"], order=item["order"])
+                db.session.add(suite)
+                db.session.flush()
+                created_suite_keys[item["key"]] = suite.id
+                if source is not None and options.keep_origin:
+                    _set_origin(suite, source_project,
+                                _suite_source_key(source), None, user, run)
+                attachment_map: dict[str, str] = {}
+                _process_dependencies(
+                    item["dependencies"], target_project, "suite", suite.id,
+                    user, run, written_files, keyword_map, attachment_map)
+                suite.description = _remap_attachment_refs(
+                    suite.description, attachment_map)
+                suite.details = _remap_attachment_refs(
+                    suite.details, attachment_map)
+                _append_copy_item(
+                    run, "suite", item["source_identifier"], item["source_id"],
+                    suite.id, suite.id, "copied", item["note"])
+            elif item["outcome"] == "reused":
+                created_suite_keys[item["key"]] = item["existing_target_id"]
+                _append_copy_item(
+                    run, "suite", item["source_identifier"], item["source_id"],
+                    item["existing_target_identifier"], item["existing_target_id"],
+                    "reused", item["note"])
+            else:
+                _append_copy_item(
+                    run, "suite", item["source_identifier"], item["source_id"],
+                    "", "", "skipped", item["note"])
+
+        for item in plan["case_items"]:
+            source = item["source"]
+            if item["outcome"] == "copied":
+                parent_id = _resolve_parent_suite_id(
+                    item["parent_key"], created_suite_keys)
+                case = TMTestCase(
+                    project_id=target_project.id, suite_id=parent_id,
+                    execution_type=source.execution_type,
+                    importance=source.importance,
+                    status=(source.status if options.status_mode == "keep"
+                            else TMMainStatus.DRAFT),
+                    owner=user.username,
+                    estimated_minutes=source.estimated_minutes,
+                    order=source.order,
+                    current_version=(source.current_version
+                                     if options.version_mode == "full" else 1),
+                    not_automatable=source.not_automatable,
+                    not_automatable_reason=source.not_automatable_reason,
+                    created_by=user.username)
+                case.identifier = target_project.next_identifier("TC")
+                db.session.add(case)
+                db.session.flush()
+                if options.keep_origin:
+                    _set_origin(case, source_project, source.identifier,
+                                source.current_version, user, run)
+                # Dependency rows are carried on the transient ORM object for
+                # step-version copying; it is never persisted as a column.
+                case._copy_dependencies = item["dependencies"]
+                case_attachment_map: dict[str, str] = {}
+                case_level_attachments = [
+                    dep for dep in item["dependencies"]
+                    if dep["type"] == "attachment"
+                    and not dep.get("owner_step_source_id")]
+                _process_dependencies(
+                    case_level_attachments, target_project, "case", case.id,
+                    user, run, written_files, keyword_map, case_attachment_map)
+                _copy_versions(
+                    source, case, user, options, run, target_project,
+                    written_files, keyword_map, case_attachment_map,
+                    title_override=item["title"])
+                non_attachment_deps = [
+                    dep for dep in item["dependencies"]
+                    if dep["type"] != "attachment"]
+                empty_map: dict[str, str] = {}
+                _process_dependencies(
+                    non_attachment_deps, target_project, "case", case.id,
+                    user, run, written_files, keyword_map, empty_map)
+                _append_copy_item(
+                    run, "case", source.identifier, source.id,
+                    case.identifier, case.id, "copied", item["note"])
+            elif item["outcome"] == "reused":
+                _append_copy_item(
+                    run, "case", item["source_identifier"], item["source_id"],
+                    item["existing_target_identifier"], item["existing_target_id"],
+                    "reused", item["note"])
+            else:
+                _append_copy_item(
+                    run, "case", item["source_identifier"], item["source_id"],
+                    "", "", "skipped", item["note"])
+
+        counts: dict[str, dict[str, int]] = {}
+        for row in run.items:
+            bucket = counts.setdefault(row.object_type, {
+                "copied": 0, "reused": 0, "skipped": 0, "dropped": 0,
+                "total": 0})
+            bucket[row.outcome] = bucket.get(row.outcome, 0) + 1
+            bucket["total"] += 1
+        run.counts_json = json.dumps(counts, sort_keys=True)
+        run.status = "completed"
+        run.finished_at = utcnow()
+        db.session.commit()
+    except Exception as exc:
+        # Capture storage paths before rollback expires the pending metadata
+        # objects; database atomicity alone cannot remove bytes already moved
+        # into the local store.
+        written_paths = list(written_files)
+        db.session.rollback()
+        root = attachment_root().resolve()
+        for relative in written_paths:
+            try:
+                path = (root / relative).resolve()
+                if path != root and root in path.parents and path.is_file():
+                    path.unlink()
+            except OSError:
+                pass
+        failure = TMCopyRun(
+            source_project_id=source_project.id,
+            target_project_id=target_project.id,
+            content_mode="specification",
+            options_json=json.dumps(plan["options"], sort_keys=True),
+            status="failed", error=str(exc)[:4000], created_by=user.username,
+            created_by_id=getattr(user, "id", None), started_at=now,
+            finished_at=utcnow())
+        db.session.add(failure)
+        db.session.commit()
+        emit_operational(
+            "tm.copy", f"copy failed atomically: {exc}", severity="error",
+            category="system", project_id=target_project.id)
+        raise CopyExecutionError(str(exc)) from exc
+
+    copied = sum(row.outcome == "copied" for row in run.items)
+    reused = sum(row.outcome == "reused" for row in run.items)
+    skipped = sum(row.outcome in ("skipped", "dropped") for row in run.items)
+    detail = (f"{source_project.code}->{target_project.code}: "
+              f"{copied} copied, {reused} reused, {skipped} skipped/dropped")
+    record_audit(user.username, "tm.copy.completed",
+                 f"source {detail}")
+    if source_project.id != target_project.id:
+        record_audit(user.username, "tm.copy.completed",
+                     f"target {detail}")
+    return run

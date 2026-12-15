@@ -5,7 +5,7 @@ Every item Must for the first release. Status legend: ☐ open ◐ partial ☑ d
 
 | # | Item | Scope sizing | Status | Notes |
 |---|---|---|---|---|
-| D1 | Copy between projects (CPY-01..87: wizard, preview, origin refs, dependency matching, atomicity, copy reports, background jobs, audit) | XL — largest single feature | ☐ | engine first, then per-object types |
+| D1 | Copy between projects (CPY-01..87: wizard, preview, origin refs, dependency matching, atomicity, copy reports, background jobs, audit) | XL — largest single feature | ◐ | phase 1 done: engine core, mandatory dry-run wizard, origin refs, conflict/already-copied handling, atomic immediate within-project suite/case copy, dependency/report/audit storage and Admin/Test-Manager-only target-custom-field enablement; external verification passed: py_compile, Jinja parse, fresh-database migration chain and 189 TM regression tests (10 focused copy tests). Cross-project matching, requirements, plans and background jobs remain T08/T09 |
 | D2 | Milestones on plans (MIL states reached/on-track/at-risk/missed) | M | ☑ | CRUD+audit, build-selected completion, plan-report/detail/overview/dashboard display, copy support; external verification passed: fresh migration chain + 139 TM regression tests |
 | D3 | Priority = importance × urgency, project option | M | ☑ | calc+display+bulk; report grouping/filter pending |
 | D4 | Project options (per-project feature switches) | M | ☑ | core done; hide-in-reports coverage partial |
@@ -20,7 +20,7 @@ Every item Must for the first release. Status legend: ☐ open ◐ partial ☑ d
 | D13 | Builds active/inactive flag | S | ☑ | commit 23848ffd |
 | D14 | Time summaries (estimated vs actual) | S | ☑ | commit 23848ffd — REP-39 |
 | D15 | Rich text: Markdown with preview (decided) | M | ☑ | Markdown safe-subset renderer, authenticated server-side live preview, object-scoped attachment images, rich display in UI/print/document surfaces and storage canonicalisation implemented; external verification passed: py_compile, Jinja parse, fresh-database migration chain, and 179 TM regression tests (includes 7 focused rich-text tests). CSV interchange intentionally keeps portable Markdown source; D12 generated formats must reuse this renderer |
-| D16 | Plan copy extended within project | M | ☐ | folds into D1 engine |
+| D16 | Plan copy extended within project | M | ☐ | folds into D1 engine; phase-1 engine foundation exists but plan content modes remain T09 |
 | D17 | Permission matrix/data model/settings/acceptance delta | — | ☐ | rows added per item |
 | D19 | Attachment storage on existing destinations incl. S3, migration job, checksums, resumable (STO-*) | XL | ☐ | local §7.12 attachments baseline now exists; existing-destination selection/S3/migration job/retention integration still open |
 | D20 | UI alignment with TO look & feel: two-pane spec tree, execution run panel, project headers/tabs, no missing classes, no inline handlers, keyboard flows, acceptance tests UIX-23/24 | XL | ☐ | includes automated template-lint acceptance |

@@ -225,9 +225,15 @@ def search():
                     v.summary.lower() if v else "",
                     v.preconditions.lower() if v else "",
                     v.postconditions.lower() if v else "",
-                    steps_text]))
+                    steps_text,
+                    (case.origin_identifier or "").lower(),
+                    (case.origin_project_code or "").lower()]))
+                hay_origin = " ".join(filter(None, [
+                    (case.origin_project_code or "").lower(),
+                    (case.origin_identifier or "").lower(),
+                    (case.origin_copied_by or "").lower()]))
                 if not (needle in hay_id or needle in hay_title
-                        or needle in hay_text):
+                        or needle in hay_text or needle in hay_origin):
                     continue
             results.append({"case": case, "version": v,
                             "project": visible[case.project_id]})

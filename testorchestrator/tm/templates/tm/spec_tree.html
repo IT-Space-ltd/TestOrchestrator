@@ -5,7 +5,7 @@
 <p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
 <div class="page-head">
   <h1>Test Specification</h1>
-<p class="muted"><a href="{{ url_for('tm.import_cases', project_id=project.id) }}">Import CSV</a> · <a href="{{ url_for('tm.export_cases', project_id=project.id) }}">Export CSV</a></p>
+<p class="muted"><a href="{{ url_for('tm.import_cases', project_id=project.id) }}">Import CSV</a> · <a href="{{ url_for('tm.export_cases', project_id=project.id) }}">Export CSV</a>{% if editable %} · <a href="{{ url_for('tm.copy_spec_wizard', project_id=project.id) }}">Copy to…</a>{% endif %} · <a href="{{ url_for('tm.copy_runs', project_id=project.id) }}">Copy reports</a></p>
   {% if editable %}
   <a class="btn btn-primary" href="{{ url_for('tm.case_new', project_id=project.id) }}">New test case</a>
   {% endif %}
@@ -62,6 +62,7 @@
       <h2>{{ row.suite.name }} <span class="muted">({{ row.case_count }} cases)</span></h2>
       {% if editable %}
       <details class="inline-details"><summary class="btn btn-secondary btn-sm">Suite actions</summary>
+        <p><a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, suite_id=row.suite.id) }}">Copy to…</a></p>
         <form method="post" action="{{ url_for('tm.suite_edit', project_id=project.id, suite_id=row.suite.id) }}" class="form-grid">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="field"><label>Name</label><input type="text" name="name" value="{{ row.suite.name }}" required></div>
@@ -87,12 +88,13 @@
     </div>
     {% if row.suite.description %}<div class="rich-text muted">{{ row.suite.description | rich_text('suite', row.suite.id) }}</div>{% endif %}
     {% if row.suite.details %}<div class="rich-text">{{ row.suite.details | rich_text('suite', row.suite.id) }}</div>{% endif %}
+    {% if suite_origin_map.get(row.suite.id) %}<p class="muted"><small>{{ suite_origin_map.get(row.suite.id) }}</small></p>{% endif %}
     <p class="attachment-summary">
       {{ att.attachment_links(project, suite_attachment_map.get(row.suite.id, []), 'suite', row.suite.id) }}
     </p>
     {% if shown_cases %}
     <table class="table">
-      <thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Type</th><th>Importance</th><th>v</th></tr></thead>
+      <thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Type</th><th>Importance</th><th>v</th><th>Actions</th></tr></thead>
       <tbody>
         {% for c in shown_cases %}
         <tr>
@@ -102,6 +104,7 @@
           <td>{{ c.execution_type.label }}</td>
           <td>{{ c.importance.label }}</td>
           <td class="muted">{{ c.current_version }}</td>
+          <td>{% if editable %}<a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, case_id=c.id) }}">Copy to…</a>{% endif %}{% if case_origin_map.get(c.id) %}<br><small class="muted">{{ case_origin_map.get(c.id) }}</small>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -115,12 +118,12 @@
 <section class="card">
   <h2>Cases without suite</h2>
   <table class="table">
-    <thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Type</th></tr></thead>
+    <thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Type</th><th>Actions</th></tr></thead>
     <tbody>
       {% for c in root_shown %}
       <tr><td class="mono">{{ c.identifier }}</td>
         <td><a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=c.id) }}">{{ c.version_row().title if c.version_row() else '—' }}</a></td>
-        <td>{{ c.status.label }}</td><td>{{ c.execution_type.label }}</td></tr>
+        <td>{{ c.status.label }}</td><td>{{ c.execution_type.label }}</td><td>{% if editable %}<a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, case_id=c.id) }}">Copy to…</a>{% endif %}</td></tr>
       {% endfor %}
     </tbody>
   </table>

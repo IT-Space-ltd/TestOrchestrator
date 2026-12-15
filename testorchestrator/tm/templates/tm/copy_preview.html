@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Copy preview · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id) }}">← Start copy wizard again</a></p>
+<div class="page-head">
+  <h1>4. Copy preview</h1>
+  <p class="muted">Dry run only — nothing has been copied yet. Review counts, conflicts, dependencies and earlier copies before confirming.</p>
+</div>
+{% if errors %}
+<section class="card">
+  <h2>Cannot confirm</h2>
+  {% for error in errors %}<p class="flash flash-error" role="alert">{{ error }}</p>{% endfor %}
+</section>
+{% endif %}
+<section class="card">
+  <h2>Predicted outcome counts</h2>
+  <table class="table">
+    <thead><tr><th>Object type</th><th>Create/copy</th><th>Reuse</th><th>Skip</th><th>Drop</th><th>Total</th></tr></thead>
+    <tbody>
+    {% for object_type, row in plan.counts|dictsort %}
+    <tr><td>{{ object_type }}</td><td>{{ row.copied }}</td><td>{{ row.reused }}</td><td>{{ row.skipped }}</td><td>{{ row.dropped }}</td><td>{{ row.total }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">No objects selected.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="card">
+  <h2>Selected suites and cases</h2>
+  <table class="table">
+    <thead><tr><th>Type</th><th>Source</th><th>Planned target</th><th>Outcome</th><th>Preview notes / conflicts / dependencies</th></tr></thead>
+    <tbody>
+    {% for item in plan.suite_items + plan.case_items %}
+    <tr>
+      <td>{{ item.type }}</td>
+      <td class="mono">{{ item.source_identifier or '—' }}</td>
+      <td>{{ item.name if item.type == 'suite' else item.title }}</td>
+      <td><span class="badge">{{ item.outcome }}</span></td>
+      <td>
+        {% if item.note %}<div>{{ item.note }}</div>{% endif %}
+        {% if item.dependencies %}
+        <ul>
+        {% for dep in item.dependencies %}
+          <li>{{ dep.type }} <span class="mono">{{ dep.source_identifier }}</span>: {{ dep.outcome }}{% if dep.note %} — {{ dep.note }}{% endif %}</li>
+        {% endfor %}
+        </ul>
+        {% endif %}
+        {% if not item.note and not item.dependencies %}<span class="muted">ready</span>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="card">
+  <h2>5. Confirm</h2>
+  {% if not errors %}
+  <form method="post" action="{{ url_for('tm.copy_spec_wizard', project_id=project.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="step" value="confirm">
+    {% for sid in selected_suite_ids %}<input type="hidden" name="suite_ids" value="{{ sid }}">{% endfor %}
+    {% for cid in selected_case_ids %}<input type="hidden" name="case_ids" value="{{ cid }}">{% endfor %}
+    {% for key, value in form_options.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+    <p>The operation is transactional in atomic mode. Source objects are never modified.</p>
+    <div class="form-actions"><button type="submit" class="btn btn-primary">Confirm and copy</button></div>
+  </form>
+  {% else %}
+  <p class="muted">Return to the wizard and adjust the selection or options.</p>
+  {% endif %}
+</section>
+{% endblock %}
