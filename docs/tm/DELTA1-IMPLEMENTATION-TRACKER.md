@@ -14,7 +14,7 @@ Every item Must for the first release. Status legend: ☐ open ◐ partial ☑ d
 | D7 | Custom field enhancements (validation, visibility flags) | S | ☑ | validation+visibility+exec editing; CF-07 filter usage pending |
 | D8 | Requirement specifications, status rules, relations (REQ-11/12) | L | ☑ | specifications/groups/requirements hierarchy + migration backfill, stats/printable HTML document, not-testable exclusion, typed relations, revisioned coverage links and outdated-revision reporting implemented; external verification passed: fresh migration chain + 156 TM regression tests. Caveats: D12 output formats are later; specification FK columns stay nullable for additive-upgrade compatibility |
 | D9 | Case additions (postconditions, suite details+attachments, search criteria) | S | ◐ | ATT-01 suite attachments done with the attachments baseline; SRC-03 CF-value + origin filters pending |
-| D10 | Execution view additions (filters, counters, latest, printing) | M | ☐ | |
+| D10 | Execution view additions (filters, counters, latest, printing) | M | ☑ | suite-tree counters, icon+text status chips, full execution filters incl. assignee/unassigned/keyword/priority/platform/inventory/identifier, distinct earlier-build latest results, print HTML + CSV list and single-case exports; focused execution-view tests pass |
 | D11 | Reports additions | M | ☐ | |
 | D12 | Document generation + output formats (header/footer, confidentiality) | L | ☐ | REP-20 formats Must |
 | D13 | Builds active/inactive flag | S | ☑ | commit 23848ffd |

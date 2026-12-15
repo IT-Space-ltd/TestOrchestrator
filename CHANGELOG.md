@@ -3,6 +3,37 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Execution view additions (delta 1 — D10 / EXE-01, EXE-30..32).** The
+  manual execution view is now grouped as a suite tree with rolled-up
+  per-suite counters and a current-build counter bar for Passed, Failed,
+  Blocked, Skipped and Not run. Statuses are rendered as text chips with
+  distinct symbols as well as colour, so they remain recognisable without
+  colour; the same chips are used in the table, history, counters and
+  printable output. Platformed plans now treat the platform selector as a
+  real execution filter and default to the first plan platform instead of
+  accidentally reading the null-platform result bucket. The filter bar
+  covers the existing text, status, importance and suite criteria plus the
+  delta-required identifier search, assignee (including “unassigned”),
+  keyword, calculated priority class, cross-build latest result and
+  inventory item. Filtering respects the fixed project/plan visibility and
+  assigned-only Tester rules before counters or exports are produced.
+  EXE-31 adds the opt-in “show latest result from earlier builds” display:
+  the latest effective result from any earlier build for the selected
+  platform is batch-loaded, shown as a distinct double-bordered “Earlier
+  build · not counted” chip, and is never included in current-build
+  counters. Build carry-forward display from BLD-03 remains available for
+  builds that explicitly use it. EXE-32 adds a print-oriented HTML execution
+  list and a CSV export, both honouring the active execution-view filters;
+  CSV cells are formula-injection guarded. Every row also links to a
+  single-case last-result print/export page in HTML or CSV containing the
+  latest cross-build result for the selected platform, its result build,
+  executor, origin, timestamp, duration, inventory item, notes and
+  step-level actual results. Execution-list CSV rows carry both the
+  selected-build result and the separate cross-build and earlier-build
+  latest values so the semantics stay explicit. No schema migration
+  is required because these additions use the existing execution,
+  assignment, keyword, platform and inventory data.
+
 - **Test Management attachments and evidence retention (main spec §7.12 —
   ATT-01..06, delta ATT-01).** Files can now be attached to suites, test
   cases, individual steps, requirements, plans, builds, executions and

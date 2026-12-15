@@ -1826,3 +1826,129 @@ details.adv-card ul { margin-top: .6rem; }
   margin: 0.25rem 0 0.25rem 0.75rem;
   font-size: 0.9rem;
 }
+
+/* TM delta1 D10: execution result chips are recognisable by icon, text,
+   shape and colour; counters share the same semantics in screen and print. */
+.result-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.14rem 0.48rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.86rem;
+  line-height: 1.35;
+  white-space: nowrap;
+  background: var(--bg);
+}
+.result-chip.sm { font-size: 0.78rem; padding: 0.08rem 0.35rem; }
+.result-icon {
+  display: inline-block;
+  min-width: 1em;
+  text-align: center;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.result-passed { background: var(--success-bg); color: var(--success); border-color: var(--success); }
+.result-failed { background: var(--danger-bg); color: var(--danger); border-color: var(--danger); }
+.result-blocked { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
+.result-skipped { background: rgba(26, 86, 219, .1); color: var(--accent); border-color: var(--accent); }
+.result-not-run { background: var(--panel); color: var(--muted); border-style: dashed; }
+.result-earlier { border-style: double; }
+.exec-counterbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0.7rem 0 0.9rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 0.375rem);
+  background: var(--panel);
+}
+.execution-export-actions { margin: 0.45rem 0 0.2rem; }
+.suite-group-row th {
+  text-align: left;
+  background: var(--panel);
+  border-top: 2px solid var(--border);
+  font-weight: 650;
+}
+.suite-indent { display: inline-block; margin-right: 0.7rem; }
+.suite-counter-list {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-left: 0.6rem;
+  font-weight: 400;
+}
+.execution-case-row td { vertical-align: top; }
+.result-row-passed { border-left: 4px solid var(--success); }
+.result-row-failed { border-left: 4px solid var(--danger); }
+.result-row-blocked { border-left: 4px solid var(--warn); }
+.result-row-skipped { border-left: 4px solid var(--accent); }
+.result-row-not-run { border-left: 4px solid var(--border); }
+.printable-page {
+  margin: 0;
+  background: #fff;
+  color: #111;
+}
+.printable-content {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+.execution-print h1 { margin-top: 0; }
+.print-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.35rem 1rem;
+}
+.print-facts dt { font-weight: 700; }
+.print-facts dd { margin: 0; }
+.print-suite-group {
+  break-inside: avoid-page;
+  margin-top: 1.2rem;
+}
+
+@media print {
+  .workspace-bar, .sidebar, .sidebar-footer, .no-print,
+  .execution-export-actions, .filter-bar, dialog, .dialog-backdrop {
+    display: none !important;
+  }
+  body, .layout, .content, .printable-page {
+    background: #fff !important;
+    color: #111 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+  .printable-content { padding: 0.5rem; max-width: none; }
+  .table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  .table th, .table td { border: 1px solid #999; padding: 0.3rem; }
+  .result-chip { border-color: #333 !important; color: #111 !important; background: #fff !important; }
+  .execution-case-row, .print-suite-group, tr { break-inside: avoid; }
+  a { color: #111; text-decoration: none; }
+}
+.suite-indent[data-depth="1"] { margin-left: 1rem; }
+.suite-indent[data-depth="2"] { margin-left: 2rem; }
+.suite-indent[data-depth="3"] { margin-left: 3rem; }
+.suite-indent[data-depth="4"] { margin-left: 4rem; }
+.suite-indent[data-depth="5"] { margin-left: 5rem; }
+.suite-indent[data-depth="6"] { margin-left: 6rem; }
+.suite-indent[data-depth="7"] { margin-left: 7rem; }
+.suite-indent[data-depth="8"] { margin-left: 8rem; }
+.suite-indent[data-depth="9"] { margin-left: 9rem; }
+.suite-indent[data-depth="10"] { margin-left: 10rem; }
+h2[data-depth="1"] { margin-left: 1rem; }
+h2[data-depth="2"] { margin-left: 2rem; }
+h2[data-depth="3"] { margin-left: 3rem; }
+h2[data-depth="4"] { margin-left: 4rem; }
+h2[data-depth="5"] { margin-left: 5rem; }
+h2[data-depth="6"] { margin-left: 6rem; }
+h2[data-depth="7"] { margin-left: 7rem; }
+h2[data-depth="8"] { margin-left: 8rem; }
+h2[data-depth="9"] { margin-left: 9rem; }
+h2[data-depth="10"] { margin-left: 10rem; }
+.execution-table { table-layout: auto; }
+.execution-print-table { width: 100%; }
+.printable-card { padding: 0.8rem 1rem; }

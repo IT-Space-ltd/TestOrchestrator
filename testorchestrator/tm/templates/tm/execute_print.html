@@ -1,0 +1,55 @@
+{% macro result_chip(status, extra_class="") -%}
+<span class="result-chip result-{{ status.replace(' ', '-') }}{% if extra_class %} {{ extra_class }}{% endif %}"><span class="result-icon" aria-hidden="true">{{ status_icons[status] }}</span> {{ status }}</span>
+{%- endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Execution list print · {{ plan.identifier }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v={{ app_v }}">
+</head>
+<body class="printable-page execution-print">
+<main class="printable-content">
+  <h1>Execution list print</h1>
+  <p><strong>{{ project.code }} — {{ project.name }}</strong><br>
+     Plan {{ plan.identifier }} — {{ plan.name }}<br>
+     Build {{ build.name }}{% if platform_id %}{% for p in platforms %}{% if p.id == platform_id %} · Platform {{ p.name }}{% endif %}{% endfor %}{% endif %}<br>
+     Generated {{ generated_at.strftime('%Y-%m-%d %H:%M UTC') }} by {{ current_user.username }}</p>
+
+  <section class="exec-counterbar" aria-label="Current build result totals">
+    <strong>Current build:</strong>
+    {% for st in result_count_order %}
+    <span class="result-chip result-{{ st.replace(' ', '-') }}" data-overall-count="{{ st.replace(' ', '-') }}" data-count="{{ overall_counts[st] }}"><span class="result-icon" aria-hidden="true">{{ status_icons[st] }}</span> {{ st }} {{ overall_counts[st] }}</span>
+    {% endfor %}
+  </section>
+
+  {% for group in suite_groups %}
+  <section class="print-suite-group">
+    <h2 data-depth="{{ group.depth }}" data-suite-count="{{ group.label }}" data-not-run="{{ group.counts['not run'] }}" data-passed="{{ group.counts['passed'] }}" data-failed="{{ group.counts['failed'] }}" data-blocked="{{ group.counts['blocked'] }}" data-skipped="{{ group.counts['skipped'] }}">{{ group.path }}</h2>
+    <p class="suite-counter-list">
+      {% for st in result_count_order %}<span class="result-chip result-{{ st.replace(' ', '-') }} sm"><span class="result-icon" aria-hidden="true">{{ status_icons[st] }}</span> {{ st }} {{ group.counts[st] }}</span>{% endfor %}
+    </p>
+    <table class="table execution-print-table">
+      <thead><tr><th>Identifier</th><th>Title</th><th>Current result</th><th>Executor</th><th>Assignee</th><th>Priority</th><th>Earlier build</th><th>Notes</th></tr></thead>
+      <tbody>
+      {% for row in group.rows %}
+        {% set current_status = row.effective.status.value if row.effective else 'not run' %}
+        <tr class="result-row-{{ current_status.replace(' ', '-') }}" data-case="{{ row.case.identifier }}" data-effective="{{ current_status }}">
+          <td class="mono">{{ row.case.identifier }}</td>
+          <td>{{ row.version.title if row.version else '—' }}</td>
+          <td>{{ result_chip(current_status) }}</td>
+          <td>{{ row.effective.executor if row.effective else '—' }}</td>
+          <td>{{ row.assignee_user.username if row.assignee_user else '—' }}</td>
+          <td>{% if row.priority %}{{ row.priority[1] }} ({{ row.priority[0] }}){% else %}—{% endif %}</td>
+          <td>{% if args.get('show_latest') == '1' and row.latest_previous %}{{ result_chip(row.latest_previous.status.value, 'result-earlier') }} <span class="muted">not counted</span>{% else %}—{% endif %}</td>
+          <td>{{ row.effective.notes if row.effective else '' }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endfor %}
+  {% if not entries %}<p>No cases match the selected filters.</p>{% endif %}
+</main>
+</body>
+</html>

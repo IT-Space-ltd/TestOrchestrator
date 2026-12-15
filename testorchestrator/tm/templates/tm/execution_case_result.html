@@ -1,0 +1,60 @@
+{% macro result_chip(status, extra_class="") -%}
+<span class="result-chip result-{{ status.replace(' ', '-') }}{% if extra_class %} {{ extra_class }}{% endif %}"><span class="result-icon" aria-hidden="true">{{ status_icons[status] }}</span> {{ status }}</span>
+{%- endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Last result · {{ case.identifier }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v={{ app_v }}">
+</head>
+<body class="printable-page execution-print">
+<main class="printable-content">
+  <h1>Last result — {{ case.identifier }}</h1>
+  <p><strong>{{ project.code }} — {{ project.name }}</strong><br>
+     Plan {{ plan.identifier }} — {{ plan.name }}<br>
+     Selected build {{ build.name }}{% if platform_name %} · Platform {{ platform_name }}{% endif %}<br>
+     Generated {{ generated_at.strftime('%Y-%m-%d %H:%M UTC') }} by {{ current_user.username }}</p>
+
+  <section class="card printable-card">
+    <h2>{{ version.title if version else case.identifier }}</h2>
+    <p class="muted">Suite: {{ suite_path }}</p>
+    {% set current_status = execution.status.value if execution else 'not run' %}
+    <p>{{ result_chip(current_status) }}</p>
+    {% if execution %}
+    <dl class="print-facts">
+      <dt>Result build</dt><dd>{{ result_build.name if result_build else "—" }}</dd>
+      <dt>Origin</dt><dd>{{ execution.origin.label }}</dd>
+      <dt>Executor</dt><dd>{{ execution.executor }}</dd>
+      <dt>Executed at</dt><dd>{{ execution.executed_at }}</dd>
+      {% if execution.duration_seconds is not none %}<dt>Duration</dt><dd>{{ execution.duration_seconds }} seconds</dd>{% endif %}
+      {% if execution.inventory_item %}<dt>Run on</dt><dd>{{ execution.inventory_item.name }}</dd>{% endif %}
+      <dt>Notes</dt><dd>{{ execution.notes or '—' }}</dd>
+    </dl>
+    {% else %}
+    <p class="muted">No execution has been recorded for this case on the selected platform in any build.</p>
+    {% endif %}
+  </section>
+
+  {% if version %}
+  {% if version.preconditions %}<section><h2>Preconditions</h2><p>{{ version.preconditions }}</p></section>{% endif %}
+  {% if version.steps %}
+  <section><h2>Steps</h2>
+    <table class="table">
+      <thead><tr><th>#</th><th>Action</th><th>Expected</th><th>Step result</th><th>Actual</th></tr></thead>
+      <tbody>
+      {% for step in version.steps %}
+        {% set step_result = step_result_map.get(loop.index0) %}
+        <tr><td>{{ loop.index }}</td><td>{{ step.action }}</td><td>{{ step.expected }}</td>
+          <td>{% if step_result and step_result.status %}{{ result_chip(step_result.status.value) }}{% else %}—{% endif %}</td>
+          <td>{{ step_result.actual if step_result else '' }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endif %}
+  {% if version.postconditions %}<section><h2>Postconditions</h2><p>{{ version.postconditions }}</p></section>{% endif %}
+  {% endif %}
+</main>
+</body>
+</html>
