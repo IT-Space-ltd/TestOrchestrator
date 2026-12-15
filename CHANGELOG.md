@@ -3,6 +3,18 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Plan-level access and visibility (delta 1 — D5).** ACC-30: a member's
+  access can be restricted to selected plans — others are invisible in
+  lists and at route level (404, like private projects). ACC-31: per-plan
+  role overrides — the effective role in a plan is the override when set,
+  else the project role. ACC-32: new project option "Testers see only
+  executions assigned to them" filters the execution view for Tester-role
+  users only. ACC-33: managed by owner/Test Manager on the members page
+  (per-member plan access dialog with plan checkboxes and role override
+  selects), audited. Enforcement is centralized in the plan lookup so
+  every plan-scoped route — detail, execution, reports, builds — is
+  covered at once.
+
 - **Project options and prioritization (delta 1 — D4 + D3).** Each
   project now carries eight feature switches (OPT-01): Requirements,
   Prioritization, Automation support, Platforms, Custom fields,

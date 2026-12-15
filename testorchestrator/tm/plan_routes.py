@@ -96,6 +96,9 @@ def plans(project_id):
     project = _get_project_or_404(project_id)
     rows = TMPlan.query.filter_by(project_id=project.id).order_by(
         TMPlan.created_at.desc()).all()
+    # ACC-30: restricted members never see other plans in any list
+    from .models import plan_visible_to
+    rows = [p for p in rows if plan_visible_to(current_user, p)]
     summaries = []
     for plan in rows:
         active = [e for e in plan.entries if not e.detached]
@@ -147,6 +150,11 @@ def plan_new(project_id):
 def _get_plan_or_404(project, plan_id) -> TMPlan:
     plan = db.session.get(TMPlan, plan_id)
     if plan is None or plan.project_id != project.id:
+        abort(404)
+    # ACC-30: members restricted to selected plans cannot see others —
+    # indistinguishable from non-existence, like private projects
+    from .models import plan_visible_to
+    if not plan_visible_to(current_user, plan):
         abort(404)
     return plan
 

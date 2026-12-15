@@ -51,6 +51,9 @@
       <label><input type="checkbox" name="optform_{{ key }}" value="1"
         {% if project %}{% if project[key] %} checked{% endif %}{% elif default %} checked{% endif %}> {{ label }}</label></div>
     {% endfor %}
+    <div><input type="hidden" name="optform_tester_assigned" value="0">
+      <label><input type="checkbox" name="optform_tester_assigned" value="1"
+        {% if project and project.opt_tester_assigned_only %} checked{% endif %}> Testers see only executions assigned to them</label></div>
   </fieldset>
   <div class="form-actions">
     <button type="submit" class="btn btn-primary">{{ "Save" if project else "Create project" }}</button>

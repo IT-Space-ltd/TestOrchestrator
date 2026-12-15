@@ -83,6 +83,18 @@ def execute_view(project_id, plan_id):
     for r in entries:
         r["assignment"] = assignment_for(r["entry"].id, build.id,
                                          platform_id) if build else None
+    # ACC-32: with the project option on, Testers see only entries
+    # assigned to them; other roles are unaffected
+    if project.opt_tester_assigned_only and build is not None:
+        from .permissions import role_in_project as _rip
+        if _rip(current_user, project.id) == "tester":
+            mine = set()
+            for r in entries:
+                a = r.get("assignment")
+                if a is not None and a.user_id == current_user.id:
+                    mine.add(r["entry"].id)
+            entries = [r for r in entries if r["entry"].id in mine]
+
     # CF-01/03 (delta): execution-type custom fields — shown per the
     # visibility flag, editable in the run panel when flagged
     cf_exec, cf_exec_edit = [], []

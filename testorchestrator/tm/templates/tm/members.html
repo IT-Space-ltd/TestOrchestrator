@@ -29,6 +29,29 @@
         </form>
       </td>
       <td>
+        <details class="inline-details"><summary class="btn btn-secondary btn-sm">Plan access{{ "" if row.member.plan_access == "selected" else " (all)" }}</summary>
+          <form method="post" class="form-grid">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="plan_access">
+            <input type="hidden" name="member_id" value="{{ row.member.id }}">
+            <label><input type="radio" name="plan_access" value="all"{% if row.member.plan_access != "selected" %} checked{% endif %}> all plans</label>
+            <label><input type="radio" name="plan_access" value="selected"{% if row.member.plan_access == "selected" %} checked{% endif %}> selected plans only</label>
+            {% if plans %}
+            <table class="table"><thead><tr><th>Plan</th><th>Role override</th></tr></thead><tbody>
+              {% for plan in plans %}
+              <tr><td><label><input type="checkbox" name="plan_ids" value="{{ plan.id }}"{% if plan.id in row.selected_plans %} checked{% endif %}> {{ plan.identifier }} {{ plan.name }}</label></td>
+                <td><select name="override_{{ plan.id }}">
+                  <option value="">— project role —</option>
+                  {% for value, label in role_choices %}
+                  <option value="{{ value }}"{% if row.selected_plans.get(plan.id) == value %} selected{% endif %}>{{ label }}</option>
+                  {% endfor %}
+                </select></td></tr>
+              {% endfor %}
+            </tbody></table>
+            {% else %}<p class="muted">No plans in this project yet.</p>{% endif %}
+            <div class="form-actions"><button type="submit" class="btn btn-secondary btn-sm">Save plan access</button></div>
+          </form>
+        </details>
         <form method="post" class="inline-form">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="remove">

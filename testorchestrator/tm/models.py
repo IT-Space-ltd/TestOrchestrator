@@ -87,6 +87,9 @@ class TMProject(db.Model):
     opt_assignments = db.Column(db.Boolean, nullable=False, default=True)
     opt_issue_tracker = db.Column(db.Boolean, nullable=False, default=True)
     opt_inventory = db.Column(db.Boolean, nullable=False, default=True)
+    # ACC-32: when on, Testers see only plan entries assigned to them
+    opt_tester_assigned_only = db.Column(db.Boolean, nullable=False,
+                                         default=False)
 
     members = db.relationship("TMProjectMember", backref="project",
                               cascade="all, delete-orphan", lazy="select")
@@ -121,6 +124,9 @@ class TMProjectMember(db.Model):
                         nullable=False, index=True)
     # Empty = the user's default TM role applies.
     project_role = db.Column(db.String(32), nullable=False, default="")
+    # ACC-30: "all" (default) or "selected" — in the latter case only
+    # plans listed in tm_member_plans are visible to this member
+    plan_access = db.Column(db.String(16), nullable=False, default="all")
     added_by = db.Column(db.String(64), nullable=False, default="")
     added_at = db.Column(db.DateTime(timezone=True), nullable=False,
                          default=utcnow)
@@ -733,3 +739,52 @@ def priority_of(case, entry):
     else:
         cls = "low"
     return value, cls
+
+
+class TMMemberPlan(db.Model):
+    """ACC-30/31: rows exist for members with plan_access="selected";
+    role_override (empty = none) overrides the project role in this
+    one plan."""
+
+    __tablename__ = "tm_member_plans"
+
+    member_id = db.Column(db.Integer,
+                          db.ForeignKey("tm_project_members.id"),
+                          primary_key=True)
+    plan_id = db.Column(db.String(32), db.ForeignKey("tm_plans.id"),
+                        primary_key=True)
+    role_override = db.Column(db.String(32), nullable=False, default="")
+
+
+def member_for(user, project_id):
+    if user is None or not getattr(user, "is_authenticated", False):
+        return None
+    return TMProjectMember.query.filter_by(
+        project_id=project_id, user_id=user.id).first()
+
+
+def plan_visible_to(user, plan) -> bool:
+    """ACC-30: a member restricted to selected plans cannot see others
+    in any list, search, report or API result. Admins and non-members
+    are unaffected here (non-members are rejected earlier)."""
+    if getattr(user, "is_admin", False):
+        return True
+    member = member_for(user, plan.project_id)
+    if member is None or member.plan_access != "selected":
+        return True
+    return TMMemberPlan.query.filter_by(
+        member_id=member.id, plan_id=plan.id).first() is not None
+
+
+def role_in_plan(user, plan, project_role):
+    """ACC-31: the effective role in a plan — plan override wins over
+    the project role."""
+    if getattr(user, "is_admin", False):
+        return "admin"
+    member = member_for(user, plan.project_id)
+    if member is not None:
+        row = TMMemberPlan.query.filter_by(
+            member_id=member.id, plan_id=plan.id).first()
+        if row is not None and row.role_override:
+            return row.role_override
+    return project_role

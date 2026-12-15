@@ -254,6 +254,9 @@ def project_edit(project_id):
                     vals = request.form.getlist(f"optform_{key}")
                     if vals:
                         setattr(project, key, vals[-1] == "1")
+                vals = request.form.getlist("optform_tester_assigned")
+                if vals:
+                    project.opt_tester_assigned_only = vals[-1] == "1"
                 for field in ("start_date", "end_date"):
                     raw = (request.form.get(field) or "").strip()
                     setattr(project, field,
@@ -385,12 +388,45 @@ def project_members(project_id):
                              f"{project.code}: "
                              f"{uname.username if uname else row.user_id} "
                              f"-> {role or 'default'}")
+        elif action == "plan_access":
+            # ACC-30/31/33: managed by owner or Test Manager, audited
+            member_id = request.form.get("member_id", type=int)
+            row = db.session.get(TMProjectMember, member_id)
+            if row is not None and row.project_id == project.id:
+                from .models import TMMemberPlan
+                access = request.form.get("plan_access") or "all"
+                row.plan_access = "selected" if access == "selected" \
+                    else "all"
+                TMMemberPlan.query.filter_by(member_id=row.id).delete()
+                if row.plan_access == "selected":
+                    for plan_id in request.form.getlist("plan_ids"):
+                        ov = (request.form.get(f"override_{plan_id}") or "")
+                        if ov not in ("", "tester", "test_designer",
+                                      "test_manager", "viewer"):
+                            ov = ""
+                        db.session.add(TMMemberPlan(
+                            member_id=row.id, plan_id=plan_id,
+                            role_override=ov))
+                db.session.commit()
+                uname = db.session.get(User, row.user_id)
+                record_audit(
+                    current_user.username, "tm.member.plan_access",
+                    f"{project.code}: "
+                    f"{uname.username if uname else row.user_id} -> "
+                    f"{row.plan_access}")
+                flash("Plan access saved.", "info")
                 flash("Project role updated.", "info")
         return redirect(url_for("tm.project_members",
                                 project_id=project.id))
     rows = []
+    from .models import TMMemberPlan, TMPlan
     for m in project.members:
         u = db.session.get(User, m.user_id)
-        rows.append({"member": m, "user": u})
+        sel = {r.plan_id: r.role_override for r in
+               TMMemberPlan.query.filter_by(member_id=m.id)}
+        rows.append({"member": m, "user": u, "selected_plans": sel})
+    plans = TMPlan.query.filter_by(project_id=project.id).order_by(
+        TMPlan.created_at.desc()).all()
     return render_template("tm/members.html", project=project, rows=rows,
+                           plans=plans,
                            role_choices=membership_role_choices())
