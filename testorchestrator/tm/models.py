@@ -12,7 +12,10 @@ import enum
 import uuid
 from datetime import datetime, timezone
 
+from sqlalchemy.orm import validates
+
 from ..extensions import db
+from .rich_text import sanitize_markdown_source
 
 
 def new_id() -> str:
@@ -94,6 +97,10 @@ class TMProject(db.Model):
     members = db.relationship("TMProjectMember", backref="project",
                               cascade="all, delete-orphan", lazy="select")
 
+    @validates("description")
+    def _sanitize_project_markdown(self, _key, value):
+        return sanitize_markdown_source(value)
+
     @property
     def is_readonly(self) -> bool:
         return self.status in (TMProjectStatus.CLOSED,
@@ -154,6 +161,10 @@ class TMSuite(db.Model):
     # included in the specification document
     details = db.Column(db.Text, nullable=False, default="")
     order = db.Column(db.Integer, nullable=False, default=0)
+
+    @validates("description", "details")
+    def _sanitize_suite_markdown(self, _key, value):
+        return sanitize_markdown_source(value)
 
 
 class TMMainStatus(str, enum.Enum):
@@ -277,6 +288,10 @@ class TMTestCaseVersion(db.Model):
                             name="uq_tm_caseversion_case_version"),
     )
 
+    @validates("summary", "preconditions", "postconditions")
+    def _sanitize_case_version_markdown(self, _key, value):
+        return sanitize_markdown_source(value)
+
 
 class TMStep(db.Model):
     """Ordered step with action and expected result (§7.3.2)."""
@@ -290,6 +305,10 @@ class TMStep(db.Model):
     order = db.Column(db.Integer, nullable=False, default=0)
     action = db.Column(db.Text, nullable=False, default="")
     expected = db.Column(db.Text, nullable=False, default="")
+
+    @validates("action", "expected")
+    def _sanitize_step_markdown(self, _key, value):
+        return sanitize_markdown_source(value)
 
 
 class TMKeyword(db.Model):
@@ -408,6 +427,10 @@ class TMPlan(db.Model):
     platforms = db.relationship(
         "TMPlatform", secondary="tm_plan_platforms", lazy="joined")
 
+    @validates("description")
+    def _sanitize_plan_markdown(self, _key, value):
+        return sanitize_markdown_source(value)
+
     @property
     def is_readonly(self):
         return self.status in (TMPlanStatus.COMPLETED, TMPlanStatus.ARCHIVED)
@@ -483,6 +506,10 @@ class TMBuild(db.Model):
                             name="uq_tm_build_plan_name"),
     )
 
+    @validates("description")
+    def _sanitize_build_markdown(self, _key, value):
+        return sanitize_markdown_source(value)
+
 
 class TMRequirementSpecificationType(str, enum.Enum):
     FUNCTIONAL = "functional"
@@ -546,6 +573,10 @@ class TMRequirementSpecification(db.Model):
         "TMRequirement", backref="specification", lazy="select",
         primaryjoin="TMRequirementSpecification.id == "
                     "TMRequirement.specification_id")
+
+    @validates("scope")
+    def _sanitize_requirement_spec_markdown(self, _key, value):
+        return sanitize_markdown_source(value)
 
 
 class TMRequirementType(str, enum.Enum):
@@ -646,6 +677,10 @@ class TMRequirementVersion(db.Model):
         db.UniqueConstraint("requirement_id", "version",
                             name="uq_tm_reqversion_req_version"),
     )
+
+    @validates("description")
+    def _sanitize_requirement_version_markdown(self, _key, value):
+        return sanitize_markdown_source(value)
 
 
 class TMRequirementRelationType(str, enum.Enum):
@@ -976,6 +1011,10 @@ class TMMilestone(db.Model):
     goal_low = db.Column(db.Integer, nullable=True)
     position = db.Column(db.Integer, nullable=False, default=0)
     created_by = db.Column(db.String(64), nullable=False, default="")
+
+    @validates("description")
+    def _sanitize_milestone_markdown(self, _key, value):
+        return sanitize_markdown_source(value)
 
 
 def milestone_state(plan, milestone, completions, today=None):

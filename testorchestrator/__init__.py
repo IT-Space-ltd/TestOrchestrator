@@ -107,6 +107,12 @@ def _configure_jinja_helpers(app):
         lambda value, pattern, replacement: re.sub(
             pattern, replacement, str(value)))
 
+    # Delta D15: one server-side safe Markdown renderer shared by TM
+    # pages, previews, print output and generated HTML documents.
+    from .tm.rich_text import render_markdown, render_markdown_inline
+    app.jinja_env.filters["rich_text"] = render_markdown
+    app.jinja_env.filters["rich_text_inline"] = render_markdown_inline
+
 
 def _guard_report_definition_schema(app):
     with app.app_context():
@@ -275,6 +281,7 @@ def create_app(config_object=Config) -> Flask:
     from .tm import cf_routes as _tm_cf  # noqa: F401
     from .tm import inventory_routes as _tm_inventory  # noqa: F401
     from .tm import attachment_routes as _tm_attachments  # noqa: F401
+    from .tm import rte_routes as _tm_rte  # noqa: F401
     app.register_blueprint(tm_bp)
 
     # Module registry gate (OFF-02): any endpoint owned by a switched-off

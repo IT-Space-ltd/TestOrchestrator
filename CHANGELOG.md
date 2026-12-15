@@ -3,6 +3,41 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Markdown rich text with live server-rendered preview (delta 1 — D15 /
+  RTE-01..03, SEC-02, UIX-15).** Test Management now uses the product-owner
+  selected Markdown-plus-preview option for rich text rather than adding a
+  browser editor dependency. A central server-side renderer supports a small
+  formatting subset — headings, paragraphs, unordered and ordered lists,
+  block quotes, fenced code blocks, horizontal rules, emphasis, strong
+  emphasis, strikethrough, inline code and links — and deliberately escapes
+  raw HTML instead of ever treating it as markup. Link targets are limited
+  to `http`, `https`, `mailto`, same-application absolute paths and anchors;
+  `javascript:` and other active or unknown schemes degrade to inert visible
+  text. Model validation canonicalises stored Markdown line endings and
+  removes control characters without mutating printable source, keeping the
+  stored format portable while the rendering boundary remains sanitised.
+  Editable rich-text fields — suite descriptions/details, case summary,
+  preconditions, postconditions and step action/expected text, requirement
+  descriptions, requirement-specification scope, project, plan, milestone
+  and build descriptions — now include a debounced live preview. The preview
+  is produced by the authenticated `/tm/rich-text-preview` endpoint with the
+  same renderer used for persisted display, so there is no second client-side
+  Markdown implementation and no inline script; the shared deferred script
+  only posts the textarea source and inserts the server-generated fragment.
+  Inline images use an explicit `attachment:<id>` reference and render only
+  when the reference names a stored image attachment of the exact object
+  whose text is being rendered; foreign-object and external image URLs do
+  not render. Image bytes and thumbnails continue to pass through the
+  existing permission-checked attachment routes, and image attachment
+  panels show the Markdown reference users can copy. The same rendering is
+  applied on project, specification, case, plan, build, milestone,
+  requirement and requirement-specification pages, in the manual execution
+  view and run panel, in printable execution output and in the printable
+  requirement-specification document, with compact inline rendering where a
+  full block layout would break tables or dashboards. Presentation uses the
+  existing design tokens and stylesheet, works in light and dark themes, and
+  introduces no new runtime dependency or schema migration.
+
 - **Execution view additions (delta 1 — D10 / EXE-01, EXE-30..32).** The
   manual execution view is now grouped as a suite tree with rolled-up
   per-suite counters and a current-build counter bar for Passed, Failed,

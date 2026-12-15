@@ -31,16 +31,16 @@
   {% if case.not_automatable %}<dt>Automation</dt><dd>Not automatable — {{ case.not_automatable_reason }}</dd>{% endif %}
 </dl>
 {% if version %}
-{% if version.summary %}<h2>Summary</h2><p>{{ version.summary }}</p>{% endif %}
-{% if version.preconditions %}<h2>Preconditions</h2><p>{{ version.preconditions }}</p>{% endif %}
-{% if version.postconditions %}<h2>Postconditions / cleanup</h2><p>{{ version.postconditions }}</p>{% endif %}
+{% if version.summary %}<h2>Summary</h2><div class="rich-text">{{ version.summary | rich_text('case', case.id) }}</div>{% endif %}
+{% if version.preconditions %}<h2>Preconditions</h2><div class="rich-text">{{ version.preconditions | rich_text('case', case.id) }}</div>{% endif %}
+{% if version.postconditions %}<h2>Postconditions / cleanup</h2><div class="rich-text">{{ version.postconditions | rich_text('case', case.id) }}</div>{% endif %}
 {% if version.steps %}
 <h2>Steps</h2>
 <table class="table">
   <thead><tr><th>#</th><th>Action</th><th>Expected result</th><th>Attachments</th></tr></thead>
   <tbody>
     {% for step in version.steps %}
-    <tr><td class="muted">{{ loop.index }}</td><td>{{ step.action }}</td><td>{{ step.expected }}</td>
+    <tr><td class="muted">{{ loop.index }}</td><td><div class="rich-text">{{ step.action | rich_text('step', step.id) }}</div></td><td><div class="rich-text">{{ step.expected | rich_text('step', step.id) }}</div></td>
       <td>{{ att.attachment_links(project, step_attachment_map.get(step.id, []), 'step', step.id, 'Manage') }}</td></tr>
     {% endfor %}
   </tbody>

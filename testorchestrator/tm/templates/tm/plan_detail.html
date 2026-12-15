@@ -19,7 +19,7 @@
   {% else %}
   <div class="field"><label>Overall goal (%)</label><input type="number" name="goal_overall" min="0" max="100" required value="{{ m.goal_overall if m and m.goal_overall is not none else 100 }}"></div>
   {% endif %}
-  <div class="field"><label>Description</label><textarea name="description" rows="2">{{ m.description if m else '' }}</textarea></div>
+  <div class="field"><label>Description</label><textarea name="description" rows="2" data-markdown-editor>{{ m.description if m else '' }}</textarea></div>
 {% endmacro %}
 <p><a class="button ghost sm" href="{{ url_for('tm.plans', project_id=project.id) }}">← Test plans</a></p>
 <h1>{{ plan.identifier }} — {{ plan.name }}</h1>
@@ -32,7 +32,7 @@
   {% if plan.planned_start %} · {{ plan.planned_start }}{% if plan.planned_end %} → {{ plan.planned_end }}{% endif %}{% endif %}
   {% if plan.platforms %} · platforms: {% for p in plan.platforms %}<span class="badge">{{ p.name }}</span> {% endfor %}{% endif %}
 </p>
-{% if plan.description %}<p>{{ plan.description }}</p>{% endif %}
+{% if plan.description %}<div class="rich-text">{{ plan.description | rich_text('plan', plan.id) }}</div>{% endif %}
 
 {% if editable or manager %}
 <p>
@@ -110,7 +110,7 @@
       {% for row in milestones %}
       {% set m = row.milestone %}
       <tr>
-        <td><strong>{{ m.name }}</strong>{% if m.description %}<br><span class="muted">{{ m.description }}</span>{% endif %}</td>
+        <td><strong>{{ m.name }}</strong>{% if m.description %}<br><span class="muted">{{ m.description | rich_text_inline }}</span>{% endif %}</td>
         <td>{{ m.target_date }}</td>
         <td>{{ m.goal_basis }}</td>
         <td><span class="badge milestone-{{ row.state }}">{{ row.state_label }}</span></td>
@@ -199,7 +199,7 @@
       {% for b in builds %}
       <tr>
         <td><strong>{{ b.name }}</strong>{% if b.carry_forward %} <span class="badge">carry-forward</span>{% endif %}{% if not b.active %} <span class="badge">inactive</span>{% endif %}
-          {% if b.description %}<br><span class="muted">{{ b.description }}</span>{% endif %}</td>
+          {% if b.description %}<br><span class="muted">{{ b.description | rich_text_inline('build', b.id) }}</span>{% endif %}</td>
         <td>{{ b.state.label }}</td>
         <td>{{ b.product_version }}</td>
         <td>{{ b.release_date }}</td>
@@ -226,7 +226,7 @@
     <form method="post" action="{{ url_for('tm.build_new', project_id=project.id, plan_id=plan.id) }}" class="form-grid" style="max-width: 36rem">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="field"><label>Name</label><input type="text" name="name" required maxlength="255"></div>
-      <div class="field"><label>Description</label><input type="text" name="description"></div>
+      <div class="field"><label>Description</label><textarea name="description" rows="2" data-markdown-editor></textarea></div>
       <div class="field"><label>Release date</label><input type="date" name="release_date"></div>
       <div class="field"><label>Product version label</label><input type="text" name="product_version" maxlength="128"></div>
       {% if builds %}<label><input type="checkbox" name="carry_forward" value="1"> carry forward the last result per case as the informational “previous result”</label>{% endif %}

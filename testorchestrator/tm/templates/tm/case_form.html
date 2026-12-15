@@ -23,11 +23,12 @@
       {% for s in suites %}<option value="{{ s.id }}"{% if case and case.suite_id == s.id %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
     </select></div>
   <div class="field"><label for="summary">Summary / objective</label>
-    <textarea id="summary" name="summary" rows="3">{{ version.summary if version else '' }}</textarea></div>
+    <textarea id="summary" name="summary" rows="3" data-markdown-editor data-markdown-object-type="{% if case %}case{% endif %}" data-markdown-object-id="{% if case %}{{ case.id }}{% endif %}">{{ version.summary if version else '' }}</textarea>
+    <small class="muted">Markdown supported: **bold**, *italic*, lists, links and code. Raw HTML is shown as text.</small></div>
   <div class="field"><label for="preconditions">Preconditions</label>
-    <textarea id="preconditions" name="preconditions" rows="2">{{ version.preconditions if version else '' }}</textarea></div>
+    <textarea id="preconditions" name="preconditions" rows="2" data-markdown-editor data-markdown-object-type="{% if case %}case{% endif %}" data-markdown-object-id="{% if case %}{{ case.id }}{% endif %}">{{ version.preconditions if version else '' }}</textarea></div>
   <div class="field"><label for="postconditions">Postconditions / cleanup</label>
-    <textarea id="postconditions" name="postconditions" rows="2">{{ version.postconditions if version else '' }}</textarea></div>
+    <textarea id="postconditions" name="postconditions" rows="2" data-markdown-editor data-markdown-object-type="{% if case %}case{% endif %}" data-markdown-object-id="{% if case %}{{ case.id }}{% endif %}">{{ version.postconditions if version else '' }}</textarea></div>
   <div class="field"><label for="execution_type">Execution type</label>
     <select id="execution_type" name="execution_type">
       {% for tp in types %}<option value="{{ tp.value }}"{% if case and case.execution_type == tp %} selected{% endif %}>{{ tp.label }}</option>{% endfor %}
@@ -56,12 +57,12 @@
     <tbody>
       {% for step in steps %}
       <tr><td class="muted">{{ loop.index }}</td>
-        <td><textarea name="step_action" rows="2">{{ step.action }}</textarea></td>
-        <td><textarea name="step_expected" rows="2">{{ step.expected }}</textarea></td></tr>
+        <td><textarea name="step_action" rows="2" data-markdown-editor>{{ step.action }}</textarea></td>
+        <td><textarea name="step_expected" rows="2" data-markdown-editor>{{ step.expected }}</textarea></td></tr>
       {% endfor %}
       <tr><td class="muted">{{ steps | length + 1 }}</td>
-        <td><textarea name="step_action" rows="2"></textarea></td>
-        <td><textarea name="step_expected" rows="2"></textarea></td></tr>
+        <td><textarea name="step_action" rows="2" data-markdown-editor></textarea></td>
+        <td><textarea name="step_expected" rows="2" data-markdown-editor></textarea></td></tr>
     </tbody>
   </table>
   <div class="field"><label for="steps_bulk">Bulk paste steps <span class="muted">(one per line, action TAB expected — or action | expected)</span></label>

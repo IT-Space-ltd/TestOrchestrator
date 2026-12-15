@@ -4,13 +4,13 @@
 <article class="card printable-document">
   <h1>Requirement specification document — {{ spec.title }}</h1>
   <p><strong>Project:</strong> {{ project.name }} · <strong>Status:</strong> {{ spec.status.label }} · <strong>Type:</strong> {{ spec.type.label }}</p>
-  {% if spec.scope %}<p><strong>Scope:</strong> {{ spec.scope }}</p>{% endif %}
+  {% if spec.scope %}<section><h2>Scope</h2><div class="rich-text">{{ spec.scope | rich_text }}</div></section>{% endif %}
   <p><strong>Coverage:</strong> {{ stats.counts.covered }} covered, {{ stats.counts.uncovered }} uncovered,
     {{ stats.counts.not_testable }} not testable ({{ stats.coverage_percent }}% of testable requirements covered).</p>
   {% macro requirement_row(r) -%}
     <h3>{{ r.identifier }} — {{ versions[r.id].title if versions[r.id] else '—' }}</h3>
     <p><span class="badge">{{ r.status.label }}</span> <span class="badge">{{ r.type.label }}</span> <span class="muted">revision {{ r.current_version }}</span></p>
-    {% if versions[r.id] and versions[r.id].description %}<p>{{ versions[r.id].description }}</p>{% endif %}
+    {% if versions[r.id] and versions[r.id].description %}<div class="rich-text">{{ versions[r.id].description | rich_text('requirement', r.id) }}</div>{% endif %}
     {% if links.get(r.id) %}
     <p><strong>Covering cases:</strong>
       {% for row in links[r.id] %}<span class="mono">{{ row.case.identifier }}</span>{% if row.outdated %} <span class="badge">covered at revision {{ row.link.requirement_version }}, current revision {{ r.current_version }}</span>{% endif %} {% endfor %}

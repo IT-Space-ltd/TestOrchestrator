@@ -19,7 +19,7 @@
   <a class="card link-card" href="{{ url_for('tm.project_detail', project_id=p.id) }}">
     <span class="hub-text">
       <h2>{{ p.name }} <span class="muted mono">{{ p.code }}</span></h2>
-      <p class="muted">{{ p.status.label }}{% if p.description %} — {{ p.description[:120] }}{% endif %}</p>
+      <p class="muted">{{ p.status.label }}{% if p.description %} — {{ p.description[:120] | rich_text_inline }}{% endif %}</p>
     </span></a>
   {% endfor %}
 </div>

@@ -14,7 +14,7 @@
   {% if req.external_ref %} · <span class="muted">{{ req.external_ref }}</span>{% endif %}
   {% if editable %} · <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_edit', project_id=project.id, req_id=req.id) }}">Edit</a>{% endif %}
 </p>
-{% if version and version.description %}<p>{{ version.description }}</p>{% endif %}
+{% if version and version.description %}<div class="rich-text">{{ version.description | rich_text('requirement', req.id) }}</div>{% endif %}
 
 {{ att.attachment_panel(project, 'requirement', req.id, req_attachments,
                         editable, 'Requirement attachments', request.path) }}

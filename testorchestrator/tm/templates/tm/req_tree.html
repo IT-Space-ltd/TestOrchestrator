@@ -17,7 +17,7 @@
 {% for spec_row in spec_rows %}
 <section class="card">
   <h2>{{ spec_row.spec.title }} <span class="badge">{{ spec_row.spec.status.label }}</span></h2>
-  {% if spec_row.spec.scope %}<p class="muted">{{ spec_row.spec.scope }}</p>{% endif %}
+  {% if spec_row.spec.scope %}<div class="rich-text muted">{{ spec_row.spec.scope | rich_text }}</div>{% endif %}
   {% set st = stats[spec_row.spec.id] %}
   <p>
     <span class="badge">{{ st.counts.covered }} covered</span>

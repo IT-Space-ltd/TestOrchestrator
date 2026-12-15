@@ -10,7 +10,8 @@
   <div class="field"><label for="name">Name</label>
     <input type="text" id="name" name="name" required maxlength="255" value="{{ plan.name if plan else '' }}"></div>
   <div class="field"><label for="description">Description</label>
-    <textarea id="description" name="description" rows="3">{{ plan.description if plan else '' }}</textarea></div>
+    <textarea id="description" name="description" rows="3" data-markdown-editor data-markdown-object-type="{% if plan %}plan{% endif %}" data-markdown-object-id="{% if plan %}{{ plan.id }}{% endif %}">{{ plan.description if plan else '' }}</textarea>
+    <small class="muted">Markdown supported; the preview is rendered and sanitised on the server.</small></div>
   <div class="field"><label for="planned_start">Planned start</label>
     <input type="date" id="planned_start" name="planned_start" value="{{ plan.planned_start if plan else '' }}"></div>
   <div class="field"><label for="planned_end">Planned end</label>

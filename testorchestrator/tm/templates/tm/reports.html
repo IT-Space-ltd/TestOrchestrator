@@ -124,7 +124,7 @@
 {% if data.milestone_build %}<p class="muted">Milestone completion uses build <strong>{{ data.milestone_build.name }}</strong>.</p>{% else %}<p class="muted">No active build is selected for milestone completion.</p>{% endif %}
 <table class="table"><thead><tr><th>Milestone</th><th>Target</th><th>Basis</th><th>State</th><th>Completion / goals</th></tr></thead>
 <tbody>{% for r in data.milestone_rows %}<tr>
-  <td><strong>{{ r.milestone.name }}</strong>{% if r.milestone.description %}<br><span class="muted">{{ r.milestone.description }}</span>{% endif %}</td>
+  <td><strong>{{ r.milestone.name }}</strong>{% if r.milestone.description %}<br><span class="muted">{{ r.milestone.description | rich_text_inline }}</span>{% endif %}</td>
   <td>{{ r.milestone.target_date }}</td>
   <td>{{ r.milestone.goal_basis }}</td>
   <td><span class="badge milestone-{{ r.state }}">{{ r.state_label }}</span></td>

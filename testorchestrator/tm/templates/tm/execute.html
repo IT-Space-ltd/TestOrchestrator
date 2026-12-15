@@ -137,10 +137,10 @@
         {% if row.priority %}<span class="badge priority-{{ row.priority[1] }}" title="importance × urgency">{{ row.priority[1] }} ({{ row.priority[0] }})</span>{% endif %}
         {% if row.version and row.version.steps %}
         <details class="no-print"><summary class="muted">steps</summary>
-          <ol>{% for s in row.version.steps %}<li>{{ s.action }} — <em>{{ s.expected }}</em></li>{% endfor %}</ol>
+          <ol>{% for s in row.version.steps %}<li><div class="rich-text">{{ s.action | rich_text('step', s.id) }}</div>{% if s.expected %}<div class="rich-text"><span class="muted">Expected:</span> {{ s.expected | rich_text_inline('step', s.id) }}</div>{% endif %}</li>{% endfor %}</ol>
         </details>{% endif %}
-        {% if row.version and row.version.preconditions %}<p class="muted">preconditions: {{ row.version.preconditions }}</p>{% endif %}
-        {% if row.version and row.version.postconditions %}<p class="muted">postconditions: {{ row.version.postconditions }}</p>{% endif %}
+        {% if row.version and row.version.preconditions %}<div class="execution-rich-block"><span class="muted">preconditions:</span><div class="rich-text">{{ row.version.preconditions | rich_text('case', row.case.id) }}</div></div>{% endif %}
+        {% if row.version and row.version.postconditions %}<div class="execution-rich-block"><span class="muted">postconditions:</span><div class="rich-text">{{ row.version.postconditions | rich_text('case', row.case.id) }}</div></div>{% endif %}
       </td>
       <td>{{ result_chip(current_status) }}
         {% if row.effective %}<span class="muted">{{ row.effective.origin.label }} · {{ row.effective.executor }}</span>{% endif %}
@@ -240,9 +240,10 @@
             {% if row.version and row.version.steps %}
             <fieldset class="field"><legend>Step results (optional)</legend>
               {% for s in row.version.steps %}
-              <p><strong>{{ loop.index }}. {{ s.action }}</strong><br>
+              <div class="execution-step-input"><strong>{{ loop.index }}.</strong>
+                <div class="rich-text">{{ s.action | rich_text('step', s.id) }}</div>
                 <select name="step_status"><option value="">—</option>{% for st in statuses %}<option value="{{ st }}">{{ st }}</option>{% endfor %}</select>
-                <input type="text" name="step_actual" placeholder="actual result" size="30"></p>
+                <input type="text" name="step_actual" placeholder="actual result" size="30"></div>
               {% endfor %}
             </fieldset>
             {% endif %}

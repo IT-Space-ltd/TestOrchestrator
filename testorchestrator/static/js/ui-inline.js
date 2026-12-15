@@ -106,6 +106,74 @@
     syncSsh();
   }
 
+  // --- Test Management Markdown live preview (delta D15) ---
+  // The preview HTML is produced by the server-side renderer, not by a
+  // second client-side Markdown implementation. This keeps sanitisation in
+  // exactly one place and lets the editor work without inline scripts.
+  document.querySelectorAll("textarea[data-markdown-editor]").forEach(function (area) {
+    if (area.dataset.markdownPreviewAttached === "1") { return; }
+    area.dataset.markdownPreviewAttached = "1";
+
+    var wrap = document.createElement("div");
+    wrap.className = "markdown-live-preview";
+    var label = document.createElement("div");
+    label.className = "markdown-preview-label";
+    label.textContent = "Markdown preview";
+    var body = document.createElement("div");
+    body.className = "rich-text markdown-preview-body";
+    body.setAttribute("aria-live", "polite");
+    wrap.appendChild(label);
+    wrap.appendChild(body);
+    area.insertAdjacentElement("afterend", wrap);
+
+    var timer = null;
+    var sequence = 0;
+    function csrfToken() {
+      var form = area.form;
+      var input = form && form.querySelector('input[name="csrf_token"]');
+      return input ? input.value : "";
+    }
+    function plainFallback(text) {
+      body.textContent = text || "Nothing to preview.";
+    }
+    function update() {
+      var text = area.value;
+      if (!text.trim()) {
+        sequence += 1;
+        plainFallback("");
+        return;
+      }
+      var seq = ++sequence;
+      var params = new URLSearchParams();
+      params.set("text", text);
+      params.set("object_type", area.getAttribute("data-markdown-object-type") || "");
+      params.set("object_id", area.getAttribute("data-markdown-object-id") || "");
+      var token = csrfToken();
+      if (token) { params.set("csrf_token", token); }
+      fetch("/tm/rich-text-preview", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"},
+        body: params.toString()
+      }).then(function (response) {
+        if (!response.ok) { throw new Error("preview failed"); }
+        return response.json();
+      }).then(function (payload) {
+        if (seq !== sequence) { return; }
+        body.innerHTML = payload.html || "";
+      }).catch(function () {
+        if (seq !== sequence) { return; }
+        plainFallback(text);
+      });
+    }
+    function schedule() {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(update, 250);
+    }
+    area.addEventListener("input", schedule);
+    update();
+  });
+
   // --- account page: detected time zone suggestion ---
   try {
     var detected = Intl.DateTimeFormat().resolvedOptions().timeZone;

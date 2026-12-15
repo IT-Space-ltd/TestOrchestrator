@@ -19,7 +19,7 @@ Every item Must for the first release. Status legend: ☐ open ◐ partial ☑ d
 | D12 | Document generation + output formats (header/footer, confidentiality) | L | ☐ | REP-20 formats Must |
 | D13 | Builds active/inactive flag | S | ☑ | commit 23848ffd |
 | D14 | Time summaries (estimated vs actual) | S | ☑ | commit 23848ffd — REP-39 |
-| D15 | Rich text: Markdown with preview (decided) | M | ☐ | decision recorded |
+| D15 | Rich text: Markdown with preview (decided) | M | ☑ | Markdown safe-subset renderer, authenticated server-side live preview, object-scoped attachment images, rich display in UI/print/document surfaces and storage canonicalisation implemented; external verification passed: py_compile, Jinja parse, fresh-database migration chain, and 179 TM regression tests (includes 7 focused rich-text tests). CSV interchange intentionally keeps portable Markdown source; D12 generated formats must reuse this renderer |
 | D16 | Plan copy extended within project | M | ☐ | folds into D1 engine |
 | D17 | Permission matrix/data model/settings/acceptance delta | — | ☐ | rows added per item |
 | D19 | Attachment storage on existing destinations incl. S3, migration job, checksums, resumable (STO-*) | XL | ☐ | local §7.12 attachments baseline now exists; existing-destination selection/S3/migration job/retention integration still open |

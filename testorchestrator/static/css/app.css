@@ -1952,3 +1952,65 @@ h2[data-depth="10"] { margin-left: 10rem; }
 .execution-table { table-layout: auto; }
 .execution-print-table { width: 100%; }
 .printable-card { padding: 0.8rem 1rem; }
+
+/* Test Management rich text (delta D15): server-rendered Markdown fragments
+   and their live previews use the same compact, token-based presentation. */
+.rich-text > :first-child { margin-top: 0; }
+.rich-text > :last-child { margin-bottom: 0; }
+.rich-text p { margin: 0 0 0.65rem; }
+.rich-text h1, .rich-text h2, .rich-text h3,
+.rich-text h4, .rich-text h5, .rich-text h6 {
+  margin: 0.7rem 0 0.35rem;
+  line-height: 1.25;
+}
+.rich-text h1 { font-size: 1.25rem; }
+.rich-text h2 { font-size: 1.15rem; }
+.rich-text h3 { font-size: 1.05rem; }
+.rich-text ul, .rich-text ol { margin: 0.35rem 0 0.65rem 1.35rem; padding: 0; }
+.rich-text blockquote {
+  margin: 0.5rem 0;
+  padding: 0.25rem 0 0.25rem 0.75rem;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+.rich-text code {
+  padding: 0.05rem 0.22rem;
+  border: 1px solid var(--border);
+  border-radius: 0.25rem;
+  background: var(--bg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.92em;
+}
+.rich-text pre {
+  overflow-x: auto;
+  padding: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 0.375rem);
+  background: var(--bg);
+}
+.rich-text pre code { padding: 0; border: 0; background: transparent; }
+.rich-text hr { border: 0; border-top: 1px solid var(--border); margin: 0.8rem 0; }
+.rich-text-image {
+  display: block;
+  max-width: min(100%, 32rem);
+  max-height: 24rem;
+  margin: 0.35rem 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 0.375rem);
+  object-fit: contain;
+}
+.markdown-live-preview {
+  margin-top: 0.35rem;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm, 0.375rem);
+  background: var(--panel);
+}
+.markdown-preview-label {
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: var(--fs-xs, 0.8rem);
+  font-weight: 600;
+}
+.markdown-preview-body { padding: 0.5rem; min-height: 2rem; }
+td .markdown-live-preview { min-width: 14rem; }

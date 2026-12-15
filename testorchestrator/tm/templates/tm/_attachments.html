@@ -13,6 +13,9 @@
           <a href="{{ url_for('tm.attachment_download', project_id=project.id, attachment_id=a.id) }}">{{ a.filename }}</a>
           {% if a.is_image %}
           <br><img class="attachment-thumb" src="{{ url_for('tm.attachment_thumbnail', project_id=project.id, attachment_id=a.id) }}" alt="Thumbnail of {{ a.filename }}">
+          {% if object_type in ['suite', 'case', 'step', 'requirement', 'plan', 'build'] %}
+          <br><small class="muted">Markdown image reference: <code>![image](attachment:{{ a.id }})</code></small>
+          {% endif %}
           {% endif %}
           {% else %}
           <span class="muted">{{ a.filename }} — evidence removed by retention policy</span>

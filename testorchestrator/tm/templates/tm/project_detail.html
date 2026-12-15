@@ -10,7 +10,7 @@
   <h1>{{ project.name }} <span class="muted mono">{{ project.code }}</span></h1>
   <span class="badge{% if project.status.value == 'active' %} badge-pass{% endif %}">{{ project.status.label }}</span>
 </div>
-{% if project.description %}<p>{{ project.description }}</p>{% endif %}
+{% if project.description %}<div class="rich-text">{{ project.description | rich_text }}</div>{% endif %}
 <dl class="about-facts">
   <dt>Visibility</dt><dd>{{ "Internal" if project.visibility.value == "internal" else "Private" }}</dd>
   <dt>Owner</dt><dd>{{ project.owner or "—" }}</dd>

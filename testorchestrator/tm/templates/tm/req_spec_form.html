@@ -10,7 +10,8 @@
   <div class="field"><label for="title">Title</label>
     <input type="text" id="title" name="title" required maxlength="255" value="{{ spec.title if spec else '' }}"></div>
   <div class="field"><label for="scope">Scope description</label>
-    <textarea id="scope" name="scope" rows="4">{{ spec.scope if spec else '' }}</textarea></div>
+    <textarea id="scope" name="scope" rows="4" data-markdown-editor>{{ spec.scope if spec else '' }}</textarea>
+    <small class="muted">Markdown supported; the preview is rendered and sanitised on the server.</small></div>
   <div class="field"><label for="type">Type</label>
     <select id="type" name="type">
       {% for t in types %}<option value="{{ t.value }}"{% if spec and spec.type == t %} selected{% endif %}>{{ t.label }}</option>{% endfor %}

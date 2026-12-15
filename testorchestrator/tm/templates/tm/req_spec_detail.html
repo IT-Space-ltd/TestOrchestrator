@@ -6,7 +6,7 @@
 <p><span class="badge">{{ spec.status.label }}</span> <span class="badge">{{ spec.type.label }}</span>
   {% if editable %} · <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_spec_edit', project_id=project.id, spec_id=spec.id) }}">Edit specification</a>{% endif %}
   · <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_spec_document', project_id=project.id, spec_id=spec.id) }}">Printable document</a></p>
-{% if spec.scope %}<p>{{ spec.scope }}</p>{% endif %}
+{% if spec.scope %}<div class="rich-text">{{ spec.scope | rich_text }}</div>{% endif %}
 <section class="card">
   <h2>Specification statistics</h2>
   <h3>Counts by status</h3>

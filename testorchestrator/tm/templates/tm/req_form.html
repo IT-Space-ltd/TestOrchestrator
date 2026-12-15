@@ -10,7 +10,8 @@
   <div class="field"><label for="title">Title</label>
     <input type="text" id="title" name="title" required maxlength="255" value="{{ version.title if version else '' }}"></div>
   <div class="field"><label for="description">Description</label>
-    <textarea id="description" name="description" rows="4">{{ version.description if version else '' }}</textarea></div>
+    <textarea id="description" name="description" rows="4" data-markdown-editor data-markdown-object-type="{% if req %}requirement{% endif %}" data-markdown-object-id="{% if req %}{{ req.id }}{% endif %}">{{ version.description if version else '' }}</textarea>
+    <small class="muted">Markdown supported; the preview is rendered and sanitised on the server.</small></div>
   {% if not req %}
   <div class="field"><label for="specification_id">Requirement specification</label>
     <select id="specification_id" name="specification_id">

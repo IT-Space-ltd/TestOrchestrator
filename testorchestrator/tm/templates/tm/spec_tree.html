@@ -72,8 +72,8 @@
               <option value="{{ other.suite.id }}"{% if row.suite.parent_id == other.suite.id %} selected{% endif %}>{{ "—" * other.depth }} {{ other.suite.name }}</option>
               {% endif %}{% endfor %}
             </select></div>
-          <div class="field"><label>Description</label><textarea name="description" rows="1">{{ row.suite.description }}</textarea></div>
-          <div class="field"><label>Details</label><textarea name="details" rows="3">{{ row.suite.details }}</textarea></div>
+          <div class="field"><label>Description</label><textarea name="description" rows="2" data-markdown-editor data-markdown-object-type="suite" data-markdown-object-id="{{ row.suite.id }}">{{ row.suite.description }}</textarea></div>
+          <div class="field"><label>Details</label><textarea name="details" rows="3" data-markdown-editor data-markdown-object-type="suite" data-markdown-object-id="{{ row.suite.id }}">{{ row.suite.details }}</textarea></div>
           <div class="form-actions"><button type="submit" class="btn btn-secondary btn-sm">Save suite</button></div>
         </form>
         <form method="post" action="{{ url_for('tm.suite_delete', project_id=project.id, suite_id=row.suite.id) }}"
@@ -85,8 +85,8 @@
       </details>
       {% endif %}
     </div>
-    {% if row.suite.description %}<p class="muted">{{ row.suite.description }}</p>{% endif %}
-    {% if row.suite.details %}<p>{{ row.suite.details }}</p>{% endif %}
+    {% if row.suite.description %}<div class="rich-text muted">{{ row.suite.description | rich_text('suite', row.suite.id) }}</div>{% endif %}
+    {% if row.suite.details %}<div class="rich-text">{{ row.suite.details | rich_text('suite', row.suite.id) }}</div>{% endif %}
     <p class="attachment-summary">
       {{ att.attachment_links(project, suite_attachment_map.get(row.suite.id, []), 'suite', row.suite.id) }}
     </p>
