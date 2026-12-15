@@ -22,6 +22,12 @@ DEFAULTS = {
     # Durable setup flag: bootstrap completes only after the Admin password
     # is replaced. Never reset by upgrades/restarts/restores.
     "setup_completed": False,
+    # Module registry (spec §6): exactly two switchable modules. Test
+    # Orchestrator defaults on — an upgrade is visually and functionally
+    # unchanged; Test Management defaults off until an administrator
+    # enables it explicitly (CMP-01).
+    "module_to_enabled": True,
+    "module_tm_enabled": False,
     # Local access (default https://localhost, HTTPS port 443 omitted in URLs).
     "local_host": "localhost",
     # External/LAN-facing address: disabled until bootstrap completes AND an

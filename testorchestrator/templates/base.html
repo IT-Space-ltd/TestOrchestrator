@@ -20,10 +20,12 @@
       <span>TestOrchestrator</span></a>
     <nav aria-label="Main navigation">
       <ul class="nav-list">
+        {% if module_states.to %}
         <li><a href="{{ url_for('main.dashboard') }}">Dashboard</a></li>
         <li><a href="{{ url_for('portal.projects') }}">Projects</a></li>
         <li><a href="{{ url_for('portal.executions') }}">Executions</a></li>
         <li><a href="{{ url_for('portal.reports') }}">Reports</a></li>
+        {% endif %}
         {% if current_user.is_admin %}
         <li>
           <details class="nav-sub" data-nav-admin{% if request.cookies.get('to_admin_nav_open') == '1' %} open{% endif %}>
@@ -44,6 +46,7 @@
                     <li><a href="{{ url_for('system.secrets') }}">Credentials</a></li>
                     <li><a href="{{ url_for('portal.reconciliation') }}">Reconciliation</a></li>
                     <li><a href="{{ url_for('system.backup_page') }}">Backup &amp; restore</a></li>
+                    <li><a href="{{ url_for('system.modules_page') }}">Modules</a></li>
                   </ul>
                 </details>
               </li>

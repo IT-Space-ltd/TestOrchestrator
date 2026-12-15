@@ -262,6 +262,33 @@ def create_app(config_object=Config) -> Flask:
     from .system.setup_routes import setup_bp
     app.register_blueprint(setup_bp)
 
+    # Module registry gate (OFF-02): any endpoint owned by a switched-off
+    # module answers with a clear "module disabled" response — never a
+    # crash or a blank page, and no module data. Registered before the
+    # bootstrap/network gates so disabled-module responses are consistent
+    # in every installation state.
+    from .modules import module_gate_response
+
+    @app.before_request
+    def _module_gate():
+        return module_gate_response()
+
+    from . import modules as _modules
+
+    @app.context_processor
+    def _module_context():
+        """Module state for every template (MOD-02): navigation hides a
+        switched-off module's entries everywhere, and the workspace
+        switch renders only when both modules are on."""
+        try:
+            return {"module_states": _modules.states(),
+                    "modules_enabled": _modules.is_enabled}
+        except Exception:
+            # Pre-migration/bootstrap states must never break rendering —
+            # the pre-module product behaviour is TO-on/TM-off.
+            return {"module_states": {"to": True, "tm": False},
+                    "modules_enabled": lambda m: m == "to"}
+
     @app.route("/healthz", methods=["GET"])
     def healthz():
         """Install/instance identity probe — lets the installer verify

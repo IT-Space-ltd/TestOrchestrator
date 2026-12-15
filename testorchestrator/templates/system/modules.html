@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Modules · TestOrchestrator{% endblock %}
+{% block content %}
+<h1>Modules</h1>
+<p class="muted">The product consists of exactly two switchable modules.
+  Switching a module off hides its navigation, pages, API and reports and
+  stops its background work — <strong>no data is ever deleted</strong>;
+  switching it back on restores everything exactly as it was.</p>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+<table class="table">
+  <thead>
+    <tr><th>Module</th><th>Description</th><th>Data</th><th>State</th><th></th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td><strong>{{ row.name }}</strong></td>
+      <td class="muted">{{ row.description }}</td>
+      <td class="muted">{{ row.summary }}</td>
+      <td>
+        {% if row.enabled %}<span class="badge badge-pass">On</span>
+        {% else %}<span class="badge">Off</span>{% endif %}
+      </td>
+      <td>
+        <form method="post" action="{{ url_for('system.module_toggle', module=row.id) }}"
+              class="module-toggle-form"
+              data-module-name="{{ row.name }}" data-module-id="{{ row.id }}"
+              data-enable="{{ 0 if row.enabled else 1 }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="enable" value="{{ 0 if row.enabled else 1 }}">
+          {% if row.enabled %}
+          <button type="submit" class="btn btn-secondary btn-sm">Switch off…</button>
+          {% else %}
+          <button type="submit" class="btn btn-primary btn-sm">Switch on…</button>
+          {% endif %}
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p class="muted">At least one module must remain active — the last active
+  module cannot be switched off. Every change is written to the Audit
+  trail and takes effect immediately, without restart.</p>
+
+{# OFF-08: switching Test Orchestrator off with active or scheduled work
+   requires an explicit consequence choice. Counts are rendered by the
+   server into the dialog; the POST is validated again server-side. #}
+<div class="dialog-backdrop" id="module-confirm-dialog" role="dialog"
+     aria-modal="true" aria-labelledby="module-confirm-title" hidden>
+  <div class="dialog-panel">
+    <h2 id="module-confirm-title">Confirm module change</h2>
+    <p id="module-confirm-text"></p>
+    <div id="module-to-warning" hidden>
+      <p><strong>Test Orchestrator currently has
+        <span id="module-to-active">{{ to_counts.active }}</span> active executions and
+        <span id="module-to-schedules">{{ to_counts.schedules }}</span> enabled schedules.</strong></p>
+      <fieldset class="field">
+        <legend>Active executions</legend>
+        <label><input type="radio" name="module_active_runs" value="finish" checked>
+          Let running executions finish; queued and dispatched executions are
+          cancelled and schedules paused (default)</label>
+        <label><input type="radio" name="module_active_runs" value="cancel">
+          Cancel active executions now</label>
+      </fieldset>
+    </div>
+    <div class="form-actions">
+      <button type="button" class="btn btn-primary" id="module-confirm-ok">Confirm</button>
+      <button type="button" class="btn btn-secondary" id="module-confirm-cancel">Cancel</button>
+    </div>
+  </div>
+</div>
+<script src="{{ url_for('static', filename='js/modules.js') }}" defer></script>
+{% endblock %}

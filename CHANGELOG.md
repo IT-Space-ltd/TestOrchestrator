@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.9.0] — unreleased
+
+### Added
+- **Module registry (spec §3.4/§6, foundation of the Test Management
+  module):** the product now consists of exactly two switchable modules —
+  Test Orchestrator and Test Management — governed by a central registry
+  that is the single source of truth for navigation, route access and
+  module state. New System → Modules page (administrator-only) with
+  per-module state toggles, data summaries, confirmation dialogs stating
+  consequences, audit trail entries, and server-side validation. The last
+  active module cannot be switched off. Switching Test Orchestrator off
+  while executions are active requires an explicit finish/cancel choice
+  (OFF-08). Endpoints of a disabled module answer a clear "module
+  disabled" response (HTML page or JSON) rather than crashing; navigation
+  entries of a disabled module are not rendered; module state is shown on
+  the System health panel and takes effect without restart. Test
+  Orchestrator defaults on, Test Management defaults off — upgraded
+  installations see no functional or visual change (CMP-01). No data is
+  ever deleted by a module switch.
+
 ## [2.8.2] — 2026-12-11
 
 ### Changed

@@ -3218,3 +3218,85 @@ def runtime_validate_project(runtime_id):
         flash(f"Runtime is ready-execution for {project.name!r} — "
               "toolchain and project checks passed.", "info")
     return redirect(url_for(SYSTEM_INFRASTRUCTURE))
+
+
+# ---------- module registry (spec §6) ----------
+
+
+@system_bp.route("/modules")
+@role_required(Role.ADMIN)
+def modules_page():
+    """System → Modules (SET-01): the two product modules with state
+    toggles and data summaries. Administrator-only; every state change is
+    confirmed, validated server-side and audited."""
+    from ..modules import MODULES, MODULE_TM, MODULE_TO, data_summary, states
+    rows = []
+    for mod in (MODULE_TM, MODULE_TO):
+        rows.append({
+            "id": mod,
+            "name": MODULES[mod]["name"],
+            "description": MODULES[mod]["description"],
+            "enabled": states()[mod],
+            "summary": data_summary(mod),
+        })
+    from ..modules import to_active_run_counts
+    return render_template("system/modules.html", rows=rows,
+                           to_counts=to_active_run_counts())
+
+
+@system_bp.route("/modules/<module>/toggle", methods=["POST"])
+@role_required(Role.ADMIN)
+def module_toggle(module):
+    """SET-02/03/04/05 + OFF-08. The POST carries ``enable`` and, for
+    switching Test Orchestrator off, an explicit acknowledgment of the
+    active/scheduled-run consequence choice. The confirmation dialog in
+    the UI states the consequences; validation here is server-side and
+    never relies on the UI hiding anything."""
+    from ..modules import (MODULES, MODULE_TO, set_enabled, states,
+                           to_active_run_counts)
+    if module not in MODULES:
+        abort(404)
+    enable = request.form.get("enable") == "1"
+    if enable == states()[module]:
+        flash("No change — the module is already "
+              f"{'on' if enable else 'off'}.", "info")
+        return redirect(url_for("system.modules_page"))
+    if module == MODULE_TO and not enable:
+        counts = to_active_run_counts()
+        choice = request.form.get("active_runs", "")
+        if counts["active"] and choice not in ("finish", "cancel"):
+            flash("There are active executions — choose explicitly whether "
+                  "they may finish or should be cancelled.", "error")
+            return redirect(url_for("system.modules_page"))
+        if counts["active"] and choice == "cancel":
+            from .. import dispatch as _dispatch
+            cancelled = _cancel_active_executions()
+            record_audit(current_user.username, "module.to.cancel_runs",
+                         f"cancelled {cancelled} active executions on "
+                         "module switch-off")
+    try:
+        set_enabled(module, enable, current_user.username)
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("system.modules_page"))
+    name = MODULES[module]["name"]
+    flash(f"{name} module switched {'on' if enable else 'off'}. "
+          "The change applies immediately; no data was removed.", "info")
+    return redirect(url_for("system.modules_page"))
+
+
+def _cancel_active_executions() -> int:
+    """OFF-08 cancel choice: transition queued/dispatched executions to
+    cancelled so the frozen module leaves no half-visible work. Running
+    executions are left to their own terminal state — killing runners
+    mid-flight would destroy evidence already produced."""
+    from ..execution import Execution, ExecutionState
+    count = 0
+    for state in (ExecutionState.QUEUED, ExecutionState.DISPATCHED):
+        rows = Execution.query.filter_by(state=state).all()
+        for ex in rows:
+            ex.state = ExecutionState.CANCELED
+            count += 1
+    if count:
+        db.session.commit()
+    return count

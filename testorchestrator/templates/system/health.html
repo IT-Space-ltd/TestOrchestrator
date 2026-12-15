@@ -20,6 +20,16 @@
 {% block content_class %}wide{% endblock %}
 {% block content %}
 <h1>System &rarr; Health &amp; services</h1>
+<section class="card" aria-label="Module states">
+  <h2>Modules</h2>
+  <p>Test Management:
+    {% if module_states.tm %}<span class="badge badge-pass">On</span>
+    {% else %}<span class="badge">Off</span>{% endif %}
+    &nbsp;Test Orchestrator:
+    {% if module_states.to %}<span class="badge badge-pass">On</span>
+    {% else %}<span class="badge">Off</span>{% endif %}
+    <a class="muted" href="{{ url_for('system.modules_page') }}">Manage</a></p>
+</section>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}
   <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>

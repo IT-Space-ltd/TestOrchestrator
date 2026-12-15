@@ -13,6 +13,14 @@
   {% endfor %}
 {% endwith %}
 <div class="card-grid">
+  <a class="card link-card hub" href="{{ url_for('system.modules_page') }}">
+    <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>
+    </svg>
+    <span class="hub-text">
+      <h2>Modules</h2>
+      <p class="muted">Switch the Test Management and Test Orchestrator
+      modules on or off — data is always retained.</p></span></a>
   <a class="card link-card hub" href="{{ url_for('system.network') }}">
     <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/>
