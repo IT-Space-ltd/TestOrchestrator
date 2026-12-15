@@ -5,7 +5,7 @@
 <p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
 <div class="page-head">
   <h1>Test Specification</h1>
-<p class="muted"><a href="{{ url_for('tm.import_cases', project_id=project.id) }}">Import CSV</a> · <a href="{{ url_for('tm.export_cases', project_id=project.id) }}">Export CSV</a>{% if copy_available %} · <a href="{{ url_for('tm.copy_spec_wizard', project_id=project.id) }}">Copy to…</a> · <a href="{{ url_for('tm.copy_pull', project_id=project.id, kind='specification') }}">Copy from another project…</a>{% endif %} · <a href="{{ url_for('tm.copy_runs', project_id=project.id) }}">Copy reports</a></p>
+<p class="muted"><a href="{{ url_for('tm.import_cases', project_id=project.id) }}">Import CSV</a> · <a href="{{ url_for('tm.export_cases', project_id=project.id) }}">Export CSV</a>{% if copy_available %} · <a href="{{ url_for('tm.copy_spec_wizard', project_id=project.id) }}">Copy to…</a> · <a href="{{ url_for('tm.copy_pull', project_id=project.id, kind='specification') }}">Copy from another project…</a>{% endif %}{% if copy_history_available %} · <a href="{{ url_for('tm.copy_runs', project_id=project.id) }}">Copy reports</a>{% endif %}</p>
   {% if editable %}
   <a class="btn btn-primary" href="{{ url_for('tm.case_new', project_id=project.id) }}">New test case</a>
   {% endif %}

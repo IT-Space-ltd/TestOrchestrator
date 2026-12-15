@@ -5708,6 +5708,12 @@ def worker_once() -> int:
           + _enqueue_terminal_notifications()
           + _heartbeat_local_runners() + _redrive_queued_remote())
     try:
+        from .tm.copy_jobs import process_copy_jobs
+        n += process_copy_jobs()
+    except Exception:
+        db.session.rollback()
+        # Test Management copy jobs must not starve execution dispatch
+    try:
         from .reporting.scheduled import fire_due_report_schedules
         n += fire_due_report_schedules()
     except Exception:

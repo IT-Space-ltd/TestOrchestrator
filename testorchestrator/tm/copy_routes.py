@@ -8,17 +8,25 @@ import json
 from flask import (Response, abort, flash, redirect, render_template,
                    request, session, url_for)
 from flask_login import current_user, login_required
+from sqlalchemy.exc import OperationalError
 
 from ..extensions import db
+from ..logs import emit as emit_operational
+from ..models import record_audit
 from . import tm_bp
 from .copy_engine import (CopyExecutionError, build_spec_copy_plan,
                           execute_spec_copy, normalize_options)
+from .copy_jobs import queue_copy_job, should_run_background, write_cancellation_marker
 from .copy_models import TMCopyRun
-from .models import (TMCaseKeyword, TMKeyword, TMMainStatus, TMProject,
+from .copy_progress import read_copy_progress
+from .models import (TMCaseKeyword, TMKeyword, TMMainStatus, TMPlan, TMProject,
                      TMProjectStatus, TMRequirementGroup,
                      TMRequirementKeyword, TMRequirementSpecification,
-                     TMRequirementStatus, TMSuite, TMTestCase)
+                     TMRequirementStatus, TMSuite, TMTestCase,
+                     plan_visible_to, tm_set_setting, tm_setting, utcnow)
 from .permissions import can, can_view_project
+from .plan_copy import (build_plan_copy_plan, default_plan_options,
+                        execute_plan_copy)
 from .req_routes import _tree as _requirement_tree
 from .requirement_copy import (build_requirement_copy_plan,
                                execute_requirement_copy)
@@ -27,6 +35,7 @@ from .spec_routes import _suite_tree
 
 _PREVIEW_SESSION_KEY = "tm_copy_spec_preview"
 _REQ_PREVIEW_SESSION_KEY = "tm_copy_req_preview"
+_PLAN_PREVIEW_SESSION_KEY = "tm_copy_plan_preview"
 
 
 def _target_projects(capability: str):
@@ -267,6 +276,15 @@ def copy_spec_wizard(project_id):
             "tm/copy_preview.html", project=project, plan=plan,
             form_options=raw_options, errors=plan["errors"],
             **_target_spec_context(target), **ctx)
+    if should_run_background(plan):
+        run = queue_copy_job(
+            "specification", plan,
+            {"suite_ids": list(suite_ids), "case_ids": list(case_ids)})
+        session.pop(_PREVIEW_SESSION_KEY, None)
+        flash("Copy is above the background threshold and was queued; the "
+              "report page shows worker progress and cancellation.", "info")
+        return redirect(url_for("tm.copy_report", project_id=project.id,
+                                run_id=run.id))
     try:
         run = execute_spec_copy(plan)
     except CopyExecutionError as exc:
@@ -532,6 +550,17 @@ def copy_req_wizard(project_id):
             "tm/copy_req_preview.html", project=project, plan=plan,
             form_options=raw_options, errors=plan["errors"],
             **_target_req_context(target), **ctx)
+    if should_run_background(plan):
+        run = queue_copy_job(
+            "requirements", plan,
+            {"specification_ids": list(spec_ids),
+             "group_ids": list(group_ids),
+             "requirement_ids": list(req_ids)})
+        session.pop(_REQ_PREVIEW_SESSION_KEY, None)
+        flash("Copy is above the background threshold and was queued; the "
+              "report page shows worker progress and cancellation.", "info")
+        return redirect(url_for("tm.copy_report", project_id=project.id,
+                                run_id=run.id))
     try:
         run = execute_requirement_copy(plan)
     except CopyExecutionError as exc:
@@ -540,6 +569,209 @@ def copy_req_wizard(project_id):
         return redirect(url_for("tm.copy_req_wizard", project_id=project.id))
     session.pop(_REQ_PREVIEW_SESSION_KEY, None)
     flash("Requirement copy completed — the stored report shows the exact mapping.",
+          "info")
+    return redirect(url_for("tm.copy_report", project_id=project.id,
+                            run_id=run.id))
+
+
+# ---------- test-plan copy wizard (CPY-80..87) ----------
+
+
+def _raw_plan_options_from_form(form) -> dict:
+    keys = (
+        "target_project_id", "target_suite_id", "content_mode",
+        "case_placement", "keep_origin", "version_mode", "status_mode",
+        "keep_original_author", "copy_attachments", "keyword_missing",
+        "enable_custom_fields", "already_copied", "name_conflict",
+        "invalid_policy", "match_links_by_title", "copy_execution_order",
+        "copy_urgency", "copy_assignments", "copy_builds",
+        "copy_platforms", "platform_missing", "copy_milestones",
+        "milestone_date_shift", "exclude_obsolete", "match_cases_by_title",
+    )
+    return {key: (form.get(key) or "") for key in keys}
+
+
+def _merged_plan_options(defaults, form):
+    merged = dict(defaults)
+    for key, value in _raw_plan_options_from_form(form).items():
+        if key in form:
+            merged[key] = value
+    return merged
+
+
+def _plan_fingerprint(project, user, plan_id, raw_options) -> str:
+    payload = {
+        "project_id": project.id, "user_id": user.id, "plan_id": plan_id,
+        "options": raw_options,
+    }
+    return hashlib.sha256(json.dumps(
+        payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _plan_selection_context(project, selected_plan_id=""):
+    rows = TMPlan.query.filter_by(project_id=project.id).order_by(
+        TMPlan.created_at.desc()).all()
+    rows = [row for row in rows if plan_visible_to(current_user, row)]
+    return {"plans": rows, "selected_plan_id": selected_plan_id}
+
+
+def _target_plan_context(target_project):
+    target_tree, _root_cases, _cases = _suite_tree(target_project.id)
+    return {
+        "target_project": target_project,
+        "target_tree": target_tree,
+        "target_projects": _target_projects("plans.edit"),
+        "may_enable_dependencies": can(current_user, target_project,
+                                       "project.edit"),
+    }
+
+
+def _source_plan_or_error(project, plan_id):
+    row = db.session.get(TMPlan, plan_id or "")
+    if row is None or row.project_id != project.id or \
+            not plan_visible_to(current_user, row):
+        return None
+    return row
+
+
+# ---------- administrator copy settings (CPY-23/24 defaults) ----------
+
+
+@tm_bp.route("/settings/copy", methods=["GET", "POST"])
+@login_required
+def copy_settings():
+    """Administrator-controlled copy limits and defaults. The engine reads
+    these keys for every wizard run; they are module settings, not per-project
+    overrides."""
+    if not getattr(current_user, "is_admin", False):
+        abort(403)
+    if request.method == "POST":
+        try:
+            background = int(request.form.get("background_threshold") or 200)
+            maximum = int(request.form.get("max_objects") or 10000)
+            if not (1 <= background <= maximum <= 1000000):
+                raise ValueError
+        except (TypeError, ValueError):
+            flash("Copy limits must be whole numbers with "
+                  "1 ≤ background threshold ≤ maximum ≤ 1,000,000.", "error")
+            return redirect(url_for("tm.copy_settings"))
+        conflict = request.form.get("default_name_conflict") or "suffix"
+        if conflict not in ("suffix", "skip", "allow"):
+            conflict = "suffix"
+        tm_set_setting("copy.background_threshold", str(background))
+        tm_set_setting("copy.max_objects", str(maximum))
+        tm_set_setting("copy.default_name_conflict", conflict)
+        tm_set_setting(
+            "copy.default_reset_status",
+            "1" if request.form.get("default_reset_status") == "1" else "0")
+        db.session.commit()
+        record_audit(current_user.username, "tm.settings.copy", "updated")
+        flash("Copy settings saved.", "info")
+        return redirect(url_for("tm.copy_settings"))
+    return render_template(
+        "tm/copy_settings.html",
+        background_threshold=tm_setting("copy.background_threshold", "200") or "200",
+        max_objects=tm_setting("copy.max_objects", "10000") or "10000",
+        default_name_conflict=tm_setting("copy.default_name_conflict", "suffix") or "suffix",
+        default_reset_status=(tm_setting("copy.default_reset_status", "1") or "1") == "1")
+
+
+@tm_bp.route("/projects/<project_id>/copy/plans", methods=["GET", "POST"])
+@login_required
+def copy_plan_wizard(project_id):
+    """CPY-20/21 + CPY-80..87: plan content modes a/b/c with mandatory
+    dry-run preview. Source read access and target plan-create rights are
+    enforced separately (CPY-01)."""
+    project = _get_project_or_404(project_id)
+
+    if request.method == "GET":
+        selected = request.args.get("plan_id") or ""
+        ctx = _plan_selection_context(project, selected)
+        return render_template(
+            "tm/copy_plan_wizard.html", project=project, mode="select",
+            preselect_target_project_id=request.args.get("target_project_id") or "",
+            **ctx)
+
+    step = request.form.get("step") or "options"
+    if request.form.get("load_target"):
+        step = "options"
+    plan_id = request.form.get("plan_id") or ""
+    source_plan = _source_plan_or_error(project, plan_id)
+    ctx = _plan_selection_context(project, plan_id)
+    if source_plan is None:
+        flash("Choose one visible source test plan.", "error")
+        return render_template(
+            "tm/copy_plan_wizard.html", project=project, mode="select",
+            preselect_target_project_id="", **ctx)
+
+    if step == "options":
+        target = _target_or_redirect(
+            request.form.get("target_project_id") or "", project, "plans.edit")
+        if target is None:
+            return redirect(url_for("tm.copy_plan_wizard", project_id=project.id))
+        form_options = _merged_plan_options(
+            default_plan_options(target.id), request.form)
+        if "status_mode" not in request.form or request.form.get("load_target"):
+            form_options["status_mode"] = normalize_options(
+                {}, target.id == project.id).status_mode
+        form_options["target_project_id"] = target.id
+        if request.form.get("load_target"):
+            form_options["target_suite_id"] = ""
+        return render_template(
+            "tm/copy_plan_wizard.html", project=project, mode="options",
+            source_plan=source_plan, form_options=form_options, errors=[],
+            **_target_plan_context(target), **ctx)
+
+    if step not in ("preview", "confirm"):
+        abort(400)
+    raw_options = _raw_plan_options_from_form(request.form)
+    target = _target_or_redirect(
+        raw_options.get("target_project_id") or "", project, "plans.edit")
+    if target is None:
+        return redirect(url_for("tm.copy_plan_wizard", project_id=project.id))
+    raw_options["target_project_id"] = target.id
+    fingerprint = _plan_fingerprint(project, current_user, source_plan.id,
+                                    raw_options)
+    plan = build_plan_copy_plan(
+        current_user, project, target, source_plan, raw_options)
+
+    if step == "preview":
+        if not plan["errors"]:
+            session[_PLAN_PREVIEW_SESSION_KEY] = fingerprint
+        else:
+            session.pop(_PLAN_PREVIEW_SESSION_KEY, None)
+        return render_template(
+            "tm/copy_plan_preview.html", project=project, plan=plan,
+            source_plan=source_plan, form_options=raw_options,
+            errors=plan["errors"], **_target_plan_context(target), **ctx)
+
+    if session.get(_PLAN_PREVIEW_SESSION_KEY) != fingerprint:
+        flash("Review the mandatory dry-run preview before confirming this copy.",
+              "error")
+        return redirect(url_for("tm.copy_plan_wizard", project_id=project.id,
+                                plan_id=source_plan.id))
+    if plan["errors"]:
+        flash("; ".join(plan["errors"]), "error")
+        return render_template(
+            "tm/copy_plan_preview.html", project=project, plan=plan,
+            source_plan=source_plan, form_options=raw_options,
+            errors=plan["errors"], **_target_plan_context(target), **ctx)
+    if should_run_background(plan):
+        run = queue_copy_job("plan", plan, {"plan_id": source_plan.id})
+        session.pop(_PLAN_PREVIEW_SESSION_KEY, None)
+        flash("Copy is above the background threshold and was queued; the "
+              "report page shows worker progress and cancellation.", "info")
+        return redirect(url_for("tm.copy_report", project_id=project.id,
+                                run_id=run.id))
+    try:
+        run = execute_plan_copy(plan)
+    except CopyExecutionError as exc:
+        flash(f"Copy failed atomically; no partial objects were created. "
+              f"Reason: {exc}", "error")
+        return redirect(url_for("tm.copy_plan_wizard", project_id=project.id,
+                                plan_id=source_plan.id))
+    session.pop(_PLAN_PREVIEW_SESSION_KEY, None)
+    flash("Plan copy completed — the stored report shows the exact mapping.",
           "info")
     return redirect(url_for("tm.copy_report", project_id=project.id,
                             run_id=run.id))
@@ -554,10 +786,12 @@ def copy_req_wizard(project_id):
 def copy_pull(project_id, kind):
     """CPY-11 pull entry: choose a readable source project from the target
     project, then continue in that source tree with the target preselected."""
-    if kind not in ("specification", "requirements"):
+    if kind not in ("specification", "requirements", "plans"):
         abort(404)
     target = _get_project_or_404(project_id)
-    capability = "spec.edit" if kind == "specification" else "requirements.manage"
+    capability = {"specification": "spec.edit",
+                  "requirements": "requirements.manage",
+                  "plans": "plans.edit"}[kind]
     checked = _target_or_redirect(target.id, target, capability)
     if checked is None:
         return redirect(url_for("tm.project_detail", project_id=target.id))
@@ -566,8 +800,9 @@ def copy_pull(project_id, kind):
                                 request.form.get("source_project_id") or "")
         if source is None or not can_view_project(current_user, source):
             abort(404)
-        endpoint = ("tm.copy_spec_wizard" if kind == "specification"
-                    else "tm.copy_req_wizard")
+        endpoint = {"specification": "tm.copy_spec_wizard",
+                    "requirements": "tm.copy_req_wizard",
+                    "plans": "tm.copy_plan_wizard"}[kind]
         return redirect(url_for(endpoint, project_id=source.id,
                                 target_project_id=target.id))
     sources = [row for row in TMProject.query.filter(
@@ -582,25 +817,46 @@ def _copy_run_or_404(project, run_id):
     if run is None or project.id not in (run.source_project_id,
                                          run.target_project_id):
         abort(404)
-    other_id = (run.target_project_id if run.source_project_id == project.id
-                else run.source_project_id)
-    if other_id != project.id:
-        from .models import TMProject
-        other = db.session.get(TMProject, other_id)
-        if other is None or not can_view_project(current_user, other):
-            abort(404)
     return run
+
+
+def _can_view_copy_run(user, run) -> bool:
+    """Delta §4: copy history is visible to Admin/Test Manager/Test
+    Designer in either involved project; creators retain access to their
+    own job/report even when they do not hold the broader history right."""
+    if run.created_by_id == getattr(user, "id", None):
+        return True
+    for project_id in (run.source_project_id, run.target_project_id):
+        related = db.session.get(TMProject, project_id)
+        if related is not None and can(user, related, "copy.history"):
+            return True
+    return False
+
+
+def _require_copy_run_access(run) -> None:
+    if not _can_view_copy_run(current_user, run):
+        abort(403)
 
 
 @tm_bp.route("/projects/<project_id>/copy-runs")
 @login_required
 def copy_runs(project_id):
     project = _get_project_or_404(project_id)
+    if not can(current_user, project, "copy.history"):
+        abort(403)
     rows = TMCopyRun.query.filter(
         (TMCopyRun.source_project_id == project.id)
         | (TMCopyRun.target_project_id == project.id)).order_by(
         TMCopyRun.created_at.desc()).all()
-    return render_template("tm/copy_runs.html", project=project, rows=rows)
+    project_ids = {row.source_project_id for row in rows} | {
+        row.target_project_id for row in rows}
+    project_names = {row.id: f"{row.name} ({row.code})" for row in
+                     TMProject.query.filter(TMProject.id.in_(project_ids)).all()}
+    live_progress = {row.id: read_copy_progress(row.id)
+                     for row in rows if row.status == "running"}
+    return render_template(
+        "tm/copy_runs.html", project=project, rows=rows,
+        project_names=project_names, live_progress=live_progress)
 
 
 @tm_bp.route("/projects/<project_id>/copy-runs/<run_id>")
@@ -608,8 +864,23 @@ def copy_runs(project_id):
 def copy_report(project_id, run_id):
     project = _get_project_or_404(project_id)
     run = _copy_run_or_404(project, run_id)
-    return render_template("tm/copy_report.html", project=project, run=run,
-                           counts=run.counts(), options=run.options())
+    _require_copy_run_access(run)
+    target_project = db.session.get(TMProject, run.target_project_id)
+    may_cancel = (run.status in ("queued", "running") and
+                  (run.created_by_id == current_user.id or
+                   (target_project is not None and
+                    can(current_user, target_project, "copy.cancel"))))
+    project_names = {}
+    for related_project_id in (run.source_project_id, run.target_project_id):
+        row = db.session.get(TMProject, related_project_id)
+        if row is not None:
+            project_names[row.id] = f"{row.name} ({row.code})"
+    live_progress = ({run.id: read_copy_progress(run.id)}
+                     if run.status == "running" else {})
+    return render_template(
+        "tm/copy_report.html", project=project, run=run,
+        counts=run.counts(), options=run.options(), may_cancel=may_cancel,
+        project_names=project_names, live_progress=live_progress)
 
 
 def _csv_safe(value):
@@ -619,11 +890,66 @@ def _csv_safe(value):
     return text
 
 
+@tm_bp.route("/projects/<project_id>/copy-runs/<run_id>/cancel",
+             methods=["POST"])
+@login_required
+def copy_run_cancel(project_id, run_id):
+    """CPY-53: cancel a queued copy immediately or signal a running worker.
+    Only the creator or a target-project manager may cancel."""
+    project = _get_project_or_404(project_id)
+    run = _copy_run_or_404(project, run_id)
+    if run.status in ("completed", "failed", "cancelled"):
+        flash("This copy operation is already finished.", "error")
+        return redirect(url_for("tm.copy_report", project_id=project.id,
+                                run_id=run.id))
+    target_project = db.session.get(TMProject, run.target_project_id)
+    if run.created_by_id != current_user.id and \
+            (target_project is None or
+             not can(current_user, target_project, "copy.cancel")):
+        abort(403)
+    if run.status == "queued":
+        run.status = "cancelled"
+        run.cancel_requested = True
+        run.progress_message = "cancelled before the worker claimed it"
+        run.finished_at = utcnow()
+        db.session.commit()
+        emit_operational(
+            "tm.copy", "queued copy cancelled before worker claim",
+            severity="warning", category="system",
+            project_id=run.target_project_id)
+    elif run.status == "running":
+        # SQLite may already be write-locked by the atomic copy transaction.
+        # The instance-local marker is therefore written before the optional
+        # database flag update; the worker checks both signals.
+        write_cancellation_marker(run.id)
+        run.cancel_requested = True
+        run.progress_message = "cancellation requested; rollback occurs before commit"
+        try:
+            db.session.commit()
+        except OperationalError:
+            db.session.rollback()
+    else:
+        flash("This copy operation cannot be cancelled in its current state.",
+              "error")
+        return redirect(url_for("tm.copy_report", project_id=project.id,
+                                run_id=run.id))
+    emit_operational(
+        "tm.copy", f"copy cancellation requested for run {run.id}",
+        severity="warning", category="system", project_id=project.id)
+    record_audit(current_user.username, "tm.copy.cancel_requested",
+                 f"{project.code}: copy run {run.id}")
+    flash("Cancellation requested — a queued job is stopped and a running "
+          "job rolls back before commit, leaving no partial result.", "info")
+    return redirect(url_for("tm.copy_report", project_id=project.id,
+                            run_id=run.id))
+
+
 @tm_bp.route("/projects/<project_id>/copy-runs/<run_id>.csv")
 @login_required
 def copy_report_csv(project_id, run_id):
     project = _get_project_or_404(project_id)
     run = _copy_run_or_404(project, run_id)
+    _require_copy_run_access(run)
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(["object_type", "source_identifier", "new_identifier",

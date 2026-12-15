@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}Copy test plan · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.plans', project_id=project.id) }}">← Test plans</a></p>
+<div class="page-head">
+  <h1>Copy a test plan</h1>
+  <p class="muted">Wizard: selection → target and options → mandatory preview → confirmation. Results, executions, execution attachments and issue links are never copied.</p>
+</div>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+
+{% if mode == 'select' %}
+<section class="card">
+  <h2>1. Source plan selection</h2>
+  <form method="post" action="{{ url_for('tm.copy_plan_wizard', project_id=project.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="step" value="options">
+    {% if preselect_target_project_id %}<input type="hidden" name="target_project_id" value="{{ preselect_target_project_id }}">{% endif %}
+    <table class="table">
+      <thead><tr><th>Copy</th><th>Identifier</th><th>Name</th><th>Status</th><th>Cases</th><th>Planned</th></tr></thead>
+      <tbody>
+      {% for plan in plans %}
+      <tr>
+        <td><input type="radio" name="plan_id" value="{{ plan.id }}"{% if plan.id == selected_plan_id %} checked{% endif %} required></td>
+        <td class="mono">{{ plan.identifier }}</td>
+        <td>{{ plan.name }}</td>
+        <td>{{ plan.status.label }}</td>
+        <td>{{ plan.entries | rejectattr('detached') | list | length }}</td>
+        <td class="muted">{{ plan.planned_start }}{% if plan.planned_end %} → {{ plan.planned_end }}{% endif %}</td>
+      </tr>
+      {% else %}<tr><td colspan="6" class="muted">No visible test plans exist in this project.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <div class="form-actions"><button type="submit" class="button primary">Continue to target and options</button></div>
+  </form>
+</section>
+{% else %}
+<section class="card">
+  <h2>2. Target project and content mode</h2>
+  <p>Source plan: <strong class="mono">{{ source_plan.identifier }}</strong> — {{ source_plan.name }}</p>
+  <form method="post" action="{{ url_for('tm.copy_plan_wizard', project_id=project.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="step" value="preview">
+    <input type="hidden" name="plan_id" value="{{ source_plan.id }}">
+    <div class="field"><label for="target_project_id">Target project</label>
+      <select id="target_project_id" name="target_project_id">
+        {% for target in target_projects %}<option value="{{ target.id }}"{% if form_options.get('target_project_id') == target.id %} selected{% endif %}>{{ target.name }} <span class="mono">({{ target.code }})</span></option>{% endfor %}
+      </select>
+      <p class="muted">Only Active projects where you have Test Manager plan-create rights are listed.</p>
+      <button type="submit" name="load_target" value="1" class="button secondary sm">Load target locations</button>
+    </div>
+    <p>Current target: <strong>{{ target_project.name }}</strong> <span class="mono">({{ target_project.code }})</span></p>
+
+    <div class="field"><label for="content_mode">Content mode</label>
+      <select id="content_mode" name="content_mode">
+        <option value="plan_only"{% if form_options.get('content_mode') == 'plan_only' %} selected{% endif %}>a — plan only: attributes, platforms, milestones; no cases</option>
+        <option value="with_cases"{% if form_options.get('content_mode') == 'with_cases' %} selected{% endif %}>b — copy the pinned test cases into the target specification</option>
+        <option value="mapped_existing"{% if form_options.get('content_mode') == 'mapped_existing' %} selected{% endif %}>c — map entries to existing copied cases</option>
+      </select></div>
+    <div class="field"><label for="target_suite_id">Target suite for copied cases</label>
+      <select id="target_suite_id" name="target_suite_id">
+        <option value="">— project root —</option>
+        {% for row in target_tree %}<option value="{{ row.suite.id }}"{% if form_options.get('target_suite_id') == row.suite.id %} selected{% endif %}>{{ "—" * row.depth }} {{ row.suite.name }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label for="case_placement">Case placement in content mode b</label>
+      <select id="case_placement" name="case_placement">
+        <option value="recreate"{% if form_options.get('case_placement') == 'recreate' %} selected{% endif %}>recreate the original suite hierarchy beneath the chosen suite — default</option>
+        <option value="flat"{% if form_options.get('case_placement') == 'flat' %} selected{% endif %}>place all copied cases flat in the chosen suite</option>
+      </select></div>
+
+    <h2>3. Plan options</h2>
+    <div class="field-grid">
+      <div class="field"><label for="copy_execution_order">Execution order</label>
+        <select id="copy_execution_order" name="copy_execution_order">
+          <option value="1"{% if form_options.get('copy_execution_order') == '1' %} selected{% endif %}>copy entry order — default</option>
+          <option value="0"{% if form_options.get('copy_execution_order') == '0' %} selected{% endif %}>renumber entries compactly</option>
+        </select></div>
+      <div class="field"><label for="copy_urgency">Entry urgency</label>
+        <select id="copy_urgency" name="copy_urgency">
+          <option value="1"{% if form_options.get('copy_urgency') == '1' %} selected{% endif %}>copy urgency — default</option>
+          <option value="0"{% if form_options.get('copy_urgency') == '0' %} selected{% endif %}>leave unset</option>
+        </select></div>
+      <div class="field"><label for="copy_builds">Builds</label>
+        <select id="copy_builds" name="copy_builds">
+          <option value="0"{% if form_options.get('copy_builds') == '0' %} selected{% endif %}>do not copy builds — default</option>
+          <option value="1"{% if form_options.get('copy_builds') == '1' %} selected{% endif %}>copy builds as empty Open shells</option>
+        </select></div>
+      <div class="field"><label for="copy_assignments">Assignments</label>
+        <select id="copy_assignments" name="copy_assignments">
+          <option value="0"{% if form_options.get('copy_assignments') == '0' %} selected{% endif %}>do not copy assignments — default</option>
+          <option value="1"{% if form_options.get('copy_assignments') == '1' %} selected{% endif %}>copy assignments when users, builds and platforms map</option>
+        </select></div>
+      <div class="field"><label for="copy_platforms">Platforms</label>
+        <select id="copy_platforms" name="copy_platforms">
+          <option value="1"{% if form_options.get('copy_platforms') == '1' %} selected{% endif %}>copy platform links — default</option>
+          <option value="0"{% if form_options.get('copy_platforms') == '0' %} selected{% endif %}>do not copy platforms</option>
+        </select></div>
+      <div class="field"><label for="platform_missing">Missing platforms</label>
+        <select id="platform_missing" name="platform_missing">
+          <option value="create"{% if form_options.get('platform_missing') == 'create' %} selected{% endif %}>create in target by name — default</option>
+          <option value="drop"{% if form_options.get('platform_missing') == 'drop' %} selected{% endif %}>drop and report</option>
+        </select></div>
+      <div class="field"><label for="copy_milestones">Milestones</label>
+        <select id="copy_milestones" name="copy_milestones">
+          <option value="1"{% if form_options.get('copy_milestones') == '1' %} selected{% endif %}>copy milestones — default</option>
+          <option value="0"{% if form_options.get('copy_milestones') == '0' %} selected{% endif %}>do not copy milestones</option>
+        </select></div>
+      <div class="field"><label for="milestone_date_shift">Milestone date shift (days)</label>
+        <input type="number" id="milestone_date_shift" name="milestone_date_shift" value="{{ form_options.get('milestone_date_shift', '0') }}"></div>
+      <div class="field"><label for="exclude_obsolete">Obsolete cases/versions</label>
+        <select id="exclude_obsolete" name="exclude_obsolete">
+          <option value="0"{% if form_options.get('exclude_obsolete') == '0' %} selected{% endif %}>copy/map them and flag obsolete cases or superseded pinned versions — default</option>
+          <option value="1"{% if form_options.get('exclude_obsolete') == '1' %} selected{% endif %}>exclude them from the copied plan</option>
+        </select></div>
+      <div class="field"><label for="match_cases_by_title">Mode c fallback mapping</label>
+        <select id="match_cases_by_title" name="match_cases_by_title">
+          <option value="0"{% if form_options.get('match_cases_by_title') == '0' %} selected{% endif %}>only earlier copies by origin reference — default</option>
+          <option value="1"{% if form_options.get('match_cases_by_title') == '1' %} selected{% endif %}>also allow an unambiguous exact-title match</option>
+        </select></div>
+    </div>
+
+    <h2>Copied-case and dependency options</h2>
+    <div class="field-grid">
+      <div class="field"><label for="keep_origin">Keep origin references</label>
+        <select id="keep_origin" name="keep_origin">
+          <option value="1"{% if form_options.get('keep_origin') == '1' %} selected{% endif %}>yes — default</option>
+          <option value="0"{% if form_options.get('keep_origin') == '0' %} selected{% endif %}>no</option>
+        </select></div>
+      <div class="field"><label for="version_mode">Case versions</label>
+        <select id="version_mode" name="version_mode">
+          <option value="latest"{% if form_options.get('version_mode') == 'latest' %} selected{% endif %}>pinned version only — copy starts at version 1</option>
+          <option value="full"{% if form_options.get('version_mode') == 'full' %} selected{% endif %}>full version history — keep version numbers</option>
+        </select></div>
+      <div class="field"><label for="status_mode">Copied-case status</label>
+        <select id="status_mode" name="status_mode">
+          <option value="keep"{% if form_options.get('status_mode') == 'keep' %} selected{% endif %}>keep status — within-project default</option>
+          <option value="reset"{% if form_options.get('status_mode') == 'reset' %} selected{% endif %}>reset to Draft</option>
+        </select></div>
+      <div class="field"><label for="keep_original_author">Original authors</label>
+        <select id="keep_original_author" name="keep_original_author">
+          <option value="0"{% if form_options.get('keep_original_author') == '0' %} selected{% endif %}>copying user becomes version author</option>
+          <option value="1"{% if form_options.get('keep_original_author') == '1' %} selected{% endif %}>preserve original author names</option>
+        </select></div>
+      <div class="field"><label for="copy_attachments">Attachments</label>
+        <select id="copy_attachments" name="copy_attachments">
+          <option value="1"{% if form_options.get('copy_attachments') == '1' %} selected{% endif %}>copy as independent files — default</option>
+          <option value="0"{% if form_options.get('copy_attachments') == '0' %} selected{% endif %}>do not copy attachments</option>
+        </select></div>
+      <div class="field"><label for="keyword_missing">Missing keywords</label>
+        <select id="keyword_missing" name="keyword_missing">
+          <option value="create"{% if form_options.get('keyword_missing') == 'create' %} selected{% endif %}>create in target — default</option>
+          <option value="drop"{% if form_options.get('keyword_missing') == 'drop' %} selected{% endif %}>drop and report</option>
+        </select></div>
+      {% if may_enable_dependencies %}
+      <div class="field"><label for="enable_custom_fields">Custom fields missing in target</label>
+        <select id="enable_custom_fields" name="enable_custom_fields">
+          <option value="0"{% if form_options.get('enable_custom_fields') == '0' %} selected{% endif %}>drop and report — default</option>
+          <option value="1"{% if form_options.get('enable_custom_fields') == '1' %} selected{% endif %}>enable in target project</option>
+        </select></div>
+      {% endif %}
+      <div class="field"><label for="already_copied">Objects already copied earlier</label>
+        <select id="already_copied" name="already_copied">
+          <option value="reuse"{% if form_options.get('already_copied') == 'reuse' %} selected{% endif %}>reuse earlier copies — default</option>
+          <option value="copy_again"{% if form_options.get('already_copied') == 'copy_again' %} selected{% endif %}>copy again as new</option>
+          <option value="skip"{% if form_options.get('already_copied') == 'skip' %} selected{% endif %}>skip them</option>
+        </select></div>
+      <div class="field"><label for="name_conflict">Name conflicts</label>
+        <select id="name_conflict" name="name_conflict">
+          <option value="suffix"{% if form_options.get('name_conflict') == 'suffix' %} selected{% endif %}>rename with suffix “(copy)” — default</option>
+          <option value="skip"{% if form_options.get('name_conflict') == 'skip' %} selected{% endif %}>skip conflicting items</option>
+          <option value="allow"{% if form_options.get('name_conflict') == 'allow' %} selected{% endif %}>allow duplicate names</option>
+        </select></div>
+      <div class="field"><label for="invalid_policy">When selected objects cannot copy</label>
+        <select id="invalid_policy" name="invalid_policy">
+          <option value="atomic"{% if form_options.get('invalid_policy') == 'atomic' %} selected{% endif %}>atomic — all or nothing</option>
+          <option value="skip_invalid"{% if form_options.get('invalid_policy') == 'skip_invalid' %} selected{% endif %}>copy valid items, skip the rest</option>
+        </select></div>
+      <div class="field"><label for="match_links_by_title">Requirement coverage links</label>
+        <select id="match_links_by_title" name="match_links_by_title">
+          <option value="0"{% if form_options.get('match_links_by_title') == '0' %} selected{% endif %}>drop outside links and report — default</option>
+          <option value="1"{% if form_options.get('match_links_by_title') == '1' %} selected{% endif %}>match by exact title in target</option>
+        </select></div>
+    </div>
+    <div class="form-actions"><button type="submit" class="button primary">Run mandatory preview</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

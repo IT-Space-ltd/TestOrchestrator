@@ -33,6 +33,14 @@ class TMCopyRun(db.Model):
                            default=utcnow)
     started_at = db.Column(db.DateTime(timezone=True), nullable=True)
     finished_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    # CPY-23/53: queued background execution metadata. ``payload_json``
+    # stores only the confirmed selection and options (never secrets); the
+    # worker rebuilds the dry-run plan before the atomic execution.
+    payload_json = db.Column(db.Text, nullable=False, default="")
+    progress_total = db.Column(db.Integer, nullable=False, default=0)
+    progress_done = db.Column(db.Integer, nullable=False, default=0)
+    progress_message = db.Column(db.String(255), nullable=False, default="")
+    cancel_requested = db.Column(db.Boolean, nullable=False, default=False)
 
     items = db.relationship(
         "TMCopyItem", backref="copy_run", cascade="all, delete-orphan",
@@ -49,6 +57,13 @@ class TMCopyRun(db.Model):
         import json
         try:
             return json.loads(self.options_json or "{}")
+        except (TypeError, ValueError):
+            return {}
+
+    def payload(self) -> dict:
+        import json
+        try:
+            return json.loads(self.payload_json or "{}")
         except (TypeError, ValueError):
             return {}
 

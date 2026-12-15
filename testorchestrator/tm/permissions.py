@@ -37,6 +37,11 @@ MATRIX = {
     "import_export": {"admin", "test_manager"},
     "links.manage": {"admin", "test_manager"},
     "api.tokens": {"admin", "test_manager", "test_designer", "tester"},
+    # Delta section 4 copy-operation rows. Designers/testers may cancel
+    # only their own jobs; that ownership exception is enforced by the
+    # cancel route rather than encoded as a broad capability here.
+    "copy.history": {"admin", "test_manager", "test_designer"},
+    "copy.cancel": {"admin", "test_manager"},
 }
 
 

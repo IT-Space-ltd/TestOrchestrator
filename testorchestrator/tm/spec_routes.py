@@ -185,6 +185,7 @@ def spec_tree(project_id):
         importances=list(TMImportance),
         editable=_editable(project),
         copy_available=can_any_active_project(current_user, "spec.edit"),
+        copy_history_available=can(current_user, project, "copy.history"),
         suite_attachment_map=suite_attachment_map,
         suite_origin_map={row["suite"].id: origin_reference_text(row["suite"])
                           for row in tree},

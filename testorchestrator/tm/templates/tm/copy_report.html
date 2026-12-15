@@ -4,16 +4,32 @@
 <p><a class="button ghost sm" href="{{ url_for('tm.copy_runs', project_id=project.id) }}">← Copy reports</a></p>
 <div class="page-head">
   <h1>6. Copy report</h1>
-  <a class="btn btn-secondary" href="{{ url_for('tm.copy_report_csv', project_id=project.id, run_id=run.id) }}">Download CSV</a>
+  <a class="button secondary sm" href="{{ url_for('tm.copy_report_csv', project_id=project.id, run_id=run.id) }}">Download CSV</a>
 </div>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
 <dl class="about-facts">
-  <dt>Status</dt><dd><span class="badge">{{ run.status }}</span></dd>
-  <dt>Source project</dt><dd class="mono">{{ run.source_project_id }}</dd>
-  <dt>Target project</dt><dd class="mono">{{ run.target_project_id }}</dd>
+  <dt>Status</dt><dd><span class="badge">{{ run.status }}</span>{% if run.cancel_requested %} <span class="muted">cancel requested</span>{% endif %}</dd>
+  <dt>Operation</dt><dd>{{ run.content_mode }}</dd>
+  <dt>Source project</dt><dd>{{ project_names.get(run.source_project_id, run.source_project_id) }}</dd>
+  <dt>Target project</dt><dd>{{ project_names.get(run.target_project_id, run.target_project_id) }}</dd>
   <dt>Copied by</dt><dd>{{ run.created_by }}</dd>
+  {% set live = live_progress.get(run.id) %}
+  <dt>Progress</dt><dd>{% if live and live.total %}{{ live.done }}/{{ live.total }} work items{% elif run.progress_total %}{{ run.progress_done }}/{{ run.progress_total }} work items{% else %}—{% endif %}{% if live and live.message %} — {{ live.message }}{% elif run.progress_message %} — {{ run.progress_message }}{% endif %}</dd>
   <dt>Started</dt><dd>{{ run.started_at | localtime if run.started_at else '—' }}</dd>
   <dt>Finished</dt><dd>{{ run.finished_at | localtime if run.finished_at else '—' }}</dd>
 </dl>
+{% if may_cancel %}
+<section class="card">
+  <h2>Cancel background copy</h2>
+  <p class="muted">Cancellation is atomic: a queued job never starts and a running job rolls back before commit, leaving no partial target objects.</p>
+  <form method="post" action="{{ url_for('tm.copy_run_cancel', project_id=project.id, run_id=run.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="button danger sm">Cancel copy job</button>
+  </form>
+</section>
+{% endif %}
 {% if run.error %}<p class="flash flash-error">{{ run.error }}</p>{% endif %}
 <section class="card">
   <h2>Counts</h2>

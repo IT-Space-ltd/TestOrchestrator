@@ -11,7 +11,8 @@ from .milestones import (milestone_chip_rows, milestone_rows,
 from .models import (TMBuild, TMBuildState, TMCaseKeyword, TMKeyword,
                      TMMilestone, TMPlan, TMPlanEntry, TMPlanPlatform,
                      TMPlanStatus, TMPlatform, TMSuite, TMTestCase)
-from .permissions import MATRIX, can, role_in_project
+from .permissions import (MATRIX, can, can_any_active_project,
+                         role_in_project)
 from .routes import _get_project_or_404
 
 
@@ -110,7 +111,9 @@ def plans(project_id):
                           "milestone_chip": chips.get(plan.id)})
     return render_template(
         "tm/plans.html", project=project, summaries=summaries,
-        editable=_editable(project, "plans.edit"))
+        editable=_editable(project, "plans.edit"),
+        copy_available=can_any_active_project(current_user, "plans.edit"),
+        copy_history_available=can(current_user, project, "copy.history"))
 
 
 @tm_bp.route("/projects/<project_id>/plans/new", methods=["GET", "POST"])
@@ -210,10 +213,12 @@ def plan_detail(project_id, plan_id):
     if milestone_build is not None and milestone_build.id not in active_ids:
         milestone_builds.append(milestone_build)
     from .attachment_routes import attachment_map, attachment_rows
+    from .models import origin_reference_text
     return render_template(
         "tm/plan_detail.html", project=project, plan=plan,
         entries=entries, progress=plan_progress(plan),
-        builds=build_rows,
+        builds=build_rows, plan_origin=origin_reference_text(plan),
+        copy_available=can_any_active_project(current_user, "plans.edit"),
         plan_attachments=attachment_rows(current_user, project,
                                          "plan", plan.id),
         build_attachment_map=attachment_map(

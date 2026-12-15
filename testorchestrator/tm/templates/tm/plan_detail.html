@@ -32,6 +32,7 @@
   {% if plan.planned_start %} · {{ plan.planned_start }}{% if plan.planned_end %} → {{ plan.planned_end }}{% endif %}{% endif %}
   {% if plan.platforms %} · platforms: {% for p in plan.platforms %}<span class="badge">{{ p.name }}</span> {% endfor %}{% endif %}
 </p>
+{% if plan_origin %}<p class="muted">{{ plan_origin }}</p>{% endif %}
 {% if plan.description %}<div class="rich-text">{{ plan.description | rich_text('plan', plan.id) }}</div>{% endif %}
 
 {% if editable or manager %}
@@ -57,16 +58,7 @@
   {% elif plan.status.value == 'archived' %}
   <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline-form" onsubmit="return confirm('Reopen this archived plan? This is audited.');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reopen"><button class="btn btn-secondary btn-sm">Reopen</button></form>
   {% endif %}
-  <details class="inline-details"><summary class="btn btn-secondary btn-sm">Copy plan</summary>
-    <form method="post" action="{{ url_for('tm.plan_copy', project_id=project.id, plan_id=plan.id) }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label><input type="radio" name="mode" value="cases" checked> cases only</label>
-      <label><input type="radio" name="mode" value="cases_builds"> cases and builds</label>
-      <label><input type="radio" name="mode" value="full"> cases, builds and assignments</label>
-      <button class="btn btn-secondary btn-sm">Copy</button>
-      <p class="muted">Results are never copied.</p>
-    </form>
-  </details>
+  {% if copy_available %}<a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_plan_wizard', project_id=project.id, plan_id=plan.id) }}">Copy plan to…</a>{% endif %}
   {% endif %}
 </p>
 {% endif %}

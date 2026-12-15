@@ -10,7 +10,7 @@
   <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.coverage', project_id=project.id) }}">Coverage</a>
   {% if copy_available %}<a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id) }}">Copy to…</a>
   <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_pull', project_id=project.id, kind='requirements') }}">Copy from another project…</a>{% endif %}
-  <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_runs', project_id=project.id) }}">Copy reports</a>
+  {% if copy_history_available %}<a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_runs', project_id=project.id) }}">Copy reports</a>{% endif %}
   {% if editable %}
   <a class="btn btn-primary btn-sm" href="{{ url_for('tm.req_new', project_id=project.id) }}">New requirement</a>
   <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_spec_new', project_id=project.id) }}">New specification</a>

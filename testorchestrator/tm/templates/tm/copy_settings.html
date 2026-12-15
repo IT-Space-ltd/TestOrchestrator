@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Copy settings · Test Management{% endblock %}
+{% block content %}
+<h1>Copy settings</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<section class="card">
+  <h2>Operation size and execution mode</h2>
+  <p class="muted">Operations larger than the background threshold use the existing worker queue with visible queued/running/completed progress and cancellation. Smaller operations run immediately in the request. Both modes use the same atomic transaction.</p>
+  <form method="post" class="field-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label for="background_threshold">Background threshold (objects)</label>
+      <input type="number" id="background_threshold" name="background_threshold" min="1" max="1000000" value="{{ background_threshold }}"></div>
+    <div class="field"><label for="max_objects">Maximum objects per operation</label>
+      <input type="number" id="max_objects" name="max_objects" min="1" max="1000000" value="{{ max_objects }}"></div>
+    <h2>Copy defaults</h2>
+    <div class="field"><label for="default_name_conflict">Default name-conflict rule</label>
+      <select id="default_name_conflict" name="default_name_conflict">
+        <option value="suffix"{% if default_name_conflict == 'suffix' %} selected{% endif %}>rename with suffix “(copy)”</option>
+        <option value="skip"{% if default_name_conflict == 'skip' %} selected{% endif %}>skip conflicting objects</option>
+        <option value="allow"{% if default_name_conflict == 'allow' %} selected{% endif %}>allow duplicate names</option>
+      </select></div>
+    <div class="field"><label for="default_reset_status">Cross-project status default</label>
+      <select id="default_reset_status" name="default_reset_status">
+        <option value="1"{% if default_reset_status %} selected{% endif %}>reset copied cases and requirements to Draft</option>
+        <option value="0"{% if not default_reset_status %} selected{% endif %}>keep source status by default</option>
+      </select></div>
+    <div class="form-actions"><button type="submit" class="button primary">Save copy settings</button></div>
+  </form>
+</section>
+{% endblock %}

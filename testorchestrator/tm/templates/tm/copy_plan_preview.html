@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block title %}Plan copy preview · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.copy_plan_wizard', project_id=project.id, plan_id=source_plan.id) }}">← Copy wizard</a></p>
+<div class="page-head">
+  <h1>4. Plan copy preview</h1>
+  <p class="muted">Mandatory dry run for <strong class="mono">{{ source_plan.identifier }}</strong> — {{ source_plan.name }}. Nothing has been copied yet.</p>
+</div>
+{% if errors %}
+<section class="card">
+  <h2>Validation errors</h2>
+  {% for error in errors %}<p class="flash flash-error">{{ error }}</p>{% endfor %}
+</section>
+{% endif %}
+<section class="card">
+  <h2>Target and operation size</h2>
+  <dl class="about-facts">
+    <dt>Target project</dt><dd>{{ target_project.name }} <span class="mono">({{ target_project.code }})</span></dd>
+    <dt>Content mode</dt><dd>{{ plan.content_mode }}</dd>
+    <dt>Objects in operation</dt><dd>{{ plan.object_count }}</dd>
+    <dt>Results/executions</dt><dd>never copied; copied entries start as Not run</dd>
+  </dl>
+  <table class="table">
+    <thead><tr><th>Object type</th><th>Copied</th><th>Reused</th><th>Skipped</th><th>Dropped</th><th>Total</th></tr></thead>
+    <tbody>
+    {% for object_type, row in plan.counts|dictsort %}
+    <tr><td>{{ object_type }}</td><td>{{ row.copied }}</td><td>{{ row.reused }}</td><td>{{ row.skipped }}</td><td>{{ row.dropped }}</td><td>{{ row.total }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">No object rows in this dry run.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>Plan shell</h2>
+  <table class="table">
+    <thead><tr><th>Source identifier</th><th>Target name</th><th>Outcome</th><th>Owner</th><th>Note</th></tr></thead>
+    <tbody><tr>
+      <td class="mono">{{ plan.plan_item.source_identifier }}</td>
+      <td>{{ plan.plan_item.name }}</td>
+      <td><span class="badge">{{ plan.plan_item.outcome }}</span></td>
+      <td>{{ plan.plan_item.owner }}</td>
+      <td>{{ plan.plan_item.note or '—' }}</td>
+    </tr></tbody>
+  </table>
+  {% if plan.plan_item.dependencies %}
+  <h3>Plan dependencies</h3>
+  <table class="table">
+    <thead><tr><th>Type</th><th>Source</th><th>Outcome</th><th>Note</th></tr></thead>
+    <tbody>{% for dep in plan.plan_item.dependencies %}<tr><td>{{ dep.type }}</td><td>{{ dep.source_identifier }}</td><td><span class="badge">{{ dep.outcome }}</span></td><td>{{ dep.note }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Platforms, milestones and build shells</h2>
+  <div class="dash-2col">
+    <div>
+      <h3>Platforms</h3>
+      <table class="table"><thead><tr><th>Name</th><th>Outcome</th><th>Note</th></tr></thead><tbody>
+      {% for item in plan.platform_items %}<tr><td>{{ item.source_identifier }}</td><td><span class="badge">{{ item.outcome }}</span></td><td>{{ item.note or '—' }}</td></tr>{% else %}<tr><td colspan="3" class="muted">No platforms linked.</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+    <div>
+      <h3>Milestones</h3>
+      <table class="table"><thead><tr><th>Name</th><th>Target date</th><th>Outcome</th><th>Note</th></tr></thead><tbody>
+      {% for item in plan.milestone_items %}<tr><td>{{ item.source_identifier }}</td><td>{{ item.target_date or '—' }}</td><td><span class="badge">{{ item.outcome }}</span></td><td>{{ item.note or '—' }}</td></tr>{% else %}<tr><td colspan="4" class="muted">No milestones.</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+  </div>
+  <h3>Build shells</h3>
+  <table class="table"><thead><tr><th>Name</th><th>Outcome</th><th>Note</th></tr></thead><tbody>
+  {% for item in plan.build_items %}<tr><td>{{ item.source_identifier }}</td><td><span class="badge">{{ item.outcome }}</span></td><td>{{ item.note or '—' }}</td></tr>{% else %}<tr><td colspan="3" class="muted">No builds.</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+
+{% if plan.case_plan %}
+<section class="card">
+  <h2>Copied specification objects</h2>
+  <p class="muted">Only cases pinned in the source plan are copied. Hierarchy recreation is limited to the ancestor suites needed for those cases.</p>
+  <table class="table">
+    <thead><tr><th>Type</th><th>Source identifier</th><th>Outcome</th><th>Note</th></tr></thead>
+    <tbody>
+    {% for item in plan.case_plan.suite_items %}
+      {% if not item.wrapper %}<tr><td>suite</td><td class="mono">{{ item.source_identifier }}</td><td><span class="badge">{{ item.outcome }}</span></td><td>{{ item.note or '—' }}</td></tr>{% endif %}
+    {% endfor %}
+    {% for item in plan.case_plan.case_items %}
+      <tr><td>test case</td><td class="mono">{{ item.source_identifier }}</td><td><span class="badge">{{ item.outcome }}</span></td><td>{{ item.note or '—' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Plan entries and pinned versions</h2>
+  <table class="table">
+    <thead><tr><th>Position</th><th>Source case</th><th>Pinned version</th><th>Urgency</th><th>Outcome</th><th>Mapping/note</th></tr></thead>
+    <tbody>
+    {% for item in plan.entry_items %}
+    <tr>
+      <td>{{ item.position }}</td>
+      <td class="mono">{{ item.source_identifier }}</td>
+      <td>{{ item.pinned_version_number }}</td>
+      <td>{{ item.urgency or '—' }}</td>
+      <td><span class="badge">{{ item.outcome }}</span></td>
+      <td>{% if item.target_case_id %}target case <span class="mono">{{ item.target_case_id }}</span>; {% endif %}{{ item.note or '—' }}</td>
+    </tr>
+    {% else %}<tr><td colspan="6" class="muted">The source plan has no case entries.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% set dropped_entries = plan.entry_items | selectattr('outcome', 'equalto', 'dropped') | list %}
+  {% if dropped_entries %}<p class="flash flash-info">{{ dropped_entries | length }} entr{{ 'y is' if dropped_entries | length == 1 else 'ies are' }} unmapped or invalid and will be dropped; every row above lists the reason.</p>{% endif %}
+</section>
+
+{% if plan.assignment_items %}
+<section class="card">
+  <h2>Assignments</h2>
+  <table class="table"><thead><tr><th>Assignee</th><th>Outcome</th><th>Note</th></tr></thead><tbody>
+  {% for item in plan.assignment_items %}<tr><td>{{ item.source_identifier }}</td><td><span class="badge">{{ item.outcome }}</span></td><td>{{ item.note or '—' }}</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>5. Confirm copy</h2>
+  {% if errors %}
+  <p class="muted">Correct the validation errors before confirmation.</p>
+  {% else %}
+  <p>Confirming starts the operation. If it is above the configured background threshold it is queued with visible progress and cancellation; otherwise it runs immediately in one atomic transaction.</p>
+  <form method="post" action="{{ url_for('tm.copy_plan_wizard', project_id=project.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="step" value="confirm">
+    <input type="hidden" name="plan_id" value="{{ source_plan.id }}">
+    {% for key, value in form_options.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">
+    {% endfor %}
+    <div class="form-actions"><button type="submit" class="button primary">Confirm copy</button></div>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

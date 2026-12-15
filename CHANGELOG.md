@@ -3,6 +3,83 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Copy engine phase 3: test-plan content modes, empty-shell builds,
+  milestones, copy history, background jobs and cancellation (delta 1 —
+  D1/D16 phase 3, CPY-20..24, CPY-43, CPY-48, CPY-50..53, CPY-80..87,
+  PLAN-05, REP-42).** Test plans can now be copied within the same project
+  or to another Active project through the same mandatory wizard sequence
+  used by specification and requirement copies: selection, target project
+  and location, options, dry-run preview, explicit confirmation and stored
+  result report. The plan list and plan detail page provide the push entry,
+  the target-side pull entry can preselect a target project, and target
+  choices remain limited to projects where the user has Test Manager
+  plan-create rights while source access stays read-only. The wizard offers
+  the three required content modes: **plan only** (attributes, custom-field
+  values, attachments, platforms and milestones without cases), **plan with
+  its test cases**, and **plan mapped to existing test cases**. New plans
+  always receive a fresh target identifier, Draft status and an origin
+  reference unless origin retention is disabled; origin provenance is shown
+  on the plan detail page. Results, executions, step results, execution
+  attachments, issue links and build comparisons are never copied, so every
+  copied entry starts as Not run.
+
+  Content mode b copies only the cases actually pinned in the source plan —
+  not whole source suites — into the target specification. The user chooses
+  between recreating just the required source suite chain beneath the chosen
+  target suite (the default) or placing all copied cases flat in that suite.
+  Latest-only copies contain the pinned source version as new version 1;
+  full-history copies retain source version numbers. In both modes the new
+  plan pins the version corresponding to the source-plan pin rather than the
+  latest case version, including when an earlier copy is reused. Cases carry
+  the phase-1/2 specification data, execution type and not-automatable
+  flags; no Test Orchestrator automation is started. Content mode c creates
+  no cases: entries are mapped to earlier copies identified by origin
+  reference, or optionally to one unambiguous exact-title target case, and
+  entries without a defensible case/version mapping are dropped and listed
+  in the preview and report. Obsolete plan cases and superseded pinned
+  case versions are allowed, visibly flagged, and can be excluded by option.
+
+  Plan-copy options cover entry execution order and urgency (both default
+  on), assignments (default off), empty-shell builds (default off),
+  platforms (default on) and milestones (default on) with an optional whole
+  day shift. Build shells copy only names, descriptions and release dates
+  and are recreated Open/Active. Platforms are matched by name, created by
+  default or dropped by option and are reported when the target project has
+  platforms disabled. Assignments are copied only when their entry and
+  build shell exist in the new plan and the assignee is a target-project
+  member with execution rights; otherwise they are dropped with precise
+  reasons. Copied plans keep planned dates, description, owner when the
+  owner is available in the target, valid enabled custom-field values and
+  independent plan attachments with Markdown references remapped. The
+  preview is built by the same planner consumed by execution, including
+  assignment/entry drop reasons and reused-case pinned-version validation.
+
+  Copy reports are now a copy-history view for each project, restricted
+  according to the delta permission matrix (Admin, Test Manager and Test
+  Designer; creators retain access to their own job reports). Queued,
+  running, completed, failed and cancelled operations show direction,
+  status, counts, options, mapping rows, CSV download and progress. The
+  additive `e9f0a1b2c3d4` migration extends copy runs with a durable
+  selection/options payload, progress fields and cancellation state.
+  Operations larger than the administrator-configured background threshold
+  (default 200 objects, bounded by the existing maximum-operation setting)
+  are queued on the existing worker loop rather than a new scheduler; the
+  worker atomically claims one job, rebuilds the dry-run plan from current
+  data, revalidates permissions and executes the normal single-transaction
+  copy. Progress is visible as work-item counts through an instance-local
+  sidecar while the atomic database transaction is still uncommitted, then
+  the durable row is marked completed. Queued jobs can be cancelled before
+  the worker claims them. Running jobs can be signalled by the creator or a
+  target-project manager through a database flag plus a marker file that remains
+  visible while SQLite is write-locked; cancellation is checked during item
+  copying and again before commit, rolls back every database object,
+  discards copied attachment bytes and leaves no partial result. Queued and
+  running cancellations and execution failures are written to the
+  operational log. REST API dry-run copying remains the later API slice
+  (T15), and automation-link copying remains constrained by the later
+  Orchestrator link bridge; execution type itself is copied and no automated
+  run is ever started.
+
 - **Copy engine phase 2: cross-project suites/cases and requirement copying
   with dependency matching (delta 1 — D1 phase 2, CPY-01, CPY-10/11,
   CPY-20..22, CPY-30..42, CPY-44..46, CPY-48, CPY-50..52, CPY-54,

@@ -746,6 +746,7 @@ def build_requirement_copy_plan(user, source_project, target_project,
                 "'copy valid items, skip the rest' or adjust the copy options.")
 
     plan["counts"] = _summarize_requirement_plan(plan)
+    plan["object_count"] = selected_count
     return plan
 
 
@@ -1010,7 +1011,7 @@ def _execute_coverage_items(plan, run, requirement_map, case_map):
                           outcome, note)
 
 
-def execute_requirement_copy(plan) -> TMCopyRun:
+def execute_requirement_copy(plan, existing_run=None, cancel_checker=None) -> TMCopyRun:
     """Execute a confirmed requirement dry-run plan atomically."""
     if plan.get("errors"):
         raise CopyValidationError("; ".join(plan["errors"]))
@@ -1025,4 +1026,6 @@ def execute_requirement_copy(plan) -> TMCopyRun:
         _execute_relation_items(plan, run, maps["requirements"])
         _execute_coverage_items(plan, run, maps["requirements"], case_map)
 
-    return _execute_atomic_copy(plan, "requirements", worker)
+    return _execute_atomic_copy(
+        plan, "requirements", worker, existing_run=existing_run,
+        cancel_checker=cancel_checker)

@@ -2,14 +2,27 @@
 {% block title %}Copy reports · {{ project.name }}{% endblock %}
 {% block content %}
 <p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
-<div class="page-head"><h1>Copy reports</h1></div>
+<div class="page-head">
+  <h1>Copy history and reports</h1>
+  <p class="muted">Every confirmed copy involving this project is retained here, including queued and running background jobs.</p>
+</div>
 <section class="card">
 <table class="table">
-  <thead><tr><th>When</th><th>Status</th><th>Mode</th><th>User</th><th>Items</th><th>Report</th></tr></thead>
+  <thead><tr><th>When</th><th>Status</th><th>Operation</th><th>Direction</th><th>Progress</th><th>User</th><th>Items</th><th>Report</th></tr></thead>
   <tbody>
   {% for run in rows %}
-  <tr><td>{{ run.created_at | localtime }}</td><td><span class="badge">{{ run.status }}</span></td><td>{{ run.content_mode }}</td><td>{{ run.created_by }}</td><td>{{ run.items | length }}</td><td><a href="{{ url_for('tm.copy_report', project_id=project.id, run_id=run.id) }}">Open</a></td></tr>
-  {% else %}<tr><td colspan="6" class="muted">No copy operations yet.</td></tr>
+  <tr>
+    <td>{{ run.created_at | localtime }}</td>
+    <td><span class="badge">{{ run.status }}</span>{% if run.cancel_requested %}<br><span class="muted">cancel requested</span>{% endif %}</td>
+    <td>{{ run.content_mode }}</td>
+    <td class="muted">{{ project_names.get(run.source_project_id, run.source_project_id) }} → {{ project_names.get(run.target_project_id, run.target_project_id) }}</td>
+    {% set live = live_progress.get(run.id) %}
+    <td>{% if live and live.total %}{{ live.done }}/{{ live.total }} work items{% elif run.progress_total %}{{ run.progress_done }}/{{ run.progress_total }} work items{% else %}—{% endif %}{% if live and live.message %}<br><span class="muted">{{ live.message }}</span>{% elif run.progress_message %}<br><span class="muted">{{ run.progress_message }}</span>{% endif %}</td>
+    <td>{{ run.created_by }}</td>
+    <td>{{ run.items | length }}</td>
+    <td><a class="button ghost sm" href="{{ url_for('tm.copy_report', project_id=project.id, run_id=run.id) }}">Open</a></td>
+  </tr>
+  {% else %}<tr><td colspan="8" class="muted">No copy operations yet.</td></tr>
   {% endfor %}
   </tbody>
 </table>

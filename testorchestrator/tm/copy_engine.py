@@ -24,6 +24,7 @@ from .attachment_models import (AttachmentValidationError, TMAttachment,
                                 type_is_allowed)
 from .cf_routes import validate_value
 from .copy_models import TMCopyItem, TMCopyRun
+from .copy_progress import clear_copy_progress, write_copy_progress
 from .permissions import can
 from .models import (TMCaseKeyword, TMCustomField, TMCustomFieldProject,
                      TMCustomFieldValue, TMKeyword, TMMainStatus,
@@ -38,6 +39,10 @@ class CopyValidationError(ValueError):
 
 class CopyExecutionError(RuntimeError):
     """Atomic copy execution failure after rollback."""
+
+
+class CopyCancelled(RuntimeError):
+    """Cancellation requested before the atomic transaction committed."""
 
 
 @dataclass
@@ -415,10 +420,15 @@ def _coverage_dependencies(case, target_project, match_by_title: bool) -> list[d
     return deps
 
 
-def _copied_versions(case, version_mode: str):
+def _copied_versions(case, version_mode: str, pinned_version_number=None):
     versions = sorted(case.versions, key=lambda row: row.version)
     if version_mode == "full":
         return versions
+    if pinned_version_number is not None:
+        pinned = [row for row in versions
+                  if row.version == pinned_version_number]
+        if pinned:
+            return pinned
     current = case.version_row()
     if current is not None:
         return [current]
@@ -426,7 +436,7 @@ def _copied_versions(case, version_mode: str):
 
 
 def _case_dependencies(case, target_project, options: NormalizedCopyOptions,
-                       keyword_state: dict) -> list[dict]:
+                       keyword_state: dict, pinned_version_number=None) -> list[dict]:
     deps = []
     deps.extend(_attachment_dependencies(
         "case", case.id, options.copy_attachments))
@@ -436,7 +446,8 @@ def _case_dependencies(case, target_project, options: NormalizedCopyOptions,
         case, target_project, options.keyword_missing, keyword_state))
     deps.extend(_coverage_dependencies(
         case, target_project, options.match_links_by_title))
-    for version in _copied_versions(case, options.version_mode):
+    for version in _copied_versions(case, options.version_mode,
+                                    pinned_version_number):
         for step in version.steps:
             deps.extend(_attachment_dependencies(
                 "step", step.id, options.copy_attachments,
@@ -463,7 +474,9 @@ def _summarize_plan(plan) -> dict:
 
 def build_spec_copy_plan(user, source_project, target_project,
                          suite_ids: Iterable[str], case_ids: Iterable[str],
-                         raw_options: dict | None) -> dict:
+                         raw_options: dict | None,
+                         preserve_case_hierarchy: bool = False,
+                         pinned_versions: dict | None = None) -> dict:
     """Build the mandatory dry-run plan without changing any source/target
     object. The same plan object shape is consumed by execution."""
     options = normalize_options(raw_options, source_project.id == target_project.id)
@@ -655,6 +668,39 @@ def build_spec_copy_plan(user, source_project, target_project,
             ordered_case_ids.append(cid)
     ordered_case_ids = list(dict.fromkeys(ordered_case_ids))
 
+    if preserve_case_hierarchy:
+        # Plan-copy mode b copies only the cases pinned in the plan, but may
+        # still recreate their original suite chain beneath the chosen target
+        # location.  Reuse suite_actions across cases so shared ancestors are
+        # planned exactly once and parent items always precede children.
+        def source_chain(suite):
+            chain = []
+            seen = set()
+            current = suite
+            while current is not None and current.id not in seen:
+                chain.append(current)
+                seen.add(current.id)
+                current = suite_by_id.get(current.parent_id)
+            return list(reversed(chain))
+
+        for cid in ordered_case_ids:
+            case = case_by_id[cid]
+            if not case.suite_id or case.suite_id not in suite_by_id:
+                continue
+            parent_key = initial_for_selection
+            inherited_skip = False
+            for suite in source_chain(suite_by_id[case.suite_id]):
+                if suite.id in suite_actions:
+                    outcome, target_key = suite_actions[suite.id]
+                else:
+                    item = plan_selected_suite(
+                        suite, parent_key, inherited_skip)
+                    outcome, target_key = suite_actions[suite.id]
+                if outcome == "skipped":
+                    inherited_skip = True
+                elif target_key is not None:
+                    parent_key = target_key
+
     selected_object_count = len([i for i in plan["suite_items"] if not i.get("wrapper")]) + len(ordered_case_ids)
     if selected_object_count > _copy_max_objects():
         plan["errors"].append(
@@ -684,7 +730,12 @@ def build_spec_copy_plan(user, source_project, target_project,
             outcome, note = "skipped", "already copied from this source object"
         elif existing is not None:
             note = "copied before; copy-again option selected"
-        version = case.version_row()
+        pinned_version_number = (pinned_versions or {}).get(cid)
+        pinned_row = None
+        if pinned_version_number is not None:
+            pinned_row = next((row for row in case.versions
+                               if row.version == pinned_version_number), None)
+        version = pinned_row or case.version_row()
         title = version.title if version else case.identifier
         item_name = title
         if outcome == "copied":
@@ -702,11 +753,12 @@ def build_spec_copy_plan(user, source_project, target_project,
             "existing_target_id": existing.id if existing else "",
             "existing_target_identifier": existing.identifier if existing else "",
             "title": item_name if outcome == "copied" else title,
-            "dependencies": [],
+            "dependencies": [], "pinned_version_number": pinned_version_number,
         }
         if outcome == "copied":
             item["dependencies"] = _case_dependencies(
-                case, target_project, options, keyword_state)
+                case, target_project, options, keyword_state,
+                pinned_version_number=pinned_version_number)
         plan["case_items"].append(item)
 
     if options.invalid_policy == "atomic":
@@ -718,12 +770,19 @@ def build_spec_copy_plan(user, source_project, target_project,
                 "'copy valid items, skip the rest' or adjust the copy options.")
 
     plan["counts"] = _summarize_plan(plan)
+    plan["object_count"] = selected_object_count
     return plan
 
 
 def _append_copy_item(run, object_type, source_identifier, source_object_id,
                       new_identifier, new_object_id, outcome, note):
-    position = len(run.items)
+    # The relationship collection is loaded once and does not track rows
+    # created only by foreign key, so keep an execution-local counter; report
+    # ordering otherwise collapses to position zero for every row.
+    position = getattr(run, "_copy_item_position", None)
+    if position is None:
+        position = len(run.items)
+    run._copy_item_position = position + 1
     row = TMCopyItem(
         copy_run_id=run.id, position=position, object_type=object_type,
         source_identifier=(source_identifier or "")[:64],
@@ -732,9 +791,14 @@ def _append_copy_item(run, object_type, source_identifier, source_object_id,
         new_object_id=new_object_id or "", outcome=outcome,
         note=note or "")
     db.session.add(row)
-    # ``run.items`` is not reliably refreshed while rows are pending, so track
-    # positions explicitly on the instance as well.
     run.items.append(row)
+    done = position + 1
+    run.progress_done = done
+    if run.id and (done == 1 or done % 10 == 0):
+        write_copy_progress(run.id, done, int(run.progress_total or 0))
+    checker = getattr(run, "_copy_cancel_checker", None)
+    if checker is not None and done % 10 == 0 and checker():
+        raise CopyCancelled("copy cancellation requested")
     return row
 
 
@@ -879,8 +943,9 @@ def _resolve_parent_suite_id(parent_key, created_suite_keys):
 
 def _copy_versions(source_case, new_case, user, options, run, target_project,
                    written_files, keyword_map, case_attachment_map,
-                   title_override=""):
-    versions = _copied_versions(source_case, options.version_mode)
+                   title_override="", pinned_version_number=None):
+    versions = _copied_versions(source_case, options.version_mode,
+                                pinned_version_number)
     full = options.version_mode == "full"
     for copied_index, source_version in enumerate(versions):
         number = source_version.version if full else 1
@@ -999,8 +1064,12 @@ def _execute_spec_copy_items(plan, run, written_files):
             db.session.flush()
             case_map[source.id] = case
             if options.keep_origin:
+                origin_version = (source.current_version
+                                  if options.version_mode == "full"
+                                  else (item.get("pinned_version_number")
+                                        or source.current_version))
                 _set_origin(case, source_project, source.identifier,
-                            source.current_version, user, run)
+                            origin_version, user, run)
             # Dependency rows are carried on the transient ORM object for
             # step-version copying; it is never persisted as a column.
             case._copy_dependencies = item["dependencies"]
@@ -1015,7 +1084,8 @@ def _execute_spec_copy_items(plan, run, written_files):
             _copy_versions(
                 source, case, user, options, run, target_project,
                 written_files, keyword_map, case_attachment_map,
-                title_override=item["title"])
+                title_override=item["title"],
+                pinned_version_number=item.get("pinned_version_number"))
             non_attachment_deps = [
                 dep for dep in item["dependencies"]
                 if dep["type"] != "attachment"]
@@ -1063,45 +1133,111 @@ def _discard_written_files(written_files):
             pass
 
 
-def _execute_atomic_copy(plan, content_mode: str, worker) -> TMCopyRun:
+def _execute_atomic_copy(plan, content_mode: str, worker,
+                         existing_run=None, cancel_checker=None) -> TMCopyRun:
     """Run one confirmed plan in a single database transaction. Attachment
     bytes written before a failure are removed because database rollback
-    cannot undo filesystem storage."""
+    cannot undo filesystem storage. Background callers pass their already
+    durable queued run as ``existing_run``; cancellation is checked before
+    the final commit so a cancelled job also leaves no partial result."""
     if plan.get("errors"):
         raise CopyValidationError("; ".join(plan["errors"]))
     source_project = plan["source_project"]
     target_project = plan["target_project"]
     user = plan["user"]
     now = utcnow()
-    run = TMCopyRun(
-        source_project_id=source_project.id,
-        target_project_id=target_project.id,
-        content_mode=content_mode,
-        options_json=json.dumps(plan["options"], sort_keys=True),
-        status="running", created_by=user.username,
-        created_by_id=getattr(user, "id", None), started_at=now)
+    if existing_run is not None:
+        run = db.session.get(TMCopyRun, existing_run.id)
+        if run is None:
+            raise CopyExecutionError("queued copy run no longer exists")
+        run.content_mode = content_mode
+        run.options_json = json.dumps(plan["options"], sort_keys=True)
+        run.status = "running"
+        run.error = ""
+        run.started_at = run.started_at or now
+        run.progress_message = "running atomic copy"
+    else:
+        run = TMCopyRun(
+            source_project_id=source_project.id,
+            target_project_id=target_project.id,
+            content_mode=content_mode,
+            options_json=json.dumps(plan["options"], sort_keys=True),
+            status="running", created_by=user.username,
+            created_by_id=getattr(user, "id", None), started_at=now,
+            progress_message="running atomic copy")
+    # These fields are inexpensive idempotent writes; setting them on both
+    # immediate and worker-claimed rows keeps the report shape consistent.
+    run.source_project_id = source_project.id
+    run.target_project_id = target_project.id
+    run.created_by = run.created_by or user.username
+    run.created_by_id = run.created_by_id or getattr(user, "id", None)
+    if not run.progress_total:
+        run.progress_total = sum(int(row.get("total", 0) or 0)
+                                 for row in (plan.get("counts") or {}).values())
+    run._copy_cancel_checker = cancel_checker
     db.session.add(run)
     written_files: list[str] = []
     try:
         db.session.flush()
         worker(run, written_files)
+        if cancel_checker is not None and cancel_checker():
+            raise CopyCancelled("copy cancellation requested")
         _store_run_counts(run)
         run.status = "completed"
+        run.progress_done = run.progress_total or run.progress_done
+        run.progress_message = "completed"
         run.finished_at = utcnow()
         db.session.commit()
+        clear_copy_progress(run.id)
+    except CopyCancelled as exc:
+        written_paths = list(written_files)
+        db.session.rollback()
+        _discard_written_files(written_paths)
+        clear_copy_progress(run.id)
+        cancelled = (db.session.get(TMCopyRun, run.id)
+                     if existing_run is not None else None)
+        if cancelled is not None:
+            cancelled.status = "cancelled"
+            cancelled.cancel_requested = True
+            cancelled.error = ""
+            cancelled.progress_message = "cancelled before commit; no partial result"
+            cancelled.finished_at = utcnow()
+            db.session.commit()
+            emit_operational(
+                "tm.copy", "copy cancelled before commit; no partial result",
+                severity="warning", category="system",
+                project_id=target_project.id)
+            record_audit(user.username, "tm.copy.cancelled",
+                         f"{source_project.code}->{target_project.code}: no partial result")
+            return cancelled
+        emit_operational(
+            "tm.copy", "copy cancelled before commit; no partial result",
+            severity="warning", category="system",
+            project_id=target_project.id)
+        raise CopyExecutionError(str(exc)) from exc
     except Exception as exc:
         written_paths = list(written_files)
         db.session.rollback()
         _discard_written_files(written_paths)
-        failure = TMCopyRun(
-            source_project_id=source_project.id,
-            target_project_id=target_project.id,
-            content_mode=content_mode,
-            options_json=json.dumps(plan["options"], sort_keys=True),
-            status="failed", error=str(exc)[:4000], created_by=user.username,
-            created_by_id=getattr(user, "id", None), started_at=now,
-            finished_at=utcnow())
-        db.session.add(failure)
+        clear_copy_progress(run.id)
+        failure = (db.session.get(TMCopyRun, run.id)
+                   if existing_run is not None else None)
+        if failure is None:
+            failure = TMCopyRun(
+                source_project_id=source_project.id,
+                target_project_id=target_project.id,
+                content_mode=content_mode,
+                options_json=json.dumps(plan["options"], sort_keys=True),
+                created_by=user.username,
+                created_by_id=getattr(user, "id", None), started_at=now)
+            db.session.add(failure)
+        failure.content_mode = content_mode
+        failure.options_json = json.dumps(plan["options"], sort_keys=True)
+        failure.status = "failed"
+        failure.error = str(exc)[:4000]
+        failure.progress_message = "failed; transaction rolled back"
+        failure.started_at = failure.started_at or now
+        failure.finished_at = utcnow()
         db.session.commit()
         emit_operational(
             "tm.copy", f"copy failed atomically: {exc}", severity="error",
@@ -1123,10 +1259,11 @@ def _execute_atomic_copy(plan, content_mode: str, worker) -> TMCopyRun:
                      f"target {detail}")
     return run
 
-
-def execute_spec_copy(plan) -> TMCopyRun:
+def execute_spec_copy(plan, existing_run=None, cancel_checker=None) -> TMCopyRun:
     """Execute a confirmed specification dry-run plan atomically."""
     def worker(run, written_files):
         _execute_spec_copy_items(plan, run, written_files)
 
-    return _execute_atomic_copy(plan, "specification", worker)
+    return _execute_atomic_copy(
+        plan, "specification", worker, existing_run=existing_run,
+        cancel_checker=cancel_checker)

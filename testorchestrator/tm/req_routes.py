@@ -145,6 +145,7 @@ def req_tree(project_id):
         versions=versions, links=links, editable=_editable(project),
         copy_available=can_any_active_project(
             current_user, "requirements.manage"),
+        copy_history_available=can(current_user, project, "copy.history"),
         stats=stats, group_origins=group_origins,
         relation_types=list(TMRequirementRelationType))
 
