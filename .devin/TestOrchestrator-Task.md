@@ -1,0 +1,117 @@
+# TestOrchestrator 2.9.0 — autonomous task queue
+
+Sequential remaining-work queue for the Test Management module (main spec
+`docs/tm/TestManagement_Functional_Specification.md`, delta
+`docs/tm/TestManagement_Specification_Delta_1.md`). One row per run; rows
+mutate only through `.devin/taskfile.sh`. Branch: `feature/2.9.0`.
+
+Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-manual
+
+| ID | Task | Status | Attempts | Notes |
+|---|---|---|---|---|
+| T01 | Finish delta D2 milestones on test plans (CRUD, goals, MIL-04 states, plan display, tests) | in_progress | 0 | Migration + model state helper already exist uncommitted in the tree — continue that interrupted work, do not restart |
+| T02 | Delta D6 test environment inventory (items CRUD per project, execution reference, audits) | pending | 0 | |
+| T03 | Delta D8 requirement specifications restructure (specs contain groups+requirements, REQ-11 relations, REQ-12 revisioned coverage links) | pending | 0 | Model change — do before copy engine |
+| T04 | Delta D9 remainder + main-spec attachments baseline §7.12 (ATT-01 suite attachments, upload/download, type/size sniffing, retention) | pending | 0 | Prerequisite for copy engine and D19 |
+| T05 | Delta D10 execution view additions (filters, counters, latest result display, printing) | pending | 0 | |
+| T06 | Delta D15 markdown-with-preview rich text editing for text areas | pending | 0 | Decision already made: markdown + preview |
+| T07 | Delta D16/D1 phase 1: copy engine core (wizard, preview, origin refs, CPY-30..54) with within-project suite/case copy | pending | 0 | |
+| T08 | Delta D1 phase 2: cross-project copy of suites/cases/requirements with dependency matching (CPY-40..48, CPY-60..75) | pending | 0 | |
+| T09 | Delta D1 phase 3: test plan copy modes a/b/c (CPY-80..87), copy reports, copy history, background jobs above threshold | pending | 0 | |
+| T10 | Delta D11 reports additions (REP-30..35, REP-38 milestone report) | pending | 0 | |
+| T11 | Delta D12 document generation + REP-20 output formats (HTML/PDF-print/CSV/Excel/Word, header/footer, confidentiality) | pending | 0 | INF-04 pinning justification required for new packages |
+| T12 | Main spec §8 link bridge phase 1: TM↔TO project links (LNK-10/14), object links, link health view | pending | 0 | Keystone integration |
+| T13 | Main spec §8 link bridge phase 2: automated result intake with precedence settings, REP-12/13 automation coverage + release readiness | pending | 0 | |
+| T14 | Delta D19 attachment storage destinations (local default + S3-compatible, STO-02.., migration job with checksums, health panel) | pending | 0 | Depends on T04 |
+| T15 | Main spec §7.17 REST API (API-02 tokens, CRUD for core objects, dry-run copy per CPY-13) | pending | 0 | |
+| T16 | Main spec §7.13 issue tracker integration (link/create on failed/blocked results, REP-37) | pending | 0 | |
+| T17 | Delta D20 phase 1: UIX-23 template lint acceptance tests (no missing CSS classes, no inline handlers) + fix violations | pending | 0 | Add lint early so violations cannot accumulate |
+| T18 | Delta D20 phase 2: unified project header/tab bar across all project pages, keyboard-operable execution screen (UIX-10, EXE-10) | pending | 0 | |
+| T19 | Delta D20 phase 3: two-pane specification tree with counts, copy wizard UI, project dashboard with milestone chips (MIL-06) | pending | 0 | |
+| T20 | SRC-03 completion: custom-field-value and origin-reference search criteria, saved filters storing all criteria, CF-07 filters in tree/plans/reports | pending | 0 | |
+| T21 | REP-41 home page widgets + REP-36 charts using existing chart assets | pending | 0 | |
+| T22 | Final delta acceptance pass: verify §6.2 acceptance criteria 1-31, fix gaps, update manuals + changelog for 2.9.0 | pending | 0 | Release gate |
+
+## Task details
+
+### T01 — Finish delta D2 milestones
+
+Spec: delta section 3.1 (MIL-01..06). Already in the working tree,
+uncommitted: migration `e6f7a8b9c0d1_tm_d2_milestones.py` and the
+`TMMilestone` model plus `milestone_state()` helper in
+`testorchestrator/tm/models.py`. Continue from there:
+
+1. CRUD routes in plan_routes.py: create/edit/delete milestones on a plan,
+   Test Manager and above only, audited (MIL-05).
+2. Completion computation: per goal scope (overall + per priority class
+   when prioritization is on), count entries completed per the milestone's
+   goal basis (executed = any result other than not run; passed) against
+   the selected build's effective results.
+3. Display milestones with computed states (Reached / On track / At risk /
+   Missed) and the numbers behind them on the plan detail page (MIL-04/06)
+   including goal inputs adapted to the prioritization option (one overall
+   goal when off, per-level goals when on — MIL-02).
+4. Validation: percentages 0-100, target date ISO, name required.
+5. Focused tests in tests/test_tm_delta_milestones.py covering the four
+   states with controlled dates, CRUD permissions, and audit entries.
+6. CHANGELOG.md 2.9.0 entry + tracker update.
+
+### T02 — delta D6 inventory
+
+Spec: delta section 3.5. InventoryItem per project (name, address,
+purpose, hardware, notes, owner, active flag), CRUD restricted to Admin/
+Test Manager per matrix, audited, project option opt_inventory gates the
+area (already exists), executions may reference an inventory item
+(optional column, selectable in the run panel), inventory shown in the
+execution history. Tests + changelog.
+
+### T03 — delta D8 requirement specifications
+
+Spec: delta section 3.7. RequirementSpecification entity containing
+groups and requirements; requirement status rules; REQ-11 typed relations
+between requirements; REQ-12 coverage links store the requirement
+revision at link time. Migrate existing data: create one default
+specification per project holding existing content. Update req tree UI,
+coverage computation, generation (REQ-07), and copy-relevant structure.
+Tests + changelog.
+
+### T04 — attachments baseline
+
+Main spec section 7.12 + delta ATT-01: attachments on cases, steps,
+requirements, plans, builds, executions AND suites. Local storage under
+the instance dir, upload/download/delete with permission checks, type
+sniffing (magic bytes, not just extension), size limits, audit. Attachment
+list rendering on object pages. Retention: attachments of deleted objects
+are kept while executions reference them. Tests + changelog.
+
+### T05 — delta D10 execution view additions
+
+Spec: delta section 3.9. Additional filters (assignee, priority), per-
+status counters in the header, latest-result-per-case display across
+builds, print layout for the execution view. Tests + changelog.
+
+### T06 — delta D15 markdown with preview
+
+Markdown editing with preview for rich text fields (summary,
+preconditions, postconditions, steps display, descriptions). Safe subset
+rendering server-side or small vendored renderer; no raw HTML injection
+(SEC-02). Tests + changelog.
+
+### T07..T09 — delta D1 copy engine
+
+Spec: delta section 2 (CPY-01..87). Read the full section before starting
+each phase. Phase 1 (T07): engine core — wizard states, dry-run preview,
+origin references, atomicity, already-copied detection, copy report
+storage, within-project suite/case copy replacing the old duplicate.
+Phase 2 (T08): cross-project with dependency matching for keywords,
+platforms, custom fields, users; requirement copy incl. relations and the
+copy-covering-cases option. Phase 3 (T09): plan copy content modes a/b/c,
+empty-shell builds, milestones with optional date shift, copy history
+view, background job execution above the configurable threshold with
+cancel. Tests per acceptance criteria 1-11 of the delta section 6.2.
+
+### T10..T22
+
+Implement per the referenced delta/main-spec sections. Read the spec text
+before implementation; do not improvise beyond it. Each row: focused
+tests, additive migrations, changelog entry, tracker update.
