@@ -177,6 +177,20 @@
   automation coverage and release readiness arrive with requirements
   and the link bridge.
 
+- **Import and export (spec §7.15, core):** CSV export of a project's
+  test cases (suite-filterable) with identifiers, suites, steps and
+  metadata — doubling as the downloadable spreadsheet template
+  (IMP-01/08). CSV import follows the product's result-import pattern:
+  upload → preview showing exactly what will be created, updated or
+  skipped plus row errors → explicit confirm (IMP-02). Duplicates
+  policy per run: create new, update existing by identifier (creating
+  a new immutable version, VER-compliant) or skip existing (IMP-03).
+  Import is atomic per run — any failure rolls everything back
+  (IMP-04). The generic-column format keeps the product vendor-neutral
+  (IMP-09). The versioned JSON/XML exchange format, results migration
+  with source labelling (IMP-06) and background jobs for large imports
+  (IMP-05) land in a later phase.
+
 ## [2.8.2] — 2026-12-11
 
 ### Changed

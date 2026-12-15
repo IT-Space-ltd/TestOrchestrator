@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Import cases · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.spec_tree', project_id=project.id) }}">← Specification</a></p>
+<h1>Import test cases — {{ project.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<section class="card">
+  <h2>CSV format</h2>
+  <p class="muted">Columns: <code>{{ columns }}</code>. {{ template_note }}
+    Data from other test-management tools is imported through this generic
+    format — map the tool's export columns accordingly (IMP-09).</p>
+  <p><a class="btn btn-secondary btn-sm" href="{{ url_for('tm.export_cases', project_id=project.id) }}">Download current cases as a template</a></p>
+</section>
+<form method="post" enctype="multipart/form-data" class="form-grid" style="max-width: 40rem">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="stage" value="preview">
+  <div class="field"><label for="csvfile">CSV file</label><input type="file" id="csvfile" name="csvfile" accept=".csv,text/csv" required></div>
+  <div class="field"><label for="policy">When a row's identifier already exists</label>
+    <select id="policy" name="policy">
+      <option value="create">create new (identifier reassigned)</option>
+      <option value="update">update existing — creates a new version</option>
+      <option value="skip">skip existing</option>
+    </select></div>
+  <div class="form-actions"><button type="submit" class="btn btn-primary">Preview import</button></div>
+</form>
+{% endblock %}

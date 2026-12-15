@@ -4,6 +4,7 @@
 <p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
 <div class="page-head">
   <h1>Test Specification</h1>
+<p class="muted"><a href="{{ url_for('tm.import_cases', project_id=project.id) }}">Import CSV</a> · <a href="{{ url_for('tm.export_cases', project_id=project.id) }}">Export CSV</a></p>
   {% if editable %}
   <a class="btn btn-primary" href="{{ url_for('tm.case_new', project_id=project.id) }}">New test case</a>
   {% endif %}
