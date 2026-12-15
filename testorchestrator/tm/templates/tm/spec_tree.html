@@ -71,6 +71,8 @@
               <option value="{{ other.suite.id }}"{% if row.suite.parent_id == other.suite.id %} selected{% endif %}>{{ "—" * other.depth }} {{ other.suite.name }}</option>
               {% endif %}{% endfor %}
             </select></div>
+          <div class="field"><label>Description</label><textarea name="description" rows="1">{{ row.suite.description }}</textarea></div>
+          <div class="field"><label>Details</label><textarea name="details" rows="3">{{ row.suite.details }}</textarea></div>
           <div class="form-actions"><button type="submit" class="btn btn-secondary btn-sm">Save suite</button></div>
         </form>
         <form method="post" action="{{ url_for('tm.suite_delete', project_id=project.id, suite_id=row.suite.id) }}"
@@ -82,6 +84,8 @@
       </details>
       {% endif %}
     </div>
+    {% if row.suite.description %}<p class="muted">{{ row.suite.description }}</p>{% endif %}
+    {% if row.suite.details %}<p>{{ row.suite.details }}</p>{% endif %}
     {% if shown_cases %}
     <table class="table">
       <thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Type</th><th>Importance</th><th>v</th></tr></thead>

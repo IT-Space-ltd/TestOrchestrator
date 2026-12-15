@@ -5,9 +5,34 @@
 <form method="get" class="filter-bar">
   <div class="field"><label for="q">Identifier, title or text</label>
     <input type="search" id="q" name="q" value="{{ q }}" autofocus></div>
+  <div class="field"><label for="status">Status</label>
+    <select id="status" name="status"><option value="">— any —</option>
+      {% for s in ['draft', 'ready_for_review', 'in_review', 'rework', 'approved', 'obsolete', 'future'] %}
+      <option value="{{ s }}"{% if crit.status == s %} selected{% endif %}>{{ s.replace('_', ' ') }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="importance">Importance</label>
+    <select id="importance" name="importance"><option value="">— any —</option>
+      {% for s in ['high', 'medium', 'low'] %}
+      <option value="{{ s }}"{% if crit.importance == s %} selected{% endif %}>{{ s }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="execution_type">Type</label>
+    <select id="execution_type" name="execution_type"><option value="">— any —</option>
+      {% for s in ['manual', 'automated', 'both'] %}
+      <option value="{{ s }}"{% if crit.execution_type == s %} selected{% endif %}>{{ s }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="owner">Owner</label>
+    <input type="text" id="owner" name="owner" value="{{ crit.owner }}"></div>
+  <div class="field"><label for="keyword">Keywords (comma-separated)</label>
+    <input type="text" id="keyword" name="keyword" value="{{ crit.keyword }}">
+    <select name="keyword_mode" aria-label="keyword matching">
+      <option value="any"{% if crit.keyword_mode == 'any' %} selected{% endif %}>any</option>
+      <option value="all"{% if crit.keyword_mode == 'all' %} selected{% endif %}>all</option>
+    </select></div>
+  <div class="field"><label for="requirement">Requirement identifier</label>
+    <input type="text" id="requirement" name="requirement" value="{{ crit.requirement }}"></div>
   <div class="form-actions"><button type="submit" class="btn btn-primary">Search</button></div>
 </form>
-{% if q %}
+{% if q or crit.status or crit.importance or crit.execution_type or crit.owner or crit.keyword or crit.requirement %}
 <p class="muted">{{ results | length }} result{{ "s" if results | length != 1 }} in projects you can see.</p>
 {% if results %}
 <table class="table">

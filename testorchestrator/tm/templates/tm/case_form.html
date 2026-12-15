@@ -26,6 +26,8 @@
     <textarea id="summary" name="summary" rows="3">{{ version.summary if version else '' }}</textarea></div>
   <div class="field"><label for="preconditions">Preconditions</label>
     <textarea id="preconditions" name="preconditions" rows="2">{{ version.preconditions if version else '' }}</textarea></div>
+  <div class="field"><label for="postconditions">Postconditions / cleanup</label>
+    <textarea id="postconditions" name="postconditions" rows="2">{{ version.postconditions if version else '' }}</textarea></div>
   <div class="field"><label for="execution_type">Execution type</label>
     <select id="execution_type" name="execution_type">
       {% for tp in types %}<option value="{{ tp.value }}"{% if case and case.execution_type == tp %} selected{% endif %}>{{ tp.label }}</option>{% endfor %}

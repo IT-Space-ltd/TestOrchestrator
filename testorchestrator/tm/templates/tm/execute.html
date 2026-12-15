@@ -59,6 +59,7 @@
           <ol>{% for s in row.version.steps %}<li>{{ s.action }} — <em>{{ s.expected }}</em></li>{% endfor %}</ol>
         </details>{% endif %}
         {% if row.version and row.version.preconditions %}<p class="muted">preconditions: {{ row.version.preconditions }}</p>{% endif %}
+        {% if row.version and row.version.postconditions %}<p class="muted">postconditions: {{ row.version.postconditions }}</p>{% endif %}
       </td>
       <td>{% if row.effective %}<span class="badge">{{ row.effective.status.value }}</span> <span class="muted">{{ row.effective.origin.label }} · {{ row.effective.executor }}</span>{% else %}<span class="muted">not run</span>{% endif %}
         {% if row.assignment %}<br><span class="badge">→ assigned</span>

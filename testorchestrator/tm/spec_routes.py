@@ -111,6 +111,7 @@ def _apply_case_fields(case, version_row, form):
     version_row.title = (form.get("title") or "").strip()
     version_row.summary = (form.get("summary") or "").strip()
     version_row.preconditions = (form.get("preconditions") or "").strip()
+    version_row.postconditions = (form.get("postconditions") or "").strip()
     case.execution_type = TMExecutionType(
         form.get("execution_type") if form.get("execution_type")
         in ("manual", "automated", "both") else "manual")
@@ -200,7 +201,8 @@ def suite_new(project_id):
             abort(400)
     db.session.add(TMSuite(
         project_id=project.id, parent_id=parent_id, name=name[:255],
-        description=(request.form.get("description") or "").strip()))
+        description=(request.form.get("description") or "").strip(),
+        details=(request.form.get("details") or "").strip()))
     db.session.commit()
     record_audit(current_user.username, "tm.suite.created",
                  f"{project.code}: {name}")
@@ -221,6 +223,7 @@ def suite_edit(project_id, suite_id):
     if name:
         suite.name = name[:255]
     suite.description = (request.form.get("description") or "").strip()
+    suite.details = (request.form.get("details") or "").strip()
     # SPEC-03 move: reparent, never into own descendant.
     new_parent = (request.form.get("parent_id") or "").strip() or None
     if new_parent != suite.parent_id:

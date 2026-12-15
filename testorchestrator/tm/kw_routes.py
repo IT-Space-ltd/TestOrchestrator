@@ -156,24 +156,82 @@ def search():
     case-insensitive substring, across projects the user may see
     (SRC-04). Scoped search inside a tree is the specification filter."""
     q = (request.args.get("q") or "").strip()
+    # SRC-03 (delta): combinable criteria. Each non-empty criterion must
+    # match (logical AND); keyword matching supports any/all.
+    crit = {
+        "status": (request.args.get("status") or "").strip(),
+        "importance": (request.args.get("importance") or "").strip(),
+        "execution_type": (request.args.get("execution_type") or "").strip(),
+        "owner": (request.args.get("owner") or "").strip().lower(),
+        "keyword": (request.args.get("keyword") or "").strip().lower(),
+        "keyword_mode": (request.args.get("keyword_mode") or "any"),
+        "requirement": (request.args.get("requirement") or "").strip().lower(),
+    }
+    active = bool(q) or any(v for k, v in crit.items() if k != "keyword_mode")
     results = []
-    if q:
+    if active:
         needle = q.lower()
         projects = [p for p in TMProject.query.filter(
             TMProject.status != TMProjectStatus.ARCHIVED).all()
             if can_view_project(current_user, p)]
         visible = {p.id: p for p in projects}
+        kw_ids = None
+        if crit["keyword"]:
+            wanted = [w.strip() for w in crit["keyword"].split(",") if w.strip()]
+            kw_ids = {}
+            for kw in TMKeyword.query.all():
+                if kw.name.lower() in wanted:
+                    kw_ids[kw.id] = kw.name.lower()
+        req_case_ids = None
+        if crit["requirement"]:
+            from .models import TMReqCaseLink, TMRequirement
+            req_case_ids = set()
+            for req in TMRequirement.query.all():
+                if crit["requirement"] in req.identifier.lower():
+                    for link in TMReqCaseLink.query.filter_by(
+                            requirement_id=req.id).all():
+                        req_case_ids.add(link.case_id)
         for case in TMTestCase.query.filter(
                 TMTestCase.project_id.in_(visible.keys())).all():
             v = case.version_row()
-            hay_id = case.identifier.lower()
-            hay_title = v.title.lower() if v else ""
-            hay_text = " ".join(filter(None, [
-                v.summary.lower() if v else "",
-                v.preconditions.lower() if v else ""]))
-            if needle in hay_id or needle in hay_title or needle in hay_text:
-                results.append({"case": case, "version": v,
-                                "project": visible[case.project_id]})
+            if crit["status"] and case.status.value != crit["status"]:
+                continue
+            if crit["importance"] and case.importance.value != crit["importance"]:
+                continue
+            if crit["execution_type"] \
+                    and case.execution_type.value != crit["execution_type"]:
+                continue
+            if crit["owner"] and crit["owner"] not in (case.owner or "").lower():
+                continue
+            if crit["keyword"]:
+                if kw_ids is not None:
+                    own = {r.keyword_id for r in
+                           TMCaseKeyword.query.filter_by(case_id=case.id)}
+                    wanted_ids = set(kw_ids.keys())
+                    if crit["keyword_mode"] == "all":
+                        if not wanted_ids <= own:
+                            continue
+                    elif not (wanted_ids & own):
+                        continue
+            if req_case_ids is not None and case.id not in req_case_ids:
+                continue
+            if needle:
+                steps_text = " ".join(
+                    (s.action + " " + (s.expected or "")).lower()
+                    for s in (v.steps if v else []))
+                hay_id = case.identifier.lower()
+                hay_title = v.title.lower() if v else ""
+                hay_text = " ".join(filter(None, [
+                    v.summary.lower() if v else "",
+                    v.preconditions.lower() if v else "",
+                    v.postconditions.lower() if v else "",
+                    steps_text]))
+                if not (needle in hay_id or needle in hay_title
+                        or needle in hay_text):
+                    continue
+            results.append({"case": case, "version": v,
+                            "project": visible[case.project_id]})
             if len(results) >= 200:
                 break
-    return render_template("tm/search.html", q=q, results=results)
+    return render_template("tm/search.html", q=q, results=results,
+                           crit=crit)

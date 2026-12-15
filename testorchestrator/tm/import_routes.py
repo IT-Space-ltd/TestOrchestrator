@@ -20,6 +20,7 @@ from .routes import _get_project_or_404
 from .spec_routes import _editable  # noqa: F401
 
 COLUMNS = ["identifier", "suite", "title", "summary", "preconditions",
+           "postconditions",
            "steps", "importance", "execution_type", "owner",
            "estimated_minutes"]
 TEMPLATE_NOTE = ("steps: one per line as 'action | expected'. "
@@ -46,7 +47,7 @@ def export_cases(project_id):
                           for s in (v.steps if v else []))
         w.writerow([c.identifier, suite.name if suite else "",
                     v.title if v else "", v.summary if v else "",
-                    v.preconditions if v else "", steps,
+                    v.preconditions if v else "", v.postconditions if v else "", steps,
                     c.importance.value, c.execution_type.value, c.owner,
                     c.estimated_minutes or ""])
     return Response(buf.getvalue(), mimetype="text/csv",
@@ -85,6 +86,7 @@ def parse_cases_csv(text):
                 "suite": (raw.get("suite") or "").strip(),
                 "title": title, "summary": (raw.get("summary") or ""),
                 "preconditions": (raw.get("preconditions") or ""),
+                "postconditions": (raw.get("postconditions") or ""),
                 "steps": steps,
                 "importance": imp if imp in ("low", "medium", "high")
                 else "medium",
@@ -136,6 +138,7 @@ def apply_import(project, plan, user):
                                   title=row["title"][:255],
                                   summary=row["summary"],
                                   preconditions=row["preconditions"],
+                                  postconditions=row["postconditions"],
                                   author=user,
                                   change_note="imported update")
             db.session.add(v)
@@ -173,6 +176,7 @@ def apply_import(project, plan, user):
                               title=row["title"][:255],
                               summary=row["summary"],
                               preconditions=row["preconditions"],
+                              postconditions=row["postconditions"],
                               author=user, change_note="imported")
         db.session.add(v)
         db.session.flush()

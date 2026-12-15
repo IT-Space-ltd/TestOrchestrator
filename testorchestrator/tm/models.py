@@ -134,6 +134,9 @@ class TMSuite(db.Model):
                           nullable=True, index=True)
     name = db.Column(db.String(255), nullable=False)
     description = db.Column(db.Text, nullable=False, default="")
+    # SPEC-41 (delta): long-form details beyond the short description;
+    # included in the specification document
+    details = db.Column(db.Text, nullable=False, default="")
     order = db.Column(db.Integer, nullable=False, default=0)
 
 
@@ -242,6 +245,8 @@ class TMTestCaseVersion(db.Model):
     title = db.Column(db.String(255), nullable=False)
     summary = db.Column(db.Text, nullable=False, default="")
     preconditions = db.Column(db.Text, nullable=False, default="")
+    # SPEC-40 (delta): postconditions / cleanup, versioned like all content
+    postconditions = db.Column(db.Text, nullable=False, default="")
     author = db.Column(db.String(64), nullable=False, default="")
     change_note = db.Column(db.String(512), nullable=False, default="")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False,

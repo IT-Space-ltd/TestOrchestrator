@@ -3,6 +3,20 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Test case additions (delta 1 — D9).** SPEC-40: test cases have a
+  versioned **postconditions / cleanup** field next to preconditions —
+  editable in the case form, shown on the case page and in the execution
+  screen, and round-tripping through CSV export/import (both create and
+  update paths). SPEC-41: suites have a long-form **details** field in
+  addition to the description, editable from the suite actions and shown
+  in the tree. SPEC-42: obsolete cases can no longer be added to plans
+  (they keep their history and remain in existing plans and reports).
+  SRC-03 first cut: the TM search is now a combinable criteria panel —
+  free text additionally covers postconditions and step content, plus
+  filters for status, importance, execution type, owner, keywords
+  (any/all) and requirement identifier. ATT-01 (suite attachments) is
+  deferred until the attachments area itself exists.
+
 - **Builds: active/inactive flag (delta 1 — D13 / BLD-01, BLD-06).**
   Builds now carry an Active flag independent of the Open/Closed state.
   Inactive builds are hidden from the execution view's selection list

@@ -32,6 +32,7 @@
 {% if version %}
 {% if version.summary %}<h2>Summary</h2><p>{{ version.summary }}</p>{% endif %}
 {% if version.preconditions %}<h2>Preconditions</h2><p>{{ version.preconditions }}</p>{% endif %}
+{% if version.postconditions %}<h2>Postconditions / cleanup</h2><p>{{ version.postconditions }}</p>{% endif %}
 {% if version.steps %}
 <h2>Steps</h2>
 <table class="table">

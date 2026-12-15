@@ -333,6 +333,9 @@ def plan_entries_add(project_id, plan_id):
             seen.add(c.id)
             if approved_only and c.status.value != "approved":
                 continue  # REV-03: only approved cases may enter a plan
+            if c.status.value == "obsolete":
+                continue  # SPEC-42 (delta): obsolete cases stay in existing
+                # plans but cannot be added to new ones
             v = c.version_row()
             if v is None:
                 continue
