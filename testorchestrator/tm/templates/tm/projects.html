@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Projects · Test Management{% endblock %}
+{% block content %}
+<h1>Projects</h1>
+{% if not projects %}
+<div class="empty-state">
+  <p class="muted">No Test Management projects yet. Create your first
+    project to build a specification, plan tests and record results.</p>
+</div>
+{% else %}
+<table class="table">
+  <thead><tr><th>Code</th><th>Name</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+    {% for p in projects %}
+    <tr><td>{{ p.code }}</td><td>{{ p.name }}</td><td>{{ p.status }}</td><td></td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

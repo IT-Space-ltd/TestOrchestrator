@@ -11,16 +11,37 @@
   {% block head_extra %}{% endblock %}
 </head>
 <body>
-<div class="layout">
+{% if workspace_switch_visible %}
+<div class="workspace-bar" role="navigation" aria-label="Workspace switch">
+  <div class="workspace-switch" role="group" aria-label="Workspace">
+    <a class="workspace-segment{% if current_workspace == 'tm' %} active{% endif %}"
+       href="{{ url_for('tm.home') }}"
+       {% if current_workspace == 'tm' %}aria-current="true"{% endif %}>Test Management</a>
+    <a class="workspace-segment{% if current_workspace != 'tm' %} active{% endif %}"
+       href="{{ url_for('main.dashboard') }}"
+       {% if current_workspace != 'tm' %}aria-current="true"{% endif %}>Test Orchestrator</a>
+  </div>
+  {% if current_workspace == 'tm' %}
+  <span class="workspace-identity">Test Management workspace</span>
+  {% endif %}
+</div>
+{% endif %}
+<div class="layout{% if workspace_switch_visible %} layout-with-workspace-bar{% endif %}">
   {% if current_user.is_authenticated %}
   <aside class="sidebar">
-    <a class="sidebar-brand" href="{{ url_for('main.dashboard') }}">
+    <a class="sidebar-brand" href="{{ url_for('tm.home') if current_workspace == 'tm' else url_for('main.dashboard') }}">
       <img src="{{ url_for('static', filename='branding/iT-space-logo.png') }}"
            alt="IT-Space Kft. logo" class="brand-logo">
       <span>TestOrchestrator</span></a>
+    {% if current_workspace == 'tm' %}
+    <div class="workspace-badge" aria-label="Current workspace">Test Management</div>
+    {% endif %}
     <nav aria-label="Main navigation">
       <ul class="nav-list">
-        {% if module_states.to %}
+        {% if current_workspace == 'tm' %}
+        <li><a href="{{ url_for('tm.home') }}">Home</a></li>
+        <li><a href="{{ url_for('tm.projects') }}">Projects</a></li>
+        {% elif module_states.to %}
         <li><a href="{{ url_for('main.dashboard') }}">Dashboard</a></li>
         <li><a href="{{ url_for('portal.projects') }}">Projects</a></li>
         <li><a href="{{ url_for('portal.executions') }}">Executions</a></li>

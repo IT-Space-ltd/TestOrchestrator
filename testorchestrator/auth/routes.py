@@ -87,7 +87,10 @@ def login():
             # Only same-origin redirects — never an open redirector.
             if next_url and next_url.startswith("/") and not next_url.startswith("//"):
                 return redirect(next_url)
-            return redirect(url_for(MAIN_DASHBOARD))
+            # WS-03/WS-06: land in the user's default/remembered workspace
+            # when usable, else the single workspace they may enter.
+            from ..modules import landing_endpoint
+            return redirect(url_for(landing_endpoint(user)))
         record_audit(username or "<empty>", "login.failure")
         form.password.errors = (*form.password.errors, "Invalid username or password.")
 

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Home · Test Management{% endblock %}
+{% block content %}
+<h1>Test Management</h1>
+<p class="muted">Manual and hybrid test management: specification trees,
+  test plans, builds, executions and coverage.</p>
+<div class="empty-state">
+  <h2>Welcome to your Test Management workspace</h2>
+  <p class="muted">Projects you belong to, your assigned executions and
+    your recent items will appear here. Start by creating a project —
+    no connection to automation is needed.</p>
+  <p><a class="btn btn-primary" href="{{ url_for('tm.projects') }}">Open projects</a></p>
+</div>
+{% endblock %}

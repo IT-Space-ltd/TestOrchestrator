@@ -233,3 +233,100 @@ def to_active_run_counts() -> dict:
     except Exception:
         schedules = 0
     return {"active": active, "schedules": schedules}
+
+
+# ---------- workspaces (spec §4) ----------
+
+TM_ROLES = ("test_manager", "test_designer", "tester", "viewer")
+TM_ROLE_LABELS = {
+    "test_manager": "Test Manager",
+    "test_designer": "Test Designer",
+    "tester": "Tester",
+    "viewer": "Viewer",
+}
+
+
+def effective_tm_access(user) -> bool:
+    """Whether the user may enter the Test Management workspace (7.2.2).
+    The Admin role implies access to both workspaces; the existing Test
+    Manager role maps into TM automatically so existing users need no
+    extra work."""
+    if not getattr(user, "is_authenticated", False):
+        return False
+    if getattr(user, "is_admin", False):
+        return True
+    if getattr(user, "role", None) is not None and user.role.value == "test_manager":
+        return True
+    return bool(getattr(user, "tm_access", False))
+
+
+def effective_to_access(user) -> bool:
+    """Whether the user may enter the Test Orchestrator workspace.
+    Defaults yes for existing users; admins always."""
+    if not getattr(user, "is_authenticated", False):
+        return False
+    if getattr(user, "is_admin", False):
+        return True
+    return bool(getattr(user, "to_access", True))
+
+
+def effective_tm_role(user) -> str:
+    """The user's default Test Management role (ACC-01): the stored
+    value, or the derivation rule for the pre-spec roles."""
+    stored = getattr(user, "tm_role", "") or ""
+    if stored in TM_ROLES:
+        return stored
+    role = getattr(getattr(user, "role", None), "value", "")
+    if role in ("admin", "test_manager"):
+        return "test_manager"
+    if role in ("tester",):
+        return "tester"
+    return "viewer"
+
+
+def workspace_access(user) -> dict:
+    """Both effective access flags in one call — drives WS-02/WS-06."""
+    return {"tm": effective_tm_access(user), "to": effective_to_access(user)}
+
+
+def workspace_for_path(path: str) -> str | None:
+    """The workspace a URL belongs to. Deep links therefore always open
+    in the correct workspace regardless of the remembered one (WS-07)."""
+    if path == "/tm" or path.startswith("/tm/"):
+        return MODULE_TM
+    if path.startswith(("/static", "/system", "/login", "/logout", "/account",
+                        "/about", "/sso", "/setup", "/healthz", "/auth")):
+        return None  # platform chrome — workspace-neutral
+    return MODULE_TO
+
+
+def landing_endpoint(user) -> str:
+    """Where a user is placed after sign-in or when hitting the product
+    root (WS-03/WS-06): their default workspace if it is usable, else the
+    single workspace they have, else the product dashboard."""
+    access = workspace_access(user)
+    state = states()
+    usable = []
+    if access["tm"] and state[MODULE_TM]:
+        usable.append(MODULE_TM)
+    if access["to"] and state[MODULE_TO]:
+        usable.append(MODULE_TO)
+    if not usable:
+        return "main.dashboard"  # nothing usable — the gate explains
+    want = (getattr(user, "default_workspace", "") or "").strip()
+    if want == "last":
+        want = (getattr(user, "last_workspace", "") or "").strip()
+    if not want:
+        from . import settings as _settings
+        want = _settings.get("default_workspace", "")
+        if want == "last":
+            want = (getattr(user, "last_workspace", "") or "").strip()
+    if want in usable:
+        return "tm.home" if want == MODULE_TM else "main.dashboard"
+    return "tm.home" if usable[0] == MODULE_TM else "main.dashboard"
+
+
+def switch_visible(user) -> bool:
+    """WS-02/WS-06: the workspace switch renders only when both modules
+    are on AND the user may enter both workspaces."""
+    return both_enabled() and effective_tm_access(user) and effective_to_access(user)

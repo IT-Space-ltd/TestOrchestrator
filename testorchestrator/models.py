@@ -59,6 +59,24 @@ class User(UserMixin, db.Model):
     # migrate to "UTC" (identical to prior behaviour).
     timezone = db.Column(db.String(64), nullable=False, default="UTC",
                          server_default="UTC")
+    # Test Management workspace fields (spec §7.2.2). tm_access defaults
+    # off for existing users, to_access on (unchanged behaviour); the
+    # Admin role implies access to both workspaces regardless of the
+    # flags. tm_role holds the TM default role value
+    # (test_manager/test_designer/tester/viewer) — empty means "derive":
+    # system Admin/Test Manager map to the TM Test Manager role.
+    tm_access = db.Column(db.Boolean, nullable=False, default=False,
+                          server_default="0")
+    to_access = db.Column(db.Boolean, nullable=False, default=True,
+                          server_default="1")
+    tm_role = db.Column(db.String(32), nullable=False, default="",
+                        server_default="")
+    default_workspace = db.Column(db.String(16), nullable=False, default="",
+                                  server_default="")
+    last_workspace = db.Column(db.String(16), nullable=False, default="",
+                               server_default="")
+    notify_assignments = db.Column(db.String(16), nullable=False,
+                                   default="in-app", server_default="in-app")
     created_at = db.Column(
         db.DateTime(timezone=True),
         nullable=False,

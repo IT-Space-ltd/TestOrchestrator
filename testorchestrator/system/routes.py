@@ -3300,3 +3300,53 @@ def _cancel_active_executions() -> int:
     if count:
         db.session.commit()
     return count
+
+
+@system_bp.route("/users/<int:user_id>/tm-settings", methods=["POST"])
+@role_required(Role.ADMIN)
+def save_user_tm_settings(user_id):
+    """Test Management section of the user record (spec §7.2.2): access
+    flags for both workspaces, the TM default role, default workspace and
+    assignment notification preference. Shown only when the TM module is
+    on (ACC-06) — and validated here regardless of what the UI renders.
+    Administrators keep implied full access; their flags are stored but
+    never restrictive."""
+    from ..models import User
+    from ..modules import TM_ROLES, is_enabled, MODULE_TM
+    user = db.session.get(User, user_id)
+    if user is None:
+        abort(404)
+    if not is_enabled(MODULE_TM):
+        flash("The Test Management module is off — its user fields are "
+              "hidden and cannot be edited.", "error")
+        return redirect(url_for(SYSTEM_USER_ACCESS, user_id=user.id))
+    ApplyForm().validate_on_submit()
+    before = (user.tm_access, user.to_access, user.tm_role,
+              user.default_workspace, user.notify_assignments)
+    user.tm_access = request.form.get("tm_access") == "1"
+    user.to_access = request.form.get("to_access") == "1"
+    tm_role = (request.form.get("tm_role") or "").strip()
+    user.tm_role = tm_role if tm_role in TM_ROLES else ""
+    ws = (request.form.get("default_workspace") or "").strip()
+    user.default_workspace = ws if ws in ("tm", "to", "last") else ""
+    notify = (request.form.get("notify_assignments") or "").strip()
+    user.notify_assignments = (notify if notify in
+                               ("in-app", "in-app+email", "none")
+                               else "in-app")
+    # ACC-10 / last-admin protection shape: a user must keep access to at
+    # least one workspace that is on — otherwise they would sign in to
+    # nothing, which is never the intent of an access edit.
+    if not user.tm_access and not user.to_access \
+            and user.role != Role.ADMIN:
+        flash("Refusing to remove access to both workspaces — the user "
+              "would sign in to nothing. Deactivate the account instead.",
+              "error")
+        db.session.rollback()
+        return redirect(url_for(SYSTEM_USER_ACCESS, user_id=user.id))
+    db.session.commit()
+    after = (user.tm_access, user.to_access, user.tm_role,
+             user.default_workspace, user.notify_assignments)
+    record_audit(current_user.username, "user.tm_settings",
+                 f"{user.username}: {before} -> {after}")
+    flash(f"Test Management settings for {user.username} saved.", "info")
+    return redirect(url_for(SYSTEM_USER_ACCESS, user_id=user.id))

@@ -20,6 +20,31 @@
   installations see no functional or visual change (CMP-01). No data is
   ever deleted by a module switch.
 
+- **Workspaces and workspace switch (spec §4.1):** persistent segmented
+  workspace switch in a new top bar with Test Management / Test
+  Orchestrator options, rendered only when both modules are on and the
+  user may enter both workspaces (WS-02/WS-06) — otherwise the product
+  looks exactly as before. Each workspace has its own left navigation
+  and visual identity; deep links always land in the correct workspace
+  regardless of the remembered one (WS-07). The last used workspace is
+  remembered per user and restored at sign-in (WS-03), with a system
+  default workspace setting and per-user override. Sign-in lands in the
+  user's effective default workspace. The Test Management workspace
+  shell (home, projects list) is in place behind the module toggle and
+  per-user access enforcement.
+- **User record workspace fields (spec §7.2.2):** users gain Test
+  Management access (default No for existing users), Test Orchestrator
+  access (default Yes), a Test Management role (Test Manager / Test
+  Designer / Tester / Viewer, derived from the system role when unset —
+  existing Admins and Test Managers map to TM Test Manager
+  automatically), default workspace and assignment notification
+  preference. The existing user edit page gains a clearly separated
+  Test Management section shown only when the module is on (ACC-06);
+  edits are validated server-side, audited, and cannot remove a user's
+  access to both workspaces at once. Migration is additive on both
+  database engines; authentication, SSO and user lifecycle are
+  unchanged.
+
 ## [2.8.2] — 2026-12-11
 
 ### Changed

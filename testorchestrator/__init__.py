@@ -261,6 +261,9 @@ def create_app(config_object=Config) -> Flask:
     app.register_blueprint(directory_bp)
     from .system.setup_routes import setup_bp
     app.register_blueprint(setup_bp)
+    from .tm import tm_bp
+    from .tm import routes as _tm_routes  # noqa: F401 — attach routes
+    app.register_blueprint(tm_bp)
 
     # Module registry gate (OFF-02): any endpoint owned by a switched-off
     # module answers with a clear "module disabled" response — never a
@@ -288,6 +291,47 @@ def create_app(config_object=Config) -> Flask:
             # the pre-module product behaviour is TO-on/TM-off.
             return {"module_states": {"to": True, "tm": False},
                     "modules_enabled": lambda m: m == "to"}
+
+    @app.after_request
+    def _remember_workspace(response):
+        """WS-03: the last used workspace is remembered per user and
+        restored at next sign-in. Tracked passively — only workspace-
+        owned pages count, and only a change writes."""
+        try:
+            from flask import request as _req
+            from flask_login import current_user as _cu
+            if not _cu.is_authenticated:
+                return response
+            ws = _modules.workspace_for_path(_req.path)
+            if ws and getattr(_cu, "last_workspace", "") != ws:
+                _cu.last_workspace = ws
+                db.session.commit()
+        except Exception:
+            pass  # remembering is best-effort, never breaks a response
+        return response
+
+    @app.context_processor
+    def _workspace_context():
+        """Workspace identity for the shell (WS-01/02/05/07): which
+        workspace the current URL belongs to, and whether the user may
+        see the switch at all."""
+        from flask import request as _req
+        from flask_login import current_user as _cu
+        try:
+            ws = _modules.workspace_for_path(_req.path)
+            return {
+                "current_workspace": ws,
+                "workspace_switch_visible": (
+                    _cu.is_authenticated and _modules.switch_visible(_cu)),
+                "tm_access": _cu.is_authenticated
+                    and _modules.effective_tm_access(_cu),
+                "to_access": _cu.is_authenticated
+                    and _modules.effective_to_access(_cu),
+            }
+        except Exception:
+            return {"current_workspace": "to",
+                    "workspace_switch_visible": False,
+                    "tm_access": False, "to_access": True}
 
     @app.route("/healthz", methods=["GET"])
     def healthz():

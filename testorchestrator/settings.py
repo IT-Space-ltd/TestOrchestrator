@@ -28,6 +28,9 @@ DEFAULTS = {
     # enables it explicitly (CMP-01).
     "module_to_enabled": True,
     "module_tm_enabled": False,
+    # Default workspace for users without a per-user override (WS-03):
+    # "to" | "tm" | "last" (last used workspace per user).
+    "default_workspace": "to",
     # Local access (default https://localhost, HTTPS port 443 omitted in URLs).
     "local_host": "localhost",
     # External/LAN-facing address: disabled until bootstrap completes AND an
