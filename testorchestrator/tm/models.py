@@ -942,6 +942,45 @@ class TMCustomFieldValue(db.Model):
     )
 
 
+class TMReportFilter(db.Model):
+    """REP-22/REP-34: a named, project-scoped report filter preset.
+
+    Presets store only whitelisted filter criteria — never result data — so
+    loading one always re-computes against current permission-scoped data.
+    They are visible to users who can view the project report. Creation,
+    update and deletion follow the plan-configuration capability (Admin or
+    Test Manager) because presets are shared project configuration.
+    """
+
+    __tablename__ = "tm_report_filters"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    project_id = db.Column(db.String(32), db.ForeignKey("tm_projects.id"),
+                           nullable=False, index=True)
+    report_kind = db.Column(db.String(64), nullable=False,
+                            default="query_metrics")
+    name = db.Column(db.String(128), nullable=False)
+    filters_json = db.Column(db.Text, nullable=False, default="{}")
+    created_by = db.Column(db.String(64), nullable=False, default="")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=utcnow)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (
+        db.UniqueConstraint("project_id", "report_kind", "name",
+                            name="uq_tm_report_filter_project_kind_name"),
+    )
+
+    def filters(self):
+        import json as _json
+        try:
+            value = _json.loads(self.filters_json or "{}")
+        except (ValueError, TypeError):
+            return {}
+        return value if isinstance(value, dict) else {}
+
+
 # OPT-01 keys in display order, with their labels
 PROJECT_OPTIONS = [
     ("opt_requirements", "Requirements"),

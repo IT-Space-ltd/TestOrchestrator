@@ -3,6 +3,65 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Reports and metrics additions: grouped metrics, configurable query
+  metrics with saved filter sets, full-build matrix and milestone reporting
+  (delta 1 — D11, REP-30..35, REP-38, REP-22 filter presets, EXE-33).** The
+  plan report menu now includes dedicated REP-30..35 server-computed reports
+  alongside the existing milestone report. Metrics by top-level suite roll
+  child-suite cases up to their root suite while keeping suite-less cases
+  explicit; keyword metrics group cases by every assigned keyword and state
+  that multi-keyword cases contribute to each group; tester/owner metrics
+  separate the executing tester from the case owner; build metrics show one
+  column per build with count/total/percentage cells. All grouped metrics use
+  immutable latest-wins execution records for the exact case, build and
+  platform combination, exclude inactive builds by default unless the report
+  option includes them, and state the counting rule on the page. Where a plan
+  has platforms the report counts one transparent execution unit per required
+  platform rather than inventing an undefined cross-platform aggregate.
+
+  REP-34 is now a configurable query-metrics report with composable keyword,
+  case-owner, executing-tester, suite-branch (including descendants), build,
+  platform, priority-class and enabled case-custom-field/value filters. It
+  returns both status counts with percentages and a permission-scoped result
+  list containing identifier, title, suite, owner, priority, result, tester,
+  keywords and notes. Saved filter sets are project-scoped named presets
+  backed by the additive `f0a1b2c3d4e5` migration and the new
+  `tm_report_filters` table. Presets store only whitelisted filter criteria,
+  never report results; loading one re-computes against current data and
+  project/plan visibility. Because they are shared project configuration,
+  creation, update and deletion require the existing Admin/Test-Manager
+  plan-configuration capability, while users who may view the report can
+  load them; save/delete operations are audited and protected by CSRF tokens.
+
+  REP-35 now renders a full test report matrix of every non-detached plan
+  case against every included build. Each cell shows the latest result per
+  platform, executor and notes from only the effective execution record;
+  superseded executions remain visible in execution history but never affect
+  matrix metrics. The matrix includes a linked-issues column so the later
+  issue-tracker slice (T16) can populate links without changing report
+  structure; until that integration exists the column renders an explicit
+  empty state rather than fabricating issue data. The report and all new
+  metric tables remain browser-viewable, printable through the existing print
+  action and CSV-exportable, and report CSV output now applies the same
+  spreadsheet formula-injection guard as execution exports. Build filter
+  values are validated as plan-scoped and inactive builds cannot be read
+  through crafted report URLs unless inclusion was explicitly requested.
+
+  The REP-38 milestone report remains integrated in the same report menu and
+  is covered by the focused report tests: it displays each milestone goal's
+  state and backing completion numbers for the selected build. Focused
+  implementation feedback passed for `tests/test_tm_delta_reports.py`
+  (7 tests), `tests/test_tm_reports.py`, `tests/test_tm_coverage_reports.py`,
+  `tests/test_tm_delta_milestones.py` and
+  `tests/test_tm_delta_builds_time.py`. Final external verification on
+  2026-12-16 passed Python compilation of the changed files, Jinja template
+  parsing, a fresh-database alembic migration chain and the TM regression
+  core: 224 passed in 149.66 seconds (226 warnings only), including the 7
+  focused delta-report tests. Remaining explicit boundaries: charts
+  are T21, generated Office/PDF document formats are T11 output-format
+  work, issue linking and REP-37 depend on T16, and scheduled e-mail delivery
+  of presets remains the optional later scheduling facility.
+
 - **Copy engine phase 3: test-plan content modes, empty-shell builds,
   milestones, copy history, background jobs and cancellation (delta 1 —
   D1/D16 phase 3, CPY-20..24, CPY-43, CPY-48, CPY-50..53, CPY-80..87,

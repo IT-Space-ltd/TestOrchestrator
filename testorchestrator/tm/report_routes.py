@@ -4,16 +4,22 @@ bridge; REP-09 is the workload report."""
 
 import csv
 import io
+import json
 
-from flask import abort, render_template, request, Response
-from flask_login import login_required
+from flask import (abort, flash, redirect, render_template, request,
+                   Response, url_for)
+from flask_login import current_user, login_required
 
 from ..extensions import db
+from ..models import record_audit
 from . import tm_bp
 from .assign_models import TMAssignment
 from .exec_models import (TMExecution, TMResultOrigin, effective_execution)
-from .models import (TMBuild, TMInventoryItem, TMPlan, TMPlanEntry,
-                     TMProject, TMSuite, TMTestCase)
+from .models import (TMBuild, TMCaseKeyword, TMCustomFieldValue,
+                     TMInventoryItem, TMKeyword, TMPlan, TMPlanEntry,
+                     TMProject, TMReportFilter, TMSuite, TMTestCase,
+                     priority_of)
+from .permissions import can
 from .plan_routes import _get_plan_or_404
 from .routes import _get_project_or_404
 
@@ -27,6 +33,12 @@ REPORTS = {
     "traceability": "REP-07 Traceability matrix",
     "platform_matrix": "REP-08 Platform matrix",
     "execution_history": "REP-10 Execution history",
+    "metrics_top_suite": "REP-30 Metrics by top-level suite",
+    "metrics_keyword": "REP-31 Metrics by keyword",
+    "metrics_people": "REP-32 Metrics by tester / owner",
+    "metrics_build": "REP-33 Metrics by build",
+    "query_metrics": "REP-34 Query metrics",
+    "full_test": "REP-35 Full test report",
     "milestones": "REP-38 Milestone goals",
     "time_summary": "REP-39 Time summary (estimated vs actual)",
 }
@@ -43,6 +55,361 @@ def _entries_ctx(plan):
     return rows
 
 
+STATUSES = ("not run", "passed", "failed", "blocked", "skipped")
+QUERY_FILTER_KEYS = ("keyword", "owner", "tester", "suite", "build",
+                     "platform", "priority", "cf_field", "cf_value",
+                     "include_inactive")
+QUERY_FILTER_LIMITS = {"keyword": 64, "owner": 64, "tester": 64,
+                       "suite": 64, "build": 64, "platform": 64,
+                       "priority": 16, "cf_field": 64, "cf_value": 512,
+                       "include_inactive": 1}
+
+
+def _clean_query_filters(values):
+    """Whitelist one filter mapping (form or stored JSON) and cap lengths."""
+    out = {}
+    for key in QUERY_FILTER_KEYS:
+        raw = values.get(key)
+        if raw is None:
+            continue
+        raw = str(raw).strip()
+        if raw:
+            out[key] = raw[:QUERY_FILTER_LIMITS[key]]
+    return out
+
+
+def _csv_cell(value):
+    """Spreadsheet-safe CSV cell (same formula-injection rule as the
+    execution exports)."""
+    text = "" if value is None else str(value)
+    if text.startswith(("=", "+", "-", "@")):
+        return "'" + text
+    return text
+
+
+def _empty_counts():
+    return {status: 0 for status in STATUSES}
+
+
+def _metric_rows(grouped, display_labels=None):
+    """Convert group-key status counts into display rows with percentages.
+    Denominators are execution units: one plan entry per required platform,
+    or the single implicit run when the plan has no platforms. Separate
+    group keys may share a display label (suite names are not unique), so
+    sorting and row identity never rely on the label alone."""
+    display_labels = display_labels or {}
+    rows = []
+
+    def sort_key(key):
+        label = display_labels.get(key, str(key))
+        return (label.lower(), str(key))
+
+    for key in sorted(grouped, key=sort_key):
+        counts = grouped[key]
+        total = sum(counts.values())
+        rows.append({
+            "label": display_labels.get(key, str(key)),
+            "total": total, "counts": counts,
+            "pcts": {status: round(100 * counts[status] / total)
+                     if total else 0 for status in STATUSES},
+        })
+    return rows
+
+
+def _metric_csv(rows, first_header="group"):
+    headers = [first_header, "total"] + list(STATUSES) + [
+        f"{status} %" for status in STATUSES]
+    out = []
+    for row in rows:
+        out.append([row["label"], row["total"]]
+                   + [row["counts"][status] for status in STATUSES]
+                   + [row["pcts"][status] for status in STATUSES])
+    return headers, out
+
+
+def _suites_by_id(project_id):
+    return {suite.id: suite for suite in TMSuite.query.filter_by(
+        project_id=project_id).all()}
+
+
+def _top_suite(case, suites_by_id):
+    suite = suites_by_id.get(case.suite_id) if case is not None else None
+    seen = set()
+    while suite is not None and suite.parent_id \
+            and suite.parent_id not in seen:
+        seen.add(suite.id)
+        parent = suites_by_id.get(suite.parent_id)
+        if parent is None:
+            break
+        suite = parent
+    return suite
+
+
+def _keyword_map(case_ids):
+    """case_id -> sorted keyword objects for report grouping/filtering."""
+    if not case_ids:
+        return {}
+    links = TMCaseKeyword.query.filter(
+        TMCaseKeyword.case_id.in_(case_ids)).all()
+    keyword_ids = {link.keyword_id for link in links}
+    keywords = {kw.id: kw for kw in TMKeyword.query.filter(
+        TMKeyword.id.in_(keyword_ids)).all()} if keyword_ids else {}
+    out = {}
+    for link in links:
+        kw = keywords.get(link.keyword_id)
+        if kw is not None:
+            out.setdefault(link.case_id, []).append(kw)
+    for rows in out.values():
+        rows.sort(key=lambda kw: kw.name.lower())
+    return out
+
+
+def _platform_units(plan, case_id, build_id, requested_platform=None):
+    """Latest-result units for one case/build.
+
+    A plan without platforms has one implicit unit. A plan with platforms
+    has one unit per platform; an explicit platform filter narrows that set.
+    Every unit uses the latest execution for its exact case/build/platform
+    combination (EXE-07/EXE-33)."""
+    valid = {platform.id: platform for platform in plan.platforms}
+    if requested_platform:
+        ids = [requested_platform] if requested_platform in valid else []
+    else:
+        ids = [platform.id for platform in plan.platforms] or [None]
+    units = []
+    for platform_id in ids:
+        execution = effective_execution(plan.id, case_id, build_id,
+                                        platform_id) if build_id else None
+        units.append({
+            "platform_id": platform_id,
+            "platform": valid.get(platform_id),
+            "execution": execution,
+            "status": execution.status.value if execution else "not run",
+        })
+    return units
+
+
+def _suite_descendant_ids(suites_by_id, root_id):
+    children = {}
+    for suite in suites_by_id.values():
+        if suite.parent_id:
+            children.setdefault(suite.parent_id, []).append(suite.id)
+    out, stack, seen = [], [root_id], set()
+    while stack:
+        sid = stack.pop()
+        if sid in seen:
+            continue
+        seen.add(sid)
+        out.append(sid)
+        stack.extend(children.get(sid, []))
+    return set(out)
+
+
+def _grouped_metric_report(plan, entries, build_id, keyfunc,
+                           first_header):
+    grouped = {}
+    display_labels = {}
+    for row in entries:
+        case = row["case"]
+        if case is None:
+            continue
+        labels = keyfunc(row) or ["(ungrouped)"]
+        if isinstance(labels, (str, tuple)):
+            labels = [labels]
+        for unit in _platform_units(plan, case.id, build_id):
+            for item in labels:
+                if isinstance(item, tuple):
+                    key, label = item
+                else:
+                    key, label = item, item
+                bucket = grouped.setdefault(key, _empty_counts())
+                display_labels[key] = label
+                bucket[unit["status"]] += 1
+    rows = _metric_rows(grouped, display_labels)
+    headers, csv_rows = _metric_csv(rows, first_header)
+    return rows, headers, csv_rows
+
+
+def _query_metrics_report(project, plan, entries, build_id, args):
+    """REP-34: composable filter criteria plus counts and a result list.
+    Filtering is deliberately server-side and uses the same latest-result
+    rule as every other metrics report."""
+    from .cf_routes import fields_for
+
+    case_ids = [row["case"].id for row in entries if row["case"] is not None]
+    keyword_map = _keyword_map(case_ids)
+    suites_by_id = _suites_by_id(project.id)
+    requested_platform = (args.get("platform") or "").strip()
+
+    keyword_filter = (args.get("keyword") or "").strip()
+    valid_keyword_ids = {kw.id for kw in TMKeyword.query.filter_by(
+        project_id=project.id).all()}
+    if keyword_filter and keyword_filter != "none" \
+            and keyword_filter not in valid_keyword_ids:
+        keyword_filter = "__invalid__"
+
+    suite_filter = (args.get("suite") or "").strip()
+    suite_ids = None
+    if suite_filter:
+        if suite_filter in suites_by_id:
+            suite_ids = _suite_descendant_ids(suites_by_id, suite_filter)
+        else:
+            suite_ids = set()
+
+    owner_filter = (args.get("owner") or "").strip()
+    tester_filter = (args.get("tester") or "").strip()
+    priority_filter = (args.get("priority") or "").strip().lower()
+    cf_field_id = (args.get("cf_field") or "").strip()
+    cf_value_filter = (args.get("cf_value") or "").strip()
+
+    case_fields = fields_for(project.id, "case") \
+        if project.opt_custom_fields else []
+    case_field_map = {field.id: field for field in case_fields}
+    cf_field = case_field_map.get(cf_field_id)
+    cf_invalid = bool(cf_field_id) and cf_field is None
+    cf_values = {}
+    if cf_field is not None:
+        cf_values = {value.object_id: value.value for value in
+                     TMCustomFieldValue.query.filter_by(
+                         field_id=cf_field.id, object_type="case").all()}
+
+    rows = []
+    counts = _empty_counts()
+    for row in entries:
+        case = row["case"]
+        if case is None or cf_invalid:
+            continue
+        keywords = keyword_map.get(case.id, [])
+        if keyword_filter == "__invalid__":
+            continue
+        if keyword_filter == "none" and keywords:
+            continue
+        if keyword_filter and keyword_filter != "none" \
+                and keyword_filter not in {kw.id for kw in keywords}:
+            continue
+        if owner_filter and (case.owner or "") != owner_filter:
+            continue
+        if suite_ids is not None and case.suite_id not in suite_ids:
+            continue
+        prio = priority_of(case, row["entry"]) \
+            if project.opt_prioritization else None
+        priority_class = prio[1] if prio else ""
+        priority_label = f"{prio[1]} ({prio[0]})" if prio else "—"
+        if priority_filter and priority_class != priority_filter:
+            continue
+        if cf_field is not None and cf_value_filter:
+            actual = cf_values.get(case.id, "")
+            if cf_field.type == "multiselect":
+                parts = [part.strip() for part in actual.split(",")]
+                match = cf_value_filter in parts
+            else:
+                match = actual == cf_value_filter
+            if not match:
+                continue
+
+        suite = suites_by_id.get(case.suite_id)
+        for unit in _platform_units(plan, case.id, build_id,
+                                    requested_platform):
+            execution = unit["execution"]
+            tester = execution.executor if execution else ""
+            if tester_filter and tester != tester_filter:
+                continue
+            status = unit["status"]
+            counts[status] += 1
+            rows.append({
+                "case": case, "version": row["version"],
+                "suite": suite, "owner": case.owner or "—",
+                "priority": priority_label, "status": status,
+                "tester": tester or "—",
+                "notes": execution.notes if execution else "",
+                "keywords": keywords,
+                "platform": unit["platform"],
+            })
+
+    total = len(rows)
+    pct = {status: round(100 * counts[status] / total) if total else 0
+           for status in STATUSES}
+    headers = ["identifier", "title", "suite", "owner", "priority",
+               "result", "tester", "keywords", "notes"]
+    csv_rows = [[
+        row["case"].identifier,
+        row["version"].title if row["version"] else "",
+        row["suite"].name if row["suite"] else "",
+        row["owner"], row["priority"], row["status"], row["tester"],
+        ", ".join(kw.name for kw in row["keywords"]), row["notes"]]
+        for row in rows]
+
+    owners = sorted({row["case"].owner for row in entries
+                     if row["case"] is not None and row["case"].owner},
+                    key=str.lower)
+    testers = sorted({executor for (executor,) in db.session.query(
+        TMExecution.executor).filter_by(plan_id=plan.id).distinct()
+        if executor}, key=str.lower)
+    keywords = TMKeyword.query.filter_by(project_id=project.id).order_by(
+        TMKeyword.name).all()
+    suite_options = sorted(suites_by_id.values(),
+                           key=lambda suite: suite.name.lower())
+    presets = TMReportFilter.query.filter_by(
+        project_id=project.id, report_kind="query_metrics").order_by(
+        TMReportFilter.name).all()
+
+    return {"query_rows": rows, "counts": counts, "pct": pct,
+            "total": total, "owner_options": owners,
+            "tester_options": testers, "keyword_options": keywords,
+            "suite_options": suite_options,
+            "platform_options": plan.platforms,
+            "case_fields": case_fields, "presets": presets,
+            "headers": headers, "rows": csv_rows}
+
+
+def _full_test_report(plan, entries, builds):
+    """REP-35: cases × builds matrix. Every cell is latest-only for the
+    exact case/build/platform combination and carries its latest notes."""
+    ordered_builds = sorted(builds, key=lambda build: (build.created_at,
+                                                       build.id))
+    matrix = []
+    csv_rows = []
+    for row in entries:
+        case = row["case"]
+        if case is None:
+            continue
+        cells = []
+        notes_parts = []
+        csv_cells = []
+        for build in ordered_builds:
+            units = []
+            unit_labels = []
+            for unit in _platform_units(plan, case.id, build.id):
+                execution = unit["execution"]
+                note = execution.notes if execution else ""
+                executor = execution.executor if execution else ""
+                item = {"platform": unit["platform"],
+                        "status": unit["status"], "notes": note,
+                        "executor": executor}
+                units.append(item)
+                label = unit["status"]
+                if unit["platform"] is not None:
+                    label = f"{unit['platform'].name}: {label}"
+                if note:
+                    label = f"{label} — {note}"
+                    notes_parts.append(f"{build.name}: {note}")
+                unit_labels.append(label)
+            csv_cells.append("; ".join(unit_labels))
+            cells.append({"build": build, "units": units})
+        matrix.append({"case": case, "version": row["version"],
+                       "cells": cells, "notes": " | ".join(notes_parts),
+                       "issues": ""})
+        csv_rows.append([case.identifier,
+                         row["version"].title if row["version"] else ""]
+                        + csv_cells
+                        + [" | ".join(notes_parts), ""])
+    headers = ["identifier", "title"] + [build.name for build in
+                                         ordered_builds] + [
+        "notes", "linked issues"]
+    return {"full_rows": matrix, "full_builds": ordered_builds,
+            "headers": headers, "rows": csv_rows}
+
+
 def compute_report(project, plan, kind, args):
     """REP-23: aggregation computed on the server in Python."""
     entries = _entries_ctx(plan)
@@ -52,14 +419,119 @@ def compute_report(project, plan, kind, args):
     # BLD-06 (delta): inactive builds are excluded unless requested.
     if not include_inactive:
         builds = {bid: b for bid, b in builds.items() if b.active}
-    build_id = args.get("build") or (active[-1].id if active else
-                                     (plan.builds[-1].id if plan.builds
-                                      else None))
+    default_build_id = (active[-1].id if active else
+                        (plan.builds[-1].id if plan.builds else None))
+    requested_build_id = args.get("build")
+    # Report build filters are plan-scoped and honour BLD-06: an inactive
+    # or foreign build id is never a way to read otherwise excluded data.
+    build_id = requested_build_id if requested_build_id in builds \
+        else default_build_id
     platforms = plan.platforms
     pids = [p.id for p in platforms] or [None]
 
     def eff(case_id, bid=None, pid=None):
         return effective_execution(plan.id, case_id, bid or build_id, pid)
+
+    if kind == "metrics_top_suite":
+        suites_by_id = _suites_by_id(project.id)
+
+        def top_label(row):
+            suite = _top_suite(row["case"], suites_by_id)
+            return ((suite.id, suite.name) if suite is not None
+                    else ("", "(no suite)"))
+
+        rows, headers, csv_rows = _grouped_metric_report(
+            plan, entries, build_id, top_label, "top-level suite")
+        return {"metric_rows": rows, "metric_title": "Top-level suite",
+                "metric_first_header": "Top-level suite",
+                "headers": headers, "rows": csv_rows}
+
+    if kind == "metrics_keyword":
+        keyword_map = _keyword_map([row["case"].id for row in entries
+                                    if row["case"] is not None])
+
+        def keyword_labels(row):
+            keywords = keyword_map.get(row["case"].id, [])
+            return [kw.name for kw in keywords] or ["(no keyword)"]
+
+        rows, headers, csv_rows = _grouped_metric_report(
+            plan, entries, build_id, keyword_labels, "keyword")
+        return {"metric_rows": rows, "metric_title": "Keyword",
+                "metric_first_header": "Keyword",
+                "multi_keyword_note": True,
+                "headers": headers, "rows": csv_rows}
+
+    if kind == "metrics_people":
+        tester_grouped = {}
+        owner_grouped = {}
+        for row in entries:
+            case = row["case"]
+            if case is None:
+                continue
+            owner = case.owner or "(no owner)"
+            for unit in _platform_units(plan, case.id, build_id):
+                execution = unit["execution"]
+                tester = execution.executor if execution else "(not run)"
+                tester_grouped.setdefault(tester, _empty_counts())[
+                    unit["status"]] += 1
+                owner_grouped.setdefault(owner, _empty_counts())[
+                    unit["status"]] += 1
+        tester_rows = _metric_rows(tester_grouped)
+        owner_rows = _metric_rows(owner_grouped)
+        headers, tester_csv = _metric_csv(tester_rows, "group")
+        _owner_headers, owner_csv = _metric_csv(owner_rows, "group")
+        return {"tester_rows": tester_rows, "owner_rows": owner_rows,
+                "headers": ["section"] + headers,
+                "rows": [["executing tester"] + row for row in tester_csv]
+                + [["case owner"] + row for row in owner_csv]}
+
+    if kind == "metrics_build":
+        ordered = sorted(builds.values(),
+                         key=lambda build: (build.created_at, build.id))
+        columns = []
+        for build in ordered:
+            counts = _empty_counts()
+            total = 0
+            for row in entries:
+                case = row["case"]
+                if case is None:
+                    continue
+                for unit in _platform_units(plan, case.id, build.id):
+                    counts[unit["status"]] += 1
+                    total += 1
+            columns.append({"build": build, "counts": counts,
+                            "total": total})
+        status_rows = []
+        for status in STATUSES:
+            cells = []
+            for column in columns:
+                count = column["counts"][status]
+                total = column["total"]
+                pct = round(100 * count / total) if total else 0
+                cells.append({"count": count, "total": total, "pct": pct,
+                              "label": f"{count} / {total} ({pct}%)"})
+            status_rows.append({"status": status, "cells": cells})
+        total_cells = []
+        for column in columns:
+            total = column["total"]
+            pct = 100 if total else 0
+            total_cells.append({"count": total, "total": total, "pct": pct,
+                                "label": f"{total} / {total} ({pct}%)"})
+        status_rows.append({"status": "total", "cells": total_cells})
+        headers = ["result"] + [column["build"].name for column in columns]
+        csv_rows = [[row["status"]] + [cell["label"] for cell in
+                                       row["cells"]]
+                    for row in status_rows]
+        return {"build_columns": columns, "build_status_rows": status_rows,
+                "headers": headers, "rows": csv_rows}
+
+    if kind == "query_metrics":
+        return _query_metrics_report(project, plan, entries, build_id,
+                                     args)
+
+    if kind == "full_test":
+        visible_builds = list(builds.values())
+        return _full_test_report(plan, entries, visible_builds)
 
     if kind == "plan_status":
         counts = {"not run": 0, "passed": 0, "failed": 0, "blocked": 0,
@@ -359,25 +831,106 @@ def compute_report(project, plan, kind, args):
     abort(400)
 
 
-@tm_bp.route("/projects/<project_id>/plans/<plan_id>/reports")
+def _query_filter_payload(form):
+    """Whitelist and size-limit REP-34 preset criteria. Values are stored
+    exactly as criteria, never as report results."""
+    return _clean_query_filters(form)
+
+
+def _preset_or_404(project, preset_id):
+    preset = db.session.get(TMReportFilter, preset_id)
+    if preset is None or preset.project_id != project.id \
+            or preset.report_kind != "query_metrics":
+        abort(404)
+    return preset
+
+
+def _handle_report_filter_post(project, plan):
+    """REP-22 preset save/delete for the configurable REP-34 report.
+    Project-scoped presets alter shared report configuration, so their
+    management follows the same Admin/Test-Manager capability as plan
+    configuration; every project report viewer may load them."""
+    if not can(current_user, project, "plans.edit"):
+        abort(403)
+    action = request.form.get("action")
+    if action == "save_filter":
+        name = (request.form.get("name") or "").strip()[:128]
+        if not name:
+            flash("A name is required to save the filter set.", "error")
+            return redirect(url_for(
+                "tm.plan_reports", project_id=project.id, plan_id=plan.id,
+                report="query_metrics"))
+        payload = _query_filter_payload(request.form)
+        preset = TMReportFilter.query.filter_by(
+            project_id=project.id, report_kind="query_metrics",
+            name=name).first()
+        if preset is None:
+            preset = TMReportFilter(
+                project_id=project.id, report_kind="query_metrics",
+                name=name, created_by=current_user.username)
+            db.session.add(preset)
+        preset.filters_json = json.dumps(payload, sort_keys=True)
+        db.session.commit()
+        record_audit(current_user.username, "tm.report_filter.saved",
+                     f"{project.code}/{plan.identifier}: {name}")
+        flash(f"Report filter set '{name}' saved.", "info")
+        return redirect(url_for(
+            "tm.plan_reports", project_id=project.id, plan_id=plan.id,
+            report="query_metrics", preset=preset.id))
+    if action == "delete_filter":
+        preset = _preset_or_404(project, request.form.get("preset_id"))
+        name = preset.name
+        db.session.delete(preset)
+        db.session.commit()
+        record_audit(current_user.username, "tm.report_filter.deleted",
+                     f"{project.code}/{plan.identifier}: {name}")
+        flash(f"Report filter set '{name}' deleted.", "info")
+    return redirect(url_for(
+        "tm.plan_reports", project_id=project.id, plan_id=plan.id,
+        report="query_metrics"))
+
+
+@tm_bp.route("/projects/<project_id>/plans/<plan_id>/reports",
+             methods=["GET", "POST"])
 @login_required
 def plan_reports(project_id, plan_id):
     project = _get_project_or_404(project_id)
     plan = _get_plan_or_404(project, plan_id)
-    kind = request.args.get("report") or "plan_status"
+    kind = request.args.get("report") or request.form.get("report") \
+        or "plan_status"
     if kind not in REPORTS:
         abort(400)
-    data = compute_report(project, plan, kind, request.args)
+    if request.method == "POST":
+        if kind != "query_metrics":
+            abort(400)
+        return _handle_report_filter_post(project, plan)
+
+    args = request.args
+    selected_preset = None
+    if kind == "query_metrics" and request.args.get("preset"):
+        selected_preset = _preset_or_404(project, request.args.get("preset"))
+        loaded = _clean_query_filters(selected_preset.filters())
+        # Keep the preset identity in the effective arguments for rendering;
+        # all other criteria come exclusively from the stored whitelisted set.
+        loaded["preset"] = selected_preset.id
+        args = loaded
+
+    data = compute_report(project, plan, kind, args)
+    if kind == "query_metrics":
+        data["selected_preset"] = selected_preset
     if request.args.get("format") == "csv":
         # REP-20: CSV export of the current report table
         buf = io.StringIO()
         w = csv.writer(buf)
-        w.writerow(data["headers"])
-        w.writerows(data["rows"])
+        w.writerow([_csv_cell(value) for value in data["headers"]])
+        for row in data["rows"]:
+            w.writerow([_csv_cell(value) for value in row])
         return Response(
             buf.getvalue(), mimetype="text/csv",
             headers={"Content-Disposition":
                      f"attachment; filename={plan.identifier}-{kind}.csv"})
     return render_template("tm/reports.html", project=project, plan=plan,
                            kind=kind, reports=REPORTS, data=data,
-                           builds=plan.builds, args=request.args)
+                           builds=plan.builds, args=args,
+                           can_manage_filters=can(current_user, project,
+                                                  "plans.edit"))

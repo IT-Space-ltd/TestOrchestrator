@@ -1,8 +1,19 @@
 {% extends "base.html" %}
 {% block title %}Reports · {{ plan.identifier }}{% endblock %}
 {% block content %}
+{% macro metric_table(title, rows, first_header) %}
+<section class="card"><h2>{{ title }}</h2>
+<table class="table"><thead><tr><th>{{ first_header }}</th><th>Total</th>{% for st in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}<th>{{ st }}</th><th>{{ st }} %</th>{% endfor %}</tr></thead>
+<tbody>{% for r in rows %}<tr>
+  <td>{{ r.label }}</td><td>{{ r.total }}</td>
+  {% for st in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}<td>{{ r.counts[st] }}</td><td>{{ r.pcts[st] }}%</td>{% endfor %}
+</tr>{% endfor %}
+{% if not rows %}<tr><td colspan="12" class="muted">No data.</td></tr>{% endif %}
+</tbody></table></section>
+{% endmacro %}
 <p><a class="button ghost sm" href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=plan.id) }}">← {{ plan.identifier }}</a></p>
 <h1>Reports — {{ plan.identifier }} {{ plan.name }}</h1>
+<p class="muted">Result metrics count the latest result per case, build and platform. Execution history lists every immutable record. In plans with platforms, grouped metrics count one execution unit per required platform.</p>
 <form method="get" class="filter-bar">
   <div class="field"><label for="report">Report</label>
     <select id="report" name="report" onchange="this.form.submit()">
@@ -37,6 +48,52 @@
       {% for b in builds %}<option value="{{ b.id }}"{% if args.get('build_b') == b.id %} selected{% endif %}>{{ b.name }}</option>{% endfor %}
     </select></div>
   {% endif %}
+  {% if kind == 'query_metrics' %}
+  <div class="field"><label for="keyword">Keyword</label>
+    <select id="keyword" name="keyword">
+      <option value="">any</option>
+      <option value="none"{% if args.get('keyword') == 'none' %} selected{% endif %}>(no keyword)</option>
+      {% for kw in data.keyword_options %}<option value="{{ kw.id }}"{% if args.get('keyword') == kw.id %} selected{% endif %}>{{ kw.name }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="owner">Case owner</label>
+    <select id="owner" name="owner">
+      <option value="">any</option>
+      {% for owner in data.owner_options %}<option value="{{ owner }}"{% if args.get('owner') == owner %} selected{% endif %}>{{ owner }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="tester">Executing tester</label>
+    <select id="tester" name="tester">
+      <option value="">any</option>
+      {% for tester in data.tester_options %}<option value="{{ tester }}"{% if args.get('tester') == tester %} selected{% endif %}>{{ tester }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="suite">Suite</label>
+    <select id="suite" name="suite">
+      <option value="">any</option>
+      {% for suite in data.suite_options %}<option value="{{ suite.id }}"{% if args.get('suite') == suite.id %} selected{% endif %}>{{ suite.name }}</option>{% endfor %}
+    </select></div>
+  {% if data.platform_options %}
+  <div class="field"><label for="platform">Platform</label>
+    <select id="platform" name="platform">
+      <option value="">any</option>
+      {% for platform in data.platform_options %}<option value="{{ platform.id }}"{% if args.get('platform') == platform.id %} selected{% endif %}>{{ platform.name }}</option>{% endfor %}
+    </select></div>
+  {% endif %}
+  {% if project.opt_prioritization %}
+  <div class="field"><label for="priority">Priority</label>
+    <select id="priority" name="priority">
+      <option value="">any</option>
+      {% for prio in ['high', 'medium', 'low'] %}<option value="{{ prio }}"{% if args.get('priority') == prio %} selected{% endif %}>{{ prio }}</option>{% endfor %}
+    </select></div>
+  {% endif %}
+  {% if project.opt_custom_fields and data.case_fields %}
+  <div class="field"><label for="cf_field">Custom field</label>
+    <select id="cf_field" name="cf_field">
+      <option value="">any</option>
+      {% for field in data.case_fields %}<option value="{{ field.id }}"{% if args.get('cf_field') == field.id %} selected{% endif %}>{{ field.label }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="cf_value">Custom field value</label>
+    <input id="cf_value" name="cf_value" type="text" value="{{ args.get('cf_value', '') }}" maxlength="512"></div>
+  {% endif %}
+  {% endif %}
   {% endif %}
   <div class="form-actions">
     <button type="submit" class="btn btn-secondary">Apply</button>
@@ -44,6 +101,43 @@
     <button type="button" class="btn btn-secondary" onclick="window.print()">Print</button>
   </div>
 </form>
+
+{% if kind == 'query_metrics' %}
+<section class="card">
+  <h2>Saved filter sets</h2>
+  {% if data.selected_preset %}<p class="muted">Loaded preset: <strong>{{ data.selected_preset.name }}</strong></p>{% endif %}
+  {% if data.presets %}
+  <ul>
+    {% for preset in data.presets %}<li>
+      <a href="{{ url_for('tm.plan_reports', project_id=project.id, plan_id=plan.id, report='query_metrics', preset=preset.id) }}">{{ preset.name }}</a>
+      <span class="muted">saved by {{ preset.created_by }}</span>
+      {% if can_manage_filters %}
+      <form method="post" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="report" value="query_metrics">
+        <input type="hidden" name="action" value="delete_filter">
+        <input type="hidden" name="preset_id" value="{{ preset.id }}">
+        <button type="submit" class="btn btn-secondary">Delete</button>
+      </form>
+      {% endif %}
+    </li>{% endfor %}
+  </ul>
+  {% else %}<p class="muted">No saved filter sets for this project report yet.</p>{% endif %}
+  {% if can_manage_filters %}
+  <form method="post" class="filter-bar">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="report" value="query_metrics">
+    <input type="hidden" name="action" value="save_filter">
+    {% for key in ['keyword', 'owner', 'tester', 'suite', 'build', 'platform', 'priority', 'cf_field', 'cf_value', 'include_inactive'] %}
+      {% if args.get(key) %}<input type="hidden" name="{{ key }}" value="{{ args.get(key) }}">{% endif %}
+    {% endfor %}
+    <div class="field"><label for="filter_name">Save current filters as</label>
+      <input id="filter_name" name="name" type="text" maxlength="128" required></div>
+    <div class="form-actions"><button type="submit" class="btn btn-secondary">Save filter set</button></div>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
 
 {% if kind == 'plan_status' %}
 <section class="card"><h2>Overall</h2>
@@ -119,6 +213,61 @@
   {% for cell in m.cells %}<td><span class="badge">{{ cell }}</span></td>{% endfor %}</tr>{% endfor %}
 </tbody></table>
 {% else %}<p class="muted">This plan has no platforms.</p>{% endif %}
+
+{% elif kind in ('metrics_top_suite', 'metrics_keyword') %}
+{% if data.multi_keyword_note %}<p class="muted">Cases with several keywords contribute to each keyword group.</p>{% endif %}
+{{ metric_table(data.metric_title, data.metric_rows, data.metric_first_header) }}
+
+{% elif kind == 'metrics_people' %}
+{{ metric_table('Executing tester', data.tester_rows, 'Executing tester') }}
+{{ metric_table('Case owner', data.owner_rows, 'Case owner') }}
+
+{% elif kind == 'metrics_build' %}
+<table class="table"><thead><tr><th>Result</th>{% for column in data.build_columns %}<th>{{ column.build.name }}{% if not column.build.active %} (inactive){% endif %}</th>{% endfor %}</tr></thead>
+<tbody>{% for row in data.build_status_rows %}<tr>
+  <th>{{ row.status }}</th>
+  {% for cell in row.cells %}<td>{{ cell.label }}</td>{% endfor %}
+</tr>{% endfor %}
+{% if not data.build_columns %}<tr><td class="muted">No builds in this plan.</td></tr>{% endif %}
+</tbody></table>
+
+{% elif kind == 'query_metrics' %}
+<section class="card"><h2>Counts</h2>
+<p>{% for st in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}
+  <span class="badge">{{ data.counts[st] }} {{ st }} ({{ data.pct[st] }}%)</span>{% endfor %}
+  — of {{ data.total }} result{{ 's' if data.total != 1 }}</p></section>
+<table class="table"><thead><tr><th>Identifier</th><th>Title</th><th>Suite</th><th>Owner</th><th>Priority</th><th>Result</th><th>Tester</th><th>Keywords</th><th>Notes</th></tr></thead>
+<tbody>{% for r in data.query_rows %}<tr>
+  <td class="mono">{{ r.case.identifier }}</td>
+  <td>{{ r.version.title if r.version else '—' }}{% if r.platform %}<br><span class="muted">{{ r.platform.name }}</span>{% endif %}</td>
+  <td>{{ r.suite.name if r.suite else '—' }}</td><td>{{ r.owner }}</td><td>{{ r.priority }}</td>
+  <td><span class="badge">{{ r.status }}</span></td><td>{{ r.tester }}</td>
+  <td>{% for kw in r.keywords %}<span class="badge">{{ kw.name }}</span> {% endfor %}</td>
+  <td class="muted">{{ r.notes }}</td>
+</tr>{% endfor %}
+{% if not data.query_rows %}<tr><td colspan="9" class="muted">No cases match the selected filters.</td></tr>{% endif %}
+</tbody></table>
+
+{% elif kind == 'full_test' %}
+<p class="muted">Latest result in every build. Linked issues are shown here when issue-tracker integration is available; notes come from the effective latest execution only.</p>
+<table class="table"><thead><tr><th>Identifier</th><th>Title</th>{% for build in data.full_builds %}<th>{{ build.name }}{% if not build.active %} (inactive){% endif %}</th>{% endfor %}<th>Notes</th><th>Linked issues</th></tr></thead>
+<tbody>{% for r in data.full_rows %}<tr>
+  <td class="mono">{{ r.case.identifier }}</td>
+  <td>{{ r.version.title if r.version else '—' }}</td>
+  {% for cell in r.cells %}<td>
+    {% for unit in cell.units %}
+      {% if unit.platform %}<span class="muted">{{ unit.platform.name }}</span><br>{% endif %}
+      <span class="badge">{{ unit.status }}</span>
+      {% if unit.executor %}<br><span class="muted">{{ unit.executor }}</span>{% endif %}
+      {% if unit.notes %}<br><span class="muted">{{ unit.notes }}</span>{% endif %}
+      {% if not loop.last %}<hr>{% endif %}
+    {% endfor %}
+  </td>{% endfor %}
+  <td class="muted">{{ r.notes }}</td>
+  <td>{{ r.issues if r.issues else '—' }}</td>
+</tr>{% endfor %}
+{% if not data.full_rows %}<tr><td colspan="{{ 4 + data.full_builds | length }}" class="muted">No cases in this plan.</td></tr>{% endif %}
+</tbody></table>
 
 {% elif kind == 'milestones' %}
 {% if data.milestone_build %}<p class="muted">Milestone completion uses build <strong>{{ data.milestone_build.name }}</strong>.</p>{% else %}<p class="muted">No active build is selected for milestone completion.</p>{% endif %}
