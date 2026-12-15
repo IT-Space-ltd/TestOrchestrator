@@ -3,6 +3,49 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Test Management attachments and evidence retention (main spec §7.12 —
+  ATT-01..06, delta ATT-01).** Files can now be attached to suites, test
+  cases, individual steps, requirements, plans, builds, executions and
+  execution steps. Attachment panels are rendered directly on the
+  specification tree, case, requirement, plan and execution pages, and a
+  per-object attachment manager lists filename, detected type, size,
+  SHA-256 checksum, uploader, timestamp and optional description. Bytes
+  are stored outside the web root in the instance directory's local TM
+  attachment store while metadata lives in the new additive
+  `tm_attachments` table; the storage-path indirection and checksums are
+  ready for the later D19 storage-destination migration work. Uploads are
+  streamed to a temporary file with a configurable maximum size, checked
+  by server-side content sniffing rather than client MIME type or file
+  extension alone, recognize common image, document, text, archive and
+  Office container signatures, and are hard-blocked when they are
+  executable files or active browser content even if the configured
+  allow-list is loosened, with common executable and script extensions
+  hard-blocked as well. Administrators can configure allowed MIME types
+  or wildcards, maximum size and the separate execution-evidence retention
+  period on a TM attachment settings page; changes are audited. Write
+  access follows the fixed permission matrix for the owning object —
+  specification objects use specification/requirement edit rights, plans
+  and builds use plan edit rights, and execution evidence uses execute
+  rights — while read access follows project visibility and private
+  projects remain invisible as 404 to non-members. Plan-scoped
+  attachments enforce ACC-30 plan restrictions and ACC-31 per-plan role
+  overrides, and execution evidence is hidden from Tester-role users for
+  unassigned executions when the assigned-only project option is on.
+  Testers may remove only evidence they uploaded themselves; Test
+  Managers and administrators may moderate evidence. Images render as
+  safe inline thumbnails, downloads are always delivered as attachments with
+  `X-Content-Type-Options: nosniff`, and no upload is served from a
+  static/public path. Manual deletion removes both metadata and bytes and
+  is audited. Attachments are deliberately not database-cascaded when a
+  case, step, requirement, suite, plan, build or execution target is
+  deleted, so evidence referenced by immutable execution history remains
+  available to project members. When evidence retention is configured,
+  the settings page shows how much old execution evidence is eligible and
+  an explicitly confirmed pruning action removes only the bytes while
+  preserving metadata with the required “evidence removed by retention
+  policy” marker; downloads of pruned evidence answer 410 and pruning is
+  audited.
+
 - **Requirement specifications, relations and revisioned coverage
   (delta 1 — D8 / REQ-01, REQ-09..12).** The requirement area is now a
   three-level tree: document-like requirement specifications (title,

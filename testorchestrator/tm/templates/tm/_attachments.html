@@ -1,0 +1,76 @@
+{% macro attachment_panel(project, object_type, object_id, rows, can_upload, title="Attachments", redirect_to="") %}
+<section class="card attachment-panel" id="attachments-{{ object_type }}-{{ object_id }}">
+  <h2>{{ title }}</h2>
+  {% if rows %}
+  <table class="table">
+    <thead><tr><th>File</th><th>Type</th><th>Size</th><th>Uploaded</th><th>Description</th><th>Checksum</th>{% if rows | selectattr('can_delete') | list %}<th>Actions</th>{% endif %}</tr></thead>
+    <tbody>
+      {% for row in rows %}
+      {% set a = row.attachment %}
+      <tr>
+        <td>
+          {% if a.file_state == 'stored' %}
+          <a href="{{ url_for('tm.attachment_download', project_id=project.id, attachment_id=a.id) }}">{{ a.filename }}</a>
+          {% if a.is_image %}
+          <br><img class="attachment-thumb" src="{{ url_for('tm.attachment_thumbnail', project_id=project.id, attachment_id=a.id) }}" alt="Thumbnail of {{ a.filename }}">
+          {% endif %}
+          {% else %}
+          <span class="muted">{{ a.filename }} — evidence removed by retention policy</span>
+          {% endif %}
+        </td>
+        <td class="mono">{{ a.content_type }}</td>
+        <td>{{ a.human_size }}</td>
+        <td>{{ a.uploaded_by }}<br><span class="muted">{{ a.created_at | localtime }}</span></td>
+        <td>{{ a.description or '—' }}</td>
+        <td class="mono muted">{{ a.checksum_sha256[:12] }}…</td>
+        {% if rows | selectattr('can_delete') | list %}
+        <td>
+          {% if row.can_delete %}
+          <form method="post" action="{{ url_for('tm.attachment_delete', project_id=project.id, attachment_id=a.id) }}" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="next" value="{{ redirect_to or request.path }}">
+            <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+          </form>
+          {% endif %}
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No attachments yet.</p>
+  {% endif %}
+  {% if can_upload %}
+  <form method="post" enctype="multipart/form-data" class="filter-bar"
+        action="{{ url_for('tm.attachment_upload', project_id=project.id, object_type=object_type, object_id=object_id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ redirect_to or request.path }}">
+    <div class="field"><label for="file-{{ object_type }}-{{ object_id }}">Add file</label>
+      <input type="file" id="file-{{ object_type }}-{{ object_id }}" name="file" required>
+    </div>
+    <div class="field"><label for="desc-{{ object_type }}-{{ object_id }}">Description (optional)</label>
+      <input type="text" id="desc-{{ object_type }}-{{ object_id }}" name="description" maxlength="2000">
+    </div>
+    <div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">Upload attachment</button></div>
+  </form>
+  {% endif %}
+</section>
+{% endmacro %}
+
+{% macro attachment_links(project, rows, object_type, object_id, manage_label="Manage attachments") %}
+  {% if rows %}
+  <span class="muted">Attachments:</span>
+  {% for row in rows %}
+    {% set a = row.attachment %}
+    {% if a.file_state == 'stored' %}
+    <a href="{{ url_for('tm.attachment_download', project_id=project.id, attachment_id=a.id) }}">{{ a.filename }}</a>{% if not loop.last %},{% endif %}
+    {% else %}
+    <span class="muted">{{ a.filename }} (evidence removed by retention policy)</span>{% if not loop.last %},{% endif %}
+    {% endif %}
+  {% endfor %}
+  {% else %}
+  <span class="muted">No attachments.</span>
+  {% endif %}
+  <a class="muted" href="{{ url_for('tm.attachment_manager', project_id=project.id, object_type=object_type, object_id=object_id) }}">{{ manage_label }}</a>
+{% endmacro %}

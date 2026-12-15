@@ -274,6 +274,7 @@ def create_app(config_object=Config) -> Flask:
     from .tm import review_routes as _tm_review  # noqa: F401
     from .tm import cf_routes as _tm_cf  # noqa: F401
     from .tm import inventory_routes as _tm_inventory  # noqa: F401
+    from .tm import attachment_routes as _tm_attachments  # noqa: F401
     app.register_blueprint(tm_bp)
 
     # Module registry gate (OFF-02): any endpoint owned by a switched-off

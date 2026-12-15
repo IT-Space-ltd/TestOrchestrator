@@ -1,0 +1,529 @@
+"""Attachment routes and object integration helpers (spec §7.12)."""
+
+import re
+from datetime import datetime, timezone
+
+from flask import (abort, flash, redirect, render_template, request,
+                   send_file, url_for)
+from flask_login import current_user, login_required
+
+from ..extensions import db
+from ..models import record_audit
+from . import tm_bp
+from .attachment_models import (EVIDENCE_OBJECT_TYPES, OBJECT_TYPES,
+                                AttachmentValidationError, TMAttachment,
+                                allowed_type_patterns, attachment_file_path,
+                                delete_stored_file, evidence_retention_days,
+                                expired_evidence, max_attachment_bytes, new_id,
+                                prune_expired_evidence, store_upload)
+from .exec_models import TMExecution, TMExecutionStep
+from .models import (TMBuild, TMBuildState, TMPlan, TMPlanEntry,
+                     TMRequirement, TMStep, TMSuite, TMTestCase,
+                     TMTestCaseVersion, plan_visible_to, role_in_plan,
+                     tm_set_setting)
+from .permissions import MATRIX, can, role_in_project
+from .routes import _get_project_or_404
+
+OBJECT_CAPABILITIES = {
+    "suite": "spec.edit",
+    "case": "spec.edit",
+    "step": "spec.edit",
+    "requirement": "requirements.manage",
+    "plan": "plans.edit",
+    "build": "plans.edit",
+    "execution": "execute",
+    "execution_step": "execute",
+}
+OBJECT_LABELS = {
+    "suite": "test suite",
+    "case": "test case",
+    "step": "test case step",
+    "requirement": "requirement",
+    "plan": "test plan",
+    "build": "build",
+    "execution": "execution",
+    "execution_step": "execution step",
+}
+
+
+def resolve_attachment_object(project, object_type, object_id):
+    """Resolve a polymorphic attachment target inside exactly this project.
+
+    Returns ``(object, human_label)``; ``object`` is None when the target is
+    missing/deleted. No cross-project object is ever returned.
+    """
+    if object_type not in OBJECT_TYPES:
+        return None, ""
+    if object_type == "suite":
+        obj = db.session.get(TMSuite, object_id)
+        if obj is not None and obj.project_id == project.id:
+            return obj, f"Suite {obj.name}"
+        return None, "test suite"
+    if object_type == "case":
+        obj = db.session.get(TMTestCase, object_id)
+        if obj is not None and obj.project_id == project.id:
+            version = obj.version_row()
+            title = version.title if version else ""
+            return obj, f"{obj.identifier} {title}".strip()
+        return None, "test case"
+    if object_type == "step":
+        obj = db.session.get(TMStep, object_id)
+        version = db.session.get(TMTestCaseVersion, obj.version_id) \
+            if obj is not None else None
+        case = db.session.get(TMTestCase, version.case_id) \
+            if version is not None else None
+        if case is not None and case.project_id == project.id:
+            return obj, f"{case.identifier} step {obj.order + 1}"
+        return None, "test case step"
+    if object_type == "requirement":
+        obj = db.session.get(TMRequirement, object_id)
+        if obj is not None and obj.project_id == project.id:
+            return obj, f"Requirement {obj.identifier}"
+        return None, "requirement"
+    if object_type == "plan":
+        obj = db.session.get(TMPlan, object_id)
+        if obj is not None and obj.project_id == project.id:
+            return obj, f"Plan {obj.identifier} — {obj.name}"
+        return None, "test plan"
+    if object_type == "build":
+        obj = db.session.get(TMBuild, object_id)
+        plan = db.session.get(TMPlan, obj.plan_id) if obj is not None else None
+        if plan is not None and plan.project_id == project.id:
+            return obj, f"Build {obj.name} ({plan.identifier})"
+        return None, "build"
+    if object_type == "execution":
+        obj = db.session.get(TMExecution, object_id)
+        plan = db.session.get(TMPlan, obj.plan_id) if obj is not None else None
+        if plan is not None and plan.project_id == project.id:
+            return obj, f"Execution {obj.executed_at} by {obj.executor}"
+        return None, "execution"
+    if object_type == "execution_step":
+        obj = db.session.get(TMExecutionStep, object_id)
+        execution = db.session.get(TMExecution, obj.execution_id) \
+            if obj is not None else None
+        plan = db.session.get(TMPlan, execution.plan_id) \
+            if execution is not None else None
+        if plan is not None and plan.project_id == project.id:
+            return obj, f"Execution step {obj.position + 1} ({obj.execution_id[:8]})"
+        return None, "execution step"
+    return None, ""
+
+
+def _plan_for_object(object_type, obj):
+    if obj is None:
+        return None
+    if object_type == "plan":
+        return obj
+    if object_type == "build":
+        return db.session.get(TMPlan, obj.plan_id)
+    if object_type == "execution":
+        return db.session.get(TMPlan, obj.plan_id)
+    if object_type == "execution_step":
+        execution = db.session.get(TMExecution, obj.execution_id)
+        return db.session.get(TMPlan, execution.plan_id) \
+            if execution is not None else None
+    return None
+
+
+def _execution_for_evidence(object_type, obj):
+    if object_type == "execution":
+        return obj
+    if object_type == "execution_step" and obj is not None:
+        return db.session.get(TMExecution, obj.execution_id)
+    return None
+
+
+def _build_for_evidence(object_type, obj):
+    execution = _execution_for_evidence(object_type, obj)
+    return db.session.get(TMBuild, execution.build_id) \
+        if execution is not None else None
+
+
+def _effective_role(user, project, plan=None):
+    """Project role with the ACC-31 per-plan override applied."""
+    role = role_in_project(user, project.id)
+    if role is not None and plan is not None:
+        role = role_in_plan(user, plan, role)
+    return role
+
+
+def _capability_allowed(user, project, capability, plan=None) -> bool:
+    """Fixed-matrix check using the effective role in a plan context.
+
+    ``can()`` intentionally knows only project roles; attachments on plans,
+    builds and executions are plan-scoped objects, so ACC-31 overrides must
+    be applied here without weakening the project visibility gate.
+    """
+    if not can(user, project, "view"):
+        return False
+    role = _effective_role(user, project, plan)
+    return role in MATRIX.get(capability, set())
+
+
+def attachment_object_visible(user, project, object_type, obj) -> bool:
+    """Visibility of one attachment target beyond project sight.
+
+    ACC-30 hides restricted plans and everything hanging below them as
+    404. ACC-32 additionally limits Tester-role users to evidence for
+    executions assigned to them when that project option is enabled.
+    Orphaned rows whose object was deleted return True here; their project
+    gate still applies and their retention is deliberate.
+    """
+    if obj is None:
+        return True
+    plan = _plan_for_object(object_type, obj)
+    if plan is not None and not plan_visible_to(user, plan):
+        return False
+    if object_type not in EVIDENCE_OBJECT_TYPES or \
+            not project.opt_tester_assigned_only:
+        return True
+    execution = _execution_for_evidence(object_type, obj)
+    if execution is None:
+        return True
+    if _effective_role(user, project, plan) != "tester":
+        return True
+    entry = TMPlanEntry.query.filter_by(
+        plan_id=execution.plan_id, case_id=execution.case_id).first()
+    if entry is None:
+        return False
+    from .assign_models import assignment_for
+    assignment = assignment_for(
+        entry.id, execution.build_id, execution.platform_id)
+    return assignment is not None and assignment.user_id == user.id
+
+
+def can_modify_attachment(user, project, object_type, obj, attachment=None,
+                          deleting=False) -> bool:
+    """Write gate for attachments, layered on the fixed TM matrix.
+
+    Object type determines which object-management capability applies. For
+    execution evidence a Tester may manage only their own files; Test
+    Managers and Admins may moderate all evidence. Read-only projects and
+    plans reject every write; closed builds reject new/changed execution
+    evidence because results are locked (BLD-02).
+    """
+    capability = OBJECT_CAPABILITIES.get(object_type)
+    if capability is None or project.is_readonly:
+        return False
+    plan = _plan_for_object(object_type, obj)
+    if not attachment_object_visible(user, project, object_type, obj):
+        return False
+    if not _capability_allowed(user, project, capability, plan):
+        return False
+    if plan is not None and plan.is_readonly:
+        return False
+    if object_type in EVIDENCE_OBJECT_TYPES:
+        build = _build_for_evidence(object_type, obj)
+        if build is None or build.state != TMBuildState.OPEN:
+            return False
+        if deleting and attachment is not None:
+            role = _effective_role(user, project, plan)
+            if role not in ("admin", "test_manager") and \
+                    attachment.uploaded_by != user.username:
+                return False
+    return True
+
+
+def annotate_attachments(user, project, object_type, rows):
+    """Template rows with per-row delete permission."""
+    out = []
+    for attachment in rows:
+        obj, _label = resolve_attachment_object(
+            project, object_type, attachment.object_id)
+        out.append({
+            "attachment": attachment,
+            "can_delete": can_modify_attachment(
+                user, project, object_type, obj, attachment,
+                deleting=True),
+        })
+    return out
+
+
+def attachment_rows(user, project, object_type, object_id):
+    rows = TMAttachment.query.filter_by(
+        project_id=project.id, object_type=object_type,
+        object_id=object_id).order_by(TMAttachment.created_at).all()
+    return annotate_attachments(user, project, object_type, rows)
+
+
+def attachment_map(user, project, object_type, object_ids):
+    """Batch object-page helper returning ``{object_id: annotated rows}``."""
+    ids = [oid for oid in dict.fromkeys(object_ids) if oid]
+    if not ids:
+        return {}
+    rows = TMAttachment.query.filter(
+        TMAttachment.project_id == project.id,
+        TMAttachment.object_type == object_type,
+        TMAttachment.object_id.in_(ids)).order_by(
+        TMAttachment.created_at).all()
+    grouped = {oid: [] for oid in ids}
+    for row in rows:
+        grouped.setdefault(row.object_id, []).append(row)
+    return {oid: annotate_attachments(user, project, object_type, values)
+            for oid, values in grouped.items()}
+
+
+def _safe_redirect_target(default_endpoint, **values):
+    target = (request.form.get("next") or "").strip()
+    if target.startswith("/") and not target.startswith("//"):
+        return target
+    return url_for(default_endpoint, **values)
+
+
+@tm_bp.route("/projects/<project_id>/attachments/<object_type>/<object_id>")
+@login_required
+def attachment_manager(project_id, object_type, object_id):
+    project = _get_project_or_404(project_id)
+    obj, label = resolve_attachment_object(project, object_type, object_id)
+    if obj is None or not attachment_object_visible(
+            current_user, project, object_type, obj):
+        abort(404)
+    rows = attachment_rows(current_user, project, object_type, object_id)
+    return render_template(
+        "tm/attachments.html", project=project, object_type=object_type,
+        object_id=object_id, object_label=label,
+        type_label=OBJECT_LABELS.get(object_type, object_type), rows=rows,
+        can_upload=can_modify_attachment(current_user, project, object_type,
+                                         obj),
+        max_mib=max(1, max_attachment_bytes() // (1024 * 1024)),
+        allowed_types=", ".join(allowed_type_patterns()))
+
+
+@tm_bp.route(
+    "/projects/<project_id>/attachments/<object_type>/<object_id>/upload",
+    methods=["POST"])
+@login_required
+def attachment_upload(project_id, object_type, object_id):
+    project = _get_project_or_404(project_id)
+    obj, _label = resolve_attachment_object(project, object_type, object_id)
+    if obj is None or not attachment_object_visible(
+            current_user, project, object_type, obj):
+        abort(404)
+    if not can_modify_attachment(current_user, project, object_type, obj):
+        abort(403)
+    redirect_target = _safe_redirect_target(
+        "tm.attachment_manager", project_id=project.id,
+        object_type=object_type, object_id=object_id)
+    upload = request.files.get("file")
+    if upload is None or not (upload.filename or "").strip():
+        flash("Choose a file to upload.", "error")
+        return redirect(redirect_target)
+    filename = upload.filename.split("\\")[-1].split("/")[-1].strip()[:255]
+    if not filename:
+        filename = "attachment"
+    attachment = TMAttachment(
+        id=new_id(), project_id=project.id, object_type=object_type,
+        object_id=object_id, filename=filename,
+        content_type="application/octet-stream", size_bytes=0,
+        checksum_sha256="", storage_path="", description=(
+            request.form.get("description") or "").strip()[:2000],
+        uploaded_by=current_user.username, uploaded_by_id=current_user.id)
+    try:
+        content_type, size, checksum, relative = store_upload(
+            upload.stream, filename, project.id, attachment.id)
+    except AttachmentValidationError as exc:
+        flash(str(exc), "error")
+        return redirect(redirect_target)
+    except OSError:
+        flash("Attachment storage is unavailable — the file was not saved.",
+              "error")
+        return redirect(redirect_target)
+    attachment.content_type = content_type
+    attachment.size_bytes = size
+    attachment.checksum_sha256 = checksum
+    attachment.storage_path = relative
+    db.session.add(attachment)
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        delete_stored_file(attachment)
+        raise
+    record_audit(current_user.username, "tm.attachment.uploaded",
+                 f"{project.code}: {object_type}/{object_id} {filename} "
+                 f"({size} bytes, {content_type})")
+    flash(f"Attachment {filename} uploaded.", "info")
+    return redirect(redirect_target)
+
+
+def _get_attachment_or_404(project, attachment_id):
+    attachment = db.session.get(TMAttachment, attachment_id)
+    if attachment is None or attachment.project_id != project.id:
+        abort(404)
+    return attachment
+
+
+@tm_bp.route("/projects/<project_id>/attachments/<attachment_id>/download")
+@login_required
+def attachment_download(project_id, attachment_id):
+    project = _get_project_or_404(project_id)
+    attachment = _get_attachment_or_404(project, attachment_id)
+    obj, _label = resolve_attachment_object(
+        project, attachment.object_type, attachment.object_id)
+    if obj is not None and not attachment_object_visible(
+            current_user, project, attachment.object_type, obj):
+        abort(404)
+    if attachment.file_state != "stored":
+        abort(410)
+    try:
+        path = attachment_file_path(attachment)
+    except AttachmentValidationError:
+        abort(404)
+    if not path.is_file():
+        abort(404)
+    response = send_file(path, mimetype=attachment.content_type,
+                         as_attachment=True,
+                         download_name=attachment.filename)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@tm_bp.route("/projects/<project_id>/attachments/<attachment_id>/thumbnail")
+@login_required
+def attachment_thumbnail(project_id, attachment_id):
+    project = _get_project_or_404(project_id)
+    attachment = _get_attachment_or_404(project, attachment_id)
+    obj, _label = resolve_attachment_object(
+        project, attachment.object_type, attachment.object_id)
+    if obj is not None and not attachment_object_visible(
+            current_user, project, attachment.object_type, obj):
+        abort(404)
+    if attachment.file_state != "stored" or not attachment.is_image:
+        abort(404)
+    try:
+        path = attachment_file_path(attachment)
+    except AttachmentValidationError:
+        abort(404)
+    if not path.is_file():
+        abort(404)
+    response = send_file(path, mimetype=attachment.content_type,
+                         as_attachment=False,
+                         download_name=attachment.filename)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "private, max-age=60"
+    return response
+
+
+@tm_bp.route("/projects/<project_id>/attachments/<attachment_id>/delete",
+             methods=["POST"])
+@login_required
+def attachment_delete(project_id, attachment_id):
+    project = _get_project_or_404(project_id)
+    attachment = _get_attachment_or_404(project, attachment_id)
+    obj, _label = resolve_attachment_object(
+        project, attachment.object_type, attachment.object_id)
+    if obj is not None and not attachment_object_visible(
+            current_user, project, attachment.object_type, obj):
+        abort(404)
+    if obj is None:
+        # The metadata survives object deletion deliberately. Moderation of
+        # such orphaned rows is restricted to the manager-level capability
+        # for the object type; execution evidence additionally requires a
+        # manager because its execution state can no longer be established.
+        capability = OBJECT_CAPABILITIES.get(attachment.object_type)
+        allowed = capability is not None and can(
+            current_user, project, capability) and not project.is_readonly
+        if attachment.object_type in EVIDENCE_OBJECT_TYPES:
+            allowed = allowed and role_in_project(current_user, project.id) \
+                in ("admin", "test_manager")
+    else:
+        allowed = can_modify_attachment(
+            current_user, project, attachment.object_type, obj, attachment,
+            deleting=True)
+    if not allowed:
+        abort(403)
+    filename = attachment.filename
+    object_type = attachment.object_type
+    object_id = attachment.object_id
+    path_missing = True
+    if attachment.file_state == "stored":
+        try:
+            path_missing = not attachment_file_path(attachment).is_file()
+        except AttachmentValidationError:
+            path_missing = True
+        if not path_missing and not delete_stored_file(attachment):
+            flash("The file bytes could not be removed from storage; the "
+                  "attachment was left unchanged.", "error")
+            return redirect(_safe_redirect_target(
+                "tm.attachment_manager", project_id=project.id,
+                object_type=object_type, object_id=object_id))
+    db.session.delete(attachment)
+    db.session.commit()
+    record_audit(current_user.username, "tm.attachment.deleted",
+                 f"{project.code}: {object_type}/{object_id} {filename}")
+    flash(f"Attachment {filename} deleted.", "info")
+    return redirect(_safe_redirect_target(
+        "tm.attachment_manager", project_id=project.id,
+        object_type=object_type, object_id=object_id))
+
+
+def _valid_type_list(raw):
+    parts = [part.strip().lower() for part in raw.split(",") if part.strip()]
+    mime = r"[a-z0-9][a-z0-9.+-]*"
+    valid = bool(parts)
+    for part in parts:
+        if part in ("*", "*/*"):
+            continue
+        if part.endswith("/*"):
+            if not re.fullmatch(mime, part[:-2]):
+                valid = False
+        elif not re.fullmatch(mime + "/" + mime, part):
+            valid = False
+    return valid, parts
+
+
+@tm_bp.route("/settings/attachments", methods=["GET", "POST"])
+@login_required
+def attachment_settings():
+    """ATT-02/06 administrator settings plus explicit evidence pruning."""
+    if not getattr(current_user, "is_admin", False):
+        abort(403)
+    if request.method == "POST":
+        action = request.form.get("action") or "settings"
+        if action == "settings":
+            raw_types = request.form.get("allowed_types") or ""
+            valid, parts = _valid_type_list(raw_types)
+            try:
+                max_mib = int(request.form.get("max_mib") or 0)
+                retention_days = int(
+                    request.form.get("evidence_retention_days") or 0)
+            except ValueError:
+                max_mib, retention_days = 0, -1
+            if not valid:
+                flash("Enter a comma-separated list of MIME types or "
+                      "wildcards such as image/*.", "error")
+            elif not 1 <= max_mib <= 1024:
+                flash("Maximum size must be between 1 and 1024 MiB.", "error")
+            elif not 0 <= retention_days <= 36500:
+                flash("Evidence retention must be between 0 and 36500 days.",
+                      "error")
+            else:
+                tm_set_setting("attachment.allowed_types", ",".join(parts))
+                tm_set_setting("attachment.max_bytes",
+                               str(max_mib * 1024 * 1024))
+                tm_set_setting("attachment.evidence_retention_days",
+                               str(retention_days))
+                db.session.commit()
+                record_audit(current_user.username,
+                             "tm.attachments.settings", "updated")
+                flash("Attachment settings saved.", "info")
+        elif action == "prune":
+            if request.form.get("confirm") != "1":
+                flash("Confirm evidence pruning explicitly.", "error")
+            else:
+                result = prune_expired_evidence()
+                record_audit(
+                    current_user.username, "tm.attachments.pruned",
+                    f"eligible={result['eligible']} pruned={result['pruned']} "
+                    f"errors={result['errors']}")
+                flash(f"Evidence pruning finished: {result['pruned']} files "
+                      f"pruned, {result['errors']} errors.", "info")
+        return redirect(url_for("tm.attachment_settings"))
+    max_bytes = max_attachment_bytes()
+    return render_template(
+        "tm/attachment_settings.html",
+        allowed_types=", ".join(allowed_type_patterns()),
+        max_mib=max(1, max_bytes // (1024 * 1024)),
+        evidence_retention_days=evidence_retention_days(),
+        eligible_count=len(expired_evidence(datetime.now(timezone.utc))))

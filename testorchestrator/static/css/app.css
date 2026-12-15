@@ -1801,3 +1801,28 @@ details.adv-card ul { margin-top: .6rem; }
 .badge.milestone-on_track { background: rgba(26,86,219,.1); color: var(--accent); border: 1px solid var(--accent); }
 .badge.milestone-at_risk { background: var(--warn-bg); color: var(--warn, #b7791f); border: 1px solid var(--warn, #b7791f); }
 .badge.milestone-missed { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger); }
+
+/* TM attachments (§7.12): inline image previews stay small and evidence
+   entries in execution history remain visually separated. */
+.attachment-thumb {
+  max-width: 7rem;
+  max-height: 5rem;
+  margin-top: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  object-fit: contain;
+  display: block;
+}
+.attachment-summary {
+  margin: 0.35rem 0 0.6rem;
+  font-size: 0.9rem;
+}
+.execution-history-item {
+  padding: 0.25rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.execution-history-item:last-child { border-bottom: none; }
+.execution-step-result {
+  margin: 0.25rem 0 0.25rem 0.75rem;
+  font-size: 0.9rem;
+}

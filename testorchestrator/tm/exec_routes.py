@@ -115,9 +115,20 @@ def execute_view(project_id, plan_id):
                 cf_exec_edit.append(f)
     except ImportError:
         pass
+    execution_ids = [h.id for row in entries for h in row.get("history", [])]
+    execution_step_ids = [
+        step.id for row in entries for h in row.get("history", [])
+        for step in h.step_results]
+    from .attachment_routes import attachment_map
+    execution_attachment_map = attachment_map(
+        current_user, project, "execution", execution_ids)
+    execution_step_attachment_map = attachment_map(
+        current_user, project, "execution_step", execution_step_ids)
     return render_template(
         "tm/execute.html", project=project, plan=plan, builds=sel_builds,
         cf_exec=cf_exec, inventory_items=inventory_items,
+        execution_attachment_map=execution_attachment_map,
+        execution_step_attachment_map=execution_step_attachment_map,
         assignable=_assignable_users(project),
         can_assign=can(current_user, project, "assignments.manage")
         and not plan.is_readonly,

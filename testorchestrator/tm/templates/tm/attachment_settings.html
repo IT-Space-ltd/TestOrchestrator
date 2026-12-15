@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Attachment settings · Test Management{% endblock %}
+{% block content %}
+<h1>Test Management attachment settings</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<section class="card">
+  <h2>Upload policy</h2>
+  <form method="post" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="settings">
+    <div class="field">
+      <label for="allowed_types">Allowed MIME types</label>
+      <textarea id="allowed_types" name="allowed_types" rows="5" required>{{ allowed_types }}</textarea>
+      <span class="muted">Comma-separated exact types or wildcards such as image/*. Executable and active browser content remains blocked.</span>
+    </div>
+    <div class="field">
+      <label for="max_mib">Maximum file size (MiB)</label>
+      <input type="number" id="max_mib" name="max_mib" min="1" max="1024" required value="{{ max_mib }}">
+    </div>
+    <div class="field">
+      <label for="evidence_retention_days">Execution evidence retention (days)</label>
+      <input type="number" id="evidence_retention_days" name="evidence_retention_days" min="0" max="36500" required value="{{ evidence_retention_days }}">
+      <span class="muted">0 keeps evidence forever. Pruning removes file bytes but keeps metadata rows.</span>
+    </div>
+    <div class="form-actions"><button type="submit" class="btn btn-primary">Save settings</button></div>
+  </form>
+</section>
+<section class="card">
+  <h2>Evidence retention sweep</h2>
+  <p><strong>{{ eligible_count }}</strong> stored execution-evidence files are currently older than the configured retention period.</p>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="prune">
+    <label><input type="checkbox" name="confirm" value="1" required> I understand that file bytes will be removed permanently and metadata will show “evidence removed by retention policy”.</label>
+    <div class="form-actions"><button type="submit" class="btn btn-danger">Prune expired evidence</button></div>
+  </form>
+</section>
+{% endblock %}

@@ -209,10 +209,15 @@ def plan_detail(project_id, plan_id):
     milestone_builds = [b for b in build_rows if b.active]
     if milestone_build is not None and milestone_build.id not in active_ids:
         milestone_builds.append(milestone_build)
+    from .attachment_routes import attachment_map, attachment_rows
     return render_template(
         "tm/plan_detail.html", project=project, plan=plan,
         entries=entries, progress=plan_progress(plan),
         builds=build_rows,
+        plan_attachments=attachment_rows(current_user, project,
+                                         "plan", plan.id),
+        build_attachment_map=attachment_map(
+            current_user, project, "build", [b.id for b in build_rows]),
         milestones=milestone_rows(project, plan, milestone_build),
         milestone_build=milestone_build,
         milestone_builds=milestone_builds,

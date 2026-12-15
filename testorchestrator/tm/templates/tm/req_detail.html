@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "tm/_attachments.html" as att %}
 {% block title %}{{ req.identifier }} · {{ project.name }}{% endblock %}
 {% block content %}
 <p><a class="button ghost sm" href="{{ url_for('tm.req_tree', project_id=project.id) }}">← Requirements</a></p>
@@ -14,6 +15,9 @@
   {% if editable %} · <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_edit', project_id=project.id, req_id=req.id) }}">Edit</a>{% endif %}
 </p>
 {% if version and version.description %}<p>{{ version.description }}</p>{% endif %}
+
+{{ att.attachment_panel(project, 'requirement', req.id, req_attachments,
+                        editable, 'Requirement attachments', request.path) }}
 
 <section class="card">
   <h2>Linked test cases ({{ linked | length }})</h2>

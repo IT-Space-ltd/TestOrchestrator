@@ -446,9 +446,12 @@ def req_detail(project_id, req_id):
     candidates = TMRequirement.query.filter(
         TMRequirement.project_id == project.id,
         TMRequirement.id != req.id).order_by(TMRequirement.identifier).all()
+    from .attachment_routes import attachment_rows
     return render_template(
         "tm/req_detail.html", project=project, req=req, version=version,
         linked=linked, versions=versions, editable=_editable(project),
+        req_attachments=attachment_rows(current_user, project,
+                                        "requirement", req.id),
         all_cases=[{"case": c, "version": c.version_row()} for c in cases],
         linked_ids=linked_ids, suites=suites,
         relations=_relation_rows(req), relation_candidates=candidates,

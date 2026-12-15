@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "tm/_attachments.html" as att %}
 {% block title %}{{ plan.identifier }} · {{ project.name }}{% endblock %}
 {% block content %}
 {% macro milestone_inputs(m=None) %}
@@ -83,6 +84,9 @@
   <p class="muted">No cases in this plan yet.</p>
   {% endif %}
 </section>
+
+{{ att.attachment_panel(project, 'plan', plan.id, plan_attachments, editable,
+                        'Plan attachments', request.path) }}
 
 <section class="card" id="milestones">
   <h2>Milestones</h2>
@@ -190,7 +194,7 @@
 <section class="card">
   <h2>Builds</h2>
   <table class="table">
-    <thead><tr><th>Name</th><th>State</th><th>Product version</th><th>Release date</th>{% if manager or editable %}<th>Actions</th>{% endif %}</tr></thead>
+    <thead><tr><th>Name</th><th>State</th><th>Product version</th><th>Release date</th><th>Attachments</th>{% if manager or editable %}<th>Actions</th>{% endif %}</tr></thead>
     <tbody>
       {% for b in builds %}
       <tr>
@@ -199,6 +203,7 @@
         <td>{{ b.state.label }}</td>
         <td>{{ b.product_version }}</td>
         <td>{{ b.release_date }}</td>
+        <td>{{ att.attachment_links(project, build_attachment_map.get(b.id, []), 'build', b.id, 'Manage') }}</td>
         {% if manager or editable %}
         <td>
           {% if b.state.value == 'open' and editable %}
@@ -213,7 +218,7 @@
         {% endif %}
       </tr>
       {% endfor %}
-      {% if not builds %}<tr><td colspan="5" class="muted">No builds yet — results are always recorded against a build.</td></tr>{% endif %}
+      {% if not builds %}<tr><td colspan="6" class="muted">No builds yet — results are always recorded against a build.</td></tr>{% endif %}
     </tbody>
   </table>
   {% if editable %}

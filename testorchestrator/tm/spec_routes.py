@@ -172,6 +172,10 @@ def spec_tree(project_id):
             root_cases_out.append(c)
         else:
             by_suite.setdefault(c.suite_id, []).append(c)
+    from .attachment_routes import attachment_map
+    suite_attachment_map = attachment_map(
+        current_user, project, "suite",
+        [row["suite"].id for row in tree])
     return render_template(
         "tm/spec_tree.html", project=project, tree=tree,
         cases=all_cases, by_suite=by_suite, root_cases=root_cases_out,
@@ -179,6 +183,7 @@ def spec_tree(project_id):
         statuses=list(TMMainStatus), types=list(TMExecutionType),
         importances=list(TMImportance),
         editable=_editable(project),
+        suite_attachment_map=suite_attachment_map,
         keywords=TMKeyword.query.filter_by(project_id=project.id)
         .order_by(TMKeyword.name).all(),
         args=request.args)
@@ -358,8 +363,15 @@ def case_detail(project_id, case_id):
                     "requirement": req, "link": link,
                     "outdated": link.requirement_version
                     != req.current_version})
+    from .attachment_routes import attachment_map, attachment_rows
+    step_rows = attachment_map(
+        current_user, project, "step",
+        [step.id for step in version.steps] if version else [])
     return render_template("tm/case_detail.html", project=project,
                            case=case, version=version,
+                           case_attachments=attachment_rows(
+                               current_user, project, "case", case.id),
+                           step_attachment_map=step_rows,
                            keywords=keywords_of(case.id),
                            transitions=_transitions_ctx(current_user, project, case),
                            cf_rows=_cf_ctx(project, case),

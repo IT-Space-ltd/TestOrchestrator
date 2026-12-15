@@ -13,7 +13,7 @@ Every item Must for the first release. Status legend: ☐ open ◐ partial ☑ d
 | D6 | Test environment inventory | M | ☑ | CRUD/sorting/audit + option gate; execution run-on references, delete-blocking/deactivation, history display and report filter/group; external verification passed: fresh migration chain + 146 TM regression tests |
 | D7 | Custom field enhancements (validation, visibility flags) | S | ☑ | validation+visibility+exec editing; CF-07 filter usage pending |
 | D8 | Requirement specifications, status rules, relations (REQ-11/12) | L | ☑ | specifications/groups/requirements hierarchy + migration backfill, stats/printable HTML document, not-testable exclusion, typed relations, revisioned coverage links and outdated-revision reporting implemented; external verification passed: fresh migration chain + 156 TM regression tests. Caveats: D12 output formats are later; specification FK columns stay nullable for additive-upgrade compatibility |
-| D9 | Case additions (postconditions, suite details+attachments, search criteria) | S | ◐ | ATT-01 suite attachments pending attachments area; SRC-03 CF-value + origin filters pending |
+| D9 | Case additions (postconditions, suite details+attachments, search criteria) | S | ◐ | ATT-01 suite attachments done with the attachments baseline; SRC-03 CF-value + origin filters pending |
 | D10 | Execution view additions (filters, counters, latest, printing) | M | ☐ | |
 | D11 | Reports additions | M | ☐ | |
 | D12 | Document generation + output formats (header/footer, confidentiality) | L | ☐ | REP-20 formats Must |
@@ -22,7 +22,7 @@ Every item Must for the first release. Status legend: ☐ open ◐ partial ☑ d
 | D15 | Rich text: Markdown with preview (decided) | M | ☐ | decision recorded |
 | D16 | Plan copy extended within project | M | ☐ | folds into D1 engine |
 | D17 | Permission matrix/data model/settings/acceptance delta | — | ☐ | rows added per item |
-| D19 | Attachment storage on existing destinations incl. S3, migration job, checksums, resumable (STO-*) | XL | ☐ | depends attachments area itself |
+| D19 | Attachment storage on existing destinations incl. S3, migration job, checksums, resumable (STO-*) | XL | ☐ | local §7.12 attachments baseline now exists; existing-destination selection/S3/migration job/retention integration still open |
 | D20 | UI alignment with TO look & feel: two-pane spec tree, execution run panel, project headers/tabs, no missing classes, no inline handlers, keyboard flows, acceptance tests UIX-23/24 | XL | ☐ | includes automated template-lint acceptance |
 
 ## Sequencing rationale (proposed)

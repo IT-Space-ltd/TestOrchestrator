@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "tm/_attachments.html" as att %}
 {% block title %}{{ case.identifier }} · {{ project.name }}{% endblock %}
 {% block content %}
 <p><a class="button ghost sm" href="{{ url_for('tm.spec_tree', project_id=project.id) }}">← Specification</a></p>
@@ -36,15 +37,18 @@
 {% if version.steps %}
 <h2>Steps</h2>
 <table class="table">
-  <thead><tr><th>#</th><th>Action</th><th>Expected result</th></tr></thead>
+  <thead><tr><th>#</th><th>Action</th><th>Expected result</th><th>Attachments</th></tr></thead>
   <tbody>
     {% for step in version.steps %}
-    <tr><td class="muted">{{ loop.index }}</td><td>{{ step.action }}</td><td>{{ step.expected }}</td></tr>
+    <tr><td class="muted">{{ loop.index }}</td><td>{{ step.action }}</td><td>{{ step.expected }}</td>
+      <td>{{ att.attachment_links(project, step_attachment_map.get(step.id, []), 'step', step.id, 'Manage') }}</td></tr>
     {% endfor %}
   </tbody>
 </table>
 {% endif %}
 {% endif %}
+{{ att.attachment_panel(project, 'case', case.id, case_attachments, editable,
+                        'Case attachments', request.path) }}
 {% if cf_rows %}
 <section class="card">
   <h2>Custom fields</h2>

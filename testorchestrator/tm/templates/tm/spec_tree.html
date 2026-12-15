@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "tm/_attachments.html" as att %}
 {% block title %}Specification · {{ project.name }}{% endblock %}
 {% block content %}
 <p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
@@ -86,6 +87,9 @@
     </div>
     {% if row.suite.description %}<p class="muted">{{ row.suite.description }}</p>{% endif %}
     {% if row.suite.details %}<p>{{ row.suite.details }}</p>{% endif %}
+    <p class="attachment-summary">
+      {{ att.attachment_links(project, suite_attachment_map.get(row.suite.id, []), 'suite', row.suite.id) }}
+    </p>
     {% if shown_cases %}
     <table class="table">
       <thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Type</th><th>Importance</th><th>v</th></tr></thead>

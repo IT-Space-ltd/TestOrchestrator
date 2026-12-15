@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "tm/_attachments.html" as att %}
 {% block title %}Execute · {{ plan.identifier }}{% endblock %}
 {% block content %}
 <p><a class="button ghost sm" href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=plan.id) }}">← {{ plan.identifier }}</a></p>
@@ -87,7 +88,29 @@
         {% endif %}
       </td>
       <td class="muted">{{ prev.get((row.case.id, platform_id), '—') if build else '—' }}</td>
-      <td>{% if row.history %}{% for h in row.history %}<span class="badge" title="{{ h.executed_at }} by {{ h.executor }}">{{ h.status.value }}</span>{% if project.opt_inventory and h.inventory_item %}<span class="muted">on {{ h.inventory_item.name }}</span>{% endif %} {% endfor %}{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>
+        {% if row.history %}
+        {% for h in row.history %}
+        <div class="execution-history-item">
+          <span class="badge" title="{{ h.executed_at }} by {{ h.executor }}">{{ h.status.value }}</span>
+          {% if project.opt_inventory and h.inventory_item %}<span class="muted">on {{ h.inventory_item.name }}</span>{% endif %}
+          <br>{{ att.attachment_links(project, execution_attachment_map.get(h.id, []), 'execution', h.id, 'Evidence') }}
+          {% if h.step_results %}
+          <details><summary class="muted">step results and evidence</summary>
+            {% for sr in h.step_results %}
+            <div class="execution-step-result">
+              <strong>{{ sr.position + 1 }}.</strong>
+              {% if sr.status %}<span class="badge">{{ sr.status.value }}</span>{% endif %}
+              {% if sr.actual %}<span>{{ sr.actual }}</span>{% endif %}
+              <br>{{ att.attachment_links(project, execution_step_attachment_map.get(sr.id, []), 'execution_step', sr.id, 'Step evidence') }}
+            </div>
+            {% endfor %}
+          </details>
+          {% endif %}
+        </div>
+        {% endfor %}
+        {% else %}<span class="muted">—</span>{% endif %}
+      </td>
       {% if can_execute %}
       <td>
         <details class="inline-details"><summary class="btn btn-primary btn-sm">Record result</summary>
