@@ -64,8 +64,16 @@ def execute_view(project_id, plan_id):
     elif status_f:
         entries = [r for r in entries if r["effective"] is not None
                    and r["effective"].status.value == status_f]
+    from .assign_models import assignment_for
+    from .assign_routes import _assignable_users
+    for r in entries:
+        r["assignment"] = assignment_for(r["entry"].id, build.id,
+                                         platform_id) if build else None
     return render_template(
         "tm/execute.html", project=project, plan=plan, builds=builds,
+        assignable=_assignable_users(project),
+        can_assign=can(current_user, project, "assignments.manage")
+        and not plan.is_readonly,
         build=build, platforms=platforms, platform_id=platform_id,
         entries=entries, prev=prev, statuses=STATUSES,
         can_execute=can(current_user, project, "execute")

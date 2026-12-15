@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Workload · {{ plan.identifier }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=plan.id) }}">← {{ plan.identifier }}</a></p>
+<h1>Workload — {{ plan.identifier }}</h1>
+{% if rows %}
+<table class="table">
+  <thead><tr><th>User</th><th>Assigned</th><th>Completed</th><th>Remaining</th><th>Estimated remaining</th></tr></thead>
+  <tbody>
+    {% for r in rows %}
+    <tr><td>{{ r.user }}</td><td>{{ r.assigned }}</td><td>{{ r.completed }}</td><td>{{ r.remaining }}</td>
+      <td>{% if r.estimate_minutes %}{{ r.estimate_minutes }} min{% else %}<span class="muted">—</span>{% endif %}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No assignments in this plan yet.</p>
+{% endif %}
+{% endblock %}

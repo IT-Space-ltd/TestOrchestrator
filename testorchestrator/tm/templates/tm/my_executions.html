@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}My assigned executions · Test Management{% endblock %}
+{% block content %}
+<h1>My assigned executions</h1>
+<form method="get" class="filter-bar">
+  <div class="field"><label for="plan">Plan</label>
+    <select id="plan" name="plan"><option value="">any</option>
+      {% for ident, pid in plans %}<option value="{{ pid }}"{% if args.get('plan') == pid %} selected{% endif %}>{{ ident }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="status">Result</label>
+    <select id="status" name="status"><option value="">any</option>
+      <option value="not run"{% if args.get('status') == 'not run' %} selected{% endif %}>not run</option>
+      {% for st in ['passed', 'failed', 'blocked', 'skipped'] %}<option value="{{ st }}"{% if args.get('status') == st %} selected{% endif %}>{{ st }}</option>{% endfor %}
+    </select></div>
+  <div class="form-actions"><button type="submit" class="btn btn-secondary">Filter</button></div>
+</form>
+{% if rows %}
+<table class="table">
+  <thead><tr><th>Plan</th><th>Case</th><th>Build</th><th>Due</th><th>Result</th><th></th></tr></thead>
+  <tbody>
+    {% for r in rows %}
+    <tr{% if r.overdue %} style="outline: 2px solid var(--danger, #c33); outline-offset: -2px"{% endif %}>
+      <td class="mono">{{ r.plan.identifier }}</td>
+      <td class="mono">{{ r.case.identifier if r.case else '—' }}</td>
+      <td>{{ r.version.title if r.version else '—' }}</td>
+      <td>{{ r.build.name if r.build else '—' }}</td>
+      <td>{% if r.assignment.due_date %}{{ r.assignment.due_date }}{% if r.overdue %} <strong>overdue</strong>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{% if r.effective %}<span class="badge">{{ r.effective.status.value }}</span>{% else %}<span class="muted">not run</span>{% endif %}</td>
+      <td><a class="btn btn-primary btn-sm" href="{{ url_for('tm.execute_view', project_id=r.project.id, plan_id=r.plan.id, build=r.assignment.build_id, platform=r.assignment.platform_id or '') }}">Execute</a></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">Nothing assigned to you right now.</p>
+{% endif %}
+{% endblock %}

@@ -150,6 +150,19 @@
   detach with history (PLAN-04). Plan progress counts are driven by
   real execution data (PLAN-07).
 
+- **Assignments (spec §7.11):** Test Managers assign plan entries to
+  users per build and platform from the execution screen — single or
+  selection — restricted to users with execution rights in the project
+  (ASG-01). Reassigning replaces the row and unassigning is possible
+  any time; all assignment changes are audited (ASG-05). Optional due
+  dates highlight overdue rows (ASG-06). The "My executions" page in
+  the TM navigation lists everything assigned to the signed-in user
+  across projects, filterable by plan and result, with direct links
+  into the execution screen (ASG-03). The per-plan workload report
+  shows assigned/completed/remaining per user plus estimated remaining
+  time when case estimates exist (ASG-04). Plan copy in full mode
+  carries assignments to the copy, matching builds by name (PLAN-05).
+
 ## [2.8.2] — 2026-12-11
 
 ### Changed

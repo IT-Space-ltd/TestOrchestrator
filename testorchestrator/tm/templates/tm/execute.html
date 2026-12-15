@@ -60,7 +60,25 @@
         </details>{% endif %}
         {% if row.version and row.version.preconditions %}<p class="muted">preconditions: {{ row.version.preconditions }}</p>{% endif %}
       </td>
-      <td>{% if row.effective %}<span class="badge">{{ row.effective.status.value }}</span> <span class="muted">{{ row.effective.origin.label }} · {{ row.effective.executor }}</span>{% else %}<span class="muted">not run</span>{% endif %}</td>
+      <td>{% if row.effective %}<span class="badge">{{ row.effective.status.value }}</span> <span class="muted">{{ row.effective.origin.label }} · {{ row.effective.executor }}</span>{% else %}<span class="muted">not run</span>{% endif %}
+        {% if row.assignment %}<br><span class="badge">→ assigned</span>
+        {% if can_assign %}
+        <form method="post" action="{{ url_for('tm.unassign', project_id=project.id, plan_id=plan.id) }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="assignment_id" value="{{ row.assignment.id }}"><input type="hidden" name="build_id" value="{{ build.id if build else '' }}"><button class="btn btn-secondary btn-sm">unassign</button></form>
+        {% endif %}{% endif %}
+        {% if can_assign %}
+        <details class="inline-details"><summary class="btn btn-secondary btn-sm">assign</summary>
+          <form method="post" action="{{ url_for('tm.assign', project_id=project.id, plan_id=plan.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="build_id" value="{{ build.id if build else '' }}">
+            <input type="hidden" name="platform_id" value="{{ platform_id or '' }}">
+            <input type="hidden" name="case_ids" value="{{ row.case.id }}">
+            <select name="user_id">{% for u in assignable %}<option value="{{ u.id }}">{{ u.username }}</option>{% endfor %}</select>
+            <input type="date" name="due_date">
+            <button class="btn btn-secondary btn-sm">Assign</button>
+          </form>
+        </details>
+        {% endif %}
+      </td>
       <td class="muted">{{ prev.get((row.case.id, platform_id), '—') if build else '—' }}</td>
       <td>{% if row.history %}{% for h in row.history %}<span class="badge" title="{{ h.executed_at }} by {{ h.executor }}">{{ h.status.value }}</span> {% endfor %}{% else %}<span class="muted">—</span>{% endif %}</td>
       {% if can_execute %}
