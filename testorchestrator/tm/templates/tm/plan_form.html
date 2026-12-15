@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}{% if plan %}Edit{% else %}New{% endif %} test plan · {{ project.name }}{% endblock %}
+{% block content %}
+<h1>{% if plan %}Edit {{ plan.identifier }}{% else %}New test plan{% endif %} — {{ project.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<form method="post" class="form-grid" style="max-width: 46rem">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field"><label for="name">Name</label>
+    <input type="text" id="name" name="name" required maxlength="255" value="{{ plan.name if plan else '' }}"></div>
+  <div class="field"><label for="description">Description</label>
+    <textarea id="description" name="description" rows="3">{{ plan.description if plan else '' }}</textarea></div>
+  <div class="field"><label for="planned_start">Planned start</label>
+    <input type="date" id="planned_start" name="planned_start" value="{{ plan.planned_start if plan else '' }}"></div>
+  <div class="field"><label for="planned_end">Planned end</label>
+    <input type="date" id="planned_end" name="planned_end" value="{{ plan.planned_end if plan else '' }}"></div>
+  <div class="field"><label for="owner">Owner</label>
+    <input type="text" id="owner" name="owner" maxlength="64" value="{{ plan.owner if plan else '' }}"></div>
+  {% if all_platforms %}
+  <fieldset class="field"><legend>Platforms</legend>
+    <p class="muted">Every case is executed once per selected platform. Inactive platforms cannot be added.</p>
+    {% for plat in all_platforms %}
+    <label style="margin-right: 0.8rem"><input type="checkbox" name="platform_ids" value="{{ plat.id }}"
+      {% if plan and plat in plan.platforms %} checked{% endif %}
+      {% if not plat.active and not (plan and plat in plan.platforms) %} disabled{% endif %}> {{ plat.name }}{% if not plat.active %} (inactive){% endif %}</label>
+    {% endfor %}
+  </fieldset>
+  {% endif %}
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">{% if plan %}Save{% else %}Create plan{% endif %}</button>
+    <a class="btn btn-secondary" href="{{ url_for('tm.plans', project_id=project.id) }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

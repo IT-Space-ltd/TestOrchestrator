@@ -94,6 +94,43 @@
   specification tree is the tree filter. Results link directly to the
   cases.
 
+- **Platforms (spec §7.7):** per-project execution targets (operating
+  systems, browsers, devices) with create/rename/deactivate; deletion
+  is blocked once a plan uses the platform — it may be deactivated
+  instead (PLAT-04). Plans select zero or more platforms; every plan
+  entry will be executed once per platform when execution lands
+  (PLAT-02).
+
+- **Test plans (spec §7.8):** plans belong to one project with
+  immutable identifiers, name/description/status (Draft, Active,
+  Completed, Archived), planned dates and owner. Cases are added from
+  the specification tree by selecting suites or cases with
+  text/status/importance/keyword filters — adding a suite includes all
+  filtered cases beneath it — and case versions are pinned at addition
+  time (PLAN-02, VER-04). Entries carry execution order (reorderable)
+  and optional urgency (PLAN-03). Removal is blocked once executions
+  exist unless a Test Manager chooses remove-and-keep-history-as-
+  detached — the hook activates automatically when execution lands
+  (PLAN-04). Plan copy offers cases-only, cases+builds and
+  cases+builds+assignments modes; results are never copied (PLAN-05).
+  Completing a plan makes it read-only; reopening requires Test
+  Manager rights and is audited (PLAN-06). Per-plan progress counts
+  (not run/passed/failed/blocked/skipped) render on the plan page,
+  driven by executions when the execution area lands (PLAN-07).
+
+- **Builds (spec §7.9):** builds belong to one plan with unique names,
+  description, release date, product version label and Open/Closed
+  state (BLD-01). Only Open builds will accept executions; closing
+  locks results, reopening requires Test Manager rights and is audited
+  (BLD-02). New builds can carry forward the last result per case as
+  the informational previous result — meaningful only once a prior
+  build exists (BLD-03).
+
+- Permission matrix extended: platform management restricted to
+  Admins and Test Managers; plan editing follows PLAN rights
+  (admin/test_manager), with test designers explicitly verified unable
+  to create or edit plans.
+
 ## [2.8.2] — 2026-12-11
 
 ### Changed

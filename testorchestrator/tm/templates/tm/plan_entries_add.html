@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Add cases · {{ plan.identifier }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=plan.id) }}">← {{ plan.identifier }}</a></p>
+<h1>Add cases — {{ plan.identifier }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<form method="get" class="filter-bar">
+  <div class="field"><label for="q">Text or identifier</label><input type="search" id="q" name="q" value="{{ args.get('q', '') }}"></div>
+  <div class="field"><label for="status">Status</label>
+    <select id="status" name="status"><option value="">any</option>
+      {% for st in ['draft', 'ready_for_review', 'in_review', 'rework', 'approved', 'obsolete', 'future'] %}<option value="{{ st }}"{% if args.get('status') == st %} selected{% endif %}>{{ st.replace('_', ' ') }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="importance">Importance</label>
+    <select id="importance" name="importance"><option value="">any</option>
+      {% for imp in ['low', 'medium', 'high'] %}<option value="{{ imp }}"{% if args.get('importance') == imp %} selected{% endif %}>{{ imp }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="keyword">Keyword</label>
+    <select id="keyword" name="keyword"><option value="">any</option>
+      {% for kw in keywords %}<option value="{{ kw.id }}"{% if args.get('keyword') == kw.id %} selected{% endif %}>{{ kw.name }}</option>{% endfor %}
+    </select></div>
+  <div class="form-actions"><button type="submit" class="btn btn-secondary">Filter</button></div>
+</form>
+<form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field"><label for="urgency">Urgency for all added cases (optional)</label>
+    <input type="text" id="urgency" name="urgency" maxlength="16" style="max-width: 12rem"></div>
+  {% if suites %}
+  <h2>Suites</h2>
+  <p class="muted">Selecting a suite adds all its filtered cases, including nested suites.</p>
+  {% for s in suites %}
+  <label style="margin-right: 0.8rem"><input type="checkbox" name="suite_ids" value="{{ s.id }}"> {{ s.name }}</label>
+  {% endfor %}
+  {% endif %}
+  <h2>Cases</h2>
+  {% if rows %}
+  <table class="table">
+    <thead><tr><th></th><th>Identifier</th><th>Title</th><th>Status</th><th>Importance</th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td><input type="checkbox" name="case_ids" value="{{ row.case.id }}" aria-label="select {{ row.case.identifier }}"></td>
+        <td class="mono">{{ row.case.identifier }}</td>
+        <td>{{ row.version.title if row.version else '—' }}</td>
+        <td>{{ row.case.status.label }}</td>
+        <td>{{ row.case.importance.label }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <div class="form-actions"><button type="submit" class="btn btn-primary">Add selected to plan</button></div>
+  {% else %}
+  <p class="muted">No matching cases available — everything matching the filter is already in the plan, or the specification is empty.</p>
+  {% endif %}
+</form>
+{% endblock %}

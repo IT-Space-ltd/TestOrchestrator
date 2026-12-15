@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}{{ plan.identifier }} · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.plans', project_id=project.id) }}">← Test plans</a></p>
+<h1>{{ plan.identifier }} — {{ plan.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<p><span class="badge">{{ plan.status.label }}</span>
+  {% if plan.is_readonly %}<span class="badge">read-only</span>{% endif %}
+  {% if plan.owner %} · owner {{ plan.owner }}{% endif %}
+  {% if plan.planned_start %} · {{ plan.planned_start }}{% if plan.planned_end %} → {{ plan.planned_end }}{% endif %}{% endif %}
+  {% if plan.platforms %} · platforms: {% for p in plan.platforms %}<span class="badge">{{ p.name }}</span> {% endfor %}{% endif %}
+</p>
+{% if plan.description %}<p>{{ plan.description }}</p>{% endif %}
+
+{% if editable or manager %}
+<p>
+  {% if editable %}
+  <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.plan_edit', project_id=project.id, plan_id=plan.id) }}">Edit</a>
+  <a class="btn btn-primary btn-sm" href="{{ url_for('tm.plan_entries_add', project_id=project.id, plan_id=plan.id) }}">Add cases</a>
+  {% endif %}
+  {% if manager %}
+  {% if plan.status.value == 'draft' %}
+  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="activate"><button class="btn btn-primary btn-sm">Activate</button></form>
+  {% elif plan.status.value == 'active' %}
+  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline-form" onsubmit="return confirm('Close the plan? It becomes read-only.');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="complete"><button class="btn btn-secondary btn-sm">Complete</button></form>
+  {% elif plan.status.value == 'completed' %}
+  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="archive"><button class="btn btn-secondary btn-sm">Archive</button></form>
+  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline-form" onsubmit="return confirm('Reopen this plan? This is audited.');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reopen"><button class="btn btn-secondary btn-sm">Reopen</button></form>
+  {% elif plan.status.value == 'archived' %}
+  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline-form" onsubmit="return confirm('Reopen this archived plan? This is audited.');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reopen"><button class="btn btn-secondary btn-sm">Reopen</button></form>
+  {% endif %}
+  <details class="inline-details"><summary class="btn btn-secondary btn-sm">Copy plan</summary>
+    <form method="post" action="{{ url_for('tm.plan_copy', project_id=project.id, plan_id=plan.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label><input type="radio" name="mode" value="cases" checked> cases only</label>
+      <label><input type="radio" name="mode" value="cases_builds"> cases and builds</label>
+      <label><input type="radio" name="mode" value="full"> cases, builds and assignments</label>
+      <button class="btn btn-secondary btn-sm">Copy</button>
+      <p class="muted">Results are never copied.</p>
+    </form>
+  </details>
+  {% endif %}
+</p>
+{% endif %}
+
+<section class="card">
+  <h2>Progress</h2>
+  {% if progress.total %}
+  <p>
+    {% for key in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}
+    <span class="badge">{{ progress.counts[key] }} {{ key }}</span>
+    {% endfor %}
+    — of {{ progress.total }} cases
+  </p>
+  {% else %}
+  <p class="muted">No cases in this plan yet.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Cases</h2>
+  {% if entries %}
+  <table class="table">
+    <thead><tr><th>#</th><th>Identifier</th><th>Title</th><th>Urgency</th>{% if editable %}<th>Actions</th>{% endif %}</tr></thead>
+    <tbody>
+      {% for row in entries %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td class="mono">{{ row.case.identifier if row.case else '—' }}</td>
+        <td><a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=row.case.id) }}">{{ row.version.title if row.version else '—' }}</a>
+          <span class="muted">pinned v{{ row.entry.pinned_version_id and row.version.version or '?' }}</span></td>
+        <td>{{ row.entry.urgency }}</td>
+        {% if editable %}
+        <td>
+          <form method="post" action="{{ url_for('tm.plan_entry_move', project_id=project.id, plan_id=plan.id, entry_id=row.entry.id) }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="direction" value="up"><button class="btn btn-secondary btn-sm" {% if loop.first %}disabled{% endif %}>↑</button></form>
+          <form method="post" action="{{ url_for('tm.plan_entry_move', project_id=project.id, plan_id=plan.id, entry_id=row.entry.id) }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="direction" value="down"><button class="btn btn-secondary btn-sm" {% if loop.last %}disabled{% endif %}>↓</button></form>
+          <form method="post" action="{{ url_for('tm.plan_entry_remove', project_id=project.id, plan_id=plan.id, entry_id=row.entry.id) }}" class="inline-form" onsubmit="return confirm('Remove this case from the plan?');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-danger btn-sm">Remove</button></form>
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No cases yet — use “Add cases” to select from the specification tree.{% if editable %} <a href="{{ url_for('tm.plan_entries_add', project_id=project.id, plan_id=plan.id) }}">Add cases</a>{% endif %}</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Builds</h2>
+  <table class="table">
+    <thead><tr><th>Name</th><th>State</th><th>Product version</th><th>Release date</th>{% if manager or editable %}<th>Actions</th>{% endif %}</tr></thead>
+    <tbody>
+      {% for b in builds %}
+      <tr>
+        <td><strong>{{ b.name }}</strong>{% if b.carry_forward %} <span class="badge">carry-forward</span>{% endif %}
+          {% if b.description %}<br><span class="muted">{{ b.description }}</span>{% endif %}</td>
+        <td>{{ b.state.label }}</td>
+        <td>{{ b.product_version }}</td>
+        <td>{{ b.release_date }}</td>
+        {% if manager or editable %}
+        <td>
+          {% if b.state.value == 'open' and editable %}
+          <form method="post" action="{{ url_for('tm.build_state', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline-form" onsubmit="return confirm('Close this build? Results become locked.');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="close"><button class="btn btn-secondary btn-sm">Close</button></form>
+          {% elif b.state.value == 'closed' and manager %}
+          <form method="post" action="{{ url_for('tm.build_state', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline-form" onsubmit="return confirm('Reopen this closed build? This is audited.');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reopen"><button class="btn btn-secondary btn-sm">Reopen</button></form>
+          {% endif %}
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+      {% if not builds %}<tr><td colspan="5" class="muted">No builds yet — results are always recorded against a build.</td></tr>{% endif %}
+    </tbody>
+  </table>
+  {% if editable %}
+  <details><summary class="btn btn-secondary btn-sm">New build</summary>
+    <form method="post" action="{{ url_for('tm.build_new', project_id=project.id, plan_id=plan.id) }}" class="form-grid" style="max-width: 36rem">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label>Name</label><input type="text" name="name" required maxlength="255"></div>
+      <div class="field"><label>Description</label><input type="text" name="description"></div>
+      <div class="field"><label>Release date</label><input type="date" name="release_date"></div>
+      <div class="field"><label>Product version label</label><input type="text" name="product_version" maxlength="128"></div>
+      {% if builds %}<label><input type="checkbox" name="carry_forward" value="1"> carry forward the last result per case as the informational “previous result”</label>{% endif %}
+      <div class="form-actions"><button type="submit" class="btn btn-primary">Create build</button></div>
+    </form>
+  </details>
+  {% endif %}
+</section>
+{% endblock %}

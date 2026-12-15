@@ -298,3 +298,133 @@ class TMCaseKeyword(db.Model):
                            primary_key=True)
     case_id = db.Column(db.String(32), db.ForeignKey("tm_test_cases.id"),
                         primary_key=True, index=True)
+
+
+class TMPlatform(db.Model):
+    """PLAT-01: platforms are defined per project."""
+
+    __tablename__ = "tm_platforms"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    project_id = db.Column(db.String(32), db.ForeignKey("tm_projects.id"),
+                           nullable=False, index=True)
+    name = db.Column(db.String(128), nullable=False)
+    description = db.Column(db.String(512), nullable=False, default="")
+    active = db.Column(db.Boolean, nullable=False, default=True)
+
+    __table_args__ = (
+        db.UniqueConstraint("project_id", "name",
+                            name="uq_tm_platform_project_name"),
+    )
+
+
+class TMPlanStatus(str, enum.Enum):
+    DRAFT = "draft"
+    ACTIVE = "active"
+    COMPLETED = "completed"
+    ARCHIVED = "archived"
+
+    @property
+    def label(self):
+        return self.value.capitalize()
+
+
+class TMPlan(db.Model):
+    """PLAN-01: a test plan belongs to one project."""
+
+    __tablename__ = "tm_plans"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    project_id = db.Column(db.String(32), db.ForeignKey("tm_projects.id"),
+                           nullable=False, index=True)
+    identifier = db.Column(db.String(32), nullable=False, unique=True)
+    name = db.Column(db.String(255), nullable=False)
+    description = db.Column(db.Text, nullable=False, default="")
+    status = db.Column(db.Enum(TMPlanStatus), nullable=False,
+                       default=TMPlanStatus.DRAFT)
+    planned_start = db.Column(db.String(10), nullable=False, default="")
+    planned_end = db.Column(db.String(10), nullable=False, default="")
+    owner = db.Column(db.String(64), nullable=False, default="")
+    created_by = db.Column(db.String(64), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False,
+                           default=datetime.utcnow)
+
+    entries = db.relationship("TMPlanEntry", backref="plan",
+                              order_by="TMPlanEntry.position",
+                              cascade="all, delete-orphan")
+    builds = db.relationship("TMBuild", backref="plan",
+                             cascade="all, delete-orphan")
+    platforms = db.relationship(
+        "TMPlatform", secondary="tm_plan_platforms", lazy="joined")
+
+    @property
+    def is_readonly(self):
+        return self.status in (TMPlanStatus.COMPLETED, TMPlanStatus.ARCHIVED)
+
+
+class TMPlanPlatform(db.Model):
+    """PLAT-02: zero or more platforms per plan."""
+
+    __tablename__ = "tm_plan_platforms"
+
+    plan_id = db.Column(db.String(32), db.ForeignKey("tm_plans.id"),
+                        primary_key=True)
+    platform_id = db.Column(db.String(32), db.ForeignKey("tm_platforms.id"),
+                            primary_key=True, index=True)
+
+
+class TMPlanEntry(db.Model):
+    """PLAN-02/03: a case pinned into a plan at a fixed version."""
+
+    __tablename__ = "tm_plan_entries"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    plan_id = db.Column(db.String(32), db.ForeignKey("tm_plans.id"),
+                        nullable=False, index=True)
+    case_id = db.Column(db.String(32), db.ForeignKey("tm_test_cases.id"),
+                        nullable=False, index=True)
+    pinned_version_id = db.Column(
+        db.String(32), db.ForeignKey("tm_test_case_versions.id"),
+        nullable=False)
+    position = db.Column(db.Integer, nullable=False, default=0)
+    urgency = db.Column(db.String(16), nullable=False, default="")
+    detached = db.Column(db.Boolean, nullable=False, default=False)
+
+    __table_args__ = (
+        db.UniqueConstraint("plan_id", "case_id",
+                            name="uq_tm_plan_entry_case"),
+    )
+
+
+class TMBuildState(str, enum.Enum):
+    OPEN = "open"
+    CLOSED = "closed"
+
+    @property
+    def label(self):
+        return self.value.capitalize()
+
+
+class TMBuild(db.Model):
+    """BLD-01: a build belongs to one plan."""
+
+    __tablename__ = "tm_builds"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    plan_id = db.Column(db.String(32), db.ForeignKey("tm_plans.id"),
+                        nullable=False, index=True)
+    name = db.Column(db.String(255), nullable=False)
+    description = db.Column(db.Text, nullable=False, default="")
+    release_date = db.Column(db.String(10), nullable=False, default="")
+    state = db.Column(db.Enum(TMBuildState), nullable=False,
+                      default=TMBuildState.OPEN)
+    product_version = db.Column(db.String(128), nullable=False, default="")
+    carry_forward = db.Column(db.Boolean, nullable=False, default=False)
+    created_by = db.Column(db.String(64), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False,
+                           default=datetime.utcnow)
+
+    __table_args__ = (
+        db.UniqueConstraint("plan_id", "name",
+                            name="uq_tm_build_plan_name"),
+    )

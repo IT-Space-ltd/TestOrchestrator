@@ -23,6 +23,7 @@ MATRIX = {
     "spec.edit": {"admin", "test_manager", "test_designer"},
     "requirements.manage": {"admin", "test_manager", "test_designer"},
     "keywords.manage": {"admin", "test_manager", "test_designer"},
+    "platforms.manage": {"admin", "test_manager"},
     "plans.edit": {"admin", "test_manager"},
     "assignments.manage": {"admin", "test_manager"},
     "execute": {"admin", "test_manager", "tester"},
