@@ -488,6 +488,7 @@ def _cf_ctx(project, case):
         vals = values_for("case", case.id)
         return [{"field": f, "value": vals.get(f.id, f.default_value),
                  "options": parse_options(f)}
-                for f in fields_for(project.id, "case")]
+                for f in fields_for(project.id, "case")
+                if f.show_in_spec]  # CF-01 (delta) visibility flag
     except ImportError:
         return []

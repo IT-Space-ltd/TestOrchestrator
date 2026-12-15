@@ -79,8 +79,23 @@ def execute_view(project_id, plan_id):
     for r in entries:
         r["assignment"] = assignment_for(r["entry"].id, build.id,
                                          platform_id) if build else None
+    # CF-01/03 (delta): execution-type custom fields — shown per the
+    # visibility flag, editable in the run panel when flagged
+    cf_exec, cf_exec_edit = [], []
+    try:
+        from .cf_routes import fields_for, parse_options
+        for f in fields_for(project.id, "execution"):
+            if not f.show_in_execution:
+                continue
+            row = {"field": f, "options": parse_options(f)}
+            cf_exec.append(row)
+            if f.editable_in_execution:
+                cf_exec_edit.append(f)
+    except ImportError:
+        pass
     return render_template(
         "tm/execute.html", project=project, plan=plan, builds=sel_builds,
+        cf_exec=cf_exec,
         assignable=_assignable_users(project),
         can_assign=can(current_user, project, "assignments.manage")
         and not plan.is_readonly,
@@ -165,6 +180,22 @@ def record_result(project_id, plan_id, case_id):
         notes=notes)
     db.session.add(exe)
     db.session.flush()
+    # CF-03 (delta): execution custom fields editable during execution
+    try:
+        from .cf_routes import fields_for, save_values
+        cf_fields = [f for f in fields_for(project.id, "execution")
+                     if f.editable_in_execution]
+        if cf_fields:
+            err = save_values("execution", exe.id, cf_fields, request.form)
+            if err:
+                db.session.rollback()
+                flash(err, "error")
+                return redirect(url_for(
+                    "tm.execute_view", project_id=project.id,
+                    plan_id=plan.id, build=build.id,
+                    platform=platform_id or ""))
+    except ImportError:
+        pass
     # EXE-04: step-level results keyed by position
     actuals = request.form.getlist("step_actual")
     for pos, st in enumerate(request.form.getlist("step_status")):

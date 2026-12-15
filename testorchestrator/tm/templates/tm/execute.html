@@ -96,6 +96,29 @@
             {% endif %}
             <div class="field"><label>Notes</label><textarea name="notes" rows="2"></textarea></div>
             <div class="field"><label>Duration (seconds, optional)</label><input type="number" name="duration" min="0"></div>
+            {% if cf_exec %}
+            <fieldset class="field"><legend>Execution fields</legend>
+              {% for cf in cf_exec %}
+              <div class="field"><label>{{ cf.field.label }}{% if cf.field.required %} *{% endif %}</label>
+                {% if cf.field.editable_in_execution %}
+                  {% if cf.field.type == 'multiline' %}
+                  <textarea name="cf_{{ cf.field.id }}" rows="2">{{ cf.field.default_value }}</textarea>
+                  {% elif cf.field.type == 'checkbox' %}
+                  <input type="checkbox" name="cf_{{ cf.field.id }}" value="1">
+                  {% elif cf.field.type in ('select', 'multiselect') %}
+                  <select name="cf_{{ cf.field.id }}"><option value="">—</option>
+                    {% for o in cf.options %}<option value="{{ o }}"{% if cf.field.default_value == o %} selected{% endif %}>{{ o }}</option>{% endfor %}
+                  </select>
+                  {% else %}
+                  <input type="text" name="cf_{{ cf.field.id }}" value="{{ cf.field.default_value }}">
+                  {% endif %}
+                {% else %}
+                  <span class="muted">{{ cf.field.default_value or '—' }}</span>
+                {% endif %}
+              </div>
+              {% endfor %}
+            </fieldset>
+            {% endif %}
             {% if row.version and row.version.steps %}
             <fieldset class="field"><legend>Step results (optional)</legend>
               {% for s in row.version.steps %}

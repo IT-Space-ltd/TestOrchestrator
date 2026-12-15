@@ -1,4 +1,16 @@
 {% extends "base.html" %}
+{% macro delta_inputs(f) %}
+            <div class="field"><label>Validation pattern (regex, optional)</label>
+              <input type="text" name="validation_pattern" value="{{ f.validation_pattern if f else '' }}"></div>
+            <div class="field"><label>Min length</label><input type="number" name="min_length" value="{{ f.min_length if f and f.min_length is not none else '' }}"></div>
+            <div class="field"><label>Max length</label><input type="number" name="max_length" value="{{ f.max_length if f and f.max_length is not none else '' }}"></div>
+            <div class="field"><label>Min value (number or date)</label><input type="text" name="min_value" value="{{ f.min_value if f else '' }}"></div>
+            <div class="field"><label>Max value (number or date)</label><input type="text" name="max_value" value="{{ f.max_value if f else '' }}"></div>
+            <input type="hidden" name="show_in_spec" value="0"><label><input type="checkbox" name="show_in_spec" value="1"{% if not f or f.show_in_spec %} checked{% endif %}> show in specification</label>
+            <input type="hidden" name="show_in_execution" value="0"><label><input type="checkbox" name="show_in_execution" value="1"{% if not f or f.show_in_execution %} checked{% endif %}> show in execution</label>
+            <input type="hidden" name="editable_in_execution" value="0"><label><input type="checkbox" name="editable_in_execution" value="1"{% if f and f.editable_in_execution %} checked{% endif %}> editable during execution (execution fields)</label>
+{% endmacro %}
+
 {% block title %}Custom fields{% endblock %}
 {% block content %}
 <h1>Custom fields</h1>
@@ -33,6 +45,7 @@
             <label><input type="checkbox" name="required" value="1"{% if row.field.required %} checked{% endif %}> required</label>
             <div class="field"><label>Position</label><input type="number" name="position" value="{{ row.field.position }}"></div>
             <div class="field"><label>Default</label><input type="text" name="default_value" value="{{ row.field.default_value }}"></div>
+            {{ delta_inputs(row.field) }}
             <div class="form-actions"><button type="submit" class="btn btn-secondary btn-sm">Save</button></div>
           </form>
           <form method="post" class="inline-form" onsubmit="return confirm('Retire this field? Values stay visible in history.');">
@@ -64,6 +77,7 @@
     <label><input type="checkbox" name="required" value="1"> required</label>
     <div class="field"><label>Display order</label><input type="number" name="position" value="0"></div>
     <div class="field"><label>Default value</label><input type="text" name="default_value"></div>
+    {{ delta_inputs(None) }}
     <div class="form-actions"><button type="submit" class="btn btn-primary">Create field</button></div>
   </form>
 </section>

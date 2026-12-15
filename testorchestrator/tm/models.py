@@ -600,6 +600,20 @@ class TMCustomField(db.Model):
     default_value = db.Column(db.String(512), nullable=False, default="")
     options = db.Column(db.Text, nullable=False, default="")  # JSON list
     retired = db.Column(db.Boolean, nullable=False, default=False)
+    # CF-01 (delta): validation — optional regex pattern, length limits
+    # for text types, min/max for numbers (numeric compare) and dates
+    # (ISO lexical compare)
+    validation_pattern = db.Column(db.String(512), nullable=False,
+                                   default="")
+    min_length = db.Column(db.Integer, nullable=True)
+    max_length = db.Column(db.Integer, nullable=True)
+    min_value = db.Column(db.String(64), nullable=False, default="")
+    max_value = db.Column(db.String(64), nullable=False, default="")
+    # CF-01 (delta): visibility flags
+    show_in_spec = db.Column(db.Boolean, nullable=False, default=True)
+    show_in_execution = db.Column(db.Boolean, nullable=False, default=True)
+    editable_in_execution = db.Column(db.Boolean, nullable=False,
+                                      default=False)
 
 
 CF_TYPES = ["text", "multiline", "number", "decimal", "date", "checkbox",

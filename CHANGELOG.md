@@ -3,6 +3,18 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Custom field enhancements (delta 1 — D7 / CF-01/02/03).** Field
+  definitions gain validation settings (regex pattern, min/max length
+  for text, min/max for numbers and ISO dates, possible-values
+  enforcement for select types) and visibility flags (show in
+  specification, show in execution, editable during execution).
+  Single-line text is capped at 255 characters, text areas at a
+  configurable limit defaulting to 4,000 — enforced wherever values are
+  saved. Fields hidden from the specification disappear from case pages;
+  execution-type fields render in the run panel, editable when flagged,
+  with values stored on the execution record. Invalid values reject the
+  whole save with a clear message.
+
 - **Test case additions (delta 1 — D9).** SPEC-40: test cases have a
   versioned **postconditions / cleanup** field next to preconditions —
   editable in the case form, shown on the case page and in the execution

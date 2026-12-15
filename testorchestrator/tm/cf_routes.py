@@ -34,24 +34,85 @@ def values_for(object_type, object_id):
                 object_type=object_type, object_id=object_id).all()}
 
 
+def validate_value(f, raw):
+    """CF-01/02 (delta): full validation of one value; returns an error
+    string or None. Enforced in forms, import and the API alike."""
+    import re as _re
+    if not raw:
+        return None
+    # CF-02: single-line text capped at 255; text area (multiline) at
+    # the field's max length, defaulting to 4,000
+    if f.type == "text" and len(raw) > 255:
+        return f"{f.label} is limited to 255 characters."
+    if f.type == "multiline":
+        cap = f.max_length if f.max_length is not None else 4000
+        if len(raw) > cap:
+            return f"{f.label} is limited to {cap} characters."
+    if f.type in ("text", "multiline", "email", "url"):
+        if f.min_length is not None and len(raw) < f.min_length:
+            return f"{f.label} must be at least {f.min_length} characters."
+        if f.max_length is not None and f.type != "multiline" \
+                and len(raw) > f.max_length:
+            return f"{f.label} is limited to {f.max_length} characters."
+        if f.validation_pattern:
+            try:
+                if not _re.search(f.validation_pattern, raw):
+                    return f"{f.label} does not match the required format."
+            except _re.error:
+                pass  # a broken pattern never blocks users
+    if f.type == "number":
+        try:
+            num = int(raw)
+        except ValueError:
+            return f"{f.label} must be a whole number."
+    elif f.type == "decimal":
+        try:
+            num = float(raw)
+        except ValueError:
+            return f"{f.label} must be a number."
+    else:
+        num = None
+    if num is not None:
+        try:
+            if f.min_value and num < float(f.min_value):
+                return f"{f.label} must be at least {f.min_value}."
+            if f.max_value and num > float(f.max_value):
+                return f"{f.label} must be at most {f.max_value}."
+        except ValueError:
+            pass
+    if f.type == "date":
+        # ISO dates compare lexically; validate the shape loosely
+        if not _re.match(r"^\d{4}-\d{2}-\d{2}$", raw):
+            return f"{f.label} must be a date (YYYY-MM-DD)."
+        if f.min_value and raw < f.min_value:
+            return f"{f.label} must not be before {f.min_value}."
+        if f.max_value and raw > f.max_value:
+            return f"{f.label} must not be after {f.max_value}."
+    if f.type in ("select", "multiselect"):
+        try:
+            opts = set(json.loads(f.options or "[]"))
+        except (ValueError, TypeError):
+            opts = set()
+        if opts:
+            chosen = [p.strip() for p in raw.split(",")] \
+                if f.type == "multiselect" else [raw]
+            for c in chosen:
+                if c and c not in opts:
+                    return f"{f.label} must be one of the possible values."
+    return None
+
+
 def save_values(object_type, object_id, fields, form):
-    """Persist submitted values with light type validation; returns an
+    """Persist submitted values with type validation; returns an
     error string or None."""
     for f in fields:
         raw = (form.get(f"cf_{f.id}") or "").strip()
         if f.required and not raw and f.type != "checkbox":
             return f"{f.label} is required."
-        if raw:
-            if f.type == "number":
-                try:
-                    int(raw)
-                except ValueError:
-                    return f"{f.label} must be a whole number."
-            elif f.type == "decimal":
-                try:
-                    float(raw)
-                except ValueError:
-                    return f"{f.label} must be a number."
+        if raw and f.type != "checkbox":
+            err = validate_value(f, raw)
+            if err:
+                return err
         if f.type == "checkbox":
             raw = "1" if form.get(f"cf_{f.id}") == "1" else ""
         row = TMCustomFieldValue.query.filter_by(
@@ -67,6 +128,40 @@ def save_values(object_type, object_id, fields, form):
         else:
             db.session.delete(row)
     return None
+
+
+def _flag(form, key, default):
+    vals = form.getlist(key)
+    if not vals:
+        return default
+    return vals[-1] == "1"
+
+
+def _cf_delta_kwargs(form):
+    """CF-01 (delta) validation/visibility settings from an admin form."""
+
+    def _int_or_none(key):
+        raw = (form.get(key) or "").strip()
+        try:
+            return int(raw) if raw else None
+        except ValueError:
+            return None
+
+    return {
+        "validation_pattern": (form.get("validation_pattern") or "")
+        .strip()[:512],
+        "min_length": _int_or_none("min_length"),
+        "max_length": _int_or_none("max_length"),
+        "min_value": (form.get("min_value") or "").strip()[:64],
+        "max_value": (form.get("max_value") or "").strip()[:64],
+        # hidden-input markers precede the checkboxes in the form, so
+        # the last submitted value wins; keys missing entirely (API or
+        # older clients) keep the permissive default for the show flags
+        "show_in_spec": _flag(form, "show_in_spec", True),
+        "show_in_execution": _flag(form, "show_in_execution", True),
+        "editable_in_execution": _flag(form, "editable_in_execution",
+                                       False),
+    }
 
 
 @tm_bp.route("/settings/custom-fields", methods=["GET", "POST"])
@@ -97,7 +192,8 @@ def cf_admin():
                     position=int(request.form.get("position") or 0),
                     default_value=(request.form.get("default_value") or "")
                     [:512],
-                    options=(request.form.get("options") or "").strip()))
+                    options=(request.form.get("options") or "").strip(),
+                    **_cf_delta_kwargs(request.form)))
                 db.session.commit()
                 record_audit(current_user.username, "tm.cf.created", name)
                 flash(f"Field {name} created.", "info")
@@ -118,6 +214,8 @@ def cf_admin():
             field.position = int(request.form.get("position") or 0)
             field.default_value = (request.form.get("default_value") or
                                    "")[:512]
+            for key, val in _cf_delta_kwargs(request.form).items():
+                setattr(field, key, val)
             field.options = (request.form.get("options") or "").strip()
             db.session.commit()
             flash("Field updated.", "info")
