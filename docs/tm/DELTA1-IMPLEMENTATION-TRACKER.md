@@ -11,7 +11,7 @@ Every item Must for the first release. Status legend: ☐ open ◐ partial ☑ d
 | D4 | Project options (per-project feature switches) | M | ☐ | foundation for D3/D5 |
 | D5 | Plan-level access + "assigned entries only" visibility | M | ☐ | matrix rows exist in §4 |
 | D6 | Test environment inventory | M | ☐ | execution references it |
-| D7 | Custom field enhancements (validation, visibility flags) | S | ☐ | extends commit 59286cc5 |
+| D7 | Custom field enhancements (validation, visibility flags) | S | ☑ | validation+visibility+exec editing; CF-07 filter usage pending |
 | D8 | Requirement specifications, status rules, relations (REQ-11/12) | L | ☐ | changes req model — belongs-to-specification |
 | D9 | Case additions (postconditions, suite details+attachments, search criteria) | S | ◐ | ATT-01 suite attachments pending attachments area; SRC-03 CF-value + origin filters pending |
 | D10 | Execution view additions (filters, counters, latest, printing) | M | ☐ | |
