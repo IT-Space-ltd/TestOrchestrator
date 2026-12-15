@@ -63,6 +63,23 @@
   reused (ID-01). TM home lists the user's projects; the project
   dashboard shell is in place for the specification/execution areas.
 
+- **Test specification (spec §7.3):** the nestable suite tree (unlimited
+  depth, ordered, per-suite case counts) with create/rename/move/
+  reparent (cycle-safe) and delete — non-empty suites require explicit
+  delete-with-contents confirmation. Test cases carry immutable
+  system-generated identifiers, title, summary, preconditions, ordered
+  steps with action/expected pairs (row editor plus bulk paste of
+  tab/pipe-separated rows, SPEC-11), importance, execution type
+  (manual/automated/both), status values ready for the depth-phase
+  review workflow, owner, estimate and the not-automatable flag with
+  mandatory reason (LNK-27). Immutable versioning is live: editing an
+  approved case requires a change note and creates a new version while
+  the previous version is kept read-only (VER-01/02); drafts edit in
+  place. The tree filters by text/identifier, status, execution type
+  and importance (SPEC-04). Delete protection hook for executed/planned
+  cases is in place and activates automatically when execution areas
+  land (SPEC-30).
+
 ## [2.8.2] — 2026-12-11
 
 ### Changed

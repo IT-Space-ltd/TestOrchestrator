@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block title %}Specification · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
+<div class="page-head">
+  <h1>Test Specification</h1>
+  {% if editable %}
+  <a class="btn btn-primary" href="{{ url_for('tm.case_new', project_id=project.id) }}">New test case</a>
+  {% endif %}
+</div>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+<form method="get" class="filter-bar">
+  <div class="field"><label for="q">Text / identifier</label>
+    <input type="search" id="q" name="q" value="{{ args.get('q','') }}"></div>
+  <div class="field"><label for="status">Status</label>
+    <select id="status" name="status"><option value="">any</option>
+      {% for st in statuses %}<option value="{{ st.value }}"{% if args.get('status') == st.value %} selected{% endif %}>{{ st.label }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="execution_type">Execution type</label>
+    <select id="execution_type" name="execution_type"><option value="">any</option>
+      {% for tp in types %}<option value="{{ tp.value }}"{% if args.get('execution_type') == tp.value %} selected{% endif %}>{{ tp.label }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="importance">Importance</label>
+    <select id="importance" name="importance"><option value="">any</option>
+      {% for im in importances %}<option value="{{ im.value }}"{% if args.get('importance') == im.value %} selected{% endif %}>{{ im.label }}</option>{% endfor %}
+    </select></div>
+  <div class="form-actions"><button type="submit" class="btn btn-secondary">Filter</button>
+    <a class="btn btn-secondary" href="{{ url_for('tm.spec_tree', project_id=project.id) }}">Reset</a></div>
+</form>
+{% if editable %}
+<section class="card">
+  <h2>New suite</h2>
+  <form method="post" action="{{ url_for('tm.suite_new', project_id=project.id) }}" class="filter-bar">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label for="suite-name">Name</label>
+      <input type="text" id="suite-name" name="name" required></div>
+    <div class="field"><label for="suite-parent">Parent suite</label>
+      <select id="suite-parent" name="parent_id">
+        <option value="">— root —</option>
+        {% for row in tree %}<option value="{{ row.suite.id }}">{{ "—" * row.depth }} {{ row.suite.name }}</option>{% endfor %}
+      </select></div>
+    <div class="form-actions"><button type="submit" class="btn btn-secondary">Create suite</button></div>
+  </form>
+</section>
+{% endif %}
+{% set ns = namespace(rendered=0) %}
+{% for row in tree %}
+  {% set shown_cases = by_suite.get(row.suite.id, []) %}
+  {% if not filtering or shown_cases or row.case_count == 0 %}
+  <section class="card" style="margin-left: {{ row.depth * 1.2 }}rem">
+    <div class="page-head">
+      <h2>{{ row.suite.name }} <span class="muted">({{ row.case_count }} cases)</span></h2>
+      {% if editable %}
+      <details class="inline-details"><summary class="btn btn-secondary btn-sm">Suite actions</summary>
+        <form method="post" action="{{ url_for('tm.suite_edit', project_id=project.id, suite_id=row.suite.id) }}" class="form-grid">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="field"><label>Name</label><input type="text" name="name" value="{{ row.suite.name }}" required></div>
+          <div class="field"><label>Move under</label>
+            <select name="parent_id">
+              <option value="">— root —</option>
+              {% for other in tree %}{% if other.suite.id != row.suite.id %}
+              <option value="{{ other.suite.id }}"{% if row.suite.parent_id == other.suite.id %} selected{% endif %}>{{ "—" * other.depth }} {{ other.suite.name }}</option>
+              {% endif %}{% endfor %}
+            </select></div>
+          <div class="form-actions"><button type="submit" class="btn btn-secondary btn-sm">Save suite</button></div>
+        </form>
+        <form method="post" action="{{ url_for('tm.suite_delete', project_id=project.id, suite_id=row.suite.id) }}"
+              onsubmit="return confirm('Delete this suite?');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label class="muted"><input type="checkbox" name="with_contents" value="1"> delete with contents</label>
+          <button type="submit" class="btn btn-danger btn-sm">Delete suite</button>
+        </form>
+      </details>
+      {% endif %}
+    </div>
+    {% if shown_cases %}
+    <table class="table">
+      <thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Type</th><th>Importance</th><th>v</th></tr></thead>
+      <tbody>
+        {% for c in shown_cases %}
+        <tr>
+          <td class="mono">{{ c.identifier }}</td>
+          <td><a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=c.id) }}">{{ c.version_row().title if c.version_row() else '—' }}</a></td>
+          <td>{{ c.status.label }}</td>
+          <td>{{ c.execution_type.label }}</td>
+          <td>{{ c.importance.label }}</td>
+          <td class="muted">{{ c.current_version }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </section>
+  {% endif %}
+{% endfor %}
+{% set root_shown = root_cases %}
+{% if root_shown %}
+<section class="card">
+  <h2>Cases without suite</h2>
+  <table class="table">
+    <thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Type</th></tr></thead>
+    <tbody>
+      {% for c in root_shown %}
+      <tr><td class="mono">{{ c.identifier }}</td>
+        <td><a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=c.id) }}">{{ c.version_row().title if c.version_row() else '—' }}</a></td>
+        <td>{{ c.status.label }}</td><td>{{ c.execution_type.label }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% if not cases %}
+<div class="empty-state">
+  <p class="muted">No test cases yet — create your first suite and test
+    case to build the specification.</p>
+</div>
+{% endif %}
+{% endblock %}

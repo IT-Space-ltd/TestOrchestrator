@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}{{ "Edit" if case else "New" }} test case · {{ project.name }}{% endblock %}
+{% block content %}
+<h1>{{ "Edit " + case.identifier if case else "New test case" }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+{% if case and case.status.value == "approved" %}
+<p class="flash flash-info">This case is approved — saving creates a new
+  immutable version (VER-01); the previous version stays read-only in
+  history.</p>
+{% endif %}
+<form method="post" class="form-grid">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field"><label for="title">Title *</label>
+    <input type="text" id="title" name="title" required maxlength="255"
+           value="{{ version.title if version else '' }}"></div>
+  <div class="field"><label for="suite_id">Suite</label>
+    <select id="suite_id" name="suite_id">
+      <option value="">— none —</option>
+      {% for s in suites %}<option value="{{ s.id }}"{% if case and case.suite_id == s.id %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="summary">Summary / objective</label>
+    <textarea id="summary" name="summary" rows="3">{{ version.summary if version else '' }}</textarea></div>
+  <div class="field"><label for="preconditions">Preconditions</label>
+    <textarea id="preconditions" name="preconditions" rows="2">{{ version.preconditions if version else '' }}</textarea></div>
+  <div class="field"><label for="execution_type">Execution type</label>
+    <select id="execution_type" name="execution_type">
+      {% for tp in types %}<option value="{{ tp.value }}"{% if case and case.execution_type == tp %} selected{% endif %}>{{ tp.label }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="importance">Importance</label>
+    <select id="importance" name="importance">
+      {% for im in importances %}<option value="{{ im.value }}"{% if case and case.importance == im %} selected{% endif %}>{{ im.label }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="status">Status</label>
+    <select id="status" name="status">
+      {% for st in statuses %}<option value="{{ st.value }}"{% if case and case.status == st %} selected{% endif %}>{{ st.label }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="owner">Owner</label>
+    <input type="text" id="owner" name="owner" value="{{ case.owner if case else '' }}"></div>
+  <div class="field"><label for="estimated_minutes">Estimated duration (minutes)</label>
+    <input type="number" id="estimated_minutes" name="estimated_minutes" min="0"
+           value="{{ case.estimated_minutes if case and case.estimated_minutes is not none else '' }}"></div>
+  <div class="field">
+    <label><input type="checkbox" name="not_automatable" value="1"
+           {% if case and case.not_automatable %} checked{% endif %}> Not automatable</label>
+    <input type="text" name="not_automatable_reason" placeholder="reason (required when flagged)"
+           value="{{ case.not_automatable_reason if case else '' }}"></div>
+  <h2>Steps</h2>
+  <table class="table" id="steps-table">
+    <thead><tr><th>#</th><th>Action</th><th>Expected result</th></tr></thead>
+    <tbody>
+      {% for step in steps %}
+      <tr><td class="muted">{{ loop.index }}</td>
+        <td><textarea name="step_action" rows="2">{{ step.action }}</textarea></td>
+        <td><textarea name="step_expected" rows="2">{{ step.expected }}</textarea></td></tr>
+      {% endfor %}
+      <tr><td class="muted">{{ steps | length + 1 }}</td>
+        <td><textarea name="step_action" rows="2"></textarea></td>
+        <td><textarea name="step_expected" rows="2"></textarea></td></tr>
+    </tbody>
+  </table>
+  <div class="field"><label for="steps_bulk">Bulk paste steps <span class="muted">(one per line, action TAB expected — or action | expected)</span></label>
+    <textarea id="steps_bulk" name="steps_bulk" rows="3"></textarea></div>
+  {% if case and case.status.value == "approved" %}
+  <div class="field"><label for="change_note">Change note * <span class="muted">(required for approved cases)</span></label>
+    <input type="text" id="change_note" name="change_note" maxlength="512"></div>
+  {% endif %}
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">Save</button>
+    <a class="btn btn-secondary" href="{{ url_for('tm.spec_tree', project_id=project.id) }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

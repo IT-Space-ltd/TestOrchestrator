@@ -119,3 +119,153 @@ class TMProjectMember(db.Model):
         db.UniqueConstraint("project_id", "user_id",
                             name="uq_tm_member_project_user"),
     )
+
+
+class TMSuite(db.Model):
+    """Specification tree node (SPEC-01/02): nestable to unlimited depth
+    (UI-tested to 10), ordered within its parent."""
+
+    __tablename__ = "tm_suites"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    project_id = db.Column(db.String(32), db.ForeignKey("tm_projects.id"),
+                           nullable=False, index=True)
+    parent_id = db.Column(db.String(32), db.ForeignKey("tm_suites.id"),
+                          nullable=True, index=True)
+    name = db.Column(db.String(255), nullable=False)
+    description = db.Column(db.Text, nullable=False, default="")
+    order = db.Column(db.Integer, nullable=False, default=0)
+
+
+class TMMainStatus(str, enum.Enum):
+    """Test case status (§7.3.2). The controlled review workflow
+    (REV-01) arrives with the depth phase; the values already exist so
+    no re-labelling is ever needed."""
+    DRAFT = "draft"
+    READY_FOR_REVIEW = "ready_for_review"
+    IN_REVIEW = "in_review"
+    REWORK = "rework"
+    APPROVED = "approved"
+    OBSOLETE = "obsolete"
+    FUTURE = "future"
+
+    @property
+    def label(self) -> str:
+        return {
+            "draft": "Draft", "ready_for_review": "Ready for review",
+            "in_review": "In review", "rework": "Rework",
+            "approved": "Approved", "obsolete": "Obsolete",
+            "future": "Future",
+        }[self.value]
+
+
+class TMExecutionType(str, enum.Enum):
+    MANUAL = "manual"
+    AUTOMATED = "automated"
+    BOTH = "both"
+
+    @property
+    def label(self) -> str:
+        return {"manual": "Manual", "automated": "Automated",
+                "both": "Both"}[self.value]
+
+
+class TMImportance(str, enum.Enum):
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+    @property
+    def label(self) -> str:
+        return {"high": "High", "medium": "Medium", "low": "Low"}[self.value]
+
+
+class TMTestCase(db.Model):
+    """A described test (§7.3.2): identifier immutable, current content
+    lives in versions (VER-01)."""
+
+    __tablename__ = "tm_test_cases"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    project_id = db.Column(db.String(32), db.ForeignKey("tm_projects.id"),
+                           nullable=False, index=True)
+    suite_id = db.Column(db.String(32), db.ForeignKey("tm_suites.id"),
+                         nullable=True, index=True)
+    identifier = db.Column(db.String(32), nullable=False, index=True)
+    execution_type = db.Column(db.Enum(TMExecutionType), nullable=False,
+                               default=TMExecutionType.MANUAL)
+    importance = db.Column(db.Enum(TMImportance), nullable=False,
+                           default=TMImportance.MEDIUM)
+    status = db.Column(db.Enum(TMMainStatus), nullable=False,
+                       default=TMMainStatus.DRAFT)
+    owner = db.Column(db.String(64), nullable=False, default="")
+    estimated_minutes = db.Column(db.Integer, nullable=True)
+    order = db.Column(db.Integer, nullable=False, default=0)
+    current_version = db.Column(db.Integer, nullable=False, default=1)
+    # Automation coverage (LNK-27): excluded from the coverage
+    # denominator when flagged, with a mandatory reason.
+    not_automatable = db.Column(db.Boolean, nullable=False, default=False)
+    not_automatable_reason = db.Column(db.String(255), nullable=False,
+                                       default="")
+    created_by = db.Column(db.String(64), nullable=False, default="")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=utcnow)
+
+    versions = db.relationship(
+        "TMTestCaseVersion", backref="case", lazy="select",
+        cascade="all, delete-orphan",
+        order_by="TMTestCaseVersion.version")
+
+    __table_args__ = (
+        db.UniqueConstraint("project_id", "identifier",
+                            name="uq_tm_case_project_identifier"),
+    )
+
+    def version_row(self, number: int | None = None):
+        want = number or self.current_version
+        for v in self.versions:
+            if v.version == want:
+                return v
+        return None
+
+
+class TMTestCaseVersion(db.Model):
+    """One immutable version of a test case (VER-01/02/05): executions
+    reference the version that was run and are never rewritten."""
+
+    __tablename__ = "tm_test_case_versions"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    case_id = db.Column(db.String(32), db.ForeignKey("tm_test_cases.id"),
+                        nullable=False, index=True)
+    version = db.Column(db.Integer, nullable=False)
+    title = db.Column(db.String(255), nullable=False)
+    summary = db.Column(db.Text, nullable=False, default="")
+    preconditions = db.Column(db.Text, nullable=False, default="")
+    author = db.Column(db.String(64), nullable=False, default="")
+    change_note = db.Column(db.String(512), nullable=False, default="")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=utcnow)
+
+    steps = db.relationship("TMStep", backref="version_row",
+                            cascade="all, delete-orphan", lazy="select",
+                            order_by="TMStep.order")
+
+    __table_args__ = (
+        db.UniqueConstraint("case_id", "version",
+                            name="uq_tm_caseversion_case_version"),
+    )
+
+
+class TMStep(db.Model):
+    """Ordered step with action and expected result (§7.3.2)."""
+
+    __tablename__ = "tm_steps"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    version_id = db.Column(db.String(32),
+                           db.ForeignKey("tm_test_case_versions.id"),
+                           nullable=False, index=True)
+    order = db.Column(db.Integer, nullable=False, default=0)
+    action = db.Column(db.Text, nullable=False, default="")
+    expected = db.Column(db.Text, nullable=False, default="")

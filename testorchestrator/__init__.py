@@ -263,6 +263,7 @@ def create_app(config_object=Config) -> Flask:
     app.register_blueprint(setup_bp)
     from .tm import tm_bp
     from .tm import routes as _tm_routes  # noqa: F401 — attach routes
+    from .tm import spec_routes as _tm_spec  # noqa: F401
     app.register_blueprint(tm_bp)
 
     # Module registry gate (OFF-02): any endpoint owned by a switched-off

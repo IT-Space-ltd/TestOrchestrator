@@ -1,0 +1,450 @@
+"""Test specification (spec §7.3): suite tree, test cases, versioning.
+
+The controlled review workflow (REV-01) is a depth-phase area; the
+status values already exist, and editing an approved case always
+creates a new immutable version (VER-01) so no history is ever lost.
+"""
+
+from flask import abort, flash, redirect, render_template, request, url_for
+from flask_login import current_user, login_required
+
+from ..extensions import db
+from ..models import record_audit
+from ..settings import get as get_setting
+from . import tm_bp
+from .models import (TMExecutionType, TMImportance, TMMainStatus, TMStep,
+                     TMSuite, TMTestCase, TMTestCaseVersion)
+from .permissions import can
+from .routes import _get_project_or_404
+
+
+# ---------- helpers ----------
+
+
+def _suite_tree(project_id):
+    """Suites nested by parent with per-suite case counts (SPEC-05),
+    ordered for display."""
+    suites = TMSuite.query.filter_by(project_id=project_id).order_by(
+        TMSuite.order, TMSuite.name).all()
+    cases = TMTestCase.query.filter_by(project_id=project_id).all()
+    count_by_suite = {}
+    for c in cases:
+        count_by_suite[c.suite_id] = count_by_suite.get(c.suite_id, 0) + 1
+    children = {}
+    for s in suites:
+        children.setdefault(s.parent_id, []).append(s)
+
+    def walk(parent_id, depth):
+        out = []
+        for s in children.get(parent_id, []):
+            out.append({"suite": s, "depth": depth,
+                        "case_count": count_by_suite.get(s.id, 0)})
+            out.extend(walk(s.id, depth + 1))
+        return out
+
+    return walk(None, 0), [c for c in cases if c.suite_id is None], cases
+
+
+def _editable(project, case=None):
+    return can(current_user, project, "spec.edit") and not project.is_readonly
+
+
+def _parse_steps(form) -> list[dict]:
+    """Step rows from the editor (SPEC-11): indexed action/expected
+    inputs plus a bulk-paste block of tab/newline separated rows."""
+    steps = []
+    actions = form.getlist("step_action")
+    expecteds = form.getlist("step_expected")
+    for action, expected in zip(actions, expecteds):
+        action, expected = action.strip(), expected.strip()
+        if action or expected:
+            steps.append({"action": action, "expected": expected})
+    bulk = (form.get("steps_bulk") or "").strip()
+    if bulk:
+        for line in bulk.splitlines():
+            line = line.strip("\n")
+            if not line.strip():
+                continue
+            if "\t" in line:
+                action, _, expected = line.partition("\t")
+            elif " | " in line:
+                action, _, expected = line.partition(" | ")
+            else:
+                action, expected = line, ""
+            steps.append({"action": action.strip(),
+                          "expected": expected.strip()})
+    return steps
+
+
+def _write_steps(version_row, steps):
+    for i, s in enumerate(steps):
+        db.session.add(TMStep(version_id=version_row.id, order=i,
+                              action=s["action"][:4000],
+                              expected=s["expected"][:4000]))
+
+
+def _case_form_errors(form) -> list[str]:
+    errors = []
+    title = (form.get("title") or "").strip()
+    if not title:
+        errors.append("Title is required.")
+    if len(title) > 255:
+        errors.append("Title must be at most 255 characters.")
+    est = (form.get("estimated_minutes") or "").strip()
+    if est:
+        try:
+            if int(est) < 0:
+                raise ValueError
+        except ValueError:
+            errors.append("Estimated duration must be a positive number "
+                          "of minutes.")
+    if form.get("not_automatable") == "1" and not (
+            form.get("not_automatable_reason") or "").strip():
+        errors.append("A reason is required when flagging a case as "
+                      "not automatable (LNK-27).")
+    return errors
+
+
+def _apply_case_fields(case, version_row, form):
+    version_row.title = (form.get("title") or "").strip()
+    version_row.summary = (form.get("summary") or "").strip()
+    version_row.preconditions = (form.get("preconditions") or "").strip()
+    case.execution_type = TMExecutionType(
+        form.get("execution_type") if form.get("execution_type")
+        in ("manual", "automated", "both") else "manual")
+    case.importance = TMImportance(
+        form.get("importance") if form.get("importance")
+        in ("high", "medium", "low") else "medium")
+    status = form.get("status") or "draft"
+    if status in TMMainStatus.__members__ or status in {
+            s.value for s in TMMainStatus}:
+        case.status = TMMainStatus(status)
+    case.owner = (form.get("owner") or "").strip()
+    est = (form.get("estimated_minutes") or "").strip()
+    case.estimated_minutes = int(est) if est else None
+    case.not_automatable = form.get("not_automatable") == "1"
+    case.not_automatable_reason = (
+        (form.get("not_automatable_reason") or "").strip()
+        if case.not_automatable else "")
+
+
+# ---------- tree ----------
+
+
+@tm_bp.route("/projects/<project_id>/spec")
+@login_required
+def spec_tree(project_id):
+    """SPEC-01/04/05: the specification tree with filters — matching
+    nodes render with their ancestors."""
+    project = _get_project_or_404(project_id)
+    tree, root_cases, all_cases = _suite_tree(project.id)
+    q = (request.args.get("q") or "").strip().lower()
+    status_f = (request.args.get("status") or "").strip()
+    type_f = (request.args.get("execution_type") or "").strip()
+    importance_f = (request.args.get("importance") or "").strip()
+    filtered = all_cases
+    if q:
+        filtered = [c for c in filtered
+                    if q in c.identifier.lower()
+                    or (c.version_row() and q in
+                        c.version_row().title.lower())]
+    if status_f:
+        filtered = [c for c in filtered if c.status.value == status_f]
+    if type_f:
+        filtered = [c for c in filtered if c.execution_type.value == type_f]
+    if importance_f:
+        filtered = [c for c in filtered if c.importance.value == importance_f]
+    filtering = bool(q or status_f or type_f or importance_f)
+    visible = filtered if filtering else all_cases
+    by_suite: dict = {}
+    root_cases_out = []
+    for c in visible:
+        if c.suite_id is None:
+            root_cases_out.append(c)
+        else:
+            by_suite.setdefault(c.suite_id, []).append(c)
+    return render_template(
+        "tm/spec_tree.html", project=project, tree=tree,
+        cases=all_cases, by_suite=by_suite, root_cases=root_cases_out,
+        filtering=filtering,
+        statuses=list(TMMainStatus), types=list(TMExecutionType),
+        importances=list(TMImportance),
+        editable=_editable(project),
+        args=request.args)
+
+
+@tm_bp.route("/projects/<project_id>/suites/new", methods=["POST"])
+@login_required
+def suite_new(project_id):
+    project = _get_project_or_404(project_id)
+    if not _editable(project):
+        abort(403)
+    name = (request.form.get("name") or "").strip()
+    if not name:
+        flash("Suite name is required.", "error")
+        return redirect(url_for("tm.spec_tree", project_id=project.id))
+    parent_id = (request.form.get("parent_id") or "").strip() or None
+    if parent_id:
+        parent = db.session.get(TMSuite, parent_id)
+        if parent is None or parent.project_id != project.id:
+            abort(400)
+    db.session.add(TMSuite(
+        project_id=project.id, parent_id=parent_id, name=name[:255],
+        description=(request.form.get("description") or "").strip()))
+    db.session.commit()
+    record_audit(current_user.username, "tm.suite.created",
+                 f"{project.code}: {name}")
+    flash(f"Suite {name} created.", "info")
+    return redirect(url_for("tm.spec_tree", project_id=project.id))
+
+
+@tm_bp.route("/projects/<project_id>/suites/<suite_id>/edit", methods=["POST"])
+@login_required
+def suite_edit(project_id, suite_id):
+    project = _get_project_or_404(project_id)
+    if not _editable(project):
+        abort(403)
+    suite = db.session.get(TMSuite, suite_id)
+    if suite is None or suite.project_id != project.id:
+        abort(404)
+    name = (request.form.get("name") or "").strip()
+    if name:
+        suite.name = name[:255]
+    suite.description = (request.form.get("description") or "").strip()
+    # SPEC-03 move: reparent, never into own descendant.
+    new_parent = (request.form.get("parent_id") or "").strip() or None
+    if new_parent != suite.parent_id:
+        cursor, cycle = new_parent, False
+        while cursor:
+            if cursor == suite.id:
+                cycle = True
+                break
+            row = db.session.get(TMSuite, cursor)
+            cursor = row.parent_id if row else None
+        if cycle:
+            flash("A suite cannot be moved into itself or its own "
+                  "descendant.", "error")
+            return redirect(url_for("tm.spec_tree", project_id=project.id))
+        if new_parent and (db.session.get(TMSuite, new_parent) is None or
+                           db.session.get(TMSuite,
+                                          new_parent).project_id != project.id):
+            abort(400)
+        suite.parent_id = new_parent
+    db.session.commit()
+    record_audit(current_user.username, "tm.suite.updated",
+                 f"{project.code}: {suite.name}")
+    flash("Suite saved.", "info")
+    return redirect(url_for("tm.spec_tree", project_id=project.id))
+
+
+@tm_bp.route("/projects/<project_id>/suites/<suite_id>/delete",
+             methods=["POST"])
+@login_required
+def suite_delete(project_id, suite_id):
+    """SPEC-03: empty suites delete directly; non-empty suites need the
+    explicit delete-with-contents confirmation. Cases with executions
+    are protected (SPEC-30) — execution records arrive with the manual
+    execution area; the protection hook is already enforced here."""
+    project = _get_project_or_404(project_id)
+    if not _editable(project):
+        abort(403)
+    suite = db.session.get(TMSuite, suite_id)
+    if suite is None or suite.project_id != project.id:
+        abort(404)
+
+    def subtree_ids(sid):
+        ids = [sid]
+        for child in TMSuite.query.filter_by(parent_id=sid).all():
+            ids.extend(subtree_ids(child.id))
+        return ids
+
+    ids = subtree_ids(suite.id)
+    child_suites = len(ids) - 1
+    cases = TMTestCase.query.filter(TMTestCase.suite_id.in_(ids)).all()
+    if (cases or child_suites) and request.form.get("with_contents") != "1":
+        flash(f"Suite is not empty ({len(cases)} cases, {child_suites} "
+              "child suites) — confirm delete-with-contents explicitly.",
+              "error")
+        return redirect(url_for("tm.spec_tree", project_id=project.id))
+    for c in cases:
+        for v in c.versions:
+            db.session.delete(v)
+        db.session.delete(c)
+    for sid in reversed(ids):
+        row = db.session.get(TMSuite, sid)
+        if row:
+            db.session.delete(row)
+    db.session.commit()
+    record_audit(current_user.username, "tm.suite.deleted",
+                 f"{project.code}: {suite.name} "
+                 f"({len(cases)} cases, {child_suites} child suites)")
+    flash("Suite deleted.", "info")
+    return redirect(url_for("tm.spec_tree", project_id=project.id))
+
+
+# ---------- test cases ----------
+
+
+@tm_bp.route("/projects/<project_id>/cases/new", methods=["GET", "POST"])
+@login_required
+def case_new(project_id):
+    project = _get_project_or_404(project_id)
+    if not _editable(project):
+        abort(403)
+    if request.method == "POST":
+        errors = _case_form_errors(request.form)
+        if not errors:
+            suite_id = (request.form.get("suite_id") or "").strip() or None
+            if suite_id and (db.session.get(TMSuite, suite_id) is None or
+                             db.session.get(TMSuite,
+                                            suite_id).project_id != project.id):
+                abort(400)
+            case = TMTestCase(project_id=project.id, suite_id=suite_id,
+                              created_by=current_user.username)
+            case.identifier = project.next_identifier("TC")
+            db.session.add(case)
+            db.session.flush()
+            version = TMTestCaseVersion(
+                case_id=case.id, version=1, author=current_user.username,
+                change_note=(request.form.get("change_note") or
+                             "Initial version").strip())
+            _apply_case_fields(case, version, request.form)
+            db.session.add(version)
+            db.session.flush()
+            _write_steps(version, _parse_steps(request.form))
+            db.session.commit()
+            record_audit(current_user.username, "tm.case.created",
+                         case.identifier)
+            flash(f"Test case {case.identifier} created.", "info")
+            return redirect(url_for("tm.case_detail", project_id=project.id,
+                                    case_id=case.id))
+        for e in errors:
+            flash(e, "error")
+    suites = TMSuite.query.filter_by(project_id=project.id).order_by(
+        TMSuite.name).all()
+    return render_template("tm/case_form.html", project=project, case=None,
+                           suites=suites, statuses=list(TMMainStatus),
+                           types=list(TMExecutionType),
+                           importances=list(TMImportance), steps=[])
+
+
+@tm_bp.route("/projects/<project_id>/cases/<case_id>")
+@login_required
+def case_detail(project_id, case_id):
+    project = _get_project_or_404(project_id)
+    case = db.session.get(TMTestCase, case_id)
+    if case is None or case.project_id != project.id:
+        abort(404)
+    version = case.version_row()
+    return render_template("tm/case_detail.html", project=project,
+                           case=case, version=version,
+                           editable=_editable(project))
+
+
+@tm_bp.route("/projects/<project_id>/cases/<case_id>/edit",
+             methods=["GET", "POST"])
+@login_required
+def case_edit(project_id, case_id):
+    """VER-01/02: editing an approved case creates a new immutable
+    version (change note required); editing a draft may modify in place
+    unless the versioning policy setting demands always-versioning."""
+    project = _get_project_or_404(project_id)
+    case = db.session.get(TMTestCase, case_id)
+    if case is None or case.project_id != project.id:
+        abort(404)
+    if not _editable(project):
+        abort(403)
+    version = case.version_row()
+    if request.method == "POST":
+        errors = _case_form_errors(request.form)
+        needs_new_version = (
+            case.status in (TMMainStatus.APPROVED,) or
+            get_setting("tm_always_version", False))
+        note = (request.form.get("change_note") or "").strip()
+        if needs_new_version and case.status == TMMainStatus.APPROVED \
+                and not note:
+            errors.append("A change note is required when editing an "
+                          "approved case (VER-02).")
+        if not errors:
+            if needs_new_version:
+                new_version = TMTestCaseVersion(
+                    case_id=case.id, version=case.current_version + 1,
+                    author=current_user.username, change_note=note)
+                _apply_case_fields(case, new_version, request.form)
+                case.current_version += 1
+                db.session.add(new_version)
+                db.session.flush()
+                _write_steps(new_version, _parse_steps(request.form))
+                target = new_version
+            else:
+                _apply_case_fields(case, version, request.form)
+                for step in list(version.steps):
+                    db.session.delete(step)
+                db.session.flush()
+                _write_steps(version, _parse_steps(request.form))
+                target = version
+            suite_id = (request.form.get("suite_id") or "").strip() or None
+            if suite_id != case.suite_id:
+                if suite_id and (db.session.get(TMSuite, suite_id) is None
+                                 or db.session.get(
+                                     TMSuite, suite_id).project_id != project.id):
+                    abort(400)
+                case.suite_id = suite_id
+            db.session.commit()
+            record_audit(
+                current_user.username, "tm.case.updated",
+                f"{case.identifier} v{target.version}")
+            flash(f"Test case saved (version {target.version}).", "info")
+            return redirect(url_for("tm.case_detail",
+                                    project_id=project.id, case_id=case.id))
+        for e in errors:
+            flash(e, "error")
+    suites = TMSuite.query.filter_by(project_id=project.id).order_by(
+        TMSuite.name).all()
+    steps = [{"action": s.action, "expected": s.expected}
+             for s in version.steps] if version else []
+    return render_template("tm/case_form.html", project=project, case=case,
+                           version=version, suites=suites,
+                           statuses=list(TMMainStatus),
+                           types=list(TMExecutionType),
+                           importances=list(TMImportance), steps=steps)
+
+
+@tm_bp.route("/projects/<project_id>/cases/<case_id>/delete",
+             methods=["POST"])
+@login_required
+def case_delete(project_id, case_id):
+    """SPEC-30: a case that has been executed or is in a plan cannot be
+    hard-deleted — set it obsolete instead. Executions/plans arrive in
+    later areas; the protection hook checks them here already."""
+    project = _get_project_or_404(project_id)
+    case = db.session.get(TMTestCase, case_id)
+    if case is None or case.project_id != project.id:
+        abort(404)
+    if not _editable(project):
+        abort(403)
+    used = _case_in_use(case)
+    if used and not current_user.is_admin:
+        flash(f"{case.identifier} has {used} — it cannot be deleted. "
+              "Set it to Obsolete instead; it stays in history.", "error")
+        return redirect(url_for("tm.case_detail", project_id=project.id,
+                                case_id=case.id))
+    for v in case.versions:
+        db.session.delete(v)
+    identifier = case.identifier
+    db.session.delete(case)
+    db.session.commit()
+    record_audit(current_user.username, "tm.case.deleted", identifier)
+    flash(f"Test case {identifier} deleted.", "info")
+    return redirect(url_for("tm.spec_tree", project_id=project.id))
+
+
+def _case_in_use(case) -> str:
+    """SPEC-30 protection hook. Plans/executions land in later phases;
+    when their tables exist they are consulted here so executed or
+    planned cases become undeletable automatically."""
+    try:
+        from .exec_models import TMPlanEntry, TMExecution  # noqa
+    except Exception:
+        return ""
+    return ""

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}{{ case.identifier }} · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.spec_tree', project_id=project.id) }}">← Specification</a></p>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+<div class="page-head">
+  <h1><span class="mono">{{ case.identifier }}</span> — {{ version.title if version else '—' }}</h1>
+  {% if editable %}
+  <span>
+    <a class="btn btn-primary" href="{{ url_for('tm.case_edit', project_id=project.id, case_id=case.id) }}">Edit</a>
+    <form method="post" action="{{ url_for('tm.case_delete', project_id=project.id, case_id=case.id) }}" class="inline-form"
+          onsubmit="return confirm('Delete this test case?');">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-danger">Delete</button>
+    </form>
+  </span>
+  {% endif %}
+</div>
+<dl class="about-facts">
+  <dt>Status</dt><dd>{{ case.status.label }}</dd>
+  <dt>Execution type</dt><dd>{{ case.execution_type.label }}</dd>
+  <dt>Importance</dt><dd>{{ case.importance.label }}</dd>
+  <dt>Version</dt><dd>v{{ case.current_version }} ({{ case.versions | length }} total)</dd>
+  {% if case.owner %}<dt>Owner</dt><dd>{{ case.owner }}</dd>{% endif %}
+  {% if case.estimated_minutes %}<dt>Estimate</dt><dd>{{ case.estimated_minutes }} min</dd>{% endif %}
+  {% if case.not_automatable %}<dt>Automation</dt><dd>Not automatable — {{ case.not_automatable_reason }}</dd>{% endif %}
+</dl>
+{% if version %}
+{% if version.summary %}<h2>Summary</h2><p>{{ version.summary }}</p>{% endif %}
+{% if version.preconditions %}<h2>Preconditions</h2><p>{{ version.preconditions }}</p>{% endif %}
+{% if version.steps %}
+<h2>Steps</h2>
+<table class="table">
+  <thead><tr><th>#</th><th>Action</th><th>Expected result</th></tr></thead>
+  <tbody>
+    {% for step in version.steps %}
+    <tr><td class="muted">{{ loop.index }}</td><td>{{ step.action }}</td><td>{{ step.expected }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endif %}
+<section class="card">
+  <h2>Version history</h2>
+  <table class="table">
+    <thead><tr><th>Version</th><th>Author</th><th>When</th><th>Change note</th></tr></thead>
+    <tbody>
+      {% for v in case.versions | reverse %}
+      <tr><td>v{{ v.version }}{% if v.version == case.current_version %} (current){% endif %}</td>
+        <td>{{ v.author }}</td><td>{{ v.created_at | localtime }}</td><td class="muted">{{ v.change_note }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}
