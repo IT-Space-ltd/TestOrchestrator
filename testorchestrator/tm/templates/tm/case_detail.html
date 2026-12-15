@@ -44,6 +44,32 @@
 </table>
 {% endif %}
 {% endif %}
+{% if cf_rows %}
+<section class="card">
+  <h2>Custom fields</h2>
+  <form method="post" action="{{ url_for('tm.cf_case_save', project_id=project.id, case_id=case.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% for row in cf_rows %}
+    <div class="field">
+      <label>{{ row.field.label }}{% if row.field.required %} *{% endif %}</label>
+      {% if row.field.type == 'multiline' %}
+      <textarea name="cf_{{ row.field.id }}" rows="2"{% if not editable %} disabled{% endif %}>{{ row.value }}</textarea>
+      {% elif row.field.type == 'checkbox' %}
+      <input type="checkbox" name="cf_{{ row.field.id }}" value="1"{% if row.value == '1' %} checked{% endif %}{% if not editable %} disabled{% endif %}>
+      {% elif row.field.type in ('select', 'multiselect') %}
+      <select name="cf_{{ row.field.id }}"{% if not editable %} disabled{% endif %}><option value="">—</option>
+        {% for o in row.options %}<option value="{{ o }}"{% if row.value == o %} selected{% endif %}>{{ o }}</option>{% endfor %}
+      </select>
+      {% else %}
+      <input type="{% if row.field.type == 'date' %}date{% elif row.field.type in ('number', 'decimal') %}number{% if row.field.type == 'decimal' %} step="any"{% endif %}{% elif row.field.type == 'email' %}email{% elif row.field.type == 'url' %}url{% else %}text{% endif %}"
+             name="cf_{{ row.field.id }}" value="{{ row.value }}"{% if not editable %} disabled{% endif %}>
+      {% endif %}
+    </div>
+    {% endfor %}
+    {% if editable %}<div class="form-actions"><button type="submit" class="btn btn-secondary btn-sm">Save custom fields</button></div>{% endif %}
+  </form>
+</section>
+{% endif %}
 {% if transitions %}
 <section class="card">
   <h2>Workflow</h2>

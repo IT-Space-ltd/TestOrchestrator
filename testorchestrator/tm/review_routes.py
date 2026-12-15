@@ -125,7 +125,7 @@ def review_comment(project_id, case_id):
                             case_id=case.id))
 
 
-@tm_bp.route("/tm/settings/review", methods=["GET", "POST"])
+@tm_bp.route("/settings/review", methods=["GET", "POST"])
 @login_required
 def review_settings():
     """REV-01/03: administrator-editable transition roles and the

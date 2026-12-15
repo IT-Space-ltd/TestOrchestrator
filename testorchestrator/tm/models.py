@@ -574,3 +574,56 @@ class TMReviewComment(db.Model):
     text = db.Column(db.Text, nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False,
                            default=utcnow)
+
+
+class TMCustomField(db.Model):
+    """CF-01: system-level custom field definition. Type changes are
+    blocked once values exist (CF-05) — retire and create new instead."""
+
+    __tablename__ = "tm_custom_fields"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    name = db.Column(db.String(64), nullable=False, unique=True)
+    label = db.Column(db.String(128), nullable=False)
+    type = db.Column(db.String(16), nullable=False)  # CF-02 types
+    applies_to = db.Column(db.String(255), nullable=False, default="case")
+    required = db.Column(db.Boolean, nullable=False, default=False)
+    position = db.Column(db.Integer, nullable=False, default=0)
+    default_value = db.Column(db.String(512), nullable=False, default="")
+    options = db.Column(db.Text, nullable=False, default="")  # JSON list
+    retired = db.Column(db.Boolean, nullable=False, default=False)
+
+
+CF_TYPES = ["text", "multiline", "number", "decimal", "date", "checkbox",
+            "select", "multiselect", "email", "url"]
+CF_OBJECTS = ["suite", "case", "requirement", "plan", "build", "execution"]
+
+
+class TMCustomFieldProject(db.Model):
+    """CF-04: per-project enablement."""
+
+    __tablename__ = "tm_custom_field_projects"
+
+    field_id = db.Column(db.String(32), db.ForeignKey("tm_custom_fields.id"),
+                         primary_key=True)
+    project_id = db.Column(db.String(32), db.ForeignKey("tm_projects.id"),
+                           primary_key=True)
+
+
+class TMCustomFieldValue(db.Model):
+    """A field value on an object (case/suite/requirement/plan/build/
+    execution)."""
+
+    __tablename__ = "tm_custom_field_values"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    field_id = db.Column(db.String(32), db.ForeignKey("tm_custom_fields.id"),
+                         nullable=False, index=True)
+    object_type = db.Column(db.String(16), nullable=False)
+    object_id = db.Column(db.String(32), nullable=False, index=True)
+    value = db.Column(db.Text, nullable=False, default="")
+
+    __table_args__ = (
+        db.UniqueConstraint("field_id", "object_type", "object_id",
+                            name="uq_tm_cf_value"),
+    )

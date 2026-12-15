@@ -229,6 +229,19 @@
   cases matrix with per-case results. Both export to CSV like every
   other report.
 
+- **Custom fields (spec §7.6):** administrators define system-level
+  custom fields with name, label, type, applies-to object types,
+  required flag, display order and optional default (CF-01) in all ten
+  spec types — text, multi-line, number, decimal, date, checkbox,
+  single/multi-select, e-mail, URL (CF-02). Fields enable per project
+  from the project settings tab (CF-04) and render on test cases with
+  typed inputs, required enforcement and number/decimal validation
+  (CF-03 case object; other object types follow). Type changes are
+  blocked once values exist — the field is retired instead and stays
+  visible in history with values kept (CF-05). Also fixed: the review
+  workflow settings page now routes correctly (it shared a latent
+  double-prefix path bug with the new settings pages).
+
 ## [2.8.2] — 2026-12-11
 
 ### Changed

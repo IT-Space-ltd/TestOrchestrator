@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Custom fields · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
+<h1>Custom fields — {{ project.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<p class="muted">Enable system-defined fields in this project (CF-04). Definitions live in the TM settings.</p>
+<form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% for f in fields %}
+  <p><label><input type="checkbox" name="field_ids" value="{{ f.id }}"{% if f.id in enabled %} checked{% endif %}>
+    <strong>{{ f.label }}</strong> <span class="muted">({{ f.type }}, applies to {{ f.applies_to }}{% if f.required %}, required{% endif %})</span></label></p>
+  {% endfor %}
+  {% if not fields %}<p class="muted">No active custom fields exist yet — ask an administrator to define them.</p>{% endif %}
+  {% if fields %}<div class="form-actions"><button type="submit" class="btn btn-primary">Save</button></div>{% endif %}
+</form>
+{% endblock %}

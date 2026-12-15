@@ -350,6 +350,7 @@ def case_detail(project_id, case_id):
                            case=case, version=version,
                            keywords=keywords_of(case.id),
                            transitions=_transitions_ctx(current_user, project, case),
+                           cf_rows=_cf_ctx(project, case),
                            review_comments=TMReviewComment.query.filter_by(case_id=case.id).order_by(TMReviewComment.created_at.desc()).all(),
                            requirements=TMRequirement.query.filter_by(
                                project_id=project.id).all(),
@@ -474,5 +475,16 @@ def _transitions_ctx(user, project, case):
         from .review_routes import ACTION_LABELS, allowed_actions
         return [(a, ACTION_LABELS[a]) for a in
                 allowed_actions(user, project, case)]
+    except ImportError:
+        return []
+
+
+def _cf_ctx(project, case):
+    try:
+        from .cf_routes import fields_for, parse_options, values_for
+        vals = values_for("case", case.id)
+        return [{"field": f, "value": vals.get(f.id, f.default_value),
+                 "options": parse_options(f)}
+                for f in fields_for(project.id, "case")]
     except ImportError:
         return []
