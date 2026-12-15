@@ -191,6 +191,22 @@
   with source labelling (IMP-06) and background jobs for large imports
   (IMP-05) land in a later phase.
 
+- **Requirements (spec §7.4):** the requirement tree with groups and
+  nestable containers (REQ-01). Requirements carry immutable
+  identifiers, type (Functional/Non-functional/Constraint/Interface/
+  Other), status (Draft/Valid/Implemented/Not testable/Obsolete),
+  priority, owner and external reference (REQ-02). Versioning mirrors
+  test cases (REQ-03): drafts edit in place, anything past Draft
+  requires a change note and creates a new immutable version with full
+  history. Traceability works from both sides — assign cases from the
+  requirement or requirements from the case — including whole-suite
+  bulk assignment (REQ-04); the case page gained a Requirements
+  section (REQ-06). Coverage views show per-requirement linked cases
+  with latest results against a selected plan and build, project
+  counts of covered/uncovered/not-testable and a filterable uncovered
+  list (REQ-05). Optional automatic generation creates one placeholder
+  Draft case per selected requirement, pre-linked (REQ-07).
+
 ## [2.8.2] — 2026-12-11
 
 ### Changed

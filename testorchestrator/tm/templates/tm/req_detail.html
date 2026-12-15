@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}{{ req.identifier }} · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.req_tree', project_id=project.id) }}">← Requirements</a></p>
+<h1>{{ req.identifier }} — {{ version.title if version else '—' }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<p><span class="badge">{{ req.status.label }}</span> <span class="badge">{{ req.type.label }}</span>
+  <span class="badge">{{ req.priority }}</span> · v{{ req.current_version }}
+  {% if req.owner %} · owner {{ req.owner }}{% endif %}
+  {% if req.external_ref %} · <span class="muted">{{ req.external_ref }}</span>{% endif %}
+  {% if editable %} · <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_edit', project_id=project.id, req_id=req.id) }}">Edit</a>{% endif %}
+</p>
+{% if version and version.description %}<p>{{ version.description }}</p>{% endif %}
+
+<section class="card">
+  <h2>Linked test cases ({{ linked | length }})</h2>
+  {% if linked %}
+  <table class="table"><thead><tr><th>Identifier</th><th>Title</th><th>Status</th></tr></thead>
+  <tbody>{% for row in linked %}<tr>
+    <td class="mono">{{ row.case.identifier }}</td>
+    <td><a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=row.case.id) }}">{{ row.version.title if row.version else '—' }}</a></td>
+    <td>{{ row.case.status.label }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% endif %}
+  {% if editable %}
+  <details><summary class="btn btn-secondary btn-sm">Edit linked cases</summary>
+    <form method="post" action="{{ url_for('tm.req_links', project_id=project.id, req_id=req.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if suites %}
+      <p class="muted">Bulk: tick a suite to link all its cases.</p>
+      {% for s in suites %}<label style="margin-right: 0.8rem"><input type="checkbox" name="suite_ids" value="{{ s.id }}"> {{ s.name }}</label>{% endfor %}
+      {% endif %}
+      <hr>
+      {% for row in all_cases %}
+      <label style="margin-right: 0.8rem"><input type="checkbox" name="case_ids" value="{{ row.case.id }}"{% if row.case.id in linked_ids %} checked{% endif %}> {{ row.case.identifier }} {{ row.version.title if row.version else '' }}</label>
+      {% endfor %}
+      <div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">Save links</button></div>
+    </form>
+  </details>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Version history</h2>
+  <table class="table"><thead><tr><th>Version</th><th>Title</th><th>Author</th><th>Note</th><th>When</th></tr></thead>
+  <tbody>{% for v in versions %}<tr>
+    <td>v{{ v.version }}</td><td>{{ v.title }}</td><td>{{ v.author }}</td>
+    <td class="muted">{{ v.change_note }}</td><td class="muted">{{ v.created_at }}</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+{% endblock %}

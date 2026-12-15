@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}{% if req %}Edit {{ req.identifier }}{% else %}New requirement{% endif %} · {{ project.name }}{% endblock %}
+{% block content %}
+<h1>{% if req %}Edit {{ req.identifier }}{% else %}New requirement{% endif %} — {{ project.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<form method="post" class="form-grid" style="max-width: 46rem">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field"><label for="title">Title</label>
+    <input type="text" id="title" name="title" required maxlength="255" value="{{ version.title if version else '' }}"></div>
+  <div class="field"><label for="description">Description</label>
+    <textarea id="description" name="description" rows="4">{{ version.description if version else '' }}</textarea></div>
+  {% if not req %}
+  <div class="field"><label for="group_id">Group</label>
+    <select id="group_id" name="group_id"><option value="">— ungrouped —</option>
+      {% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}
+    </select></div>
+  {% endif %}
+  <div class="field"><label for="type">Type</label>
+    <select id="type" name="type">
+      {% for t in types %}<option value="{{ t.value }}"{% if req and req.type == t %} selected{% endif %}>{{ t.label }}</option>{% endfor %}
+    </select></div>
+  {% if req %}
+  <div class="field"><label for="status">Status</label>
+    <select id="status" name="status">
+      {% for s in statuses %}<option value="{{ s.value }}"{% if req.status == s %} selected{% endif %}>{{ s.label }}</option>{% endfor %}
+    </select></div>
+  {% endif %}
+  <div class="field"><label for="priority">Priority</label>
+    <select id="priority" name="priority">
+      {% for p in ['low', 'medium', 'high', 'critical'] %}<option value="{{ p }}"{% if req and req.priority == p %} selected{% endif %}>{{ p }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="owner">Owner</label>
+    <input type="text" id="owner" name="owner" maxlength="64" value="{{ req.owner if req else '' }}"></div>
+  <div class="field"><label for="external_ref">External reference (URL or free text)</label>
+    <input type="text" id="external_ref" name="external_ref" maxlength="512" value="{{ req.external_ref if req else '' }}"></div>
+  {% if req %}
+  <div class="field"><label for="change_note">Change note (mandatory once not Draft)</label>
+    <input type="text" id="change_note" name="change_note" maxlength="512">
+    {% if req.status.value != 'draft' %}<small class="muted">Required — editing creates a new immutable version.</small>{% endif %}</div>
+  {% endif %}
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">{% if req %}Save{% else %}Create requirement{% endif %}</button>
+    <a class="btn btn-secondary" href="{{ url_for('tm.req_tree', project_id=project.id) }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

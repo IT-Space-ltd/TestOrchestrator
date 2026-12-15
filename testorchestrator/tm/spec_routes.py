@@ -14,7 +14,7 @@ from ..extensions import db
 from ..models import record_audit
 from ..settings import get as get_setting
 from . import tm_bp
-from .models import (TMCaseKeyword, TMExecutionType, TMImportance, TMKeyword, TMMainStatus, TMStep,
+from .models import (TMCaseKeyword, TMExecutionType, TMImportance, TMKeyword, TMMainStatus, TMReqCaseLink, TMRequirement, TMStep,
                      TMSuite, TMTestCase, TMTestCaseVersion)
 from .permissions import can
 from .routes import _get_project_or_404
@@ -349,6 +349,9 @@ def case_detail(project_id, case_id):
     return render_template("tm/case_detail.html", project=project,
                            case=case, version=version,
                            keywords=keywords_of(case.id),
+                           requirements=TMRequirement.query.filter_by(
+                               project_id=project.id).all(),
+                           req_linked=[db.session.get(TMRequirement, r.requirement_id) for r in TMReqCaseLink.query.filter_by(case_id=case.id).all()],
                            all_keywords=TMKeyword.query.filter_by(
                                project_id=project.id)
                            .order_by(TMKeyword.name).all(),

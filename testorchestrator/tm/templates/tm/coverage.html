@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Coverage · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.req_tree', project_id=project.id) }}">← Requirements</a></p>
+<h1>Requirement coverage — {{ project.name }}</h1>
+<p>
+  <span class="badge">{{ counts.covered }} covered</span>
+  <span class="badge">{{ counts.uncovered }} uncovered</span>
+  <span class="badge">{{ counts.not_testable }} not testable</span>
+</p>
+<form method="get" class="filter-bar">
+  {% if plans %}
+  <div class="field"><label for="plan">Plan for result coverage</label>
+    <select id="plan" name="plan"><option value="">— none —</option>
+      {% for p in plans %}<option value="{{ p.id }}"{% if plan and plan.id == p.id %} selected{% endif %}>{{ p.identifier }}</option>{% endfor %}
+    </select></div>
+  {% endif %}
+  <div class="field"><label for="coverage">Coverage</label>
+    <select id="coverage" name="coverage"><option value="">any</option>
+      {% for c in ['covered', 'uncovered', 'not_testable'] %}<option value="{{ c }}"{% if args.get('coverage') == c %} selected{% endif %}>{{ c.replace('_', ' ') }}</option>{% endfor %}
+    </select></div>
+  <div class="form-actions"><button type="submit" class="btn btn-secondary">Filter</button></div>
+</form>
+<table class="table">
+  <thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Coverage</th><th>Cases</th>{% if plan %}<th>Latest results{% if build %} ({{ build.name }}){% endif %}</th>{% endif %}</tr></thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td class="mono">{{ row.req.identifier }}</td>
+      <td><a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=row.req.id) }}">{{ row.version.title if row.version else '—' }}</a></td>
+      <td><span class="badge">{{ row.req.status.label }}</span></td>
+      <td>{{ row.bucket.replace('_', ' ') }}</td>
+      <td>{% for c in row.cases %}<span class="mono">{{ c.identifier }}</span> {% endfor %}{% if not row.cases %}<span class="muted">—</span>{% endif %}</td>
+      {% if plan %}
+      <td>{% for c in row.cases %}<span class="badge">{{ row.results.get(c.id, 'not run') }}</span> {% endfor %}{% if not row.cases %}<span class="muted">—</span>{% endif %}</td>
+      {% endif %}
+    </tr>
+    {% endfor %}
+    {% if not rows %}<tr><td colspan="6" class="muted">No requirements match.</td></tr>{% endif %}
+  </tbody>
+</table>
+{% endblock %}

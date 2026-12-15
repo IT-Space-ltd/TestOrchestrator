@@ -44,6 +44,23 @@
 </table>
 {% endif %}
 {% endif %}
+{% if requirements is not none %}
+<section class="card">
+  <h2>Requirements</h2>
+  {% if req_linked %}
+  <p>{% for r in req_linked %}<a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}"><span class="badge">{{ r.identifier }}</span></a> {% endfor %}</p>
+  {% else %}<p class="muted">No requirements linked.</p>{% endif %}
+  {% if editable and requirements %}
+  <form method="post" action="{{ url_for('tm.case_reqs', project_id=project.id, case_id=case.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% for r in requirements %}
+    <label style="margin-right: 0.8rem"><input type="checkbox" name="requirement_ids" value="{{ r.id }}"{% if r in req_linked %} checked{% endif %}> {{ r.identifier }}</label>
+    {% endfor %}
+    <button type="submit" class="btn btn-secondary btn-sm">Save requirements</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
 <section class="card">
   <h2>Keywords</h2>
   {% if keywords %}

@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Requirements · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
+<h1>Requirements — {{ project.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<p>
+  <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.coverage', project_id=project.id) }}">Coverage</a>
+  {% if editable %}<a class="btn btn-primary btn-sm" href="{{ url_for('tm.req_new', project_id=project.id) }}">New requirement</a>{% endif %}
+</p>
+{% if tree or ungrouped %}
+{% for item in tree %}
+<h3 style="margin-left: {{ item.depth * 1.5 }}rem">▸ {{ item.group.name }}</h3>
+{% for r in item.reqs %}
+<p style="margin-left: {{ (item.depth + 1) * 1.5 }}rem">
+  <span class="mono">{{ r.identifier }}</span>
+  <a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}">{{ versions[r.id].title if versions[r.id] else '—' }}</a>
+  <span class="badge">{{ r.status.label }}</span>
+  <span class="muted">{{ links.get(r.id, 0) }} cases</span></p>
+{% endfor %}
+{% endfor %}
+{% for r in ungrouped %}
+<p><span class="mono">{{ r.identifier }}</span>
+  <a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}">{{ versions[r.id].title if versions[r.id] else '—' }}</a>
+  <span class="badge">{{ r.status.label }}</span>
+  <span class="muted">{{ links.get(r.id, 0) }} cases</span></p>
+{% endfor %}
+{% if editable %}
+<details><summary class="btn btn-secondary btn-sm">Generate placeholder cases</summary>
+  <form method="post" action="{{ url_for('tm.req_generate', project_id=project.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <p class="muted">Creates one Draft placeholder case per ticked requirement, pre-linked.</p>
+    {% for item in tree %}{% for r in item.reqs %}
+    <label style="margin-right: 0.8rem"><input type="checkbox" name="requirement_ids" value="{{ r.id }}"> {{ r.identifier }}</label>
+    {% endfor %}{% endfor %}
+    {% for r in ungrouped %}
+    <label style="margin-right: 0.8rem"><input type="checkbox" name="requirement_ids" value="{{ r.id }}"> {{ r.identifier }}</label>
+    {% endfor %}
+    <div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">Generate</button></div>
+  </form>
+</details>
+{% endif %}
+{% else %}
+<p class="muted">No requirements yet.</p>
+{% endif %}
+{% if editable %}
+<section class="card">
+  <h2>New group</h2>
+  <form method="post" action="{{ url_for('tm.group_new', project_id=project.id) }}" class="filter-bar">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label for="gname">Name</label><input type="text" id="gname" name="name" required></div>
+    <div class="field"><label for="gparent">Parent group</label>
+      <select id="gparent" name="parent_id"><option value="">— root —</option>
+        {% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}
+      </select></div>
+    <div class="form-actions"><button type="submit" class="btn btn-secondary">Create group</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

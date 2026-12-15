@@ -428,3 +428,109 @@ class TMBuild(db.Model):
         db.UniqueConstraint("plan_id", "name",
                             name="uq_tm_build_plan_name"),
     )
+
+
+class TMRequirementType(str, enum.Enum):
+    FUNCTIONAL = "functional"
+    NON_FUNCTIONAL = "non_functional"
+    CONSTRAINT = "constraint"
+    INTERFACE = "interface"
+    OTHER = "other"
+
+    @property
+    def label(self):
+        return {"functional": "Functional",
+                "non_functional": "Non-functional",
+                "constraint": "Constraint", "interface": "Interface",
+                "other": "Other"}[self.value]
+
+
+class TMRequirementStatus(str, enum.Enum):
+    DRAFT = "draft"
+    VALID = "valid"
+    IMPLEMENTED = "implemented"
+    NOT_TESTABLE = "not_testable"
+    OBSOLETE = "obsolete"
+
+    @property
+    def label(self):
+        return {"draft": "Draft", "valid": "Valid",
+                "implemented": "Implemented",
+                "not_testable": "Not testable",
+                "obsolete": "Obsolete"}[self.value]
+
+
+class TMRequirementGroup(db.Model):
+    """REQ-01: containers in the requirement tree."""
+
+    __tablename__ = "tm_requirement_groups"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    project_id = db.Column(db.String(32), db.ForeignKey("tm_projects.id"),
+                           nullable=False, index=True)
+    parent_id = db.Column(db.String(32),
+                          db.ForeignKey("tm_requirement_groups.id"),
+                          nullable=True, index=True)
+    name = db.Column(db.String(255), nullable=False)
+    order = db.Column(db.Integer, nullable=False, default=0)
+
+
+class TMRequirement(db.Model):
+    """REQ-02: identifier immutable; content versioned (REQ-03)."""
+
+    __tablename__ = "tm_requirements"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    project_id = db.Column(db.String(32), db.ForeignKey("tm_projects.id"),
+                           nullable=False, index=True)
+    group_id = db.Column(db.String(32),
+                         db.ForeignKey("tm_requirement_groups.id"),
+                         nullable=True, index=True)
+    identifier = db.Column(db.String(32), nullable=False, unique=True)
+    type = db.Column(db.Enum(TMRequirementType), nullable=False,
+                     default=TMRequirementType.FUNCTIONAL)
+    status = db.Column(db.Enum(TMRequirementStatus), nullable=False,
+                       default=TMRequirementStatus.DRAFT)
+    priority = db.Column(db.String(16), nullable=False, default="medium")
+    owner = db.Column(db.String(64), nullable=False, default="")
+    external_ref = db.Column(db.String(512), nullable=False, default="")
+    current_version = db.Column(db.Integer, nullable=False, default=1)
+    created_by = db.Column(db.String(64), nullable=False, default="")
+
+    def version_row(self, number=None):
+        want = number or self.current_version
+        return TMRequirementVersion.query.filter_by(
+            requirement_id=self.id, version=want).first()
+
+
+class TMRequirementVersion(db.Model):
+    __tablename__ = "tm_requirement_versions"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    requirement_id = db.Column(db.String(32),
+                               db.ForeignKey("tm_requirements.id"),
+                               nullable=False, index=True)
+    version = db.Column(db.Integer, nullable=False)
+    title = db.Column(db.String(255), nullable=False)
+    description = db.Column(db.Text, nullable=False, default="")
+    author = db.Column(db.String(64), nullable=False, default="")
+    change_note = db.Column(db.String(512), nullable=False, default="")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=utcnow)
+
+    __table_args__ = (
+        db.UniqueConstraint("requirement_id", "version",
+                            name="uq_tm_reqversion_req_version"),
+    )
+
+
+class TMReqCaseLink(db.Model):
+    """REQ-04: many-to-many traceability between requirements and cases."""
+
+    __tablename__ = "tm_req_case_links"
+
+    requirement_id = db.Column(db.String(32),
+                               db.ForeignKey("tm_requirements.id"),
+                               primary_key=True)
+    case_id = db.Column(db.String(32), db.ForeignKey("tm_test_cases.id"),
+                        primary_key=True, index=True)
