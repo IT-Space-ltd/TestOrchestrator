@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Coverage · {{ project.name }}{% endblock %}
 {% block content %}
-<p><a class="button ghost sm" href="{{ url_for('tm.req_tree', project_id=project.id) }}">← Requirements</a></p>
 <h1>Requirement coverage — {{ project.name }}</h1>
 <p>
   <span class="badge">{{ counts.covered }} covered</span>

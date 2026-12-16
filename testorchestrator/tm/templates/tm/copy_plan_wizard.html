@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Copy test plan · {{ project.name }}{% endblock %}
 {% block content %}
-<p><a class="button ghost sm" href="{{ url_for('tm.plans', project_id=project.id) }}">← Test plans</a></p>
 <div class="page-head">
   <h1>Copy a test plan</h1>
   <p class="muted">Wizard: selection → target and options → mandatory preview → confirmation. Results, executions, execution attachments and issue links are never copied.</p>

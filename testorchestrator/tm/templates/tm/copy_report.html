@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Copy report · {{ project.name }}{% endblock %}
 {% block content %}
-<p><a class="button ghost sm" href="{{ url_for('tm.copy_runs', project_id=project.id) }}">← Copy reports</a></p>
 <div class="page-head">
   <h1>6. Copy report</h1>
   <a class="button secondary sm" href="{{ url_for('tm.copy_report_csv', project_id=project.id, run_id=run.id) }}">Download CSV</a>

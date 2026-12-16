@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Executions · {{ project.code }}{% endblock %}
+{% block content %}
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<div class="page-head">
+  <h1>Executions</h1>
+</div>
+{% if rows %}
+<table class="data-table">
+  <thead><tr><th>Plan</th><th>Status</th><th>Entries</th><th>Current build</th><th>Actions</th></tr></thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td><a href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=row.plan.id) }}">{{ row.plan.identifier }} — {{ row.plan.name }}</a></td>
+      <td><span class="badge">{{ row.plan.status.label }}</span></td>
+      <td>{{ row.entry_count }}</td>
+      <td>{% if row.build %}{{ row.build.name }} <span class="badge">{{ row.build.state.label }}</span>{% else %}<span class="muted">No build</span>{% endif %}</td>
+      <td>
+        {% if row.build %}
+        <a class="button primary sm" href="{{ url_for('tm.execute_view', project_id=project.id, plan_id=row.plan.id, build=row.build.id) }}">Open execution</a>
+        {% endif %}
+        <a class="button secondary sm" href="{{ url_for('tm.workload', project_id=project.id, plan_id=row.plan.id) }}">Workload</a>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<div class="empty-state"><p>No visible test plans yet.</p><a class="button primary" href="{{ url_for('tm.plans', project_id=project.id) }}">Open plans</a></div>
+{% endif %}
+{% endblock %}

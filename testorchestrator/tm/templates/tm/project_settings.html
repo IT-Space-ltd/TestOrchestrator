@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Project settings · {{ project.code }}{% endblock %}
+{% block content %}
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<div class="page-head">
+  <h1>Project settings</h1>
+</div>
+<section class="card">
+  <h2>Project</h2>
+  <dl class="about-facts">
+    <dt>Visibility</dt><dd>{{ "Internal" if project.visibility.value == "internal" else "Private" }}</dd>
+    <dt>Owner</dt><dd>{{ project.owner or "—" }}</dd>
+    <dt>Status</dt><dd>{{ project.status.label }}</dd>
+  </dl>
+  {% if can_edit %}<p><a class="button primary" href="{{ url_for('tm.project_edit', project_id=project.id) }}">Edit project</a></p>{% endif %}
+</section>
+<section class="card">
+  <h2>Areas and integrations</h2>
+  <div class="form-actions">
+    {% if project.opt_custom_fields and can_manage_custom_fields %}<a class="button secondary" href="{{ url_for('tm.cf_project', project_id=project.id) }}">Custom fields</a>{% endif %}
+    {% if project.opt_inventory %}<a class="button secondary" href="{{ url_for('tm.inventory', project_id=project.id) }}">Inventory</a>{% endif %}
+    {% if can_view_copy_history %}<a class="button secondary" href="{{ url_for('tm.copy_runs', project_id=project.id) }}">Copy history</a>{% endif %}
+    {% if link_panel %}<a class="button secondary" href="{{ url_for('tm.project_links', project_id=project.id) }}">Orchestrator links</a>{% endif %}
+  </div>
+  {% if project.opt_inventory and not can_manage_inventory %}<p class="muted">Inventory is visible; only Test Managers and administrators can change it.</p>{% endif %}
+</section>
+{% include "tm/_project_admin.html" %}
+{% endblock %}

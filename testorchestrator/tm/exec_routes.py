@@ -274,6 +274,39 @@ def _apply_execution_filters(project, rows, args, keyword_map,
     return filtered
 
 
+def _next_not_run_case_id(project, plan, build, platform_id, current_case_id):
+    """Next ordered entry without an effective result in this run context.
+
+    The search starts after the current case and wraps, so keyboard execution
+    can move forward through the plan while still reaching earlier not-run
+    cases at the end. ACC-32 visibility is part of the sequence — a restricted
+    tester is never moved to an unassigned entry.
+    """
+    entries = [entry for entry in plan.entries if not entry.detached]
+    if project.opt_tester_assigned_only:
+        from .permissions import role_in_project as _rip
+        if _rip(current_user, project.id) == "tester":
+            from .assign_models import assignment_for
+            visible = []
+            for entry in entries:
+                assignment = assignment_for(entry.id, build.id, platform_id)
+                if assignment is not None and assignment.user_id == current_user.id:
+                    visible.append(entry)
+            entries = visible
+    ordered = [entry.case_id for entry in entries]
+    if not ordered:
+        return current_case_id
+    if current_case_id in ordered:
+        index = ordered.index(current_case_id)
+        sequence = ordered[index + 1:] + ordered[:index]
+    else:
+        sequence = ordered
+    for case_id in sequence:
+        if effective_execution(plan.id, case_id, build.id, platform_id) is None:
+            return case_id
+    return current_case_id
+
+
 def _execution_view_data(project, plan):
     sel_builds, build, platforms, platform_id = \
         _select_build_and_platform(plan)
@@ -314,6 +347,38 @@ def _execution_view_data(project, plan):
             project, filtered_entries, entries,
             (suites, children, suite_paths))
 
+    selected_row = None
+    if filtered_entries:
+        requested_case = (request.args.get("case") or "").strip()
+        if requested_case:
+            selected_row = next((row for row in filtered_entries
+                                 if row["case"] is not None and
+                                 row["case"].id == requested_case), None)
+        if selected_row is None:
+            selected_row = next((row for row in filtered_entries
+                                 if row["effective"] is None), None)
+        if selected_row is None:
+            selected_row = filtered_entries[0]
+
+    def execution_case_url(case_id):
+        values = dict(filter_args_base)
+        if build is not None:
+            values["build"] = build.id
+        if platform_id:
+            values["platform"] = platform_id
+        else:
+            values.pop("platform", None)
+        values["case"] = case_id
+        return url_for("tm.execute_view", project_id=project.id,
+                       plan_id=plan.id, **values)
+
+    next_not_run_id = ""
+    if build is not None and selected_row is not None and selected_row["case"] is not None:
+        candidate_id = _next_not_run_case_id(
+            project, plan, build, platform_id, selected_row["case"].id)
+        if candidate_id != selected_row["case"].id:
+            next_not_run_id = candidate_id
+
     keyword_options = TMKeyword.query.filter_by(project_id=project.id) \
         .order_by(TMKeyword.name).all()
     inventory_filter_items = []
@@ -323,7 +388,9 @@ def _execution_view_data(project, plan):
             TMInventoryItem.name).all()
     filter_args = {key: value for key, value in
                    request.args.to_dict(flat=True).items()
-                   if key not in ("format", "print") and value != ""}
+                   if key not in ("format", "print", "recorded") and value != ""}
+    filter_args_base = dict(filter_args)
+    filter_args_base.pop("case", None)
     return {
         "builds": sel_builds, "build": build, "platforms": platforms,
         "platform_id": platform_id, "entries": filtered_entries,
@@ -333,7 +400,9 @@ def _execution_view_data(project, plan):
         "keyword_options": keyword_options,
         "inventory_filter_items": inventory_filter_items,
         "status_icons": STATUS_ICONS, "result_count_order": RESULT_COUNT_ORDER,
-        "filter_args": filter_args,
+        "filter_args": filter_args, "selected_row": selected_row,
+        "execution_case_url": execution_case_url,
+        "next_not_run_id": next_not_run_id,
     }
 
 
@@ -650,7 +719,8 @@ def record_result(project_id, plan_id, case_id):
         flash(f"Result corrected ({old} → {status}).", "info")
         return redirect(url_for("tm.execute_view", project_id=project.id,
                                 plan_id=plan.id, build=build.id,
-                                platform=platform_id or ""))
+                                platform=platform_id or "", case=case_id,
+                                recorded=case_id))
     if correct and latest is not None and not within_grace(latest) \
             and role_in_project(current_user, project.id) not in \
             ("admin", "test_manager"):
@@ -693,9 +763,14 @@ def record_result(project_id, plan_id, case_id):
     record_audit(current_user.username, "tm.execution.recorded",
                  f"{plan.identifier}: {status}")
     flash(f"Result recorded: {status}.", "info")
+    selected_case_id = case_id
+    if request.form.get("next_not_run") == "1":
+        selected_case_id = _next_not_run_case_id(
+            project, plan, build, platform_id, case_id)
     return redirect(url_for("tm.execute_view", project_id=project.id,
                             plan_id=plan.id, build=build.id,
-                            platform=platform_id or ""))
+                            platform=platform_id or "",
+                            case=selected_case_id, recorded=case_id))
 
 
 @tm_bp.route("/projects/<project_id>/plans/<plan_id>/execute/bulk",

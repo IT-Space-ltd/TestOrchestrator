@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Intake run · {{ project.name }}{% endblock %}
 {% block content %}
-<p><a class="button ghost sm" href="{{ url_for('tm.intake_log', project_id=project.id) }}">← Result intake</a></p>
 <h1>Intake run <span class="mono muted">{{ run.id[:8] }}</span></h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}

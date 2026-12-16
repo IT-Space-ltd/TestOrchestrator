@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Plan copy preview · {{ project.name }}{% endblock %}
 {% block content %}
-<p><a class="button ghost sm" href="{{ url_for('tm.copy_plan_wizard', project_id=project.id, plan_id=source_plan.id) }}">← Copy wizard</a></p>
 <div class="page-head">
   <h1>4. Plan copy preview</h1>
   <p class="muted">Mandatory dry run for <strong class="mono">{{ source_plan.identifier }}</strong> — {{ source_plan.name }}. Nothing has been copied yet.</p>

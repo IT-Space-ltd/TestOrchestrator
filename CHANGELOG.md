@@ -3,6 +3,79 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Test Management unified project navigation and keyboard-operable
+  two-pane execution screen (delta D20 phase 2, UIX-01/02/06/10/15/19,
+  EXE-01/02/10).** Every project-scoped Test Management page now renders the
+  same project header instead of ad-hoc back links: the project code and name
+  with lifecycle status, a `nav` tab bar labelled "Project areas" whose active
+  tab is exposed through `aria-current="page"`, and a breadcrumb trail of
+  project → area → object → page computed centrally. A context processor in
+  `tm/routes.py` maps every TM endpoint with a `project_id` to its area —
+  Overview, Specification, Requirements, Plans, Executions, Reports,
+  Keywords, Platforms, Inventory, Members and Settings — honouring project
+  options (areas hidden when the option is off), while the fixed permission
+  matrix continues to gate the actions those areas expose. Feature templates
+  can no longer drift back to divergent navigation because the shell is
+  rendered once in `base.html`; roughly forty project templates had their
+  legacy `← back` links removed.
+
+  Three new project-level landing pages back tabs that previously had no
+  sensible target: `/projects/<id>/executions` is an execution launchpad
+  listing visible plans with their current build and direct Open
+  execution/Workload actions, `/projects/<id>/reports` indexes plan reports,
+  requirement coverage and generated documents, and
+  `/projects/<id>/settings` consolidates project facts, edit/lifecycle
+  administration, custom fields, inventory, copy history and Orchestrator
+  links behind the existing capabilities. Visibility and lifecycle rules are
+  unchanged — private-project non-members still receive 404 and closed or
+  archived projects stay read-only.
+
+  The execution screen was recomposed as the EXE-01/02 two-pane layout: a
+  scrollable case list on the left (selection checkboxes, keyword, effective
+  result chip and per-entry `aria-current` state) and a sticky run panel on
+  the right showing the selected case's immutable content, steps, execution
+  history for the context, notes textarea and large Passed/Failed/Blocked/
+  Skipped result buttons. Deep links carry `?case=<id>` so any entry is
+  directly addressable, and filter state is preserved across navigation.
+  EXE-10 keyboard operation is implemented without inline handlers in the
+  shared CSP-safe script: ArrowUp/ArrowDown move through the entry list,
+  `p`/`f`/`b`/`s` activate the matching result button, `n` jumps to the
+  next not-run case and `?` toggles the keyboard help panel; shortcuts are
+  ignored while typing in inputs or editable content. After saving, the
+  server computes the next not-run case in plan order (wrapping once,
+  honouring ACC-32 assigned-only visibility so restricted testers are never
+  moved to unassigned entries) and selects it, so a tester can execute an
+  entire plan without touching the mouse. Notes are autosaved as
+  best-effort local drafts keyed per case/build/platform, restored after
+  accidental navigation, and cleared only when the server confirms a save
+  through a redirect marker — validation errors never erase typed work.
+  Bulk execution keeps its confirm-audited flow with a live selection-count
+  bar. New token-based stylesheet sections cover the project header,
+  breadcrumbs, execution layout/list/run panel and responsive collapse.
+
+  Implementation-phase focused checks passed under the memory cap:
+  `py_compile` of changed Python modules; a direct Jinja parse accepted all
+  138 templates; the new `tests/test_tm_ui_execution.py` passed 5 tests
+  (unified header/active tab/no-back-links across ten area pages,
+  breadcrumbs on object pages, two-pane and keyboard contract markers,
+  record-and-advance flow); regressions passed sequentially —
+  `tests/test_tm_template_lint.py` 3 passed, `tests/test_tm_execution.py` 8
+  passed, `tests/test_tm_delta_execution_view.py` 8 passed,
+  `tests/test_tm_requirements.py` 15 passed, `tests/test_tm_reports.py` 5
+  passed and `tests/test_tm_copy_engine.py` 10 passed. The first external
+  verification run caught that replacing the old project tab bar had dropped
+  the visible Generated documents entry point; the repair restored a Project
+  outputs section on the overview linking to generated documents and the new
+  Reports area. Final external verification on 2026-12-16 passed Python
+  compilation of the changed Python files, parsing of all TM Jinja templates,
+  the fresh-database alembic migration chain, and the memory-capped
+  TM/module/workspace regression core: 292 passed in 220.92 seconds. The 333
+  warnings were the pre-existing SQLAlchemy/OpenSSL deprecations and
+  test-collection notices. Remaining D20 work: two-pane specification tree
+  and dashboard composition (T19), role/theme rendering and the UIX-23/24
+  screenshot acceptance sets; keyboard behaviour itself is exercised through
+  markup contract tests rather than a browser runner.
+
 - **Test Management template conformance lint and the first Delta D20 UI
   correction pass (UIX-23, UIX-15, finding F1/F6).** The new focused
   `tests/test_tm_template_lint.py` acceptance suite statically inspects every

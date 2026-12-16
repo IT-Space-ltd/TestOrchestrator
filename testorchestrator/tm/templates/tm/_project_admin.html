@@ -1,0 +1,52 @@
+{% if can_archive or can_delete %}
+<section class="card">
+  <h2>Administration</h2>
+  <div class="form-actions">
+    {% if can_edit %}<a class="button secondary" href="{{ url_for('tm.project_edit', project_id=project.id) }}">Edit project</a>{% endif %}
+    {% if can_archive %}
+    {% if project.status.value == "active" %}
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="status" value="on_hold">
+      <button type="submit" class="button secondary">Put on hold</button>
+    </form>
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="status" value="closed">
+      <button type="submit" class="button secondary">Close (read-only)</button>
+    </form>
+    {% endif %}
+    {% if project.status.value == "on_hold" %}
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="status" value="active">
+      <button type="submit" class="button secondary">Reactivate</button>
+    </form>
+    {% endif %}
+    {% if project.status.value in ("active", "on_hold", "closed") %}
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="status" value="archived">
+      <button type="submit" class="button secondary">Archive</button>
+    </form>
+    {% endif %}
+    {% if project.status.value == "archived" %}
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="status" value="active">
+      <button type="submit" class="button secondary">Restore</button>
+    </form>
+    {% endif %}
+    {% endif %}
+    {% if can_delete and project.status.value == "archived" %}
+    <form method="post" action="{{ url_for('tm.project_delete', project_id=project.id) }}" class="inline"
+          data-confirm="Deletion is permanent and cannot be undone.">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="muted" for="confirm_code">Type <span class="mono">{{ project.code }}</span> to delete permanently:
+        <input type="text" id="confirm_code" name="confirm_code" class="mono" autocomplete="off"></label>
+      <button type="submit" class="button danger">Delete</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+{% endif %}

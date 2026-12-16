@@ -116,6 +116,9 @@
   </aside>
   {% endif %}
   <main class="content {% block content_class %}{% endblock %}" id="main-content">
+    {% if tm_project_nav is defined and tm_project_nav %}
+    {% include "tm/_project_header.html" %}
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
 </div>

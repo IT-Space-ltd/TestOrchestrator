@@ -7,8 +7,7 @@
   {% endfor %}
 {% endwith %}
 <div class="page-head">
-  <h1>{{ project.name }} <span class="muted mono">{{ project.code }}</span></h1>
-  <span class="badge{% if project.status.value == 'active' %} success{% endif %}">{{ project.status.label }}</span>
+  <h1>Overview</h1>
 </div>
 {% if project.description %}<div class="rich-text">{{ project.description | rich_text }}</div>{% endif %}
 <dl class="about-facts">
@@ -17,19 +16,14 @@
   {% if project.start_date %}<dt>Start</dt><dd>{{ project.start_date.isoformat() }}</dd>{% endif %}
   {% if project.end_date %}<dt>End</dt><dd>{{ project.end_date.isoformat() }}</dd>{% endif %}
 </dl>
-<nav class="tab-bar" aria-label="Project areas">
-  <span class="tab active">Overview</span>
-  <a class="tab" href="{{ url_for('tm.spec_tree', project_id=project.id) }}">Test Specification</a>
-  <a class="tab" href="{{ url_for('tm.plans', project_id=project.id) }}">Test Plans</a>
-  {% if project.opt_requirements %}<a class="tab" href="{{ url_for('tm.req_tree', project_id=project.id) }}">Requirements</a>{% endif %}
-  <a class="tab" href="{{ url_for('tm.keywords', project_id=project.id) }}">Keywords</a>
-  {% if project.opt_platforms %}<a class="tab" href="{{ url_for('tm.platforms', project_id=project.id) }}">Platforms</a>{% endif %}
-  {% if project.opt_inventory %}<a class="tab" href="{{ url_for('tm.inventory', project_id=project.id) }}">Inventory</a>{% endif %}
-  {% if project.opt_custom_fields %}<a class="tab" href="{{ url_for('tm.cf_project', project_id=project.id) }}">Custom fields</a>{% endif %}
-  <a class="tab" href="{{ url_for('tm.generated_documents', project_id=project.id) }}">Generated documents</a>
-  {% if link_panel %}<a class="tab" href="{{ url_for('tm.project_links', project_id=project.id) }}">Links</a>{% endif %}
-  <a class="tab" href="{{ url_for('tm.project_members', project_id=project.id) }}">Members</a>
-</nav>
+<section class="card">
+  <h2>Project outputs</h2>
+  <p class="muted">Generated documents and project-level report output are collected in the Reports area.</p>
+  <div class="form-actions">
+    <a class="button secondary" href="{{ url_for('tm.project_reports', project_id=project.id) }}">Open reports</a>
+    <a class="button secondary" href="{{ url_for('tm.generated_documents', project_id=project.id) }}">Generated documents</a>
+  </div>
+</section>
 {% if link_panel %}
 <section class="card">
   <h2>Automation link</h2>
@@ -72,50 +66,5 @@
     pass-rate trend appear here as the remaining dashboard areas land
     (PRJ-10).</p>
 </section>
-<section class="card">
-  <h2>Administration</h2>
-  <div class="form-actions">
-    <a class="button secondary" href="{{ url_for('tm.project_edit', project_id=project.id) }}">Edit project</a>
-    {% if project.status.value == "active" %}
-    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="status" value="on_hold">
-      <button type="submit" class="button secondary">Put on hold</button>
-    </form>
-    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="status" value="closed">
-      <button type="submit" class="button secondary">Close (read-only)</button>
-    </form>
-    {% endif %}
-    {% if project.status.value == "on_hold" %}
-    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="status" value="active">
-      <button type="submit" class="button secondary">Reactivate</button>
-    </form>
-    {% endif %}
-    {% if project.status.value in ("active", "on_hold", "closed") %}
-    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="status" value="archived">
-      <button type="submit" class="button secondary">Archive</button>
-    </form>
-    {% endif %}
-    {% if project.status.value == "archived" %}
-    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="status" value="active">
-      <button type="submit" class="button secondary">Restore</button>
-    </form>
-    <form method="post" action="{{ url_for('tm.project_delete', project_id=project.id) }}" class="inline"
-          data-confirm="Deletion is permanent and cannot be undone.">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label class="muted" for="confirm_code">Type <span class="mono">{{ project.code }}</span> to delete permanently:
-        <input type="text" id="confirm_code" name="confirm_code" class="mono" autocomplete="off"></label>
-      <button type="submit" class="button danger">Delete</button>
-    </form>
-    {% endif %}
-  </div>
-</section>
+
 {% endblock %}

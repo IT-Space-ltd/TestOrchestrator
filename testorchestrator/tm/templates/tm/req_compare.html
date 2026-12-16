@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Compare {{ req.identifier }} · {{ project.name }}{% endblock %}
 {% block content %}
-<p><a class="button ghost sm" href="{{ url_for('tm.req_detail', project_id=project.id, req_id=req.id) }}">← {{ req.identifier }}</a></p>
 <h1>Compare {{ req.identifier }} v{{ left.version }} with v{{ right.version }}</h1>
 <form method="get" class="filter-bar">
   <div class="field"><label for="from">From</label><select id="from" name="from">

@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Copy preview · {{ project.name }}{% endblock %}
 {% block content %}
-<p><a class="button ghost sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id) }}">← Start copy wizard again</a></p>
 <div class="page-head">
   <h1>4. Copy preview</h1>
   <p class="muted">Dry run only — nothing has been copied yet. Review counts, conflicts, dependencies and earlier copies before confirming.</p>

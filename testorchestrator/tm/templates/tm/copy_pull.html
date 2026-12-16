@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Copy from another project · {{ project.name }}{% endblock %}
 {% block content %}
-<p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
 <div class="page-head">
   <h1>Copy from another project</h1>
   <p class="muted">Choose a readable source project. The wizard then opens that project's {{ 'specification' if kind == 'specification' else ('test plan list' if kind == 'plans' else 'requirement tree') }} with {{ project.name }} preselected as the target.</p>

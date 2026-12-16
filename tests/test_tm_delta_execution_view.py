@@ -275,7 +275,7 @@ def test_d10_suite_filter_includes_descendants_and_counters_rollup(client, app, 
     assert "Alpha login" in body
     assert "Beta checkout" in body
     smoke_start = body.index('data-suite-count="Smoke"')
-    smoke_row = body[smoke_start:body.index("</tr>", smoke_start)]
+    smoke_row = body[smoke_start:body.index(">", smoke_start)]
     assert 'data-not-run="1"' in smoke_row
     assert 'data-blocked="1"' in smoke_row
 

@@ -1,0 +1,24 @@
+{% set nav_project = tm_project_nav.project %}
+<header class="project-header" data-project-header>
+  <div class="project-header-main">
+    <div>
+      <div class="project-header-kicker">Test Management project</div>
+      <h1>{{ nav_project.name }} <span class="muted mono">{{ nav_project.code }}</span></h1>
+    </div>
+    <span class="badge{% if nav_project.status.value == 'active' %} success{% elif nav_project.status.value in ('closed', 'archived') %} danger{% endif %}">{{ nav_project.status.label }}</span>
+  </div>
+  <nav class="tab-bar project-tabs" aria-label="Project areas">
+    {% for tab in tm_project_nav.tabs %}
+    <a class="tab{% if tab.active %} active{% endif %}" href="{{ tab.url }}"{% if tab.active %} aria-current="page"{% endif %}>{{ tab.label }}</a>
+    {% endfor %}
+  </nav>
+  {% if tm_project_nav.breadcrumbs %}
+  <nav class="project-breadcrumb" aria-label="Breadcrumb">
+    <a href="{{ url_for('tm.project_detail', project_id=nav_project.id) }}">{{ nav_project.code }}</a>
+    {% for crumb in tm_project_nav.breadcrumbs %}
+    <span aria-hidden="true">/</span>
+    {% if crumb.url %}<a href="{{ crumb.url }}">{{ crumb.label }}</a>{% else %}<span{% if loop.last %} aria-current="page"{% endif %}>{{ crumb.label }}</span>{% endif %}
+    {% endfor %}
+  </nav>
+  {% endif %}
+</header>

@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Generate specification document · {{ project.name }}{% endblock %}
 {% block content %}
-<p><a class="button ghost sm" href="{{ url_for('tm.spec_tree', project_id=project.id) }}">← Test specification</a></p>
 <h1>Generate specification document</h1>
 <p class="muted">Choose either the whole project or one or more suites. Selected suites include their descendant suites and cases. Large documents are queued as background jobs and appear in generated documents.</p>
 {% with messages = get_flashed_messages(with_categories=true) %}

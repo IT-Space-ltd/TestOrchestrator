@@ -12,7 +12,6 @@
 {% if not rows %}<tr><td colspan="12" class="muted">No data.</td></tr>{% endif %}
 </tbody></table></section>
 {% endmacro %}
-<p><a class="button ghost sm" href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=plan.id) }}">← {{ plan.identifier }}</a></p>
 <h1>Reports — {{ plan.identifier }} {{ plan.name }}</h1>
 {% if branding.company_name or branding.confidentiality %}
 <div class="print-document-header"><strong>{{ branding.company_name }}</strong>{% if branding.confidentiality %} <span class="confidential">{{ branding.confidentiality }}</span>{% endif %}</div>

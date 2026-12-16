@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Members · {{ project.name }}{% endblock %}
 {% block content %}
-<p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
 <h1>Members — {{ project.name }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}

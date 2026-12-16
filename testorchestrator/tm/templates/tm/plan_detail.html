@@ -22,7 +22,6 @@
   {% endif %}
   <div class="field"><label>Description</label><textarea name="description" rows="2" data-markdown-editor>{{ m.description if m else '' }}</textarea></div>
 {% endmacro %}
-<p><a class="button ghost sm" href="{{ url_for('tm.plans', project_id=project.id) }}">← Test plans</a></p>
 <h1>{{ plan.identifier }} — {{ plan.name }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}

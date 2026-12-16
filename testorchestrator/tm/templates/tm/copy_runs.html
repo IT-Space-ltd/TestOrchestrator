@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Copy reports · {{ project.name }}{% endblock %}
 {% block content %}
-<p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
 <div class="page-head">
   <h1>Copy history and reports</h1>
   <p class="muted">Every confirmed copy involving this project is retained here, including queued and running background jobs.</p>

@@ -19,10 +19,12 @@ from ..models import User, record_audit
 from ..modules import effective_tm_access
 from . import tm_bp
 from .issue_models import TMIssueTrackerConnection
-from .models import (TMProject, TMProjectMember, TMProjectStatus,
-                     TMRequirementSpecification,
+from .models import (TMBuild, TMBuildState, TMPlan, TMProject, TMProjectMember,
+                     TMProjectStatus,
+                     TMRequirement, TMRequirementSpecification,
                      TMRequirementSpecificationStatus,
-                     TMRequirementSpecificationType, TMVisibility)
+                     TMRequirementSpecificationType, TMTestCase, TMVisibility,
+                     plan_visible_to)
 from .permissions import can, can_view_project, membership_role_choices
 
 
@@ -45,6 +47,216 @@ def _get_project_or_404(project_id) -> TMProject:
     if project is None or not can_view_project(current_user, project):
         abort(404)  # invisible projects are indistinguishable from missing
     return project
+
+
+# ---------- unified project navigation (delta D20/UIX-06) ----------
+
+_AREA_INDEX_ENDPOINTS = {
+    "project_detail", "spec_tree", "req_tree", "plans",
+    "project_executions", "project_reports", "keywords", "platforms",
+    "inventory", "project_members", "project_settings",
+}
+
+_PAGE_LABELS = {
+    "project_edit": "Edit project",
+    "cf_project": "Custom fields",
+    "case_new": "Create test case",
+    "case_edit": "Edit test case",
+    "req_spec_new": "Create requirement specification",
+    "req_spec_edit": "Edit requirement specification",
+    "req_spec_document": "Printable specification",
+    "req_new": "Create requirement",
+    "req_edit": "Edit requirement",
+    "req_compare": "Compare versions",
+    "coverage": "Coverage",
+    "plan_new": "Create test plan",
+    "plan_edit": "Edit test plan",
+    "plan_entries_add": "Add entries",
+    "execute_view": "Execute",
+    "workload": "Workload",
+    "plan_reports": "Reports",
+    "test_specification_document": "Specification document",
+    "generated_document_detail": "Generated document",
+    "copy_spec_wizard": "Copy specification",
+    "copy_req_wizard": "Copy requirements",
+    "copy_plan_wizard": "Copy test plan",
+    "copy_pull": "Copy into project",
+    "copy_runs": "Copy history",
+    "copy_report": "Copy report",
+    "project_links": "Orchestrator links",
+    "link_health": "Link health",
+    "intake_log": "Result intake",
+    "intake_run_detail": "Intake run",
+    "import_cases": "Import",
+    "attachment_manager": "Attachments",
+    "execution_issues": "Issue links",
+}
+
+
+def _tm_nav_area(endpoint, view_args):
+    """Map every project-scoped TM endpoint onto one stable project tab."""
+    endpoint = (endpoint or "").removeprefix("tm.")
+    object_type = (view_args or {}).get("object_type", "")
+    if endpoint in {"project_detail"}:
+        return "overview"
+    if endpoint in {"spec_tree", "suite_new", "suite_edit", "suite_delete",
+                    "case_new", "case_detail", "case_edit", "case_delete",
+                    "export_cases", "import_cases",
+                    "test_specification_document", "copy_spec_wizard"}:
+        return "specification"
+    if endpoint.startswith("req_") or endpoint in {
+            "coverage", "group_new", "case_reqs", "copy_req_wizard"}:
+        return "requirements"
+    if endpoint in {"plans", "plan_new", "plan_detail", "plan_edit",
+                    "plan_state", "plan_entries_add", "plan_entry_urgency",
+                    "plan_urgency_bulk", "plan_entry_remove",
+                    "plan_entry_move", "plan_copy", "build_new",
+                    "build_state", "build_active", "milestone_new",
+                    "milestone_edit", "milestone_delete", "copy_plan_wizard"}:
+        return "plans"
+    if endpoint in {"project_executions", "execute_view", "case_last_result",
+                    "record_result", "bulk_record", "assign", "unassign",
+                    "workload", "execution_issues", "issue_link_retry",
+                    "issue_link_unlink"}:
+        return "executions"
+    if endpoint in {"project_reports", "plan_reports", "generated_documents",
+                    "generated_document_detail", "generated_document_download"}:
+        return "reports"
+    if endpoint in {"keywords", "case_keywords", "requirement_keywords"}:
+        return "keywords"
+    if endpoint == "platforms":
+        return "platforms"
+    if endpoint == "inventory":
+        return "inventory"
+    if endpoint == "project_members":
+        return "members"
+    if endpoint in {"project_settings", "project_edit", "cf_project",
+                    "project_links", "project_link_save", "object_link_create",
+                    "object_link_detach", "project_link_check", "link_health",
+                    "intake_log", "intake_publish", "intake_run_detail",
+                    "intake_run_retry", "intake_unmapped_remediate",
+                    "copy_runs", "copy_report", "copy_run_cancel",
+                    "copy_report_csv", "copy_pull"}:
+        return "settings"
+    if endpoint.startswith("attachment"):
+        if object_type in {"suite", "case", "step"}:
+            return "specification"
+        if object_type == "requirement":
+            return "requirements"
+        if object_type in {"plan", "build"}:
+            return "plans"
+        if object_type in {"execution", "execution_step"}:
+            return "executions"
+    return "overview"
+
+
+def _tm_project_tabs(project, active):
+    rows = [
+        ("overview", "Overview", "tm.project_detail"),
+        ("specification", "Specification", "tm.spec_tree"),
+    ]
+    if project.opt_requirements:
+        rows.append(("requirements", "Requirements", "tm.req_tree"))
+    rows.extend([
+        ("plans", "Plans", "tm.plans"),
+        ("executions", "Executions", "tm.project_executions"),
+        ("reports", "Reports", "tm.project_reports"),
+        ("keywords", "Keywords", "tm.keywords"),
+    ])
+    if project.opt_platforms:
+        rows.append(("platforms", "Platforms", "tm.platforms"))
+    if project.opt_inventory:
+        rows.append(("inventory", "Inventory", "tm.inventory"))
+    rows.extend([
+        ("members", "Members", "tm.project_members"),
+        ("settings", "Settings", "tm.project_settings"),
+    ])
+    return [{
+        "key": key, "label": label,
+        "url": url_for(endpoint, project_id=project.id),
+        "active": key == active,
+    } for key, label, endpoint in rows]
+
+
+def _tm_project_breadcrumbs(project, endpoint, view_args, tabs, active):
+    endpoint = (endpoint or "").removeprefix("tm.")
+    area_url = next((tab["url"] for tab in tabs if tab["key"] == active), "")
+    area_label = next((tab["label"] for tab in tabs if tab["key"] == active), "Overview")
+    crumbs = []
+    if endpoint not in _AREA_INDEX_ENDPOINTS and area_url:
+        crumbs.append({"label": area_label, "url": area_url})
+    object_label = ""
+    view_args = view_args or {}
+    plan_id = view_args.get("plan_id")
+    if plan_id:
+        plan = db.session.get(TMPlan, plan_id)
+        if plan is not None and plan.project_id == project.id:
+            object_label = plan.identifier
+    case_id = view_args.get("case_id")
+    if case_id:
+        case = db.session.get(TMTestCase, case_id)
+        if case is not None and case.project_id == project.id:
+            object_label = case.identifier
+    req_id = view_args.get("req_id")
+    if req_id:
+        req = db.session.get(TMRequirement, req_id)
+        if req is not None and req.project_id == project.id:
+            object_label = req.identifier
+    spec_id = view_args.get("spec_id")
+    if spec_id:
+        spec = db.session.get(TMRequirementSpecification, spec_id)
+        if spec is not None and spec.project_id == project.id:
+            object_label = spec.title
+    page_label = _PAGE_LABELS.get(endpoint, "")
+    if page_label and page_label != area_label:
+        if object_label:
+            crumbs.append({"label": object_label, "url": ""})
+            crumbs.append({"label": page_label, "url": ""})
+        else:
+            crumbs.append({"label": page_label, "url": ""})
+    elif object_label:
+        crumbs.append({"label": object_label, "url": ""})
+    # Adjacent duplicate labels are noise on pages such as Requirements →
+    # requirement specification details; keep the path compact.
+    compact = []
+    for crumb in crumbs:
+        if not compact or compact[-1]["label"] != crumb["label"]:
+            compact.append(crumb)
+    return compact
+
+
+@tm_bp.context_processor
+def _tm_project_navigation_context():
+    """Project context header data for every project-scoped TM page.
+
+    The shell renders this once from base.html, so individual feature
+    templates cannot drift back to ad-hoc tab bars or back links. Visibility
+    is checked here as well because the module-disabled/error shell can be
+    rendered before the owning route's project gate completes.
+    """
+    try:
+        from flask import request as _request
+        endpoint = _request.endpoint or ""
+        view_args = _request.view_args or {}
+        project_id = view_args.get("project_id")
+        if not endpoint.startswith("tm.") or not project_id:
+            return {}
+        if not current_user.is_authenticated:
+            return {}
+        project = db.session.get(TMProject, project_id)
+        if project is None or not can_view_project(current_user, project):
+            return {}
+        active = _tm_nav_area(endpoint, view_args)
+        tabs = _tm_project_tabs(project, active)
+        return {"tm_project_nav": {
+            "project": project,
+            "active": active,
+            "tabs": tabs,
+            "breadcrumbs": _tm_project_breadcrumbs(
+                project, endpoint, view_args, tabs, active),
+        }}
+    except Exception:
+        return {}
 
 
 def _code_pattern() -> re.Pattern:
@@ -126,6 +338,64 @@ def projects():
                            show_archived=show_archived,
                            can_create=can(current_user, None,
                                           "project.create"))
+
+
+def _visible_plans_for_project(project):
+    return [plan for plan in TMPlan.query.filter_by(project_id=project.id)
+            .order_by(TMPlan.identifier).all()
+            if plan_visible_to(current_user, plan)]
+
+
+@tm_bp.route("/projects/<project_id>/executions")
+@login_required
+def project_executions(project_id):
+    """Project-level execution launchpad used by the unified UIX-06 tab."""
+    project = _get_project_or_404(project_id)
+    rows = []
+    for plan in _visible_plans_for_project(project):
+        active_builds = [build for build in plan.builds if build.active]
+        build = active_builds[-1] if active_builds else None
+        rows.append({
+            "plan": plan,
+            "build": build,
+            "open_build": build if build is not None and
+            build.state == TMBuildState.OPEN else None,
+            "entry_count": sum(1 for entry in plan.entries if not entry.detached),
+        })
+    return render_template("tm/project_executions.html", project=project,
+                           rows=rows)
+
+
+@tm_bp.route("/projects/<project_id>/reports")
+@login_required
+def project_reports(project_id):
+    """Project-level report chooser behind the unified UIX-06 tab."""
+    project = _get_project_or_404(project_id)
+    rows = []
+    for plan in _visible_plans_for_project(project):
+        active_builds = [build for build in plan.builds if build.active]
+        rows.append({"plan": plan,
+                     "build": active_builds[-1] if active_builds else None})
+    return render_template("tm/project_reports.html", project=project,
+                           rows=rows)
+
+
+@tm_bp.route("/projects/<project_id>/settings")
+@login_required
+def project_settings(project_id):
+    """Project settings landing page for administration and optional areas."""
+    project = _get_project_or_404(project_id)
+    from .link_svc import project_panel_tm
+    return render_template(
+        "tm/project_settings.html", project=project,
+        can_edit=can(current_user, project, "project.edit"),
+        can_archive=can(current_user, project, "project.archive"),
+        can_delete=can(current_user, project, "project.delete"),
+        can_manage_custom_fields=can(current_user, project, "spec.edit"),
+        can_manage_inventory=can(current_user, project, "inventory.manage"),
+        can_manage_links=can(current_user, project, "links.manage"),
+        can_view_copy_history=can(current_user, project, "copy.history"),
+        link_panel=project_panel_tm(current_user, project))
 
 
 def _project_options_ctx(project):
@@ -360,7 +630,7 @@ def project_status(project_id):
     record_audit(current_user.username, "tm.project.status",
                  f"{project.code}: {old.value} -> {target}")
     flash(f"Project is now {mapping[target].label}.", "info")
-    return redirect(url_for("tm.project_detail", project_id=project.id))
+    return redirect(url_for("tm.project_settings", project_id=project.id))
 
 
 @tm_bp.route("/projects/<project_id>/delete", methods=["POST"])
@@ -373,11 +643,11 @@ def project_delete(project_id):
         abort(403)
     if project.status != TMProjectStatus.ARCHIVED:
         flash("Only archived projects can be deleted.", "error")
-        return redirect(url_for("tm.project_detail", project_id=project.id))
+        return redirect(url_for("tm.project_settings", project_id=project.id))
     typed = (request.form.get("confirm_code") or "").strip().upper()
     if typed != project.code:
         flash("Type the project code exactly to confirm deletion.", "error")
-        return redirect(url_for("tm.project_detail", project_id=project.id))
+        return redirect(url_for("tm.project_settings", project_id=project.id))
     code, name = project.code, project.name
     members = len(project.members)
     # STO-09: hard project deletion queues every TM byte object before the

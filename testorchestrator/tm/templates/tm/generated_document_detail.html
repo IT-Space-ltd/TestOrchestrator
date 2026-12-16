@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Generated document · {{ project.name }}{% endblock %}
 {% block content %}
-<p><a class="button ghost sm" href="{{ url_for('tm.generated_documents', project_id=project.id) }}">← Generated documents</a></p>
 <h1>{{ document.title }}</h1>
 <section class="card">
   <p><span class="badge">{{ document.status }}</span> {{ formats[document.format][0] if document.format in formats else document.format }}</p>

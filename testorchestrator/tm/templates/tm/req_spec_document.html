@@ -44,5 +44,4 @@
 {% if branding.copyright_text or branding.confidentiality %}
 <div class="print-document-footer">{{ branding.copyright_text }}{% if branding.copyright_text and branding.confidentiality %} · {% endif %}{{ branding.confidentiality }}</div>
 {% endif %}
-<p><a class="button secondary sm" href="{{ url_for('tm.req_spec_detail', project_id=project.id, spec_id=spec.id) }}">Back to statistics</a></p>
 {% endblock %}

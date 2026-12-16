@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Reports · {{ project.code }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Reports</h1>
+</div>
+<section class="card">
+  <h2>Plan reports</h2>
+  {% if rows %}
+  <table class="data-table">
+    <thead><tr><th>Plan</th><th>Status</th><th>Default build</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td><a href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=row.plan.id) }}">{{ row.plan.identifier }} — {{ row.plan.name }}</a></td>
+        <td><span class="badge">{{ row.plan.status.label }}</span></td>
+        <td>{{ row.build.name if row.build else '—' }}</td>
+        <td><a class="button primary sm" href="{{ url_for('tm.plan_reports', project_id=project.id, plan_id=row.plan.id) }}">Open reports</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No visible test plans yet.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Project outputs</h2>
+  <div class="form-actions">
+    {% if project.opt_requirements %}<a class="button secondary" href="{{ url_for('tm.coverage', project_id=project.id) }}">Requirement coverage</a>{% endif %}
+    <a class="button secondary" href="{{ url_for('tm.generated_documents', project_id=project.id) }}">Generated documents</a>
+  </div>
+</section>
+{% endblock %}

@@ -213,4 +213,121 @@
       }
     }
   } catch (e) { /* detection unavailable — page works without it */ }
+
+  // --- Test Management execution run panel (delta D20/UIX-10, EXE-10) ---
+  var executionScreen = document.querySelector("[data-execution-screen]");
+  if (executionScreen) {
+    var entryLinks = Array.prototype.slice.call(
+      executionScreen.querySelectorAll(".execution-entry-link"));
+    function executionEditableTarget(target) {
+      return target && target.closest &&
+        target.closest("input, textarea, select, [contenteditable=true]");
+    }
+    function focusEntry(offset) {
+      if (!entryLinks.length) { return; }
+      var active = document.activeElement;
+      var index = entryLinks.indexOf(active);
+      if (index < 0) {
+        index = entryLinks.findIndex(function (link) {
+          return link.getAttribute("aria-current") === "true";
+        });
+      }
+      if (index < 0) { index = 0; }
+      var next = (index + offset + entryLinks.length) % entryLinks.length;
+      entryLinks[next].focus();
+    }
+    document.addEventListener("keydown", function (e) {
+      if (!document.contains(executionScreen) || e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+      var key = e.key;
+      if (key === "ArrowDown" || key === "ArrowUp") {
+        var inList = document.activeElement && document.activeElement.closest &&
+          document.activeElement.closest(".execution-entry-link");
+        if (inList || document.activeElement === document.body) {
+          e.preventDefault();
+          focusEntry(key === "ArrowDown" ? 1 : -1);
+        }
+        return;
+      }
+      if (executionEditableTarget(e.target)) { return; }
+      var lowered = key.length === 1 ? key.toLowerCase() : key;
+      var status = {"p": "passed", "f": "failed", "b": "blocked", "s": "skipped"}[lowered];
+      if (status) {
+        var button = executionScreen.querySelector(
+          '[data-result-shortcut="' + status + '"]');
+        if (button) {
+          e.preventDefault();
+          var nextAfterSave = executionScreen.querySelector("[data-next-after-save]");
+          if (nextAfterSave) { nextAfterSave.value = "1"; }
+          button.click();
+        }
+        return;
+      }
+      if (lowered === "n") {
+        var nextLink = executionScreen.querySelector("[data-next-not-run]");
+        if (nextLink) {
+          e.preventDefault();
+          nextLink.click();
+        }
+        return;
+      }
+      if (key === "?" || key === "/") {
+        var help = executionScreen.querySelector("[data-keyboard-help]");
+        if (help) {
+          e.preventDefault();
+          help.open = !help.open;
+        }
+      }
+    });
+
+    var selectionBar = executionScreen.querySelector("[data-selection-bar]");
+    var selectionCount = executionScreen.querySelector("[data-selection-count]");
+    var selectionBoxes = Array.prototype.slice.call(
+      executionScreen.querySelectorAll('input[name="case_ids"]'));
+    function updateSelectionBar() {
+      if (!selectionBar) { return; }
+      var count = selectionBoxes.filter(function (box) { return box.checked; }).length;
+      selectionBar.hidden = count === 0;
+      if (selectionCount) {
+        selectionCount.textContent = count + " selected";
+      }
+    }
+    selectionBoxes.forEach(function (box) {
+      box.addEventListener("change", updateSelectionBar);
+    });
+    updateSelectionBar();
+
+    executionScreen.querySelectorAll("[data-clear-autosave-key]").forEach(function (marker) {
+      try { window.localStorage.removeItem(marker.getAttribute("data-clear-autosave-key")); }
+      catch (e) { /* local drafts are best-effort */ }
+    });
+    executionScreen.querySelectorAll("[data-autosave-notes]").forEach(function (area) {
+      var key = area.getAttribute("data-autosave-key");
+      var statusNode = executionScreen.querySelector("[data-autosave-status]");
+      function storageGet() {
+        try { return window.localStorage.getItem(key) || ""; }
+        catch (e) { return ""; }
+      }
+      function storageSet(value) {
+        try { window.localStorage.setItem(key, value); return true; }
+        catch (e) { return false; }
+      }
+      if (!area.value) {
+        var draft = storageGet();
+        if (draft) {
+          area.value = draft;
+          if (statusNode) { statusNode.textContent = "Notes draft restored."; }
+        }
+      }
+      area.addEventListener("input", function () {
+        if (storageSet(area.value) && statusNode) {
+          statusNode.textContent = area.value ? "Notes draft saved locally." : "";
+        }
+      });
+      // Drafts survive submit until the server confirms the save through
+      // data-clear-autosave-key; validation errors therefore never erase work.
+    });
+  }
+
 })();
