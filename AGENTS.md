@@ -35,7 +35,11 @@
 - Every task commit must include a detailed body: implementation changes,
   affected areas, exact verification, remaining caveats. Update
   CHANGELOG.md (2.9.0 unreleased section) for every task — this is
-  mandatory. Update docs/tm/DELTA1-IMPLEMENTATION-TRACKER.md statuses.
+  mandatory, but entries must be concise release-note style: a few lines
+  per feature area, like the 2.8.x sections. Test counts, verification
+  logs, migration revision names and implementation caveats belong in the
+  commit body, never in the changelog. Update
+  docs/tm/DELTA1-IMPLEMENTATION-TRACKER.md statuses.
 - Start the loop with `.devin/taskloop.sh --all` (sequential; stops when
   no runnable row remains).
 
