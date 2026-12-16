@@ -2,18 +2,19 @@
 CSV-exportable. REP-06/07/12/13 land with requirements and the link
 bridge; REP-09 is the workload report."""
 
-import csv
-import io
 import json
 
 from flask import (abort, flash, redirect, render_template, request,
-                   Response, url_for)
+                   url_for)
 from flask_login import current_user, login_required
 
 from ..extensions import db
 from ..models import record_audit
 from . import tm_bp
 from .assign_models import TMAssignment
+from .document_builders import build_report_content
+from .document_exports import OUTPUT_FORMATS, document_branding
+from .document_jobs import deliver_document, validate_format
 from .exec_models import (TMExecution, TMResultOrigin, effective_execution)
 from .models import (TMBuild, TMCaseKeyword, TMCustomFieldValue,
                      TMInventoryItem, TMKeyword, TMPlan, TMPlanEntry,
@@ -76,15 +77,6 @@ def _clean_query_filters(values):
         if raw:
             out[key] = raw[:QUERY_FILTER_LIMITS[key]]
     return out
-
-
-def _csv_cell(value):
-    """Spreadsheet-safe CSV cell (same formula-injection rule as the
-    execution exports)."""
-    text = "" if value is None else str(value)
-    if text.startswith(("=", "+", "-", "@")):
-        return "'" + text
-    return text
 
 
 def _empty_counts():
@@ -890,6 +882,19 @@ def _handle_report_filter_post(project, plan):
         report="query_metrics"))
 
 
+def _report_export_args(values) -> dict:
+    out = {}
+    if not hasattr(values, "items"):
+        return out
+    for key, value in values.items():
+        if key in ("csrf_token", "action", "format", "report", "preset"):
+            continue
+        text = str(value).strip()
+        if text:
+            out[str(key)[:64]] = text[:512]
+    return out
+
+
 @tm_bp.route("/projects/<project_id>/plans/<plan_id>/reports",
              methods=["GET", "POST"])
 @login_required
@@ -900,15 +905,16 @@ def plan_reports(project_id, plan_id):
         or "plan_status"
     if kind not in REPORTS:
         abort(400)
-    if request.method == "POST":
+    export_post = request.method == "POST" and bool(request.form.get("format"))
+    if request.method == "POST" and not export_post:
         if kind != "query_metrics":
             abort(400)
         return _handle_report_filter_post(project, plan)
 
-    args = request.args
+    args = request.form if export_post else request.args
     selected_preset = None
-    if kind == "query_metrics" and request.args.get("preset"):
-        selected_preset = _preset_or_404(project, request.args.get("preset"))
+    if kind == "query_metrics" and args.get("preset"):
+        selected_preset = _preset_or_404(project, args.get("preset"))
         loaded = _clean_query_filters(selected_preset.filters())
         # Keep the preset identity in the effective arguments for rendering;
         # all other criteria come exclusively from the stored whitelisted set.
@@ -918,19 +924,29 @@ def plan_reports(project_id, plan_id):
     data = compute_report(project, plan, kind, args)
     if kind == "query_metrics":
         data["selected_preset"] = selected_preset
-    if request.args.get("format") == "csv":
-        # REP-20: CSV export of the current report table
-        buf = io.StringIO()
-        w = csv.writer(buf)
-        w.writerow([_csv_cell(value) for value in data["headers"]])
-        for row in data["rows"]:
-            w.writerow([_csv_cell(value) for value in row])
-        return Response(
-            buf.getvalue(), mimetype="text/csv",
-            headers={"Content-Disposition":
-                     f"attachment; filename={plan.identifier}-{kind}.csv"})
+    export_format = request.form.get("format") if export_post \
+        else request.args.get("format")
+    if export_format:
+        if request.method != "POST" and export_format != "csv":
+            abort(405)
+        try:
+            export_format = validate_format(export_format)
+        except ValueError:
+            abort(400)
+        export_args = _report_export_args(args)
+        content = build_report_content(project, plan, kind, REPORTS[kind],
+                                       data, export_args)
+        payload = {"project_id": project.id, "plan_id": plan.id,
+                   "report_kind": kind, "args": export_args}
+        return deliver_document(current_user, project, "report",
+                                content["title"], export_format, payload,
+                                content, plan=plan,
+                                allow_background=request.method == "POST",
+                                persist=True)
     return render_template("tm/reports.html", project=project, plan=plan,
                            kind=kind, reports=REPORTS, data=data,
                            builds=plan.builds, args=args,
+                           export_formats=OUTPUT_FORMATS,
+                           branding=document_branding(),
                            can_manage_filters=can(current_user, project,
                                                   "plans.edit"))

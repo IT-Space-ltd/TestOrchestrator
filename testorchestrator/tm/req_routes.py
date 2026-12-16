@@ -10,6 +10,9 @@ from flask_login import current_user, login_required
 from ..extensions import db
 from ..models import record_audit
 from . import tm_bp
+from .document_builders import build_requirement_specification_content
+from .document_exports import OUTPUT_FORMATS, document_branding
+from .document_jobs import deliver_document, validate_format
 from .exec_models import TMExecution, TMResultStatus, effective_execution
 from .models import (TMKeyword, TMPlan, TMReqCaseLink, TMRequirement,
                      TMRequirementGroup, TMRequirementRelation,
@@ -295,13 +298,26 @@ def req_spec_detail(project_id, spec_id):
         origin_text=origin_reference_text(spec))
 
 
-@tm_bp.route("/projects/<project_id>/requirements/specifications/<spec_id>/document")
+@tm_bp.route("/projects/<project_id>/requirements/specifications/<spec_id>/document",
+             methods=["GET", "POST"])
 @login_required
 def req_spec_document(project_id, spec_id):
-    """REQ-09 printable HTML specification document. Other output formats
-    arrive with the D12 document-generation wave."""
+    """REQ-09 specification document with D12 output formats."""
     project = _get_req_project_or_404(project_id)
     spec = _get_spec_or_404(project, spec_id)
+    export_format = request.form.get("format") if request.method == "POST" else None
+    if request.method == "GET" and request.args.get("format"):
+        abort(405)
+    if export_format:
+        try:
+            export_format = validate_format(export_format)
+        except ValueError:
+            abort(400)
+        content = build_requirement_specification_content(project, spec)
+        payload = {"project_id": project.id, "specification_id": spec.id}
+        return deliver_document(current_user, project,
+                                "requirement_specification", content["title"],
+                                export_format, payload, content)
     tree, ungrouped = _tree_for_specification(spec)
     reqs = TMRequirement.query.filter_by(specification_id=spec.id).all()
     versions = {r.id: r.version_row() for r in reqs}
@@ -320,7 +336,8 @@ def req_spec_document(project_id, spec_id):
     return render_template(
         "tm/req_spec_document.html", project=project, spec=spec, tree=tree,
         ungrouped=ungrouped, versions=versions, links=links,
-        relations=relations, stats=stats)
+        relations=relations, stats=stats, export_formats=OUTPUT_FORMATS,
+        branding=document_branding())
 
 
 # ---------- groups and requirements ----------

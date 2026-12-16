@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Document settings · Test Management{% endblock %}
+{% block content %}
+<h1>Document settings</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<section class="card">
+  <h2>Branding and confidentiality</h2>
+  <p class="muted">These values are printed in the header and footer of generated documents and report exports. Raw CSV remains the machine-readable row format; all document-oriented formats carry the markings.</p>
+  <form method="post" class="field-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label for="company_name">Company name</label>
+      <input type="text" id="company_name" name="company_name" maxlength="128" value="{{ company_name }}"></div>
+    <div class="field"><label for="copyright_text">Copyright text</label>
+      <input type="text" id="copyright_text" name="copyright_text" maxlength="256" value="{{ copyright_text }}"></div>
+    <div class="field"><label for="confidentiality_statement">Confidentiality statement</label>
+      <input type="text" id="confidentiality_statement" name="confidentiality_statement" maxlength="256" value="{{ confidentiality_statement }}"></div>
+    <h2>Generation and retention</h2>
+    <div class="field"><label for="background_threshold">Background threshold (export rows)</label>
+      <input type="number" id="background_threshold" name="background_threshold" min="1" max="1000000" value="{{ background_threshold }}"></div>
+    <div class="field"><label><input type="checkbox" name="keep_generated" value="1"{% if keep_generated %} checked{% endif %}> keep generated documents after download</label></div>
+    <div class="form-actions"><button type="submit" class="button primary">Save document settings</button></div>
+  </form>
+</section>
+{% endblock %}

@@ -5714,6 +5714,12 @@ def worker_once() -> int:
         db.session.rollback()
         # Test Management copy jobs must not starve execution dispatch
     try:
+        from .tm.document_jobs import process_document_jobs
+        n += process_document_jobs()
+    except Exception:
+        db.session.rollback()
+        # Test Management document jobs must not starve execution dispatch
+    try:
         from .reporting.scheduled import fire_due_report_schedules
         n += fire_due_report_schedules()
     except Exception:

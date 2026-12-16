@@ -1910,7 +1910,18 @@ details.adv-card ul { margin-top: .6rem; }
   margin-top: 1.2rem;
 }
 
+.print-document-header, .print-document-footer { display: none; }
+
 @media print {
+  .print-document-header, .print-document-footer {
+    display: block;
+    color: #111;
+    font-size: 0.85rem;
+    padding: 0.25rem 0;
+  }
+  .print-document-header { border-bottom: 1px solid #999; margin-bottom: 0.6rem; }
+  .print-document-footer { border-top: 1px solid #999; margin-top: 0.8rem; }
+  .print-document-header .confidential { font-weight: 700; text-transform: uppercase; }
   .workspace-bar, .sidebar, .sidebar-footer, .no-print,
   .execution-export-actions, .filter-bar, dialog, .dialog-backdrop {
     display: none !important;

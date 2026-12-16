@@ -1,0 +1,554 @@
+"""Format builders for TM generated documents and reports (delta D12)."""
+
+from __future__ import annotations
+
+import csv
+import html
+import io
+import re
+from datetime import timezone
+from html.parser import HTMLParser
+
+from .models import tm_setting, utcnow
+from .rich_text import render_markdown
+
+OUTPUT_FORMATS = {
+    "html": ("HTML document", "text/html", ".html"),
+    "pdf": ("PDF print layout", "application/pdf", ".pdf"),
+    "csv": ("CSV", "text/csv", ".csv"),
+    "xlsx": ("Excel workbook",
+             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+             ".xlsx"),
+    "docx": ("Word document",
+             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+             ".docx"),
+    "email_html": ("Mailable HTML", "text/html", ".html"),
+}
+
+DOCUMENT_LANGUAGES = {
+    "en": {
+        "test_specification": "Test specification",
+        "requirement_specification": "Requirement specification",
+        "table_of_contents": "Table of contents",
+        "summary": "Summary",
+        "preconditions": "Preconditions",
+        "steps": "Steps",
+        "expected_result": "Expected result",
+        "postconditions": "Postconditions",
+        "keywords": "Keywords",
+        "requirements": "Requirements",
+        "custom_fields": "Custom fields",
+        "attachments": "Attachments",
+        "origin": "Origin",
+        "cases_without_suite": "Cases without suite",
+        "ungrouped_requirements": "Ungrouped requirements",
+        "scope": "Scope",
+        "coverage": "Coverage",
+        "generated": "Generated",
+        "project": "Project",
+    },
+    "de": {
+        "test_specification": "Testspecifikation",
+        "requirement_specification": "Anforderungsspezifikation",
+        "table_of_contents": "Inhaltsverzeichnis",
+        "summary": "Zusammenfassung",
+        "preconditions": "Vorbedingungen",
+        "steps": "Schritte",
+        "expected_result": "Erwartetes Ergebnis",
+        "postconditions": "Nachbedingungen",
+        "keywords": "Schlüsselwörter",
+        "requirements": "Anforderungen",
+        "custom_fields": "Benutzerdefinierte Felder",
+        "attachments": "Anhänge",
+        "origin": "Herkunft",
+        "cases_without_suite": "Fälle ohne Suite",
+        "ungrouped_requirements": "Nicht gruppierte Anforderungen",
+        "scope": "Umfang",
+        "coverage": "Abdeckung",
+        "generated": "Erstellt",
+        "project": "Projekt",
+    },
+    "hu": {
+        "test_specification": "Tesztspecifikáció",
+        "requirement_specification": "Követelményspecifikáció",
+        "table_of_contents": "Tartalomjegyzék",
+        "summary": "Összegzés",
+        "preconditions": "Előfeltételek",
+        "steps": "Lépések",
+        "expected_result": "Várt eredmény",
+        "postconditions": "Utófeltételek",
+        "keywords": "Kulcsszavak",
+        "requirements": "Követelmények",
+        "custom_fields": "Egyéni mezők",
+        "attachments": "Mellékletek",
+        "origin": "Eredet",
+        "cases_without_suite": "Csomag nélküli tesztek",
+        "ungrouped_requirements": "Csoportosítatlan követelmények",
+        "scope": "Hatókör",
+        "coverage": "Lefedettség",
+        "generated": "Létrehozva",
+        "project": "Projekt",
+    },
+}
+
+SPEC_CONTENT_OPTIONS = (
+    "summary", "preconditions", "steps", "expected_results",
+    "postconditions", "keywords", "requirements", "custom_fields",
+    "attachments", "origin",
+)
+
+
+def document_branding() -> dict:
+    return {
+        "company_name": (tm_setting("document.company_name", "") or "")[:128],
+        "copyright_text": (tm_setting("document.copyright_text", "") or "")[:256],
+        "confidentiality": (tm_setting("document.confidentiality_statement", "") or "")[:256],
+    }
+
+
+def labels_for(language: str | None) -> dict:
+    return DOCUMENT_LANGUAGES.get(language or "en", DOCUMENT_LANGUAGES["en"])
+
+
+def default_spec_options() -> dict:
+    out = {key: True for key in SPEC_CONTENT_OPTIONS}
+    out["toc"] = True
+    out["language"] = "en"
+    return out
+
+
+def normalize_spec_options(values) -> dict:
+    def present(key):
+        if hasattr(values, "getlist"):
+            return bool(values.getlist(key))
+        return bool(values.get(key))
+
+    raw_language = values.get("language", "en") if hasattr(values, "get") else "en"
+    explicit = bool(values.get("options_present")) if hasattr(values, "get") else True
+    defaults = default_spec_options()
+    out = {}
+    for key in SPEC_CONTENT_OPTIONS:
+        out[key] = present(key) if explicit else defaults[key]
+    out["toc"] = present("toc") if explicit else defaults["toc"]
+    out["language"] = raw_language if raw_language in DOCUMENT_LANGUAGES else "en"
+    return out
+
+
+class _PlainText(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.block_tags = {"p", "div", "br", "li", "ul", "ol", "pre", "hr",
+                           "h1", "h2", "h3", "h4", "h5", "h6", "blockquote"}
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+    def handle_starttag(self, tag, attrs):
+        if tag in {"br", "li", "p", "pre", "h1", "h2", "h3", "h4", "h5", "h6"}:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in self.block_tags:
+            self.parts.append("\n")
+
+    def text(self):
+        lines = [" ".join(line.split()) for line in "".join(self.parts).splitlines()]
+        return "\n".join(line for line in lines if line).strip()
+
+
+def markdown_plain(text: str | None) -> str:
+    parser = _PlainText()
+    parser.feed(str(render_markdown(text or "")))
+    parser.close()
+    return parser.text()
+
+
+def clean_text(value) -> str:
+    text = str(value if value is not None else "")
+    return "".join(ch for ch in text if ch in "\t\n\r" or ord(ch) >= 0x20)
+
+
+def csv_safe(value) -> str:
+    text = clean_text(value)
+    if text.startswith(("=", "+", "-", "@")):
+        return "'" + text
+    return text
+
+
+def spreadsheet_cell(value):
+    """Return a formula-safe Excel cell while preserving real numeric types."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return value
+    return csv_safe(value)
+
+
+def csv_bytes(headers, rows) -> bytes:
+    buf = io.StringIO(newline="")
+    writer = csv.writer(buf)
+    writer.writerow([csv_safe(value) for value in headers])
+    for row in rows:
+        writer.writerow([csv_safe(value) for value in row])
+    return buf.getvalue().encode("utf-8")
+
+
+def safe_filename_stem(value: str) -> str:
+    stem = re.sub(r"[^A-Za-z0-9_.-]+", "-", value or "document").strip("-.")
+    return (stem or "document")[:120]
+
+
+def document_filename(content: dict, fmt: str) -> str:
+    extension = OUTPUT_FORMATS[fmt][2]
+    stem = content.get("filename_stem") or content.get("title", "document")
+    return safe_filename_stem(stem) + extension
+
+
+def _attrs_text(values) -> str:
+    return " · ".join(html.escape(str(v)) for v in values if str(v or "").strip())
+
+
+def _render_section_html(section, mailable=False) -> str:
+    level = min(4, max(1, int(section.get("level", 2))))
+    anchor = html.escape(section.get("anchor", ""), quote=True)
+    heading = html.escape(str(section.get("heading", "")))
+    heading_style = "font-family:Arial,sans-serif;color:#1f2937;" if mailable else ""
+    out = [f'<h{level} id="{anchor}" style="{heading_style}">{heading}</h{level}>']
+    for paragraph in section.get("paragraphs", []):
+        rendered = str(render_markdown(paragraph))
+        if mailable:
+            out.append(f'<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.45">{rendered}</div>')
+        else:
+            out.append(f'<div class="rich-text">{rendered}</div>')
+    for table in section.get("tables", []):
+        headers = table.get("headers", [])
+        rows = table.get("rows", [])
+        if mailable:
+            out.append('<table border="1" cellspacing="0" cellpadding="4" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:13px">')
+        else:
+            out.append('<table class="document-table">')
+        out.append("<thead><tr>")
+        for header in headers:
+            out.append(f"<th>{html.escape(str(header))}</th>")
+        out.append("</tr></thead><tbody>")
+        for row in rows:
+            out.append("<tr>")
+            for value in row:
+                out.append(f"<td>{html.escape(clean_text(value)).replace(chr(10), '<br>')}</td>")
+            out.append("</tr>")
+        if not rows:
+            out.append(f'<tr><td colspan="{max(1, len(headers))}"><em>No rows.</em></td></tr>')
+        out.append("</tbody></table>")
+    return "".join(out)
+
+
+def html_bytes(content: dict, branding: dict, mailable=False) -> bytes:
+    title = str(content.get("title") or "Document")
+    company = branding.get("company_name", "")
+    confidentiality = branding.get("confidentiality", "")
+    copyright_text = branding.get("copyright_text", "")
+    generated = content.get("generated_at") or utcnow()
+    if getattr(generated, "tzinfo", None) is not None:
+        generated = generated.astimezone(timezone.utc).isoformat()
+    header_text = _attrs_text((company, confidentiality))
+    footer_text = _attrs_text((copyright_text, confidentiality))
+    sections = content.get("sections", [])
+    body_style = "font-family:Arial,sans-serif;color:#111827;line-height:1.45" if mailable else ""
+    out = ["<!doctype html><html><head><meta charset=\"utf-8\">",
+           f"<title>{html.escape(title)}</title>"]
+    if not mailable:
+        out.append("""<style>
+body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;margin:2rem;color:#172033;line-height:1.45}
+header,footer{font-size:.85rem;color:#526070;border-bottom:1px solid #d7dde8;padding:.4rem 0;margin-bottom:1rem}
+footer{border-bottom:0;border-top:1px solid #d7dde8;margin-top:2rem}
+.confidential{font-weight:700;text-transform:uppercase}
+.document-table{border-collapse:collapse;width:100%;margin:.6rem 0 1rem;font-size:.9rem}
+.document-table th,.document-table td{border:1px solid #b9c2d0;padding:.35rem;vertical-align:top;text-align:left}
+.document-table th{background:#eef2f7}.metadata{color:#526070;font-size:.9rem}.toc ul{line-height:1.7}
+.rich-text pre{border:1px solid #d7dde8;padding:.5rem;white-space:pre-wrap}.rich-text code{font-family:ui-monospace,monospace}
+@media print{body{margin:.5in}a{color:inherit;text-decoration:none}}
+</style>""")
+    out.append(f'</head><body style="{body_style}">')
+    if header_text:
+        out.append(f'<header><strong>{html.escape(company)}</strong>')
+        if confidentiality:
+            out.append(f' <span class="confidential">{html.escape(confidentiality)}</span>')
+        out.append("</header>")
+    out.append(f"<h1>{html.escape(title)}</h1>")
+    metadata = list(content.get("metadata", []))
+    metadata.append(("Generated", str(generated)))
+    out.append('<p class="metadata">')
+    out.append(" · ".join(f"<strong>{html.escape(str(k))}:</strong> {html.escape(str(v))}"
+                          for k, v in metadata if str(v or "")))
+    out.append("</p>")
+    if content.get("toc") and sections:
+        toc_label = html.escape(str(content.get("toc_label") or "Table of contents"))
+        out.append(f'<nav class="toc"><h2>{toc_label}</h2><ul>')
+        for section in sections:
+            if section.get("heading"):
+                out.append(f'<li><a href="#{html.escape(section.get("anchor", ""), quote=True)}">{html.escape(str(section["heading"]))}</a></li>')
+        out.append("</ul></nav>")
+    for section in sections:
+        out.append(_render_section_html(section, mailable=mailable))
+    if footer_text:
+        out.append(f"<footer>{footer_text}</footer>")
+    out.append("</body></html>")
+    return "".join(out).encode("utf-8")
+
+
+def xlsx_bytes(content: dict, branding: dict) -> bytes:
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Font
+    except ImportError as exc:
+        raise RuntimeError("Excel export dependency openpyxl is unavailable") from exc
+    workbook = Workbook()
+    meta = workbook.active
+    meta.title = "Metadata"
+    meta.append(["TestOrchestrator Test Management document"])
+    meta["A1"].font = Font(bold=True, size=14)
+    for key, label in (("company_name", "Company"),
+                       ("copyright_text", "Copyright"),
+                       ("confidentiality", "Confidentiality")):
+        if branding.get(key):
+            meta.append([csv_safe(f"{label}: {branding[key]}")])
+    for key, value in content.get("metadata", []):
+        meta.append([csv_safe(f"{key}: {value}")])
+    meta.column_dimensions["A"].width = 120
+
+    data = workbook.create_sheet("Document")
+    table = content.get("export_table") or {}
+    headers = table.get("headers", [])
+    rows = table.get("rows", [])
+    if headers:
+        data.append([csv_safe(value) for value in headers])
+        for cell in data[1]:
+            cell.font = Font(bold=True)
+        for row in rows:
+            data.append([spreadsheet_cell(value) for value in row])
+        data.freeze_panes = "A2"
+        data.auto_filter.ref = data.dimensions
+    else:
+        for section in content.get("sections", []):
+            data.append([csv_safe(section.get("heading", ""))])
+            data[data.max_row][0].font = Font(bold=True)
+            for paragraph in section.get("paragraphs", []):
+                data.append([csv_safe(markdown_plain(paragraph))])
+            for tbl in section.get("tables", []):
+                data.append([csv_safe(value) for value in tbl.get("headers", [])])
+                for row in tbl.get("rows", []):
+                    data.append([csv_safe(value) for value in row])
+    for ws in (meta, data):
+        ws.oddHeader.center.text = clean_text(
+            branding.get("company_name", "TestOrchestrator"))[:120]
+        footer_parts = [branding.get("copyright_text", ""), branding.get("confidentiality", ""), "Page &P of &N"]
+        ws.oddFooter.center.text = clean_text(
+            " | ".join(part for part in footer_parts if part))[:240]
+    out = io.BytesIO()
+    workbook.save(out)
+    return out.getvalue()
+
+
+def docx_bytes(content: dict, branding: dict) -> bytes:
+    try:
+        from docx import Document
+        from docx.enum.section import WD_ORIENT
+        from docx.shared import Inches, Pt
+    except ImportError as exc:
+        raise RuntimeError("Word export dependency python-docx is unavailable") from exc
+    doc = Document()
+    section = doc.sections[0]
+    widest = max((len((content.get("export_table") or {}).get("headers", [])),
+                  max((len(tbl.get("headers", []))
+                       for sec in content.get("sections", [])
+                       for tbl in sec.get("tables", [])), default=0)))
+    if widest > 5:
+        section.orientation = WD_ORIENT.LANDSCAPE
+        section.page_width, section.page_height = section.page_height, section.page_width
+    section.left_margin = section.right_margin = Inches(0.55)
+    header = section.header.paragraphs[0]
+    header.text = clean_text(" — ".join(part for part in
+                                        (branding.get("company_name", ""),
+                                         branding.get("confidentiality", "")) if part))
+    footer = section.footer.paragraphs[0]
+    footer.text = clean_text(" — ".join(part for part in
+                                        (branding.get("copyright_text", ""),
+                                         branding.get("confidentiality", "")) if part))
+    styles = doc.styles
+    styles["Normal"].font.name = "DejaVu Sans"
+    styles["Normal"].font.size = Pt(9)
+    doc.add_heading(clean_text(content.get("title") or "Document"), level=1)
+    for key, value in content.get("metadata", []):
+        doc.add_paragraph(clean_text(f"{key}: {value}"))
+    if content.get("toc"):
+        doc.add_heading(clean_text(content.get("toc_label") or "Table of contents"), level=2)
+        for sec in content.get("sections", []):
+            if sec.get("heading"):
+                doc.add_paragraph(clean_text(sec["heading"]), style="List Bullet")
+    for sec in content.get("sections", []):
+        level = min(4, max(1, int(sec.get("level", 2))))
+        doc.add_heading(clean_text(sec.get("heading", "")), level=level)
+        for paragraph in sec.get("paragraphs", []):
+            doc.add_paragraph(clean_text(markdown_plain(paragraph)))
+        for tbl in sec.get("tables", []):
+            headers = [clean_text(value) for value in tbl.get("headers", [])]
+            rows = tbl.get("rows", [])
+            if not headers:
+                continue
+            grid = doc.add_table(rows=1, cols=len(headers))
+            grid.style = "Table Grid"
+            for pos, value in enumerate(headers):
+                grid.rows[0].cells[pos].text = value
+            for row in rows:
+                cells = grid.add_row().cells
+                for pos, value in enumerate(row[:len(headers)]):
+                    cells[pos].text = clean_text(value)
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue()
+
+
+def _pdf_fit(pdf, text, width):
+    text = " ".join(clean_text(text).split())
+    if not text:
+        return ""
+    if pdf.get_string_width(text) <= width - 1:
+        return text
+    ellipsis = "…"
+    while text and pdf.get_string_width(text + ellipsis) > width - 1:
+        text = text[:-1]
+    return (text + ellipsis) if text else ""
+
+
+def pdf_bytes(content: dict, branding: dict) -> bytes:
+    try:
+        from fpdf import FPDF
+        from fpdf.enums import WrapMode, XPos, YPos
+        from fpdf.fonts import FontFace
+        from ..reporting.exports import ExportResourceError, _validated_font_path
+    except ImportError as exc:
+        raise RuntimeError("PDF export dependency fpdf2 is unavailable") from exc
+
+    class DocumentPDF(FPDF):
+        def header(self):
+            self.set_font("DejaVu", "B", 8)
+            self.set_text_color(90, 90, 90)
+            text = " — ".join(part for part in
+                              (branding.get("company_name", ""),
+                               branding.get("confidentiality", "")) if part) or \
+                "TestOrchestrator Test Management document"
+            self.cell(0, 5, _pdf_fit(self, text, self.w - self.l_margin - self.r_margin), align="R")
+            self.ln(7)
+
+        def footer(self):
+            self.set_y(-12)
+            self.set_font("DejaVu", "", 7)
+            self.set_text_color(110, 110, 110)
+            lead = " — ".join(part for part in
+                              (branding.get("copyright_text", ""),
+                               branding.get("confidentiality", "")) if part)
+            text = f"{lead} · " if lead else ""
+            self.cell(0, 6, f"{text}Page {self.page_no()}/{{nb}}", align="C")
+
+    widest = max((len((content.get("export_table") or {}).get("headers", [])),
+                  max((len(tbl.get("headers", []))
+                       for sec in content.get("sections", [])
+                       for tbl in sec.get("tables", [])), default=0)))
+    pdf = DocumentPDF(orientation="L" if widest > 5 else "P",
+                      unit="mm", format="A4")
+    pdf.alias_nb_pages()
+    pdf.set_auto_page_break(auto=True, margin=16)
+    try:
+        pdf.add_font("DejaVu", "", str(_validated_font_path("DejaVuSans.ttf")))
+        pdf.add_font("DejaVu", "B", str(_validated_font_path("DejaVuSans-Bold.ttf")))
+    except ExportResourceError:
+        raise
+    except Exception as exc:
+        raise ExportResourceError(f"packaged PDF font could not be loaded: {exc}") from exc
+    pdf.add_page()
+    pdf.set_font("DejaVu", "B", 15)
+    pdf.multi_cell(0, 8, clean_text(content.get("title") or "Document"),
+                   new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.set_font("DejaVu", "", 8)
+    metadata = list(content.get("metadata", []))
+    generated = content.get("generated_at")
+    if generated is not None:
+        if getattr(generated, "tzinfo", None) is not None:
+            generated = generated.astimezone(timezone.utc).isoformat()
+        metadata.append(("Generated", str(generated)))
+    for key, value in metadata:
+        pdf.multi_cell(0, 4.5, clean_text(f"{key}: {value}"),
+                       new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.ln(2)
+    sections = content.get("sections", [])
+    if content.get("toc") and sections:
+        pdf.set_font("DejaVu", "B", 10)
+        pdf.multi_cell(0, 6, clean_text(content.get("toc_label") or "Table of contents"),
+                       new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.set_font("DejaVu", "", 8)
+        for toc_sec in sections:
+            if not toc_sec.get("heading"):
+                continue
+            indent = min(12, max(0, int(toc_sec.get("level", 1)) - 1) * 3)
+            if indent:
+                pdf.set_x(pdf.l_margin + indent)
+            pdf.multi_cell(0, 4.5, clean_text(toc_sec["heading"]),
+                           new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.ln(2)
+    for sec in sections:
+        if pdf.get_y() > pdf.page_break_trigger - 18:
+            pdf.add_page()
+        level = min(4, max(1, int(sec.get("level", 2))))
+        pdf.set_font("DejaVu", "B", max(9, 14 - level))
+        pdf.multi_cell(0, 6, clean_text(sec.get("heading", "")),
+                       new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.set_font("DejaVu", "", 8)
+        for paragraph in sec.get("paragraphs", []):
+            text = markdown_plain(paragraph)
+            if text:
+                pdf.multi_cell(0, 4.5, clean_text(text),
+                               new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        for tbl in sec.get("tables", []):
+            headers = [clean_text(value) for value in tbl.get("headers", [])]
+            rows = tbl.get("rows", [])
+            if not headers:
+                continue
+            usable = pdf.w - pdf.l_margin - pdf.r_margin
+            if pdf.get_y() > pdf.page_break_trigger - 12:
+                pdf.add_page()
+            pdf.set_font("DejaVu", "", 6.5)
+            with pdf.table(width=usable, line_height=4.2, text_align="LEFT",
+                           wrapmode=WrapMode.CHAR, padding=0.6,
+                           headings_style=FontFace(emphasis="B", size_pt=6.5)) as table:
+                heading_row = table.row()
+                for header in headers:
+                    heading_row.cell(clean_text(header))
+                for row in rows:
+                    body_row = table.row()
+                    values = list(row[:len(headers)])
+                    values.extend([""] * (len(headers) - len(values)))
+                    for value in values:
+                        body_row.cell(clean_text(value))
+            pdf.ln(1)
+    return bytes(pdf.output())
+
+
+def export_table_csv(content: dict) -> bytes:
+    table = content.get("export_table") or {}
+    return csv_bytes(table.get("headers", []), table.get("rows", []))
+
+
+def build_document_output(content: dict, fmt: str, branding=None) -> bytes:
+    if fmt not in OUTPUT_FORMATS:
+        raise ValueError("unknown output format")
+    branding = branding if branding is not None else document_branding()
+    if fmt == "csv":
+        return export_table_csv(content)
+    if fmt == "html":
+        return html_bytes(content, branding, mailable=False)
+    if fmt == "email_html":
+        return html_bytes(content, branding, mailable=True)
+    if fmt == "xlsx":
+        return xlsx_bytes(content, branding)
+    if fmt == "docx":
+        return docx_bytes(content, branding)
+    return pdf_bytes(content, branding)

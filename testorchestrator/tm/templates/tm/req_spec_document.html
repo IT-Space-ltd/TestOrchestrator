@@ -1,6 +1,18 @@
 {% extends "base.html" %}
 {% block title %}Requirement specification document · {{ spec.title }}{% endblock %}
 {% block content %}
+<form method="post" class="filter-bar export-bar">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field"><span class="muted">Export this document</span></div>
+  <div class="form-actions">
+    {% for fmt, meta in export_formats.items() %}
+    <button type="submit" name="format" value="{{ fmt }}" class="btn btn-secondary">Export {{ meta[0] }}</button>
+    {% endfor %}
+  </div>
+</form>
+{% if branding.company_name or branding.confidentiality %}
+<div class="print-document-header"><strong>{{ branding.company_name }}</strong>{% if branding.confidentiality %} <span class="confidential">{{ branding.confidentiality }}</span>{% endif %}</div>
+{% endif %}
 <article class="card printable-document">
   <h1>Requirement specification document — {{ spec.title }}</h1>
   <p><strong>Project:</strong> {{ project.name }} · <strong>Status:</strong> {{ spec.status.label }} · <strong>Type:</strong> {{ spec.type.label }}</p>
@@ -29,5 +41,8 @@
   {% if ungrouped %}<h2>Ungrouped requirements</h2>{% for r in ungrouped %}{{ requirement_row(r) }}{% endfor %}{% endif %}
   {% if not tree and not ungrouped %}<p class="muted">No requirements in this specification.</p>{% endif %}
 </article>
+{% if branding.copyright_text or branding.confidentiality %}
+<div class="print-document-footer">{{ branding.copyright_text }}{% if branding.copyright_text and branding.confidentiality %} · {% endif %}{{ branding.confidentiality }}</div>
+{% endif %}
 <p><a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_spec_detail', project_id=project.id, spec_id=spec.id) }}">Back to statistics</a></p>
 {% endblock %}

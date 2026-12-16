@@ -13,6 +13,9 @@
 {% endmacro %}
 <p><a class="button ghost sm" href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=plan.id) }}">← {{ plan.identifier }}</a></p>
 <h1>Reports — {{ plan.identifier }} {{ plan.name }}</h1>
+{% if branding.company_name or branding.confidentiality %}
+<div class="print-document-header"><strong>{{ branding.company_name }}</strong>{% if branding.confidentiality %} <span class="confidential">{{ branding.confidentiality }}</span>{% endif %}</div>
+{% endif %}
 <p class="muted">Result metrics count the latest result per case, build and platform. Execution history lists every immutable record. In plans with platforms, grouped metrics count one execution unit per required platform.</p>
 <form method="get" class="filter-bar">
   <div class="field"><label for="report">Report</label>
@@ -97,8 +100,20 @@
   {% endif %}
   <div class="form-actions">
     <button type="submit" class="btn btn-secondary">Apply</button>
-    <button type="submit" name="format" value="csv" class="btn btn-secondary">Export CSV</button>
     <button type="button" class="btn btn-secondary" onclick="window.print()">Print</button>
+  </div>
+</form>
+<form method="post" class="filter-bar export-bar">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="report" value="{{ kind }}">
+  {% for key, value in args.items() %}
+    {% if key not in ('report', 'preset', 'format', 'csrf_token', 'action') %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endif %}
+  {% endfor %}
+  <div class="field"><span class="muted">Export current report</span></div>
+  <div class="form-actions">
+    {% for fmt, meta in export_formats.items() %}
+    <button type="submit" name="format" value="{{ fmt }}" class="btn btn-secondary">Export {{ meta[0] }}</button>
+    {% endfor %}
   </div>
 </form>
 
@@ -307,5 +322,8 @@
   <td>{{ r.ex.origin.label }}</td><td>{{ r.ex.executor }}</td>{% if data.inventory_enabled %}<td>{{ r.item.name if r.item else '—' }}</td>{% endif %}<td class="muted">{{ r.ex.notes }}</td></tr>{% endfor %}
   {% if not data.history %}<tr><td colspan="{{ 8 if data.inventory_enabled else 7 }}" class="muted">No executions recorded yet.</td></tr>{% endif %}
 </tbody></table>
+{% endif %}
+{% if branding.copyright_text or branding.confidentiality %}
+<div class="print-document-footer">{{ branding.copyright_text }}{% if branding.copyright_text and branding.confidentiality %} · {% endif %}{{ branding.confidentiality }}</div>
 {% endif %}
 {% endblock %}

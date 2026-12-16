@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Generate specification document · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.spec_tree', project_id=project.id) }}">← Test specification</a></p>
+<h1>Generate specification document</h1>
+<p class="muted">Choose either the whole project or one or more suites. Selected suites include their descendant suites and cases. Large documents are queued as background jobs and appear in generated documents.</p>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<form method="post" class="card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="options_present" value="1">
+  <section>
+    <h2>Content</h2>
+    <div class="field"><label><input type="checkbox" name="summary" value="1" checked> Summary</label></div>
+    <div class="field"><label><input type="checkbox" name="preconditions" value="1" checked> Preconditions</label></div>
+    <div class="field"><label><input type="checkbox" name="steps" value="1" checked> Steps</label></div>
+    <div class="field"><label><input type="checkbox" name="expected_results" value="1" checked> Expected results</label></div>
+    <div class="field"><label><input type="checkbox" name="postconditions" value="1" checked> Postconditions</label></div>
+    <div class="field"><label><input type="checkbox" name="keywords" value="1" checked> Keywords</label></div>
+    <div class="field"><label><input type="checkbox" name="requirements" value="1" checked> Requirements</label></div>
+    <div class="field"><label><input type="checkbox" name="custom_fields" value="1" checked> Custom fields</label></div>
+    <div class="field"><label><input type="checkbox" name="attachments" value="1" checked> Attachment list</label></div>
+    <div class="field"><label><input type="checkbox" name="origin" value="1" checked> Origin reference</label></div>
+    <div class="field"><label><input type="checkbox" name="toc" value="1" checked> Table of contents</label></div>
+    <div class="field"><label for="language">Heading language</label>
+      <select id="language" name="language">
+        {% for code, labels in languages.items() %}<option value="{{ code }}">{{ {'en': 'English', 'de': 'Deutsch', 'hu': 'Magyar'}[code] }}</option>{% endfor %}
+      </select></div>
+  </section>
+  <section>
+    <h2>Suites</h2>
+    <p class="muted">Leave all boxes empty to include the whole project.</p>
+    {% for row in tree %}
+    <div class="field"><label style="margin-left: {{ row.depth * 1.2 }}rem"><input type="checkbox" name="suite_id" value="{{ row.suite.id }}"> {{ row.suite.name }} <span class="muted">({{ row.case_count }} cases)</span></label></div>
+    {% endfor %}
+    {% if not tree %}<p class="muted">This project has no suites; the whole-project document will include cases without a suite.</p>{% endif %}
+  </section>
+  <section>
+    <h2>Output format</h2>
+    <div class="form-actions">
+      <button type="submit" name="format" value="html" class="btn btn-secondary">HTML</button>
+      <button type="submit" name="format" value="pdf" class="btn btn-secondary">PDF print layout</button>
+      <button type="submit" name="format" value="csv" class="btn btn-secondary">CSV</button>
+      <button type="submit" name="format" value="xlsx" class="btn btn-secondary">Excel workbook</button>
+      <button type="submit" name="format" value="docx" class="btn btn-secondary">Word document</button>
+      <button type="submit" name="format" value="email_html" class="btn btn-secondary">Mailable HTML</button>
+    </div>
+  </section>
+</form>
+{% endblock %}
