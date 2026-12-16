@@ -1270,7 +1270,7 @@ def _bb_worker_installer_asset() -> dict | None:
     import hashlib
     from pathlib import Path
     d = (_packaging_root() / "windows")
-    for p in sorted(d.glob("TestOrchestrator-Buildbot-Worker-Setup-"
+    for p in sorted(d.glob("Arktos-Cryosphere-Buildbot-Worker-Setup-"
                            "*.exe")):
         h = hashlib.sha256()
         with p.open("rb") as f:
@@ -1312,7 +1312,7 @@ def buildbot_worker_installer_download(filename):
     import re
     from pathlib import Path
     if not re.fullmatch(
-            r"TestOrchestrator-Buildbot-Worker-Setup-"
+            r"Arktos-Cryosphere-Buildbot-Worker-Setup-"
             r"\d+\.\d+\.\d+(-UNSIGNED)?\.exe", filename):
         abort(404)
     path = (_packaging_root() / "windows" / filename)
@@ -1328,7 +1328,7 @@ def _bb_linux_worker_asset() -> dict | None:
     import hashlib
     from pathlib import Path
     d = (_packaging_root() / "windows")
-    for p in sorted(d.glob("TestOrchestrator-Buildbot-Worker-*"
+    for p in sorted(d.glob("Arktos-Cryosphere-Buildbot-Worker-*"
                            "-linux-x86_64.tar.gz")):
         h = hashlib.sha256()
         with p.open("rb") as f:
@@ -1349,7 +1349,7 @@ def buildbot_worker_linux_download(filename):
     import re
     from pathlib import Path
     if not re.fullmatch(
-            r"TestOrchestrator-Buildbot-Worker-\d+\.\d+\.\d+"
+            r"Arktos-Cryosphere-Buildbot-Worker-\d+\.\d+\.\d+"
             r"-linux-x86_64\.tar\.gz", filename):
         abort(404)
     path = (_packaging_root() / "windows" / filename)
@@ -1365,7 +1365,7 @@ def _bb_sources_asset() -> dict | None:
     import hashlib
     from pathlib import Path
     d = (_packaging_root() / "windows")
-    for p in sorted(d.glob("TestOrchestrator-Buildbot-Sources-*"
+    for p in sorted(d.glob("Arktos-Cryosphere-Buildbot-Sources-*"
                            ".tar.gz")):
         h = hashlib.sha256(p.read_bytes()).hexdigest()
         return {"file": p.name, "size": p.stat().st_size,
@@ -1381,7 +1381,7 @@ def buildbot_sources_download(filename):
     accompanied by its source offer."""
     import re
     from pathlib import Path
-    if not re.fullmatch(r"TestOrchestrator-Buildbot-Sources-"
+    if not re.fullmatch(r"Arktos-Cryosphere-Buildbot-Sources-"
                         r"\d+\.\d+\.\d+\.tar\.gz", filename):
         abort(404)
     path = (_packaging_root() / "windows" / filename)

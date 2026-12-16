@@ -102,7 +102,7 @@ def build(repo: Path, outdir: Path):
     outdir.mkdir(parents=True, exist_ok=True)
     import json as _json
     _ver = _json.loads((repo/'release'/'release.json').read_text())['version']
-    jobs=[('User-Manual.md',f'TestOrchestrator-{_ver}-User-Manual.pdf',f'TestOrchestrator {_ver} — User Manual'),('Admin-Manual.md',f'TestOrchestrator-{_ver}-Admin-Manual.pdf',f'TestOrchestrator {_ver} — Administrator Manual')]
+    jobs=[('User-Manual.md',f'Arktos-Cryosphere-{_ver}-User-Manual.pdf',f'Arktos Cryosphere {_ver} — User Manual'),('Admin-Manual.md',f'Arktos-Cryosphere-{_ver}-Admin-Manual.pdf',f'Arktos Cryosphere {_ver} — Administrator Manual')]
     results=[]
     for srcname,pdfname,title in jobs:
         src=repo/'Manuals-Doc'/srcname

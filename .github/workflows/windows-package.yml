@@ -38,7 +38,7 @@ jobs:
             | grep -qx '5'
       - uses: actions/upload-artifact@v4
         with:
-          name: testorchestrator-windows-package
+          name: arktos-cryosphere-windows-package
           path: |
             dist/release/windows/*.exe
             dist/release/windows/*.tar.gz

@@ -1,6 +1,6 @@
-# TestOrchestrator — Manuals
+# Arktos Cryosphere — Manuals
 
-Documentation for **TestOrchestrator 2.8.0** (release tag `2.8.0`).
+Documentation for **Arktos Cryosphere 2.9.0**. Screenshot provenance includes pre-rename TestOrchestrator 2.8.0 installations; those captures remain labelled by the version that produced them.
 
 | Document | Audience | Contents |
 |---|---|---|

@@ -8,7 +8,7 @@ the optional Kaleido/Chrome evaluation**
 
 The production export path must include charts out of the box without an
 administrator-installed Kaleido, Chrome, Chromium, Playwright browser, or any
-runtime browser download. TestOrchestrator therefore keeps the existing Plotly
+runtime browser download. Arktos Cryosphere therefore keeps the existing Plotly
 chart definitions and splits rendering by environment:
 
 - **Interactive UI:** the browser renders the canonical Plotly figure JSON with

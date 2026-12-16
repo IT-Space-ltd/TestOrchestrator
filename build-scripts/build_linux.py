@@ -13,8 +13,8 @@ Prerequisites (the only ones):
     Buildbot stack (GPL) is bundled only after redistribution approval
 
 Produces in dist/release/linux/:
-  testorchestrator-<ver>-linux-x86_64.tar.gz
-  testorchestrator-<ver>-linux-x86_64.run
+  arktos-cryosphere-<ver>-linux-x86_64.tar.gz
+  arktos-cryosphere-<ver>-linux-x86_64.run
   SHA256SUMS.txt + build-manifest.json + per-run log
 
 The buildbot-worker NSIS installer is built when
@@ -46,7 +46,7 @@ def _validate_release_package(vpy, log, tb, run_sh):
     with tempfile.TemporaryDirectory() as td:
         with tarfile.open(tb, "r:gz") as tar:
             safe_extract(tar, Path(td))
-        pkg = next(Path(td).glob("testorchestrator-*"))
+        pkg = next(Path(td).glob("arktos-cryosphere-*"))
         run([vpy, "scripts/validate_package.py", str(pkg)], log)
     checks.append({"name": "validate_package",
                    "detail": "offline deps install + vendored "
@@ -77,7 +77,7 @@ def _validate_release_package(vpy, log, tb, run_sh):
 def main() -> int:
     log = Log("linux")
     try:
-        log.step("TestOrchestrator Linux release build")
+        log.step("Arktos Cryosphere Linux release build")
         gi = git_info()
         ver = release_version()
         log.write(f"version {ver} | {gi['branch']}@{gi['short']}"
@@ -127,7 +127,7 @@ def main() -> int:
         run([vpy, "scripts/build_bundle.py"], log)
         plat = "linux-x86_64"
         tarballs = sorted(
-            (REPO / "dist").glob(f"testorchestrator-{ver}-{plat}.tar.gz"))
+            (REPO / "dist").glob(f"arktos-cryosphere-{ver}-{plat}.tar.gz"))
         if not tarballs:
             raise BuildError("build_bundle produced no tarball")
         tb = tarballs[-1]

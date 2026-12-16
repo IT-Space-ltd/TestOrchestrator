@@ -465,7 +465,7 @@ def build_linux_worker_bundle(build_dir: Path, log: Log) -> Path:
     log.write(f"  linux worker wheels: "
               f"{len(list(wheels.iterdir()))} wheels "
               f"(py3.10-3.12)")
-    name = f"TestOrchestrator-Buildbot-Worker-{bbver}-linux-x86_64.tar.gz"
+    name = f"Arktos-Cryosphere-Buildbot-Worker-{bbver}-linux-x86_64.tar.gz"
     out = build_dir / name
     if out.exists():
         out.unlink()
@@ -533,7 +533,7 @@ def build_corresponding_sources(build_dir: Path, log: Log) -> Path:
              "app-installer.nsi"),
             ("scripts/init_env.py", "init_env.py")]:
         shutil.copy2(REPO / src, scripts / dst)
-    name = f"TestOrchestrator-Buildbot-Sources-{bbver}.tar.gz"
+    name = f"Arktos-Cryosphere-Buildbot-Sources-{bbver}.tar.gz"
     out = build_dir / name
     if out.exists():
         out.unlink()
@@ -553,17 +553,17 @@ def build_corresponding_sources(build_dir: Path, log: Log) -> Path:
 
 def build_buildbot_worker_installer(build_dir: Path, log: Log) -> Path:
     """makensis the buildbot-worker NSIS installer. Output:
-    packaging/windows/testorchestrator-buildbot-worker-<v>-setup-UNSIGNED.exe"""
+    packaging/windows/Arktos-Cryosphere-Buildbot-Worker-Setup-<v>-UNSIGNED.exe"""
     makensis = ensure_makensis(log)
     stage_buildbot_worker_payload(build_dir, log)
     win_dir = REPO / "packaging" / "windows"
     bbver = ASSETS["buildbot_worker"]["version"]
-    for stale in win_dir.glob("TestOrchestrator-Buildbot-Worker-*.exe"):
+    for stale in win_dir.glob("Arktos-Cryosphere-Buildbot-Worker-*.exe"):
         stale.unlink()
     run([makensis, "-V2", f"-DVERSION={bbver}",
          "buildbot-worker-installer.nsi"], log, cwd=win_dir)
     exes = sorted(win_dir.glob(
-        f"TestOrchestrator-Buildbot-Worker-Setup-{bbver}-UNSIGNED.exe"))
+        f"Arktos-Cryosphere-Buildbot-Worker-Setup-{bbver}-UNSIGNED.exe"))
     if not exes:
         raise BuildError("makensis produced no buildbot worker installer")
     log.write(f"  built {exes[0].name} ({exes[0].stat().st_size:,} B, unsigned)")

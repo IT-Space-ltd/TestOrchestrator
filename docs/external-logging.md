@@ -1,6 +1,6 @@
 # External logging — vendor-neutral collector integration
 
-TestOrchestrator produces structured events for both log categories:
+Arktos Cryosphere produces structured events for both log categories:
 
 ```
 Structured application events
@@ -109,7 +109,7 @@ log attributes. Restart/checkpoint behavior, measured:
 
 The collector needs **read-only** access to the output directory.
 Permissions on the log server itself are administered there —
-TestOrchestrator project membership does **not** propagate to external
+Arktos Cryosphere project membership does **not** propagate to external
 systems.
 
 ## 4. CSV export

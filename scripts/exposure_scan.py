@@ -8,7 +8,7 @@ The key is NEVER embedded in this script or the repo. Provide it via
 a file outside version control:
 
   python3 scripts/exposure_scan.py --key-file /path/outside/repo/key.txt \
-      dist/testorchestrator-2.7.0-linux-x86_64.tar.gz \
+      dist/arktos-cryosphere-2.7.0-linux-x86_64.tar.gz \
       docs Manuals-Doc GATE-LEDGER-2.7.0.md
 
 Archives are scanned member by member (text members only, plus a

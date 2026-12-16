@@ -14,14 +14,14 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 PYEMBED = HERE / "python-embed"
-TASK = "TestOrchestratorBuildbotWorker"
+TASK = "ArktosCryosphereBuildbotWorker"
 
 
 def main() -> int:
     conf_path = HERE / "worker.conf.json"
     conf = json.loads(conf_path.read_text()) \
         if conf_path.exists() else {}
-    print("TestOrchestrator Buildbot worker — reconfigure")
+    print("Arktos Cryosphere Buildbot worker — reconfigure")
     print("(press Enter to keep the current value)\n")
 
     master = input(
@@ -38,7 +38,7 @@ def main() -> int:
     import os
     basedir = Path(conf.get("basedir") or
                    Path(os.environ.get("ProgramData", r"C:\ProgramData"))
-                   / "TestOrchestrator" / "buildbot-worker" / "worker")
+                   / "Arktos Cryosphere" / "buildbot-worker" / "worker")
     pwfile = basedir.parent / "worker-password.txt"
     pw = getpass.getpass(
         "One-time worker password "

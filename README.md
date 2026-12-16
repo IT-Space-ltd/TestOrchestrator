@@ -1,4 +1,4 @@
-# TestOrchestrator
+# Arktos Cryosphere
 
 <p align="center"><img src="assets/branding/iT-space-logo-400x400.png" alt="IT-Space Kft. logo" width="120"></p>
 
@@ -136,7 +136,7 @@ Browser ──HTTPS──> Cheroot (in-process) ──> Flask app
    └ buildbot master + workers ─ execution ───┘
 ```
 
-TestOrchestrator owns schedules, run IDs, portal status, reports, and
+Arktos Cryosphere owns schedules, run IDs, portal status, reports, and
 evidence; Buildbot owns queuing and the execution lifecycle behind a
 loopback-only REST API (`127.0.0.1:8010`) that only the adapter
 talks to. Three execution-target types are managed entirely from
@@ -210,12 +210,16 @@ SQLite ──> project_dashboard.py ──> charts.py ──> template data-fig
 | Windows amd64 (central server) | **2.8.2, unsigned** | `testorchestrator-2.8.2-windows-amd64-setup-UNSIGNED.exe` — Cheroot portal + Buildbot on Scheduled Tasks |
 | Windows amd64 (execution host) | **2.8.2, unsigned** | `TestOrchestrator-Buildbot-Worker-Setup-4.3.0-UNSIGNED.exe` — bundled in the packages + Admin UI |
 | Linux x86_64 (execution host) | **2.8.2** | `TestOrchestrator-Buildbot-Worker-4.3.0-linux-x86_64.tar.gz` — install script + offline wheels, bundled + Admin UI |
-The worker installer (`TestOrchestrator-Buildbot-Worker-Setup-`
-`4.3.0-UNSIGNED.exe`) is **bundled inside the packages** — download
-it from the installed portal under **Admin → Workers & runtimes**
-(the matching `TestOrchestrator-Buildbot-Sources-4.3.0.tar.gz`
-corresponding-source archive is offered next to it); it is not a
-separate release asset.
+
+**Package rename boundary:** already published release assets keep
+their historical `testorchestrator`/`TestOrchestrator` filenames.
+From 2.9.0 the same artifacts are named
+`arktos-cryosphere-<version>-…` and
+`Arktos-Cryosphere-Buildbot-…`; the installation examples below use
+those forward-looking names. The worker installer is **bundled inside
+the packages** — download it from the installed portal under **Admin →
+Workers & runtimes** (the matching corresponding-source archive is
+offered next to it); it is not a separate release asset.
 
 **Ships in the package vs. installed separately:** the bundle carries
 the portal (Cheroot), the Buildbot master + controller workers, the
@@ -247,10 +251,11 @@ a matching screenshot (§4.2–§4.4):
 sha256sum -c SHA256SUMS.txt
 
 # 2. extract and install
-tar xzf testorchestrator-2.8.2-linux-x86_64.tar.gz
-cd testorchestrator-2.8.2-linux-x86_64
+tar xzf arktos-cryosphere-<version>-linux-x86_64.tar.gz   # 2.9.0+ name
+cd arktos-cryosphere-<version>-linux-x86_64
 sudo ./install.sh            # → toctl install (frozen payload)
-# or: ./testorchestrator-2.8.2-linux-x86_64.run  (self-extracting)
+# or: ./arktos-cryosphere-<version>-linux-x86_64.run  (self-extracting)
+# releases through 2.8.2 use testorchestrator-<version>-… instead
 
 # 3. open https://<host>/ and sign in as Admin / Admin —
 #    the first sign-in forces a password change
@@ -271,7 +276,8 @@ Buildbot credentials are preserved, data is never deleted.
 
 ## Installing (Windows)
 
-**Controller:** `testorchestrator-2.8.2-windows-amd64-setup-UNSIGNED.exe`
+**Controller:** `arktos-cryosphere-<version>-windows-amd64-setup-UNSIGNED.exe`
+(the 2.9.0+ name; releases through 2.8.2 use `testorchestrator-<version>-…`)
 installs the complete controller on Windows amd64 — portal (Cheroot
 HTTPS + Waitress loopback), embedded Python, Buildbot 4.3.0 master,
 the two controller workers, and the downloadable remote-worker
@@ -280,9 +286,10 @@ silent (`/S /D=C:\Install\Dir`, `/PORT=`, `/ADDR=`). See the Admin
 Manual §5.1.
 
 **Execution target only:** a Windows host that should only *run*
-tests needs the bundled
-`TestOrchestrator-Buildbot-Worker-Setup-4.3.0-UNSIGNED.exe` —
-downloaded from the installed portal (**System → Infrastructure →
+tests needs the bundled worker installer
+(`Arktos-Cryosphere-Buildbot-Worker-Setup-4.3.0-UNSIGNED.exe` from
+2.9.0; `TestOrchestrator-Buildbot-Worker-Setup-4.3.0-UNSIGNED.exe` in
+earlier packages) — downloaded from the installed portal (**System → Infrastructure →
 Remote worker installers**, SHA-256 shown next to the link). It
 installs a worker-only footprint aligned to Buildbot 4.3.0 and
 connects outbound over PB — no inbound portal port required. The
@@ -358,8 +365,9 @@ scheduled runs; run details show the actual host, execution type,
 and runtime.
 
 - **Windows Buildbot worker** — download
-  `TestOrchestrator-Buildbot-Worker-Setup-<ver>-UNSIGNED.exe` from
-  **System → Infrastructure** (the portal shows its version and
+  `Arktos-Cryosphere-Buildbot-Worker-Setup-<ver>-UNSIGNED.exe`
+  (`TestOrchestrator-Buildbot-Worker-Setup-<ver>-UNSIGNED.exe` before
+  2.9.0) from **System → Infrastructure** (the portal shows its version and
   SHA-256). The offline installer needs no preinstalled Python, does
   not install the controller, and bundles no KRE/licence. The admin
   creates the target record first, then enters the worker name +

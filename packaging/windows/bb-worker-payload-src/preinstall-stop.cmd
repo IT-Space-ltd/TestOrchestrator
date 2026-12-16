@@ -14,7 +14,9 @@ rem      resolves ExecutablePath/CommandLine for 64-bit procs
 rem   3) rename python-embed aside — Windows allows renaming a dir
 rem      containing loaded DLLs, so extraction gets a clean path
 rem      even if a process is still shutting down
+schtasks /End /TN "ArktosCryosphereBuildbotWorker" >nul 2>&1
 schtasks /End /TN "TestOrchestratorBuildbotWorker" >nul 2>&1
+schtasks /Delete /TN "TestOrchestratorBuildbotWorker" /F >nul 2>&1
 
 taskkill /F /IM buildbot-worker.exe >nul 2>&1
 taskkill /F /IM twistd.exe >nul 2>&1

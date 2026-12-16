@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Assemble the offline release bundle (§13) — explicit inventory.
 
-Produces testorchestrator-<ver>-<platform>.tar.gz from an INCLUSION
+Produces arktos-cryosphere-<ver>-<platform>.tar.gz from an INCLUSION
 policy (never "archive the working directory"): every included path is
 declared and classified, required files are a hard gate, and the build
 emits a packaged-file inventory + dependency manifest + sha256.
@@ -99,12 +99,13 @@ def _excluded(rel: Path) -> bool:
     lname = name.lower()
     if name.endswith(".exe") and ("-setup" in lname
                                  or "setup-" in lname) \
-            and "buildbot-worker" not in lname:
+            and not lname.startswith(
+                "arktos-cryosphere-buildbot-worker-"):
         return True
     if name.endswith((".tar.gz", ".7z.exe")) and \
             "python" not in parts and \
-            not name.startswith(("TestOrchestrator-Buildbot-Sources-",
-                                 "TestOrchestrator-Buildbot-Worker-")):
+            not name.startswith(("Arktos-Cryosphere-Buildbot-Sources-",
+                                 "Arktos-Cryosphere-Buildbot-Worker-")):
         return True
     return False
 
@@ -232,7 +233,7 @@ def main():
     # the service account on a root install (found by the VM install
     # row). Public metadata: ship world-readable.
     Path(_stamp.name).chmod(0o644)
-    name = f"testorchestrator-{meta['version']}-{plat}" \
+    name = f"arktos-cryosphere-{meta['version']}-{plat}" \
         + (f"-frozen-{commit}" if args.frozen else "")
     OUT.mkdir(exist_ok=True)
     bundle = OUT / f"{name}.tar.gz"

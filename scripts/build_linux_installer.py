@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wrap the produced testorchestrator-<ver>-linux-x86_64.tar.gz into a
+"""Wrap the produced arktos-cryosphere-<ver>-linux-x86_64.tar.gz into a
 self-extracting `<ver>-linux-x86_64.run` installer — ONE file the user
 executes; it unpacks its own payload and runs install.sh automatically.
 No external extraction or separate setup step."""
@@ -15,7 +15,7 @@ def build(tarball: Path, out: Path) -> Path:
     # self-extracting stub: appends the tarball, extracts to a private
     # temp dir, invokes install.sh, cleans up on exit.
     stub = '''#!/bin/sh
-# Self-extracting TestOrchestrator installer — single file.
+# Self-extracting Arktos Cryosphere installer — single file.
 # Extracts its embedded payload to a private dir and runs the
 # application's install step automatically. No manual extraction.
 set -eu
@@ -84,7 +84,7 @@ if __name__ == "__main__":
         import json as _json
         ver = _json.loads((REPO / "release" / "release.json")
                           .read_text())["version"]
-        tb = REPO / "dist" / f"testorchestrator-{ver}-linux-x86_64.tar.gz"
+        tb = REPO / "dist" / f"arktos-cryosphere-{ver}-linux-x86_64.tar.gz"
     out = Path(sys.argv[2]) if len(sys.argv) > 2 else (
         tb.with_suffix(".run"))
     p = build(tb, out)

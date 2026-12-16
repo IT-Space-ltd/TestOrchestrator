@@ -211,7 +211,7 @@ def test_nsi_stop_scope_does_not_match_sibling_install_prefix():
 
 # ---------- Linux worker bundle (offline install asset) ----------
 
-LINUX_BUNDLE_RE = (r"TestOrchestrator-Buildbot-Worker-\d+\.\d+\.\d+"
+LINUX_BUNDLE_RE = (r"Arktos-Cryosphere-Buildbot-Worker-\d+\.\d+\.\d+"
                    r"-linux-x86_64\.tar\.gz")
 
 
@@ -254,7 +254,7 @@ def test_linux_worker_bundle_contents_if_built():
     script, the wheel dir, and get-pip."""
     import tarfile
     bundles = sorted((REPO / "packaging" / "windows").glob(
-        "TestOrchestrator-Buildbot-Worker-*-linux-x86_64.tar.gz"))
+        "Arktos-Cryosphere-Buildbot-Worker-*-linux-x86_64.tar.gz"))
     if not bundles:
         pytest.skip("linux worker bundle not staged in this checkout")
     with tarfile.open(bundles[-1]) as t:

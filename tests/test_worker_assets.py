@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parent.parent
-EXE_GLOB = "TestOrchestrator-Buildbot-Worker-Setup-*.exe"
+EXE_GLOB = "Arktos-Cryosphere-Buildbot-Worker-Setup-*.exe"
 
 
 def _load(name: str, rel: str):
@@ -32,7 +32,7 @@ def _load(name: str, rel: str):
 def _worker_exe(dirpath: Path, version: str = "4.3.0",
                 unsigned=True) -> Path:
     suffix = "-UNSIGNED" if unsigned else ""
-    exe = dirpath / ("TestOrchestrator-Buildbot-Worker-Setup-"
+    exe = dirpath / ("Arktos-Cryosphere-Buildbot-Worker-Setup-"
                      f"{version}{suffix}.exe")
     exe.parent.mkdir(parents=True, exist_ok=True)
     exe.write_bytes(b"MZ-fake-worker-installer")
@@ -49,7 +49,7 @@ def _wheels(dirpath: Path, version: str = "4.3.0") -> None:
     # §3(a) corresponding-source archive beside the exe + licence texts
     (dirpath / "packaging" / "windows").mkdir(parents=True, exist_ok=True)
     (dirpath / "packaging" / "windows" /
-     "TestOrchestrator-Buildbot-Sources-4.3.0.tar.gz").write_bytes(b"s")
+     "Arktos-Cryosphere-Buildbot-Sources-4.3.0.tar.gz").write_bytes(b"s")
     # self-contained Linux worker bundle: script + offline wheels
     import io
     import tarfile
@@ -62,7 +62,7 @@ def _wheels(dirpath: Path, version: str = "4.3.0") -> None:
             ti.size = 1
             t.addfile(ti, io.BytesIO(b"x"))
     (dirpath / "packaging" / "windows" /
-     "TestOrchestrator-Buildbot-Worker-4.3.0-linux-x86_64.tar.gz"
+     "Arktos-Cryosphere-Buildbot-Worker-4.3.0-linux-x86_64.tar.gz"
      ).write_bytes(buf.getvalue())
     lic = dirpath / "3rdparty" / "licenses"
     lic.mkdir(parents=True, exist_ok=True)
@@ -91,8 +91,21 @@ class TestInstallWorkerInstallerAsset:
         _worker_exe(repo / "packaging" / "windows", "4.4.0")
         payload = tmp_path / "payload"
         old = _worker_exe(payload / "packaging" / "windows", "4.3.0")
+        legacy_names = (
+            "TestOrchestrator-Buildbot-Worker-Setup-4.2.0-UNSIGNED.exe",
+            "TestOrchestrator-Buildbot-Sources-4.2.0.tar.gz",
+            "TestOrchestrator-Buildbot-Worker-4.2.0-linux-x86_64.tar.gz",
+        )
+        legacy = []
+        for name in legacy_names:
+            path = payload / "packaging" / "windows" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"legacy")
+            legacy.append(path)
         out = self._mod().install_worker_installer_asset(repo, payload)
         assert not old.exists(), "stale worker installer must be removed"
+        assert all(not path.exists() for path in legacy), \
+            "pre-rename worker assets must not survive upgrade beside the new ones"
         assert "4.4.0" in out.name
         assert len(list(out.parent.glob(EXE_GLOB))) == 1
 
@@ -167,9 +180,9 @@ class TestWorkerDownloads:
         assert "attachment" in r.headers["Content-Disposition"]
 
     @pytest.mark.parametrize("name", [
-        "TestOrchestrator-Buildbot-Worker-Setup-4.3.0.exe",
-        "TestOrchestrator-Buildbot-Worker-Setup-4.3.0-UNSIGNED.msi",
-        "../TestOrchestrator-Buildbot-Worker-Setup-4.3.0-UNSIGNED.exe",
+        "Arktos-Cryosphere-Buildbot-Worker-Setup-4.3.0.exe",
+        "Arktos-Cryosphere-Buildbot-Worker-Setup-4.3.0-UNSIGNED.msi",
+        "../Arktos-Cryosphere-Buildbot-Worker-Setup-4.3.0-UNSIGNED.exe",
         "testorchestrator-legacy-worker-4.3.0-setup-UNSIGNED.exe",
         "evil.exe",
     ])
@@ -184,7 +197,7 @@ class TestWorkerDownloads:
         login_as("admin")
         _fabricate_payload(app, monkeypatch, tmp_path)
         assert client.get(self.URL_I.format(
-            "TestOrchestrator-Buildbot-Worker-Setup-8.8.8-UNSIGNED.exe"
+            "Arktos-Cryosphere-Buildbot-Worker-Setup-8.8.8-UNSIGNED.exe"
         )).status_code == 404
 
     def test_admin_only(self, app, client, login_as,

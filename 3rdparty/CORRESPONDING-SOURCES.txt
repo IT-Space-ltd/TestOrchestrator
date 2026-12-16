@@ -1,5 +1,5 @@
 Corresponding sources — third-party components bundled with
-TestOrchestrator 2.8.0
+Arktos Cryosphere 2.9.0
 =================================================================
 
 All components below are shipped as UNMODIFIED upstream builds
@@ -17,7 +17,7 @@ ldap3             2.9.1    LGPL-3.0-only  https://github.com/cannatag/ldap3  (ta
 
 ACCOMPANYING SOURCE: the corresponding source for the components
 above is distributed together with the binaries in the archive
-TestOrchestrator-Buildbot-Sources-<ver>.tar.gz — beside the
+Arktos-Cryosphere-Buildbot-Sources-<ver>.tar.gz — beside the
 controller package, inside the package at packaging/windows/, and
 next to the offline Windows worker installer download in the Admin
 UI. The archive contains the exact upstream sdists plus the build

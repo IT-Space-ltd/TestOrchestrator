@@ -814,18 +814,18 @@ def install_worker_installer_asset(repo: Path, payload: Path) -> Path | None:
     release checklist verifies its presence."""
     src_dir = repo / "packaging" / "windows"
     exes = sorted(src_dir.glob(
-        "TestOrchestrator-Buildbot-Worker-Setup-*.exe"))
+        "Arktos-Cryosphere-Buildbot-Worker-Setup-*.exe"))
     dst_dir = payload / "packaging" / "windows"
     dst_dir.mkdir(parents=True, exist_ok=True)
-    for stale in dst_dir.glob(
-            "TestOrchestrator-Buildbot-Worker-Setup-*.exe"):
-        stale.unlink()
-    for stale in dst_dir.glob(
-            "TestOrchestrator-Buildbot-Sources-*.tar.gz"):
-        stale.unlink()
-    for stale in dst_dir.glob(
+    for pattern in (
+            "Arktos-Cryosphere-Buildbot-Worker-Setup-*.exe",
+            "TestOrchestrator-Buildbot-Worker-Setup-*.exe",
+            "Arktos-Cryosphere-Buildbot-Sources-*.tar.gz",
+            "TestOrchestrator-Buildbot-Sources-*.tar.gz",
+            "Arktos-Cryosphere-Buildbot-Worker-*-linux-x86_64.tar.gz",
             "TestOrchestrator-Buildbot-Worker-*-linux-x86_64.tar.gz"):
-        stale.unlink()
+        for stale in dst_dir.glob(pattern):
+            stale.unlink()
     if not exes:
         print("[install] WARNING: no buildbot-worker installer in the "
               "package — Windows worker download will show the "
@@ -838,12 +838,12 @@ def install_worker_installer_asset(repo: Path, payload: Path) -> Path | None:
     # Admin-UI download serves it from this same directory and the
     # §3(a) pairing is broken (404) if the installer strands it.
     for src in sorted(src_dir.glob(
-            "TestOrchestrator-Buildbot-Sources-*.tar.gz")):
+            "Arktos-Cryosphere-Buildbot-Sources-*.tar.gz")):
         shutil.copy2(src, dst_dir / src.name)
         print(f"[install] corresponding-sources asset: {src.name}")
     # the self-contained Linux worker bundle (script + offline wheels)
     for src in sorted(src_dir.glob(
-            "TestOrchestrator-Buildbot-Worker-*-linux-x86_64.tar.gz")):
+            "Arktos-Cryosphere-Buildbot-Worker-*-linux-x86_64.tar.gz")):
         shutil.copy2(src, dst_dir / src.name)
         print(f"[install] linux worker bundle asset: {src.name}")
     return dst

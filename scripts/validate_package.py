@@ -10,7 +10,7 @@ def _worker_assets(pkg: Path) -> None:
       packaging/windows, version-aligned with the pinned stack
     - the controller-side buildbot wheels dir (GPL-approved builds)."""
     exes = sorted((pkg / "packaging" / "windows").glob(
-        "TestOrchestrator-Buildbot-Worker-Setup-*.exe"))
+        "Arktos-Cryosphere-Buildbot-Worker-Setup-*.exe"))
     assert exes, "buildbot-worker Windows installer missing from package"
     assert len(exes) == 1, f"multiple worker installers: {[e.name for e in exes]}"
     m = re.search(r"Setup-(\d+\.\d+\.\d+)", exes[0].name)
@@ -28,14 +28,14 @@ def _worker_assets(pkg: Path) -> None:
         "paramiko wheel missing (SSH dispatcher dep)"
     # GPLv2 §3(a): corresponding-source archive ships beside the exe
     srcs = sorted((pkg / "packaging" / "windows").glob(
-        "TestOrchestrator-Buildbot-Sources-*.tar.gz"))
+        "Arktos-Cryosphere-Buildbot-Sources-*.tar.gz"))
     assert len(srcs) == 1, \
         f"corresponding-source archive missing/dup: {srcs}"
     # self-contained Linux worker bundle: script + offline wheels must
     # accompany the Windows .exe offer
     import tarfile
     lnx = sorted((pkg / "packaging" / "windows").glob(
-        "TestOrchestrator-Buildbot-Worker-*-linux-x86_64.tar.gz"))
+        "Arktos-Cryosphere-Buildbot-Worker-*-linux-x86_64.tar.gz"))
     assert len(lnx) == 1, f"linux worker bundle missing/dup: {lnx}"
     with tarfile.open(lnx[0]) as t:
         names = set(t.getnames())

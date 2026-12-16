@@ -25,13 +25,13 @@ jobs:
         run: python3 build-scripts/build_linux.py
       - uses: actions/upload-artifact@v4
         with:
-          name: testorchestrator-linux-package
+          name: arktos-cryosphere-linux-package
           path: |
             dist/release/linux/*.tar.gz
             dist/release/linux/*.run
             dist/release/linux/SHA256SUMS.txt
             dist/release/linux/build-manifest.json
-            dist/testorchestrator-*-linux-x86_64.manifest.json
+            dist/arktos-cryosphere-*-linux-x86_64.manifest.json
           retention-days: 14
 
   installer-validate:
@@ -41,14 +41,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: testorchestrator-linux-package
+          name: arktos-cryosphere-linux-package
           path: candidate
       - name: install candidate through install.sh (no licence required)
         run: |
           set -e
-          TB=$(find candidate -name "testorchestrator-*-linux-x86_64.tar.gz" | head -1)
+          TB=$(find candidate -name "arktos-cryosphere-*-linux-x86_64.tar.gz" | head -1)
           mkdir -p /tmp/cand-inst && tar -xzf "$TB" -C /tmp/cand-inst
-          P=$(echo /tmp/cand-inst/testorchestrator-*-linux-x86_64)
+          P=$(echo /tmp/cand-inst/arktos-cryosphere-*-linux-x86_64)
           cd "$P"
           # The application licence is informational only — installation
           # must complete with NO licence code and no key substitution.
@@ -62,16 +62,16 @@ jobs:
           # the bundled Buildbot worker installer + its matching
           # corresponding-source archive must land in the installed
           # payload — the portal serves them locally, never remotely.
-          EXES=$(ls /tmp/ci-payload/packaging/windows/TestOrchestrator-Buildbot-Worker-Setup-*-UNSIGNED.exe 2>/dev/null | wc -l)
+          EXES=$(ls /tmp/ci-payload/packaging/windows/Arktos-Cryosphere-Buildbot-Worker-Setup-*-UNSIGNED.exe 2>/dev/null | wc -l)
           test "$EXES" -eq 1 || {
             echo "expected exactly 1 bundled worker installer, found $EXES"; exit 1; }
-          SRCS=$(ls /tmp/ci-payload/packaging/windows/TestOrchestrator-Buildbot-Sources-*.tar.gz 2>/dev/null | wc -l)
+          SRCS=$(ls /tmp/ci-payload/packaging/windows/Arktos-Cryosphere-Buildbot-Sources-*.tar.gz 2>/dev/null | wc -l)
           test "$SRCS" -eq 1 || {
             echo "expected exactly 1 corresponding-source archive, found $SRCS"; exit 1; }
-          LNX=$(ls /tmp/ci-payload/packaging/windows/TestOrchestrator-Buildbot-Worker-*-linux-x86_64.tar.gz 2>/dev/null | wc -l)
+          LNX=$(ls /tmp/ci-payload/packaging/windows/Arktos-Cryosphere-Buildbot-Worker-*-linux-x86_64.tar.gz 2>/dev/null | wc -l)
           test "$LNX" -eq 1 || {
             echo "expected exactly 1 linux worker bundle, found $LNX"; exit 1; }
-          tar tzf /tmp/ci-payload/packaging/windows/TestOrchestrator-Buildbot-Worker-*-linux-x86_64.tar.gz \
+          tar tzf /tmp/ci-payload/packaging/windows/Arktos-Cryosphere-Buildbot-Worker-*-linux-x86_64.tar.gz \
             | grep -q "install_linux_worker.sh" || { echo "linux bundle lacks install script"; exit 1; }
           echo "PASS installed payload serves worker installer + linux bundle + sources"
       - name: installed payload includes + resolves reporting_labs
@@ -96,7 +96,7 @@ jobs:
       - name: single in-process frontend; install reruns cleanly
         run: |
           set -e
-          cd $(echo /tmp/cand-inst/testorchestrator-*-linux-x86_64)
+          cd $(echo /tmp/cand-inst/arktos-cryosphere-*-linux-x86_64)
           bash install.sh \
             --payload /tmp/ci-payload-ch --data /tmp/ci-data-ch \
             --config /tmp/ci-config-ch \

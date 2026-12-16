@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# TestOrchestrator Buildbot worker — native Linux host install.
+# Arktos Cryosphere Buildbot worker — native Linux host install.
 #
 # Reproducible, offline-capable worker installation: creates a python
 # venv, installs the pinned buildbot-worker, creates the basedir
@@ -87,7 +87,7 @@ fi
 # Dedicated least-privilege account — never reuse root or a login user.
 if ! id "$SVC_USER" >/dev/null 2>&1; then
   useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin \
-      --comment "TestOrchestrator Buildbot worker" "$SVC_USER"
+      --comment "Arktos Cryosphere Buildbot worker" "$SVC_USER"
 fi
 mkdir -p "$HOME_DIR" "$DATA_DIR"
 chown "$SVC_USER":"$SVC_USER" "$DATA_DIR"
@@ -126,7 +126,7 @@ chown -R "$SVC_USER":"$SVC_USER" "$DATA_DIR"
 UNIT=/etc/systemd/system/to-buildbot-worker.service
 cat > "$UNIT" <<EOF
 [Unit]
-Description=TestOrchestrator Buildbot worker ($NAME)
+Description=Arktos Cryosphere Buildbot worker ($NAME)
 After=network-online.target
 Wants=network-online.target
 

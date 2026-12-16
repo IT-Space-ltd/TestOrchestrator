@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TestOrchestrator Buildbot worker bootstrap — runs INSIDE the
+"""Arktos Cryosphere Buildbot worker bootstrap — runs INSIDE the
 installed payload on the Windows host at install time (and on re-run
 for repair). Offline: python-embed carries the interpreter, wheels/
 carries pinned packages; nothing is downloaded.
@@ -154,7 +154,7 @@ def main() -> None:
     print(f"[setup-worker] ok: {args.name} -> {args.master}")
 
 
-TASK_NAME = "TestOrchestratorBuildbotWorker"
+TASK_NAME = "ArktosCryosphereBuildbotWorker"
 
 
 def _register_task(bbw: Path, basedir: Path, account: str) -> None:

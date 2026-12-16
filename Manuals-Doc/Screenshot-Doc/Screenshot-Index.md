@@ -1,4 +1,8 @@
-# Screenshot Index — TestOrchestrator 2.8.0
+# Screenshot Index — Arktos Cryosphere 2.9.0
+
+The capture provenance below is historical: frames made before the 2.9.0
+product rename were captured on TestOrchestrator-branded installations,
+and their original version/revision statements are intentionally retained.
 
 ## 2.8.0 final-build additions
 

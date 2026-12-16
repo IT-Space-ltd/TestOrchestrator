@@ -28,6 +28,27 @@
   internal `testorchestrator.db` filename is kept to avoid moving the live
   database outside the already-migrated instance directory and to preserve
   downgrade/recovery tooling.
+- **Product rename tier 3 — installers, packaging, and documentation.**
+  Release artifacts and installer identities carry the Arktos Cryosphere
+  name: `arktos-cryosphere-<ver>-linux-x86_64.tar.gz`/`.run`,
+  `arktos-cryosphere-<ver>-windows-amd64-setup-UNSIGNED.exe`,
+  `Arktos-Cryosphere-Buildbot-Worker-Setup-<ver>-UNSIGNED.exe`,
+  `Arktos-Cryosphere-Buildbot-Worker-<ver>-linux-x86_64.tar.gz` and
+  `Arktos-Cryosphere-Buildbot-Sources-<ver>.tar.gz`. The Windows installers
+  use `Arktos Cryosphere` install and `%ProgramData%` directories, register
+  `ArktosCryosphere*` uninstall keys, shortcuts and firewall rules, and
+  upgrades clear the legacy `TestOrchestrator` shortcuts, registry keys,
+  scheduled tasks and payload directories. The Python package, licence
+  identity, database filename, `TO_*` environment variables and git
+  evidence-export roots intentionally remain unchanged. README, the
+  build/packaging documentation and the user/administrator manuals now use
+  the new artifact, service and path names; dated acceptance records keep
+  their historical names. Release-time rebuild requirement: the 2.9.0
+  packages must be produced end-to-end with the updated pipelines
+  (`build-scripts/build_linux.py`, `build-scripts/build_windows.py`) so the
+  restaged payloads inside the installers carry the renamed worker setup —
+  the NSIS scripts were compile-verified but no full package rebuild was
+  run in the development environment.
 - **Test Management module — the major feature of 2.9.0.** Manual and
   hybrid test management as a second product module with its own workspace,
   switching through a persistent workspace switch:

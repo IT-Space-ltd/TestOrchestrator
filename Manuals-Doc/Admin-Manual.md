@@ -1,6 +1,6 @@
-# TestOrchestrator 2.9.0 — Administrator Manual
+# Arktos Cryosphere 2.9.0 — Administrator Manual
 
-Applies to **TestOrchestrator 2.9.0**. Earlier 2.7.0/2.8.0 upgrade examples
+Applies to **Arktos Cryosphere 2.9.0**. Earlier 2.7.0/2.8.0 upgrade examples
 are retained only where they describe a historical upgrade path.
 
 **How to read the validation markers** — every procedure carries one:
@@ -14,6 +14,16 @@ are retained only where they describe a historical upgrade path.
 Screenshots for new 2.8.0 operations were captured from the verified final
 2.8.0 installation. Older frames are retained only where the visible workflow
 is unchanged; the index lists frame provenance.
+
+> **2.9.0 package-rename evidence boundary.** Releases through 2.8.x were
+> built under the historical `testorchestrator`/`TestOrchestrator` artifact
+> names; 2.9.0 is the first release using the Arktos artifact, installer,
+> service and path names. Older **[verified]** markers remain evidence for
+> the underlying installer procedure, but they were not executions of the
+> renamed 2.9.0 packages. The rename itself is source-, regression- and
+> NSIS-compile-verified in this branch; the rebuilt 2.9.0 packages must
+> repeat the applicable install/upgrade acceptance rows before packaged
+> platform verification is claimed for them.
 
 ---
 
@@ -70,7 +80,7 @@ flowchart LR
 
     subgraph HOST["Portal host (single machine, systemd)"]
         direction TB
-        subgraph APPUNIT["app unit (testorchestrator-web)"]
+        subgraph APPUNIT["app unit (arktos-cryosphere-web)"]
             CHR["Cheroot HTTPS :443<br/>+ optional :8080 redirect<br/>(in-process)"]
             APP["Flask + Waitress :18080<br/>Python 3.12 payload + offline venv"]
             RLAB["reporting_labs<br/>vendored package (MIT)"]
@@ -156,11 +166,11 @@ installer) creates three trees plus service definitions:
 | Location | What lives there — example |
 |---|---|
 | **Payload** (`--payload`, default under the install root) | The replaceable program files: application source (`testorchestrator/`, `wsgi.py`), `3rdparty/` (`python-runtime`, `python-wheels` including Buildbot wheels, `git`, `reporting_labs`), the offline-built app `venv/`, `requirements.txt`, and licences. Example: this is the tree an upgrade may replace. |
-| **Config** (`--config`) | The files that tell services how to start: `web.env` (settings, not secrets), Buildbot master/worker config, `secrets.json` (0600), and the systemd unit files (`testorchestrator-web`, `-worker`, `-buildbot-master`, `-buildbot-local`, `-buildbot-ssh`). Example: edit `web.env` only when the manual tells you to. |
+| **Config** (`--config`) | The files that tell services how to start: `web.env` (settings, not secrets), Buildbot master/worker config, `secrets.json` (0600), and the systemd unit files (`arktos-cryosphere-web`, `-worker`, `-buildbot-master`, `-buildbot-local`, `-buildbot-ssh`). Example: edit `web.env` only when the manual tells you to. |
 | **Data** (`--data`) | The state you must back up: SQLite instance DB, Buildbot runtime state, per-execution `evidence/`, `certs/`, `logs/`, and per-run `workspaces/`. Example: if you restore only the payload, your history and credentials are still missing. |
 
-Services: `testorchestrator-web` (Waitress :18080 loopback),
-`testorchestrator-buildbot-master` (REST + PB), `testorchestrator-buildbot-local`/`...-ssh` (controller workers), `testorchestrator-worker` (dispatch worker
+Services: `arktos-cryosphere-web` (Waitress :18080 loopback),
+`arktos-cryosphere-buildbot-master` (REST + PB), `arktos-cryosphere-buildbot-local`/`...-ssh` (controller workers), `arktos-cryosphere-worker` (dispatch worker
 launcher). On a host without systemd, `--no-service-start` stages the
 units only — start the processes manually with the same config files.
 
@@ -183,7 +193,7 @@ flowchart LR
     subgraph PH["Portal host"]
         direction TB
         CHR["Cheroot (in-process)<br/>TLS :443 / HTTP :8080 redirect"]
-        APP["TestOrchestrator app<br/>Waitress + Flask :18080<br/>owns schedules, run IDs,<br/>status, reports, evidence"]
+        APP["Arktos Cryosphere app<br/>Waitress + Flask :18080<br/>owns schedules, run IDs,<br/>status, reports, evidence"]
         DB[("SQLite database<br/>data/testorchestrator.db")]
         BBM["buildbot master<br/>REST :8010 loopback only<br/>PB :9989"]
         BBL["to-local worker"]
@@ -271,7 +281,7 @@ back to the master (⑬); the `to-ssh-dispatcher` instead runs jobs on
 agentless hosts over SSH and collects over SFTP (⑭). ⑮–⑯ the app
 polls/reconciles the buildrequest, downloads artifacts, normalizes
 JUnit into case rows, and stores `evidence/` + execution rows —
-TestOrchestrator stays authoritative for run state. **Cancellation**
+Arktos Cryosphere stays authoritative for run state. **Cancellation**
 flows the reverse path: the app cancels the buildrequest (queued or
 running); SSH targets are reported `CANCELED` only after the remote
 process tree is confirmed dead. reportingLabs renders the report
@@ -311,13 +321,13 @@ them. Evidence that never reached the repository cannot be recreated
 ### 2.2 Windows
 
 - Windows amd64 can host the **controller itself** —
-  `testorchestrator-2.7.0-windows-amd64-setup-UNSIGNED.exe` installs
+  `arktos-cryosphere-2.9.0-windows-amd64-setup-UNSIGNED.exe` installs
   the same Cheroot portal, embedded Python, and Buildbot 4.3.0 stack
   (master + `to-local` + `to-ssh-dispatcher`) as the Linux packages,
   lifecycle-managed via Scheduled Tasks under
-  `%ProgramData%\TestOrchestrator` (§5).
+  `%ProgramData%\Arktos Cryosphere` (§5).
 - Windows amd64 **execution hosts** install only the bundled Buildbot
-  worker — `TestOrchestrator-Buildbot-Worker-Setup-4.3.0-UNSIGNED.exe`
+  worker — `Arktos-Cryosphere-Buildbot-Worker-Setup-4.3.0-UNSIGNED.exe`
   — downloaded from the installed portal (§6.1).
 - **[verified]** The Windows **controller** installer has been run
   interactively on a real Windows host — install, Scheduled Tasks,
@@ -329,19 +339,19 @@ them. Evidence that never reached the repository cannot be recreated
 
 ## 3. Package selection and verification
 
-Download from the GitHub release `2.7.0`:
+Download from the GitHub release `2.9.0`:
 
 | Asset | What you use it for — example |
 |---|---|
-| `testorchestrator-2.7.0-linux-x86_64.tar.gz` | The normal Linux installer package. Example: extract it, then run `install.sh`. |
-| `testorchestrator-2.7.0-linux-x86_64.run` | The same Linux payload in one self-extracting file. Example: use it when you want one executable download. |
-| `testorchestrator-2.7.0-windows-amd64-setup-UNSIGNED.exe` | The Windows controller installer (§5.1). Example: run it on a Windows Server that hosts the portal. |
-| `TestOrchestrator-Buildbot-Sources-4.3.0.tar.gz` | The corresponding source code for the bundled GPL components. Keep it with the release for license compliance. |
+| `arktos-cryosphere-2.9.0-linux-x86_64.tar.gz` | The normal Linux installer package. Example: extract it, then run `install.sh`. |
+| `arktos-cryosphere-2.9.0-linux-x86_64.run` | The same Linux payload in one self-extracting file. Example: use it when you want one executable download. |
+| `arktos-cryosphere-2.9.0-windows-amd64-setup-UNSIGNED.exe` | The Windows controller installer (§5.1). Example: run it on a Windows Server that hosts the portal. |
+| `Arktos-Cryosphere-Buildbot-Sources-4.3.0.tar.gz` | The corresponding source code for the bundled GPL components. Keep it with the release for license compliance. |
 | `SHA256SUMS.txt` | The checksum list. Example: `sha256sum -c SHA256SUMS.txt --ignore-missing` proves the download was not corrupted or swapped. It also covers the bundled worker `.exe`. |
 | `build-manifest.json` | The build receipt: source commit, dirty flag, tool versions. Example: use it to prove exactly which commit produced the package. |
 
 The Windows Buildbot worker installer
-(`TestOrchestrator-Buildbot-Worker-Setup-4.3.0-UNSIGNED.exe`) is
+(`Arktos-Cryosphere-Buildbot-Worker-Setup-4.3.0-UNSIGNED.exe`) is
 **bundled inside the packages** at `packaging/windows/…` and is
 served by the portal as a download (§6.1), next to the matching
 corresponding-source archive. It is not published as a standalone
@@ -350,10 +360,10 @@ release asset.
 Verify before installing **[verified]**:
 
 ```bash
-curl -LO https://github.com/IT-Space-ltd/TestOrchestrator/releases/download/2.7.0/SHA256SUMS.txt
-curl -LO https://github.com/IT-Space-ltd/TestOrchestrator/releases/download/2.7.0/testorchestrator-2.7.0-linux-x86_64.tar.gz
+curl -LO https://github.com/IT-Space-ltd/TestOrchestrator/releases/download/2.9.0/SHA256SUMS.txt
+curl -LO https://github.com/IT-Space-ltd/TestOrchestrator/releases/download/2.9.0/arktos-cryosphere-2.9.0-linux-x86_64.tar.gz
 sha256sum -c SHA256SUMS.txt --ignore-missing
-# testorchestrator-2.7.0-linux-x86_64.tar.gz: OK
+# arktos-cryosphere-2.9.0-linux-x86_64.tar.gz: OK
 ```
 
 The manifest pins the exact source commit and the bundled Buildbot
@@ -364,7 +374,7 @@ version (`4.3.0`).
 ### 4.1 Requirements
 
 - No licence is required to install or run the application — the
-  TestOrchestrator application licence is **informational only**
+  Arktos Cryosphere application licence is **informational only**
   (§12.4). If you were issued a code (`TO1.…`) and want it recorded,
   pass it via the `TO_LICENCE_CODE` environment variable (never
   logged); it is validated and stored for status display, but a
@@ -377,23 +387,23 @@ tarball and check it before anything runs:
 
 ```bash
 sha256sum -c SHA256SUMS.txt
-# testorchestrator-2.7.0-linux-x86_64.tar.gz: OK
+# arktos-cryosphere-2.9.0-linux-x86_64.tar.gz: OK
 ```
 
 **Step 2 — extract and run the installer:**
 
 ```bash
-tar -xzf testorchestrator-2.7.0-linux-x86_64.tar.gz
-cd testorchestrator-2.7.0-linux-x86_64
+tar -xzf arktos-cryosphere-2.9.0-linux-x86_64.tar.gz
+cd arktos-cryosphere-2.9.0-linux-x86_64
 
 # interactive — licence prompt is optional (Enter skips it)
 sudo bash install.sh
 
 # or unattended, explicit directories, units staged but not started:
 bash install.sh \
-    --payload /opt/testorchestrator \
-    --data /var/lib/testorchestrator \
-    --config /etc/testorchestrator \
+    --payload /opt/arktos-cryosphere \
+    --data /var/lib/arktos-cryosphere \
+    --config /etc/arktos-cryosphere \
     --https-port 443 --http-port 8080 \
     --no-service-start --yes
 ```
@@ -460,7 +470,7 @@ What the installer does, in order **[verified — every step observed]**:
    so the coordinator credential matches what the portal stores; if
    unset, a random token is generated and the installer warns — store
    that token in the portal under **Administration → Settings → Credentials** afterwards.
-5. Stages systemd units (`testorchestrator-web`, `-worker`,
+5. Stages systemd units (`arktos-cryosphere-web`, `-worker`,
    `-buildbot-master`, `-buildbot-local`, `-buildbot-ssh`) under the
    config dir. With root +
    systemd and no `--no-service-start`, they are enabled and started;
@@ -478,7 +488,7 @@ documentation install; a production run uses `/opt`,
 
 ### 4.3 The `.run` self-extracting package
 
-`testorchestrator-…-.run` wraps the same tarball; it extracts and
+`arktos-cryosphere-<version>-linux-x86_64.run` wraps the same tarball; it extracts and
 invokes the installer with the same options. Verify its checksum the
 same way, then run it with `bash <file>.run` (or make it executable).
 The payload it produces is byte-identical to the tarball's.
@@ -489,11 +499,11 @@ With staged units enabled the flow is automatic. For a manual/
 non-systemd start (what a dev or doc install uses):
 
 ```bash
-export TO_INSTANCE_DIR=/var/lib/testorchestrator
+export TO_INSTANCE_DIR=/var/lib/arktos-cryosphere
 export TO_SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
-/opt/testorchestrator/venv/bin/python -m testorchestrator db-upgrade   # apply schema migrations
-/opt/testorchestrator/venv/bin/flask set-admin-password '<strong-password≥12>'   # headless bootstrap
-/opt/testorchestrator/venv/bin/waitress-serve --listen=127.0.0.1:18080 --threads=8 wsgi:app
+/opt/arktos-cryosphere/venv/bin/python -m testorchestrator db-upgrade   # apply schema migrations
+/opt/arktos-cryosphere/venv/bin/flask set-admin-password '<strong-password≥12>'   # headless bootstrap
+/opt/arktos-cryosphere/venv/bin/waitress-serve --listen=127.0.0.1:18080 --threads=8 wsgi:app
 ```
 
 - On a fresh install the first request lazily creates the bootstrap
@@ -516,9 +526,9 @@ available, and the Health & services page.
 
 | Path (default / this doc install) | What lives there — example |
 |---|---|
-| `--payload` `/opt/testorchestrator` | The replaceable program: code, bundled runtime/wheels, `release/` (version, pubkey), and `venv/`. Example: an upgrade can replace this tree without touching your history. |
-| `--data` `/var/lib/testorchestrator` | The state you must not lose: `testorchestrator.db`, `certs/`, `licence.json`, `bindings/` worktrees, `imported-evidence/`, `import-staging/`, `remote-runs/`, and Buildbot runtime state. **Back this up.** |
-| `--config` `/etc/testorchestrator` | The service wiring: `web.env`, Buildbot `master.cfg` and `secrets.json`, plus staged systemd units. Example: change a port in `web.env`, then restart the service. |
+| `--payload` `/opt/arktos-cryosphere` | The replaceable program: code, bundled runtime/wheels, `release/` (version, pubkey), and `venv/`. Example: an upgrade can replace this tree without touching your history. |
+| `--data` `/var/lib/arktos-cryosphere` | The state you must not lose: `testorchestrator.db`, `certs/`, `licence.json`, `bindings/` worktrees, `imported-evidence/`, `import-staging/`, `remote-runs/`, and Buildbot runtime state. **Back this up.** |
+| `--config` `/etc/arktos-cryosphere` | The service wiring: `web.env`, Buildbot `master.cfg` and `secrets.json`, plus staged systemd units. Example: change a port in `web.env`, then restart the service. |
 | `data/buildbot` vs `config/buildbot` | `data/buildbot` is what happened at runtime; `config/buildbot` is how the workers are meant to start, including credentials. |
 
 `TO_INSTANCE_DIR` points the app at the data dir; `TO_DATABASE_URI`,
@@ -546,14 +556,14 @@ public URL before enabling external access.
 ### 4.7 Service management and logs
 
 ```bash
-systemctl enable --now testorchestrator-web testorchestrator-worker \
-    testorchestrator-buildbot-master \
-    testorchestrator-buildbot-local testorchestrator-buildbot-ssh
-journalctl -u testorchestrator-web -u testorchestrator-worker \
-    -u testorchestrator-buildbot-master -f
+systemctl enable --now arktos-cryosphere-web arktos-cryosphere-worker \
+    arktos-cryosphere-buildbot-master \
+    arktos-cryosphere-buildbot-local arktos-cryosphere-buildbot-ssh
+journalctl -u arktos-cryosphere-web -u arktos-cryosphere-worker \
+    -u arktos-cryosphere-buildbot-master -f
 ```
 
-- `testorchestrator-worker` runs the dispatch loop
+- `arktos-cryosphere-worker` runs the dispatch loop
   (`flask worker`); without it, queued executions never dispatch.
 - In-app observability: **Administration → Settings → Health & services** (per-service
   status), **Administration → Operational Logs** (application log, export,
@@ -567,7 +577,7 @@ journalctl -u testorchestrator-web -u testorchestrator-worker \
 
 Stops to take, in order:
 
-1. `systemctl disable --now testorchestrator-web …` (all five units: web, worker, buildbot master, buildbot local, buildbot ssh),
+1. `systemctl disable --now arktos-cryosphere-web …` (all five units: web, worker, buildbot master, buildbot local, buildbot ssh),
    remove the unit files; stop any manually started
    coordinator/worker processes.
 2. Remove the **payload** directory — that removes the application
@@ -583,7 +593,7 @@ explicit separate step.
 ### 4.9 HTTPS frontend — Cheroot
 
 Since 2.5.1 the HTTPS frontend is **Cheroot, served in-process** by the
-`testorchestrator-web` unit — there is no separate web-tier binary or
+`arktos-cryosphere-web` unit — there is no separate web-tier binary or
 unit. **Administration → Settings → Network & certificates** manages the certificate,
 private key, HTTPS listener port, and the optional HTTP→HTTPS redirect
 listener:
@@ -607,23 +617,23 @@ across the failed apply.
 
 Procedure:
 
-1. Download `testorchestrator-2.7.0-windows-amd64-setup-UNSIGNED.exe`
+1. Download `arktos-cryosphere-2.9.0-windows-amd64-setup-UNSIGNED.exe`
    and verify it against `SHA256SUMS.txt` (`certutil -hashfile <file>
    SHA256` on the Windows host). The installer is **unsigned** —
    SmartScreen will warn; the checksum is the trust anchor.
 2. Run it elevated — interactive wizard, or silent:
-   `setup.exe /S /D=C:\TestOrchestrator /PORT=8443 /ADDR=<fqdn>`.
+   `setup.exe /S /D=C:\ArktosCryosphere /PORT=8443 /ADDR=<fqdn>`.
 3. The installer stages the payload, provisions Buildbot (master +
    `to-local` + `to-ssh-dispatcher`), creates the five Scheduled
    Tasks, generates `testorchestrator.env` (secrets preserved on
    rerun), and trusts the per-install CA in the machine Root store.
 4. Browse `https://<host>:<port>/` and sign in `Admin`/`Admin` — the
    forced password-change flow is identical to Linux (§4.2 steps 3–8).
-   The installer also places a **TestOrchestrator** shortcut on the
+   The installer also places an **Arktos Cryosphere** shortcut on the
    public desktop (opens the portal in the default browser) and
    offers a finish-page option to launch it directly.
 
-`testorchestrator-2.7.0-windows-amd64-setup-UNSIGNED.exe` installs the
+`arktos-cryosphere-2.9.0-windows-amd64-setup-UNSIGNED.exe` installs the
 complete controller on a Windows amd64 host — the same product the
 Linux packages install:
 
@@ -634,16 +644,16 @@ Linux packages install:
   paramiko. The bundled remote-worker installer and its matching
   corresponding-source archive ship inside the payload for Admin-UI
   download.
-- **State:** `%ProgramData%\TestOrchestrator` — `instance\`
+- **State:** `%ProgramData%\Arktos Cryosphere` — `instance\`
   (database/workspace), `buildbot\` (master + worker basedirs,
   `secrets.json`, `targets.json`), `certs\` (per-install CA + leaf),
   `logs\`, `home\`. These directories are ACL-restricted to
   SYSTEM + Administrators. Uninstall retains them by default;
   `/PURGEDATA=1` (or the interactive prompt) removes them.
 - **Lifecycle:** five Scheduled Tasks running as SYSTEM and starting
-  at boot — `TestOrchestratorWeb`, `TestOrchestratorWorker`,
-  `TestOrchestratorBuildbotMaster`, `TestOrchestratorBuildbotLocal`,
-  `TestOrchestratorBuildbotSSH`. `stop_to.cmd` beside the data dir is
+  at boot — `ArktosCryosphereWeb`, `ArktosCryosphereWorker`,
+  `ArktosCryosphereBuildbotMaster`, `ArktosCryosphereBuildbotLocal`,
+  `ArktosCryosphereBuildbotSSH`. `stop_to.cmd` beside the data dir is
   the supported stop (it reaps orphaned children, which `schtasks
   /End` alone does not).
 - **Ports:** HTTPS `:8443` (`/PORT=` overrides at install),
@@ -655,7 +665,7 @@ Linux packages install:
   If that step fails the installer writes
   `CERT-TRUST-NOT-INSTALLED.txt` with the manual `certutil` command —
   the application runs normally either way.
-- **Config:** `%ProgramData%\TestOrchestrator\testorchestrator.env`
+- **Config:** `%ProgramData%\Arktos Cryosphere\testorchestrator.env`
   carries the generated `TO_*` wiring (paths, ports, Buildbot
   endpoints); `TO_SECRET_KEY`/`TO_INSTALL_ID` are generated once and
   preserved on reinstall.
@@ -677,7 +687,7 @@ all pass (owner-run).
 A Windows host can instead join an existing installation as an
 execution target only — no controller needed on it:
 
-- The bundled `TestOrchestrator-Buildbot-Worker-Setup-
+- The bundled `Arktos-Cryosphere-Buildbot-Worker-Setup-
   <ver>-UNSIGNED.exe` installs the Buildbot worker on a Windows amd64
   host: offline, self-contained (embedded Python + dependencies), no
   preinstalled Python and no KRE/licence required.
@@ -700,7 +710,7 @@ remove without controller files, commands, or restarts. Three types:
 |---|---|---|
 | `local` | The worker built into the controller itself (`to-local`). | On the portal host — useful for small or trusted jobs. |
 | `buildbot-worker` | A Windows or Linux machine with the worker installer on it. It connects outward to the controller over PB. | On that remote machine — for example the Windows QA PC in the test lab. |
-| `ssh` | A host the controller reaches over SSH/SFTP. No TestOrchestrator worker is installed there. | On the SSH host — for example a Linux machine that already has KRE installed. |
+| `ssh` | A host the controller reaches over SSH/SFTP. No Arktos Cryosphere worker is installed there. | On the SSH host — for example a Linux machine that already has KRE installed. |
 
 Remote workers dial **outbound** to the controller's Buildbot PB
 listener — nothing needs to be reachable *inbound* on the worker
@@ -724,7 +734,7 @@ running work to another target — pinned runs fail visibly.
 
 1. In **Administration → Settings → Workers & runtimes**, click **Download Windows worker
    installer** — the portal serves the exact bundled
-   `TestOrchestrator-Buildbot-Worker-Setup-<ver>-UNSIGNED.exe` and
+   `Arktos-Cryosphere-Buildbot-Worker-Setup-<ver>-UNSIGNED.exe` and
    shows its version and SHA-256; verify the checksum after download.
    (The installer is **unsigned** — Windows SmartScreen will warn.)
 2. **Add target** → type *Windows Buildbot worker*. The portal shows the
@@ -735,13 +745,13 @@ running work to another target — pinned runs fail visibly.
    KRE/licence). Its configuration page asks for three values:
    - **Controller Buildbot PB endpoint** — the hostname or IP of the
      controller machine plus port `9989` (e.g.
-     `testorchestrator.local:9989`). This is *not* the `https://`
+     `arktos-cryosphere.local:9989`). This is *not* the `https://`
      portal URL — the worker dials outbound to the Buildbot master's
      PB listener, not to the web portal.
    - **Worker name** and **one-time password** — the pair generated
      by step 2.
    The installer registers a Scheduled Task
-   (`TestOrchestratorBuildbotWorker`), starts it immediately, and
+   (`ArktosCryosphereBuildbotWorker`), starts it immediately, and
    adds a Startup-folder shortcut that shows a notification-area
    (tray) icon at user logon — right-click offers **Start** /
    **Stop** / **Quit** (Quit only closes the icon; the worker keeps
@@ -756,7 +766,7 @@ running work to another target — pinned runs fail visibly.
 4. The target shows `Awaiting registration` until the worker connects
    over PB :9989, then lists discovered runners/runtimes. Install
    output is logged to
-   `%ProgramData%\TestOrchestrator\buildbot-worker\setup-worker.log`.
+   `%ProgramData%\Arktos Cryosphere\buildbot-worker\setup-worker.log`.
 5. Reinstall over an existing install preserves worker identity (no
    duplicate target); uninstall removes the Scheduled Task, the tray
    autostart shortcut, and does not touch KRE or unrelated files.
@@ -768,7 +778,7 @@ running work to another target — pinned runs fail visibly.
 
 ### 6.2 Native Linux Buildbot worker
 
-1. Fetch `TestOrchestrator-Buildbot-Worker-<ver>-linux-x86_64.tar.gz`
+1. Fetch `Arktos-Cryosphere-Buildbot-Worker-<ver>-linux-x86_64.tar.gz`
    from **Administration → Settings → Workers & runtimes → Remote worker installers** (the
    same row block as the Windows `.exe`, shown with its SHA-256 —
    verify before running). The bundle is fully offline:
@@ -994,7 +1004,7 @@ step-by-step.
 
 ### 6.9 KRE licensing
 
-**Who does what.** TestOrchestrator does not license, activate or
+**Who does what.** Arktos Cryosphere does not license, activate or
 validate KRE. Katalon does that, and the licence belongs to your
 Katalon organization account. The adapter is *connect-only*: it
 registers an existing KRE installation and invokes it — it never
@@ -1010,7 +1020,7 @@ on port 443 to Katalon.
 [Katalon Runtime Engine](https://katalon.com/katalon-runtime-engine) ·
 [KRE won't activate with my API key (forum)](https://forum.katalon.com/t/katalon-runtime-engine-kre-wont-activate-with-my-api-key/195385)
 
-**TestOrchestrator's side.**
+**Arktos Cryosphere's side.**
 
 - **Supported setup (all topologies):** store the KRE API key as a
   `runtime`-kind secret under **Administration → Settings → Credentials**, then select it as
@@ -1069,7 +1079,7 @@ on port 443 to Katalon.
   are `infrastructure`; KRE project/suite complaints ("Test suite
   '…' not found", "cannot find project") are `config`; timeouts and
   kills are `infrastructure`. The run reports as a normal **failure**
-  with that kind recorded. TestOrchestrator shows it; it does not
+  with that kind recorded. Arktos Cryosphere shows it; it does not
   retry around it and cannot repair the Katalon side.
 
 **Licensing modes (2.7.0).** A KRE runtime now declares a
@@ -1103,7 +1113,7 @@ on port 443 to Katalon.
 - **Katalon organization ID** is optional for online/private mode and
   required when the licence is assigned to a specific Katalon
   organization. Enter the numeric organization ID in the runtime;
-  TestOrchestrator emits it as `-orgID=<id>`. It is configuration,
+  Arktos Cryosphere emits it as `-orgID=<id>`. It is configuration,
   not a secret.
 - **No hybrid execution mode:** a runtime uses exactly one
   mechanism; hybrid *deployments* run online- and
@@ -1113,8 +1123,8 @@ on port 443 to Katalon.
   Katalon Runtime Engine … license available") classifies
   `license`. Design detail: `docs/kre-licensing-modes.md`.
 
-**Separate from TestOrchestrator's own licence.** The
-TestOrchestrator licence is an offline Ed25519-signed code checked
+**Separate from Arktos Cryosphere's own licence.** The
+Arktos Cryosphere licence is an offline Ed25519-signed code checked
 against `release/licence_pubkey.pem` (§12.4) — informational only,
 and unrelated to the Katalon licence.
 
@@ -1174,7 +1184,7 @@ Recommended host hygiene on every runner:
 activation, check the KRE log, then the key, then the network
 (outbound 443 / proxy), then the organization ID — then whether
 another machine is consuming the same licence's session.
-TestOrchestrator cannot repair a revoked or expired key, a blocked
+Arktos Cryosphere cannot repair a revoked or expired key, a blocked
 network, or a licence in use elsewhere.
 
 
@@ -1276,7 +1286,7 @@ tokens for `agent`-mode connections.
 
 - The installer writes `credentials`, `server.yaml`, `licence.json`,
   `secret.key`, and certs with owner-only modes (0600/0700 dirs) —
-  keep them that way; the units run as a dedicated `testorchestrator`
+  keep them that way; the units run as a dedicated `arktos-cryosphere`
   user with `ProtectSystem=strict` and explicit `ReadWritePaths`.
 - TLS terminates in Cheroot using certs under `data/certs` (or
   `TO_CERT_DIR`); **Administration → Settings → Network & certificates** can generate or
@@ -1347,7 +1357,7 @@ visibility updates immediately.
 
 > **Invoking toctl on a packaged install:** no `toctl` binary is on
 > PATH. Run it as a module with the installed venv interpreter:
-> `sudo PYTHONPATH=/opt/testorchestrator /opt/testorchestrator/venv/bin/python -m testorchestrator.cli backup --to <dir>`
+> `sudo PYTHONPATH=/opt/arktos-cryosphere /opt/arktos-cryosphere/venv/bin/python -m testorchestrator.cli backup --to <dir>`
 > (substitute `recover`, etc.). **SQLite/WAL caution:** since 2.8.0, ``recover`` automatically deletes
 ``-wal``/``-shm`` siblings of any database it restores when the archive
 itself does not carry them — foreign write-ahead logs from a different
@@ -1498,6 +1508,48 @@ message names what changed.
 > - Starting services before old processes are gone (step 3): two
 >   generations sharing one queue corrupts run state.
 
+### 8.5 Upgrade across the 2.9.0 operational rename **[code/CI]**
+
+The 2.9.0 installer renames the operating-system identity while keeping
+the stable data interfaces described in §14 (`TO_*` variables and
+`testorchestrator.db`). Take the normal pre-upgrade backup first (§8.1).
+The renamed-package behavior is:
+
+- **Linux:** the installer stops active current and legacy units before
+  writing. Canonical default directories move from
+  `/opt/testorchestrator`, `/var/lib/testorchestrator` and
+  `/etc/testorchestrator` to `/opt/arktos-cryosphere`,
+  `/var/lib/arktos-cryosphere` and `/etc/arktos-cryosphere`;
+  compatibility symlinks remain at the old paths. If both old and new
+  real directories exist, the installer refuses the ambiguous migration
+  instead of choosing data to discard. Custom layouts are preserved as
+  operator-owned and are not moved automatically. Legacy system unit
+  files are unregistered and the five `arktos-cryosphere-*.service`
+  units are staged.
+- **Windows controller:** when no renamed `%ProgramData%\Arktos
+  Cryosphere` tree exists, the installer moves the legacy
+  `%ProgramData%\TestOrchestrator` tree there, ends and deletes the
+  `TestOrchestrator*` Scheduled Tasks, registers the
+  `ArktosCryosphere*` replacements, replaces firewall rule and desktop
+  shortcut names, and removes the legacy uninstall-registry entry after
+  writing the `ArktosCryosphere` entry. If both data trees exist, the
+  renamed tree is authoritative and the legacy tree is left for operator
+  review.
+- **Windows remote worker:** the worker installer likewise moves the
+  canonical legacy worker state only when the renamed worker state does
+  not exist, registers `ArktosCryosphereBuildbotWorker`, and removes
+  legacy task, shortcut and uninstall registrations.
+
+After either upgrade, verify the new units/tasks, portal sign-in,
+execution history, worker connectivity and one non-destructive probe
+before declaring the migration complete. Retire legacy compatibility
+symlinks, the obsolete Linux account, or leftover ambiguous legacy trees
+only after the operator confirms nothing outside the installer still
+references them. This row is source/CI evidence: no live root-systemd
+Linux host or real Windows host migration rehearsal has been executed
+for the renamed 2.9.0 installers in the development environment, so the
+release acceptance pass must repeat it on the rebuilt packages.
+
 ## 9. Evidence and storage maintenance
 
 ### 9.1 Ownership
@@ -1543,9 +1595,9 @@ interrupted sessions is reaped on the next preview.
 ### 9.5 `toctl evidence-prune` **[verified]**
 
 ```bash
-TO_INSTANCE_DIR=/var/lib/testorchestrator \
-  /opt/testorchestrator/venv/bin/python -m testorchestrator evidence-prune          # dry run (default)
-  /opt/testorchestrator/venv/bin/python -m testorchestrator evidence-prune --apply  # delete
+TO_INSTANCE_DIR=/var/lib/arktos-cryosphere \
+  /opt/arktos-cryosphere/venv/bin/python -m testorchestrator evidence-prune          # dry run (default)
+  /opt/arktos-cryosphere/venv/bin/python -m testorchestrator evidence-prune --apply  # delete
 ```
 
 Output is JSON: `{"dry_run": …, "orphans": [...], "removed": [...]}`.
@@ -1633,8 +1685,8 @@ Offline checklist, in order:
 ### 10A.4 Service status on Linux
 
 ```bash
-systemctl status testorchestrator-web testorchestrator-worker \
-    testorchestrator-buildbot-master testorchestrator-buildbot-local
+systemctl status arktos-cryosphere-web arktos-cryosphere-worker \
+    arktos-cryosphere-buildbot-master arktos-cryosphere-buildbot-local
 ```
 
 ![Terminal showing all four services active and green](shots/ad-status-systemd-ok.png)
@@ -1644,17 +1696,17 @@ Healthy: all four `active (running)`. If one is `inactive` or
 
 ### 10A.5 Service status on Windows
 
-On Windows, TestOrchestrator runs through **Scheduled Tasks**. Open
+On Windows, Arktos Cryosphere runs through **Scheduled Tasks**. Open
 **Task Scheduler** (type `taskschd.msc` in Start) and look in **Task
-Scheduler Library**. The task names start with `TestOrchestrator`.
+Scheduler Library**. The task names start with `ArktosCryosphere`.
 
-Healthy: `TestOrchestratorWeb`, `TestOrchestratorWorker`, and
-`TestOrchestratorBuildbotMaster` show **Running**. The two Buildbot
+Healthy: `ArktosCryosphereWeb`, `ArktosCryosphereWorker`, and
+`ArktosCryosphereBuildbotMaster` show **Running**. The two Buildbot
 worker launcher tasks may show **Ready** after they have started their
 background worker processes. You can also check the same state in
 PowerShell:
 
-![PowerShell showing the TestOrchestrator tasks, listening ports, and portal ping](shots/ad-status-winsvc-ok.png)
+![PowerShell showing the Arktos Cryosphere tasks, listening ports, and portal ping](shots/ad-status-winsvc-ok.png)
 
 If a task is stopped, right-click it → **Run**. If it stops again,
 open **Event Viewer → Windows Logs → Application** and look for the
@@ -1795,14 +1847,14 @@ confirmation — no code change has been made.
 ### 12.5 Connect Robot Framework — step by step (worker + SSH)
 
 **Read this first — the two ways to reach a machine.** Every
-framework runtime lives on an *execution target*, and TestOrchestrator
+framework runtime lives on an *execution target*, and Arktos Cryosphere
 reaches that target one of two ways:
 
 - **Buildbot worker** — you install the bundled worker agent on the
   target machine (Windows or Linux). It dials *out* to the controller
   on TCP 9989, so the target needs no inbound ports. Setup: §12.1 +
   §6.1/§6.2.
-- **Agentless SSH** — nothing TestOrchestrator-side installs on the
+- **Agentless SSH** — nothing Arktos Cryosphere-side installs on the
   target. The controller's own dispatcher logs in over SSH (Linux
   only), runs the test there, and pulls results back over SFTP.
   Setup: §12.1 + §6.3 — create the target, approve the pinned host
@@ -2156,25 +2208,25 @@ flags (one-time, at `install.sh`).
 ### 14.1 Environment variables (set in `web.env` / service unit)
 
 These are the settings the service reads when it starts. You edit them
-in `/etc/testorchestrator/web.env`, then restart the web service. Each
+in `/etc/arktos-cryosphere/web.env`, then restart the web service. Each
 row says what the setting is for in plain words, and shows a real
 example value you could type.
 
 | Variable | What it does, in plain words | Example value | Secret | Restart needed |
 |---|---|---|---|---|
-| `TO_INSTANCE_DIR` | The folder where the server keeps all its data (database, uploads, certificates) | `/var/lib/testorchestrator` | no | yes |
+| `TO_INSTANCE_DIR` | The folder where the server keeps all its data (database, uploads, certificates) | `/var/lib/arktos-cryosphere` | no | yes |
 | `TO_SECRET_KEY` | The secret stamp the server uses to sign login sessions. If it changes, everyone is logged out. Never share it | `TO_SECRET_KEY=9f2c...` (64 random letters) | **yes** | yes |
-| `TO_SECRET_KEY_FILE` | The file that holds the key protecting your stored credentials | `/var/lib/testorchestrator/secret.key` | no (file is 0600) | yes |
-| `TO_DATABASE_URI` | Where the database lives. You almost never change this | `sqlite:////var/lib/testorchestrator/testorchestrator.db` | may contain creds | yes |
+| `TO_SECRET_KEY_FILE` | The file that holds the key protecting your stored credentials | `/var/lib/arktos-cryosphere/secret.key` | no (file is 0600) | yes |
+| `TO_DATABASE_URI` | Where the database lives. You almost never change this | `sqlite:////var/lib/arktos-cryosphere/testorchestrator.db` | may contain creds | yes |
 | `TO_ADMIN_PASSWORD` | The very first admin password, used once at install time. After first login you must pick your own | `<unique-install-time-password>` | yes | first start only |
 | `TO_SECURE_COOKIES` | Whether login cookies are only sent over encrypted HTTPS. Keep it `1`; use `0` only on a throwaway dev box | `1` | no | yes |
 | `TO_SESSION_LIFETIME_HOURS` | How many hours a login stays valid before you must sign in again | `8` — sign in once per workday | no | yes |
 | `TO_WAITRESS_LISTEN` | The internal address the application server listens on, behind the HTTPS front end | `127.0.0.1:18080` | no | yes |
 | `TO_TRUSTED_PROXIES` | Which machines are allowed to pass on visitor addresses — usually just the server itself | `127.0.0.1,::1` | no | yes |
-| `TO_CERT_DIR` | The folder where the TLS certificate and its private key are stored | `/var/lib/testorchestrator/certs` | no | yes |
+| `TO_CERT_DIR` | The folder where the TLS certificate and its private key are stored | `/var/lib/arktos-cryosphere/certs` | no | yes |
 | `TO_INSTALL_ID` | A fingerprint the installer writes so the tools can recognise this exact installation | generated — looks like `7f3a…` | no | yes |
-| `TO_UPDATE_KEY` | The public key used to check that an update package is genuine | `/etc/testorchestrator/update.pub` | no | per-invocation |
-| `TO_SERVICE_UNITS` / `TO_SERVICE_SCOPE` | Which systemd services the **Health → Restart services** button restarts | `testorchestrator-*` / `system` | no | yes |
+| `TO_UPDATE_KEY` | The public key used to check that an update package is genuine | `/etc/arktos-cryosphere/update.pub` | no | per-invocation |
+| `TO_SERVICE_UNITS` / `TO_SERVICE_SCOPE` | Which services the **Health → Restart services** button restarts | the five `arktos-cryosphere-*.service` units / `system` on Linux; ArktosCryosphere Scheduled Tasks on Windows | no | yes |
 | `TO_LICENCE_CODE` | Your licence code, given once to the installer. It is never written to logs | `TO-LIC-…` | yes | n/a |
 | `TO_GIT_BACKEND` | Which git engine the server uses to read repositories. Leave at `dulwich` unless support tells you otherwise | `dulwich` | no | yes |
 | `TO_SEED_<ROLE>_PASSWORD` | Passwords for demo accounts on test installs. Never use in production | unset | yes | first start |
@@ -2282,7 +2334,7 @@ files 404).
 
 ### 16.2 Consistency
 
-Stop `testorchestrator-web` (or use SQLite's online backup
+Stop `arktos-cryosphere-web` (or use SQLite's online backup
 — `conn.backup()`, which is what `toctl backup` does internally
 with `VACUUM INTO`-class consistency) before copying the `.db`.
 WAL files must be checkpointed or copied together.
@@ -2296,10 +2348,10 @@ python3 -c "import sqlite3; s=sqlite3.connect('data/testorchestrator.db'); \
 tar -czf to-backup.tar.gz --exclude='testorchestrator.db*' data/ config/
 
 # on the TARGET — same-version package installed (§4.2), services stopped
-toctl recover --from to-backup.tar.gz --into /var/lib/testorchestrator
+toctl recover --from to-backup.tar.gz --into /var/lib/arktos-cryosphere
 # or manually: unpack, restore modes (certs/ 0700, *.key/credentials 0600)
 
-TO_INSTANCE_DIR=/var/lib/testorchestrator venv/bin/python -m testorchestrator db-upgrade
+TO_INSTANCE_DIR=/var/lib/arktos-cryosphere venv/bin/python -m testorchestrator db-upgrade
 ```
 
 **What must change when the host/URL differs**: `web.env`
@@ -2380,7 +2432,7 @@ audited decision by design.
 ### 18.1 Retry policy after worker loss
 
 When a worker connection drops mid-run, Buildbot resubmits the
-buildrequest automatically — TestOrchestrator does not allow an
+buildrequest automatically — Arktos Cryosphere does not allow an
 uncontrolled relaunch. Before any retry build runs, the `prep` step:
 
 1. **Counts the attempt** in a per-execution ledger
@@ -2498,7 +2550,7 @@ the next thing to check when the one before looks fine.
 
 | What you see | What to check, step by step |
 |---|---|
-| The portal does not open at all | is the web service running: `systemctl status testorchestrator-web` → its recent log: `journalctl -u testorchestrator-web -n 50` → is the port it should listen on free → are the certificates in `data/certs` still valid |
+| The portal does not open at all | is the web service running: `systemctl status arktos-cryosphere-web` → its recent log: `journalctl -u arktos-cryosphere-web -n 50` → is the port it should listen on free → are the certificates in `data/certs` still valid |
 | A worker does not appear in the list | is its process alive on the worker machine → can it reach the coordinator (`--worker.coordinators` host:port) → is its credentials file present and readable only by its user (0600) → is the runner row heartbeat stale (older than about 2 minutes) → read the worker log |
 | A job sits in `queued` forever | is dispatch held for licensing (**Administration → Licence** — the held queue needs a licence plus **Resume dispatch**) → is there a live worker whose label matches, for example `kre=<label>` → are the worker's slots full (concurrency on runner + runtime) → does the schedule's overlap policy block it |
 | Katalon stops before any test runs | is the executable path correct **on the worker** → are file permissions right → `Activation failed` means the worker's own Katalon licence is missing → the remote run log shows the exact exit |
@@ -2776,10 +2828,10 @@ For a first evaluation on a single Linux host:
    unverified package.
 2. **Extract** into a scratch directory and run
    `sudo sh install.sh --yes` inside it. Defaults: payload
-   `/opt/testorchestrator`, data `/var/lib/testorchestrator`.
+   `/opt/arktos-cryosphere`, data `/var/lib/arktos-cryosphere`.
    For custom locations use `--data`/`--config` — existing data is
    always preserved (in-place upgrade is the same command).
-3. **Check the services.** `systemctl status testorchestrator-web` —
+3. **Check the services.** `systemctl status arktos-cryosphere-web` —
    all units active. The installer prints the exact unit names.
 4. **Open the portal** at the configured address and complete the
    setup steps — each needs a green **Run verification** (§25.7).
@@ -2931,7 +2983,7 @@ and follow the rollback/runbook instructions rather than manually editing rows.
 
 An object-storage artifact store keeps **result file bytes** durable after a
 worker workspace is removed. Execution state, parsed results, artifact
-metadata, checksums, and store references remain in the TestOrchestrator
+metadata, checksums, and store references remain in the Arktos Cryosphere
 database. Git publication is a separate optional publication path and never
 replaces primary artifact storage.
 
@@ -2979,15 +3031,15 @@ with exact checksum equality.
 
 Before opening the project storage form:
 
-1. Create the bucket or container in the object service. TestOrchestrator does
+1. Create the bucket or container in the object service. Arktos Cryosphere does
    not create buckets, change bucket policy, or manage object-storage accounts.
 2. Give the credential the minimum permissions needed for object write, read,
    and delete in that bucket/prefix. Do not use cloud administrator keys.
-3. Ensure the TestOrchestrator host can reach the endpoint over HTTPS. The
+3. Ensure the Arktos Cryosphere host can reach the endpoint over HTTPS. The
    certificate hostname/SAN must match the endpoint hostname.
 4. If the endpoint uses a private or disposable CA, copy the CA **public
    certificate bundle** (PEM) into an administrator-approved artifact root on
-   the TestOrchestrator host. The CA private key does not belong there.
+   the Arktos Cryosphere host. The CA private key does not belong there.
 5. Store the credential in the secret store. For S3/SeaweedFS the value format
    is exactly `access_key:secret_key`. In the 2.8.0 credential UI there is no
    object-storage-specific kind label; the user-managed Git/HTTPS credential
@@ -3125,7 +3177,7 @@ project/execution/attempt path. Do not edit those objects outside the product.
 | NoSuchBucket / destination reachable fails | Bucket absent or endpoint/account mismatch | Create the bucket in the object service first; verify endpoint and account. |
 | Probe times out | Endpoint or network path unresponsive | Fix network/firewall/service health. Storage operations are bounded so a dead destination does not occupy request handling indefinitely. |
 | Save succeeds but later upload fails | Credential rotated, bucket policy changed, network outage, or object service loss | Read the destination row's error, re-run **Test connection**, correct the service-side cause, then retry/re-run the execution as appropriate. |
-| Download returns a checksum/integrity refusal | Object content changed outside TestOrchestrator | Treat it as evidence tampering or corruption. Preserve the object and investigate; do not “repair” by overwriting evidence. |
+| Download returns a checksum/integrity refusal | Object content changed outside Arktos Cryosphere | Treat it as evidence tampering or corruption. Preserve the object and investigate; do not “repair” by overwriting evidence. |
 
 ### 31.7 Backup, retention, and removal implications
 
@@ -3135,10 +3187,10 @@ project/execution/attempt path. Do not edit those objects outside the product.
 - Keep destination configuration and secret-key material restorable. Without
   the database reference, encryption key, credential, bucket, and objects,
   historical evidence cannot be reassembled.
-- Provider/object lifecycle deletion outside TestOrchestrator can make
+- Provider/object lifecycle deletion outside Arktos Cryosphere can make
   historical artifacts unavailable even though database rows remain. External
   lifecycle policy must match the retention you actually want.
-- TestOrchestrator artifact retention deletes eligible stored object bytes
+- Arktos Cryosphere artifact retention deletes eligible stored object bytes
   through the destination backend and marks rows expired. Bucket object-lock,
   legal-hold, permission loss, or service errors can make deletion fail; the
   sweep reports partial failures instead of silently claiming success.
@@ -3266,8 +3318,8 @@ in the database.
 
 ## 33. Test Management administration (2.9.0)
 
-Test Management is an integrated module in the same application process
-and database. It adds browser pages under `/tm`, its own project and role
+Arktos Drumlin — the Test Management module — is integrated in the same
+application process and database. It adds browser pages under `/tm`, its own project and role
 model, attachments/documents storage use, optional REST API tokens,
 background copy/export jobs, and links to Orchestrator automation
 projects. It does not introduce a second service or a second database.
@@ -3558,7 +3610,7 @@ rendering** section in System health.
 
 Chart rendering is part of the supported installation. If rendering fails, the
 export fails explicitly and the scheduled run is marked failed with the error;
-TestOrchestrator does not silently substitute a chartless PDF/DOCX. A genuinely
+Arktos Cryosphere does not silently substitute a chartless PDF/DOCX. A genuinely
 empty report scope receives a distinct no-data statement while the data table
 remains authoritative.
 

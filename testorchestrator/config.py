@@ -10,7 +10,9 @@ import sys
 from pathlib import Path
 
 from .install_identity import (
-    DATABASE_FILENAME, LEGACY_LINUX_CONFIG_DIR, LINUX_CONFIG_DIR)
+    DATABASE_FILENAME, LEGACY_LINUX_CONFIG_DIR,
+    LEGACY_WINDOWS_PROGRAMDATA_DIR_NAME, LINUX_CONFIG_DIR,
+    WINDOWS_PROGRAMDATA_DIR_NAME)
 
 
 def _load_env_file():
@@ -19,14 +21,19 @@ def _load_env_file():
     systemd sources ``/etc/arktos-cryosphere/web.env`` via ``EnvironmentFile=``;
     the pre-rename /etc/testorchestrator path remains a compatibility fallback.
     Task Scheduler has no equivalent, so Windows installs must load
-    ``%ProgramData%\\TestOrchestrator\\testorchestrator.env`` themselves. Real
-    environment variables always win (setdefault) so the file only supplies
+    ``%ProgramData%\\Arktos Cryosphere\\testorchestrator.env`` themselves;
+    the pre-rename TestOrchestrator directory remains a compatibility fallback.
+    Real environment variables always win (setdefault) so the file only supplies
     values not already injected.
     """
     candidates = []
     if sys.platform.startswith("win"):
         pd = os.environ.get("ProgramData", r"C:\ProgramData")
-        candidates.append(Path(pd) / "TestOrchestrator" / "testorchestrator.env")
+        candidates.append(
+            Path(pd) / WINDOWS_PROGRAMDATA_DIR_NAME / "testorchestrator.env")
+        candidates.append(
+            Path(pd) / LEGACY_WINDOWS_PROGRAMDATA_DIR_NAME /
+            "testorchestrator.env")
     else:
         candidates.append(Path(LINUX_CONFIG_DIR) / "web.env")
         candidates.append(Path(LEGACY_LINUX_CONFIG_DIR) / "web.env")

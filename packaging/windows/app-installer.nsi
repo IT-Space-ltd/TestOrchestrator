@@ -1,4 +1,4 @@
-; TestOrchestrator FULL application installer — Windows amd64
+; Arktos Cryosphere FULL application installer — Windows amd64
 ; Complete product: app + embedded Python + Buildbot 4.3.0 runtime
 ; (master + to-local + to-ssh-dispatcher workers) + the bundled
 ; remote-worker installer for Admin-UI download. Cheroot terminates
@@ -6,18 +6,19 @@
 ; The KRE execution engine is installed/licensed SEPARATELY — not
 ; redistributed; the installer registers the user's installation.
 ; UNSIGNED build — labelled clearly.
-!define PRODUCT "TestOrchestrator"
+!define PRODUCT "Arktos Cryosphere"
 !ifndef VERSION
 !define VERSION "2.5.1"   ; default only — builds pass -DVERSION=<release.json>
 !endif
 !define PAYLOAD_DIR "app-payload"
 
 Name "${PRODUCT} ${VERSION} (unsigned)"
-OutFile "testorchestrator-${VERSION}-windows-amd64-setup-UNSIGNED.exe"
-InstallDir "$PROGRAMFILES64\TestOrchestrator"
+OutFile "arktos-cryosphere-${VERSION}-windows-amd64-setup-UNSIGNED.exe"
+InstallDir "$PROGRAMFILES64\Arktos Cryosphere"
 RequestExecutionLevel admin
 ShowInstDetails show
 Var /GLOBAL DATA_DIR
+Var /GLOBAL LEGACY_DATA_DIR
 Var /GLOBAL ORCH_PORT
 Var /GLOBAL PUBLIC_ADDR
 Var /GLOBAL PURGE_DATA
@@ -29,7 +30,7 @@ Var /GLOBAL PURGE_DATA
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "Open TestOrchestrator in your browser"
+!define MUI_FINISHPAGE_RUN_TEXT "Open Arktos Cryosphere in your browser"
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenPortal
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -38,9 +39,10 @@ Var /GLOBAL PURGE_DATA
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
 
-Section "Install TestOrchestrator" SecMain
+Section "Install Arktos Cryosphere" SecMain
     ReadEnvStr $DATA_DIR "ProgramData"
-    StrCpy $DATA_DIR "$DATA_DIR\TestOrchestrator"
+    StrCpy $LEGACY_DATA_DIR "$DATA_DIR\TestOrchestrator"
+    StrCpy $DATA_DIR "$DATA_DIR\Arktos Cryosphere"
 
     ; Reinstall/upgrade: stop the running tasks + reap children before
     ; overwriting locked executables, then drop payload-owned dirs so
@@ -49,6 +51,18 @@ Section "Install TestOrchestrator" SecMain
     ${If} ${FileExists} "$DATA_DIR\stop_to.cmd"
         nsExec::ExecToLog '"$DATA_DIR\stop_to.cmd"'
         Sleep 1500
+    ${EndIf}
+    ${If} ${FileExists} "$LEGACY_DATA_DIR\stop_to.cmd"
+        nsExec::ExecToLog '"$LEGACY_DATA_DIR\stop_to.cmd"'
+        Sleep 1500
+    ${EndIf}
+    ; pre-rename state upgrade: move the legacy ProgramData tree only
+    ; when the renamed tree does not exist. If both exist the new tree
+    ; is authoritative and the legacy tree is left for the operator.
+    ${IfNot} ${FileExists} "$DATA_DIR"
+        ${If} ${FileExists} "$LEGACY_DATA_DIR"
+            nsExec::ExecToLog 'cmd /c move "$LEGACY_DATA_DIR" "$DATA_DIR"'
+        ${EndIf}
     ${EndIf}
     RMDir /r "$INSTDIR\python"
     RMDir /r "$INSTDIR\buildbot-py"
@@ -92,7 +106,7 @@ Section "Install TestOrchestrator" SecMain
 
     ; application env — internal component wiring is generated, not
     ; user-configured. The app loads this file itself on Windows
-    ; (config.py reads %ProgramData%\TestOrchestrator\testorchestrator.env);
+    ; (config.py reads %ProgramData%\Arktos Cryosphere\testorchestrator.env);
     ; real environment variables still win.
     FileOpen $0 "$DATA_DIR\testorchestrator.env.installer" w
     FileWrite $0 "TO_INSTANCE_DIR=$DATA_DIR\instance$\r$\n"
@@ -236,6 +250,7 @@ Section "Install TestOrchestrator" SecMain
     FileWrite $0 'schtasks /Delete /TN "ArktosCryosphereBuildbotMaster" /F$\r$\n'
     FileWrite $0 'schtasks /Delete /TN "ArktosCryosphereBuildbotLocal" /F$\r$\n'
     FileWrite $0 'schtasks /Delete /TN "ArktosCryosphereBuildbotSSH" /F$\r$\n'
+    FileWrite $0 'reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ArktosCryosphere" /f >nul 2>&1$\r$\n'
     FileWrite $0 'reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TestOrchestrator" /f >nul 2>&1$\r$\n'
     FileWrite $0 'rmdir /s /q "$INSTDIR"$\r$\n'
     FileWrite $0 'echo %* | findstr /i /c:"/PURGE" >nul && rmdir /s /q "$DATA_DIR"$\r$\n'
@@ -291,14 +306,18 @@ Section "Install TestOrchestrator" SecMain
         MessageBox MB_ICONEXCLAMATION "Scheduled-task registration failed for ArktosCryosphereBuildbotSSH (code $0) — see $DATA_DIR\logs\install.log"
     ${EndIf}
 
-    ; firewall — SYSTEM Scheduled Tasks never trigger the interactive
+    ; firewall — remove pre-rename rule names, then create the renamed
+    ; rules. SYSTEM Scheduled Tasks never trigger the interactive
     ; "allow access" prompt, so without explicit rules inbound HTTPS
-    ; and Buildbot PB (remote workers!) are silently dropped
-    nsExec::ExecToLog 'cmd /c "netsh advfirewall firewall add rule name="TestOrchestrator HTTPS" dir=in action=allow protocol=TCP localport=$ORCH_PORT >> "$DATA_DIR\logs\install.log" 2>&1"'
+    ; and Buildbot PB (remote workers!) are silently dropped.
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="TestOrchestrator HTTPS"'
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="TestOrchestrator HTTP redirect"'
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="TestOrchestrator Buildbot PB"'
+    nsExec::ExecToLog 'cmd /c "netsh advfirewall firewall add rule name="Arktos Cryosphere HTTPS" dir=in action=allow protocol=TCP localport=$ORCH_PORT >> "$DATA_DIR\logs\install.log" 2>&1"'
     Pop $0
-    nsExec::ExecToLog 'cmd /c "netsh advfirewall firewall add rule name="TestOrchestrator HTTP redirect" dir=in action=allow protocol=TCP localport=8080 >> "$DATA_DIR\logs\install.log" 2>&1"'
+    nsExec::ExecToLog 'cmd /c "netsh advfirewall firewall add rule name="Arktos Cryosphere HTTP redirect" dir=in action=allow protocol=TCP localport=8080 >> "$DATA_DIR\logs\install.log" 2>&1"'
     Pop $0
-    nsExec::ExecToLog 'cmd /c "netsh advfirewall firewall add rule name="TestOrchestrator Buildbot PB" dir=in action=allow protocol=TCP localport=9989 >> "$DATA_DIR\logs\install.log" 2>&1"'
+    nsExec::ExecToLog 'cmd /c "netsh advfirewall firewall add rule name="Arktos Cryosphere Buildbot PB" dir=in action=allow protocol=TCP localport=9989 >> "$DATA_DIR\logs\install.log" 2>&1"'
     Pop $0
 
     ; start now — the app is usable immediately after install,
@@ -350,26 +369,58 @@ Section "Install TestOrchestrator" SecMain
         ${EndIf}
     ${EndIf}
 
+    ; The pre-rename controller payload is superseded at this point. Clean
+    ; only the canonical legacy install root and only its product-owned
+    ; payload entries; custom files and non-canonical install locations are
+    ; operator-owned. This keeps the old uninstaller/payload from looking
+    ; like a second installed product beside the renamed one.
+    ${If} $INSTDIR != "$PROGRAMFILES64\TestOrchestrator"
+        ${If} ${FileExists} "$PROGRAMFILES64\TestOrchestrator\uninstall.exe"
+            RMDir /r "$PROGRAMFILES64\TestOrchestrator\python"
+            RMDir /r "$PROGRAMFILES64\TestOrchestrator\buildbot-py"
+            RMDir /r "$PROGRAMFILES64\TestOrchestrator\site-packages"
+            RMDir /r "$PROGRAMFILES64\TestOrchestrator\testorchestrator"
+            RMDir /r "$PROGRAMFILES64\TestOrchestrator\migrations"
+            RMDir /r "$PROGRAMFILES64\TestOrchestrator\scripts"
+            RMDir /r "$PROGRAMFILES64\TestOrchestrator\deploy"
+            RMDir /r "$PROGRAMFILES64\TestOrchestrator\3rdparty"
+            RMDir /r "$PROGRAMFILES64\TestOrchestrator\packaging"
+            RMDir /r "$PROGRAMFILES64\TestOrchestrator\release"
+            RMDir /r "$PROGRAMFILES64\TestOrchestrator\tools"
+            Delete "$PROGRAMFILES64\TestOrchestrator\wsgi.py"
+            Delete "$PROGRAMFILES64\TestOrchestrator\run_worker.py"
+            Delete "$PROGRAMFILES64\TestOrchestrator\requirements.txt"
+            Delete "$PROGRAMFILES64\TestOrchestrator\it.ico"
+            Delete "$PROGRAMFILES64\TestOrchestrator\uninstall.exe"
+            RMDir "$PROGRAMFILES64\TestOrchestrator"
+        ${EndIf}
+    ${EndIf}
+
     WriteUninstaller "$INSTDIR\uninstall.exe"
     ; NSIS is 32-bit: without SetRegView, HKLM\SOFTWARE writes land in
     ; WOW6432Node — register ARP in the native 64-bit view
     SetRegView 64
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\TestOrchestrator" "DisplayName" "${PRODUCT} ${VERSION}"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\TestOrchestrator" "DisplayVersion" "${VERSION}"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\TestOrchestrator" "Publisher" "IT-Space"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\TestOrchestrator" "DisplayIcon" "$INSTDIR\it.ico"
-    WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\TestOrchestrator" "NoModify" 1
-    WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\TestOrchestrator" "NoRepair" 1
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArktosCryosphere" "DisplayName" "${PRODUCT} ${VERSION}"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArktosCryosphere" "DisplayVersion" "${VERSION}"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArktosCryosphere" "Publisher" "IT-Space"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArktosCryosphere" "DisplayIcon" "$INSTDIR\it.ico"
+    WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArktosCryosphere" "NoModify" 1
+    WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArktosCryosphere" "NoRepair" 1
     ; interactive desktop flow — pending real-host validation (quoted:
     ; $INSTDIR may contain spaces)
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\TestOrchestrator" "UninstallString" '"$INSTDIR\uninstall.exe"'
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArktosCryosphere" "UninstallString" '"$INSTDIR\uninstall.exe"'
     ; silent/scripted flow — deterministic wrapper (data retained; /PURGE
     ; is an explicit admin choice, not a quiet default)
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\TestOrchestrator" "QuietUninstallString" 'cmd /c "$DATA_DIR\uninstall_to.cmd"'
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArktosCryosphere" "QuietUninstallString" 'cmd /c "$DATA_DIR\uninstall_to.cmd"'
     ; desktop shortcut — opens the portal login page in the default
     ; browser (URL .lnk; no executable target involved)
     SetShellVarContext all
-    CreateShortCut "$DESKTOP\TestOrchestrator.lnk" "https://$PUBLIC_ADDR:$ORCH_PORT/" "" "$INSTDIR\it.ico" 0
+    Delete "$DESKTOP\TestOrchestrator.lnk"
+    CreateShortCut "$DESKTOP\Arktos Cryosphere.lnk" "https://$PUBLIC_ADDR:$ORCH_PORT/" "" "$INSTDIR\it.ico" 0
+    ; The legacy ARP entry belongs to the pre-rename install whose tasks
+    ; were unregistered above; remove it only after the replacement has
+    ; been registered successfully.
+    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\TestOrchestrator"
 SectionEnd
 
 Function OpenPortal
@@ -383,7 +434,8 @@ Function un.onInit
     ; install process; re-derive it so untrust/RMDir act on real paths.
     SetRegView 64
     ReadEnvStr $DATA_DIR "ProgramData"
-    StrCpy $DATA_DIR "$DATA_DIR\TestOrchestrator"
+    StrCpy $LEGACY_DATA_DIR "$DATA_DIR\TestOrchestrator"
+    StrCpy $DATA_DIR "$DATA_DIR\Arktos Cryosphere"
     StrCpy $PURGE_DATA "0"
     ${un.GetOptions} $CMDLINE "/PURGEDATA=" $PURGE_DATA
 FunctionEnd
@@ -402,12 +454,16 @@ Section "Uninstall"
     nsExec::ExecToLog 'schtasks /Delete /TN "ArktosCryosphereBuildbotMaster" /F'
     nsExec::ExecToLog 'schtasks /Delete /TN "ArktosCryosphereBuildbotLocal" /F'
     nsExec::ExecToLog 'schtasks /Delete /TN "ArktosCryosphereBuildbotSSH" /F'
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Arktos Cryosphere HTTPS"'
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Arktos Cryosphere HTTP redirect"'
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="Arktos Cryosphere Buildbot PB"'
     nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="TestOrchestrator HTTPS"'
     nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="TestOrchestrator HTTP redirect"'
     nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="TestOrchestrator Buildbot PB"'
     SetShellVarContext all
+    Delete "$DESKTOP\Arktos Cryosphere.lnk"
     Delete "$DESKTOP\TestOrchestrator.lnk"
-    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\TestOrchestrator"
+    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArktosCryosphere"
     RMDir /r "$INSTDIR"
     ${If} $PURGE_DATA == "1"
         RMDir /r "$DATA_DIR"

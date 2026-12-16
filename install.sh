@@ -15,7 +15,7 @@ set -eu
 
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
-echo "IT-Space TestOrchestrator installer" >&2
+echo "IT-Space Arktos Cryosphere installer" >&2
 
 fail() { echo "install.sh: $*" >&2; exit "${2:-1}"; }
 

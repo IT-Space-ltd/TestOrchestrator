@@ -24,6 +24,8 @@ reporting-labs.history.json
 packaging/windows/bb-worker-payload/
 packaging/windows/TestOrchestrator-Buildbot-Sources-*.tar.gz
 packaging/windows/TestOrchestrator-Buildbot-Worker-*.tar.gz
+packaging/windows/Arktos-Cryosphere-Buildbot-Sources-*.tar.gz
+packaging/windows/Arktos-Cryosphere-Buildbot-Worker-*.tar.gz
 3rdparty/python/
 
 # local evidence backup copies that are themselves git working trees;

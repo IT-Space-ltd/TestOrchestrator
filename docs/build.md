@@ -7,7 +7,7 @@ Run from anywhere inside the checkout; paths resolve from the script's
 own location, not the caller's working directory. The Linux pipeline
 produces the Linux deliverables plus the bundled Windows worker
 installer; the Windows pipeline produces the full Windows controller
-installer (`testorchestrator-<v>-windows-amd64-setup-UNSIGNED.exe`),
+installer (`arktos-cryosphere-<v>-windows-amd64-setup-UNSIGNED.exe`),
 which embeds the same worker installer and corresponding-source
 archive. Both are unsigned (`-UNSIGNED` in the name).
 
@@ -42,16 +42,16 @@ fetched by the script.
 2. fetches the pinned Buildbot/Paramiko sdists, the Windows
    Python-embeddable zip, and the Windows worker wheel set — all
    sha256-verified (`build-scripts/assets.json`)
-3. builds `TestOrchestrator-Buildbot-Sources-<v>.tar.gz` — the
+3. builds `Arktos-Cryosphere-Buildbot-Sources-<v>.tar.gz` — the
    corresponding-source archive (exact upstream sdists + packaging,
    build, and install scripts + notices)
 4. stages `packaging/windows/bb-worker-payload/` and compiles the
    Windows **Buildbot worker installer** via NSIS — it ships inside
    the Linux package and is served by the installed portal
-4b. builds `TestOrchestrator-Buildbot-Worker-<v>-linux-x86_64.tar.gz`
+4b. builds `Arktos-Cryosphere-Buildbot-Worker-<v>-linux-x86_64.tar.gz`
    — `install_linux_worker.sh` + `bb-wheels/` (offline closure for
    py3.10–3.12) + `get-pip.py`; served beside the `.exe`
-5. `scripts/build_bundle.py` → `dist/testorchestrator-<v>-linux-x86_64.tar.gz`
+5. `scripts/build_bundle.py` → `dist/arktos-cryosphere-<v>-linux-x86_64.tar.gz`
 6. `scripts/build_linux_installer.py` → self-extracting `.run`
 7. validates: `scripts/validate_package.py` on the extracted tarball
    (offline dep install, vendored reporting-labs, worker installer +
@@ -63,16 +63,16 @@ fetched by the script.
 
 `dist/release/linux/` — final deliverables only:
 
-    testorchestrator-<v>-linux-x86_64.tar.gz
-    testorchestrator-<v>-linux-x86_64.run
-    TestOrchestrator-Buildbot-Sources-<v>.tar.gz
+    arktos-cryosphere-<v>-linux-x86_64.tar.gz
+    arktos-cryosphere-<v>-linux-x86_64.run
+    Arktos-Cryosphere-Buildbot-Sources-<v>.tar.gz
     SHA256SUMS.txt                     (incl. the bundled worker .exe)
     build-manifest.json
 
 `dist/release/windows/`:
 
-    testorchestrator-<v>-windows-amd64-setup-UNSIGNED.exe
-    TestOrchestrator-Buildbot-Sources-<v>.tar.gz
+    arktos-cryosphere-<v>-windows-amd64-setup-UNSIGNED.exe
+    Arktos-Cryosphere-Buildbot-Sources-<v>.tar.gz
     SHA256SUMS.txt
     build-manifest.json
 
@@ -110,8 +110,8 @@ only to manual makensis runs.
 ## Worker inventory reconciliation
 
 `scripts/validate_package.py` gates the package: exactly one
-`TestOrchestrator-Buildbot-Worker-Setup-<v>-UNSIGNED.exe` **and** one
-matching `TestOrchestrator-Buildbot-Sources-<v>.tar.gz` must exist
+`Arktos-Cryosphere-Buildbot-Worker-Setup-<v>-UNSIGNED.exe` **and** one
+matching `Arktos-Cryosphere-Buildbot-Sources-<v>.tar.gz` must exist
 under `packaging/windows/`, and the worker payload must pin the same
 Buildbot version as the controller. A missing/skewed asset fails the
 build — nothing is silently omitted.

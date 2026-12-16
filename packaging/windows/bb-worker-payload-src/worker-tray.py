@@ -1,5 +1,5 @@
 #!/usr/bin/env pythonw
-"""TestOrchestrator Buildbot worker — system-tray controller.
+"""Arktos Cryosphere Buildbot worker — system-tray controller.
 
 Launched at user logon via a Startup-folder shortcut (the worker task
 itself runs as SYSTEM at boot — a tray icon can only live in an
@@ -16,8 +16,8 @@ import pystray
 from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent
-TASK = "TestOrchestratorBuildbotWorker"
-TITLE = "TestOrchestrator Buildbot Worker"
+TASK = "ArktosCryosphereBuildbotWorker"
+TITLE = "Arktos Cryosphere Buildbot Worker"
 POLL_SECONDS = 2
 
 _GREEN = (34, 139, 34, 255)

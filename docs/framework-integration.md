@@ -1,6 +1,6 @@
 # Framework integration notes (contributors)
 
-Rules that apply when adding a new test framework to TestOrchestrator.
+Rules that apply when adding a new test framework to Arktos Cryosphere.
 
 ## Native collection: decide explicitly
 

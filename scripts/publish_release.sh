@@ -5,14 +5,14 @@
 set -eu
 cd "$(dirname "$0")/.."
 VER=$(python3 -c "import json;print(json.load(open('release/release.json'))['version'])")
-NAME="testorchestrator-${VER}-linux-x86_64"
+NAME="arktos-cryosphere-${VER}-linux-x86_64"
 for f in "dist/${NAME}.tar.gz" "dist/${NAME}.sha256" \
          "dist/${NAME}.manifest.json" "dist/${NAME}.inventory.json" \
          "dist/RELEASE-NOTES.md"; do
     [ -f "$f" ] || { echo "missing $f — run scripts/build_bundle.py"; exit 1; }
 done
 gh release create "v${VER}" --prerelease \
-    --title "TestOrchestrator ${VER} (prerelease)" \
+    --title "Arktos Cryosphere ${VER} (prerelease)" \
     --notes-file dist/RELEASE-NOTES.md \
     "dist/${NAME}.tar.gz" "dist/${NAME}.sha256" \
     "dist/${NAME}.manifest.json" "dist/${NAME}.inventory.json"

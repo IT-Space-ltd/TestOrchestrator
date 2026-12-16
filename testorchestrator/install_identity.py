@@ -74,6 +74,34 @@ LINUX_RESTART_HELPER_PREFIX = f"{PRODUCT_SLUG}-restart-helper-"
 BACKUP_FILE_PREFIX = f"{PRODUCT_SLUG}-settings"
 LEGACY_BACKUP_FILE_PREFIX = f"{LEGACY_PRODUCT_SLUG}-settings"
 
+# Release/package artifact identity. Linux artifacts use the same lower-case
+# slug as paths and units. Windows worker assets historically use a
+# capitalized, hyphen-separated token, so the renamed token keeps that shape
+# while replacing the legacy one-word product name.
+PACKAGE_FILE_PREFIX = PRODUCT_SLUG
+LEGACY_PACKAGE_FILE_PREFIX = LEGACY_PRODUCT_SLUG
+ARTIFACT_PRODUCT_TOKEN = "Arktos-Cryosphere"
+LEGACY_ARTIFACT_PRODUCT_TOKEN = "TestOrchestrator"
+BUILDBOT_WORKER_ARTIFACT_PREFIX = (
+    f"{ARTIFACT_PRODUCT_TOKEN}-Buildbot-Worker")
+BUILDBOT_SOURCES_ARTIFACT_PREFIX = (
+    f"{ARTIFACT_PRODUCT_TOKEN}-Buildbot-Sources")
+LEGACY_BUILDBOT_WORKER_ARTIFACT_PREFIX = (
+    f"{LEGACY_ARTIFACT_PRODUCT_TOKEN}-Buildbot-Worker")
+LEGACY_BUILDBOT_SOURCES_ARTIFACT_PREFIX = (
+    f"{LEGACY_ARTIFACT_PRODUCT_TOKEN}-Buildbot-Sources")
+
+WINDOWS_INSTALL_DIR_NAME = "Arktos Cryosphere"
+LEGACY_WINDOWS_INSTALL_DIR_NAME = "TestOrchestrator"
+WINDOWS_PROGRAMDATA_DIR_NAME = "Arktos Cryosphere"
+LEGACY_WINDOWS_PROGRAMDATA_DIR_NAME = "TestOrchestrator"
+WINDOWS_UNINSTALL_KEY = "ArktosCryosphere"
+LEGACY_WINDOWS_UNINSTALL_KEY = "TestOrchestrator"
+WINDOWS_WORKER_UNINSTALL_KEY = "ArktosCryosphereBuildbotWorker"
+LEGACY_WINDOWS_WORKER_UNINSTALL_KEY = "TestOrchestratorBuildbotWorker"
+WINDOWS_WORKER_TASK = "ArktosCryosphereBuildbotWorker"
+LEGACY_WINDOWS_WORKER_TASK = "TestOrchestratorBuildbotWorker"
+
 # The SQLite file name is a stable internal artifact, not product display
 # branding. Keeping testorchestrator.db avoids a risky same-volume database
 # move during service shutdown and preserves existing backup, downgrade-guard

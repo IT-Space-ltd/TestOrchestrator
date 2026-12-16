@@ -1,6 +1,6 @@
-# TestOrchestrator 2.9.0 — User Manual
+# Arktos Cryosphere 2.9.0 — User Manual
 
-Applies to **TestOrchestrator 2.9.0** — the Test Management workspace,
+Applies to **Arktos Cryosphere 2.9.0** — the Test Management workspace,
 cross-project copy, rich execution/reporting workflows, plus collections,
 SSO sign-in support, and the framework/discovery workflows introduced in
 earlier releases.
@@ -46,9 +46,9 @@ software, that is stated on the screenshot caption and in the text.
 
 ## 1. Introduction
 
-### 1.1 What TestOrchestrator does
+### 1.1 What Arktos Cryosphere does
 
-TestOrchestrator is a self-hosted portal that schedules, dispatches,
+Arktos Cryosphere is a self-hosted portal that schedules, dispatches,
 and records automated test runs for Katalon Studio projects:
 
 - It checks out a bound Git repository, discovers test cases, test
@@ -70,10 +70,10 @@ and records automated test runs for Katalon Studio projects:
 
 | Component | What it does for you | Example |
 |---|---|---|
-| **TestOrchestrator portal** | The web page and API you use. It keeps projects, Git bindings, users, the execution database, evidence, and reports. It also gives authenticated users the worker installer and the Linux worker archive. | You open `https://tests.example.com`, choose a suite, and press **Run**. |
+| **Arktos Cryosphere portal** | The web page and API you use. It keeps projects, Git bindings, users, the execution database, evidence, and reports. It also gives authenticated users the worker installer and the Linux worker archive. | You open `https://tests.example.com`, choose a suite, and press **Run**. |
 | **Buildbot master** | The bundled job dispatcher (v4.3.0). The portal hands it a job; the master hands that job to the chosen runner. Its REST API listens only on the portal machine itself. | You do not open it directly. The portal uses it after you press **Run**. |
 | **Execution target** | The machine that really runs the tests: a worker on the controller, a remote Windows/Linux `buildbot-worker`, or a host reached over SSH. An administrator manages these in Administration → Settings → Workers & runtimes. | A Windows worker runs a pytest suite while you watch the execution page. |
-| **KRE** | Katalon Runtime Engine — the licensed program that runs Katalon tests. It must be installed and licensed **on the worker/host** where the suite runs. TestOrchestrator starts it; it does not license it. | `katalonc` runs on the worker and writes the result files. |
+| **KRE** | Katalon Runtime Engine — the licensed program that runs Katalon tests. It must be installed and licensed **on the worker/host** where the suite runs. Arktos Cryosphere starts it; it does not license it. | `katalonc` runs on the worker and writes the result files. |
 | **reportingLabs** | The bundled report generator (vendored, MIT). It turns stored results and evidence into one static HTML report for each execution. | You open an execution and choose the HTML report. |
 
 The portal never executes tests itself when a remote runtime is
@@ -212,7 +212,7 @@ Typical diagnostics:
 |---|---|---|
 | `no Katalon .prj file found under the bound path` | The binding does not point at a Katalon project folder. | Change the subdirectory. Example: use `tests/katalon` if the `.prj` file is there. |
 | `multiple .prj files` | The binding can see more than one Katalon project, so it does not know which one you mean. | Narrow the subdirectory to one project, for example `tests/katalon/regression`. |
-| `symlink escape skipped` | A link inside the repository pointed outside the checkout. TestOrchestrator ignored it for safety. | Put the real file inside the repository instead of linking outside it. |
+| `symlink escape skipped` | A link inside the repository pointed outside the checkout. Arktos Cryosphere ignored it for safety. | Put the real file inside the repository instead of linking outside it. |
 | `bound worktree/subdirectory missing` | The repository was never synced, or the local worktree was cleaned. | Press **Sync** again, then check that the subdirectory still exists. |
 
 ![Discovered suite with run configuration](Screenshot-Doc/user/discovered-suite-run.png)
@@ -251,7 +251,7 @@ Step-by-step procedures for all three are in §3.
 ### 3.1 What a framework is
 
 A **framework** is the test tool your tests are written for —
-pytest, Robot Framework, Jest, and so on. TestOrchestrator supports
+pytest, Robot Framework, Jest, and so on. Arktos Cryosphere supports
 twelve frameworks:
 
 | Framework choice in the UI | What it is, in plain words | Pick this when… (example) |
@@ -269,7 +269,7 @@ twelve frameworks:
 | Postman collections (Newman / Postman CLI) | API test collections exported from Postman | you test REST APIs with Postman |
 | Bruno collections (bru CLI) | API test collections in Bruno's file format | you test REST APIs with Bruno |
 
-You always pick the framework yourself. TestOrchestrator may
+You always pick the framework yourself. Arktos Cryosphere may
 *suggest* a framework after looking at your repository, but the
 suggestion never overrides your choice.
 
@@ -291,7 +291,7 @@ Each framework project carries:
   §3.4,
 - a **discovery status** — the state of test discovery for this
   framework project (see chapter 4),
-- the discovered **inventory** — the individual tests TestOrchestrator
+- the discovered **inventory** — the individual tests Arktos Cryosphere
   knows about.
 
 ### 3.3 Creating a framework project — step by step
@@ -308,7 +308,7 @@ Each framework project carries:
    The project root is always relative to the repository, never an
    absolute path on your computer or on the runner. A root that tries
    to escape the repository checkout is refused with an error.
-5. Save. TestOrchestrator runs **static discovery** immediately (see
+5. Save. Arktos Cryosphere runs **static discovery** immediately (see
    chapter 4) and shows what it found.
 
 **Expected result:** the framework project appears in the Frameworks
@@ -393,7 +393,7 @@ the framework sections in chapter 5.
 
 ### 4.1 What discovery is
 
-**Discovery** is how TestOrchestrator learns which tests exist in
+**Discovery** is how Arktos Cryosphere learns which tests exist in
 your repository. The result of discovery is the **inventory** — the
 list of individual tests you can select, run and schedule.
 
@@ -404,7 +404,7 @@ or sync the repository, and you can re-run it any time with the
 ### 4.2 The two kinds of discovery
 
 **Static discovery** is the default and runs automatically.
-TestOrchestrator reads the test files and parses their structure —
+Arktos Cryosphere reads the test files and parses their structure —
 for example the JSON of a Postman collection or the names in a
 pytest module. Static discovery:
 
@@ -487,7 +487,7 @@ Jest tests usually depend on packages installed by npm
   and test files literally and works without dependencies.
 - **Native collection** needs the dependencies in place. When an
   administrator explicitly starts a native jest collection,
-  TestOrchestrator runs `npm ci` first.
+  Arktos Cryosphere runs `npm ci` first.
 
 > **Security note — read before enabling.** `npm ci` runs the
 > install scripts of the packages being installed (there is no
@@ -857,7 +857,7 @@ A run needs all of the following — an administrator sets these up
 ![Infrastructure — execution targets and KRE registration](Screenshot-Doc/admin/infrastructure.png)
 
 > **KRE licences.** Katalon Runtime Engine requires a valid Katalon
-> licence or API key *on the execution host*. TestOrchestrator
+> licence or API key *on the execution host*. Arktos Cryosphere
 > passes invocation through but cannot supply the licence —
 > `kre-exec`/`kre-smoke` verify the binary only as far as launch.
 > A run that reaches KRE activation without a licence fails with a
@@ -975,7 +975,7 @@ outcome (the machinery broke).
 
 ### 7.6 The application-licence notice
 
-TestOrchestrator's own application licence is **informational
+Arktos Cryosphere's own application licence is **informational
 only** — it never blocks you. If the licence is missing, expired,
 or otherwise not valid, the login page shows the notice:
 
@@ -1270,7 +1270,7 @@ be on the screen, and what to do when it is not.
 You need three things before you start — ask your administrator if you
 do not have them:
 
-- The **address** of TestOrchestrator (it looks like
+- The **address** of Arktos Cryosphere (it looks like
   `https://tests.example.org`).
 - A **username and password**.
 - A test repository you can read (a git URL).
@@ -1280,10 +1280,10 @@ they appear.
 
 ### 11.1 Sign in
 
-**Step 1.** Open your browser. Type the TestOrchestrator address into
+**Step 1.** Open your browser. Type the Arktos Cryosphere address into
 the address bar. Press Enter.
 
-![The browser address bar with the TestOrchestrator address typed in](shots/um-first-run-01.png)
+![The browser address bar with the Arktos Cryosphere address typed in](shots/um-first-run-01.png)
 
 You should see the sign-in page: a box with two empty lines,
 *Username* and *Password*, and a **Sign in** button.
@@ -1340,7 +1340,7 @@ You should see the project page. The name you typed is at the top.
 
 ### 11.3 Connect your test repository
 
-A *repository binding* tells TestOrchestrator where your tests live.
+A *repository binding* tells Arktos Cryosphere where your tests live.
 It copies (syncs) the repository so it can find your tests.
 
 **Step 6.** On the project page, find the **Repositories** area.
@@ -1372,7 +1372,7 @@ URL. Fix it and save again.
 
 ### 11.4 Add a framework project
 
-A *framework project* tells TestOrchestrator which test framework
+A *framework project* tells Arktos Cryosphere which test framework
 your tests use (for example Jest or Postman) and where they sit inside
 the repository.
 
@@ -1394,7 +1394,7 @@ at the top level of the repository, leave it empty. Click **Save**.
 
 You should see the framework project in the list with a discovery
 status. Wait until the status shows `ok` and the item count is not
-zero. *Discovery* means TestOrchestrator read your test files and made
+zero. *Discovery* means Arktos Cryosphere read your test files and made
 a list of what it found.
 
 *If you do not see this:* zero items almost always means the project
@@ -1484,7 +1484,7 @@ the run logs. Click one to open it.
 
 ### 11.8 What just happened — in one paragraph
 
-TestOrchestrator copied your repository, found your tests in the
+Arktos Cryosphere copied your repository, found your tests in the
 folder you named, sent the one test you ticked to the runtime machine,
 ran it there with the real framework, collected the report files, and
 showed you the outcome. Every next run works the same way — only the
@@ -1505,7 +1505,7 @@ runtime in the **ready-execution** state (§11.5).
 Jest is a *node* framework. The runtime machine runs your tests with a
 tool called `npx`. Your repository must contain a file called
 `package-lock.json` in the Jest project folder — it is the exact list
-of tool versions your project uses. Without it TestOrchestrator
+of tool versions your project uses. Without it Arktos Cryosphere
 **refuses to run**. This is on purpose: it stops the run machine from
 downloading unknown code. The refusal message names the missing file
 and the folder it looked in.
@@ -1572,7 +1572,7 @@ When a test fails, the outcome is **FAILED** and the results table
 shows the test name with Jest's own message — for example
 `expect(received).toBe(expected)`. Open `jest.json` in the artifacts
 for the full detail. FAILED is a test result: fix the test or the
-application, not TestOrchestrator.
+application, not Arktos Cryosphere.
 
 ### When the run is INCOMPLETE
 
@@ -1866,7 +1866,7 @@ missing steps fail the run the same way they fail on your computer.
 
 ## 11G. Katalon — static discovery only
 
-Katalon Studio projects are *discovered* — TestOrchestrator reads the
+Katalon Studio projects are *discovered* — Arktos Cryosphere reads the
 project files and lists the test cases — but running them needs a
 licensed Katalon Runtime Engine on the target machine. Discovery works
 without any licence, so you can inventory and plan around Katalon
@@ -1969,7 +1969,7 @@ candidate did not regress — the same bytes every time.
 | File | What it is, in plain words | Why you open it — example |
 |---|---|---|
 | `jest.json` | Jest's own result data. | Use it when you need the exact framework output. |
-| `junit/*.xml` | The machine-readable report TestOrchestrator read. | Use it to compare what the runner reported with what the portal shows. |
+| `junit/*.xml` | The machine-readable report Arktos Cryosphere read. | Use it to compare what the runner reported with what the portal shows. |
 | `manifest.json` | The sealed list of everything the run produced, with hashes. | Use it to prove a file was not changed after the run. |
 | `logs/` | The run's own log files. | Open these first when a run fails before tests start. |
 
@@ -2064,7 +2064,7 @@ Collected automatically; missing artifacts mean INCOMPLETE.
 **Candidate** — an inventory item visible but not yet individually
 selectable (see granularity).
 **Collection (framework)** — a Postman or Bruno API test collection.
-**Discovery** — how TestOrchestrator learns which tests exist; static
+**Discovery** — how Arktos Cryosphere learns which tests exist; static
 (parse-only) or native (framework tool on a runner).
 **Execution** — one run of tests, with its own immutable revision,
 states, outcome and artifacts.
@@ -2188,7 +2188,7 @@ LDAP/Active Directory sign-in is available. If SSO is configured, use the
 provider button or your directory username/password exactly as instructed by
 your organization.
 
-- After a successful external sign-in you return to TestOrchestrator already
+- After a successful external sign-in you return to Arktos Cryosphere already
   signed in.
 - A first SSO sign-in receives the least-privilege default role unless an
   administrator or group mapping grants more.
@@ -2204,7 +2204,7 @@ The login page uses the 2.8.1 split-panel design shown at the start of this manu
 
 ## 18. Pushing test results from CI systems (2.8.0)
 
-Besides running tests itself, TestOrchestrator accepts results produced by
+Besides running tests itself, Arktos Cryosphere accepts results produced by
 your own continuous-integration pipelines. A pipeline that already runs
 pytest, JUnit, or any other JUnit-XML-producing step can push its result
 file into a project's execution history — including the failures, because
@@ -2217,11 +2217,11 @@ GitLab CI, CircleCI, TeamCity, Bitbucket Pipelines, and Harness**.
 
 Open the project and choose the **CI Integrations** tab (you must be
 an Administrator, or a Test Manager assigned to the project). Choose the
-CI system and a connection name. TestOrchestrator then shows the
+CI system and a connection name. Arktos Cryosphere then shows the
 connection's **bearer token exactly once** — copy it into your CI system's
 secret store immediately (for Jenkins: a secret-text credential; for
 GitHub Actions: a repository secret; and so on). The token itself is never
-stored anywhere in TestOrchestrator, only its hash, so it can never be
+stored anywhere in Arktos Cryosphere, only its hash, so it can never be
 shown or recovered later. If you lose it, rotate the connection (below)
 and store the new token.
 
@@ -2271,7 +2271,7 @@ the token into pipeline source.
 A successful push creates one execution in the project's history:
 
 - **origin** `imported` with framework `ci-push`, so you can filter CI
-  executions apart from runs TestOrchestrator executed itself;
+  executions apart from runs Arktos Cryosphere executed itself;
 - the provenance envelope — CI system, job name, build number, attempt,
   build URL, and VCS revision — recorded on the execution;
 - every test case from the JUnit file with its status, duration, and
@@ -2315,8 +2315,8 @@ The server answers with a clear error and audits every rejection:
 
 ## 19. Test Management workspace (2.9.0)
 
-Test Management is a second, manually focused workspace in the same
-TestOrchestrator installation. It manages test cases, requirements,
+Arktos Drumlin — the Test Management workspace — is a second, manually
+focused workspace in the same Arktos Cryosphere installation. It manages test cases, requirements,
 plans, manual executions, attachments, reports, and cross-project
 copying. It does not replace the automated-execution workspace: the two
 workspaces can be linked so automation results become evidence for
@@ -2330,7 +2330,8 @@ actions.
 ### 19.1 Entering the workspace and choosing a project
 
 The sidebar brand identifies the active workspace. Use the workspace
-switcher to move between **Test Orchestrator** and **Test Management**.
+switcher to move between **Arktos Firn** (test orchestration) and
+**Arktos Drumlin** (test management).
 Inside Test Management the sidebar contains the module navigation and a
 collapsible **Current project** section. Opening a project stores it as
 your current project for the workspace, so the project tabs remain in

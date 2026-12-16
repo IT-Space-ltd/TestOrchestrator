@@ -3,7 +3,7 @@
 This directory holds **development-side** documentation only.
 User/administrator documentation lives in `../Manuals-Doc/` (Admin
 Manual, User Manual, Screenshot-Index) — consult those first; this
-tree is for people building or releasing TestOrchestrator.
+tree is for people building or releasing Arktos Cryosphere.
 
 ## Contents
 

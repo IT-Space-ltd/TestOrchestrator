@@ -22,7 +22,7 @@ Prerequisites (the only ones):
 No git-bash, curl, unzip, or sha256sum needed — staging is pure Python.
 
 Produces in dist/release/windows/:
-  testorchestrator-<ver>-windows-amd64-setup-UNSIGNED.exe
+  arktos-cryosphere-<ver>-windows-amd64-setup-UNSIGNED.exe
     — the full controller: portal (Cheroot in-process frontend +
       loopback Waitress), embedded Python, vendored wheels,
       Buildbot 4.3.0 runtime (master + to-local + to-ssh-dispatcher
@@ -137,9 +137,9 @@ def _copy_vendored_reporting_assets():
 def _copy_worker_download_assets():
     pkg_win = PAYLOAD / "packaging" / "windows"
     pkg_win.mkdir(parents=True, exist_ok=True)
-    patterns = ("TestOrchestrator-Buildbot-Worker-Setup-*.exe",
-                "TestOrchestrator-Buildbot-Worker-*-linux-x86_64.tar.gz",
-                "TestOrchestrator-Buildbot-Sources-*.tar.gz")
+    patterns = ("Arktos-Cryosphere-Buildbot-Worker-Setup-*.exe",
+                "Arktos-Cryosphere-Buildbot-Worker-*-linux-x86_64.tar.gz",
+                "Arktos-Cryosphere-Buildbot-Sources-*.tar.gz")
     for pattern in patterns:
         matches = sorted((REPO / "packaging" / "windows").glob(pattern))
         if len(matches) != 1:
@@ -230,9 +230,9 @@ REQUIRED_PAYLOAD_PATHS = (
     "buildbot-py/site-packages/win32/win32security.pyd")
 
 REQUIRED_PAYLOAD_PATTERNS = (
-    "packaging/windows/TestOrchestrator-Buildbot-Worker-Setup-*.exe",
-    "packaging/windows/TestOrchestrator-Buildbot-Worker-*-linux-x86_64.tar.gz",
-    "packaging/windows/TestOrchestrator-Buildbot-Sources-*.tar.gz")
+    "packaging/windows/Arktos-Cryosphere-Buildbot-Worker-Setup-*.exe",
+    "packaging/windows/Arktos-Cryosphere-Buildbot-Worker-*-linux-x86_64.tar.gz",
+    "packaging/windows/Arktos-Cryosphere-Buildbot-Sources-*.tar.gz")
 
 
 def _requirement_names():
@@ -297,7 +297,7 @@ def check_payload(log: Log) -> dict:
 def main() -> int:
     log = Log("windows")
     try:
-        log.step("TestOrchestrator Windows release build")
+        log.step("Arktos Cryosphere Windows release build")
         gi = git_info()
         ver = release_version()
         log.write(f"version {ver} | {gi['branch']}@{gi['short']}"
@@ -343,12 +343,12 @@ def main() -> int:
         # are left alone (the bundle's own exclusion policy decides
         # what ships, not filename cleanup).
         for stale in win.glob(
-                f"testorchestrator-{ver}-windows-amd64-*.exe"):
+                f"arktos-cryosphere-{ver}-windows-amd64-*.exe"):
             stale.unlink()
         run([makensis, "-V2", f"-DVERSION={ver}",
              "app-installer.nsi"], log, cwd=win)
         app_exes = sorted(win.glob(
-            f"testorchestrator-{ver}-windows-amd64-setup-UNSIGNED.exe"))
+            f"arktos-cryosphere-{ver}-windows-amd64-setup-UNSIGNED.exe"))
         if not app_exes:
             raise BuildError("makensis produced no app installer")
         log.write(f"  built {app_exes[0].name} "

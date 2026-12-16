@@ -1,4 +1,4 @@
-; TestOrchestrator Buildbot Worker installer — Windows amd64 (KRE host role)
+; Arktos Cryosphere Buildbot Worker installer — Windows amd64 (KRE host role)
 ; Build: build_buildbot_worker_installer() stages bb-worker-payload/
 ; (python-embed + wheels + setup-worker.py + get-pip) then makensis.
 ;
@@ -13,7 +13,7 @@
 ; UNSIGNED BUILD — labelled clearly; do not sign until an approved
 ; signing identity exists.
 
-!define PRODUCT "TestOrchestrator Buildbot Worker"
+!define PRODUCT "Arktos Cryosphere Buildbot Worker"
 !ifndef VERSION
 !define VERSION "4.3.0"   ; default only — builds pass -DVERSION=<bb pin>
 !endif
@@ -22,14 +22,16 @@
 !define MUI_ICON "it.ico"
 !define MUI_UNICON "it.ico"
 Name "${PRODUCT} ${VERSION} (unsigned)"
-OutFile "TestOrchestrator-Buildbot-Worker-Setup-${VERSION}-UNSIGNED.exe"
-InstallDir "$PROGRAMFILES64\TestOrchestrator\buildbot-worker"
+OutFile "Arktos-Cryosphere-Buildbot-Worker-Setup-${VERSION}-UNSIGNED.exe"
+InstallDir "$PROGRAMFILES64\Arktos Cryosphere\buildbot-worker"
 RequestExecutionLevel admin
 ShowInstDetails show
 Var /GLOBAL MASTER_ADDR
 Var /GLOBAL WORKER_NAME
 Var /GLOBAL PASSWD_FILE
 Var /GLOBAL DATA_DIR
+Var /GLOBAL LEGACY_DATA_DIR
+Var /GLOBAL DATA_ROOT
 Var /GLOBAL SVC_ACCOUNT
 Var /GLOBAL Dialog
 Var /GLOBAL CTL_MASTER
@@ -54,8 +56,9 @@ Page custom ConfigPage ConfigPageLeave
 !include "nsDialogs.nsh"
 
 Function .onInit
-    ReadEnvStr $DATA_DIR "ProgramData"
-    StrCpy $DATA_DIR "$DATA_DIR\TestOrchestrator\buildbot-worker"
+    ReadEnvStr $DATA_ROOT "ProgramData"
+    StrCpy $LEGACY_DATA_DIR "$DATA_ROOT\TestOrchestrator\buildbot-worker"
+    StrCpy $DATA_DIR "$DATA_ROOT\Arktos Cryosphere\buildbot-worker"
 
     ${GetOptions} $CMDLINE "/MASTER=" $MASTER_ADDR
     ${GetOptions} $CMDLINE "/WORKER_NAME=" $WORKER_NAME
@@ -83,7 +86,7 @@ Function ConfigPage
         Abort
     ${EndIf}
 
-    ${NSD_CreateLabel} 0 0 100% 24u "Controller Buildbot PB endpoint — the hostname or IP of the machine where TestOrchestrator is installed, port 9989 (e.g. testorchestrator.local:9989). This is NOT the https portal URL:"
+    ${NSD_CreateLabel} 0 0 100% 24u "Controller Buildbot PB endpoint — the hostname or IP of the machine where Arktos Cryosphere is installed, port 9989 (e.g. arktos-cryosphere.local:9989). This is NOT the https portal URL:"
     Pop $0
     ${NSD_CreateText} 0 26u 100% 12u "$MASTER_ADDR"
     Pop $CTL_MASTER
@@ -140,6 +143,15 @@ Section "Install Buildbot worker payload" SecMain
     File /r "${PAYLOAD_DIR}\*.*"
     File "it.ico"
 
+    ; pre-rename worker state upgrade: move the legacy ProgramData tree
+    ; only when the renamed tree does not exist. If both exist the
+    ; operator-owned new tree wins and the legacy one is left untouched.
+    ${IfNot} ${FileExists} "$DATA_DIR"
+        ${If} ${FileExists} "$LEGACY_DATA_DIR"
+            CreateDirectory "$DATA_ROOT\Arktos Cryosphere"
+            nsExec::ExecToLog 'cmd /c move "$LEGACY_DATA_DIR" "$DATA_DIR"'
+        ${EndIf}
+    ${EndIf}
     CreateDirectory "$DATA_DIR"
     CreateDirectory "$DATA_DIR\worker"
 
@@ -180,34 +192,44 @@ Section "Install Buildbot worker payload" SecMain
     ; Menu shortcut to relaunch it after stop/Quit, and launch it now
     ; so the icon appears without a re-login
     SetShellVarContext current
-    CreateShortCut "$SMSTARTUP\TestOrchestrator Buildbot Worker.lnk" '"$INSTDIR\python-embed\pythonw.exe"' '"$INSTDIR\worker-tray.py"' "$INSTDIR\it.ico" 0
-    CreateShortCut "$SMPROGRAMS\TestOrchestrator Buildbot Worker.lnk" '"$INSTDIR\python-embed\pythonw.exe"' '"$INSTDIR\worker-tray.py"' "$INSTDIR\it.ico" 0
+    CreateShortCut "$SMSTARTUP\Arktos Cryosphere Buildbot Worker.lnk" '"$INSTDIR\python-embed\pythonw.exe"' '"$INSTDIR\worker-tray.py"' "$INSTDIR\it.ico" 0
+    CreateShortCut "$SMPROGRAMS\Arktos Cryosphere Buildbot Worker.lnk" '"$INSTDIR\python-embed\pythonw.exe"' '"$INSTDIR\worker-tray.py"' "$INSTDIR\it.ico" 0
     Exec '"$INSTDIR\python-embed\pythonw.exe" "$INSTDIR\worker-tray.py"'
 
     WriteUninstaller "$INSTDIR\uninstall.exe"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\TestOrchestratorBuildbotWorker" "DisplayName" "${PRODUCT} ${VERSION}"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\TestOrchestratorBuildbotWorker" "UninstallString" "$INSTDIR\uninstall.exe"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\TestOrchestratorBuildbotWorker" "DisplayIcon" "$INSTDIR\it.ico"
-    WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\TestOrchestratorBuildbotWorker" "NoModify" 1
-    WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\TestOrchestratorBuildbotWorker" "NoRepair" 1
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArktosCryosphereBuildbotWorker" "DisplayName" "${PRODUCT} ${VERSION}"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArktosCryosphereBuildbotWorker" "UninstallString" "$INSTDIR\uninstall.exe"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArktosCryosphereBuildbotWorker" "DisplayIcon" "$INSTDIR\it.ico"
+    WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArktosCryosphereBuildbotWorker" "NoModify" 1
+    WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArktosCryosphereBuildbotWorker" "NoRepair" 1
+    ; Remove pre-rename user-facing registrations after the renamed
+    ; installation is in place. Missing legacy entries are harmless.
+    Delete "$SMSTARTUP\TestOrchestrator Buildbot Worker.lnk"
+    Delete "$SMPROGRAMS\TestOrchestrator Buildbot Worker.lnk"
+    nsExec::ExecToLog 'schtasks /End /TN "TestOrchestratorBuildbotWorker"'
+    nsExec::ExecToLog 'schtasks /Delete /TN "TestOrchestratorBuildbotWorker" /F'
+    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\TestOrchestratorBuildbotWorker"
 SectionEnd
 
 Section "Uninstall"
     ; Stop + remove the worker task + tray autostart; remove the
-    ; program payload. $PROGRAMDATA\TestOrchestrator (basedir, logs,
+    ; program payload. $PROGRAMDATA\Arktos Cryosphere (basedir, logs,
     ; workspaces) is preserved — deleting it requires the operator's
     ; explicit choice. KRE and unrelated files are never touched.
     SetShellVarContext current
-    Delete "$SMSTARTUP\TestOrchestrator Buildbot Worker.lnk"
-    Delete "$SMPROGRAMS\TestOrchestrator Buildbot Worker.lnk"
+    Delete "$SMSTARTUP\Arktos Cryosphere Buildbot Worker.lnk"
+    Delete "$SMPROGRAMS\Arktos Cryosphere Buildbot Worker.lnk"
     ; kill only OUR tray process (worker-tray.py) — a blanket
     ; taskkill on pythonw.exe could reap unrelated processes
     ${If} ${FileExists} "$INSTDIR\stop-tray.cmd"
         nsExec::ExecToLog '"$INSTDIR\stop-tray.cmd"'
     ${EndIf}
+    nsExec::ExecToLog 'schtasks /End /TN "ArktosCryosphereBuildbotWorker"'
+    nsExec::ExecToLog 'schtasks /Delete /TN "ArktosCryosphereBuildbotWorker" /F'
     nsExec::ExecToLog 'schtasks /End /TN "TestOrchestratorBuildbotWorker"'
     nsExec::ExecToLog 'schtasks /Delete /TN "TestOrchestratorBuildbotWorker" /F'
     RMDir /r "$INSTDIR"
+    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\ArktosCryosphereBuildbotWorker"
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\TestOrchestratorBuildbotWorker"
     MessageBox MB_YESNO "Also delete configuration and workspaces in $DATA_DIR?" /SD IDNO IDNO keepData
         RMDir /r "$DATA_DIR"

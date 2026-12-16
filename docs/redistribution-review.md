@@ -1,10 +1,11 @@
-# Redistribution review — Buildbot stack in TestOrchestrator 2.7.0
+# Redistribution review — Buildbot stack in Arktos Cryosphere
 
-Prepared for the approval gate `TO_BUILDBOT_GPL_APPROVED`. No
-customer distribution before this plan is approved; the flag stays
-unset until then.
+Originally prepared for the TestOrchestrator 2.7.0 approval gate
+`TO_BUILDBOT_GPL_APPROVED` and updated for the 2.9.0 Arktos artifact
+rename. No customer distribution before this plan is approved; the flag
+stays unset until then.
 
-## 1. Code boundary — how TestOrchestrator and Buildbot interact
+## 1. Code boundary — how Arktos Cryosphere and Buildbot interact
 
 The products run as **separate processes under separate Python
 environments**, communicating only over documented wire protocols:
@@ -29,7 +30,7 @@ Boundary facts:
 - Workers communicate with the master over PB (Perspective Broker,
   TCP 9989) with per-worker passwords — a documented inter-process
   protocol, not in-process API use.
-- `paramiko` is used by `to_ssh_exec.py`/`ssh_check.py` — TestOrchestrator
+- `paramiko` is used by `to_ssh_exec.py`/`ssh_check.py` — Arktos Cryosphere
   code invoked **as a subprocess** by the worker. No paramiko code is
   imported into the portal process either (it lives in buildbot-venv).
 - No Buildbot source is modified, patched, or vendored-with-changes —
@@ -45,10 +46,10 @@ redistribution, which is what this review covers.
 
 | Artifact | Buildbot/paramiko content | Notes |
 |---|---|---|
-| `testorchestrator-<version>-linux-x86_64.tar.gz` / `.run` | `3rdparty/buildbot-wheels/` — pinned upstream wheels: `buildbot==4.3.0` (+ `[bundled]` extras), `buildbot-worker==4.3.0`, `buildbot-www==4.3.0`, `paramiko==3.5.1` + resolved dependencies | install.py builds `payload/buildbot-venv` offline from these wheels; master + `to-local` + `to-ssh-dispatcher` run from it |
-| `testorchestrator-<version>-windows-amd64-setup-UNSIGNED.exe` | embedded `buildbot-py` runtime with the same Buildbot 4.3.0/paramiko 3.5.1 stack, plus the bundled remote-worker installer and corresponding-source archive | full Windows controller; the Buildbot processes remain separate from the portal process |
-| `TestOrchestrator-Buildbot-Worker-Setup-4.3.0-UNSIGNED.exe` (inside the controller packages, served by the portal) | embedded Python runtime + `buildbot-worker==4.3.0` wheel + deps + `setup-worker.py` bootstrap | offline install on the remote Windows host; no controller, no KRE, no credentials inside |
-| `TestOrchestrator-Buildbot-Worker-4.3.0-linux-x86_64.tar.gz` / `install_linux_worker.sh` | offline `bb-wheels/` closure for `buildbot-worker==4.3.0` | runs on the remote Linux host; the script itself is TO code |
+| `arktos-cryosphere-<version>-linux-x86_64.tar.gz` / `.run` | `3rdparty/buildbot-wheels/` — pinned upstream wheels: `buildbot==4.3.0` (+ `[bundled]` extras), `buildbot-worker==4.3.0`, `buildbot-www==4.3.0`, `paramiko==3.5.1` + resolved dependencies | install.py builds `payload/buildbot-venv` offline from these wheels; master + `to-local` + `to-ssh-dispatcher` run from it |
+| `arktos-cryosphere-<version>-windows-amd64-setup-UNSIGNED.exe` | embedded `buildbot-py` runtime with the same Buildbot 4.3.0/paramiko 3.5.1 stack, plus the bundled remote-worker installer and corresponding-source archive | full Windows controller; the Buildbot processes remain separate from the portal process |
+| `Arktos-Cryosphere-Buildbot-Worker-Setup-4.3.0-UNSIGNED.exe` (inside the controller packages, served by the portal) | embedded Python runtime + `buildbot-worker==4.3.0` wheel + deps + `setup-worker.py` bootstrap | offline install on the remote Windows host; no controller, no KRE, no credentials inside |
+| `Arktos-Cryosphere-Buildbot-Worker-4.3.0-linux-x86_64.tar.gz` / `install_linux_worker.sh` | offline `bb-wheels/` closure for `buildbot-worker==4.3.0` | runs on the remote Linux host; the script itself is TO code |
 | App payload/portal virtualenv | **no** Buildbot code — the portal venv contains none of these packages | `paramiko` is absent from the portal process environment; it belongs to the Buildbot runtime |
 
 ## 3. Licenses of the bundled packages
@@ -111,7 +112,7 @@ Resolved dependency inventory in the final Linux controller wheel set
 **Primary route: GPLv2 §3(a) — source accompanies the binaries.**
 
 - `build_corresponding_sources()` (build-scripts/_common.py) emits
-  `TestOrchestrator-Buildbot-Sources-<ver>.tar.gz`: sdists of the
+  `Arktos-Cryosphere-Buildbot-Sources-<ver>.tar.gz`: sdists of the
   GPL/LGPL-covered packages (`buildbot`, `buildbot-worker`,
   `buildbot-www`, `paramiko` — `--no-binary` source distributions,
   no-deps) + `build-and-install/` (provision_buildbot.py, master.cfg,
@@ -172,7 +173,7 @@ distribution obligations are handled directly:
   `af2e7e06a5a2f9e32e24b146b56f58166142dfff45f55370ab03bfac9c8e3e21`.
 - The wheel is verbatim upstream, SHA-256
   `e57f9eb183a61bbfc1a16ccb3eb68654f9ef3de0d9a78e37015a0df2eb29ab89`;
-  TestOrchestrator does not patch or copy fpdf2 source into its own code.
+  Arktos Cryosphere does not patch or copy fpdf2 source into its own code.
 - fpdf2 remains an inspectable Python package in the standard installer
   virtualenv and Windows payload. Before a frozen PyInstaller build is
   released, packaging must verify that the fpdf2 package files remain present
