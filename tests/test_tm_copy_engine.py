@@ -376,7 +376,8 @@ def test_enabled_valid_custom_field_values_copy_and_disabled_option_drops(
         cf_deps = [dep for item in plan["case_items"]
                    for dep in item["dependencies"]
                    if dep["type"] == "custom_field_value"]
-        assert cf_deps and all(dep["outcome"] == "dropped" for dep in cf_deps)
+        assert cf_deps
+        assert all(dep["outcome"] == "dropped" for dep in cf_deps)
         assert "disabled in the target project" in cf_deps[0]["note"]
 
 

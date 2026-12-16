@@ -2,6 +2,7 @@
 typed values on cases (and later objects)."""
 
 import json
+import re
 
 from flask import abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
@@ -98,32 +99,46 @@ def filter_cases_by_custom_field(cases, project, field_id, wanted):
     return out
 
 
-def validate_value(f, raw):
-    """CF-01/02 (delta): full validation of one value; returns an error
-    string or None. Enforced in forms, import and the API alike."""
-    import re as _re
-    if not raw:
-        return None
+def _validate_textual_value(f, raw):
+    """Validate length/pattern constraints shared by text-like types."""
     # CF-02: single-line text capped at 255; text area (multiline) at
-    # the field's max length, defaulting to 4,000
+    # the field's max length, defaulting to 4,000.
     if f.type == "text" and len(raw) > 255:
         return f"{f.label} is limited to 255 characters."
-    if f.type == "multiline":
-        cap = f.max_length if f.max_length is not None else 4000
-        if len(raw) > cap:
-            return f"{f.label} is limited to {cap} characters."
-    if f.type in ("text", "multiline", "email", "url"):
-        if f.min_length is not None and len(raw) < f.min_length:
-            return f"{f.label} must be at least {f.min_length} characters."
-        if f.max_length is not None and f.type != "multiline" \
-                and len(raw) > f.max_length:
-            return f"{f.label} is limited to {f.max_length} characters."
-        if f.validation_pattern:
-            try:
-                if not _re.search(f.validation_pattern, raw):
-                    return f"{f.label} does not match the required format."
-            except _re.error:
-                pass  # a broken pattern never blocks users
+    multiline_error = _validate_multiline_length(f, raw)
+    if multiline_error:
+        return multiline_error
+    if f.type not in ("text", "multiline", "email", "url"):
+        return None
+    return _validate_textual_constraints(f, raw)
+
+
+def _validate_multiline_length(f, raw):
+    if f.type != "multiline":
+        return None
+    cap = f.max_length if f.max_length is not None else 4000
+    if len(raw) > cap:
+        return f"{f.label} is limited to {cap} characters."
+    return None
+
+
+def _validate_textual_constraints(f, raw):
+    if f.min_length is not None and len(raw) < f.min_length:
+        return f"{f.label} must be at least {f.min_length} characters."
+    if (f.max_length is not None and f.type != "multiline"
+            and len(raw) > f.max_length):
+        return f"{f.label} is limited to {f.max_length} characters."
+    if f.validation_pattern:
+        try:
+            if not re.search(f.validation_pattern, raw):
+                return f"{f.label} does not match the required format."
+        except re.error:
+            pass  # a broken pattern never blocks users
+    return None
+
+
+def _validate_numeric_value(f, raw):
+    """Validate whole/decimal number syntax and configured inclusive range."""
     if f.type == "number":
         try:
             num = int(raw)
@@ -135,62 +150,104 @@ def validate_value(f, raw):
         except ValueError:
             return f"{f.label} must be a number."
     else:
-        num = None
-    if num is not None:
-        try:
-            if f.min_value and num < float(f.min_value):
-                return f"{f.label} must be at least {f.min_value}."
-            if f.max_value and num > float(f.max_value):
-                return f"{f.label} must be at most {f.max_value}."
-        except ValueError:
-            pass
-    if f.type == "date":
-        # ISO dates compare lexically; validate the shape loosely
-        if not _re.match(r"^\d{4}-\d{2}-\d{2}$", raw):
-            return f"{f.label} must be a date (YYYY-MM-DD)."
-        if f.min_value and raw < f.min_value:
-            return f"{f.label} must not be before {f.min_value}."
-        if f.max_value and raw > f.max_value:
-            return f"{f.label} must not be after {f.max_value}."
-    if f.type in ("select", "multiselect"):
-        try:
-            opts = set(json.loads(f.options or "[]"))
-        except (ValueError, TypeError):
-            opts = set()
-        if opts:
-            chosen = [p.strip() for p in raw.split(",")] \
-                if f.type == "multiselect" else [raw]
-            for c in chosen:
-                if c and c not in opts:
-                    return f"{f.label} must be one of the possible values."
+        return None
+    try:
+        if f.min_value and num < float(f.min_value):
+            return f"{f.label} must be at least {f.min_value}."
+        if f.max_value and num > float(f.max_value):
+            return f"{f.label} must be at most {f.max_value}."
+    except ValueError:
+        pass
+    return None
+
+
+def _validate_date_value(f, raw):
+    """Validate ISO date shape and configured inclusive date range."""
+    if f.type != "date":
+        return None
+    # ISO dates compare lexically; validate the shape loosely.
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", raw):
+        return f"{f.label} must be a date (YYYY-MM-DD)."
+    if f.min_value and raw < f.min_value:
+        return f"{f.label} must not be before {f.min_value}."
+    if f.max_value and raw > f.max_value:
+        return f"{f.label} must not be after {f.max_value}."
+    return None
+
+
+def _validate_choice_value(f, raw):
+    """Validate select/multiselect values against configured options."""
+    if f.type not in ("select", "multiselect"):
+        return None
+    try:
+        opts = set(json.loads(f.options or "[]"))
+    except (ValueError, TypeError):
+        opts = set()
+    if not opts:
+        return None
+    chosen = ([p.strip() for p in raw.split(",")]
+              if f.type == "multiselect" else [raw])
+    for choice in chosen:
+        if choice and choice not in opts:
+            return f"{f.label} must be one of the possible values."
+    return None
+
+
+def validate_value(f, raw):
+    """CF-01/02 (delta): full validation of one value; returns an error
+    string or None. Enforced in forms, import and the API alike."""
+    if not raw:
+        return None
+    validators = (
+        _validate_textual_value,
+        _validate_numeric_value,
+        _validate_date_value,
+        _validate_choice_value,
+    )
+    for validator in validators:
+        error = validator(f, raw)
+        if error:
+            return error
     return None
 
 
 def save_values(object_type, object_id, fields, form):
     """Persist submitted values with type validation; returns an
     error string or None."""
-    for f in fields:
-        raw = (form.get(f"cf_{f.id}") or "").strip()
-        if f.required and not raw and f.type != "checkbox":
-            return f"{f.label} is required."
-        if raw and f.type != "checkbox":
-            err = validate_value(f, raw)
-            if err:
-                return err
-        if f.type == "checkbox":
-            raw = "1" if form.get(f"cf_{f.id}") == "1" else ""
-        row = TMCustomFieldValue.query.filter_by(
-            field_id=f.id, object_type=object_type,
-            object_id=object_id).first()
-        if row is None:
-            if raw or f.type == "checkbox":
-                db.session.add(TMCustomFieldValue(
-                    field_id=f.id, object_type=object_type,
-                    object_id=object_id, value=raw))
-        elif raw or f.type == "checkbox":
-            row.value = raw
-        else:
-            db.session.delete(row)
+    for field in fields:
+        error = _save_field_value(object_type, object_id, field, form)
+        if error:
+            return error
+    return None
+
+
+def _save_field_value(object_type, object_id, field, form):
+    raw = (form.get(f"cf_{field.id}") or "").strip()
+    error = _validated_field_input(field, raw)
+    if error:
+        return error
+    if field.type == "checkbox":
+        raw = "1" if form.get(f"cf_{field.id}") == "1" else ""
+    row = TMCustomFieldValue.query.filter_by(
+        field_id=field.id, object_type=object_type,
+        object_id=object_id).first()
+    if row is None:
+        if raw or field.type == "checkbox":
+            db.session.add(TMCustomFieldValue(
+                field_id=field.id, object_type=object_type,
+                object_id=object_id, value=raw))
+    elif raw or field.type == "checkbox":
+        row.value = raw
+    else:
+        db.session.delete(row)
+    return None
+
+
+def _validated_field_input(field, raw):
+    if field.required and not raw and field.type != "checkbox":
+        return f"{field.label} is required."
+    if raw and field.type != "checkbox":
+        return validate_value(field, raw)
     return None
 
 
@@ -235,60 +292,7 @@ def cf_admin():
     if not getattr(current_user, "is_admin", False):
         abort(403)
     if request.method == "POST":
-        action = request.form.get("action")
-        fid = request.form.get("field_id")
-        field = db.session.get(TMCustomField, fid) if fid else None
-        if action == "create":
-            name = (request.form.get("name") or "").strip()
-            ftype = request.form.get("type") or "text"
-            applies = sorted(set(request.form.getlist("applies_to"))
-                             & set(CF_OBJECTS)) or ["case"]
-            if not name or ftype not in CF_TYPES:
-                flash("Name and a valid type are required.", "error")
-            elif TMCustomField.query.filter_by(name=name).first():
-                flash("A field with this name already exists.", "error")
-            else:
-                db.session.add(TMCustomField(
-                    name=name[:64],
-                    label=(request.form.get("label") or name).strip()[:128],
-                    type=ftype, applies_to=",".join(applies),
-                    required=request.form.get("required") == "1",
-                    position=int(request.form.get("position") or 0),
-                    default_value=(request.form.get("default_value") or "")
-                    [:512],
-                    options=(request.form.get("options") or "").strip(),
-                    **_cf_delta_kwargs(request.form)))
-                db.session.commit()
-                record_audit(current_user.username, "tm.cf.created", name)
-                flash(f"Field {name} created.", "info")
-        elif action == "edit" and field is not None:
-            new_type = request.form.get("type") or field.type
-            if new_type != field.type and TMCustomFieldValue.query \
-                    .filter_by(field_id=field.id).count():
-                # CF-05: type change blocked once values exist
-                flash("Type cannot change once values exist — retire this "
-                      "field and create a new one.", "error")
-                return redirect(url_for("tm.cf_admin"))
-            field.label = (request.form.get("label") or field.label)[:128]
-            field.type = new_type if new_type in CF_TYPES else field.type
-            field.applies_to = ",".join(sorted(
-                set(request.form.getlist("applies_to"))
-                & set(CF_OBJECTS))) or field.applies_to
-            field.required = request.form.get("required") == "1"
-            field.position = int(request.form.get("position") or 0)
-            field.default_value = (request.form.get("default_value") or
-                                   "")[:512]
-            for key, val in _cf_delta_kwargs(request.form).items():
-                setattr(field, key, val)
-            field.options = (request.form.get("options") or "").strip()
-            db.session.commit()
-            flash("Field updated.", "info")
-        elif action == "retire" and field is not None:
-            field.retired = True
-            db.session.commit()
-            record_audit(current_user.username, "tm.cf.retired", field.name)
-            flash(f"Field {field.name} retired — values stay visible in "
-                  "history.", "info")
+        _handle_custom_field_admin_post()
         return redirect(url_for("tm.cf_admin"))
     rows = [{"field": f, "uses": TMCustomFieldValue.query.filter_by(
         field_id=f.id).count(),
@@ -298,6 +302,72 @@ def cf_admin():
                 TMCustomField.position, TMCustomField.name).all()]
     return render_template("tm/cf_admin.html", rows=rows,
                            cf_types=CF_TYPES, cf_objects=CF_OBJECTS)
+
+
+def _handle_custom_field_admin_post() -> None:
+    action = request.form.get("action")
+    fid = request.form.get("field_id")
+    field = db.session.get(TMCustomField, fid) if fid else None
+    if action == "create":
+        _create_custom_field()
+    elif action == "edit" and field is not None:
+        _edit_custom_field(field)
+    elif action == "retire" and field is not None:
+        field.retired = True
+        db.session.commit()
+        record_audit(current_user.username, "tm.cf.retired", field.name)
+        flash(f"Field {field.name} retired — values stay visible in "
+              "history.", "info")
+
+
+def _create_custom_field() -> None:
+    name = (request.form.get("name") or "").strip()
+    ftype = request.form.get("type") or "text"
+    applies = sorted(set(request.form.getlist("applies_to"))
+                     & set(CF_OBJECTS)) or ["case"]
+    if not name or ftype not in CF_TYPES:
+        flash("Name and a valid type are required.", "error")
+        return
+    if TMCustomField.query.filter_by(name=name).first():
+        flash("A field with this name already exists.", "error")
+        return
+    db.session.add(TMCustomField(
+        name=name[:64],
+        label=(request.form.get("label") or name).strip()[:128],
+        type=ftype, applies_to=",".join(applies),
+        required=request.form.get("required") == "1",
+        position=int(request.form.get("position") or 0),
+        default_value=(request.form.get("default_value") or "")
+        [:512],
+        options=(request.form.get("options") or "").strip(),
+        **_cf_delta_kwargs(request.form)))
+    db.session.commit()
+    record_audit(current_user.username, "tm.cf.created", name)
+    flash(f"Field {name} created.", "info")
+
+
+def _edit_custom_field(field) -> None:
+    new_type = request.form.get("type") or field.type
+    if new_type != field.type and TMCustomFieldValue.query \
+            .filter_by(field_id=field.id).count():
+        # CF-05: type change blocked once values exist
+        flash("Type cannot change once values exist — retire this "
+              "field and create a new one.", "error")
+        return
+    field.label = (request.form.get("label") or field.label)[:128]
+    field.type = new_type if new_type in CF_TYPES else field.type
+    field.applies_to = ",".join(sorted(
+        set(request.form.getlist("applies_to"))
+        & set(CF_OBJECTS))) or field.applies_to
+    field.required = request.form.get("required") == "1"
+    field.position = int(request.form.get("position") or 0)
+    field.default_value = (request.form.get("default_value") or
+                           "")[:512]
+    for key, val in _cf_delta_kwargs(request.form).items():
+        setattr(field, key, val)
+    field.options = (request.form.get("options") or "").strip()
+    db.session.commit()
+    flash("Field updated.", "info")
 
 
 @tm_bp.route("/projects/<project_id>/settings/custom-fields",

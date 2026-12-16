@@ -33,6 +33,20 @@ from .requirement_copy import (build_requirement_copy_plan,
 from .routes import _get_project_or_404
 from .spec_routes import _suite_tree
 
+SPEC_EDIT_PERMISSION = "spec.edit"
+PROJECT_EDIT_PERMISSION = "project.edit"
+COPY_WIZARD_TEMPLATE = "tm/copy_wizard.html"
+COPY_SPEC_WIZARD_ENDPOINT = "tm.copy_spec_wizard"
+COPY_QUEUED_MESSAGE_PREFIX = "Copy is above the background threshold and was queued; the "
+COPY_QUEUED_MESSAGE = COPY_QUEUED_MESSAGE_PREFIX + "report page shows worker progress and cancellation."
+COPY_REPORT_ENDPOINT = "tm.copy_report"
+REQUIREMENTS_MANAGE_PERMISSION = "requirements.manage"
+COPY_REQ_WIZARD_TEMPLATE = "tm/copy_req_wizard.html"
+COPY_REQ_WIZARD_ENDPOINT = "tm.copy_req_wizard"
+PLANS_EDIT_PERMISSION = "plans.edit"
+COPY_PLAN_WIZARD_TEMPLATE = "tm/copy_plan_wizard.html"
+COPY_PLAN_WIZARD_ENDPOINT = "tm.copy_plan_wizard"
+
 _PREVIEW_SESSION_KEY = "tm_copy_spec_preview"
 _REQ_PREVIEW_SESSION_KEY = "tm_copy_req_preview"
 _PLAN_PREVIEW_SESSION_KEY = "tm_copy_plan_preview"
@@ -95,54 +109,73 @@ def _fingerprint(project, user, suite_ids, case_ids, raw_options) -> str:
         payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def _selection_context(project, selected_suites=(), selected_cases=(),
-                       browser_filters=None):
-    tree, root_cases, cases = _suite_tree(project.id)
-    browser_filters = browser_filters or {}
+def _copy_case_matches(case, filter_status, filter_keyword, filter_text):
+    if filter_status and case.status.value != filter_status:
+        return False
+    if filter_keyword:
+        linked = {row.keyword_id for row in TMCaseKeyword.query.filter_by(
+            case_id=case.id).all()}
+        if filter_keyword not in linked:
+            return False
+    if filter_text:
+        version = case.version_row()
+        haystack = " ".join([
+            case.identifier,
+            version.title if version else "",
+            version.summary if version else "",
+        ]).lower()
+        if filter_text not in haystack:
+            return False
+    return True
+
+
+def _copy_suite_ancestor_ids(tree, cases, filter_text):
+    suites = {row["suite"].id: row["suite"] for row in tree}
+    keep_suite_ids = set()
+
+    def add_with_ancestors(suite_id):
+        current = suites.get(suite_id)
+        while current is not None and current.id not in keep_suite_ids:
+            keep_suite_ids.add(current.id)
+            current = suites.get(current.parent_id)
+
+    for case in cases:
+        if case.suite_id:
+            add_with_ancestors(case.suite_id)
+    if filter_text:
+        for suite in suites.values():
+            if filter_text in suite.name.lower():
+                add_with_ancestors(suite.id)
+    return keep_suite_ids
+
+
+def _filtered_copy_case_selection(tree, root_cases, cases, browser_filters):
     filter_status = (browser_filters.get("status") or "").strip()
     filter_keyword = (browser_filters.get("keyword") or "").strip()
     filter_text = (browser_filters.get("text") or "").strip().lower()
     filtering = bool(filter_status or filter_keyword or filter_text)
-    if filtering:
-        def case_matches(case):
-            if filter_status and case.status.value != filter_status:
-                return False
-            if filter_keyword:
-                linked = {row.keyword_id for row in TMCaseKeyword.query.filter_by(
-                    case_id=case.id).all()}
-                if filter_keyword not in linked:
-                    return False
-            if filter_text:
-                version = case.version_row()
-                haystack = " ".join([
-                    case.identifier,
-                    version.title if version else "",
-                    version.summary if version else "",
-                ]).lower()
-                if filter_text not in haystack:
-                    return False
-            return True
+    if not filtering:
+        return tree, root_cases, cases, filter_status, filter_keyword, \
+            browser_filters.get("text", "")
 
-        cases = [case for case in cases if case_matches(case)]
-        root_cases = [case for case in root_cases if case_matches(case)]
+    def case_matches(case):
+        return _copy_case_matches(
+            case, filter_status, filter_keyword, filter_text)
 
-        suites = {row["suite"].id: row["suite"] for row in tree}
-        keep_suite_ids = set()
+    cases = [case for case in cases if case_matches(case)]
+    root_cases = [case for case in root_cases if case_matches(case)]
+    keep_suite_ids = _copy_suite_ancestor_ids(tree, cases, filter_text)
+    tree = [row for row in tree if row["suite"].id in keep_suite_ids]
+    return tree, root_cases, cases, filter_status, filter_keyword, \
+        browser_filters.get("text", "")
 
-        def add_with_ancestors(suite_id):
-            current = suites.get(suite_id)
-            while current is not None and current.id not in keep_suite_ids:
-                keep_suite_ids.add(current.id)
-                current = suites.get(current.parent_id)
 
-        for case in cases:
-            if case.suite_id:
-                add_with_ancestors(case.suite_id)
-        if filter_text:
-            for suite in suites.values():
-                if filter_text in suite.name.lower():
-                    add_with_ancestors(suite.id)
-        tree = [row for row in tree if row["suite"].id in keep_suite_ids]
+def _selection_context(project, selected_suites=(), selected_cases=(),
+                       browser_filters=None):
+    tree, root_cases, cases = _suite_tree(project.id)
+    tree, root_cases, cases, filter_status, filter_keyword, filter_text = \
+        _filtered_copy_case_selection(
+            tree, root_cases, cases, browser_filters or {})
     return {
         "tree": tree,
         "cases": sorted(cases, key=lambda c: c.identifier),
@@ -154,7 +187,7 @@ def _selection_context(project, selected_suites=(), selected_cases=(),
         .order_by(TMKeyword.name).all(),
         "filter_status": filter_status,
         "filter_keyword": filter_keyword,
-        "filter_text": browser_filters.get("text", ""),
+        "filter_text": filter_text,
     }
 
 
@@ -163,9 +196,9 @@ def _target_spec_context(target_project):
     return {
         "target_project": target_project,
         "target_tree": target_tree,
-        "target_projects": _target_projects("spec.edit"),
+        "target_projects": _target_projects(SPEC_EDIT_PERMISSION),
         "may_enable_dependencies": can(current_user, target_project,
-                                       "project.edit"),
+                                       PROJECT_EDIT_PERMISSION),
     }
 
 
@@ -177,6 +210,76 @@ def _merged_options(defaults, form):
     return merged
 
 
+def _copy_spec_get(project):
+    suite_ids = request.args.getlist("suite_ids")
+    case_ids = request.args.getlist("case_ids")
+    if request.args.get("suite_id"):
+        suite_ids.append(request.args["suite_id"])
+    if request.args.get("case_id"):
+        case_ids.append(request.args["case_id"])
+    browser_filters = {
+        "status": request.args.get("filter_status") or "",
+        "keyword": request.args.get("filter_keyword") or "",
+        "text": request.args.get("filter_text") or "",
+    }
+    ctx = _selection_context(project, suite_ids, case_ids, browser_filters)
+    return render_template(
+        COPY_WIZARD_TEMPLATE, project=project, mode="select",
+        preselect_target_project_id=request.args.get("target_project_id") or "",
+        **ctx)
+
+
+def _default_spec_target_suite(project, target, suite_ids, case_ids):
+    if target.id != project.id:
+        return ""
+    if len(case_ids) == 1 and not suite_ids:
+        source_case = db.session.get(TMTestCase, case_ids[0])
+        if source_case is not None and source_case.project_id == project.id:
+            return source_case.suite_id or ""
+    if len(suite_ids) == 1 and not case_ids:
+        source_suite = db.session.get(TMSuite, suite_ids[0])
+        if source_suite is not None and source_suite.project_id == project.id:
+            return source_suite.parent_id or ""
+    return ""
+
+
+def _copy_spec_options(project, suite_ids, case_ids, ctx):
+    if not suite_ids and not case_ids:
+        flash("Select at least one suite or test case.", "error")
+        return render_template(
+            COPY_WIZARD_TEMPLATE, project=project, mode="select",
+            preselect_target_project_id="", **ctx)
+    target = _target_or_redirect(
+        request.form.get("target_project_id") or "", project, SPEC_EDIT_PERMISSION)
+    if target is None:
+        return redirect(url_for(COPY_SPEC_WIZARD_ENDPOINT, project_id=project.id))
+    default_target = _default_spec_target_suite(
+        project, target, suite_ids, case_ids)
+    form_options = _merged_options(
+        _default_options(target.id, default_target), request.form)
+    if "status_mode" not in request.form or request.form.get("load_target"):
+        form_options["status_mode"] = normalize_options(
+            {}, target.id == project.id).status_mode
+    form_options["target_project_id"] = target.id
+    if request.form.get("load_target"):
+        form_options["target_suite_id"] = ""
+    return render_template(
+        COPY_WIZARD_TEMPLATE, project=project, mode="options",
+        form_options=form_options, errors=[],
+        **_target_spec_context(target), **ctx)
+
+
+def _copy_spec_preview(project, target, plan, raw_options, fingerprint, ctx):
+    if not plan["errors"]:
+        session[_PREVIEW_SESSION_KEY] = fingerprint
+    else:
+        session.pop(_PREVIEW_SESSION_KEY, None)
+    return render_template(
+        "tm/copy_preview.html", project=project, plan=plan,
+        form_options=raw_options, errors=plan["errors"],
+        **_target_spec_context(target), **ctx)
+
+
 @tm_bp.route("/projects/<project_id>/copy/specification",
              methods=["GET", "POST"])
 @login_required
@@ -185,24 +288,8 @@ def copy_spec_wizard(project_id):
     confirm. The signed-in user needs only read access here; create rights
     are checked against the chosen target project (CPY-01)."""
     project = _get_project_or_404(project_id)
-
     if request.method == "GET":
-        suite_ids = request.args.getlist("suite_ids")
-        case_ids = request.args.getlist("case_ids")
-        if request.args.get("suite_id"):
-            suite_ids.append(request.args["suite_id"])
-        if request.args.get("case_id"):
-            case_ids.append(request.args["case_id"])
-        browser_filters = {
-            "status": request.args.get("filter_status") or "",
-            "keyword": request.args.get("filter_keyword") or "",
-            "text": request.args.get("filter_text") or "",
-        }
-        ctx = _selection_context(project, suite_ids, case_ids, browser_filters)
-        return render_template(
-            "tm/copy_wizard.html", project=project, mode="select",
-            preselect_target_project_id=request.args.get("target_project_id") or "",
-            **ctx)
+        return _copy_spec_get(project)
 
     step = request.form.get("step") or "options"
     if request.form.get("load_target"):
@@ -210,67 +297,49 @@ def copy_spec_wizard(project_id):
     suite_ids = request.form.getlist("suite_ids")
     case_ids = request.form.getlist("case_ids")
     ctx = _selection_context(project, suite_ids, case_ids)
-
     if step == "options":
-        if not suite_ids and not case_ids:
-            flash("Select at least one suite or test case.", "error")
-            return render_template(
-                "tm/copy_wizard.html", project=project, mode="select",
-                preselect_target_project_id="", **ctx)
-        target = _target_or_redirect(
-            request.form.get("target_project_id") or "", project, "spec.edit")
-        if target is None:
-            return redirect(url_for("tm.copy_spec_wizard", project_id=project.id))
-        default_target = ""
-        if target.id == project.id:
-            if len(case_ids) == 1 and not suite_ids:
-                source_case = db.session.get(TMTestCase, case_ids[0])
-                if source_case is not None and source_case.project_id == project.id:
-                    default_target = source_case.suite_id or ""
-            elif len(suite_ids) == 1 and not case_ids:
-                source_suite = db.session.get(TMSuite, suite_ids[0])
-                if source_suite is not None and source_suite.project_id == project.id:
-                    default_target = source_suite.parent_id or ""
-        form_options = _merged_options(
-            _default_options(target.id, default_target), request.form)
-        if "status_mode" not in request.form or request.form.get("load_target"):
-            form_options["status_mode"] = normalize_options(
-                {}, target.id == project.id).status_mode
-        form_options["target_project_id"] = target.id
-        if request.form.get("load_target"):
-            form_options["target_suite_id"] = ""
-        return render_template(
-            "tm/copy_wizard.html", project=project, mode="options",
-            form_options=form_options, errors=[],
-            **_target_spec_context(target), **ctx)
-
+        return _copy_spec_options(project, suite_ids, case_ids, ctx)
     if step not in ("preview", "confirm"):
         abort(400)
+    return _copy_spec_review_or_confirm(
+        project, step, suite_ids, case_ids, ctx)
+
+
+def _copy_spec_execute_or_redirect(project, plan):
+    try:
+        return execute_spec_copy(plan), None
+    except CopyExecutionError as exc:
+        flash(f"Copy failed atomically; no partial objects were created. "
+              f"Reason: {exc}", "error")
+        return None, redirect(url_for(
+            COPY_SPEC_WIZARD_ENDPOINT, project_id=project.id))
+
+
+def _copy_spec_review_or_confirm(project, step, suite_ids, case_ids, ctx):
     raw_options = _raw_options_from_form(request.form)
     target = _target_or_redirect(
-        raw_options.get("target_project_id") or "", project, "spec.edit")
+        raw_options.get("target_project_id") or "", project, SPEC_EDIT_PERMISSION)
     if target is None:
-        return redirect(url_for("tm.copy_spec_wizard", project_id=project.id))
+        return redirect(url_for(COPY_SPEC_WIZARD_ENDPOINT, project_id=project.id))
     raw_options["target_project_id"] = target.id
     fingerprint = _fingerprint(project, current_user, suite_ids, case_ids,
                                raw_options)
     plan = build_spec_copy_plan(
         current_user, project, target, suite_ids, case_ids, raw_options)
-
     if step == "preview":
-        if not plan["errors"]:
-            session[_PREVIEW_SESSION_KEY] = fingerprint
-        else:
-            session.pop(_PREVIEW_SESSION_KEY, None)
-        return render_template(
-            "tm/copy_preview.html", project=project, plan=plan,
-            form_options=raw_options, errors=plan["errors"],
-            **_target_spec_context(target), **ctx)
+        return _copy_spec_preview(
+            project, target, plan, raw_options, fingerprint, ctx)
+    return _copy_spec_confirm(
+        project, target, plan, raw_options, fingerprint,
+        suite_ids, case_ids, ctx)
 
+
+def _copy_spec_confirm(project, target, plan, raw_options, fingerprint,
+                       suite_ids, case_ids, ctx):
     if session.get(_PREVIEW_SESSION_KEY) != fingerprint:
         flash("Review the mandatory dry-run preview before confirming this "
               "copy.", "error")
-        return redirect(url_for("tm.copy_spec_wizard", project_id=project.id))
+        return redirect(url_for(COPY_SPEC_WIZARD_ENDPOINT, project_id=project.id))
     if plan["errors"]:
         flash("; ".join(plan["errors"]), "error")
         return render_template(
@@ -282,20 +351,16 @@ def copy_spec_wizard(project_id):
             "specification", plan,
             {"suite_ids": list(suite_ids), "case_ids": list(case_ids)})
         session.pop(_PREVIEW_SESSION_KEY, None)
-        flash("Copy is above the background threshold and was queued; the "
-              "report page shows worker progress and cancellation.", "info")
-        return redirect(url_for("tm.copy_report", project_id=project.id,
+        flash(COPY_QUEUED_MESSAGE, "info")
+        return redirect(url_for(COPY_REPORT_ENDPOINT, project_id=project.id,
                                 run_id=run.id))
-    try:
-        run = execute_spec_copy(plan)
-    except CopyExecutionError as exc:
-        flash(f"Copy failed atomically; no partial objects were created. "
-              f"Reason: {exc}", "error")
-        return redirect(url_for("tm.copy_spec_wizard", project_id=project.id))
+    run, response = _copy_spec_execute_or_redirect(project, plan)
+    if response is not None:
+        return response
     session.pop(_PREVIEW_SESSION_KEY, None)
     flash("Copy completed — the stored report shows the exact mapping.",
           "info")
-    return redirect(url_for("tm.copy_report", project_id=project.id,
+    return redirect(url_for(COPY_REPORT_ENDPOINT, project_id=project.id,
                             run_id=run.id))
 
 
@@ -351,74 +416,92 @@ def _req_fingerprint(project, user, specification_ids, group_ids,
         payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def _req_selection_context(project, selected_specs=(), selected_groups=(),
-                           selected_requirements=(), browser_filters=None):
-    spec_rows = _requirement_tree(project)
-    browser_filters = browser_filters or {}
+def _copy_requirement_matches(req, filter_status, keyword_req_ids,
+                              filter_text):
+    if filter_status and req.status.value != filter_status:
+        return False
+    if keyword_req_ids is not None and req.id not in keyword_req_ids:
+        return False
+    if filter_text:
+        version = req.version_row()
+        haystack = " ".join([
+            req.identifier,
+            version.title if version else "",
+            version.description if version else "",
+            req.external_ref or "",
+        ]).lower()
+        if filter_text not in haystack:
+            return False
+    return True
+
+
+def _copy_group_ancestor_ids(item_by_id, group_id, keep_group_ids):
+    current = item_by_id.get(group_id)
+    while current is not None and current["group"].id not in keep_group_ids:
+        keep_group_ids.add(current["group"].id)
+        current = item_by_id.get(current["group"].parent_id)
+
+
+def _filtered_requirement_spec_row(spec_row, filter_text, requirement_matches):
+    items = spec_row["tree"]
+    item_by_id = {item["group"].id: item for item in items}
+    keep_group_ids = set()
+    matching_reqs = {}
+    for item in items:
+        group = item["group"]
+        matches = [req for req in item["reqs"] if requirement_matches(req)]
+        matching_reqs[group.id] = matches
+        if matches or (filter_text and filter_text in group.name.lower()):
+            _copy_group_ancestor_ids(item_by_id, group.id, keep_group_ids)
+    ungrouped = [req for req in spec_row["ungrouped"]
+                 if requirement_matches(req)]
+    spec_text_match = bool(
+        filter_text and
+        (filter_text in spec_row["spec"].title.lower()
+         or filter_text in (spec_row["spec"].scope or "").lower()))
+    new_tree = []
+    for item in items:
+        if item["group"].id in keep_group_ids:
+            copied = dict(item)
+            copied["reqs"] = matching_reqs[item["group"].id]
+            new_tree.append(copied)
+    if not (new_tree or ungrouped or spec_text_match):
+        return None
+    return {"spec": spec_row["spec"], "tree": new_tree,
+            "ungrouped": ungrouped}
+
+
+def _filtered_requirement_rows(spec_rows, browser_filters):
     filter_status = (browser_filters.get("status") or "").strip()
     filter_keyword = (browser_filters.get("keyword") or "").strip()
     filter_text = (browser_filters.get("text") or "").strip().lower()
     filtering = bool(filter_status or filter_keyword or filter_text)
-    if filtering:
-        keyword_req_ids = None
-        if filter_keyword:
-            keyword_req_ids = {row.requirement_id for row in
-                               TMRequirementKeyword.query.filter_by(
-                                   keyword_id=filter_keyword).all()}
+    if not filtering:
+        return spec_rows, filter_status, filter_keyword, filter_text
+    keyword_req_ids = None
+    if filter_keyword:
+        keyword_req_ids = {row.requirement_id for row in
+                           TMRequirementKeyword.query.filter_by(
+                               keyword_id=filter_keyword).all()}
 
-        def requirement_matches(req):
-            if filter_status and req.status.value != filter_status:
-                return False
-            if keyword_req_ids is not None and req.id not in keyword_req_ids:
-                return False
-            if filter_text:
-                version = req.version_row()
-                haystack = " ".join([
-                    req.identifier,
-                    version.title if version else "",
-                    version.description if version else "",
-                    req.external_ref or "",
-                ]).lower()
-                if filter_text not in haystack:
-                    return False
-            return True
+    def requirement_matches(req):
+        return _copy_requirement_matches(
+            req, filter_status, keyword_req_ids, filter_text)
 
-        filtered_rows = []
-        for spec_row in spec_rows:
-            items = spec_row["tree"]
-            item_by_id = {item["group"].id: item for item in items}
-            keep_group_ids = set()
-            matching_reqs = {}
+    filtered_rows = []
+    for spec_row in spec_rows:
+        filtered = _filtered_requirement_spec_row(
+            spec_row, filter_text, requirement_matches)
+        if filtered is not None:
+            filtered_rows.append(filtered)
+    return filtered_rows, filter_status, filter_keyword, filter_text
 
-            def add_with_ancestors(group_id):
-                current = item_by_id.get(group_id)
-                while current is not None and current["group"].id not in keep_group_ids:
-                    keep_group_ids.add(current["group"].id)
-                    current = item_by_id.get(current["group"].parent_id)
 
-            for item in items:
-                group = item["group"]
-                matches = [req for req in item["reqs"] if requirement_matches(req)]
-                matching_reqs[group.id] = matches
-                if matches or (filter_text and filter_text in group.name.lower()):
-                    add_with_ancestors(group.id)
-            ungrouped = [req for req in spec_row["ungrouped"]
-                         if requirement_matches(req)]
-            spec_text_match = bool(
-                filter_text and
-                (filter_text in spec_row["spec"].title.lower()
-                 or filter_text in (spec_row["spec"].scope or "").lower()))
-            new_tree = []
-            for item in items:
-                if item["group"].id in keep_group_ids:
-                    copied = dict(item)
-                    copied["reqs"] = matching_reqs[item["group"].id]
-                    new_tree.append(copied)
-            if new_tree or ungrouped or spec_text_match:
-                filtered_rows.append({"spec": spec_row["spec"],
-                                      "tree": new_tree,
-                                      "ungrouped": ungrouped})
-        spec_rows = filtered_rows
+def _req_selection_context(project, selected_specs=(), selected_groups=(),
+                           selected_requirements=(), browser_filters=None):
+    spec_rows = _requirement_tree(project)
+    spec_rows, filter_status, filter_keyword, filter_text = \
+        _filtered_requirement_rows(spec_rows, browser_filters or {})
     return {
         "spec_rows": spec_rows,
         "selected_specification_ids": list(selected_specs),
@@ -447,106 +530,88 @@ def _target_req_context(target_project):
         "target_specifications": specs,
         "target_groups": groups,
         "target_tree": target_tree,
-        "target_projects": _target_projects("requirements.manage"),
+        "target_projects": _target_projects(REQUIREMENTS_MANAGE_PERMISSION),
         "may_enable_dependencies": can(current_user, target_project,
-                                       "project.edit"),
+                                       PROJECT_EDIT_PERMISSION),
     }
 
 
-@tm_bp.route("/projects/<project_id>/copy/requirements",
-             methods=["GET", "POST"])
-@login_required
-def copy_req_wizard(project_id):
-    """CPY-20/21 + CPY-70..75 requirement copy wizard."""
-    project = _get_project_or_404(project_id)
+def _copy_req_get(project):
+    spec_ids = request.args.getlist("specification_ids")
+    group_ids = request.args.getlist("group_ids")
+    req_ids = request.args.getlist("requirement_ids")
+    for arg, target in (("specification_id", spec_ids),
+                        ("group_id", group_ids),
+                        ("requirement_id", req_ids)):
+        if request.args.get(arg):
+            target.append(request.args[arg])
+    ctx = _req_selection_context(
+        project, spec_ids, group_ids, req_ids,
+        browser_filters={
+            "status": request.args.get("filter_status"),
+            "keyword": request.args.get("filter_keyword"),
+            "text": request.args.get("filter_text"),
+        })
+    return render_template(
+        COPY_REQ_WIZARD_TEMPLATE, project=project, mode="select",
+        preselect_target_project_id=request.args.get("target_project_id") or "",
+        **ctx)
 
-    if request.method == "GET":
-        spec_ids = request.args.getlist("specification_ids")
-        group_ids = request.args.getlist("group_ids")
-        req_ids = request.args.getlist("requirement_ids")
-        for arg, target in (("specification_id", spec_ids),
-                            ("group_id", group_ids),
-                            ("requirement_id", req_ids)):
-            if request.args.get(arg):
-                target.append(request.args[arg])
-        ctx = _req_selection_context(
-            project, spec_ids, group_ids, req_ids,
-            browser_filters={
-                "status": request.args.get("filter_status"),
-                "keyword": request.args.get("filter_keyword"),
-                "text": request.args.get("filter_text"),
-            })
+
+def _copy_req_options(project, spec_ids, group_ids, req_ids, ctx):
+    if not spec_ids and not group_ids and not req_ids:
+        flash("Select at least one requirement specification, group or requirement.", "error")
         return render_template(
-            "tm/copy_req_wizard.html", project=project, mode="select",
-            preselect_target_project_id=request.args.get("target_project_id") or "",
-            **ctx)
-
-    step = request.form.get("step") or "options"
-    if request.form.get("load_target"):
-        step = "options"
-    spec_ids = request.form.getlist("specification_ids")
-    group_ids = request.form.getlist("group_ids")
-    req_ids = request.form.getlist("requirement_ids")
-    ctx = _req_selection_context(project, spec_ids, group_ids, req_ids)
-
-    if step == "options":
-        if not spec_ids and not group_ids and not req_ids:
-            flash("Select at least one requirement specification, group or requirement.", "error")
-            return render_template(
-                "tm/copy_req_wizard.html", project=project, mode="select",
-                preselect_target_project_id="", **ctx)
-        target = _target_or_redirect(
-            request.form.get("target_project_id") or "", project,
-            "requirements.manage")
-        if target is None:
-            return redirect(url_for("tm.copy_req_wizard", project_id=project.id))
-        form_options = _merged_req_options(
-            _default_req_options(target.id), request.form)
-        if "status_mode" not in request.form or request.form.get("load_target"):
-            form_options["status_mode"] = normalize_options(
-                {}, target.id == project.id).status_mode
-        form_options["target_project_id"] = target.id
-        if request.form.get("load_target"):
-            form_options["target_specification_id"] = ""
-            form_options["target_group_id"] = ""
-            form_options["covering_target_suite_id"] = ""
-        return render_template(
-            "tm/copy_req_wizard.html", project=project, mode="options",
-            form_options=form_options, errors=[],
-            **_target_req_context(target), **ctx)
-
-    if step not in ("preview", "confirm"):
-        abort(400)
-    raw_options = _raw_req_options_from_form(request.form)
+            COPY_REQ_WIZARD_TEMPLATE, project=project, mode="select",
+            preselect_target_project_id="", **ctx)
     target = _target_or_redirect(
-        raw_options.get("target_project_id") or "", project,
-        "requirements.manage")
+        request.form.get("target_project_id") or "", project,
+        REQUIREMENTS_MANAGE_PERMISSION)
     if target is None:
-        return redirect(url_for("tm.copy_req_wizard", project_id=project.id))
-    raw_options["target_project_id"] = target.id
-    wants_covering = raw_options.get("copy_covering_cases") in ("1", "true", "on")
-    if wants_covering and not can(current_user, target, "spec.edit"):
-        abort(403)
-    fingerprint = _req_fingerprint(
-        project, current_user, spec_ids, group_ids, req_ids, raw_options)
-    plan = build_requirement_copy_plan(
-        current_user, project, target, spec_ids, group_ids, req_ids,
-        raw_options)
+        return redirect(url_for(COPY_REQ_WIZARD_ENDPOINT, project_id=project.id))
+    form_options = _merged_req_options(
+        _default_req_options(target.id), request.form)
+    if "status_mode" not in request.form or request.form.get("load_target"):
+        form_options["status_mode"] = normalize_options(
+            {}, target.id == project.id).status_mode
+    form_options["target_project_id"] = target.id
+    if request.form.get("load_target"):
+        form_options["target_specification_id"] = ""
+        form_options["target_group_id"] = ""
+        form_options["covering_target_suite_id"] = ""
+    return render_template(
+        COPY_REQ_WIZARD_TEMPLATE, project=project, mode="options",
+        form_options=form_options, errors=[],
+        **_target_req_context(target), **ctx)
 
-    if step == "preview":
-        if not plan["errors"]:
-            session[_REQ_PREVIEW_SESSION_KEY] = fingerprint
-        else:
-            session.pop(_REQ_PREVIEW_SESSION_KEY, None)
-        return render_template(
-            "tm/copy_req_preview.html", project=project, plan=plan,
-            form_options=raw_options, errors=plan["errors"],
-            **_target_req_context(target), **ctx)
 
+def _copy_req_preview(project, target, plan, raw_options, fingerprint, ctx):
+    if not plan["errors"]:
+        session[_REQ_PREVIEW_SESSION_KEY] = fingerprint
+    else:
+        session.pop(_REQ_PREVIEW_SESSION_KEY, None)
+    return render_template(
+        "tm/copy_req_preview.html", project=project, plan=plan,
+        form_options=raw_options, errors=plan["errors"],
+        **_target_req_context(target), **ctx)
+
+
+def _copy_req_execute_or_redirect(project, plan):
+    try:
+        return execute_requirement_copy(plan), None
+    except CopyExecutionError as exc:
+        flash(f"Copy failed atomically; no partial objects were created. "
+              f"Reason: {exc}", "error")
+        return None, redirect(url_for(
+            COPY_REQ_WIZARD_ENDPOINT, project_id=project.id))
+
+
+def _copy_req_confirm(project, target, plan, raw_options, fingerprint,
+                      spec_ids, group_ids, req_ids, ctx):
     if session.get(_REQ_PREVIEW_SESSION_KEY) != fingerprint:
         flash("Review the mandatory dry-run preview before confirming this "
               "copy.", "error")
-        return redirect(url_for("tm.copy_req_wizard", project_id=project.id))
+        return redirect(url_for(COPY_REQ_WIZARD_ENDPOINT, project_id=project.id))
     if plan["errors"]:
         flash("; ".join(plan["errors"]), "error")
         return render_template(
@@ -560,21 +625,66 @@ def copy_req_wizard(project_id):
              "group_ids": list(group_ids),
              "requirement_ids": list(req_ids)})
         session.pop(_REQ_PREVIEW_SESSION_KEY, None)
-        flash("Copy is above the background threshold and was queued; the "
-              "report page shows worker progress and cancellation.", "info")
-        return redirect(url_for("tm.copy_report", project_id=project.id,
+        flash(COPY_QUEUED_MESSAGE, "info")
+        return redirect(url_for(COPY_REPORT_ENDPOINT, project_id=project.id,
                                 run_id=run.id))
-    try:
-        run = execute_requirement_copy(plan)
-    except CopyExecutionError as exc:
-        flash(f"Copy failed atomically; no partial objects were created. "
-              f"Reason: {exc}", "error")
-        return redirect(url_for("tm.copy_req_wizard", project_id=project.id))
+    run, response = _copy_req_execute_or_redirect(project, plan)
+    if response is not None:
+        return response
     session.pop(_REQ_PREVIEW_SESSION_KEY, None)
     flash("Requirement copy completed — the stored report shows the exact mapping.",
           "info")
-    return redirect(url_for("tm.copy_report", project_id=project.id,
+    return redirect(url_for(COPY_REPORT_ENDPOINT, project_id=project.id,
                             run_id=run.id))
+
+
+def _copy_req_review_or_confirm(project, step, spec_ids, group_ids,
+                                req_ids, ctx):
+    raw_options = _raw_req_options_from_form(request.form)
+    target = _target_or_redirect(
+        raw_options.get("target_project_id") or "", project,
+        REQUIREMENTS_MANAGE_PERMISSION)
+    if target is None:
+        return redirect(url_for(COPY_REQ_WIZARD_ENDPOINT, project_id=project.id))
+    raw_options["target_project_id"] = target.id
+    wants_covering = raw_options.get("copy_covering_cases") in ("1", "true", "on")
+    if wants_covering and not can(current_user, target, SPEC_EDIT_PERMISSION):
+        abort(403)
+    fingerprint = _req_fingerprint(
+        project, current_user, spec_ids, group_ids, req_ids, raw_options)
+    plan = build_requirement_copy_plan(
+        current_user, project, target, spec_ids, group_ids, req_ids,
+        raw_options)
+    if step == "preview":
+        return _copy_req_preview(
+            project, target, plan, raw_options, fingerprint, ctx)
+    return _copy_req_confirm(
+        project, target, plan, raw_options, fingerprint,
+        spec_ids, group_ids, req_ids, ctx)
+
+
+@tm_bp.route("/projects/<project_id>/copy/requirements",
+             methods=["GET", "POST"])
+@login_required
+def copy_req_wizard(project_id):
+    """CPY-20/21 + CPY-70..75 requirement copy wizard."""
+    project = _get_project_or_404(project_id)
+    if request.method == "GET":
+        return _copy_req_get(project)
+
+    step = request.form.get("step") or "options"
+    if request.form.get("load_target"):
+        step = "options"
+    spec_ids = request.form.getlist("specification_ids")
+    group_ids = request.form.getlist("group_ids")
+    req_ids = request.form.getlist("requirement_ids")
+    ctx = _req_selection_context(project, spec_ids, group_ids, req_ids)
+    if step == "options":
+        return _copy_req_options(project, spec_ids, group_ids, req_ids, ctx)
+    if step not in ("preview", "confirm"):
+        abort(400)
+    return _copy_req_review_or_confirm(
+        project, step, spec_ids, group_ids, req_ids, ctx)
 
 
 # ---------- test-plan copy wizard (CPY-80..87) ----------
@@ -623,9 +733,9 @@ def _target_plan_context(target_project):
     return {
         "target_project": target_project,
         "target_tree": target_tree,
-        "target_projects": _target_projects("plans.edit"),
+        "target_projects": _target_projects(PLANS_EDIT_PERMISSION),
         "may_enable_dependencies": can(current_user, target_project,
-                                       "project.edit"),
+                                       PROJECT_EDIT_PERMISSION),
     }
 
 
@@ -640,6 +750,31 @@ def _source_plan_or_error(project, plan_id):
 # ---------- administrator copy settings (CPY-23/24 defaults) ----------
 
 
+def _save_copy_settings():
+    try:
+        background = int(request.form.get("background_threshold") or 200)
+        maximum = int(request.form.get("max_objects") or 10000)
+        if not (1 <= background <= maximum <= 1000000):
+            raise ValueError
+    except (TypeError, ValueError):
+        flash("Copy limits must be whole numbers with "
+              "1 ≤ background threshold ≤ maximum ≤ 1,000,000.", "error")
+        return redirect(url_for("tm.copy_settings"))
+    conflict = request.form.get("default_name_conflict") or "suffix"
+    if conflict not in ("suffix", "skip", "allow"):
+        conflict = "suffix"
+    tm_set_setting("copy.background_threshold", str(background))
+    tm_set_setting("copy.max_objects", str(maximum))
+    tm_set_setting("copy.default_name_conflict", conflict)
+    tm_set_setting(
+        "copy.default_reset_status",
+        "1" if request.form.get("default_reset_status") == "1" else "0")
+    db.session.commit()
+    record_audit(current_user.username, "tm.settings.copy", "updated")
+    flash("Copy settings saved.", "info")
+    return redirect(url_for("tm.copy_settings"))
+
+
 @tm_bp.route("/settings/copy", methods=["GET", "POST"])
 @login_required
 def copy_settings():
@@ -649,28 +784,7 @@ def copy_settings():
     if not getattr(current_user, "is_admin", False):
         abort(403)
     if request.method == "POST":
-        try:
-            background = int(request.form.get("background_threshold") or 200)
-            maximum = int(request.form.get("max_objects") or 10000)
-            if not (1 <= background <= maximum <= 1000000):
-                raise ValueError
-        except (TypeError, ValueError):
-            flash("Copy limits must be whole numbers with "
-                  "1 ≤ background threshold ≤ maximum ≤ 1,000,000.", "error")
-            return redirect(url_for("tm.copy_settings"))
-        conflict = request.form.get("default_name_conflict") or "suffix"
-        if conflict not in ("suffix", "skip", "allow"):
-            conflict = "suffix"
-        tm_set_setting("copy.background_threshold", str(background))
-        tm_set_setting("copy.max_objects", str(maximum))
-        tm_set_setting("copy.default_name_conflict", conflict)
-        tm_set_setting(
-            "copy.default_reset_status",
-            "1" if request.form.get("default_reset_status") == "1" else "0")
-        db.session.commit()
-        record_audit(current_user.username, "tm.settings.copy", "updated")
-        flash("Copy settings saved.", "info")
-        return redirect(url_for("tm.copy_settings"))
+        return _save_copy_settings()
     return render_template(
         "tm/copy_settings.html",
         background_threshold=tm_setting("copy.background_threshold", "200") or "200",
@@ -679,79 +793,63 @@ def copy_settings():
         default_reset_status=(tm_setting("copy.default_reset_status", "1") or "1") == "1")
 
 
-@tm_bp.route("/projects/<project_id>/copy/plans", methods=["GET", "POST"])
-@login_required
-def copy_plan_wizard(project_id):
-    """CPY-20/21 + CPY-80..87: plan content modes a/b/c with mandatory
-    dry-run preview. Source read access and target plan-create rights are
-    enforced separately (CPY-01)."""
-    project = _get_project_or_404(project_id)
+def _copy_plan_get(project):
+    selected = request.args.get("plan_id") or ""
+    ctx = _plan_selection_context(project, selected)
+    return render_template(
+        COPY_PLAN_WIZARD_TEMPLATE, project=project, mode="select",
+        preselect_target_project_id=request.args.get("target_project_id") or "",
+        **ctx)
 
-    if request.method == "GET":
-        selected = request.args.get("plan_id") or ""
-        ctx = _plan_selection_context(project, selected)
-        return render_template(
-            "tm/copy_plan_wizard.html", project=project, mode="select",
-            preselect_target_project_id=request.args.get("target_project_id") or "",
-            **ctx)
 
-    step = request.form.get("step") or "options"
-    if request.form.get("load_target"):
-        step = "options"
-    plan_id = request.form.get("plan_id") or ""
-    source_plan = _source_plan_or_error(project, plan_id)
-    ctx = _plan_selection_context(project, plan_id)
-    if source_plan is None:
-        flash("Choose one visible source test plan.", "error")
-        return render_template(
-            "tm/copy_plan_wizard.html", project=project, mode="select",
-            preselect_target_project_id="", **ctx)
-
-    if step == "options":
-        target = _target_or_redirect(
-            request.form.get("target_project_id") or "", project, "plans.edit")
-        if target is None:
-            return redirect(url_for("tm.copy_plan_wizard", project_id=project.id))
-        form_options = _merged_plan_options(
-            default_plan_options(target.id), request.form)
-        if "status_mode" not in request.form or request.form.get("load_target"):
-            form_options["status_mode"] = normalize_options(
-                {}, target.id == project.id).status_mode
-        form_options["target_project_id"] = target.id
-        if request.form.get("load_target"):
-            form_options["target_suite_id"] = ""
-        return render_template(
-            "tm/copy_plan_wizard.html", project=project, mode="options",
-            source_plan=source_plan, form_options=form_options, errors=[],
-            **_target_plan_context(target), **ctx)
-
-    if step not in ("preview", "confirm"):
-        abort(400)
-    raw_options = _raw_plan_options_from_form(request.form)
+def _copy_plan_options(project, source_plan, ctx):
     target = _target_or_redirect(
-        raw_options.get("target_project_id") or "", project, "plans.edit")
+        request.form.get("target_project_id") or "", project, PLANS_EDIT_PERMISSION)
     if target is None:
-        return redirect(url_for("tm.copy_plan_wizard", project_id=project.id))
-    raw_options["target_project_id"] = target.id
-    fingerprint = _plan_fingerprint(project, current_user, source_plan.id,
-                                    raw_options)
-    plan = build_plan_copy_plan(
-        current_user, project, target, source_plan, raw_options)
+        return redirect(url_for(COPY_PLAN_WIZARD_ENDPOINT, project_id=project.id))
+    form_options = _merged_plan_options(
+        default_plan_options(target.id), request.form)
+    if "status_mode" not in request.form or request.form.get("load_target"):
+        form_options["status_mode"] = normalize_options(
+            {}, target.id == project.id).status_mode
+    form_options["target_project_id"] = target.id
+    if request.form.get("load_target"):
+        form_options["target_suite_id"] = ""
+    return render_template(
+        COPY_PLAN_WIZARD_TEMPLATE, project=project, mode="options",
+        source_plan=source_plan, form_options=form_options, errors=[],
+        **_target_plan_context(target), **ctx)
 
-    if step == "preview":
-        if not plan["errors"]:
-            session[_PLAN_PREVIEW_SESSION_KEY] = fingerprint
-        else:
-            session.pop(_PLAN_PREVIEW_SESSION_KEY, None)
-        return render_template(
-            "tm/copy_plan_preview.html", project=project, plan=plan,
-            source_plan=source_plan, form_options=raw_options,
-            errors=plan["errors"], **_target_plan_context(target), **ctx)
 
+def _copy_plan_preview(project, target, plan, source_plan, raw_options,
+                       fingerprint, ctx):
+    if not plan["errors"]:
+        session[_PLAN_PREVIEW_SESSION_KEY] = fingerprint
+    else:
+        session.pop(_PLAN_PREVIEW_SESSION_KEY, None)
+    return render_template(
+        "tm/copy_plan_preview.html", project=project, plan=plan,
+        source_plan=source_plan, form_options=raw_options,
+        errors=plan["errors"], **_target_plan_context(target), **ctx)
+
+
+def _copy_plan_execute_or_redirect(project, plan, source_plan):
+    try:
+        return execute_plan_copy(plan), None
+    except CopyExecutionError as exc:
+        flash(f"Copy failed atomically; no partial objects were created. "
+              f"Reason: {exc}", "error")
+        return None, redirect(url_for(
+            COPY_PLAN_WIZARD_ENDPOINT, project_id=project.id,
+            plan_id=source_plan.id))
+
+
+def _copy_plan_confirm(project, target, plan, source_plan, raw_options,
+                       fingerprint, ctx):
     if session.get(_PLAN_PREVIEW_SESSION_KEY) != fingerprint:
         flash("Review the mandatory dry-run preview before confirming this copy.",
               "error")
-        return redirect(url_for("tm.copy_plan_wizard", project_id=project.id,
+        return redirect(url_for(COPY_PLAN_WIZARD_ENDPOINT, project_id=project.id,
                                 plan_id=source_plan.id))
     if plan["errors"]:
         flash("; ".join(plan["errors"]), "error")
@@ -762,22 +860,63 @@ def copy_plan_wizard(project_id):
     if should_run_background(plan):
         run = queue_copy_job("plan", plan, {"plan_id": source_plan.id})
         session.pop(_PLAN_PREVIEW_SESSION_KEY, None)
-        flash("Copy is above the background threshold and was queued; the "
-              "report page shows worker progress and cancellation.", "info")
-        return redirect(url_for("tm.copy_report", project_id=project.id,
+        flash(COPY_QUEUED_MESSAGE, "info")
+        return redirect(url_for(COPY_REPORT_ENDPOINT, project_id=project.id,
                                 run_id=run.id))
-    try:
-        run = execute_plan_copy(plan)
-    except CopyExecutionError as exc:
-        flash(f"Copy failed atomically; no partial objects were created. "
-              f"Reason: {exc}", "error")
-        return redirect(url_for("tm.copy_plan_wizard", project_id=project.id,
-                                plan_id=source_plan.id))
+    run, response = _copy_plan_execute_or_redirect(project, plan, source_plan)
+    if response is not None:
+        return response
     session.pop(_PLAN_PREVIEW_SESSION_KEY, None)
     flash("Plan copy completed — the stored report shows the exact mapping.",
           "info")
-    return redirect(url_for("tm.copy_report", project_id=project.id,
+    return redirect(url_for(COPY_REPORT_ENDPOINT, project_id=project.id,
                             run_id=run.id))
+
+
+def _copy_plan_review_or_confirm(project, step, source_plan, ctx):
+    raw_options = _raw_plan_options_from_form(request.form)
+    target = _target_or_redirect(
+        raw_options.get("target_project_id") or "", project, PLANS_EDIT_PERMISSION)
+    if target is None:
+        return redirect(url_for(COPY_PLAN_WIZARD_ENDPOINT, project_id=project.id))
+    raw_options["target_project_id"] = target.id
+    fingerprint = _plan_fingerprint(project, current_user, source_plan.id,
+                                    raw_options)
+    plan = build_plan_copy_plan(
+        current_user, project, target, source_plan, raw_options)
+    if step == "preview":
+        return _copy_plan_preview(
+            project, target, plan, source_plan, raw_options, fingerprint, ctx)
+    return _copy_plan_confirm(
+        project, target, plan, source_plan, raw_options, fingerprint, ctx)
+
+
+@tm_bp.route("/projects/<project_id>/copy/plans", methods=["GET", "POST"])
+@login_required
+def copy_plan_wizard(project_id):
+    """CPY-20/21 + CPY-80..87: plan content modes a/b/c with mandatory
+    dry-run preview. Source read access and target plan-create rights are
+    enforced separately (CPY-01)."""
+    project = _get_project_or_404(project_id)
+    if request.method == "GET":
+        return _copy_plan_get(project)
+
+    step = request.form.get("step") or "options"
+    if request.form.get("load_target"):
+        step = "options"
+    plan_id = request.form.get("plan_id") or ""
+    source_plan = _source_plan_or_error(project, plan_id)
+    ctx = _plan_selection_context(project, plan_id)
+    if source_plan is None:
+        flash("Choose one visible source test plan.", "error")
+        return render_template(
+            COPY_PLAN_WIZARD_TEMPLATE, project=project, mode="select",
+            preselect_target_project_id="", **ctx)
+    if step == "options":
+        return _copy_plan_options(project, source_plan, ctx)
+    if step not in ("preview", "confirm"):
+        abort(400)
+    return _copy_plan_review_or_confirm(project, step, source_plan, ctx)
 
 
 # ---------- pull entry point (CPY-11) ----------
@@ -792,9 +931,9 @@ def copy_pull(project_id, kind):
     if kind not in ("specification", "requirements", "plans"):
         abort(404)
     target = _get_project_or_404(project_id)
-    capability = {"specification": "spec.edit",
-                  "requirements": "requirements.manage",
-                  "plans": "plans.edit"}[kind]
+    capability = {"specification": SPEC_EDIT_PERMISSION,
+                  "requirements": REQUIREMENTS_MANAGE_PERMISSION,
+                  "plans": PLANS_EDIT_PERMISSION}[kind]
     checked = _target_or_redirect(target.id, target, capability)
     if checked is None:
         return redirect(url_for("tm.project_detail", project_id=target.id))
@@ -803,9 +942,9 @@ def copy_pull(project_id, kind):
                                 request.form.get("source_project_id") or "")
         if source is None or not can_view_project(current_user, source):
             abort(404)
-        endpoint = {"specification": "tm.copy_spec_wizard",
-                    "requirements": "tm.copy_req_wizard",
-                    "plans": "tm.copy_plan_wizard"}[kind]
+        endpoint = {"specification": COPY_SPEC_WIZARD_ENDPOINT,
+                    "requirements": COPY_REQ_WIZARD_ENDPOINT,
+                    "plans": COPY_PLAN_WIZARD_ENDPOINT}[kind]
         return redirect(url_for(endpoint, project_id=source.id,
                                 target_project_id=target.id))
     sources = [row for row in TMProject.query.filter(
@@ -917,7 +1056,7 @@ def copy_run_cancel(project_id, run_id):
     run = _copy_run_or_404(project, run_id)
     if run.status in ("completed", "failed", "cancelled"):
         flash("This copy operation is already finished.", "error")
-        return redirect(url_for("tm.copy_report", project_id=project.id,
+        return redirect(url_for(COPY_REPORT_ENDPOINT, project_id=project.id,
                                 run_id=run.id))
     target_project = db.session.get(TMProject, run.target_project_id)
     if run.created_by_id != current_user.id and \
@@ -948,7 +1087,7 @@ def copy_run_cancel(project_id, run_id):
     else:
         flash("This copy operation cannot be cancelled in its current state.",
               "error")
-        return redirect(url_for("tm.copy_report", project_id=project.id,
+        return redirect(url_for(COPY_REPORT_ENDPOINT, project_id=project.id,
                                 run_id=run.id))
     emit_operational(
         "tm.copy", f"copy cancellation requested for run {run.id}",
@@ -957,7 +1096,7 @@ def copy_run_cancel(project_id, run_id):
                  f"{project.code}: copy run {run.id}")
     flash("Cancellation requested — a queued job is stopped and a running "
           "job rolls back before commit, leaving no partial result.", "info")
-    return redirect(url_for("tm.copy_report", project_id=project.id,
+    return redirect(url_for(COPY_REPORT_ENDPOINT, project_id=project.id,
                             run_id=run.id))
 
 

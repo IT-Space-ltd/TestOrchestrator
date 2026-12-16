@@ -19,6 +19,8 @@ from .storage_svc import (ALL_SOURCES, LOCAL_DESTINATION, PURPOSE_ATTACHMENT,
                           validate_destination_choice)
 from .models import utcnow
 
+TM_STORAGE_ENDPOINT = "tm.storage"
+
 def queue_storage_deletion(row, object_kind: str) -> TMStorageDeletion:
     """Persist enough location information to delete byte objects after the
     owning metadata transaction commits. The row is idempotent per object;
@@ -102,7 +104,7 @@ def process_storage_deletions(limit: int = 25) -> int:
             row.completed_at = None
             if not was_failed:
                 emit_operational(
-                    "tm.storage",
+                    TM_STORAGE_ENDPOINT,
                     f"byte deletion failed for {row.object_kind} {row.object_id}; retry remains queued: {exc}",
                     severity="error", category="storage",
                     project_id=row.project_id)
@@ -133,7 +135,7 @@ def queue_storage_migration(user, to_destination: str, *,
     db.session.add(migration)
     db.session.commit()
     emit_operational(
-        "tm.storage",
+        TM_STORAGE_ENDPOINT,
         f"storage migration {migration.id} queued to {destination_label(to_destination)}",
         severity="info", category="storage")
     return migration
@@ -224,6 +226,97 @@ def _item_for(migration, kind: str, row) -> TMStorageMigrationItem:
     return item
 
 
+def _remove_verified_source_copy(migration, item, row, purpose,
+                                 old_ref, old_destination):
+    old = SimpleNamespace(storage_path=old_ref,
+                          storage_destination=old_destination)
+    try:
+        delete_object(old, purpose)
+        item.cleanup_pending = False
+        item.error = ""
+    except Exception as exc:
+        item.error = ("verified; old copy removal failed and can be "
+                      f"retried by resuming the job: {exc}")[:1000]
+        _refresh_counts(migration)
+        emit_operational(
+            TM_STORAGE_ENDPOINT,
+            f"migration {migration.id} verified {item.object_kind} {row.id} but old-copy removal failed: {exc}",
+            severity="error", category="storage",
+            project_id=row.project_id)
+    db.session.commit()
+
+
+def _perform_file_migration(migration, row, item, purpose,
+                            old_ref, old_destination) -> str:
+    key = non_guessable_key(row.project_id, row.id)
+    stream = open_object(row, purpose)
+    ref, size, checksum = copy_stream_to_destination(
+        stream, key, migration.to_destination, purpose,
+        row.checksum_sha256 or "")
+    if row.checksum_sha256 and checksum != row.checksum_sha256:
+        raise TMStorageError("source checksum does not match metadata")
+    if row.size_bytes is not None and int(row.size_bytes or 0) != size:
+        raise TMStorageError("source size does not match metadata")
+    row.storage_path = ref
+    row.storage_destination = migration.to_destination
+    item.target_key = ref
+    item.status = "verified"
+    item.cleanup_pending = bool(migration.remove_after_verification)
+    _refresh_counts(migration)
+    migration.heartbeat_at = utcnow()
+    db.session.commit()
+    if migration.remove_after_verification:
+        _remove_verified_source_copy(
+            migration, item, row, purpose, old_ref, old_destination)
+    return "verified"
+
+
+def _record_missing_source(migration, item, exc) -> str:
+    item.status = "skipped"
+    item.error = f"source file is missing: {exc}"[:1000]
+    _refresh_counts(migration)
+    migration.heartbeat_at = utcnow()
+    db.session.commit()
+    return "skipped"
+
+
+def _failure_item(migration, kind, row, old_destination, old_ref):
+    item = TMStorageMigrationItem.query.filter_by(
+        migration_id=migration.id, object_kind=kind,
+        object_id=row.id).first()
+    if item is not None:
+        return item
+    item = TMStorageMigrationItem(
+        migration_id=migration.id, object_kind=kind, object_id=row.id,
+        project_id=row.project_id,
+        filename=getattr(row, "filename", "") or row.id,
+        source_destination=old_destination, source_key=old_ref,
+        target_destination=migration.to_destination,
+        checksum_sha256=row.checksum_sha256 or "",
+        size_bytes=int(row.size_bytes or 0))
+    db.session.add(item)
+    return item
+
+
+def _record_migration_failure(migration, kind, row, old_destination,
+                              old_ref, exc) -> str:
+    db.session.rollback()
+    # Re-fetch after rollback so the durable error report is independent
+    # of the failed transaction's object state.
+    item = _failure_item(migration, kind, row, old_destination, old_ref)
+    item.status = "failed"
+    item.error = str(exc)[:1000]
+    migration = db.session.get(TMStorageMigration, migration.id)
+    _refresh_counts(migration)
+    migration.heartbeat_at = utcnow()
+    db.session.commit()
+    emit_operational(
+        TM_STORAGE_ENDPOINT,
+        f"storage migration {migration.id} failed for {kind} {row.id}: {exc}",
+        severity="error", category="storage", project_id=row.project_id)
+    return "failed"
+
+
 def _migrate_one(migration, kind: str, row) -> str:
     """Move one file with source and read-back checksum verification.
 
@@ -236,76 +329,13 @@ def _migrate_one(migration, kind: str, row) -> str:
     old_ref = row.storage_path
     old_destination = row.storage_destination or LOCAL_DESTINATION
     try:
-        key = non_guessable_key(row.project_id, row.id)
-        stream = open_object(row, purpose)
-        ref, size, checksum = copy_stream_to_destination(
-            stream, key, migration.to_destination, purpose,
-            row.checksum_sha256 or "")
-        if row.checksum_sha256 and checksum != row.checksum_sha256:
-            raise TMStorageError("source checksum does not match metadata")
-        if row.size_bytes is not None and int(row.size_bytes or 0) != size:
-            raise TMStorageError("source size does not match metadata")
-        row.storage_path = ref
-        row.storage_destination = migration.to_destination
-        item.target_key = ref
-        item.status = "verified"
-        item.cleanup_pending = bool(migration.remove_after_verification)
-        _refresh_counts(migration)
-        migration.heartbeat_at = utcnow()
-        db.session.commit()
-        if migration.remove_after_verification:
-            old = SimpleNamespace(storage_path=old_ref,
-                                  storage_destination=old_destination)
-            try:
-                delete_object(old, purpose)
-                item.cleanup_pending = False
-                item.error = ""
-            except Exception as exc:
-                item.error = ("verified; old copy removal failed and can be "
-                              f"retried by resuming the job: {exc}")[:1000]
-                _refresh_counts(migration)
-                emit_operational(
-                    "tm.storage",
-                    f"migration {migration.id} verified {kind} {row.id} but old-copy removal failed: {exc}",
-                    severity="error", category="storage",
-                    project_id=row.project_id)
-            db.session.commit()
-        return "verified"
+        return _perform_file_migration(
+            migration, row, item, purpose, old_ref, old_destination)
     except TMStorageObjectMissing as exc:
-        item.status = "skipped"
-        item.error = f"source file is missing: {exc}"[:1000]
-        _refresh_counts(migration)
-        migration.heartbeat_at = utcnow()
-        db.session.commit()
-        return "skipped"
+        return _record_missing_source(migration, item, exc)
     except Exception as exc:
-        db.session.rollback()
-        # Re-fetch after rollback so the durable error report is independent
-        # of the failed transaction's object state.
-        item = TMStorageMigrationItem.query.filter_by(
-            migration_id=migration.id, object_kind=kind,
-            object_id=row.id).first()
-        if item is None:
-            item = TMStorageMigrationItem(
-                migration_id=migration.id, object_kind=kind, object_id=row.id,
-                project_id=row.project_id,
-                filename=getattr(row, "filename", "") or row.id,
-                source_destination=old_destination, source_key=old_ref,
-                target_destination=migration.to_destination,
-                checksum_sha256=row.checksum_sha256 or "",
-                size_bytes=int(row.size_bytes or 0))
-            db.session.add(item)
-        item.status = "failed"
-        item.error = str(exc)[:1000]
-        migration = db.session.get(TMStorageMigration, migration.id)
-        _refresh_counts(migration)
-        migration.heartbeat_at = utcnow()
-        db.session.commit()
-        emit_operational(
-            "tm.storage",
-            f"storage migration {migration.id} failed for {kind} {row.id}: {exc}",
-            severity="error", category="storage", project_id=row.project_id)
-        return "failed"
+        return _record_migration_failure(
+            migration, kind, row, old_destination, old_ref, exc)
 
 
 def _retry_cleanup(migration) -> int:
@@ -367,7 +397,7 @@ def _finish_if_done(migration) -> bool:
         migration.error = ""
     db.session.commit()
     emit_operational(
-        "tm.storage",
+        TM_STORAGE_ENDPOINT,
         f"storage migration {migration.id} finished as {migration.status}: "
         f"{migration.verified_count} verified, {migration.failed_count} failed, "
         f"{migration.skipped_count} skipped",
@@ -388,14 +418,7 @@ def _candidate_batch(migration, batch_size: int):
     return rows[:batch_size]
 
 
-def process_storage_migrations(limit: int = 1, batch_size: int = 25) -> int:
-    """Process queued jobs and stale interrupted running jobs in bounded
-    batches. Returning to a running job is safe because rows already committed
-    to the target are no longer candidates; failures keep their source rows.
-    """
-    from .. import modules
-    if not modules.is_enabled(modules.MODULE_TM):
-        return 0
+def _storage_cleanup_preflight() -> int:
     processed = 0
     try:
         processed += process_storage_deletions()
@@ -409,6 +432,10 @@ def process_storage_migrations(limit: int = 1, batch_size: int = 25) -> int:
         db.session.rollback()
         # Cleanup retry failure is logged by the storage layer; migration
         # work must continue independently.
+    return processed
+
+
+def _migration_worklist(limit):
     queued = TMStorageMigration.query.filter_by(status="queued").order_by(
         TMStorageMigration.created_at).limit(limit).all()
     # A running row is resumable on the next worker tick as well as after
@@ -419,33 +446,60 @@ def process_storage_migrations(limit: int = 1, batch_size: int = 25) -> int:
         TMStorageMigration.created_at).all()
     migrations = []
     for row in queued + running:
-        if row.id not in {m.id for m in migrations}:
+        if row.id not in {migration.id for migration in migrations}:
             migrations.append(row)
         if len(migrations) >= limit:
             break
-    for migration in migrations:
-        if migration.status == "queued":
-            migration.status = "running"
-            first_start = migration.started_at is None
-            migration.started_at = migration.started_at or utcnow()
-            migration.heartbeat_at = utcnow()
-            if first_start or not migration.total_count:
-                _initialise_total(migration)
-            db.session.commit()
-        elif migration.status == "running":
-            migration.heartbeat_at = utcnow()
-            db.session.commit()
-        batch = _candidate_batch(migration, batch_size)
-        if not batch:
-            _finish_if_done(migration)
-            continue
-        for kind, row in batch:
-            current = db.session.get(TMStorageMigration, migration.id)
-            if current is None or current.status != "running":
-                break
-            _migrate_one(current, kind, row)
-            processed += 1
+    return migrations
+
+
+def _start_or_touch_migration(migration):
+    if migration.status == "queued":
+        migration.status = "running"
+        first_start = migration.started_at is None
+        migration.started_at = migration.started_at or utcnow()
+        migration.heartbeat_at = utcnow()
+        if first_start or not migration.total_count:
+            _initialise_total(migration)
+        db.session.commit()
+    elif migration.status == "running":
+        migration.heartbeat_at = utcnow()
+        db.session.commit()
+
+
+def _process_migration_batch(migration, batch) -> int:
+    processed = 0
+    for kind, row in batch:
         current = db.session.get(TMStorageMigration, migration.id)
-        if current is not None and current.status == "running":
-            _finish_if_done(current)
+        if current is None or current.status != "running":
+            break
+        _migrate_one(current, kind, row)
+        processed += 1
+    return processed
+
+
+def _process_one_migration(migration, batch_size) -> int:
+    _start_or_touch_migration(migration)
+    batch = _candidate_batch(migration, batch_size)
+    if not batch:
+        _finish_if_done(migration)
+        return 0
+    processed = _process_migration_batch(migration, batch)
+    current = db.session.get(TMStorageMigration, migration.id)
+    if current is not None and current.status == "running":
+        _finish_if_done(current)
+    return processed
+
+
+def process_storage_migrations(limit: int = 1, batch_size: int = 25) -> int:
+    """Process queued jobs and stale interrupted running jobs in bounded
+    batches. Returning to a running job is safe because rows already committed
+    to the target are no longer candidates; failures keep their source rows.
+    """
+    from .. import modules
+    if not modules.is_enabled(modules.MODULE_TM):
+        return 0
+    processed = _storage_cleanup_preflight()
+    for migration in _migration_worklist(limit):
+        processed += _process_one_migration(migration, batch_size)
     return processed

@@ -75,9 +75,11 @@ def test_failed_blocked_and_not_run_filters(client, app, scenario):
             "/reports")
     page = client.get(base + "?report=failed_blocked&build="
                       + scenario["build"])
-    assert b"Alpha case" in page.data and b"Beta case" not in page.data
+    assert b"Alpha case" in page.data
+    assert b"Beta case" not in page.data
     page = client.get(base + "?report=not_run&build=" + scenario["build"])
-    assert b"Beta case" in page.data and b"Alpha case" not in page.data
+    assert b"Beta case" in page.data
+    assert b"Alpha case" not in page.data
 
 
 def test_build_comparison_highlights_regression(client, app, scenario):
@@ -114,4 +116,5 @@ def test_execution_history_rows(client, app, scenario):
         f"/tm/projects/{scenario['project']}/plans/{scenario['plan']}"
         "/reports?report=execution_history")
     assert page.data.count(b"badge") >= 2
-    assert b"failed" in page.data and b"passed" in page.data
+    assert b"failed" in page.data
+    assert b"passed" in page.data

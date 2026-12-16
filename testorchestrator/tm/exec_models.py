@@ -15,6 +15,10 @@ from ..extensions import db
 from .models import new_id  # noqa: F401  (re-exported for callers)
 
 
+def utcnow_naive():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 class TMResultStatus(str, enum.Enum):
     """EXE-03 base statuses; custom statuses map onto these categories."""
 
@@ -66,7 +70,7 @@ class TMExecution(db.Model):
                        default=TMResultOrigin.MANUAL)
     executor = db.Column(db.String(64), nullable=False)
     executed_at = db.Column(db.DateTime, nullable=False,
-                            default=datetime.utcnow)
+                            default=utcnow_naive)
     duration_seconds = db.Column(db.Integer, nullable=True)
     notes = db.Column(db.Text, nullable=False, default="")
     corrections = db.Column(db.Integer, nullable=False, default=0)
@@ -261,7 +265,7 @@ def platform_has_executions(platform_id, plan_id) -> bool:
         plan_id=plan_id, platform_id=platform_id).count() > 0
 
 
-def copy_assignments(plan_id, entry_id_map):
+def copy_assignments(_plan_id, entry_id_map):
     """PLAN-05 assignments copy — implemented with the assignments
     commit; present so plan copy already forwards correctly."""
     from .assign_models import copy_assignments_for_entries
@@ -274,7 +278,7 @@ def grace_seconds() -> int:
 
 
 def within_grace(execution) -> bool:
-    return datetime.utcnow() - execution.executed_at <= \
+    return utcnow_naive() - execution.executed_at <= \
         timedelta(seconds=grace_seconds())
 
 

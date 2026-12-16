@@ -50,7 +50,8 @@ def test_markdown_renderer_safe_subset_and_link_policy():
     assert "<em>italic</em>" in html
     assert "<del>gone</del>" in html
     assert "<code>code</code>" in html
-    assert "<li>one</li>" in html and "<li>two</li>" in html
+    assert "<li>one</li>" in html
+    assert "<li>two</li>" in html
     assert 'href="https://example.test/path?q=1"' in html
     assert 'href="javascript:' not in html
     assert "<script" not in html.lower()
@@ -71,8 +72,10 @@ def test_preview_endpoint_uses_same_server_side_sanitized_rendering(client, proj
 def test_case_form_marks_rich_text_areas_and_detail_renders_markdown(client, app, project):
     r = client.get(f"/tm/projects/{project}/cases/new")
     form = r.get_data(as_text=True)
-    assert 'id="summary"' in form and "data-markdown-editor" in form
-    assert 'id="preconditions"' in form and 'id="postconditions"' in form
+    assert 'id="summary"' in form
+    assert "data-markdown-editor" in form
+    assert 'id="preconditions"' in form
+    assert 'id="postconditions"' in form
 
     client.post(f"/tm/projects/{project}/cases/new", data={
         "title": "Markdown case",
@@ -217,7 +220,8 @@ def test_inline_images_are_limited_to_same_object_attachments(client, app, proje
     assert html.count('class="rich-text-image"') == 1
     assert f"/tm/projects/{project}/attachments/{own_id}/thumbnail" in html
     assert foreign_id not in html
-    assert "<img" in html and "external" in html
+    assert "<img" in html
+    assert "external" in html
 
 
 def test_storage_and_rendering_strip_control_characters(app, project):

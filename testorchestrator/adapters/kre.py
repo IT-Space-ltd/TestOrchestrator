@@ -109,7 +109,7 @@ def validate_browser(value: str, os_arch: str = "") -> tuple[bool, str]:
 LICENSING_MODES = ("online", "offline", "private")
 
 
-_ORG_ID_RE = re.compile(r"^[0-9]{1,32}$")
+_ORG_ID_RE = re.compile(r"^\d{1,32}$", re.ASCII)
 
 
 def validate_org_id(value: str) -> str:
@@ -175,13 +175,18 @@ def build_args(
         # -serverUrl=<url>: Private Instance license activation —
         # documented KRE argument from v8.3.5 onwards.
         args.append(f"-serverUrl={server_url}")
-    org_id = (org_id or "").strip()
-    if org_id:
-        err = validate_org_id(org_id)
-        if err:
-            raise KreError(err)
-        args.append(f"-orgID={org_id}")
+    _append_org_id(args, org_id)
     return args
+
+
+def _append_org_id(args: list, org_id: str) -> None:
+    org_id = (org_id or "").strip()
+    if not org_id:
+        return
+    err = validate_org_id(org_id)
+    if err:
+        raise KreError(err)
+    args.append(f"-orgID={org_id}")
 
 
 _APIKEY_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")

@@ -33,6 +33,8 @@ from .extensions import db
 from . import settings as _settings
 from .branding import TM_DISPLAY_NAME, TO_DISPLAY_NAME
 
+MAIN_DASHBOARD_ENDPOINT = "main.dashboard"
+
 MODULE_TO = "to"
 MODULE_TM = "tm"
 
@@ -154,7 +156,7 @@ _PLATFORM_ENDPOINTS = {
     "main.changelog", "main.audit", "main.audit_export",
 }
 _TO_ENDPOINTS = {
-    "main.dashboard", "main.dashboard_analytics", "main.dashboard_data",
+    MAIN_DASHBOARD_ENDPOINT, "main.dashboard_analytics", "main.dashboard_data",
 }
 
 
@@ -196,7 +198,7 @@ def module_gate_response():
                 "details": {},
             },
         }), 403
-    if request.path.startswith("/api/") or request.path.startswith("/ingest/"):
+    if request.path.startswith(("/api/", "/ingest/")):
         from flask import jsonify
         return jsonify({
             "error": "module_disabled",
@@ -311,6 +313,23 @@ def workspace_for_path(path: str) -> str | None:
     return MODULE_TO
 
 
+def _workspace_endpoint(workspace: str) -> str:
+    return "tm.home" if workspace == MODULE_TM else MAIN_DASHBOARD_ENDPOINT
+
+
+def _default_workspace_preference(user) -> str:
+    want = (getattr(user, "default_workspace", "") or "").strip()
+    if want == "last":
+        want = (getattr(user, "last_workspace", "") or "").strip()
+    if want:
+        return want
+    from . import settings as _settings
+    want = _settings.get("default_workspace", "")
+    if want == "last":
+        want = (getattr(user, "last_workspace", "") or "").strip()
+    return want
+
+
 def landing_endpoint(user) -> str:
     """Where a user is placed after sign-in or when hitting the product
     root (WS-03/WS-06): their default workspace if it is usable, else the
@@ -323,18 +342,11 @@ def landing_endpoint(user) -> str:
     if access["to"] and state[MODULE_TO]:
         usable.append(MODULE_TO)
     if not usable:
-        return "main.dashboard"  # nothing usable — the gate explains
-    want = (getattr(user, "default_workspace", "") or "").strip()
-    if want == "last":
-        want = (getattr(user, "last_workspace", "") or "").strip()
-    if not want:
-        from . import settings as _settings
-        want = _settings.get("default_workspace", "")
-        if want == "last":
-            want = (getattr(user, "last_workspace", "") or "").strip()
+        return MAIN_DASHBOARD_ENDPOINT  # nothing usable — the gate explains
+    want = _default_workspace_preference(user)
     if want in usable:
-        return "tm.home" if want == MODULE_TM else "main.dashboard"
-    return "tm.home" if usable[0] == MODULE_TM else "main.dashboard"
+        return _workspace_endpoint(want)
+    return _workspace_endpoint(usable[0])
 
 
 def switch_visible(user) -> bool:

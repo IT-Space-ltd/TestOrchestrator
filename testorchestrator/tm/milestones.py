@@ -60,6 +60,19 @@ def _entry_complete(plan, entry, build, basis):
     return all(status != "not run" for status in statuses)
 
 
+def _count_priority_scope(project, entry, scopes, done):
+    """Add one entry to its priority-specific completion bucket."""
+    if not project.opt_prioritization:
+        return
+    case = db.session.get(TMTestCase, entry.case_id)
+    prio = priority_of(case, entry) if case is not None else None
+    if prio is None:
+        return
+    cls = prio[1]
+    scopes[cls][1] += 1
+    scopes[cls][0] += 1 if done else 0
+
+
 def milestone_completions(project, plan, build, goal_basis="executed"):
     """Count completion for every milestone goal scope.
 
@@ -77,13 +90,7 @@ def milestone_completions(project, plan, build, goal_basis="executed"):
         done = _entry_complete(plan, entry, build, basis)
         scopes["overall"][1] += 1
         scopes["overall"][0] += 1 if done else 0
-        if project.opt_prioritization:
-            case = db.session.get(TMTestCase, entry.case_id)
-            prio = priority_of(case, entry) if case is not None else None
-            if prio is not None:
-                cls = prio[1]
-                scopes[cls][1] += 1
-                scopes[cls][0] += 1 if done else 0
+        _count_priority_scope(project, entry, scopes, done)
     return {scope: (done, total) for scope, (done, total)
             in scopes.items()}
 

@@ -60,22 +60,23 @@ def requirement_coverage_summary(project):
             "uncovered": total - covered}
 
 
-def project_dashboard_context(project, plans, milestone_chips):
-    """Compute the PRJ-10 dashboard data for the visible plans.
+def _build_trend_rows(plan, builds):
+    """Recent build rows with at least one effective execution."""
+    rows = []
+    for build in reversed(builds[-8:]):
+        build_metrics = _build_metrics(plan, build)
+        if build_metrics["executed"]:
+            rows.append({
+                "plan": plan,
+                "build": build,
+                "label": f"{plan.identifier} · {build.name}",
+                **build_metrics,
+            })
+    return rows
 
-    The dashboard intentionally uses latest-effective execution semantics
-    rather than raw historical rows. Aggregates are bounded to active plan
-    data and the latest executions list is database-limited, keeping the
-    page useful on larger projects without introducing a second counting
-    implementation.
-    """
-    cases = TMTestCase.query.filter_by(project_id=project.id).all()
-    status_counts = Counter(case.status.value for case in cases)
-    approved_count = sum(1 for case in cases
-                         if case.status == TMMainStatus.APPROVED)
 
-    active_plans = [plan for plan in plans
-                    if plan.status == TMPlanStatus.ACTIVE]
+def _plan_and_build_rows(plans):
+    """Per-plan latest metrics plus the bounded pass-trend build rows."""
     plan_rows = []
     build_rows = []
     open_build_count = 0
@@ -100,19 +101,15 @@ def project_dashboard_context(project, plans, milestone_chips):
             "open_builds": len(open_builds),
             **metrics,
         })
-        for build in reversed(builds[-8:]):
-            build_metrics = _build_metrics(plan, build)
-            if build_metrics["executed"]:
-                build_rows.append({
-                    "plan": plan,
-                    "build": build,
-                    "label": f"{plan.identifier} · {build.name}",
-                    **build_metrics,
-                })
+        build_rows.extend(_build_trend_rows(plan, builds))
     build_rows.sort(key=lambda row: _build_sort_key(row["build"]),
                     reverse=True)
-    build_rows = build_rows[:10]
+    return (plan_rows, build_rows[:10], open_build_count,
+            latest_active_metrics["pass_rate"])
 
+
+def _latest_execution_rows(plans, cases):
+    """Latest execution cards resolved against in-project dimension rows."""
     plan_ids = [plan.id for plan in plans]
     execution_rows = []
     if plan_ids:
@@ -125,13 +122,34 @@ def project_dashboard_context(project, plans, milestone_chips):
         TMTestCaseVersion.id.in_(version_ids)).all()} if version_ids else {}
     plan_map = {plan.id: plan for plan in plans}
     build_map = {build.id: build for plan in plans for build in plan.builds}
-    latest_executions = [{
+    return [{
         "execution": row,
         "case": case_map.get(row.case_id),
         "version": version_map.get(row.case_version_id),
         "plan": plan_map.get(row.plan_id),
         "build": build_map.get(row.build_id),
     } for row in execution_rows]
+
+
+def project_dashboard_context(project, plans, milestone_chips):
+    """Compute the PRJ-10 dashboard data for the visible plans.
+
+    The dashboard intentionally uses latest-effective execution semantics
+    rather than raw historical rows. Aggregates are bounded to active plan
+    data and the latest executions list is database-limited, keeping the
+    page useful on larger projects without introducing a second counting
+    implementation.
+    """
+    cases = TMTestCase.query.filter_by(project_id=project.id).all()
+    status_counts = Counter(case.status.value for case in cases)
+    approved_count = sum(1 for case in cases
+                         if case.status == TMMainStatus.APPROVED)
+
+    active_plans = [plan for plan in plans
+                    if plan.status == TMPlanStatus.ACTIVE]
+    (plan_rows, build_rows, open_build_count,
+     latest_pass_rate) = _plan_and_build_rows(plans)
+    latest_executions = _latest_execution_rows(plans, cases)
 
     milestone_states = Counter(
         chip["current"]["state"] for chip in milestone_chips
@@ -146,7 +164,7 @@ def project_dashboard_context(project, plans, milestone_chips):
         "open_blocker_count": sum(
             row["blocked"] for row in plan_rows
             if row["plan"].status == TMPlanStatus.ACTIVE),
-        "latest_pass_rate": latest_active_metrics["pass_rate"],
+        "latest_pass_rate": latest_pass_rate,
         "coverage": coverage,
         "plan_rows": plan_rows,
         "pass_trend": build_rows,

@@ -202,6 +202,56 @@ def build_content_for_payload(payload):
     raise ValueError("unknown generated document kind")
 
 
+def _process_document_candidate(candidate) -> bool:
+    """Claim and process one queued document; false when the claim race lost."""
+    claimed = db.session.query(TMGeneratedDocument).filter(
+        TMGeneratedDocument.id == candidate.id,
+        TMGeneratedDocument.status == "queued").update({
+            "status": "running", "started_at": utcnow(),
+        }, synchronize_session=False)
+    db.session.commit()
+    if not claimed:
+        return False
+    document = db.session.get(TMGeneratedDocument, candidate.id)
+    try:
+        payload = document.payload()
+        _project, _plan, content, title = build_content_for_payload(payload)
+        fmt = validate_format(document.format)
+        data = build_document_output(content, fmt, document_branding())
+        document.title = title[:255]
+        document.filename = document_filename(content, fmt)
+        document.content_type = OUTPUT_FORMATS[fmt][1]
+        document.status = "completed"
+        document.error = ""
+        document.finished_at = utcnow()
+        _store_bytes(document, data)
+        db.session.commit()
+        record_audit(document.created_by, "tm.document.generated",
+                     f"{document.project_id}: {document.title} [{fmt}]")
+    except Exception as exc:
+        db.session.rollback()
+        if isinstance(exc, TMStorageError):
+            record_storage_failure(
+                "generate", configured_destination(PURPOSE_DOCUMENT),
+                PURPOSE_DOCUMENT, exc)
+        try:
+            if document is not None and document.storage_path:
+                remove_generated_file(document)
+        except Exception:
+            pass
+        failed = db.session.get(TMGeneratedDocument, candidate.id)
+        if failed is not None:
+            failed.status = "failed"
+            failed.error = str(exc)[:4000]
+            failed.finished_at = utcnow()
+            db.session.commit()
+        emit_operational(
+            "tm.documents", f"generated document job failed: {exc}",
+            severity="error", category="system",
+            project_id=candidate.project_id)
+    return True
+
+
 def process_document_jobs(limit: int = 1) -> int:
     from .. import modules
     if not modules.is_enabled(modules.MODULE_TM):
@@ -210,52 +260,8 @@ def process_document_jobs(limit: int = 1) -> int:
     candidates = TMGeneratedDocument.query.filter_by(status="queued").order_by(
         TMGeneratedDocument.created_at).limit(limit).all()
     for candidate in candidates:
-        claimed = db.session.query(TMGeneratedDocument).filter(
-            TMGeneratedDocument.id == candidate.id,
-            TMGeneratedDocument.status == "queued").update({
-                "status": "running", "started_at": utcnow(),
-            }, synchronize_session=False)
-        db.session.commit()
-        if not claimed:
-            continue
-        document = db.session.get(TMGeneratedDocument, candidate.id)
-        try:
-            payload = document.payload()
-            _project, _plan, content, title = build_content_for_payload(payload)
-            fmt = validate_format(document.format)
-            data = build_document_output(content, fmt, document_branding())
-            document.title = title[:255]
-            document.filename = document_filename(content, fmt)
-            document.content_type = OUTPUT_FORMATS[fmt][1]
-            document.status = "completed"
-            document.error = ""
-            document.finished_at = utcnow()
-            _store_bytes(document, data)
-            db.session.commit()
-            record_audit(document.created_by, "tm.document.generated",
-                         f"{document.project_id}: {document.title} [{fmt}]")
-        except Exception as exc:
-            db.session.rollback()
-            if isinstance(exc, TMStorageError):
-                record_storage_failure(
-                    "generate", configured_destination(PURPOSE_DOCUMENT),
-                    PURPOSE_DOCUMENT, exc)
-            try:
-                if document is not None and document.storage_path:
-                    remove_generated_file(document)
-            except Exception:
-                pass
-            failed = db.session.get(TMGeneratedDocument, candidate.id)
-            if failed is not None:
-                failed.status = "failed"
-                failed.error = str(exc)[:4000]
-                failed.finished_at = utcnow()
-                db.session.commit()
-            emit_operational(
-                "tm.documents", f"generated document job failed: {exc}",
-                severity="error", category="system",
-                project_id=candidate.project_id)
-        processed += 1
+        if _process_document_candidate(candidate):
+            processed += 1
     return processed
 
 

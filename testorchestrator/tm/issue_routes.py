@@ -24,6 +24,8 @@ from .permissions import can_in_plan
 from .plan_routes import _get_plan_or_404
 from .routes import _get_project_or_404
 
+ISSUES_LINK_PERMISSION = "issues.link"
+
 
 def _admin_or_403():
     if not getattr(current_user, "is_admin", False):
@@ -34,20 +36,8 @@ def _secret_names():
     return [row.name for row in SecretRef.query.order_by(SecretRef.name).all()]
 
 
-def _validate_connection_form(form, existing=None) -> tuple[dict, list[str]]:
-    """Validate non-secret connection settings. Credential values are never
-    accepted here — only the name of an existing credential-store entry."""
-    errors = []
-    values = {
-        "name": (form.get("name") or "").strip()[:128],
-        "tracker_type": (form.get("tracker_type") or "").strip(),
-        "base_url": (form.get("base_url") or "").strip()[:1024],
-        "credential_ref": (form.get("credential_ref") or "").strip()[:128],
-        "issue_url_template": (form.get("issue_url_template") or "").strip()[:1024],
-        "lookup_url_template": (form.get("lookup_url_template") or "").strip()[:1024],
-        "create_url_template": (form.get("create_url_template") or "").strip()[:1024],
-        "field_mapping_json": (form.get("field_mapping_json") or "").strip(),
-    }
+def _validate_connection_identity(values, existing, errors):
+    """Validate name, type, uniqueness and credential-reference existence."""
     if not values["name"]:
         errors.append("Connection name is required.")
     if values["tracker_type"] not in TRACKER_TYPES:
@@ -57,15 +47,19 @@ def _validate_connection_form(form, existing=None) -> tuple[dict, list[str]]:
         query = query.filter(TMIssueTrackerConnection.id != existing.id)
     if values["name"] and query.first() is not None:
         errors.append("An issue tracker connection with this name already exists.")
+    if values["credential_ref"] and SecretRef.query.filter_by(
+            name=values["credential_ref"]).first() is None:
+        errors.append("Credential reference must name an existing credential — "
+                      "store the value under System → Credentials first.")
+
+
+def _validate_connection_patterns(values, errors):
+    """Validate HTTP endpoint and tracker URL-template consistency."""
     try:
         values["base_url"] = validate_http_url(values["base_url"],
                                                label="Base URL")
     except TrackerConfigError as exc:
         errors.append(str(exc))
-    if values["credential_ref"] and SecretRef.query.filter_by(
-            name=values["credential_ref"]).first() is None:
-        errors.append("Credential reference must name an existing credential — "
-                      "store the value under System → Credentials first.")
     try:
         values["issue_url_template"] = validate_url_pattern(
             values["issue_url_template"], label="Issue URL pattern",
@@ -83,7 +77,69 @@ def _validate_connection_form(form, existing=None) -> tuple[dict, list[str]]:
     if values["tracker_type"] == TRACKER_REST:
         if not values["lookup_url_template"]:
             errors.append("REST connections need a lookup URL pattern containing {issue_id}.")
+
+
+def _validate_connection_form(form, existing=None) -> tuple[dict, list[str]]:
+    """Validate non-secret connection settings. Credential values are never
+    accepted here — only the name of an existing credential-store entry."""
+    errors = []
+    values = {
+        "name": (form.get("name") or "").strip()[:128],
+        "tracker_type": (form.get("tracker_type") or "").strip(),
+        "base_url": (form.get("base_url") or "").strip()[:1024],
+        "credential_ref": (form.get("credential_ref") or "").strip()[:128],
+        "issue_url_template": (form.get("issue_url_template") or "").strip()[:1024],
+        "lookup_url_template": (form.get("lookup_url_template") or "").strip()[:1024],
+        "create_url_template": (form.get("create_url_template") or "").strip()[:1024],
+        "field_mapping_json": (form.get("field_mapping_json") or "").strip(),
+    }
+    _validate_connection_identity(values, existing, errors)
+    _validate_connection_patterns(values, errors)
     return values, errors
+
+
+def _toggle_issue_tracker_connection():
+    connection = db.session.get(
+        TMIssueTrackerConnection, request.form.get("connection_id"))
+    if connection is None:
+        abort(404)
+    connection.active = not connection.active
+    db.session.commit()
+    record_audit(current_user.username, "tm.issue_tracker.toggled",
+                 f"{connection.name} -> {'active' if connection.active else 'inactive'}")
+    flash(f"Connection {connection.name} "
+          f"{'activated' if connection.active else 'deactivated'}.", "info")
+    return redirect(url_for("tm.issue_tracker_settings"))
+
+
+def _save_issue_tracker_connection(action):
+    """Create or update a reusable tracker connection from the posted form."""
+    existing = None
+    if action == "update":
+        existing = db.session.get(
+            TMIssueTrackerConnection, request.form.get("connection_id"))
+        if existing is None:
+            abort(404)
+    elif action != "create":
+        abort(400)
+    values, errors = _validate_connection_form(request.form, existing)
+    if errors:
+        for error in errors:
+            flash(error, "error")
+    else:
+        if existing is None:
+            existing = TMIssueTrackerConnection(
+                created_by=current_user.username)
+            db.session.add(existing)
+            audit_event = "tm.issue_tracker.created"
+        else:
+            audit_event = "tm.issue_tracker.updated"
+        for key, value in values.items():
+            setattr(existing, key, value)
+        db.session.commit()
+        record_audit(current_user.username, audit_event, existing.name)
+        flash(f"Issue tracker connection {existing.name} saved.", "info")
+    return redirect(url_for("tm.issue_tracker_settings"))
 
 
 @tm_bp.route("/settings/issue-trackers", methods=["GET", "POST"])
@@ -94,44 +150,9 @@ def issue_tracker_settings():
     if request.method == "POST":
         action = request.form.get("action") or "create"
         if action == "toggle":
-            connection = db.session.get(
-                TMIssueTrackerConnection, request.form.get("connection_id"))
-            if connection is None:
-                abort(404)
-            connection.active = not connection.active
-            db.session.commit()
-            record_audit(current_user.username, "tm.issue_tracker.toggled",
-                         f"{connection.name} -> {'active' if connection.active else 'inactive'}")
-            flash(f"Connection {connection.name} "
-                  f"{'activated' if connection.active else 'deactivated'}.", "info")
-            return redirect(url_for("tm.issue_tracker_settings"))
+            return _toggle_issue_tracker_connection()
+        return _save_issue_tracker_connection(action)
 
-        existing = None
-        if action == "update":
-            existing = db.session.get(
-                TMIssueTrackerConnection, request.form.get("connection_id"))
-            if existing is None:
-                abort(404)
-        elif action != "create":
-            abort(400)
-        values, errors = _validate_connection_form(request.form, existing)
-        if errors:
-            for error in errors:
-                flash(error, "error")
-        else:
-            if existing is None:
-                existing = TMIssueTrackerConnection(
-                    created_by=current_user.username)
-                db.session.add(existing)
-                audit_event = "tm.issue_tracker.created"
-            else:
-                audit_event = "tm.issue_tracker.updated"
-            for key, value in values.items():
-                setattr(existing, key, value)
-            db.session.commit()
-            record_audit(current_user.username, audit_event, existing.name)
-            flash(f"Issue tracker connection {existing.name} saved.", "info")
-        return redirect(url_for("tm.issue_tracker_settings"))
 
     connections = TMIssueTrackerConnection.query.order_by(
         TMIssueTrackerConnection.name).all()
@@ -187,7 +208,7 @@ def _execution_issue_context(project_id, execution_id, *, write=False):
         if project.is_readonly:
             flash("Closed and archived projects are read-only.", "error")
             return None
-        if not can_in_plan(current_user, project, plan, "issues.link"):
+        if not can_in_plan(current_user, project, plan, ISSUES_LINK_PERMISSION):
             abort(403)
     connection = active_connection_for_project(project)
     if connection is None:
@@ -212,69 +233,54 @@ def _render_issue_form(project, plan, build, execution, case, connection,
         and bool(connection.create_url_template))
 
 
-@tm_bp.route("/projects/<project_id>/executions/<execution_id>/issues",
-             methods=["GET", "POST"])
-@login_required
-def execution_issues(project_id, execution_id):
-    """ISS-03/EXE-12: link an existing tracker issue or create one from a
-    failed/blocked execution. Result recording itself is never in the
-    outbound-call path; failures are warnings on the stored link."""
-    found = _execution_issue_context(project_id, execution_id, write=True)
-    if found is None:
-        return redirect(url_for("tm.project_detail", project_id=project_id))
-    project, plan, build, execution, case, connection = found
-    return_to = _safe_return_to(
-        request.values.get("return_to", ""), project.id, plan.id)
-
-    if request.method == "GET":
+def _link_existing_issue(project, plan, build, execution, case, connection,
+                         return_to):
+    """Link an already existing tracker issue to one execution."""
+    try:
+        external_id = normalize_external_id(request.form.get("external_id"))
+    except ValueError as exc:
+        flash(str(exc), "error")
         return _render_issue_form(project, plan, build, execution, case,
                                   connection, return_to=return_to)
-
-    action = request.form.get("action") or "link"
-    if action == "link":
-        try:
-            external_id = normalize_external_id(request.form.get("external_id"))
-        except ValueError as exc:
-            flash(str(exc), "error")
-            return _render_issue_form(project, plan, build, execution, case,
-                                      connection, return_to=return_to)
-        duplicate = TMIssueLink.query.filter_by(
-            execution_id=execution.id, connection_id=connection.id,
-            external_id=external_id).first()
-        if duplicate is not None:
-            flash(f"Issue {external_id} is already linked to this execution.",
-                  "error")
-            return redirect(return_to)
-        try:
-            url = build_issue_url(connection, external_id)
-        except (TrackerConfigError, ValueError):
-            url = ""
-        link = TMIssueLink(
-            project_id=project.id, connection_id=connection.id,
-            execution_id=execution.id, case_id=case.id,
-            external_id=external_id, url=url,
-            summary=(request.form.get("summary") or "").strip()[:512],
-            created_by=current_user.username)
-        db.session.add(link)
-        try:
-            db.session.flush()
-        except IntegrityError:
-            db.session.rollback()
-            flash(f"Issue {external_id} is already linked to this execution.",
-                  "error")
-            return redirect(return_to)
-        ok = sync_issue_link(link)
-        record_audit(current_user.username, "tm.issue.linked",
-                     f"{project.code}/{case.identifier}: {external_id}")
-        if ok:
-            flash(f"Issue {external_id} linked.", "info")
-        else:
-            flash(f"Issue {external_id} linked, but tracker synchronisation failed. "
-                  "The link is stored and can be retried.", "error")
+    duplicate = TMIssueLink.query.filter_by(
+        execution_id=execution.id, connection_id=connection.id,
+        external_id=external_id).first()
+    if duplicate is not None:
+        flash(f"Issue {external_id} is already linked to this execution.",
+              "error")
         return redirect(return_to)
+    try:
+        url = build_issue_url(connection, external_id)
+    except (TrackerConfigError, ValueError):
+        url = ""
+    link = TMIssueLink(
+        project_id=project.id, connection_id=connection.id,
+        execution_id=execution.id, case_id=case.id,
+        external_id=external_id, url=url,
+        summary=(request.form.get("summary") or "").strip()[:512],
+        created_by=current_user.username)
+    db.session.add(link)
+    try:
+        db.session.flush()
+    except IntegrityError:
+        db.session.rollback()
+        flash(f"Issue {external_id} is already linked to this execution.",
+              "error")
+        return redirect(return_to)
+    ok = sync_issue_link(link)
+    record_audit(current_user.username, "tm.issue.linked",
+                 f"{project.code}/{case.identifier}: {external_id}")
+    if ok:
+        flash(f"Issue {external_id} linked.", "info")
+    else:
+        flash(f"Issue {external_id} linked, but tracker synchronisation failed. "
+              "The link is stored and can be retried.", "error")
+    return redirect(return_to)
 
-    if action != "create":
-        abort(400)
+
+def _create_issue_and_link(project, plan, build, execution, case, connection,
+                           return_to):
+    """Create a remote issue, then store its local execution link."""
     if not adapter_for(connection).supports_create \
             or not connection.create_url_template:
         flash("This tracker connection does not support creating issues.",
@@ -333,6 +339,34 @@ def execution_issues(project_id, execution_id):
     return redirect(return_to)
 
 
+@tm_bp.route("/projects/<project_id>/executions/<execution_id>/issues",
+             methods=["GET", "POST"])
+@login_required
+def execution_issues(project_id, execution_id):
+    """ISS-03/EXE-12: link an existing tracker issue or create one from a
+    failed/blocked execution. Result recording itself is never in the
+    outbound-call path; failures are warnings on the stored link."""
+    found = _execution_issue_context(project_id, execution_id, write=True)
+    if found is None:
+        return redirect(url_for("tm.project_detail", project_id=project_id))
+    project, plan, build, execution, case, connection = found
+    return_to = _safe_return_to(
+        request.values.get("return_to", ""), project.id, plan.id)
+
+    if request.method == "GET":
+        return _render_issue_form(project, plan, build, execution, case,
+                                  connection, return_to=return_to)
+
+    action = request.form.get("action") or "link"
+    if action == "link":
+        return _link_existing_issue(project, plan, build, execution, case,
+                                    connection, return_to)
+    if action != "create":
+        abort(400)
+    return _create_issue_and_link(project, plan, build, execution, case,
+                                  connection, return_to)
+
+
 def _issue_link_or_404(project, link_id):
     link = db.session.get(TMIssueLink, link_id)
     if link is None or link.project_id != project.id:
@@ -353,7 +387,7 @@ def issue_link_retry(project_id, link_id):
         abort(404)
     plan = _enforce_execution_issue_visibility(project, execution)
     if project.is_readonly or not can_in_plan(
-            current_user, project, plan, "issues.link"):
+            current_user, project, plan, ISSUES_LINK_PERMISSION):
         abort(403)
     ok = sync_issue_link(link)
     if ok:
@@ -381,7 +415,7 @@ def issue_link_unlink(project_id, link_id):
         abort(404)
     plan = _enforce_execution_issue_visibility(project, execution)
     if project.is_readonly or not can_in_plan(
-            current_user, project, plan, "issues.link"):
+            current_user, project, plan, ISSUES_LINK_PERMISSION):
         abort(403)
     external_id = link.external_id
     case_identifier = link.case.identifier if link.case else ""

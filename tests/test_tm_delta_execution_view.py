@@ -230,8 +230,10 @@ def test_d10_header_suite_counters_and_icons_use_current_build_only(client, scen
     assert 'data-overall-count="not-run" data-count="1"' in body
     assert 'data-overall-count="blocked" data-count="1"' in body
     assert 'data-overall-count="failed" data-count="0"' in body
-    assert 'data-suite-count="Smoke"' in body and 'data-not-run="1"' in body
-    assert 'data-suite-count="Regression"' in body and 'data-blocked="1"' in body
+    assert 'data-suite-count="Smoke"' in body
+    assert 'data-not-run="1"' in body
+    assert 'data-suite-count="Regression"' in body
+    assert 'data-blocked="1"' in body
     # Every status has a textual/icon cue, not colour alone.
     assert 'class="result-icon"' in body
     assert ">○<" in body  # not run

@@ -45,7 +45,7 @@ def _attachment_lines(project_id, object_type, object_ids) -> dict:
     return out
 
 
-def _case_keywords(project, case_ids) -> dict:
+def _case_keywords(_project, case_ids) -> dict:
     if not case_ids:
         return {}
     links = TMCaseKeyword.query.filter(TMCaseKeyword.case_id.in_(case_ids)).all()
@@ -100,77 +100,86 @@ def _add_export_row(rows, section, case, field, value, version=None):
                  field, str(value)])
 
 
-def build_test_specification_content(project, selection=None, options=None) -> dict:
-    from .spec_routes import _suite_tree
+def _included_spec_suite_ids(tree, requested, explicit):
+    included_suite_ids = {row["suite"].id for row in tree}
+    if not explicit:
+        return included_suite_ids
+    children = {}
+    for row in tree:
+        suite = row["suite"]
+        if suite.parent_id:
+            children.setdefault(suite.parent_id, []).append(suite.id)
+    included_suite_ids = set()
+    stack = list(dict.fromkeys(requested))
+    while stack:
+        suite_id = stack.pop()
+        if suite_id in included_suite_ids:
+            continue
+        included_suite_ids.add(suite_id)
+        stack.extend(children.get(suite_id, []))
+    return included_suite_ids
 
-    options = options or {}
-    labels = labels_for(options.get("language"))
-    selection = selection or {}
-    tree, root_cases, all_cases = _suite_tree(project.id)
-    suites_by_id = {row["suite"].id: row["suite"] for row in tree}
-    requested = [sid for sid in selection.get("suite_ids", []) if sid]
-    invalid = [sid for sid in requested if sid not in suites_by_id]
-    if invalid:
-        raise ValueError("selected suite does not exist in this project")
 
-    explicit = bool(requested)
-    included_suite_ids = set(suites_by_id)
-    if explicit:
-        children = {}
-        for row in tree:
-            suite = row["suite"]
-            if suite.parent_id:
-                children.setdefault(suite.parent_id, []).append(suite.id)
-        included_suite_ids = set()
-        stack = list(dict.fromkeys(requested))
-        while stack:
-            sid = stack.pop()
-            if sid in included_suite_ids:
-                continue
-            included_suite_ids.add(sid)
-            stack.extend(children.get(sid, []))
-
+def _visible_spec_cases(all_cases, included_suite_ids, explicit):
     visible_cases = []
     for case in all_cases:
         if explicit and case.suite_id not in included_suite_ids:
             continue
         if not explicit or case.suite_id in included_suite_ids:
             visible_cases.append(case)
-    visible_cases = _ordered_cases(visible_cases)
-    cases_by_suite = {}
-    for case in visible_cases:
-        cases_by_suite.setdefault(case.suite_id, []).append(case)
+    return _ordered_cases(visible_cases)
 
+
+def _spec_document_versions(visible_cases):
     case_ids = [case.id for case in visible_cases]
-    keyword_map = _case_keywords(project, case_ids)
-    requirement_map = _case_requirements(case_ids)
-    case_attachments = _attachment_lines(project.id, "case", case_ids) \
-        if options.get("attachments") else {}
-    suite_attachments = _attachment_lines(
-        project.id, "suite", list(included_suite_ids)) \
-        if options.get("attachments") else {}
     version_rows = TMTestCaseVersion.query.filter(
         TMTestCaseVersion.case_id.in_(case_ids)).all() if case_ids else []
     versions_by_key = {(row.case_id, row.version): row for row in version_rows}
-    versions = {case.id: versions_by_key.get((case.id, case.current_version))
-                for case in visible_cases}
-    step_rows = TMStep.query.filter(TMStep.version_id.in_(
-        [version.id for version in versions.values() if version is not None]
-    )).order_by(TMStep.order).all() if versions else []
+    return {case.id: versions_by_key.get((case.id, case.current_version))
+            for case in visible_cases}
+
+
+def _spec_document_steps(versions):
+    version_ids = [version.id for version in versions.values()
+                   if version is not None]
+    step_rows = TMStep.query.filter(TMStep.version_id.in_(version_ids)) \
+        .order_by(TMStep.order).all() if version_ids else []
     steps_by_version = {}
     for step in step_rows:
         steps_by_version.setdefault(step.version_id, []).append(step)
-    step_ids = [step.id for step in step_rows]
-    step_attachments = _attachment_lines(project.id, "step", step_ids) \
-        if options.get("attachments") else {}
+    return step_rows, steps_by_version
+
+
+def _spec_document_context(project, visible_cases, included_suite_ids, options):
+    case_ids = [case.id for case in visible_cases]
+    versions = _spec_document_versions(visible_cases)
+    step_rows, steps_by_version = _spec_document_steps(versions)
     custom_fields = [field for field in fields_for(project.id, "case")
                      if field.show_in_spec] \
         if project.opt_custom_fields and options.get("custom_fields") else []
-    custom_values = _case_custom_values(case_ids) if custom_fields else {}
+    return {
+        "options": options,
+        "labels": labels_for(options.get("language")),
+        "versions": versions,
+        "steps_by_version": steps_by_version,
+        "keyword_map": _case_keywords(project, case_ids),
+        "requirement_map": _case_requirements(case_ids),
+        "case_attachments": _attachment_lines(project.id, "case", case_ids)
+            if options.get("attachments") else {},
+        "suite_attachments": _attachment_lines(
+            project.id, "suite", list(included_suite_ids))
+            if options.get("attachments") else {},
+        "step_attachments": _attachment_lines(
+            project.id, "step", [step.id for step in step_rows])
+            if options.get("attachments") else {},
+        "custom_fields": custom_fields,
+        "custom_values": _case_custom_values(case_ids) if custom_fields else {},
+    }
 
-    title = f"{project.name} — {labels['test_specification']}"
-    content = {
-        "title": title,
+
+def _spec_content_shell(project, labels, explicit, options):
+    return {
+        "title": f"{project.name} — {labels['test_specification']}",
         "toc": bool(options.get("toc")),
         "toc_label": labels["table_of_contents"],
         "generated_at": utcnow(),
@@ -184,137 +193,224 @@ def build_test_specification_content(project, selection=None, options=None) -> d
             "rows": [],
         },
     }
-    export_rows = content["export_table"]["rows"]
-    section_counter = 0
 
-    def add_export_row(rows, section, case, field, value):
-        version = versions.get(case.id) if case is not None else None
-        _add_export_row(rows, section, case, field, value, version=version)
 
-    def case_section(case, suite_name, depth):
-        nonlocal section_counter
-        section_counter += 1
-        version = versions.get(case.id)
-        title_text = version.title if version is not None else "—"
-        heading = f"{case.identifier} — {title_text}"
-        paragraphs = []
-        tables = []
-        base_rows = [
-            ["Status", case.status.label],
-            ["Execution type", case.execution_type.label],
-            ["Importance", case.importance.label],
-            ["Owner", case.owner or "—"],
-            ["Version", str(case.current_version)],
-        ]
-        if case.estimated_minutes is not None:
-            base_rows.append(["Estimated duration", f"{case.estimated_minutes} min"])
-        tables.append({"headers": ["Attribute", "Value"], "rows": base_rows})
-        for label, value in base_rows:
-            add_export_row(export_rows, suite_name, case, label, value)
+def _spec_add_export_row(ctx, export_rows, section, case, field, value):
+    version = ctx["versions"].get(case.id) if case is not None else None
+    _add_export_row(export_rows, section, case, field, value, version=version)
 
-        if options.get("summary") and version is not None and version.summary:
-            paragraphs.append(f"**{labels['summary']}.**\n\n{version.summary}")
-            add_export_row(export_rows, suite_name, case,
-                            labels["summary"], version.summary)
-        if options.get("preconditions") and version is not None and version.preconditions:
-            paragraphs.append(f"**{labels['preconditions']}.**\n\n{version.preconditions}")
-            add_export_row(export_rows, suite_name, case,
-                            labels["preconditions"], version.preconditions)
-        case_steps = steps_by_version.get(version.id, []) \
-            if version is not None else []
-        if case_steps and (options.get("steps") or
-                           options.get("expected_results") or
-                           options.get("attachments")):
-            if options.get("steps"):
-                paragraphs.append(f"**{labels['steps']}**")
-            for step in case_steps:
-                if options.get("steps"):
-                    paragraphs.append(f"**{step.order + 1}.** {step.action}")
-                    add_export_row(export_rows, suite_name, case,
-                                    f"{labels['steps']} {step.order + 1}", step.action)
-                if options.get("expected_results") and step.expected:
-                    paragraphs.append(f"**{labels['expected_result']}.** {step.expected}")
-                    add_export_row(export_rows, suite_name, case,
-                                    f"{labels['expected_result']} {step.order + 1}",
-                                    step.expected)
-                if options.get("attachments") and step_attachments.get(step.id):
-                    attachments = "; ".join(step_attachments[step.id])
-                    paragraphs.append(f"**{labels['attachments']}.** {attachments}")
-                    add_export_row(export_rows, suite_name, case,
-                                    f"{labels['attachments']} step {step.order + 1}",
-                                    attachments)
-        if options.get("postconditions") and version is not None and version.postconditions:
-            paragraphs.append(f"**{labels['postconditions']}.**\n\n{version.postconditions}")
-            add_export_row(export_rows, suite_name, case,
-                            labels["postconditions"], version.postconditions)
-        if options.get("keywords") and keyword_map.get(case.id):
-            value = ", ".join(keyword_map[case.id])
-            paragraphs.append(f"**{labels['keywords']}.** {value}")
-            add_export_row(export_rows, suite_name, case, labels["keywords"], value)
-        if options.get("requirements") and requirement_map.get(case.id):
-            value = ", ".join(requirement_map[case.id])
-            paragraphs.append(f"**{labels['requirements']}.** {value}")
-            add_export_row(export_rows, suite_name, case, labels["requirements"], value)
-        if custom_fields:
-            values = custom_values.get(case.id, {})
-            rows = []
-            for field in custom_fields:
-                value = values.get(field.id, "")
-                if value:
-                    rows.append([field.label, value])
-                    add_export_row(export_rows, suite_name, case,
-                                    f"{labels['custom_fields']}: {field.label}", value)
-            if rows:
-                paragraphs.append(f"**{labels['custom_fields']}**")
-                tables.append({"headers": ["Field", "Value"], "rows": rows})
-        if options.get("attachments") and case_attachments.get(case.id):
-            value = "; ".join(case_attachments[case.id])
-            paragraphs.append(f"**{labels['attachments']}.** {value}")
-            add_export_row(export_rows, suite_name, case, labels["attachments"], value)
-        if options.get("origin"):
-            value = origin_reference_text(case)
-            if value:
-                paragraphs.append(f"**{labels['origin']}.** {value}")
-                add_export_row(export_rows, suite_name, case, labels["origin"], value)
-        return {"heading": heading, "level": min(4, depth + 2),
-                "anchor": f"case-{case.id}", "paragraphs": paragraphs,
-                "tables": tables}
 
-    def suite_section(row):
-        suite = row["suite"]
-        paragraphs = []
-        if suite.description:
-            paragraphs.append(suite.description)
-        if suite.details:
-            paragraphs.append(suite.details)
-        if options.get("attachments") and suite_attachments.get(suite.id):
-            paragraphs.append(f"**{labels['attachments']}.** " +
-                              "; ".join(suite_attachments[suite.id]))
-        if options.get("origin"):
-            origin = origin_reference_text(suite)
-            if origin:
-                paragraphs.append(f"**{labels['origin']}.** {origin}")
-        return {"heading": suite.name, "level": min(3, row["depth"] + 1),
-                "anchor": f"suite-{suite.id}", "paragraphs": paragraphs,
-                "tables": []}
+def _spec_case_base_rows(case):
+    rows = [
+        ["Status", case.status.label],
+        ["Execution type", case.execution_type.label],
+        ["Importance", case.importance.label],
+        ["Owner", case.owner or "—"],
+        ["Version", str(case.current_version)],
+    ]
+    if case.estimated_minutes is not None:
+        rows.append(["Estimated duration", f"{case.estimated_minutes} min"])
+    return rows
 
+
+def _spec_add_long_text(ctx, export_rows, suite_name, case, version,
+                        paragraphs, option, label, text):
+    if ctx["options"].get(option) and version is not None and text:
+        paragraphs.append(f"**{label}.**\n\n{text}")
+        _spec_add_export_row(ctx, export_rows, suite_name, case,
+                             label, text)
+
+
+def _spec_case_step_rows(ctx, export_rows, suite_name, case, case_steps,
+                         paragraphs):
+    options = ctx["options"]
+    if not case_steps or not (options.get("steps") or
+                              options.get("expected_results") or
+                              options.get("attachments")):
+        return
+    labels = ctx["labels"]
+    if options.get("steps"):
+        paragraphs.append(f"**{labels['steps']}**")
+    for step in case_steps:
+        if options.get("steps"):
+            paragraphs.append(f"**{step.order + 1}.** {step.action}")
+            _spec_add_export_row(ctx, export_rows, suite_name, case,
+                                 f"{labels['steps']} {step.order + 1}",
+                                 step.action)
+        if options.get("expected_results") and step.expected:
+            paragraphs.append(f"**{labels['expected_result']}.** {step.expected}")
+            _spec_add_export_row(ctx, export_rows, suite_name, case,
+                                 f"{labels['expected_result']} {step.order + 1}",
+                                 step.expected)
+        if options.get("attachments") and ctx["step_attachments"].get(step.id):
+            attachments = "; ".join(ctx["step_attachments"][step.id])
+            paragraphs.append(f"**{labels['attachments']}.** {attachments}")
+            _spec_add_export_row(ctx, export_rows, suite_name, case,
+                                 f"{labels['attachments']} step {step.order + 1}",
+                                 attachments)
+
+
+def _spec_case_name_list(ctx, export_rows, suite_name, case, paragraphs,
+                         option, label, values):
+    if ctx["options"].get(option) and values:
+        value = ", ".join(values)
+        paragraphs.append(f"**{label}.** {value}")
+        _spec_add_export_row(ctx, export_rows, suite_name, case, label, value)
+
+
+def _spec_case_custom_fields(ctx, export_rows, suite_name, case,
+                             paragraphs, tables):
+    if not ctx["custom_fields"]:
+        return
+    labels = ctx["labels"]
+    values = ctx["custom_values"].get(case.id, {})
+    rows = []
+    for field in ctx["custom_fields"]:
+        value = values.get(field.id, "")
+        if value:
+            rows.append([field.label, value])
+            _spec_add_export_row(ctx, export_rows, suite_name, case,
+                                 f"{labels['custom_fields']}: {field.label}",
+                                 value)
+    if rows:
+        paragraphs.append(f"**{labels['custom_fields']}**")
+        tables.append({"headers": ["Field", "Value"], "rows": rows})
+
+
+def _spec_case_attachments_origin(ctx, export_rows, suite_name, case,
+                                  paragraphs):
+    labels = ctx["labels"]
+    options = ctx["options"]
+    if options.get("attachments") and ctx["case_attachments"].get(case.id):
+        value = "; ".join(ctx["case_attachments"][case.id])
+        paragraphs.append(f"**{labels['attachments']}.** {value}")
+        _spec_add_export_row(ctx, export_rows, suite_name, case,
+                             labels["attachments"], value)
+    if options.get("origin"):
+        value = origin_reference_text(case)
+        if value:
+            paragraphs.append(f"**{labels['origin']}.** {value}")
+            _spec_add_export_row(ctx, export_rows, suite_name, case,
+                                 labels["origin"], value)
+
+
+def _spec_case_section(ctx, export_rows, case, suite_name, depth):
+    version = ctx["versions"].get(case.id)
+    title_text = version.title if version is not None else "—"
+    paragraphs = []
+    tables = []
+    base_rows = _spec_case_base_rows(case)
+    tables.append({"headers": ["Attribute", "Value"], "rows": base_rows})
+    for label, value in base_rows:
+        _spec_add_export_row(ctx, export_rows, suite_name, case, label, value)
+
+    labels = ctx["labels"]
+    _spec_add_long_text(
+        ctx, export_rows, suite_name, case, version, paragraphs,
+        "summary", labels["summary"],
+        version.summary if version is not None else "")
+    _spec_add_long_text(
+        ctx, export_rows, suite_name, case, version, paragraphs,
+        "preconditions", labels["preconditions"],
+        version.preconditions if version is not None else "")
+    case_steps = ctx["steps_by_version"].get(version.id, []) \
+        if version is not None else []
+    _spec_case_step_rows(ctx, export_rows, suite_name, case, case_steps,
+                         paragraphs)
+    _spec_add_long_text(
+        ctx, export_rows, suite_name, case, version, paragraphs,
+        "postconditions", labels["postconditions"],
+        version.postconditions if version is not None else "")
+    _spec_case_name_list(
+        ctx, export_rows, suite_name, case, paragraphs, "keywords",
+        labels["keywords"], ctx["keyword_map"].get(case.id))
+    _spec_case_name_list(
+        ctx, export_rows, suite_name, case, paragraphs, "requirements",
+        labels["requirements"], ctx["requirement_map"].get(case.id))
+    _spec_case_custom_fields(ctx, export_rows, suite_name, case,
+                             paragraphs, tables)
+    _spec_case_attachments_origin(ctx, export_rows, suite_name, case,
+                                  paragraphs)
+    return {"heading": f"{case.identifier} — {title_text}",
+            "level": min(4, depth + 2),
+            "anchor": f"case-{case.id}", "paragraphs": paragraphs,
+            "tables": tables}
+
+
+def _spec_suite_section(ctx, row):
+    suite = row["suite"]
+    labels = ctx["labels"]
+    paragraphs = []
+    if suite.description:
+        paragraphs.append(suite.description)
+    if suite.details:
+        paragraphs.append(suite.details)
+    if ctx["options"].get("attachments") and \
+            ctx["suite_attachments"].get(suite.id):
+        paragraphs.append(f"**{labels['attachments']}.** " +
+                          "; ".join(ctx["suite_attachments"][suite.id]))
+    if ctx["options"].get("origin"):
+        origin = origin_reference_text(suite)
+        if origin:
+            paragraphs.append(f"**{labels['origin']}.** {origin}")
+    return {"heading": suite.name, "level": min(3, row["depth"] + 1),
+            "anchor": f"suite-{suite.id}", "paragraphs": paragraphs,
+            "tables": []}
+
+
+def _append_spec_tree_sections(content, ctx, tree, cases_by_suite,
+                               included_suite_ids, export_rows):
     for row in tree:
         suite = row["suite"]
         if suite.id not in included_suite_ids:
             continue
-        content["sections"].append(suite_section(row))
+        content["sections"].append(_spec_suite_section(ctx, row))
         for case in cases_by_suite.get(suite.id, []):
-            content["sections"].append(case_section(case, suite.name, row["depth"]))
+            content["sections"].append(_spec_case_section(
+                ctx, export_rows, case, suite.name, row["depth"]))
 
+
+def _append_spec_root_sections(content, ctx, cases_by_suite, explicit,
+                               export_rows):
+    labels = ctx["labels"]
     root_visible = [] if explicit else cases_by_suite.get(None, [])
-    if root_visible:
-        content["sections"].append({
-            "heading": labels["cases_without_suite"], "level": 1,
-            "anchor": "cases-without-suite", "paragraphs": [], "tables": []})
-        for case in root_visible:
-            content["sections"].append(
-                case_section(case, labels["cases_without_suite"], 0))
+    if not root_visible:
+        return
+    content["sections"].append({
+        "heading": labels["cases_without_suite"], "level": 1,
+        "anchor": "cases-without-suite", "paragraphs": [], "tables": []})
+    for case in root_visible:
+        content["sections"].append(_spec_case_section(
+            ctx, export_rows, case, labels["cases_without_suite"], 0))
 
+
+def build_test_specification_content(project, selection=None, options=None) -> dict:
+    from .spec_routes import _suite_tree
+
+    options = options or {}
+    labels = labels_for(options.get("language"))
+    selection = selection or {}
+    tree, _root_cases, all_cases = _suite_tree(project.id)
+    suites_by_id = {row["suite"].id: row["suite"] for row in tree}
+    requested = [sid for sid in selection.get("suite_ids", []) if sid]
+    invalid = [sid for sid in requested if sid not in suites_by_id]
+    if invalid:
+        raise ValueError("selected suite does not exist in this project")
+
+    explicit = bool(requested)
+    included_suite_ids = _included_spec_suite_ids(tree, requested, explicit)
+    visible_cases = _visible_spec_cases(all_cases, included_suite_ids, explicit)
+    cases_by_suite = {}
+    for case in visible_cases:
+        cases_by_suite.setdefault(case.suite_id, []).append(case)
+    ctx = _spec_document_context(
+        project, visible_cases, included_suite_ids, options)
+    content = _spec_content_shell(project, labels, explicit, options)
+    export_rows = content["export_table"]["rows"]
+    _append_spec_tree_sections(
+        content, ctx, tree, cases_by_suite, included_suite_ids, export_rows)
+    _append_spec_root_sections(
+        content, ctx, cases_by_suite, explicit, export_rows)
     content["estimated_rows"] = len(export_rows)
     return content
 
@@ -344,12 +440,7 @@ def _relation_map(req_ids) -> dict:
     return out
 
 
-def build_requirement_specification_content(project, spec: TMRequirementSpecification) -> dict:
-    from .req_routes import _tree_for_specification, requirement_specification_stats
-
-    labels = labels_for("en")
-    tree, ungrouped = _tree_for_specification(spec)
-    reqs = TMRequirement.query.filter_by(specification_id=spec.id).all()
+def _requirement_document_context(reqs):
     req_ids = [req.id for req in reqs]
     req_by_id = {req.id: req for req in reqs}
     version_rows = TMRequirementVersion.query.filter(
@@ -358,7 +449,6 @@ def build_requirement_specification_content(project, spec: TMRequirementSpecific
                        for row in version_rows}
     versions = {req.id: versions_by_key.get((req.id, req.current_version))
                 for req in reqs}
-    stats = requirement_specification_stats(project, spec)
     link_rows = TMReqCaseLink.query.filter(
         TMReqCaseLink.requirement_id.in_(req_ids)).all() if req_ids else []
     case_ids = {link.case_id for link in link_rows}
@@ -375,9 +465,12 @@ def build_requirement_specification_content(project, spec: TMRequirementSpecific
             label += (f" (covered at revision {link.requirement_version}, "
                       f"current revision {req.current_version})")
         links.setdefault(link.requirement_id, []).append(label)
-    relations = _relation_map(req_ids)
+    return {"versions": versions, "links": links,
+            "relations": _relation_map(req_ids)}
 
-    content = {
+
+def _requirement_content_shell(project, spec, labels, stats):
+    return {
         "title": f"{spec.title} — {labels['requirement_specification']}",
         "toc": True,
         "toc_label": labels["table_of_contents"],
@@ -397,40 +490,42 @@ def build_requirement_specification_content(project, spec: TMRequirementSpecific
             "rows": [],
         },
     }
-    export_rows = content["export_table"]["rows"]
 
-    if spec.scope:
-        content["sections"].append({
-            "heading": labels["scope"], "level": 1, "anchor": "scope",
-            "paragraphs": [spec.scope], "tables": []})
 
-    def requirement_section(req, group_name, depth):
-        version = versions.get(req.id)
-        title_text = version.title if version is not None else "—"
-        rows = [
-            ["Status", req.status.label], ["Type", req.type.label],
-            ["Priority", req.priority], ["Owner", req.owner or "—"],
-            ["Revision", str(req.current_version)],
-        ]
-        if req.external_ref:
-            rows.append(["External reference", req.external_ref])
-        if links.get(req.id):
-            rows.append(["Covering cases", ", ".join(links[req.id])])
-        relation_text = "; ".join(relations.get(req.id, []))
-        if relation_text:
-            rows.append(["Relations", relation_text])
-        for field, value in rows:
-            export_rows.append([group_name, req.identifier, title_text, field, value])
-        paragraphs = []
-        if version is not None and version.description:
-            paragraphs.append(version.description)
-            export_rows.append([group_name, req.identifier, title_text,
-                                "description", version.description])
-        return {"heading": f"{req.identifier} — {title_text}",
-                "level": min(4, depth + 2), "anchor": f"req-{req.id}",
-                "paragraphs": paragraphs,
-                "tables": [{"headers": ["Attribute", "Value"], "rows": rows}]}
+def _requirement_attribute_rows(ctx, req):
+    rows = [
+        ["Status", req.status.label], ["Type", req.type.label],
+        ["Priority", req.priority], ["Owner", req.owner or "—"],
+        ["Revision", str(req.current_version)],
+    ]
+    if req.external_ref:
+        rows.append(["External reference", req.external_ref])
+    if ctx["links"].get(req.id):
+        rows.append(["Covering cases", ", ".join(ctx["links"][req.id])])
+    relation_text = "; ".join(ctx["relations"].get(req.id, []))
+    if relation_text:
+        rows.append(["Relations", relation_text])
+    return rows
 
+
+def _requirement_section(ctx, export_rows, req, group_name, depth):
+    version = ctx["versions"].get(req.id)
+    title_text = version.title if version is not None else "—"
+    rows = _requirement_attribute_rows(ctx, req)
+    for field, value in rows:
+        export_rows.append([group_name, req.identifier, title_text, field, value])
+    paragraphs = []
+    if version is not None and version.description:
+        paragraphs.append(version.description)
+        export_rows.append([group_name, req.identifier, title_text,
+                            "description", version.description])
+    return {"heading": f"{req.identifier} — {title_text}",
+            "level": min(4, depth + 2), "anchor": f"req-{req.id}",
+            "paragraphs": paragraphs,
+            "tables": [{"headers": ["Attribute", "Value"], "rows": rows}]}
+
+
+def _append_requirement_tree_sections(content, ctx, tree, export_rows):
     for item in tree:
         group = item["group"]
         group_name = group.name
@@ -439,14 +534,41 @@ def build_requirement_specification_content(project, spec: TMRequirementSpecific
             "anchor": f"req-group-{group.id}", "paragraphs": [], "tables": []})
         for req in item["reqs"]:
             content["sections"].append(
-                requirement_section(req, group_name, item["depth"]))
-    if ungrouped:
-        group_name = labels["ungrouped_requirements"]
+                _requirement_section(ctx, export_rows, req, group_name,
+                                     item["depth"]))
+
+
+def _append_ungrouped_requirement_sections(content, ctx, labels, ungrouped,
+                                           export_rows):
+    if not ungrouped:
+        return
+    group_name = labels["ungrouped_requirements"]
+    content["sections"].append({
+        "heading": group_name, "level": 1, "anchor": "ungrouped-requirements",
+        "paragraphs": [], "tables": []})
+    for req in ungrouped:
+        content["sections"].append(
+            _requirement_section(ctx, export_rows, req, group_name, 0))
+
+
+def build_requirement_specification_content(project, spec: TMRequirementSpecification) -> dict:
+    from .req_routes import _tree_for_specification, requirement_specification_stats
+
+    labels = labels_for("en")
+    tree, ungrouped = _tree_for_specification(spec)
+    reqs = TMRequirement.query.filter_by(specification_id=spec.id).all()
+    ctx = _requirement_document_context(reqs)
+    stats = requirement_specification_stats(project, spec)
+    content = _requirement_content_shell(project, spec, labels, stats)
+    export_rows = content["export_table"]["rows"]
+
+    if spec.scope:
         content["sections"].append({
-            "heading": group_name, "level": 1, "anchor": "ungrouped-requirements",
-            "paragraphs": [], "tables": []})
-        for req in ungrouped:
-            content["sections"].append(requirement_section(req, group_name, 0))
+            "heading": labels["scope"], "level": 1, "anchor": "scope",
+            "paragraphs": [spec.scope], "tables": []})
+    _append_requirement_tree_sections(content, ctx, tree, export_rows)
+    _append_ungrouped_requirement_sections(
+        content, ctx, labels, ungrouped, export_rows)
     content["estimated_rows"] = len(export_rows)
     return content
 

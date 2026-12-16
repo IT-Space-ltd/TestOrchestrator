@@ -27,6 +27,9 @@ from .models import (TMBuild, TMBuildState, TMPlan, TMProject, TMProjectMember,
                      TMVisibility, plan_visible_to, tm_set_setting)
 from .permissions import can, can_view_project, membership_role_choices
 
+TM_PROJECT_DETAIL_ENDPOINT = "tm.project_detail"
+TM_PROJECT_SETTINGS_ENDPOINT = "tm.project_settings"
+
 
 def _tm_forbidden(user) -> bool:
     return not effective_tm_access(user)
@@ -93,66 +96,76 @@ _PAGE_LABELS = {
 }
 
 
+_TM_NAV_ENDPOINT_AREAS = (
+    ("overview", {"project_detail"}),
+    ("specification", {
+        "spec_tree", "suite_new", "suite_edit", "suite_delete", "case_new",
+        "case_detail", "case_edit", "case_delete", "export_cases",
+        "import_cases", "test_specification_document", "copy_spec_wizard",
+    }),
+    ("requirements", {
+        "coverage", "group_new", "case_reqs", "copy_req_wizard",
+    }),
+    ("plans", {
+        "plans", "plan_new", "plan_detail", "plan_edit", "plan_state",
+        "plan_entries_add", "plan_entry_urgency", "plan_urgency_bulk",
+        "plan_entry_remove", "plan_entry_move", "plan_copy", "build_new",
+        "build_state", "build_active", "milestone_new", "milestone_edit",
+        "milestone_delete", "copy_plan_wizard",
+    }),
+    ("executions", {
+        "project_executions", "execute_view", "case_last_result",
+        "record_result", "bulk_record", "assign", "unassign", "workload",
+        "execution_issues", "issue_link_retry", "issue_link_unlink",
+    }),
+    ("reports", {
+        "project_reports", "plan_reports", "generated_documents",
+        "generated_document_detail", "generated_document_download",
+    }),
+    ("keywords", {"keywords", "case_keywords", "requirement_keywords"}),
+    ("platforms", {"platforms"}),
+    ("inventory", {"inventory"}),
+    ("members", {"project_members"}),
+    ("settings", {
+        "project_settings", "project_edit", "cf_project", "project_links",
+        "project_link_save", "object_link_create", "object_link_detach",
+        "project_link_check", "link_health", "intake_log", "intake_publish",
+        "intake_run_detail", "intake_run_retry", "intake_unmapped_remediate",
+        "copy_runs", "copy_report", "copy_run_cancel", "copy_report_csv",
+        "copy_pull",
+    }),
+)
+
+
+def _tm_attachment_nav_area(object_type):
+    if object_type in {"suite", "case", "step"}:
+        return "specification"
+    if object_type == "requirement":
+        return "requirements"
+    if object_type in {"plan", "build"}:
+        return "plans"
+    if object_type in {"execution", "execution_step"}:
+        return "executions"
+    return "overview"
+
+
 def _tm_nav_area(endpoint, view_args):
     """Map every project-scoped TM endpoint onto one stable project tab."""
     endpoint = (endpoint or "").removeprefix("tm.")
     object_type = (view_args or {}).get("object_type", "")
-    if endpoint in {"project_detail"}:
-        return "overview"
-    if endpoint in {"spec_tree", "suite_new", "suite_edit", "suite_delete",
-                    "case_new", "case_detail", "case_edit", "case_delete",
-                    "export_cases", "import_cases",
-                    "test_specification_document", "copy_spec_wizard"}:
-        return "specification"
-    if endpoint.startswith("req_") or endpoint in {
-            "coverage", "group_new", "case_reqs", "copy_req_wizard"}:
+    for area, endpoints in _TM_NAV_ENDPOINT_AREAS:
+        if endpoint in endpoints:
+            return area
+    if endpoint.startswith("req_"):
         return "requirements"
-    if endpoint in {"plans", "plan_new", "plan_detail", "plan_edit",
-                    "plan_state", "plan_entries_add", "plan_entry_urgency",
-                    "plan_urgency_bulk", "plan_entry_remove",
-                    "plan_entry_move", "plan_copy", "build_new",
-                    "build_state", "build_active", "milestone_new",
-                    "milestone_edit", "milestone_delete", "copy_plan_wizard"}:
-        return "plans"
-    if endpoint in {"project_executions", "execute_view", "case_last_result",
-                    "record_result", "bulk_record", "assign", "unassign",
-                    "workload", "execution_issues", "issue_link_retry",
-                    "issue_link_unlink"}:
-        return "executions"
-    if endpoint in {"project_reports", "plan_reports", "generated_documents",
-                    "generated_document_detail", "generated_document_download"}:
-        return "reports"
-    if endpoint in {"keywords", "case_keywords", "requirement_keywords"}:
-        return "keywords"
-    if endpoint == "platforms":
-        return "platforms"
-    if endpoint == "inventory":
-        return "inventory"
-    if endpoint == "project_members":
-        return "members"
-    if endpoint in {"project_settings", "project_edit", "cf_project",
-                    "project_links", "project_link_save", "object_link_create",
-                    "object_link_detach", "project_link_check", "link_health",
-                    "intake_log", "intake_publish", "intake_run_detail",
-                    "intake_run_retry", "intake_unmapped_remediate",
-                    "copy_runs", "copy_report", "copy_run_cancel",
-                    "copy_report_csv", "copy_pull"}:
-        return "settings"
     if endpoint.startswith("attachment"):
-        if object_type in {"suite", "case", "step"}:
-            return "specification"
-        if object_type == "requirement":
-            return "requirements"
-        if object_type in {"plan", "build"}:
-            return "plans"
-        if object_type in {"execution", "execution_step"}:
-            return "executions"
+        return _tm_attachment_nav_area(object_type)
     return "overview"
 
 
 def _tm_project_tabs(project, active):
     rows = [
-        ("overview", "Overview", "tm.project_detail"),
+        ("overview", "Overview", TM_PROJECT_DETAIL_ENDPOINT),
         ("specification", "Specification", "tm.spec_tree"),
     ]
     if project.opt_requirements:
@@ -169,13 +182,40 @@ def _tm_project_tabs(project, active):
         rows.append(("inventory", "Inventory", "tm.inventory"))
     rows.extend([
         ("members", "Members", "tm.project_members"),
-        ("settings", "Settings", "tm.project_settings"),
+        ("settings", "Settings", TM_PROJECT_SETTINGS_ENDPOINT),
     ])
     return [{
         "key": key, "label": label,
         "url": url_for(endpoint, project_id=project.id),
         "active": key == active,
     } for key, label, endpoint in rows]
+
+
+def _tm_breadcrumb_object_label(project, view_args):
+    lookups = (
+        ("plan_id", TMPlan, "identifier"),
+        ("case_id", TMTestCase, "identifier"),
+        ("req_id", TMRequirement, "identifier"),
+        ("spec_id", TMRequirementSpecification, "title"),
+    )
+    label = ""
+    for arg_name, model, attr in lookups:
+        object_id = view_args.get(arg_name)
+        if not object_id:
+            continue
+        row = db.session.get(model, object_id)
+        if row is not None and row.project_id == project.id:
+            label = getattr(row, attr)
+    return label
+
+
+def _append_tm_page_crumbs(crumbs, object_label, page_label, area_label):
+    if page_label and page_label != area_label:
+        if object_label:
+            crumbs.append({"label": object_label, "url": ""})
+        crumbs.append({"label": page_label, "url": ""})
+    elif object_label:
+        crumbs.append({"label": object_label, "url": ""})
 
 
 def _tm_project_breadcrumbs(project, endpoint, view_args, tabs, active):
@@ -185,37 +225,10 @@ def _tm_project_breadcrumbs(project, endpoint, view_args, tabs, active):
     crumbs = []
     if endpoint not in _AREA_INDEX_ENDPOINTS and area_url:
         crumbs.append({"label": area_label, "url": area_url})
-    object_label = ""
     view_args = view_args or {}
-    plan_id = view_args.get("plan_id")
-    if plan_id:
-        plan = db.session.get(TMPlan, plan_id)
-        if plan is not None and plan.project_id == project.id:
-            object_label = plan.identifier
-    case_id = view_args.get("case_id")
-    if case_id:
-        case = db.session.get(TMTestCase, case_id)
-        if case is not None and case.project_id == project.id:
-            object_label = case.identifier
-    req_id = view_args.get("req_id")
-    if req_id:
-        req = db.session.get(TMRequirement, req_id)
-        if req is not None and req.project_id == project.id:
-            object_label = req.identifier
-    spec_id = view_args.get("spec_id")
-    if spec_id:
-        spec = db.session.get(TMRequirementSpecification, spec_id)
-        if spec is not None and spec.project_id == project.id:
-            object_label = spec.title
-    page_label = _PAGE_LABELS.get(endpoint, "")
-    if page_label and page_label != area_label:
-        if object_label:
-            crumbs.append({"label": object_label, "url": ""})
-            crumbs.append({"label": page_label, "url": ""})
-        else:
-            crumbs.append({"label": page_label, "url": ""})
-    elif object_label:
-        crumbs.append({"label": object_label, "url": ""})
+    object_label = _tm_breadcrumb_object_label(project, view_args)
+    _append_tm_page_crumbs(
+        crumbs, object_label, _PAGE_LABELS.get(endpoint, ""), area_label)
     # Adjacent duplicate labels are noise on pages such as Requirements →
     # requirement specification details; keep the path compact.
     compact = []
@@ -462,6 +475,81 @@ def _validate_issue_connection_assignment(form, project=None) \
     return connection.id, ""
 
 
+def _validate_new_project_form(form):
+    errors = _validate_project_form(form)
+    name = (form.get("name") or "").strip()
+    code = (form.get("code") or "").strip().upper()
+    # PRJ-02: name unique among active projects, code unique overall.
+    clash = TMProject.query.filter(
+        TMProject.name == name,
+        TMProject.status.in_([TMProjectStatus.ACTIVE,
+                              TMProjectStatus.ON_HOLD])).first()
+    if clash:
+        errors.append("A project with this name already exists.")
+    if TMProject.query.filter_by(code=code).first():
+        errors.append("This short code is already in use — codes are "
+                      "never reused because identifiers embed them.")
+    issue_connection_id, issue_error = \
+        _validate_issue_connection_assignment(form)
+    if issue_error:
+        errors.append(issue_error)
+    return errors, issue_connection_id
+
+
+def _apply_new_project_options(project, form):
+    # OPT-01/02: options come from the admin defaults; the creation form
+    # may explicitly override them
+    from .models import PROJECT_OPTIONS, option_defaults
+    defaults = option_defaults()
+    for key, _label in PROJECT_OPTIONS:
+        if f"optform_{key}" in form:
+            setattr(project, key, form.get(f"optform_{key}") == "1")
+        else:
+            setattr(project, key, defaults.get(key, True))
+
+
+def _create_project_from_form(form, issue_connection_id):
+    name = (form.get("name") or "").strip()
+    code = (form.get("code") or "").strip().upper()
+    vis = (form.get("visibility") or "private")
+    project = TMProject(
+        code=code, name=name,
+        description=(form.get("description") or "").strip(),
+        visibility=(TMVisibility.INTERNAL if vis == "internal"
+                    else TMVisibility.PRIVATE),
+        owner=current_user.username,
+        created_by=current_user.username,
+        issue_tracker_connection_id=issue_connection_id or None,
+    )
+    _apply_new_project_options(project, form)
+    for field in ("start_date", "end_date"):
+        raw = (form.get(field) or "").strip()
+        if raw:
+            setattr(project, field,
+                    datetime.strptime(raw, "%Y-%m-%d").date())
+    db.session.add(project)
+    db.session.flush()
+    # REQ-01 (delta): every project starts with a usable default
+    # requirement specification; additional ones are optional.
+    db.session.add(TMRequirementSpecification(
+        project_id=project.id, title="Requirements",
+        scope="Default requirement specification.",
+        type=TMRequirementSpecificationType.FUNCTIONAL,
+        status=TMRequirementSpecificationStatus.VALID,
+        created_by=current_user.username))
+    # The creator is the first member with the manager role.
+    db.session.add(TMProjectMember(
+        project_id=project.id, user_id=current_user.id,
+        project_role="test_manager",
+        added_by=current_user.username))
+    db.session.commit()
+    record_audit(current_user.username, "tm.project.created",
+                 f"{project.code} {project.name}")
+    flash(f"Project {project.name} created.", "info")
+    return redirect(url_for(TM_PROJECT_DETAIL_ENDPOINT,
+                            project_id=project.id))
+
+
 @tm_bp.route("/projects/new", methods=["GET", "POST"])
 @login_required
 def project_new():
@@ -471,70 +559,9 @@ def project_new():
     if not can(current_user, None, "project.create"):
         abort(403)
     if request.method == "POST":
-        errors = _validate_project_form(request.form)
-        name = (request.form.get("name") or "").strip()
-        code = (request.form.get("code") or "").strip().upper()
-        # PRJ-02: name unique among active projects, code unique overall.
-        clash = TMProject.query.filter(
-            TMProject.name == name,
-            TMProject.status.in_([TMProjectStatus.ACTIVE,
-                                  TMProjectStatus.ON_HOLD])).first()
-        if clash:
-            errors.append("A project with this name already exists.")
-        if TMProject.query.filter_by(code=code).first():
-            errors.append("This short code is already in use — codes are "
-                          "never reused because identifiers embed them.")
-        issue_connection_id, issue_error = \
-            _validate_issue_connection_assignment(request.form)
-        if issue_error:
-            errors.append(issue_error)
+        errors, issue_connection_id = _validate_new_project_form(request.form)
         if not errors:
-            vis = (request.form.get("visibility") or "private")
-            project = TMProject(
-                code=code, name=name,
-                description=(request.form.get("description") or "").strip(),
-                visibility=(TMVisibility.INTERNAL if vis == "internal"
-                            else TMVisibility.PRIVATE),
-                owner=current_user.username,
-                created_by=current_user.username,
-                issue_tracker_connection_id=issue_connection_id or None,
-            )
-            # OPT-01/02: options come from the admin defaults; the
-            # creation form may explicitly override them
-            from .models import PROJECT_OPTIONS, option_defaults
-            defaults = option_defaults()
-            for key, _label in PROJECT_OPTIONS:
-                if f"optform_{key}" in request.form:
-                    setattr(project, key,
-                            request.form.get(f"optform_{key}") == "1")
-                else:
-                    setattr(project, key, defaults.get(key, True))
-            for field in ("start_date", "end_date"):
-                raw = (request.form.get(field) or "").strip()
-                if raw:
-                    setattr(project, field,
-                            datetime.strptime(raw, "%Y-%m-%d").date())
-            db.session.add(project)
-            db.session.flush()
-            # REQ-01 (delta): every project starts with a usable default
-            # requirement specification; additional ones are optional.
-            db.session.add(TMRequirementSpecification(
-                project_id=project.id, title="Requirements",
-                scope="Default requirement specification.",
-                type=TMRequirementSpecificationType.FUNCTIONAL,
-                status=TMRequirementSpecificationStatus.VALID,
-                created_by=current_user.username))
-            # The creator is the first member with the manager role.
-            db.session.add(TMProjectMember(
-                project_id=project.id, user_id=current_user.id,
-                project_role="test_manager",
-                added_by=current_user.username))
-            db.session.commit()
-            record_audit(current_user.username, "tm.project.created",
-                         f"{project.code} {project.name}")
-            flash(f"Project {project.name} created.", "info")
-            return redirect(url_for("tm.project_detail",
-                                    project_id=project.id))
+            return _create_project_from_form(request.form, issue_connection_id)
         for e in errors:
             flash(e, "error")
     return render_template("tm/project_form.html", project=None,
@@ -563,6 +590,67 @@ def project_detail(project_id):
                            link_panel=project_panel_tm(current_user, project))
 
 
+def _validate_project_edit_form(project, form):
+    errors = _validate_project_form(form)
+    name = (form.get("name") or "").strip()
+    clash = TMProject.query.filter(
+        TMProject.name == name, TMProject.id != project.id,
+        TMProject.status.in_([TMProjectStatus.ACTIVE,
+                              TMProjectStatus.ON_HOLD])).first()
+    if clash:
+        errors.append("A project with this name already exists.")
+    issue_connection_id, issue_error = \
+        _validate_issue_connection_assignment(form, project)
+    if issue_error:
+        errors.append(issue_error)
+    new_code = (form.get("code") or "").strip().upper()
+    return errors, new_code, issue_connection_id
+
+
+def _project_code_locked(project, new_code) -> bool:
+    # The code is immutable once identifiers exist — identifiers embed it
+    # (ID-01/PRJ-02).
+    return new_code != project.code and bool(
+        project.tc_seq or project.req_seq or project.plan_seq)
+
+
+def _project_edit_code_errors(project, new_code):
+    if new_code != project.code and TMProject.query.filter_by(
+            code=new_code).first():
+        return ["This short code is already in use."]
+    return []
+
+
+def _apply_project_edit_form(project, form, name, new_code,
+                             issue_connection_id):
+    project.code = new_code
+    project.name = name
+    project.description = (form.get("description") or "").strip()
+    vis = (form.get("visibility") or "private")
+    project.visibility = (TMVisibility.INTERNAL if vis == "internal"
+                          else TMVisibility.PRIVATE)
+    # OPT-01: project owner or Test Manager may toggle the options — nothing
+    # is deleted by switching off
+    from .models import PROJECT_OPTIONS
+    for key, _label in PROJECT_OPTIONS:
+        vals = form.getlist(f"optform_{key}")
+        if vals:
+            setattr(project, key, vals[-1] == "1")
+    vals = form.getlist("optform_tester_assigned")
+    if vals:
+        project.opt_tester_assigned_only = vals[-1] == "1"
+    project.issue_tracker_connection_id = issue_connection_id or None
+    for field in ("start_date", "end_date"):
+        raw = (form.get(field) or "").strip()
+        setattr(project, field,
+                datetime.strptime(raw, "%Y-%m-%d").date() if raw else None)
+    db.session.commit()
+    record_audit(current_user.username, "tm.project.updated", project.code)
+    flash("Project saved.", "info")
+    return redirect(url_for(TM_PROJECT_DETAIL_ENDPOINT,
+                            project_id=project.id))
+
+
 @tm_bp.route("/projects/<project_id>/edit", methods=["GET", "POST"])
 @login_required
 def project_edit(project_id):
@@ -572,66 +660,22 @@ def project_edit(project_id):
     if project.is_readonly:
         flash("Closed and archived projects are read-only — reopen or "
               "restore them first.", "error")
-        return redirect(url_for("tm.project_detail", project_id=project.id))
+        return redirect(url_for(TM_PROJECT_DETAIL_ENDPOINT, project_id=project.id))
     if request.method == "POST":
-        errors = _validate_project_form(request.form)
-        name = (request.form.get("name") or "").strip()
-        clash = TMProject.query.filter(
-            TMProject.name == name, TMProject.id != project.id,
-            TMProject.status.in_([TMProjectStatus.ACTIVE,
-                                  TMProjectStatus.ON_HOLD])).first()
-        if clash:
-            errors.append("A project with this name already exists.")
-        issue_connection_id, issue_error = \
-            _validate_issue_connection_assignment(request.form, project)
-        if issue_error:
-            errors.append(issue_error)
+        errors, new_code, issue_connection_id = \
+            _validate_project_edit_form(project, request.form)
+        if not errors and _project_code_locked(project, new_code):
+            flash("The short code cannot change once identifiers "
+                  "exist — they embed it.", "error")
+            return redirect(url_for("tm.project_edit",
+                                    project_id=project.id))
         if not errors:
-            # The code is immutable once identifiers exist — identifiers
-            # embed it (ID-01/PRJ-02).
-            new_code = (request.form.get("code") or "").strip().upper()
-            if new_code != project.code and (project.tc_seq or
-                                             project.req_seq or
-                                             project.plan_seq):
-                flash("The short code cannot change once identifiers "
-                      "exist — they embed it.", "error")
-                return redirect(url_for("tm.project_edit",
-                                        project_id=project.id))
-            if new_code != project.code and TMProject.query.filter_by(
-                    code=new_code).first():
-                errors.append("This short code is already in use.")
-            if not errors:
-                project.code = new_code
-                project.name = name
-                project.description = (
-                    request.form.get("description") or "").strip()
-                vis = (request.form.get("visibility") or "private")
-                project.visibility = (TMVisibility.INTERNAL
-                                      if vis == "internal"
-                                      else TMVisibility.PRIVATE)
-                # OPT-01: project owner or Test Manager may toggle the
-                # options — nothing is deleted by switching off
-                from .models import PROJECT_OPTIONS
-                for key, _label in PROJECT_OPTIONS:
-                    vals = request.form.getlist(f"optform_{key}")
-                    if vals:
-                        setattr(project, key, vals[-1] == "1")
-                vals = request.form.getlist("optform_tester_assigned")
-                if vals:
-                    project.opt_tester_assigned_only = vals[-1] == "1"
-                project.issue_tracker_connection_id = \
-                    issue_connection_id or None
-                for field in ("start_date", "end_date"):
-                    raw = (request.form.get(field) or "").strip()
-                    setattr(project, field,
-                            datetime.strptime(raw, "%Y-%m-%d").date()
-                            if raw else None)
-                db.session.commit()
-                record_audit(current_user.username, "tm.project.updated",
-                             project.code)
-                flash("Project saved.", "info")
-                return redirect(url_for("tm.project_detail",
-                                        project_id=project.id))
+            errors.extend(_project_edit_code_errors(project, new_code))
+        if not errors:
+            return _apply_project_edit_form(
+                project, request.form,
+                (request.form.get("name") or "").strip(), new_code,
+                issue_connection_id)
         for e in errors:
             flash(e, "error")
     return render_template("tm/project_form.html", project=project,
@@ -660,7 +704,7 @@ def project_status(project_id):
     record_audit(current_user.username, "tm.project.status",
                  f"{project.code}: {old.value} -> {target}")
     flash(f"Project is now {mapping[target].label}.", "info")
-    return redirect(url_for("tm.project_settings", project_id=project.id))
+    return redirect(url_for(TM_PROJECT_SETTINGS_ENDPOINT, project_id=project.id))
 
 
 @tm_bp.route("/projects/<project_id>/delete", methods=["POST"])
@@ -673,11 +717,11 @@ def project_delete(project_id):
         abort(403)
     if project.status != TMProjectStatus.ARCHIVED:
         flash("Only archived projects can be deleted.", "error")
-        return redirect(url_for("tm.project_settings", project_id=project.id))
+        return redirect(url_for(TM_PROJECT_SETTINGS_ENDPOINT, project_id=project.id))
     typed = (request.form.get("confirm_code") or "").strip().upper()
     if typed != project.code:
         flash("Type the project code exactly to confirm deletion.", "error")
-        return redirect(url_for("tm.project_settings", project_id=project.id))
+        return redirect(url_for(TM_PROJECT_SETTINGS_ENDPOINT, project_id=project.id))
     code, name = project.code, project.name
     members = len(project.members)
     # STO-09: hard project deletion queues every TM byte object before the
@@ -709,6 +753,115 @@ def project_delete(project_id):
 # ---------- membership (ACC-04) ----------
 
 
+def _member_action_add(project, form):
+    username = (form.get("username") or "").strip()
+    user = User.query.filter_by(username=username).first()
+    if user is None or not user.is_active:
+        flash("No active user with that username.", "error")
+        return
+    if not effective_tm_access(user):
+        flash("That user has no Arktos Drumlin access — an "
+              "administrator can grant it on the user record.",
+              "error")
+        return
+    if TMProjectMember.query.filter_by(
+            project_id=project.id, user_id=user.id).first():
+        flash("Already a member.", "error")
+        return
+    role = (form.get("project_role") or "").strip()
+    valid_roles = {r for r, _ in membership_role_choices()}
+    db.session.add(TMProjectMember(
+        project_id=project.id, user_id=user.id,
+        project_role=role if role in valid_roles else "",
+        added_by=current_user.username))
+    db.session.commit()
+    record_audit(current_user.username, "tm.member.added",
+                 f"{project.code}: {username}")
+    flash(f"{username} added to the project.", "info")
+
+
+def _member_row_for_action(project, form):
+    member_id = form.get("member_id", type=int)
+    row = db.session.get(TMProjectMember, member_id)
+    if row is not None and row.project_id == project.id:
+        return row
+    return None
+
+
+def _member_action_remove(project, form):
+    row = _member_row_for_action(project, form)
+    if row is None:
+        return
+    uname = db.session.get(User, row.user_id)
+    db.session.delete(row)
+    db.session.commit()
+    record_audit(current_user.username, "tm.member.removed",
+                 f"{project.code}: "
+                 f"{uname.username if uname else row.user_id}")
+    flash("Member removed.", "info")
+
+
+def _member_action_role(project, form):
+    row = _member_row_for_action(project, form)
+    role = (form.get("project_role") or "").strip()
+    valid_roles = {r for r, _ in membership_role_choices()}
+    if row is None or (role not in valid_roles and role != ""):
+        return
+    row.project_role = role
+    db.session.commit()
+    uname = db.session.get(User, row.user_id)
+    record_audit(current_user.username, "tm.member.role",
+                 f"{project.code}: "
+                 f"{uname.username if uname else row.user_id} "
+                 f"-> {role or 'default'}")
+
+
+def _save_member_plan_rows(row, form):
+    from .models import TMMemberPlan
+    TMMemberPlan.query.filter_by(member_id=row.id).delete()
+    if row.plan_access != "selected":
+        return
+    for plan_id in form.getlist("plan_ids"):
+        ov = (form.get(f"override_{plan_id}") or "")
+        if ov not in ("", "tester", "test_designer",
+                      "test_manager", "viewer"):
+            ov = ""
+        db.session.add(TMMemberPlan(
+            member_id=row.id, plan_id=plan_id,
+            role_override=ov))
+
+
+def _member_action_plan_access(project, form):
+    # ACC-30/31/33: managed by owner or Test Manager, audited
+    row = _member_row_for_action(project, form)
+    if row is None:
+        return
+    access = form.get("plan_access") or "all"
+    row.plan_access = "selected" if access == "selected" else "all"
+    _save_member_plan_rows(row, form)
+    db.session.commit()
+    uname = db.session.get(User, row.user_id)
+    record_audit(
+        current_user.username, "tm.member.plan_access",
+        f"{project.code}: "
+        f"{uname.username if uname else row.user_id} -> "
+        f"{row.plan_access}")
+    flash("Plan access saved.", "info")
+    flash("Project role updated.", "info")
+
+
+def _project_membership_rows(project):
+    rows = []
+    from .models import TMMemberPlan
+    for member in project.members:
+        user = db.session.get(User, member.user_id)
+        selected = {r.plan_id: r.role_override for r in
+                    TMMemberPlan.query.filter_by(member_id=member.id)}
+        rows.append({"member": member, "user": user,
+                     "selected_plans": selected})
+    return rows
+
+
 @tm_bp.route("/projects/<project_id>/members", methods=["GET", "POST"])
 @login_required
 def project_members(project_id):
@@ -720,96 +873,23 @@ def project_members(project_id):
         abort(403)
     if project.is_readonly:
         flash("Read-only project — membership is frozen.", "error")
-        return redirect(url_for("tm.project_detail", project_id=project.id))
+        return redirect(url_for(TM_PROJECT_DETAIL_ENDPOINT, project_id=project.id))
     if request.method == "POST":
-        action = request.form.get("action")
-        if action == "add":
-            username = (request.form.get("username") or "").strip()
-            user = User.query.filter_by(username=username).first()
-            if user is None or not user.is_active:
-                flash("No active user with that username.", "error")
-            elif not effective_tm_access(user):
-                flash("That user has no Arktos Drumlin access — an "
-                      "administrator can grant it on the user record.",
-                      "error")
-            elif TMProjectMember.query.filter_by(
-                    project_id=project.id, user_id=user.id).first():
-                flash("Already a member.", "error")
-            else:
-                role = (request.form.get("project_role") or "").strip()
-                valid_roles = {r for r, _ in membership_role_choices()}
-                db.session.add(TMProjectMember(
-                    project_id=project.id, user_id=user.id,
-                    project_role=role if role in valid_roles else "",
-                    added_by=current_user.username))
-                db.session.commit()
-                record_audit(current_user.username, "tm.member.added",
-                             f"{project.code}: {username}")
-                flash(f"{username} added to the project.", "info")
-        elif action == "remove":
-            member_id = request.form.get("member_id", type=int)
-            row = db.session.get(TMProjectMember, member_id)
-            if row is not None and row.project_id == project.id:
-                uname = db.session.get(User, row.user_id)
-                db.session.delete(row)
-                db.session.commit()
-                record_audit(current_user.username, "tm.member.removed",
-                             f"{project.code}: "
-                             f"{uname.username if uname else row.user_id}")
-                flash("Member removed.", "info")
-        elif action == "role":
-            member_id = request.form.get("member_id", type=int)
-            row = db.session.get(TMProjectMember, member_id)
-            role = (request.form.get("project_role") or "").strip()
-            valid_roles = {r for r, _ in membership_role_choices()}
-            if row is not None and row.project_id == project.id \
-                    and (role in valid_roles or role == ""):
-                row.project_role = role
-                db.session.commit()
-                uname = db.session.get(User, row.user_id)
-                record_audit(current_user.username, "tm.member.role",
-                             f"{project.code}: "
-                             f"{uname.username if uname else row.user_id} "
-                             f"-> {role or 'default'}")
-        elif action == "plan_access":
-            # ACC-30/31/33: managed by owner or Test Manager, audited
-            member_id = request.form.get("member_id", type=int)
-            row = db.session.get(TMProjectMember, member_id)
-            if row is not None and row.project_id == project.id:
-                from .models import TMMemberPlan
-                access = request.form.get("plan_access") or "all"
-                row.plan_access = "selected" if access == "selected" \
-                    else "all"
-                TMMemberPlan.query.filter_by(member_id=row.id).delete()
-                if row.plan_access == "selected":
-                    for plan_id in request.form.getlist("plan_ids"):
-                        ov = (request.form.get(f"override_{plan_id}") or "")
-                        if ov not in ("", "tester", "test_designer",
-                                      "test_manager", "viewer"):
-                            ov = ""
-                        db.session.add(TMMemberPlan(
-                            member_id=row.id, plan_id=plan_id,
-                            role_override=ov))
-                db.session.commit()
-                uname = db.session.get(User, row.user_id)
-                record_audit(
-                    current_user.username, "tm.member.plan_access",
-                    f"{project.code}: "
-                    f"{uname.username if uname else row.user_id} -> "
-                    f"{row.plan_access}")
-                flash("Plan access saved.", "info")
-                flash("Project role updated.", "info")
+        handlers = {
+            "add": _member_action_add,
+            "remove": _member_action_remove,
+            "role": _member_action_role,
+            "plan_access": _member_action_plan_access,
+        }
+        handler = handlers.get(request.form.get("action"))
+        if handler is not None:
+            handler(project, request.form)
         return redirect(url_for("tm.project_members",
                                 project_id=project.id))
-    rows = []
-    from .models import TMMemberPlan, TMPlan
-    for m in project.members:
-        u = db.session.get(User, m.user_id)
-        sel = {r.plan_id: r.role_override for r in
-               TMMemberPlan.query.filter_by(member_id=m.id)}
-        rows.append({"member": m, "user": u, "selected_plans": sel})
+    from .models import TMPlan
     plans = TMPlan.query.filter_by(project_id=project.id).order_by(
         TMPlan.created_at.desc()).all()
-    return render_template("tm/members.html", project=project, rows=rows,
+    return render_template("tm/members.html", project=project,
+                           rows=_project_membership_rows(project),
                            plans=plans,
                            role_choices=membership_role_choices())

@@ -1,0 +1,5 @@
+{
+  "schema_version": 1,
+  "purpose": "Explicitly justified pre-existing low-impact SonarLint findings. Entries never suppress Major-or-higher gate violations; add one entry per accepted minor/low false positive only after the whole-codebase scan has classified it.",
+  "entries": []
+}

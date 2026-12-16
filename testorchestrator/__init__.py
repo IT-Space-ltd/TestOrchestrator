@@ -201,47 +201,8 @@ def _register_user_loader():
             return None
         return user
 
-def create_app(config_object=Config) -> Flask:
-    app = Flask(__name__, instance_path=os.environ.get(
-        "TO_INSTANCE_DIR", str(INSTANCE_DIR)))
-    app.config.from_object(config_object)
-    _configure_secret_key(app)
-    app.permanent_session_lifetime = timedelta(
-        hours=app.config["PERMANENT_SESSION_LIFETIME_HOURS"]
-    )
-    _prepare_instance_storage(app)
-    db.init_app(app)
-    migrate.init_app(app, db)
-    csrf.init_app(app)
-    login_manager.init_app(app)
-    login_manager.login_view = "auth.login"
-    _configure_release_metadata(app)
-    _configure_jinja_helpers(app)
-    from .branding import (PRODUCT_DISPLAY_NAME, TM_DISPLAY_NAME,
-                           TO_DISPLAY_NAME)
-    app.jinja_env.globals.update(
-        product_display_name=PRODUCT_DISPLAY_NAME,
-        tm_display_name=TM_DISPLAY_NAME,
-        to_display_name=TO_DISPLAY_NAME,
-    )
-    # Per-user display zone: event instants render in the signed-in
-    # user's saved IANA zone with a numeric offset (never a `Z`).
-    from . import usertz as _utz
-    app.jinja_env.filters["localtime"] = (
-        lambda dt: _utz.fmt_local(dt, _utz.request_tz()) or "—")
-    app.jinja_env.filters["localtime_short"] = (
-        lambda dt: _utz.fmt_local(dt, _utz.request_tz(),
-                                  seconds=False) or "—")
-    app.jinja_env.filters["localdate"] = (
-        lambda dt: _utz.fmt_local_date(dt, _utz.request_tz()) or "—")
-    app.jinja_env.globals["TZ_NAME"] = _utz.request_tz_name
-    app.jinja_env.globals["UTC_ISO"] = _utz.utc_iso
-
-    app.wsgi_app = TrustedProxyFix(
-        app.wsgi_app, app.config["TRUSTED_PROXY_IPS"]
-    )
-    app.after_request(security_headers)
-
+def _register_blueprints(app):
+    """Register UI, API and module blueprints in dependency order."""
     from . import models  # noqa: F401  (register models with SQLAlchemy)
     from . import sso  # noqa: F401  (register external_identities)
     # logs defines OperationalLog — it must register with the shared
@@ -302,86 +263,136 @@ def create_app(config_object=Config) -> Flask:
     app.register_blueprint(_tm_api_routes.tm_api_bp)
     csrf.exempt(_tm_api_routes.tm_api_bp)
 
+
+
+def _module_gate():
+    from .modules import module_gate_response
+    return module_gate_response()
+
+
+def _module_context():
+    """Module state for templates, fail-closed to pre-module TO-only shape."""
+    from . import modules as _modules
+    try:
+        return {"module_states": _modules.states(),
+                "modules_enabled": _modules.is_enabled}
+    except Exception:
+        # Pre-migration/bootstrap states must never break rendering —
+        # the pre-module product behaviour is TO-on/TM-off.
+        return {"module_states": {"to": True, "tm": False},
+                "modules_enabled": lambda m: m == "to"}
+
+
+def _remember_workspace(response):  # NOSONAR — Flask after_request handlers must return the response object even when it is unchanged.
+    """WS-03: remember the last workspace passively and best-effort."""
+    from . import modules as _modules
+    try:
+        from flask import request as _req
+        from flask_login import current_user as _cu
+        if not _cu.is_authenticated:
+            return response
+        ws = _modules.workspace_for_path(_req.path)
+        if ws and getattr(_cu, "last_workspace", "") != ws:
+            _cu.last_workspace = ws
+            db.session.commit()
+    except Exception:
+        pass  # remembering is best-effort, never breaks a response
+    return response
+
+
+def _workspace_context():
+    """Workspace identity and access flags for the application shell."""
+    from . import modules as _modules
+    from flask import request as _req
+    from flask_login import current_user as _cu
+    try:
+        ws = _modules.workspace_for_path(_req.path)
+        return {
+            "current_workspace": ws,
+            "workspace_switch_visible": (
+                _cu.is_authenticated and _modules.switch_visible(_cu)),
+            "tm_access": _cu.is_authenticated
+                and _modules.effective_tm_access(_cu),
+            "to_access": _cu.is_authenticated
+                and _modules.effective_to_access(_cu),
+        }
+    except Exception:
+        return {"current_workspace": "to",
+                "workspace_switch_visible": False,
+                "tm_access": False, "to_access": True}
+
+
+def _healthz():
+    """Install/instance identity probe for installer verification."""
+    from flask import current_app, jsonify
+    meta = current_app.config.get("RELEASE_METADATA", {})
+    return jsonify({
+        "status": "ok",
+        "install_id": os.environ.get("TO_INSTALL_ID", ""),
+        "version": meta.get("version", ""),
+        "build": meta.get("build", ""),
+    })
+
+
+def _register_module_and_workspace_hooks(app):
+    """Register module gates, workspace context and the health probe."""
+    app.before_request(_module_gate)
+    app.context_processor(_module_context)
+    app.after_request(_remember_workspace)
+    app.context_processor(_workspace_context)
+    app.route("/healthz", methods=["GET"])(_healthz)
+
+
+def create_app(config_object=Config) -> Flask:
+    app = Flask(__name__, instance_path=os.environ.get(
+        "TO_INSTANCE_DIR", str(INSTANCE_DIR)))
+    app.config.from_object(config_object)
+    _configure_secret_key(app)
+    app.permanent_session_lifetime = timedelta(
+        hours=app.config["PERMANENT_SESSION_LIFETIME_HOURS"]
+    )
+    _prepare_instance_storage(app)
+    db.init_app(app)
+    migrate.init_app(app, db)
+    csrf.init_app(app)
+    login_manager.init_app(app)
+    login_manager.login_view = "auth.login"
+    _configure_release_metadata(app)
+    _configure_jinja_helpers(app)
+    from .branding import (PRODUCT_DISPLAY_NAME, TM_DISPLAY_NAME,
+                           TO_DISPLAY_NAME)
+    app.jinja_env.globals.update(
+        product_display_name=PRODUCT_DISPLAY_NAME,
+        tm_display_name=TM_DISPLAY_NAME,
+        to_display_name=TO_DISPLAY_NAME,
+    )
+    # Per-user display zone: event instants render in the signed-in
+    # user's saved IANA zone with a numeric offset (never a `Z`).
+    from . import usertz as _utz
+    app.jinja_env.filters["localtime"] = (
+        lambda dt: _utz.fmt_local(dt, _utz.request_tz()) or "—")
+    app.jinja_env.filters["localtime_short"] = (
+        lambda dt: _utz.fmt_local(dt, _utz.request_tz(),
+                                  seconds=False) or "—")
+    app.jinja_env.filters["localdate"] = (
+        lambda dt: _utz.fmt_local_date(dt, _utz.request_tz()) or "—")
+    app.jinja_env.globals["TZ_NAME"] = _utz.request_tz_name
+    app.jinja_env.globals["UTC_ISO"] = _utz.utc_iso
+
+    app.wsgi_app = TrustedProxyFix(
+        app.wsgi_app, app.config["TRUSTED_PROXY_IPS"]
+    )
+    app.after_request(security_headers)
+
+    _register_blueprints(app)
+
     # Module registry gate (OFF-02): any endpoint owned by a switched-off
     # module answers with a clear "module disabled" response — never a
     # crash or a blank page, and no module data. Registered before the
     # bootstrap/network gates so disabled-module responses are consistent
     # in every installation state.
-    from .modules import module_gate_response
+    _register_module_and_workspace_hooks(app)
 
-    @app.before_request
-    def _module_gate():
-        return module_gate_response()
-
-    from . import modules as _modules
-
-    @app.context_processor
-    def _module_context():
-        """Module state for every template (MOD-02): navigation hides a
-        switched-off module's entries everywhere, and the workspace
-        switch renders only when both modules are on."""
-        try:
-            return {"module_states": _modules.states(),
-                    "modules_enabled": _modules.is_enabled}
-        except Exception:
-            # Pre-migration/bootstrap states must never break rendering —
-            # the pre-module product behaviour is TO-on/TM-off.
-            return {"module_states": {"to": True, "tm": False},
-                    "modules_enabled": lambda m: m == "to"}
-
-    @app.after_request
-    def _remember_workspace(response):
-        """WS-03: the last used workspace is remembered per user and
-        restored at next sign-in. Tracked passively — only workspace-
-        owned pages count, and only a change writes."""
-        try:
-            from flask import request as _req
-            from flask_login import current_user as _cu
-            if not _cu.is_authenticated:
-                return response
-            ws = _modules.workspace_for_path(_req.path)
-            if ws and getattr(_cu, "last_workspace", "") != ws:
-                _cu.last_workspace = ws
-                db.session.commit()
-        except Exception:
-            pass  # remembering is best-effort, never breaks a response
-        return response
-
-    @app.context_processor
-    def _workspace_context():
-        """Workspace identity for the shell (WS-01/02/05/07): which
-        workspace the current URL belongs to, and whether the user may
-        see the switch at all."""
-        from flask import request as _req
-        from flask_login import current_user as _cu
-        try:
-            ws = _modules.workspace_for_path(_req.path)
-            return {
-                "current_workspace": ws,
-                "workspace_switch_visible": (
-                    _cu.is_authenticated and _modules.switch_visible(_cu)),
-                "tm_access": _cu.is_authenticated
-                    and _modules.effective_tm_access(_cu),
-                "to_access": _cu.is_authenticated
-                    and _modules.effective_to_access(_cu),
-            }
-        except Exception:
-            return {"current_workspace": "to",
-                    "workspace_switch_visible": False,
-                    "tm_access": False, "to_access": True}
-
-    @app.route("/healthz", methods=["GET"])
-    def healthz():
-        """Install/instance identity probe — lets the installer verify
-        the answering service is THIS install (never a foreign listener)."""
-        from flask import jsonify
-        meta = app.config.get("RELEASE_METADATA", {})
-        return jsonify({
-            "status": "ok",
-            "install_id": os.environ.get("TO_INSTALL_ID", ""),
-            "version": meta.get("version", ""),
-            "build": meta.get("build", ""),
-        })
     # Agent API is bearer-token authenticated, not session-based — CSRF
     # does not apply (no cookies honoured by this surface).
 

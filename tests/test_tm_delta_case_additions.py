@@ -98,7 +98,8 @@ def test_search_criteria_combinable(client, app, project):
     # combinable filters: high importance only
     r = client.get("/tm/search?importance=high")
     body = r.get_data(as_text=True)
-    assert "Fast checkout" in body and "Slow import" not in body
+    assert "Fast checkout" in body
+    assert "Slow import" not in body
     # combined: high importance + manual type
     r = client.get("/tm/search?importance=high&execution_type=automated")
     assert "Fast checkout" not in r.get_data(as_text=True)
@@ -113,4 +114,5 @@ def test_csv_export_includes_postconditions(client, app, project):
         "execution_type": "manual"}, follow_redirects=True)
     r = client.get(f"/tm/projects/{project}/spec/export")
     body = r.get_data(as_text=True)
-    assert "postconditions" in body and "pc-text" in body
+    assert "postconditions" in body
+    assert "pc-text" in body

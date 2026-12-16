@@ -224,7 +224,8 @@ def test_migration_verifies_checksums_removes_source_and_reports(
         assert migration.verified_count == 1
         assert migration.failed_count == 0
         report = migration.report()
-        assert report["verified"] == 1 and report["cleanup_pending"] == 0
+        assert report["verified"] == 1
+        assert report["cleanup_pending"] == 0
         item = TMStorageMigrationItem.query.one()
         assert item.status == "verified"
         assert item.checksum_sha256 == checksum
@@ -583,7 +584,8 @@ def test_project_delete_queues_attachment_and_document_byte_cleanup(
         db.session.commit()
         document_path = Path(app.instance_path) / "tm_generated_documents" / \
             document.storage_path
-        assert attachment_path.is_file() and document_path.is_file()
+        assert attachment_path.is_file()
+        assert document_path.is_file()
 
     response = client.post(f"/tm/projects/{project}/delete",
                            data={"confirm_code": "STO"},
@@ -593,7 +595,8 @@ def test_project_delete_queues_attachment_and_document_byte_cleanup(
         from testorchestrator.tm.storage_models import TMStorageDeletion
         deletions = TMStorageDeletion.query.all()
         assert {row.object_kind for row in deletions} == {"attachment", "document"}
-        assert attachment_path.is_file() and document_path.is_file()
+        assert attachment_path.is_file()
+        assert document_path.is_file()
         assert process_storage_migrations(limit=1, batch_size=1) == 2
         assert not attachment_path.exists()
         assert not document_path.exists()

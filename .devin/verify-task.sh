@@ -95,5 +95,21 @@ PYEOF
 run_step "$PY" -m pytest tests/test_tm_*.py tests/test_modules.py \
     tests/test_workspaces.py -q || exit 1
 
+# 5. SonarLint language-server static analysis. This is deliberately last:
+# it starts a JVM and is too heavyweight for implementation agents. Rows
+# with no Python changes cannot introduce Python diagnostics, so the scan is
+# skipped there. T27 itself is the whole-codebase baseline/remediation row,
+# so its first gate evaluation covers every scanned file rather than only the
+# files touched while installing the gate.
+if [ "$ID" = "T27" ] || [ "${#changed_py[@]}" -gt 0 ]; then
+    sonar_args=(tools/sonar_scan.py check --workspace "$ROOT" --progress)
+    if [ "$ID" = "T27" ]; then
+        sonar_args+=(--all-files)
+    fi
+    run_step "$PY" "${sonar_args[@]}" || exit 1
+else
+    echo "no changed python files — SonarLint scan skipped"
+fi
+
 echo
 echo "verification for $ID PASSED: $(date -Is)"

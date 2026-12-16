@@ -127,7 +127,8 @@ def test_export_roundtrip_shape(client, app, project):
     assert resp.status_code == 200
     assert resp.mimetype == "text/csv"
     body = resp.data.decode()
-    assert "Login flow" in body and "IMP-TC-0001" in body
+    assert "Login flow" in body
+    assert "IMP-TC-0001" in body
     assert "open app | shows login" in body
 
 

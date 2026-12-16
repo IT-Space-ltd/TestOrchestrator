@@ -96,7 +96,7 @@ def _token_match_score(result_tokens: set[str], item_tokens: set[str]) -> int:
     return best
 
 
-def _logical_result_token(execution: Execution, result: TestResult) -> str:
+def _logical_result_token(_execution: Execution, result: TestResult) -> str:
     """Stable identity of one logical test result inside one TO execution.
 
     Attempt rows have different database ids, but LNK-45 defines them as
@@ -476,18 +476,47 @@ def _projection_targets(plan: TMPlan) -> list[str | None]:
     return [platform.id for platform in plan.platforms] or [None]
 
 
-def _create_or_update_tm_executions(plan, build, entry, case, execution,
-                                    result, attempts, item, status,
-                                    executor: str, *, every_attempt: bool,
-                                    copy_key_artifacts: bool):
-    key = _automation_key(execution, result, every_attempt)
-    payload = _automation_payload(execution, result, attempts, item)
-    payload_json = json.dumps(payload, sort_keys=True)
-    notes = _notes_for(execution, result, status)
-    executed_at = _naive_utc(execution.finished_at) or datetime.utcnow()
-    duration = int(round(result.duration_s or 0))
-    existing = _execution_rows_for_key(
-        case.id, build.id, key, _legacy_automation_key(execution, result))
+def _new_projection_execution(plan, build, entry, case, platform_id,
+                              status, executor, executed_at, duration,
+                              notes, key, payload_json):
+    row = TMExecution(
+        id=new_id(), plan_id=plan.id, case_id=case.id,
+        build_id=build.id, platform_id=platform_id,
+        case_version_id=entry.pinned_version_id,
+        status=status, origin=TMResultOrigin.AUTOMATED,
+        executor=executor, executed_at=executed_at,
+        duration_seconds=duration, notes=notes,
+        automation_key=key, automation_json=payload_json)
+    db.session.add(row)
+    db.session.flush()
+    return row
+
+
+def _projection_row_changed(row, entry, status, executor, executed_at,
+                            duration, notes, key, payload_json) -> bool:
+    return (row.status != status or row.executor != executor or
+            row.executed_at != executed_at or
+            row.duration_seconds != duration or row.notes != notes or
+            row.automation_json != payload_json or
+            row.case_version_id != entry.pinned_version_id or
+            row.automation_key != key)
+
+
+def _update_projection_row(row, entry, status, executor, executed_at,
+                           duration, notes, key, payload_json):
+    row.automation_key = key
+    row.status = status
+    row.executor = executor
+    row.executed_at = executed_at
+    row.duration_seconds = duration
+    row.notes = notes
+    row.case_version_id = entry.pinned_version_id
+    row.automation_json = payload_json
+
+
+def _upsert_projection_rows(plan, build, entry, case, existing, status,
+                            executor, executed_at, duration, notes, key,
+                            payload_json):
     by_platform = {row.platform_id: row for row in existing}
     ids = []
     touched_rows = []
@@ -496,59 +525,67 @@ def _create_or_update_tm_executions(plan, build, entry, case, execution,
     for platform_id in _projection_targets(plan):
         row = by_platform.get(platform_id)
         if row is None:
-            row = TMExecution(
-                id=new_id(), plan_id=plan.id, case_id=case.id,
-                build_id=build.id, platform_id=platform_id,
-                case_version_id=entry.pinned_version_id,
-                status=status, origin=TMResultOrigin.AUTOMATED,
-                executor=executor, executed_at=executed_at,
-                duration_seconds=duration, notes=notes,
-                automation_key=key, automation_json=payload_json)
-            db.session.add(row)
-            db.session.flush()
+            row = _new_projection_execution(
+                plan, build, entry, case, platform_id, status, executor,
+                executed_at, duration, notes, key, payload_json)
             created = True
-        else:
-            row_changed = (
-                row.status != status or row.executor != executor or
-                row.executed_at != executed_at or
-                row.duration_seconds != duration or row.notes != notes or
-                row.automation_json != payload_json or
-                row.case_version_id != entry.pinned_version_id or
-                row.automation_key != key)
-            if row_changed:
-                row.automation_key = key
-                row.status = status
-                row.executor = executor
-                row.executed_at = executed_at
-                row.duration_seconds = duration
-                row.notes = notes
-                row.case_version_id = entry.pinned_version_id
-                row.automation_json = payload_json
-                changed = True
+        elif _projection_row_changed(
+                row, entry, status, executor, executed_at, duration,
+                notes, key, payload_json):
+            _update_projection_row(
+                row, entry, status, executor, executed_at, duration,
+                notes, key, payload_json)
+            changed = True
         ids.append(row.id)
         touched_rows.append(row)
+    return ids, touched_rows, created, changed
+
+
+def _copy_projection_artifacts(plan, touched_rows, execution, result,
+                               executor, payload, created, changed):
+    # Every platform-specific TM execution is an independent immutable
+    # result record, so evidence attachment ids are stored per row.
+    # In the common no-platform/one-platform case the flat fields are
+    # retained for simple inspection; multi-platform rows additionally
+    # expose the row-keyed mapping in the durable intake item payload.
+    row_payloads = {}
+    for tm_row in touched_rows:
+        copied_rows, failed_rows = _copy_key_artifacts(
+            plan, tm_row, execution, result, executor)
+        row_payload = dict(payload)
+        row_payload["copied_artifacts"] = copied_rows
+        row_payload["artifact_copy_failures"] = failed_rows
+        row_payloads[tm_row.id] = row_payload
+        row_payload_json = json.dumps(row_payload, sort_keys=True)
+        if tm_row.automation_json != row_payload_json:
+            tm_row.automation_json = row_payload_json
+            changed = changed or not created
+    if len(row_payloads) == 1:
+        payload.update(next(iter(row_payloads.values())))
+    else:
+        payload["platform_artifact_copies"] = row_payloads
+    return payload, changed
+
+
+def _create_or_update_tm_executions(plan, build, entry, case, execution,
+                                    result, attempts, item, status,
+                                    executor: str, *, every_attempt: bool,
+                                    copy_key_artifacts: bool):
+    key = _automation_key(execution, result, every_attempt)
+    payload = _automation_payload(execution, result, attempts, item)
+    payload_json = json.dumps(payload, sort_keys=True)
+    notes = _notes_for(execution, result, status)
+    executed_at = _naive_utc(execution.finished_at) or datetime.now(timezone.utc).replace(tzinfo=None)
+    duration = int(round(result.duration_s or 0))
+    existing = _execution_rows_for_key(
+        case.id, build.id, key, _legacy_automation_key(execution, result))
+    ids, touched_rows, created, changed = _upsert_projection_rows(
+        plan, build, entry, case, existing, status, executor, executed_at,
+        duration, notes, key, payload_json)
     if copy_key_artifacts:
-        # Every platform-specific TM execution is an independent immutable
-        # result record, so evidence attachment ids are stored per row.
-        # In the common no-platform/one-platform case the flat fields are
-        # retained for simple inspection; multi-platform rows additionally
-        # expose the row-keyed mapping in the durable intake item payload.
-        row_payloads = {}
-        for tm_row in touched_rows:
-            copied_rows, failed_rows = _copy_key_artifacts(
-                plan, tm_row, execution, result, executor)
-            row_payload = dict(payload)
-            row_payload["copied_artifacts"] = copied_rows
-            row_payload["artifact_copy_failures"] = failed_rows
-            row_payloads[tm_row.id] = row_payload
-            row_payload_json = json.dumps(row_payload, sort_keys=True)
-            if tm_row.automation_json != row_payload_json:
-                tm_row.automation_json = row_payload_json
-                changed = changed or not created
-        if len(row_payloads) == 1:
-            payload.update(next(iter(row_payloads.values())))
-        else:
-            payload["platform_artifact_copies"] = row_payloads
+        payload, changed = _copy_projection_artifacts(
+            plan, touched_rows, execution, result, executor, payload,
+            created, changed)
     payload["tm_execution_ids"] = ids
     return ids, created, changed, payload
 
@@ -571,6 +608,101 @@ def preview_execution(project_link: TMProjectLink,
             "mapped": bool(cases), "projected": bool(cases and status),
         })
     return rows
+
+
+def _write_intake_skip(run, execution, result, item, case_id,
+                       execution_id, message, payload, every_attempt):
+    run.skipped_count += 1
+    _write_item(run, execution, result, item, case_id, execution_id,
+                "skipped", message, payload, every_attempt=every_attempt)
+
+
+def _different_build_projection(run, execution, result, item, case,
+                                existing, payload, every_attempt) -> bool:
+    if existing is None or not existing.tm_execution_id:
+        return False
+    existing_execution = db.session.get(
+        TMExecution, existing.tm_execution_id)
+    if existing_execution is None or existing_execution.build_id == run.tm_build_id:
+        return False
+    _write_intake_skip(
+        run, execution, result, item, case.id, existing.tm_execution_id,
+        "already projected into a different build; idempotence prevents duplicates",
+        payload, every_attempt)
+    return True
+
+
+def _projection_action(created, changed):
+    if created:
+        return "projected", "projected automated result"
+    if changed:
+        return "updated", "projection updated from authoritative TO data"
+    return "skipped", "projection already current"
+
+
+def _record_projection_count(run, created, changed):
+    if created:
+        run.projected_count += 1
+    elif changed:
+        run.updated_count += 1
+    else:
+        run.skipped_count += 1
+
+
+def _project_case_result(run, execution, result, attempts, item, case,
+                         status, payload, ctx):
+    case_payload = dict(payload)
+    case_payload["tm_case_identifier"] = case.identifier
+    existing = _item_for_projection(
+        ctx["project_link"], execution, result, case.id,
+        every_attempt=ctx["every_attempt"])
+    if _different_build_projection(
+            run, execution, result, item, case, existing,
+            case_payload, ctx["every_attempt"]):
+        return
+    entry = ctx["entries"].get(case.id)
+    if entry is None:
+        _write_intake_skip(
+            run, execution, result, item, case.id, "",
+            "linked case is not in the selected plan",
+            case_payload, ctx["every_attempt"])
+        return
+    ids, created, changed, case_payload = \
+        _create_or_update_tm_executions(
+            ctx["plan"], ctx["build"], entry, case, execution, result,
+            attempts, item, status, ctx["executor"],
+            every_attempt=ctx["every_attempt"],
+            copy_key_artifacts=bool(ctx["settings"].get("copy_key_artifacts")))
+    action, message = _projection_action(created, changed)
+    _record_projection_count(run, created, changed)
+    _write_item(run, execution, result, item, case.id,
+                ids[0] if ids else "", action, message, case_payload,
+                every_attempt=ctx["every_attempt"])
+
+
+def _project_one_result(run, execution, result, attempts, state, ctx):
+    item = _discovered_for_result(execution, result, ctx["inventory"])
+    payload = _automation_payload(execution, result, attempts, item)
+    state["item"] = item
+    state["payload"] = payload
+    status = _map_status(result, ctx["settings"])
+    if status is None:
+        _write_intake_skip(
+            run, execution, result, item, "", "",
+            "unknown result status maps to no TM record", payload,
+            ctx["every_attempt"])
+        return
+    cases = list(ctx["linked_by_item"].get(item.id, [])) if item else []
+    if not cases:
+        run.unmapped_count += 1
+        _write_item(run, execution, result, item, "", "", "unmapped",
+                    "no active Arktos Drumlin case automation link", payload,
+                    every_attempt=ctx["every_attempt"])
+        return
+    for case in cases:
+        _project_case_result(
+            run, execution, result, attempts, item, case, status,
+            payload, ctx)
 
 
 def project_to_execution(project_link: TMProjectLink, execution: Execution,
@@ -600,78 +732,24 @@ def project_to_execution(project_link: TMProjectLink, execution: Execution,
 
     every_attempt = bool(settings.get("project_every_attempt"))
     selected = _selected_results(execution, every_attempt)
+    ctx = {
+        "project_link": project_link, "entries": entries, "plan": plan,
+        "build": build, "inventory": inventory,
+        "linked_by_item": linked_by_item, "executor": executor,
+        "settings": settings, "every_attempt": every_attempt,
+    }
     for result, attempts in selected:
-        item = None
-        payload = {}
+        state = {"item": None, "payload": {}}
         try:
-            item = _discovered_for_result(execution, result, inventory)
-            payload = _automation_payload(execution, result, attempts, item)
-            status = _map_status(result, settings)
-            if status is None:
-                run.skipped_count += 1
-                _write_item(run, execution, result, item, "", "", "skipped",
-                            "unknown result status maps to no TM record", payload,
-                            every_attempt=every_attempt)
-                continue
-            cases = list(linked_by_item.get(item.id, [])) if item else []
-            if not cases:
-                run.unmapped_count += 1
-                _write_item(run, execution, result, item, "", "", "unmapped",
-                            "no active Arktos Drumlin case automation link", payload,
-                            every_attempt=every_attempt)
-                continue
-            for case in cases:
-                case_payload = dict(payload)
-                case_payload["tm_case_identifier"] = case.identifier
-                existing = _item_for_projection(
-                    project_link, execution, result, case.id,
-                    every_attempt=every_attempt)
-                if existing is not None and existing.tm_execution_id:
-                    existing_execution = db.session.get(
-                        TMExecution, existing.tm_execution_id)
-                    if existing_execution is not None and \
-                            existing_execution.build_id != build.id:
-                        run.skipped_count += 1
-                        _write_item(
-                            run, execution, result, item, case.id,
-                            existing.tm_execution_id, "skipped",
-                            "already projected into a different build; idempotence prevents duplicates",
-                            case_payload, every_attempt=every_attempt)
-                        continue
-                entry = entries.get(case.id)
-                if entry is None:
-                    run.skipped_count += 1
-                    _write_item(run, execution, result, item, case.id, "",
-                                "skipped", "linked case is not in the selected plan",
-                                case_payload, every_attempt=every_attempt)
-                    continue
-                ids, created, changed, case_payload = \
-                    _create_or_update_tm_executions(
-                        plan, build, entry, case, execution, result, attempts,
-                        item, status, executor, every_attempt=every_attempt,
-                        copy_key_artifacts=bool(settings.get("copy_key_artifacts")))
-                action = "projected" if created else \
-                    ("updated" if changed else "skipped")
-                message = ("projected automated result" if created else
-                           "projection updated from authoritative TO data"
-                           if changed else "projection already current")
-                if created:
-                    run.projected_count += 1
-                elif changed:
-                    run.updated_count += 1
-                else:
-                    run.skipped_count += 1
-                _write_item(run, execution, result, item, case.id,
-                            ids[0] if ids else "", action, message, case_payload,
-                            every_attempt=every_attempt)
+            _project_one_result(run, execution, result, attempts, state, ctx)
         except Exception as exc:  # one bad row never blocks intake (LNK-46)
             # Expected item-level failures happen before database writes.
             # The outer transaction remains owned by the caller; recording
             # the error item is preferable to discarding already projected
             # rows from unrelated tests.
             run.error_count += 1
-            _write_item(run, execution, result, item, "", "", "error",
-                        str(exc)[:512], payload, every_attempt=every_attempt)
+            _write_item(run, execution, result, state["item"], "", "", "error",
+                        str(exc)[:512], state["payload"], every_attempt=every_attempt)
     run.status = "completed"
     run.finished_at = utcnow()
     db.session.flush()
@@ -726,6 +804,32 @@ def automatic_run_exists(project_link: TMProjectLink, execution: Execution) -> b
         mode="automatic").first() is not None
 
 
+def _automatic_execution_rows(link, limit):
+    return Execution.query.filter(
+        Execution.project_id == link.to_project_id,
+        Execution.finished_at.isnot(None),
+        Execution.state.in_(tuple(TERMINAL_PROJECTABLE_STATES)),
+        Execution.role != "parent").order_by(
+        Execution.finished_at.desc()).limit(max(10, limit * 4)).all()
+
+
+def _automatic_candidates_for_link(link, limit, out):
+    settings = link.settings()
+    if not settings.get("link_executions", True) or \
+            settings.get("execution_mode") != "automatic":
+        return False
+    for execution in _automatic_execution_rows(link, limit):
+        if automatic_run_exists(link, execution):
+            continue
+        plan, build = automatic_target_for(link, execution)
+        if plan is None or build is None:
+            continue  # not in a linked release/plan scope (LNK-41)
+        out.append((link, execution, plan, build))
+        if len(out) >= limit:
+            return True
+    return False
+
+
 def automatic_candidates(limit: int = 10):
     """Yield ``(link, execution, plan, build)`` automatic projections due."""
     if not both_enabled():
@@ -734,25 +838,8 @@ def automatic_candidates(limit: int = 10):
     links = TMProjectLink.query.filter_by(state=LINK_ACTIVE).order_by(
         TMProjectLink.created_at).all()
     for link in links:
-        settings = link.settings()
-        if not settings.get("link_executions", True) or \
-                settings.get("execution_mode") != "automatic":
-            continue
-        executions = Execution.query.filter(
-            Execution.project_id == link.to_project_id,
-            Execution.finished_at.isnot(None),
-            Execution.state.in_(tuple(TERMINAL_PROJECTABLE_STATES)),
-            Execution.role != "parent").order_by(
-            Execution.finished_at.desc()).limit(max(10, limit * 4)).all()
-        for execution in executions:
-            if automatic_run_exists(link, execution):
-                continue
-            plan, build = automatic_target_for(link, execution)
-            if plan is None or build is None:
-                continue  # not in a linked release/plan scope (LNK-41)
-            out.append((link, execution, plan, build))
-            if len(out) >= limit:
-                return out
+        if _automatic_candidates_for_link(link, limit, out):
+            return out
     return out
 
 

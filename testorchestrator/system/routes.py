@@ -2791,6 +2791,8 @@ from .. import backup as _bk
 from ..models import User
 from .forms import (BackupCreateForm, RestoreApplyForm, RestoreStageForm)
 
+SYSTEM_MODULES_PAGE_ENDPOINT = "system.modules_page"
+
 
 def _fresh_install() -> bool:
     """Setup not yet completed — the bootstrap admin row already exists,
@@ -3283,14 +3285,14 @@ def module_toggle(module):
     if enable == states()[module]:
         flash("No change — the module is already "
               f"{'on' if enable else 'off'}.", "info")
-        return redirect(url_for("system.modules_page"))
+        return redirect(url_for(SYSTEM_MODULES_PAGE_ENDPOINT))
     if module == MODULE_TO and not enable:
         counts = to_active_run_counts()
         choice = request.form.get("active_runs", "")
         if counts["active"] and choice not in ("finish", "cancel"):
             flash("There are active executions — choose explicitly whether "
                   "they may finish or should be cancelled.", "error")
-            return redirect(url_for("system.modules_page"))
+            return redirect(url_for(SYSTEM_MODULES_PAGE_ENDPOINT))
         if counts["active"] and choice == "cancel":
             from .. import dispatch as _dispatch
             cancelled = _cancel_active_executions()
@@ -3301,11 +3303,11 @@ def module_toggle(module):
         set_enabled(module, enable, current_user.username)
     except ValueError as exc:
         flash(str(exc), "error")
-        return redirect(url_for("system.modules_page"))
+        return redirect(url_for(SYSTEM_MODULES_PAGE_ENDPOINT))
     name = MODULES[module]["name"]
     flash(f"{name} module switched {'on' if enable else 'off'}. "
           "The change applies immediately; no data was removed.", "info")
-    return redirect(url_for("system.modules_page"))
+    return redirect(url_for(SYSTEM_MODULES_PAGE_ENDPOINT))
 
 
 def _cancel_active_executions() -> int:

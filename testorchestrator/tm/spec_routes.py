@@ -23,6 +23,10 @@ from .models import (TMCaseKeyword, TMCustomFieldValue, TMExecutionType, TMImpor
 from .permissions import can, can_any_active_project
 from .routes import _get_project_or_404
 
+SPEC_EDIT_PERMISSION = "spec.edit"
+TM_SPEC_TREE_ENDPOINT = "tm.spec_tree"
+TM_CASE_DETAIL_ENDPOINT = "tm.case_detail"
+
 
 # ---------- helpers ----------
 
@@ -52,6 +56,40 @@ def _suite_tree(project_id):
     return walk(None, 0), [c for c in cases if c.suite_id is None], cases
 
 
+def _group_spec_cases(visible_cases):
+    by_suite = {}
+    root_cases = []
+    for case in visible_cases:
+        if case.suite_id is None:
+            root_cases.append(case)
+        else:
+            by_suite.setdefault(case.suite_id, []).append(case)
+    return by_suite, root_cases
+
+
+def _spec_include_ids(suites, by_id, visible_cases, filtering, text_filter):
+    include_ids = {suite.id for suite in suites}
+    if not filtering:
+        return include_ids
+    include_ids = set()
+    needle = (text_filter or "").strip().lower()
+
+    def add_ancestors(suite_id):
+        current = by_id.get(suite_id)
+        while current is not None and current.id not in include_ids:
+            include_ids.add(current.id)
+            current = by_id.get(current.parent_id)
+
+    for case in visible_cases:
+        if case.suite_id:
+            add_ancestors(case.suite_id)
+    if needle:
+        for suite in suites:
+            if needle in suite.name.lower():
+                add_ancestors(suite.id)
+    return include_ids
+
+
 def _display_specification_nodes(project_id, visible_cases, filtering=False,
                                  text_filter=""):
     """Nested suite/case nodes for the D20 two-pane specification screen.
@@ -68,13 +106,7 @@ def _display_specification_nodes(project_id, visible_cases, filtering=False,
     direct_totals = {}
     for case in all_cases:
         direct_totals[case.suite_id] = direct_totals.get(case.suite_id, 0) + 1
-    by_suite = {}
-    root_cases = []
-    for case in visible_cases:
-        if case.suite_id is None:
-            root_cases.append(case)
-        else:
-            by_suite.setdefault(case.suite_id, []).append(case)
+    by_suite, root_cases = _group_spec_cases(visible_cases)
 
     children = {}
     by_id = {}
@@ -82,24 +114,8 @@ def _display_specification_nodes(project_id, visible_cases, filtering=False,
         by_id[suite.id] = suite
         children.setdefault(suite.parent_id, []).append(suite)
 
-    include_ids = {suite.id for suite in suites}
-    if filtering:
-        include_ids = set()
-        needle = (text_filter or "").strip().lower()
-
-        def add_ancestors(suite_id):
-            current = by_id.get(suite_id)
-            while current is not None and current.id not in include_ids:
-                include_ids.add(current.id)
-                current = by_id.get(current.parent_id)
-
-        for case in visible_cases:
-            if case.suite_id:
-                add_ancestors(case.suite_id)
-        if needle:
-            for suite in suites:
-                if needle in suite.name.lower():
-                    add_ancestors(suite.id)
+    include_ids = _spec_include_ids(
+        suites, by_id, visible_cases, filtering, text_filter)
 
     def build(suite):
         child_nodes = [build(child) for child in children.get(suite.id, [])
@@ -132,8 +148,8 @@ def _spec_node_map(nodes):
     return out
 
 
-def _editable(project, case=None):
-    return can(current_user, project, "spec.edit") and not project.is_readonly
+def _editable(project, _case=None):
+    return can(current_user, project, SPEC_EDIT_PERMISSION) and not project.is_readonly
 
 
 def _retire_specification_attachment_files(project_id, suite_ids=(), cases=()):
@@ -157,6 +173,23 @@ def _retire_specification_attachment_files(project_id, suite_ids=(), cases=()):
     return retire_attachment_files(rows)
 
 
+def _parse_bulk_steps(bulk: str) -> list[dict]:
+    steps = []
+    for line in bulk.splitlines():
+        line = line.strip("\n")
+        if not line.strip():
+            continue
+        if "\t" in line:
+            action, _, expected = line.partition("\t")
+        elif " | " in line:
+            action, _, expected = line.partition(" | ")
+        else:
+            action, expected = line, ""
+        steps.append({"action": action.strip(),
+                      "expected": expected.strip()})
+    return steps
+
+
 def _parse_steps(form) -> list[dict]:
     """Step rows from the editor (SPEC-11): indexed action/expected
     inputs plus a bulk-paste block of tab/newline separated rows."""
@@ -169,18 +202,7 @@ def _parse_steps(form) -> list[dict]:
             steps.append({"action": action, "expected": expected})
     bulk = (form.get("steps_bulk") or "").strip()
     if bulk:
-        for line in bulk.splitlines():
-            line = line.strip("\n")
-            if not line.strip():
-                continue
-            if "\t" in line:
-                action, _, expected = line.partition("\t")
-            elif " | " in line:
-                action, _, expected = line.partition(" | ")
-            else:
-                action, expected = line, ""
-            steps.append({"action": action.strip(),
-                          "expected": expected.strip()})
+        steps.extend(_parse_bulk_steps(bulk))
     return steps
 
 
@@ -240,58 +262,52 @@ def _apply_case_fields(case, version_row, form):
 # ---------- tree ----------
 
 
-@tm_bp.route("/projects/<project_id>/spec")
-@login_required
-def spec_tree(project_id):
-    """SPEC-01/04/05: the specification tree with filters — matching
-    nodes render with their ancestors."""
-    project = _get_project_or_404(project_id)
-    tree, root_cases, all_cases = _suite_tree(project.id)
-    q = (request.args.get("q") or "").strip().lower()
-    status_f = (request.args.get("status") or "").strip()
-    type_f = (request.args.get("execution_type") or "").strip()
-    importance_f = (request.args.get("importance") or "").strip()
+def _spec_filter_values(args):
+    keys = ("q", "status", "execution_type", "importance", "keyword",
+            "cf_field", "cf_value")
+    return {key: (args.get(key) or "").strip() for key in keys}
+
+
+def _filtered_spec_cases(all_cases, project, filters):
     filtered = all_cases
+    q = filters["q"].lower()
     if q:
-        filtered = [c for c in filtered
-                    if q in c.identifier.lower()
-                    or (c.version_row() and q in
-                        c.version_row().title.lower())]
-    if status_f:
-        filtered = [c for c in filtered if c.status.value == status_f]
-    if type_f:
-        filtered = [c for c in filtered if c.execution_type.value == type_f]
-    if importance_f:
-        filtered = [c for c in filtered if c.importance.value == importance_f]
-    kw_f = (request.args.get("keyword") or "").strip()
-    if kw_f:
-        from .models import TMCaseKeyword
-        tagged = {r.case_id for r in
-                  TMCaseKeyword.query.filter_by(keyword_id=kw_f).all()}
-        filtered = [c for c in filtered if c.id in tagged]
-    cf_field = (request.args.get("cf_field") or "").strip()
-    cf_value = (request.args.get("cf_value") or "").strip()
-    if cf_value:
+        filtered = [case for case in filtered
+                    if q in case.identifier.lower()
+                    or (case.version_row() and q in
+                        case.version_row().title.lower())]
+    if filters["status"]:
+        filtered = [case for case in filtered
+                    if case.status.value == filters["status"]]
+    if filters["execution_type"]:
+        filtered = [case for case in filtered
+                    if case.execution_type.value == filters["execution_type"]]
+    if filters["importance"]:
+        filtered = [case for case in filtered
+                    if case.importance.value == filters["importance"]]
+    if filters["keyword"]:
+        tagged = {row.case_id for row in
+                  TMCaseKeyword.query.filter_by(
+                      keyword_id=filters["keyword"]).all()}
+        filtered = [case for case in filtered if case.id in tagged]
+    if filters["cf_value"]:
         from .cf_routes import filter_cases_by_custom_field
         filtered = filter_cases_by_custom_field(
-            filtered, project, cf_field, cf_value)
-    filtering = bool(q or status_f or type_f or importance_f or kw_f
-                     or cf_value)
-    visible = filtered if filtering else all_cases
-    by_suite: dict = {}
-    root_cases_out = []
-    for c in visible:
-        if c.suite_id is None:
-            root_cases_out.append(c)
-        else:
-            by_suite.setdefault(c.suite_id, []).append(c)
-    display_nodes, root_cases_out = _display_specification_nodes(
-        project.id, visible, filtering=filtering, text_filter=q)
+            filtered, project, filters["cf_field"], filters["cf_value"])
+    return filtered
 
+
+def _spec_filtering_active(filters):
+    return bool(filters["q"] or filters["status"] or filters["execution_type"]
+                or filters["importance"] or filters["keyword"]
+                or filters["cf_value"])
+
+
+def _selected_spec_objects(project, args, display_nodes, root_cases):
     selected_case = None
     selected_suite = None
-    selected_case_id = (request.args.get("case") or "").strip()
-    selected_suite_id = (request.args.get("suite") or "").strip()
+    selected_case_id = (args.get("case") or "").strip()
+    selected_suite_id = (args.get("suite") or "").strip()
     if selected_case_id:
         candidate = db.session.get(TMTestCase, selected_case_id)
         if candidate is not None and candidate.project_id == project.id:
@@ -303,8 +319,27 @@ def spec_tree(project_id):
     if selected_case is None and selected_suite is None:
         if display_nodes:
             selected_suite = display_nodes[0]["suite"]
-        elif root_cases_out:
-            selected_case = root_cases_out[0]
+        elif root_cases:
+            selected_case = root_cases[0]
+    return selected_case, selected_suite
+
+
+@tm_bp.route("/projects/<project_id>/spec")
+@login_required
+def spec_tree(project_id):
+    """SPEC-01/04/05: the specification tree with filters — matching
+    nodes render with their ancestors."""
+    project = _get_project_or_404(project_id)
+    tree, _root_cases, all_cases = _suite_tree(project.id)
+    filters = _spec_filter_values(request.args)
+    filtered = _filtered_spec_cases(all_cases, project, filters)
+    filtering = _spec_filtering_active(filters)
+    visible = filtered if filtering else all_cases
+    by_suite, root_cases_out = _group_spec_cases(visible)
+    display_nodes, root_cases_out = _display_specification_nodes(
+        project.id, visible, filtering=filtering, text_filter=filters["q"])
+    selected_case, selected_suite = _selected_spec_objects(
+        project, request.args, display_nodes, root_cases_out)
 
     filter_keys = ("q", "status", "execution_type", "importance", "keyword",
                    "cf_field", "cf_value")
@@ -317,7 +352,7 @@ def spec_tree(project_id):
         if case_id:
             params["case"] = case_id
         query = urlencode(params)
-        return url_for("tm.spec_tree", project_id=project.id) + \
+        return url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id) + \
             (f"?{query}" if query else "")
 
     from .cf_routes import fields_for
@@ -340,7 +375,7 @@ def spec_tree(project_id):
         statuses=list(TMMainStatus), types=list(TMExecutionType),
         importances=list(TMImportance),
         editable=_editable(project),
-        copy_available=can_any_active_project(current_user, "spec.edit"),
+        copy_available=can_any_active_project(current_user, SPEC_EDIT_PERMISSION),
         copy_history_available=can(current_user, project, "copy.history"),
         suite_attachment_map=suite_attachment_map,
         suite_origin_map={row["suite"].id: origin_reference_text(row["suite"])
@@ -362,7 +397,7 @@ def suite_new(project_id):
     name = (request.form.get("name") or "").strip()
     if not name:
         flash("Suite name is required.", "error")
-        return redirect(url_for("tm.spec_tree", project_id=project.id))
+        return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
     parent_id = (request.form.get("parent_id") or "").strip() or None
     if parent_id:
         parent = db.session.get(TMSuite, parent_id)
@@ -376,7 +411,25 @@ def suite_new(project_id):
     record_audit(current_user.username, "tm.suite.created",
                  f"{project.code}: {name}")
     flash(f"Suite {name} created.", "info")
-    return redirect(url_for("tm.spec_tree", project_id=project.id))
+    return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
+
+
+def _suite_parent_cycle(suite, new_parent) -> bool:
+    cursor = new_parent
+    while cursor:
+        if cursor == suite.id:
+            return True
+        row = db.session.get(TMSuite, cursor)
+        cursor = row.parent_id if row else None
+    return False
+
+
+def _validate_suite_parent(project, new_parent):
+    if not new_parent:
+        return
+    parent = db.session.get(TMSuite, new_parent)
+    if parent is None or parent.project_id != project.id:
+        abort(400)
 
 
 @tm_bp.route("/projects/<project_id>/suites/<suite_id>/edit", methods=["POST"])
@@ -396,27 +449,17 @@ def suite_edit(project_id, suite_id):
     # SPEC-03 move: reparent, never into own descendant.
     new_parent = (request.form.get("parent_id") or "").strip() or None
     if new_parent != suite.parent_id:
-        cursor, cycle = new_parent, False
-        while cursor:
-            if cursor == suite.id:
-                cycle = True
-                break
-            row = db.session.get(TMSuite, cursor)
-            cursor = row.parent_id if row else None
-        if cycle:
+        if _suite_parent_cycle(suite, new_parent):
             flash("A suite cannot be moved into itself or its own "
                   "descendant.", "error")
-            return redirect(url_for("tm.spec_tree", project_id=project.id))
-        if new_parent and (db.session.get(TMSuite, new_parent) is None or
-                           db.session.get(TMSuite,
-                                          new_parent).project_id != project.id):
-            abort(400)
+            return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
+        _validate_suite_parent(project, new_parent)
         suite.parent_id = new_parent
     db.session.commit()
     record_audit(current_user.username, "tm.suite.updated",
                  f"{project.code}: {suite.name}")
     flash("Suite saved.", "info")
-    return redirect(url_for("tm.spec_tree", project_id=project.id))
+    return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
 
 
 @tm_bp.route("/projects/<project_id>/suites/<suite_id>/delete",
@@ -447,7 +490,7 @@ def suite_delete(project_id, suite_id):
         flash(f"Suite is not empty ({len(cases)} cases, {child_suites} "
               "child suites) — confirm delete-with-contents explicitly.",
               "error")
-        return redirect(url_for("tm.spec_tree", project_id=project.id))
+        return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
     _retire_specification_attachment_files(project.id, suite_ids=ids,
                                            cases=cases)
     for c in cases:
@@ -463,7 +506,7 @@ def suite_delete(project_id, suite_id):
                  f"{project.code}: {suite.name} "
                  f"({len(cases)} cases, {child_suites} child suites)")
     flash("Suite deleted.", "info")
-    return redirect(url_for("tm.spec_tree", project_id=project.id))
+    return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
 
 
 # ---------- test cases ----------
@@ -500,7 +543,7 @@ def case_new(project_id):
             record_audit(current_user.username, "tm.case.created",
                          case.identifier)
             flash(f"Test case {case.identifier} created.", "info")
-            return redirect(url_for("tm.case_detail", project_id=project.id,
+            return redirect(url_for(TM_CASE_DETAIL_ENDPOINT, project_id=project.id,
                                     case_id=case.id))
         for e in errors:
             flash(e, "error")
@@ -568,7 +611,63 @@ def case_detail(project_id, case_id):
                            can_manage_issues=False,
                            current_return_to=request.path,
                            copy_available=can_any_active_project(
-                               current_user, "spec.edit"))
+                               current_user, SPEC_EDIT_PERMISSION))
+
+
+def _case_edit_validation(case, form):
+    errors = _case_form_errors(form)
+    needs_new_version = (
+        case.status in (TMMainStatus.APPROVED,) or
+        get_setting("tm_always_version", False))
+    note = (form.get("change_note") or "").strip()
+    if needs_new_version and case.status == TMMainStatus.APPROVED \
+            and not note:
+        errors.append("A change note is required when editing an "
+                      "approved case (VER-02).")
+    return errors, needs_new_version, note
+
+
+def _write_case_edit_version(case, version, form, needs_new_version, note):
+    if needs_new_version:
+        new_version = TMTestCaseVersion(
+            case_id=case.id, version=case.current_version + 1,
+            author=current_user.username, change_note=note)
+        _apply_case_fields(case, new_version, form)
+        case.current_version += 1
+        db.session.add(new_version)
+        db.session.flush()
+        _write_steps(new_version, _parse_steps(form))
+        return new_version
+    _apply_case_fields(case, version, form)
+    for step in tuple(version.steps):
+        db.session.delete(step)
+    db.session.flush()
+    _write_steps(version, _parse_steps(form))
+    return version
+
+
+def _validate_case_edit_suite(project, case, form):
+    suite_id = (form.get("suite_id") or "").strip() or None
+    if suite_id == case.suite_id:
+        return
+    if suite_id:
+        suite = db.session.get(TMSuite, suite_id)
+        if suite is None or suite.project_id != project.id:
+            abort(400)
+    case.suite_id = suite_id
+
+
+def _save_case_edit(project, case, version, form, needs_new_version, note):
+    target = _write_case_edit_version(
+        case, version, form, needs_new_version, note)
+    _validate_case_edit_suite(project, case, form)
+    db.session.commit()
+    record_audit(
+        current_user.username, "tm.case.updated",
+        f"{case.identifier} v{target.version}")
+    flash(f"Test case saved (version {target.version}).", "info")
+    return redirect(url_for(TM_CASE_DETAIL_ENDPOINT,
+                            project_id=project.id, case_id=case.id))
 
 
 @tm_bp.route("/projects/<project_id>/cases/<case_id>/edit",
@@ -586,47 +685,11 @@ def case_edit(project_id, case_id):
         abort(403)
     version = case.version_row()
     if request.method == "POST":
-        errors = _case_form_errors(request.form)
-        needs_new_version = (
-            case.status in (TMMainStatus.APPROVED,) or
-            get_setting("tm_always_version", False))
-        note = (request.form.get("change_note") or "").strip()
-        if needs_new_version and case.status == TMMainStatus.APPROVED \
-                and not note:
-            errors.append("A change note is required when editing an "
-                          "approved case (VER-02).")
+        errors, needs_new_version, note = _case_edit_validation(
+            case, request.form)
         if not errors:
-            if needs_new_version:
-                new_version = TMTestCaseVersion(
-                    case_id=case.id, version=case.current_version + 1,
-                    author=current_user.username, change_note=note)
-                _apply_case_fields(case, new_version, request.form)
-                case.current_version += 1
-                db.session.add(new_version)
-                db.session.flush()
-                _write_steps(new_version, _parse_steps(request.form))
-                target = new_version
-            else:
-                _apply_case_fields(case, version, request.form)
-                for step in list(version.steps):
-                    db.session.delete(step)
-                db.session.flush()
-                _write_steps(version, _parse_steps(request.form))
-                target = version
-            suite_id = (request.form.get("suite_id") or "").strip() or None
-            if suite_id != case.suite_id:
-                if suite_id and (db.session.get(TMSuite, suite_id) is None
-                                 or db.session.get(
-                                     TMSuite, suite_id).project_id != project.id):
-                    abort(400)
-                case.suite_id = suite_id
-            db.session.commit()
-            record_audit(
-                current_user.username, "tm.case.updated",
-                f"{case.identifier} v{target.version}")
-            flash(f"Test case saved (version {target.version}).", "info")
-            return redirect(url_for("tm.case_detail",
-                                    project_id=project.id, case_id=case.id))
+            return _save_case_edit(project, case, version, request.form,
+                                   needs_new_version, note)
         for e in errors:
             flash(e, "error")
     suites = TMSuite.query.filter_by(project_id=project.id).order_by(
@@ -657,7 +720,7 @@ def case_delete(project_id, case_id):
     if used and not current_user.is_admin:
         flash(f"{case.identifier} has {used} — it cannot be deleted. "
               "Set it to Obsolete instead; it stays in history.", "error")
-        return redirect(url_for("tm.case_detail", project_id=project.id,
+        return redirect(url_for(TM_CASE_DETAIL_ENDPOINT, project_id=project.id,
                                 case_id=case.id))
     _retire_specification_attachment_files(project.id, cases=[case])
     _delete_case_dependent_rows(case)
@@ -668,7 +731,7 @@ def case_delete(project_id, case_id):
     db.session.commit()
     record_audit(current_user.username, "tm.case.deleted", identifier)
     flash(f"Test case {identifier} deleted.", "info")
-    return redirect(url_for("tm.spec_tree", project_id=project.id))
+    return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
 
 
 def _case_in_use(case) -> str:
@@ -703,6 +766,126 @@ def _delete_case_dependent_rows(case) -> None:
         synchronize_session=False)
 
 
+def _bulk_selected_cases(project, case_ids):
+    cases = []
+    for case_id in case_ids:
+        case = db.session.get(TMTestCase, case_id)
+        if case is None or case.project_id != project.id:
+            abort(400)
+        cases.append(case)
+    return cases
+
+
+def _bulk_operation_keyword(project, operation, form):
+    if operation not in {"add_keyword", "remove_keyword"}:
+        return None, None
+    keyword = db.session.get(TMKeyword, form.get("keyword_id") or "")
+    if keyword is None or keyword.project_id != project.id:
+        flash("Choose a project keyword for the bulk operation.", "error")
+        return None, redirect(url_for(TM_SPEC_TREE_ENDPOINT,
+                                      project_id=project.id))
+    return keyword, None
+
+
+def _bulk_target_suite(project, operation, form):
+    if operation != "move":
+        return None
+    suite_id = (form.get("suite_id") or "").strip()
+    if not suite_id:
+        return None
+    target_suite = db.session.get(TMSuite, suite_id)
+    if target_suite is None or target_suite.project_id != project.id:
+        abort(400)
+    return target_suite
+
+
+def _protected_bulk_delete_cases(cases):
+    protected = [(case, _case_in_use(case)) for case in cases]
+    return [(case, used) for case, used in protected
+            if used and not current_user.is_admin]
+
+
+def _set_enum_bulk_value(cases, form, operation):
+    enums = {
+        "importance": (TMImportance, "importance"),
+        "status": (TMMainStatus, "status"),
+        "execution_type": (TMExecutionType, "execution_type"),
+    }
+    enum_type, field = enums[operation]
+    try:
+        value = enum_type(form.get(operation) or "")
+    except ValueError:
+        abort(400)
+    changed = 0
+    for case in cases:
+        if getattr(case, field) != value:
+            setattr(case, field, value)
+            changed += 1
+    return changed
+
+
+def _set_owner_bulk_value(cases, form):
+    value = (form.get("owner") or "").strip()[:64]
+    changed = 0
+    for case in cases:
+        if case.owner != value:
+            case.owner = value
+            changed += 1
+    return changed
+
+
+def _apply_keyword_bulk(cases, operation, keyword):
+    changed = 0
+    for case in cases:
+        row = TMCaseKeyword.query.filter_by(
+            case_id=case.id, keyword_id=keyword.id).first()
+        if operation == "add_keyword" and row is None:
+            db.session.add(TMCaseKeyword(case_id=case.id,
+                                         keyword_id=keyword.id))
+            changed += 1
+        elif operation == "remove_keyword" and row is not None:
+            db.session.delete(row)
+            changed += 1
+    return changed
+
+
+def _apply_move_bulk(cases, target_suite):
+    target_id = target_suite.id if target_suite is not None else None
+    changed = 0
+    for case in cases:
+        if case.suite_id != target_id:
+            case.suite_id = target_id
+            changed += 1
+    return changed
+
+
+def _apply_delete_bulk(project, cases):
+    _retire_specification_attachment_files(project.id, cases=cases)
+    changed = 0
+    for case in cases:
+        _delete_case_dependent_rows(case)
+        for version in case.versions:
+            db.session.delete(version)
+        db.session.delete(case)
+        changed += 1
+    return changed
+
+
+def _apply_spec_bulk_operation(project, cases, operation, form, keyword,
+                               target_suite):
+    if operation in {"importance", "status", "execution_type"}:
+        return _set_enum_bulk_value(cases, form, operation)
+    if operation == "owner":
+        return _set_owner_bulk_value(cases, form)
+    if operation in {"add_keyword", "remove_keyword"}:
+        return _apply_keyword_bulk(cases, operation, keyword)
+    if operation == "move":
+        return _apply_move_bulk(cases, target_suite)
+    if operation == "delete":
+        return _apply_delete_bulk(project, cases)
+    return 0
+
+
 @tm_bp.route("/projects/<project_id>/spec/bulk", methods=["POST"])
 @login_required
 def spec_bulk(project_id):
@@ -725,99 +908,26 @@ def spec_bulk(project_id):
     case_ids = list(dict.fromkeys(request.form.getlist("case_ids")))
     if not case_ids:
         flash("Select at least one test case first.", "error")
-        return redirect(url_for("tm.spec_tree", project_id=project.id))
-    cases = []
-    for case_id in case_ids:
-        case = db.session.get(TMTestCase, case_id)
-        if case is None or case.project_id != project.id:
-            abort(400)
-        cases.append(case)
+        return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
+    cases = _bulk_selected_cases(project, case_ids)
 
-    keyword = None
-    if operation in {"add_keyword", "remove_keyword"}:
-        keyword = db.session.get(TMKeyword,
-                                 request.form.get("keyword_id") or "")
-        if keyword is None or keyword.project_id != project.id:
-            flash("Choose a project keyword for the bulk operation.", "error")
-            return redirect(url_for("tm.spec_tree", project_id=project.id))
-    target_suite = None
-    if operation == "move":
-        suite_id = (request.form.get("suite_id") or "").strip()
-        if suite_id:
-            target_suite = db.session.get(TMSuite, suite_id)
-            if target_suite is None or target_suite.project_id != project.id:
-                abort(400)
+    keyword, keyword_error = _bulk_operation_keyword(
+        project, operation, request.form)
+    if keyword_error is not None:
+        return keyword_error
+    target_suite = _bulk_target_suite(project, operation, request.form)
 
     if operation == "delete":
-        protected = [(case, _case_in_use(case)) for case in cases]
-        protected = [(case, used) for case, used in protected
-                     if used and not current_user.is_admin]
+        protected = _protected_bulk_delete_cases(cases)
         if protected:
             names = ", ".join(case.identifier for case, _used in protected[:5])
             flash(f"Bulk delete left {len(cases)} cases unchanged: "
                   f"{len(protected)} selected cases have plan or execution "
                   f"history ({names}). Set them Obsolete instead.", "error")
-            return redirect(url_for("tm.spec_tree", project_id=project.id))
+            return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
 
-    changed = 0
-    if operation == "importance":
-        try:
-            value = TMImportance(request.form.get("importance") or "")
-        except ValueError:
-            abort(400)
-        for case in cases:
-            if case.importance != value:
-                case.importance = value
-                changed += 1
-    elif operation == "status":
-        try:
-            value = TMMainStatus(request.form.get("status") or "")
-        except ValueError:
-            abort(400)
-        for case in cases:
-            if case.status != value:
-                case.status = value
-                changed += 1
-    elif operation == "execution_type":
-        try:
-            value = TMExecutionType(request.form.get("execution_type") or "")
-        except ValueError:
-            abort(400)
-        for case in cases:
-            if case.execution_type != value:
-                case.execution_type = value
-                changed += 1
-    elif operation == "owner":
-        value = (request.form.get("owner") or "").strip()[:64]
-        for case in cases:
-            if case.owner != value:
-                case.owner = value
-                changed += 1
-    elif operation in {"add_keyword", "remove_keyword"}:
-        for case in cases:
-            row = TMCaseKeyword.query.filter_by(
-                case_id=case.id, keyword_id=keyword.id).first()
-            if operation == "add_keyword" and row is None:
-                db.session.add(TMCaseKeyword(case_id=case.id,
-                                             keyword_id=keyword.id))
-                changed += 1
-            elif operation == "remove_keyword" and row is not None:
-                db.session.delete(row)
-                changed += 1
-    elif operation == "move":
-        target_id = target_suite.id if target_suite is not None else None
-        for case in cases:
-            if case.suite_id != target_id:
-                case.suite_id = target_id
-                changed += 1
-    elif operation == "delete":
-        _retire_specification_attachment_files(project.id, cases=cases)
-        for case in cases:
-            _delete_case_dependent_rows(case)
-            for version in case.versions:
-                db.session.delete(version)
-            db.session.delete(case)
-            changed += 1
+    changed = _apply_spec_bulk_operation(
+        project, cases, operation, request.form, keyword, target_suite)
 
     db.session.commit()
     identifiers = ", ".join(case.identifier for case in cases[:10])
@@ -829,7 +939,7 @@ def spec_bulk(project_id):
     else:
         flash(f"Bulk operation {operation.replace('_', ' ')} applied to "
               f"{len(cases)} selected test cases ({changed} changed).", "info")
-    return redirect(url_for("tm.spec_tree", project_id=project.id))
+    return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
 
 
 def _transitions_ctx(user, project, case):

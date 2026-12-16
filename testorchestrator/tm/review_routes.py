@@ -14,6 +14,8 @@ from .models import (TMMainStatus, TMReviewComment, TMTestCase,
 from .permissions import can, role_in_project
 from .routes import _get_project_or_404
 
+TM_PROJECT_OPTION_SETTINGS_ENDPOINT = "tm.project_option_settings"
+
 # REV-01 default transition rules: which TM roles may perform which
 # transition. Administrators may override per-transition role lists in
 # the module settings (key review.rules as JSON).
@@ -133,24 +135,7 @@ def review_settings():
     if not getattr(current_user, "is_admin", False):
         abort(403)
     if request.method == "POST":
-        if request.form.get("require_approved") is not None or \
-                request.form.get("form") == "general":
-            tm_set_setting(
-                "review.require_approved",
-                "1" if request.form.get("require_approved") == "1" else "0")
-        custom = {}
-        for action in DEFAULT_RULES:
-            roles = sorted(r for r in request.form.getlist(f"roles_{action}")
-                           if r in ("admin", "test_manager", "test_designer",
-                                    "tester", "viewer"))
-            if roles and roles != sorted(DEFAULT_RULES[action]["roles"]):
-                custom[action] = dict(DEFAULT_RULES[action])
-                custom[action]["roles"] = roles
-        tm_set_setting("review.rules", json.dumps(custom) if custom else "")
-        db.session.commit()
-        record_audit(current_user.username, "tm.settings.review", "updated")
-        flash("Review workflow settings saved.", "info")
-        return redirect(url_for("tm.review_settings"))
+        return _save_review_settings()
     from flask import render_template
     current = rules()
     return render_template("tm/review_settings.html", rules=current,
@@ -158,6 +143,27 @@ def review_settings():
                            require_approved=require_approved_for_plan(),
                            all_roles=["admin", "test_manager", "test_designer",
                                       "tester", "viewer"])
+
+
+def _save_review_settings():
+    if request.form.get("require_approved") is not None or \
+            request.form.get("form") == "general":
+        tm_set_setting(
+            "review.require_approved",
+            "1" if request.form.get("require_approved") == "1" else "0")
+    custom = {}
+    for action in DEFAULT_RULES:
+        roles = sorted(r for r in request.form.getlist(f"roles_{action}")
+                       if r in ("admin", "test_manager", "test_designer",
+                                "tester", "viewer"))
+        if roles and roles != sorted(DEFAULT_RULES[action]["roles"]):
+            custom[action] = dict(DEFAULT_RULES[action])
+            custom[action]["roles"] = roles
+    tm_set_setting("review.rules", json.dumps(custom) if custom else "")
+    db.session.commit()
+    record_audit(current_user.username, "tm.settings.review", "updated")
+    flash("Review workflow settings saved.", "info")
+    return redirect(url_for("tm.review_settings"))
 
 
 @tm_bp.route("/settings/project-options", methods=["GET", "POST"])
@@ -171,37 +177,7 @@ def project_option_settings():
     if not getattr(current_user, "is_admin", False):
         abort(403)
     if request.method == "POST":
-        if request.form.get("form") == "defaults":
-            import json as _json
-            vals = {}
-            for key, _label in PROJECT_OPTIONS:
-                posted = request.form.getlist(f"opt_{key}")
-                vals[key] = (posted[-1] == "1") if posted else False
-            tm_set_setting("project.option_defaults", _json.dumps(vals))
-        elif request.form.get("form") == "limits":
-            import json as _json
-            try:
-                high_min = int(request.form.get("high_min") or 6)
-                medium_min = int(request.form.get("medium_min") or 3)
-                if not (2 <= medium_min < high_min <= 9):
-                    raise ValueError
-            except ValueError:
-                flash("Class limits must satisfy 2 ≤ medium < high ≤ 9.",
-                      "error")
-                return redirect(url_for("tm.project_option_settings"))
-            tm_set_setting("priority.class_limits", _json.dumps(
-                {"high_min": high_min, "medium_min": medium_min}))
-        elif request.form.get("form") == "execution":
-            precedence = (request.form.get("result_precedence") or "").strip()
-            if precedence not in {"latest", "manual", "automated", "worst"}:
-                flash("Choose a valid result precedence rule.", "error")
-                return redirect(url_for("tm.project_option_settings"))
-            tm_set_setting("execution.result_precedence", precedence)
-        db.session.commit()
-        record_audit(current_user.username, "tm.settings.project_options",
-                     "updated")
-        flash("Settings saved.", "info")
-        return redirect(url_for("tm.project_option_settings"))
+        return _save_project_option_settings()
     high_min, medium_min = priority_class_limits()
     return render_template(
         "tm/project_option_settings.html",
@@ -209,3 +185,59 @@ def project_option_settings():
         defaults=option_defaults(), high_min=high_min,
         medium_min=medium_min,
         result_precedence=tm_setting("execution.result_precedence", "latest"))
+
+
+def _save_project_option_settings():
+    form_response = _apply_project_option_form()
+    if form_response is not None:
+        return form_response
+    db.session.commit()
+    record_audit(current_user.username, "tm.settings.project_options",
+                 "updated")
+    flash("Settings saved.", "info")
+    return redirect(url_for(TM_PROJECT_OPTION_SETTINGS_ENDPOINT))
+
+
+def _apply_project_option_form():
+    from .models import PROJECT_OPTIONS
+    if request.form.get("form") == "defaults":
+        import json as _json
+        vals = {}
+        for key, _label in PROJECT_OPTIONS:
+            posted = request.form.getlist(f"opt_{key}")
+            vals[key] = (posted[-1] == "1") if posted else False
+        tm_set_setting("project.option_defaults", _json.dumps(vals))
+    elif request.form.get("form") == "limits":
+        response = _apply_priority_class_limits()
+        if response is not None:
+            return response
+    elif request.form.get("form") == "execution":
+        response = _apply_result_precedence()
+        if response is not None:
+            return response
+    return None
+
+
+def _apply_priority_class_limits():
+    import json as _json
+    try:
+        high_min = int(request.form.get("high_min") or 6)
+        medium_min = int(request.form.get("medium_min") or 3)
+        if not (2 <= medium_min < high_min <= 9):
+            raise ValueError
+    except ValueError:
+        flash("Class limits must satisfy 2 ≤ medium < high ≤ 9.",
+              "error")
+        return redirect(url_for(TM_PROJECT_OPTION_SETTINGS_ENDPOINT))
+    tm_set_setting("priority.class_limits", _json.dumps(
+        {"high_min": high_min, "medium_min": medium_min}))
+    return None
+
+
+def _apply_result_precedence():
+    precedence = (request.form.get("result_precedence") or "").strip()
+    if precedence not in {"latest", "manual", "automated", "worst"}:
+        flash("Choose a valid result precedence rule.", "error")
+        return redirect(url_for(TM_PROJECT_OPTION_SETTINGS_ENDPOINT))
+    tm_set_setting("execution.result_precedence", precedence)
+    return None

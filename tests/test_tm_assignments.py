@@ -90,7 +90,8 @@ def test_reassign_replaces_row(client, app, scenario):
     _assign(client, scenario, tid)
     with app.app_context():
         rows = TMAssignment.query.all()
-        assert len(rows) == 1 and rows[0].user_id == tid
+        assert len(rows) == 1
+        assert rows[0].user_id == tid
 
 
 def test_unassign(client, app, scenario):

@@ -50,7 +50,11 @@ def _latest_plan_build(plan):
                     key=lambda build: (build.created_at, build.name,
                                        build.id))
     active = [build for build in builds if build.active]
-    return active[-1] if active else (builds[-1] if builds else None)
+    if active:
+        return active[-1]
+    if builds:
+        return builds[-1]
+    return None
 
 
 def plan_widget_context(user, projects) -> list:

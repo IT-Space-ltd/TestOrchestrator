@@ -29,7 +29,8 @@ from ..settings import get as get_setting
 from .api_models import TMAPIToken, TOKEN_PREFIX
 from .api_token_routes import api_enabled, api_rate_limit_per_minute
 from .exec_models import (TMExecution, TMExecutionStep, TMResultOrigin,
-                          TMResultStatus, executions_for, within_grace)
+                          TMResultStatus, executions_for, utcnow_naive,
+                          within_grace)
 from .issue_models import TMIssueLink
 from .copy_models import TMCopyRun
 from .copy_engine import (CopyExecutionError, build_spec_copy_plan,
@@ -51,7 +52,23 @@ from .models import (PROJECT_OPTIONS, TMBuild, TMBuildState, TMExecutionType,
                      plan_visible_to, role_in_plan, utcnow)
 from .permissions import MATRIX, can, can_view_project, role_in_project
 
-tm_api_bp = Blueprint("tm_api", __name__, url_prefix="/tm/api/v1")
+API_V1_PREFIX = "/tm/api/v1"
+CLOSED_ARCHIVED_READ_ONLY_MESSAGE = "closed and archived projects are read-only"
+PLAN_NOT_FOUND_MESSAGE = "plan not found"
+NAME_REQUIRED_MESSAGE = "name is required"
+SUITE_NOT_FOUND_MESSAGE = "suite not found"
+SPEC_EDIT_PERMISSION = "spec.edit"
+TITLE_REQUIRED_MESSAGE = "title is required"
+REQUIREMENT_SPECIFICATION_NOT_FOUND_MESSAGE = "requirement specification not found"
+REQUIREMENT_GROUP_NOT_FOUND_MESSAGE = "requirement group not found"
+BAD_STATUS_FILTER_MESSAGE = "bad status filter"
+REQUIREMENTS_MANAGE_PERMISSION = "requirements.manage"
+PLANS_EDIT_PERMISSION = "plans.edit"
+BUILD_NOT_FOUND_MESSAGE = "build not found"
+EXECUTION_NOT_FOUND_MESSAGE = "execution not found"
+ERROR_RESPONSE_REF = "#/components/responses/Error"
+
+tm_api_bp = Blueprint("tm_api", __name__, url_prefix=API_V1_PREFIX)
 
 
 class APIError(Exception):
@@ -75,9 +92,14 @@ def _api_error(exc: APIError):
 
 @tm_api_bp.errorhandler(HTTPException)
 def _http_error(exc: HTTPException):
-    kind = "not_found" if exc.code == 404 else \
-        "forbidden" if exc.code == 403 else "bad_request" if exc.code == 400 \
-        else "http"
+    if exc.code == 404:
+        kind = "not_found"
+    elif exc.code == 403:
+        kind = "forbidden"
+    elif exc.code == 400:
+        kind = "bad_request"
+    else:
+        kind = "http"
     return error_response(exc.code or 500, kind,
                           exc.description or exc.name)
 
@@ -128,6 +150,16 @@ def _rate_limit(row) -> None:
     window.append(now)
 
 
+def _api_token_owner(row):
+    owner = db.session.get(User, row.user_id)
+    if owner is None or not owner.is_active:
+        raise APIError(401, "auth", "token owner is deactivated")
+    if not effective_tm_access(owner):
+        raise APIError(403, "permission",
+                       "token owner has no Arktos Drumlin access")
+    return owner
+
+
 def tm_api_required(view=None, *, write_optional: bool = False):
     """Bearer-token gate (API-02/03/06).
 
@@ -147,12 +179,7 @@ def tm_api_required(view=None, *, write_optional: bool = False):
                 raise APIError(401, "auth", "invalid or revoked token")
             if _aware(row.expires_at) <= datetime.now(timezone.utc):
                 raise APIError(401, "auth", "token expired")
-            owner = db.session.get(User, row.user_id)
-            if owner is None or not owner.is_active:
-                raise APIError(401, "auth", "token owner is deactivated")
-            if not effective_tm_access(owner):
-                raise APIError(403, "permission",
-                               "token owner has no Arktos Drumlin access")
+            owner = _api_token_owner(row)
             mutating = request.method in {"POST", "PUT", "PATCH", "DELETE"}
             if mutating and row.read_only and not write_optional:
                 raise APIError(403, "read_only",
@@ -214,7 +241,7 @@ def project_or_404(project_id) -> TMProject:
 def require_project_write(project, capability: str) -> None:
     if project.is_readonly:
         raise APIError(409, "read_only_project",
-                       "closed and archived projects are read-only")
+                       CLOSED_ARCHIVED_READ_ONLY_MESSAGE)
     if not can(current_api_user(), project, capability):
         raise APIError(403, "permission",
                        "the token owner does not have the required project permission")
@@ -234,7 +261,7 @@ def can_in_plan(user, project, plan, capability: str) -> bool:
 def require_plan_write(project, plan, capability: str) -> None:
     if project.is_readonly:
         raise APIError(409, "read_only_project",
-                       "closed and archived projects are read-only")
+                       CLOSED_ARCHIVED_READ_ONLY_MESSAGE)
     if not can_in_plan(current_api_user(), project, plan, capability):
         raise APIError(403, "permission",
                        "the token owner does not have the required plan permission")
@@ -262,7 +289,7 @@ def plan_or_404(project, plan_id) -> TMPlan:
     plan = db.session.get(TMPlan, plan_id or "")
     if plan is None or plan.project_id != project.id or \
             not plan_visible_to(current_api_user(), plan):
-        raise APIError(404, "not_found", "plan not found")
+        raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     return plan
 
 
@@ -506,7 +533,7 @@ def execution_json(row, detail=False):
 def _validate_project_payload(data, existing=None):
     name = _text(data, "name", existing.name if existing else "", 255)
     if not name:
-        raise APIError(400, "validation", "name is required")
+        raise APIError(400, "validation", NAME_REQUIRED_MESSAGE)
     return name
 
 
@@ -605,22 +632,21 @@ def api_project_get(project_id):
     return jsonify(project_json(project_or_404(project_id), detail=True))
 
 
-@tm_api_bp.patch("/projects/<project_id>")
-@tm_api_required
-def api_project_update(project_id):
-    project = project_or_404(project_id)
-    data = json_body()
-    if project.is_readonly:
-        # PRJ-03 lifecycle transitions are reversible even though all other
-        # project content is read-only. Keep status restoration possible.
-        if set(data.keys()) != {"status"}:
-            raise APIError(409, "read_only_project",
-                           "closed and archived projects are read-only except status restoration")
-        if not can(current_api_user(), project, "project.archive"):
-            raise APIError(403, "permission",
-                           "the token owner does not have the required project permission")
-    else:
+def _validate_project_update_access(project, data) -> None:
+    if not project.is_readonly:
         require_project_write(project, "project.edit")
+        return
+    # PRJ-03 lifecycle transitions are reversible even though all other
+    # project content is read-only. Keep status restoration possible.
+    if set(data.keys()) != {"status"}:
+        raise APIError(409, "read_only_project",
+                       "closed and archived projects are read-only except status restoration")
+    if not can(current_api_user(), project, "project.archive"):
+        raise APIError(403, "permission",
+                       "the token owner does not have the required project permission")
+
+
+def _apply_project_update(project, data) -> None:
     if "name" in data:
         project.name = _validate_project_payload(data, project)
     if "description" in data:
@@ -637,6 +663,15 @@ def api_project_update(project_id):
     for key, _label in PROJECT_OPTIONS:
         if key in data:
             setattr(project, key, _bool(data, key))
+
+
+@tm_api_bp.patch("/projects/<project_id>")
+@tm_api_required
+def api_project_update(project_id):
+    project = project_or_404(project_id)
+    data = json_body()
+    _validate_project_update_access(project, data)
+    _apply_project_update(project, data)
     db.session.commit()
     record_audit(current_api_user().username, "tm.api.project.updated",
                  f"{project.code} {project.name}")
@@ -678,7 +713,7 @@ def api_project_delete(project_id):
 def suite_or_404(project, suite_id):
     row = db.session.get(TMSuite, suite_id or "")
     if row is None or row.project_id != project.id:
-        raise APIError(404, "not_found", "suite not found")
+        raise APIError(404, "not_found", SUITE_NOT_FOUND_MESSAGE)
     return row
 
 
@@ -701,11 +736,11 @@ def api_suites_list(project_id):
 @tm_api_required
 def api_suite_create(project_id):
     project = project_or_404(project_id)
-    require_project_write(project, "spec.edit")
+    require_project_write(project, SPEC_EDIT_PERMISSION)
     data = json_body()
     name = _text(data, "name", "", 255)
     if not name:
-        raise APIError(400, "validation", "name is required")
+        raise APIError(400, "validation", NAME_REQUIRED_MESSAGE)
     parent_id = data.get("parent_id") or None
     if parent_id:
         suite_or_404(project, parent_id)
@@ -725,9 +760,49 @@ def api_suite_create(project_id):
 def api_suite_get(suite_id):
     row = db.session.get(TMSuite, suite_id or "")
     if row is None:
-        raise APIError(404, "not_found", "suite not found")
+        raise APIError(404, "not_found", SUITE_NOT_FOUND_MESSAGE)
     project_or_404(row.project_id)
     return jsonify(suite_json(row))
+
+
+def _apply_suite_name(row, data) -> None:
+    if "name" not in data:
+        return
+    name = _text(data, "name", "", 255)
+    if not name:
+        raise APIError(400, "validation", NAME_REQUIRED_MESSAGE)
+    row.name = name
+
+
+def _apply_suite_order(row, data) -> None:
+    if "order" not in data:
+        return
+    try:
+        row.order = int(data["order"])
+    except (TypeError, ValueError):
+        raise APIError(400, "validation", "order must be an integer")
+
+
+def _suite_parent_cycle(row, parent_id) -> bool:
+    cursor = parent_id
+    while cursor:
+        if cursor == row.id:
+            return True
+        parent = db.session.get(TMSuite, cursor)
+        cursor = parent.parent_id if parent else None
+    return False
+
+
+def _apply_suite_parent(row, project, data) -> None:
+    if "parent_id" not in data:
+        return
+    parent_id = data.get("parent_id") or None
+    if _suite_parent_cycle(row, parent_id):
+        raise APIError(409, "conflict",
+                       "a suite cannot be moved into itself or its descendant")
+    if parent_id:
+        suite_or_404(project, parent_id)
+    row.parent_id = parent_id
 
 
 @tm_api_bp.patch("/suites/<suite_id>")
@@ -735,38 +810,16 @@ def api_suite_get(suite_id):
 def api_suite_update(suite_id):
     row = db.session.get(TMSuite, suite_id or "")
     if row is None:
-        raise APIError(404, "not_found", "suite not found")
+        raise APIError(404, "not_found", SUITE_NOT_FOUND_MESSAGE)
     project = project_or_404(row.project_id)
-    require_project_write(project, "spec.edit")
+    require_project_write(project, SPEC_EDIT_PERMISSION)
     data = json_body()
-    if "name" in data:
-        name = _text(data, "name", "", 255)
-        if not name:
-            raise APIError(400, "validation", "name is required")
-        row.name = name
+    _apply_suite_name(row, data)
     for key in ("description", "details"):
         if key in data:
             setattr(row, key, _text(data, key))
-    if "order" in data:
-        try:
-            row.order = int(data["order"])
-        except (TypeError, ValueError):
-            raise APIError(400, "validation", "order must be an integer")
-    if "parent_id" in data:
-        parent_id = data.get("parent_id") or None
-        cursor, cycle = parent_id, False
-        while cursor:
-            if cursor == row.id:
-                cycle = True
-                break
-            parent = db.session.get(TMSuite, cursor)
-            cursor = parent.parent_id if parent else None
-        if cycle:
-            raise APIError(409, "conflict",
-                           "a suite cannot be moved into itself or its descendant")
-        if parent_id:
-            suite_or_404(project, parent_id)
-        row.parent_id = parent_id
+    _apply_suite_order(row, data)
+    _apply_suite_parent(row, project, data)
     db.session.commit()
     record_audit(current_api_user().username, "tm.api.suite.updated",
                  f"{project.code}: {row.name}")
@@ -778,9 +831,9 @@ def api_suite_update(suite_id):
 def api_suite_delete(suite_id):
     row = db.session.get(TMSuite, suite_id or "")
     if row is None:
-        raise APIError(404, "not_found", "suite not found")
+        raise APIError(404, "not_found", SUITE_NOT_FOUND_MESSAGE)
     project = project_or_404(row.project_id)
-    require_project_write(project, "spec.edit")
+    require_project_write(project, SPEC_EDIT_PERMISSION)
     children = TMSuite.query.filter_by(parent_id=row.id).count()
     cases = TMTestCase.query.filter_by(suite_id=row.id).count()
     if children or cases:
@@ -798,7 +851,7 @@ def _validate_case_payload(data, partial=False, existing_reason=""):
     if not partial or "title" in data:
         title = _text(data, "title", "", 255)
         if not title:
-            errors["title"] = "title is required"
+            errors["title"] = TITLE_REQUIRED_MESSAGE
     if "estimated_minutes" in data and data.get("estimated_minutes") is not None:
         try:
             if int(data["estimated_minutes"]) < 0:
@@ -812,7 +865,7 @@ def _validate_case_payload(data, partial=False, existing_reason=""):
         raise APIError(400, "validation", "invalid test case payload", errors)
 
 
-def _steps_payload(data, current_version=None):
+def _steps_payload(data, _current_version=None):
     if "steps" not in data:
         return None
     raw = data.get("steps")
@@ -905,7 +958,7 @@ def api_cases_list(project_id):
 @tm_api_required
 def api_case_create(project_id):
     project = project_or_404(project_id)
-    require_project_write(project, "spec.edit")
+    require_project_write(project, SPEC_EDIT_PERMISSION)
     data = json_body()
     _validate_case_payload(data)
     suite_id = data.get("suite_id") or None
@@ -943,58 +996,81 @@ def api_case_get(case_id):
     return jsonify(case_json(row, detail=True))
 
 
+def _apply_case_suite(project, case, data) -> None:
+    if "suite_id" not in data:
+        return
+    suite_id = data.get("suite_id") or None
+    if suite_id:
+        suite_or_404(project, suite_id)
+    case.suite_id = suite_id
+
+
+def _case_needs_new_version(case) -> bool:
+    return case.status == TMMainStatus.APPROVED or \
+        bool(get_setting("tm_always_version", False))
+
+
+def _case_change_note(case, data, needs_new_version: bool) -> str:
+    note = _text(data, "change_note", "", 512)
+    if needs_new_version and case.status == TMMainStatus.APPROVED and not note:
+        raise APIError(400, "validation",
+                       "change_note is required when editing an approved case")
+    return note
+
+
+def _create_api_case_version(case, current, data, note, steps):
+    version = TMTestCaseVersion(
+        case_id=case.id, version=case.current_version + 1,
+        author=current_api_user().username,
+        title=_text(data, "title", current.title, 255),
+        summary=data.get("summary", current.summary),
+        preconditions=data.get("preconditions", current.preconditions),
+        postconditions=data.get("postconditions", current.postconditions),
+        change_note=note or "API edit")
+    case.current_version += 1
+    db.session.add(version)
+    db.session.flush()
+    if steps is None:
+        steps = [{"action": row.action, "expected": row.expected,
+                  "order": row.order} for row in current.steps]
+    _write_case_steps(version, steps)
+    return version
+
+
+def _update_api_case_version(current, data, steps):
+    for key in ("title", "summary", "preconditions", "postconditions"):
+        if key in data:
+            setattr(current, key, data[key] if key != "title" else
+                    _text(data, key, "", 255))
+    if steps is not None:
+        for row in current.steps[:]:
+            db.session.delete(row)
+        db.session.flush()
+        _write_case_steps(current, steps)
+    return current
+
+
 @tm_api_bp.patch("/cases/<case_id>")
 @tm_api_required
 def api_case_update(case_id):
     case = case_or_404(case_id)
     project = project_or_404(case.project_id)
-    require_project_write(project, "spec.edit")
+    require_project_write(project, SPEC_EDIT_PERMISSION)
     data = json_body()
     _validate_case_payload(data, partial=True,
                            existing_reason=case.not_automatable_reason)
     current = case.version_row()
     if current is None:
         raise APIError(409, "conflict", "test case has no current version")
-    if "suite_id" in data:
-        suite_id = data.get("suite_id") or None
-        if suite_id:
-            suite_or_404(project, suite_id)
-        case.suite_id = suite_id
-    needs_new_version = case.status == TMMainStatus.APPROVED or \
-        bool(get_setting("tm_always_version", False))
-    note = _text(data, "change_note", "", 512)
-    if needs_new_version and case.status == TMMainStatus.APPROVED and not note:
-        raise APIError(400, "validation",
-                       "change_note is required when editing an approved case")
+    _apply_case_suite(project, case, data)
+    needs_new_version = _case_needs_new_version(case)
+    note = _case_change_note(case, data, needs_new_version)
     _apply_case_metadata(case, data)
     steps = _steps_payload(data, current)
     if needs_new_version:
-        version = TMTestCaseVersion(
-            case_id=case.id, version=case.current_version + 1,
-            author=current_api_user().username,
-            title=_text(data, "title", current.title, 255),
-            summary=data.get("summary", current.summary),
-            preconditions=data.get("preconditions", current.preconditions),
-            postconditions=data.get("postconditions", current.postconditions),
-            change_note=note or "API edit")
-        case.current_version += 1
-        db.session.add(version)
-        db.session.flush()
-        if steps is None:
-            steps = [{"action": row.action, "expected": row.expected,
-                      "order": row.order} for row in current.steps]
-        _write_case_steps(version, steps)
+        version = _create_api_case_version(case, current, data, note, steps)
     else:
-        for key in ("title", "summary", "preconditions", "postconditions"):
-            if key in data:
-                setattr(current, key, data[key] if key != "title" else
-                        _text(data, key, "", 255))
-        if steps is not None:
-            for row in list(current.steps):
-                db.session.delete(row)
-            db.session.flush()
-            _write_case_steps(current, steps)
-        version = current
+        version = _update_api_case_version(current, data, steps)
     db.session.commit()
     record_audit(current_api_user().username, "tm.api.case.updated",
                  f"{case.identifier} v{version.version}")
@@ -1006,7 +1082,7 @@ def api_case_update(case_id):
 def api_case_delete(case_id):
     case = case_or_404(case_id)
     project = project_or_404(case.project_id)
-    require_project_write(project, "spec.edit")
+    require_project_write(project, SPEC_EDIT_PERMISSION)
     planned = TMPlanEntry.query.filter_by(case_id=case.id).count()
     executed = TMExecution.query.filter_by(case_id=case.id).count()
     if planned or executed:
@@ -1027,14 +1103,14 @@ def api_case_delete(case_id):
 def req_spec_or_404(project, spec_id):
     row = db.session.get(TMRequirementSpecification, spec_id or "")
     if row is None or row.project_id != project.id:
-        raise APIError(404, "not_found", "requirement specification not found")
+        raise APIError(404, "not_found", REQUIREMENT_SPECIFICATION_NOT_FOUND_MESSAGE)
     return row
 
 
 def req_group_or_404(project, group_id):
     row = db.session.get(TMRequirementGroup, group_id or "")
     if row is None or row.project_id != project.id:
-        raise APIError(404, "not_found", "requirement group not found")
+        raise APIError(404, "not_found", REQUIREMENT_GROUP_NOT_FOUND_MESSAGE)
     return row
 
 
@@ -1062,7 +1138,7 @@ def api_req_specs_list(project_id):
             query = query.filter(TMRequirementSpecification.status ==
                                  TMRequirementSpecificationStatus(request.args["status"]))
         except ValueError:
-            raise APIError(400, "validation", "bad status filter")
+            raise APIError(400, "validation", BAD_STATUS_FILTER_MESSAGE)
     return paginated(query, requirement_specification_json)
 
 
@@ -1071,11 +1147,11 @@ def api_req_specs_list(project_id):
 def api_req_spec_create(project_id):
     project = project_or_404(project_id)
     _requirements_enabled(project)
-    require_project_write(project, "requirements.manage")
+    require_project_write(project, REQUIREMENTS_MANAGE_PERMISSION)
     data = json_body()
     title = _text(data, "title", "", 255)
     if not title:
-        raise APIError(400, "validation", "title is required")
+        raise APIError(400, "validation", TITLE_REQUIRED_MESSAGE)
     row = TMRequirementSpecification(
         project_id=project.id, title=title, scope=_text(data, "scope"),
         type=_enum(TMRequirementSpecificationType,
@@ -1097,7 +1173,7 @@ def api_req_spec_create(project_id):
 def api_req_spec_get(spec_id):
     row = db.session.get(TMRequirementSpecification, spec_id or "")
     if row is None:
-        raise APIError(404, "not_found", "requirement specification not found")
+        raise APIError(404, "not_found", REQUIREMENT_SPECIFICATION_NOT_FOUND_MESSAGE)
     project = project_or_404(row.project_id)
     _requirements_enabled(project)
     return jsonify(requirement_specification_json(row))
@@ -1108,15 +1184,15 @@ def api_req_spec_get(spec_id):
 def api_req_spec_update(spec_id):
     row = db.session.get(TMRequirementSpecification, spec_id or "")
     if row is None:
-        raise APIError(404, "not_found", "requirement specification not found")
+        raise APIError(404, "not_found", REQUIREMENT_SPECIFICATION_NOT_FOUND_MESSAGE)
     project = project_or_404(row.project_id)
     _requirements_enabled(project)
-    require_project_write(project, "requirements.manage")
+    require_project_write(project, REQUIREMENTS_MANAGE_PERMISSION)
     data = json_body()
     if "title" in data:
         title = _text(data, "title", "", 255)
         if not title:
-            raise APIError(400, "validation", "title is required")
+            raise APIError(400, "validation", TITLE_REQUIRED_MESSAGE)
         row.title = title
     if "scope" in data:
         row.scope = _text(data, "scope")
@@ -1138,10 +1214,10 @@ def api_req_spec_update(spec_id):
 def api_req_spec_delete(spec_id):
     row = db.session.get(TMRequirementSpecification, spec_id or "")
     if row is None:
-        raise APIError(404, "not_found", "requirement specification not found")
+        raise APIError(404, "not_found", REQUIREMENT_SPECIFICATION_NOT_FOUND_MESSAGE)
     project = project_or_404(row.project_id)
     _requirements_enabled(project)
-    require_project_write(project, "requirements.manage")
+    require_project_write(project, REQUIREMENTS_MANAGE_PERMISSION)
     if TMRequirementGroup.query.filter_by(specification_id=row.id).count() or \
             TMRequirement.query.filter_by(specification_id=row.id).count():
         raise APIError(409, "conflict", "requirement specification is not empty")
@@ -1171,11 +1247,11 @@ def api_req_groups_list(project_id):
 def api_req_group_create(project_id):
     project = project_or_404(project_id)
     _requirements_enabled(project)
-    require_project_write(project, "requirements.manage")
+    require_project_write(project, REQUIREMENTS_MANAGE_PERMISSION)
     data = json_body()
     name = _text(data, "name", "", 255)
     if not name:
-        raise APIError(400, "validation", "name is required")
+        raise APIError(400, "validation", NAME_REQUIRED_MESSAGE)
     spec = req_spec_or_404(project, data.get("specification_id"))
     parent_id = data.get("parent_id") or None
     if parent_id:
@@ -1197,10 +1273,44 @@ def api_req_group_create(project_id):
 def api_req_group_get(group_id):
     row = db.session.get(TMRequirementGroup, group_id or "")
     if row is None:
-        raise APIError(404, "not_found", "requirement group not found")
+        raise APIError(404, "not_found", REQUIREMENT_GROUP_NOT_FOUND_MESSAGE)
     project = project_or_404(row.project_id)
     _requirements_enabled(project)
     return jsonify(requirement_group_json(row))
+
+
+def _apply_req_group_name(row, data) -> None:
+    if "name" not in data:
+        return
+    name = _text(data, "name", "", 255)
+    if not name:
+        raise APIError(400, "validation", NAME_REQUIRED_MESSAGE)
+    row.name = name
+
+
+def _req_group_parent_cycle(row, parent_id) -> bool:
+    cursor = parent_id
+    while cursor:
+        if cursor == row.id:
+            return True
+        parent = db.session.get(TMRequirementGroup, cursor)
+        cursor = parent.parent_id if parent else None
+    return False
+
+
+def _apply_req_group_relationship(row, project, data) -> None:
+    if "parent_id" not in data and "specification_id" not in data:
+        return
+    spec = req_spec_or_404(project, data.get("specification_id") or row.specification_id)
+    parent_id = data.get("parent_id", row.parent_id) or None
+    if _req_group_parent_cycle(row, parent_id):
+        raise APIError(409, "conflict", "a requirement group cannot be its own descendant")
+    if parent_id:
+        parent = req_group_or_404(project, parent_id)
+        if parent.specification_id != spec.id:
+            raise APIError(400, "validation", "parent group belongs to another specification")
+    row.specification_id = spec.id
+    row.parent_id = parent_id
 
 
 @tm_api_bp.patch("/requirement-groups/<group_id>")
@@ -1208,36 +1318,15 @@ def api_req_group_get(group_id):
 def api_req_group_update(group_id):
     row = db.session.get(TMRequirementGroup, group_id or "")
     if row is None:
-        raise APIError(404, "not_found", "requirement group not found")
+        raise APIError(404, "not_found", REQUIREMENT_GROUP_NOT_FOUND_MESSAGE)
     project = project_or_404(row.project_id)
     _requirements_enabled(project)
-    require_project_write(project, "requirements.manage")
+    require_project_write(project, REQUIREMENTS_MANAGE_PERMISSION)
     data = json_body()
-    if "name" in data:
-        name = _text(data, "name", "", 255)
-        if not name:
-            raise APIError(400, "validation", "name is required")
-        row.name = name
+    _apply_req_group_name(row, data)
     if "order" in data:
         row.order = _int(data, "order")
-    if "parent_id" in data or "specification_id" in data:
-        spec = req_spec_or_404(project, data.get("specification_id") or row.specification_id)
-        parent_id = data.get("parent_id", row.parent_id) or None
-        cursor, cycle = parent_id, False
-        while cursor:
-            if cursor == row.id:
-                cycle = True
-                break
-            parent = db.session.get(TMRequirementGroup, cursor)
-            cursor = parent.parent_id if parent else None
-        if cycle:
-            raise APIError(409, "conflict", "a requirement group cannot be its own descendant")
-        if parent_id:
-            parent = req_group_or_404(project, parent_id)
-            if parent.specification_id != spec.id:
-                raise APIError(400, "validation", "parent group belongs to another specification")
-        row.specification_id = spec.id
-        row.parent_id = parent_id
+    _apply_req_group_relationship(row, project, data)
     db.session.commit()
     record_audit(current_api_user().username, "tm.api.requirement_group.updated",
                  f"{project.code}: {row.name}")
@@ -1249,10 +1338,10 @@ def api_req_group_update(group_id):
 def api_req_group_delete(group_id):
     row = db.session.get(TMRequirementGroup, group_id or "")
     if row is None:
-        raise APIError(404, "not_found", "requirement group not found")
+        raise APIError(404, "not_found", REQUIREMENT_GROUP_NOT_FOUND_MESSAGE)
     project = project_or_404(row.project_id)
     _requirements_enabled(project)
-    require_project_write(project, "requirements.manage")
+    require_project_write(project, REQUIREMENTS_MANAGE_PERMISSION)
     if TMRequirementGroup.query.filter_by(parent_id=row.id).count() or \
             TMRequirement.query.filter_by(group_id=row.id).count():
         raise APIError(409, "conflict", "requirement group is not empty")
@@ -1278,7 +1367,7 @@ def api_requirements_list(project_id):
         try:
             query = query.filter(TMRequirement.status == TMRequirementStatus(request.args["status"]))
         except ValueError:
-            raise APIError(400, "validation", "bad status filter")
+            raise APIError(400, "validation", BAD_STATUS_FILTER_MESSAGE)
     if request.args.get("identifier"):
         query = query.filter(TMRequirement.identifier == request.args["identifier"])
     q = (request.args.get("q") or "").strip()
@@ -1313,11 +1402,11 @@ def _validate_req_location(project, data, existing=None):
 def api_requirement_create(project_id):
     project = project_or_404(project_id)
     _requirements_enabled(project)
-    require_project_write(project, "requirements.manage")
+    require_project_write(project, REQUIREMENTS_MANAGE_PERMISSION)
     data = json_body()
     title = _text(data, "title", "", 255)
     if not title:
-        raise APIError(400, "validation", "title is required")
+        raise APIError(400, "validation", TITLE_REQUIRED_MESSAGE)
     spec_id, group_id = _validate_req_location(project, data)
     row = TMRequirement(
         project_id=project.id, specification_id=spec_id, group_id=group_id,
@@ -1355,7 +1444,7 @@ def api_requirement_update(req_id):
     row = requirement_or_404(req_id)
     project = project_or_404(row.project_id)
     _requirements_enabled(project)
-    require_project_write(project, "requirements.manage")
+    require_project_write(project, REQUIREMENTS_MANAGE_PERMISSION)
     data = json_body()
     version = row.version_row()
     if version is None:
@@ -1374,7 +1463,7 @@ def api_requirement_update(req_id):
         row.order = _int(data, "order")
     title = _text(data, "title", version.title, 255)
     if not title:
-        raise APIError(400, "validation", "title is required")
+        raise APIError(400, "validation", TITLE_REQUIRED_MESSAGE)
     description = data.get("description", version.description)
     has_links = TMReqCaseLink.query.filter_by(requirement_id=row.id).count() > 0
     in_place = previous_status == TMRequirementStatus.DRAFT and \
@@ -1405,7 +1494,7 @@ def api_requirement_delete(req_id):
     row = requirement_or_404(req_id)
     project = project_or_404(row.project_id)
     _requirements_enabled(project)
-    require_project_write(project, "requirements.manage")
+    require_project_write(project, REQUIREMENTS_MANAGE_PERMISSION)
     if TMReqCaseLink.query.filter_by(requirement_id=row.id).count():
         raise APIError(409, "conflict",
                        "covered requirements cannot be hard-deleted; set status obsolete")
@@ -1464,11 +1553,11 @@ def api_plans_list(project_id):
 @tm_api_required
 def api_plan_create(project_id):
     project = project_or_404(project_id)
-    require_project_write(project, "plans.edit")
+    require_project_write(project, PLANS_EDIT_PERMISSION)
     data = json_body()
     name = _text(data, "name", "", 255)
     if not name:
-        raise APIError(400, "validation", "name is required")
+        raise APIError(400, "validation", NAME_REQUIRED_MESSAGE)
     for field in ("planned_start", "planned_end"):
         if data.get(field):
             _date(data[field], field)
@@ -1496,11 +1585,72 @@ def api_plan_create(project_id):
 def api_plan_get(plan_id):
     plan = db.session.get(TMPlan, plan_id or "")
     if plan is None:
-        raise APIError(404, "not_found", "plan not found")
+        raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     project_or_404(plan.project_id)
     if not plan_visible_to(current_api_user(), plan):
-        raise APIError(404, "not_found", "plan not found")
+        raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     return jsonify(plan_json(plan, detail=True))
+
+
+def _validate_plan_update_access(project, plan, data) -> None:
+    if project.is_readonly:
+        raise APIError(409, "read_only_project",
+                       CLOSED_ARCHIVED_READ_ONLY_MESSAGE)
+    if not plan.is_readonly:
+        require_plan_write(project, plan, PLANS_EDIT_PERMISSION)
+        return
+    # PLAN-06 reopen transitions remain possible on a read-only plan;
+    # all other fields stay locked.
+    if set(data.keys()) != {"status"}:
+        raise APIError(409, "read_only_plan",
+                       "completed and archived plans are read-only except reopening")
+    if not can_in_plan(current_api_user(), project, plan, PLANS_EDIT_PERMISSION):
+        raise APIError(403, "permission",
+                       "the token owner does not have the required plan permission")
+
+
+def _apply_plan_name(plan, data) -> None:
+    if "name" not in data:
+        return
+    name = _text(data, "name", "", 255)
+    if not name:
+        raise APIError(400, "validation", NAME_REQUIRED_MESSAGE)
+    plan.name = name
+
+
+def _apply_plan_status(plan, data) -> None:
+    if "status" not in data:
+        return
+    desired = _enum(TMPlanStatus, data["status"], "status")
+    allowed = {
+        (TMPlanStatus.DRAFT, TMPlanStatus.ACTIVE),
+        (TMPlanStatus.ACTIVE, TMPlanStatus.COMPLETED),
+        (TMPlanStatus.COMPLETED, TMPlanStatus.ARCHIVED),
+        (TMPlanStatus.COMPLETED, TMPlanStatus.ACTIVE),
+        (TMPlanStatus.ARCHIVED, TMPlanStatus.ACTIVE),
+    }
+    if desired != plan.status and (plan.status, desired) not in allowed:
+        raise APIError(409, "conflict",
+                       f"cannot change a {plan.status.value} plan directly to {desired.value}")
+    plan.status = desired
+
+
+def _apply_plan_schedule(plan, data) -> None:
+    for field in ("planned_start", "planned_end"):
+        if field in data:
+            if data[field]:
+                _date(data[field], field)
+            setattr(plan, field, (data[field] or "")[:10])
+
+
+def _replace_plan_platforms(project, plan, data) -> None:
+    if "platform_ids" not in data:
+        return
+    for row in TMPlanPlatform.query.filter_by(plan_id=plan.id).all():
+        db.session.delete(row)
+    db.session.flush()
+    for platform in _platforms_for_project(project, data.get("platform_ids")):
+        db.session.add(TMPlanPlatform(plan_id=plan.id, platform_id=platform.id))
 
 
 @tm_api_bp.patch("/plans/<plan_id>")
@@ -1508,58 +1658,20 @@ def api_plan_get(plan_id):
 def api_plan_update(plan_id):
     plan = db.session.get(TMPlan, plan_id or "")
     if plan is None:
-        raise APIError(404, "not_found", "plan not found")
+        raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     project = project_or_404(plan.project_id)
     if not plan_visible_to(current_api_user(), plan):
-        raise APIError(404, "not_found", "plan not found")
+        raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     data = json_body()
-    if project.is_readonly:
-        raise APIError(409, "read_only_project",
-                       "closed and archived projects are read-only")
-    if plan.is_readonly:
-        # PLAN-06 reopen transitions remain possible on a read-only plan;
-        # all other fields stay locked.
-        if set(data.keys()) != {"status"}:
-            raise APIError(409, "read_only_plan",
-                           "completed and archived plans are read-only except reopening")
-        if not can_in_plan(current_api_user(), project, plan, "plans.edit"):
-            raise APIError(403, "permission",
-                           "the token owner does not have the required plan permission")
-    else:
-        require_plan_write(project, plan, "plans.edit")
-    if "name" in data:
-        name = _text(data, "name", "", 255)
-        if not name:
-            raise APIError(400, "validation", "name is required")
-        plan.name = name
+    _validate_plan_update_access(project, plan, data)
+    _apply_plan_name(plan, data)
     if "description" in data:
         plan.description = _text(data, "description")
-    if "status" in data:
-        desired = _enum(TMPlanStatus, data["status"], "status")
-        allowed = {
-            (TMPlanStatus.DRAFT, TMPlanStatus.ACTIVE),
-            (TMPlanStatus.ACTIVE, TMPlanStatus.COMPLETED),
-            (TMPlanStatus.COMPLETED, TMPlanStatus.ARCHIVED),
-            (TMPlanStatus.COMPLETED, TMPlanStatus.ACTIVE),
-            (TMPlanStatus.ARCHIVED, TMPlanStatus.ACTIVE),
-        }
-        if desired != plan.status and (plan.status, desired) not in allowed:
-            raise APIError(409, "conflict",
-                           f"cannot change a {plan.status.value} plan directly to {desired.value}")
-        plan.status = desired
-    for field in ("planned_start", "planned_end"):
-        if field in data:
-            if data[field]:
-                _date(data[field], field)
-            setattr(plan, field, (data[field] or "")[:10])
+    _apply_plan_status(plan, data)
+    _apply_plan_schedule(plan, data)
     if "owner" in data:
         plan.owner = _text(data, "owner", "", 64)
-    if "platform_ids" in data:
-        for row in TMPlanPlatform.query.filter_by(plan_id=plan.id).all():
-            db.session.delete(row)
-        db.session.flush()
-        for platform in _platforms_for_project(project, data.get("platform_ids")):
-            db.session.add(TMPlanPlatform(plan_id=plan.id, platform_id=platform.id))
+    _replace_plan_platforms(project, plan, data)
     db.session.commit()
     record_audit(current_api_user().username, "tm.api.plan.updated", plan.identifier)
     return jsonify(plan_json(plan, detail=True))
@@ -1570,9 +1682,9 @@ def api_plan_update(plan_id):
 def api_plan_delete(plan_id):
     plan = db.session.get(TMPlan, plan_id or "")
     if plan is None:
-        raise APIError(404, "not_found", "plan not found")
+        raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     project = project_or_404(plan.project_id)
-    require_plan_write(project, plan, "plans.edit")
+    require_plan_write(project, plan, PLANS_EDIT_PERMISSION)
     if TMExecution.query.filter_by(plan_id=plan.id).count():
         raise APIError(409, "conflict", "plans with execution history cannot be hard-deleted")
     identifier = plan.identifier
@@ -1587,11 +1699,11 @@ def api_plan_delete(plan_id):
 def api_plan_entry_create(plan_id):
     plan = db.session.get(TMPlan, plan_id or "")
     if plan is None:
-        raise APIError(404, "not_found", "plan not found")
+        raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     project = project_or_404(plan.project_id)
     if not plan_visible_to(current_api_user(), plan):
-        raise APIError(404, "not_found", "plan not found")
-    require_plan_write(project, plan, "plans.edit")
+        raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
+    require_plan_write(project, plan, PLANS_EDIT_PERMISSION)
     if plan.is_readonly:
         raise APIError(409, "read_only_plan", "completed and archived plans are read-only")
     data = json_body()
@@ -1631,7 +1743,7 @@ def api_plan_entry_delete(entry_id):
     project = project_or_404(plan.project_id)
     if not plan_visible_to(current_api_user(), plan):
         raise APIError(404, "not_found", "plan entry not found")
-    require_plan_write(project, plan, "plans.edit")
+    require_plan_write(project, plan, PLANS_EDIT_PERMISSION)
     has_results = TMExecution.query.filter_by(plan_id=plan.id, case_id=row.case_id).count() > 0
     detach = request.args.get("detach") == "1"
     if has_results and not detach:
@@ -1650,7 +1762,7 @@ def api_plan_entry_delete(entry_id):
 def build_or_404(plan, build_id):
     row = db.session.get(TMBuild, build_id or "")
     if row is None or row.plan_id != plan.id:
-        raise APIError(404, "not_found", "build not found")
+        raise APIError(404, "not_found", BUILD_NOT_FOUND_MESSAGE)
     return row
 
 
@@ -1659,10 +1771,10 @@ def build_or_404(plan, build_id):
 def api_builds_list(plan_id):
     plan = db.session.get(TMPlan, plan_id or "")
     if plan is None:
-        raise APIError(404, "not_found", "plan not found")
+        raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     project_or_404(plan.project_id)
     if not plan_visible_to(current_api_user(), plan):
-        raise APIError(404, "not_found", "plan not found")
+        raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     query = TMBuild.query.filter_by(plan_id=plan.id).order_by(TMBuild.created_at)
     if request.args.get("state"):
         try:
@@ -1679,13 +1791,13 @@ def api_builds_list(plan_id):
 def api_build_create(plan_id):
     plan = db.session.get(TMPlan, plan_id or "")
     if plan is None:
-        raise APIError(404, "not_found", "plan not found")
+        raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     project = project_or_404(plan.project_id)
-    require_plan_write(project, plan, "plans.edit")
+    require_plan_write(project, plan, PLANS_EDIT_PERMISSION)
     data = json_body()
     name = _text(data, "name", "", 255)
     if not name:
-        raise APIError(400, "validation", "name is required")
+        raise APIError(400, "validation", NAME_REQUIRED_MESSAGE)
     if TMBuild.query.filter_by(plan_id=plan.id, name=name).first():
         raise APIError(409, "conflict", "build name already exists in this plan")
     if data.get("release_date"):
@@ -1710,12 +1822,35 @@ def api_build_create(plan_id):
 def api_build_get(build_id):
     row = db.session.get(TMBuild, build_id or "")
     if row is None:
-        raise APIError(404, "not_found", "build not found")
+        raise APIError(404, "not_found", BUILD_NOT_FOUND_MESSAGE)
     plan = db.session.get(TMPlan, row.plan_id)
     project_or_404(plan.project_id)
     if not plan_visible_to(current_api_user(), plan):
-        raise APIError(404, "not_found", "build not found")
+        raise APIError(404, "not_found", BUILD_NOT_FOUND_MESSAGE)
     return jsonify(build_json(row))
+
+
+def _apply_build_name(plan, row, data) -> None:
+    if "name" not in data:
+        return
+    name = _text(data, "name", "", 255)
+    if not name:
+        raise APIError(400, "validation", NAME_REQUIRED_MESSAGE)
+    clash = TMBuild.query.filter(TMBuild.plan_id == plan.id,
+                                 TMBuild.name == name,
+                                 TMBuild.id != row.id).first()
+    if clash:
+        raise APIError(409, "conflict", "build name already exists in this plan")
+    row.name = name
+
+
+def _apply_build_text_fields(row, data) -> None:
+    for key in ("description", "product_version", "release_date"):
+        if key in data:
+            if key == "release_date" and data[key]:
+                _date(data[key], key)
+            setattr(row, key, _text(data, key, getattr(row, key),
+                                    128 if key == "product_version" else None))
 
 
 @tm_api_bp.patch("/builds/<build_id>")
@@ -1723,27 +1858,13 @@ def api_build_get(build_id):
 def api_build_update(build_id):
     row = db.session.get(TMBuild, build_id or "")
     if row is None:
-        raise APIError(404, "not_found", "build not found")
+        raise APIError(404, "not_found", BUILD_NOT_FOUND_MESSAGE)
     plan = db.session.get(TMPlan, row.plan_id)
     project = project_or_404(plan.project_id)
-    require_plan_write(project, plan, "plans.edit")
+    require_plan_write(project, plan, PLANS_EDIT_PERMISSION)
     data = json_body()
-    if "name" in data:
-        name = _text(data, "name", "", 255)
-        if not name:
-            raise APIError(400, "validation", "name is required")
-        clash = TMBuild.query.filter(TMBuild.plan_id == plan.id,
-                                     TMBuild.name == name,
-                                     TMBuild.id != row.id).first()
-        if clash:
-            raise APIError(409, "conflict", "build name already exists in this plan")
-        row.name = name
-    for key in ("description", "product_version", "release_date"):
-        if key in data:
-            if key == "release_date" and data[key]:
-                _date(data[key], key)
-            setattr(row, key, _text(data, key, getattr(row, key),
-                                    128 if key == "product_version" else None))
+    _apply_build_name(plan, row, data)
+    _apply_build_text_fields(row, data)
     if "state" in data:
         row.state = _enum(TMBuildState, data["state"], "state")
     for key in ("carry_forward", "active"):
@@ -1760,10 +1881,10 @@ def api_build_update(build_id):
 def api_build_delete(build_id):
     row = db.session.get(TMBuild, build_id or "")
     if row is None:
-        raise APIError(404, "not_found", "build not found")
+        raise APIError(404, "not_found", BUILD_NOT_FOUND_MESSAGE)
     plan = db.session.get(TMPlan, row.plan_id)
     project = project_or_404(plan.project_id)
-    require_plan_write(project, plan, "plans.edit")
+    require_plan_write(project, plan, PLANS_EDIT_PERMISSION)
     if TMExecution.query.filter_by(build_id=row.id).count():
         raise APIError(409, "conflict", "builds with execution history cannot be deleted")
     db.session.delete(row)
@@ -1793,20 +1914,20 @@ def _parse_instant(value, field="executed_at"):
 def execution_or_404(execution_id):
     row = db.session.get(TMExecution, execution_id or "")
     if row is None:
-        raise APIError(404, "not_found", "execution not found")
+        raise APIError(404, "not_found", EXECUTION_NOT_FOUND_MESSAGE)
     plan = db.session.get(TMPlan, row.plan_id)
     if plan is None:
-        raise APIError(404, "not_found", "execution not found")
+        raise APIError(404, "not_found", EXECUTION_NOT_FOUND_MESSAGE)
     project_or_404(plan.project_id)
     if not plan_visible_to(current_api_user(), plan):
-        raise APIError(404, "not_found", "execution not found")
+        raise APIError(404, "not_found", EXECUTION_NOT_FOUND_MESSAGE)
     project = db.session.get(TMProject, plan.project_id)
     entry = TMPlanEntry.query.filter_by(plan_id=plan.id,
                                         case_id=row.case_id).first()
     if project is not None and not assigned_entry_visible(
             current_api_user(), project, plan, entry, row.build_id,
             row.platform_id):
-        raise APIError(404, "not_found", "execution not found")
+        raise APIError(404, "not_found", EXECUTION_NOT_FOUND_MESSAGE)
     return row, plan
 
 
@@ -1814,6 +1935,18 @@ def execution_or_404(execution_id):
 @tm_api_required
 def api_executions_list(project_id):
     project = project_or_404(project_id)
+    query = _api_execution_query(project)
+    visible = _visible_api_executions(project, query.all())
+    page, per_page = pagination_args()
+    total = len(visible)
+    rows = visible[(page - 1) * per_page:page * per_page]
+    return jsonify(items=[execution_json(row) for row in rows],
+                   pagination={"page": page, "per_page": per_page,
+                               "total": total,
+                               "pages": (total + per_page - 1) // per_page if total else 0})
+
+
+def _api_execution_query(project):
     query = TMExecution.query.join(TMPlan, TMExecution.plan_id == TMPlan.id).filter(
         TMPlan.project_id == project.id)
     visible_plan_ids = [p.id for p in TMPlan.query.filter_by(project_id=project.id).all()
@@ -1829,14 +1962,16 @@ def api_executions_list(project_id):
         try:
             query = query.filter(TMExecution.status == TMResultStatus(request.args["status"]))
         except ValueError:
-            raise APIError(400, "validation", "bad status filter")
+            raise APIError(400, "validation", BAD_STATUS_FILTER_MESSAGE)
     if request.args.get("origin"):
         try:
             query = query.filter(TMExecution.origin == TMResultOrigin(request.args["origin"]))
         except ValueError:
             raise APIError(400, "validation", "bad origin filter")
-    query = query.order_by(TMExecution.executed_at.desc(), TMExecution.id.desc())
-    candidates = query.all()
+    return query.order_by(TMExecution.executed_at.desc(), TMExecution.id.desc())
+
+
+def _visible_api_executions(project, candidates):
     visible = []
     entry_cache = {}
     for row in candidates:
@@ -1849,13 +1984,7 @@ def api_executions_list(project_id):
                 current_api_user(), project, plan, entry_cache[key],
                 row.build_id, row.platform_id):
             visible.append(row)
-    page, per_page = pagination_args()
-    total = len(visible)
-    rows = visible[(page - 1) * per_page:page * per_page]
-    return jsonify(items=[execution_json(row) for row in rows],
-                   pagination={"page": page, "per_page": per_page,
-                               "total": total,
-                               "pages": (total + per_page - 1) // per_page if total else 0})
+    return visible
 
 
 @tm_api_bp.get("/executions/<execution_id>")
@@ -1877,16 +2006,44 @@ def api_execution_create(plan_id):
     immutable execution row; effective-result calculation remains the
     module's latest/precedence logic rather than an API-side overwrite.
     """
+    plan, project = _execution_create_context(plan_id)
+    data = json_body()
+    case, build, entry = _execution_create_subject(project, plan, data)
+    status = _enum(TMResultStatus, data.get("status"), "status")
+    origin = _enum(TMResultOrigin, data.get("origin", "manual"), "origin")
+    platform_id = _execution_platform_id(project, plan, entry, build, data)
+    inventory_id = _execution_inventory_id(project, data)
+    duration = _execution_duration(data)
+    row = TMExecution(
+        plan_id=plan.id, case_id=case.id, build_id=build.id,
+        platform_id=platform_id, inventory_item_id=inventory_id,
+        case_version_id=entry.pinned_version_id, status=status,
+        origin=origin, executor=current_api_user().username,
+        executed_at=_parse_instant(data.get("executed_at")) or utcnow_naive(),
+        duration_seconds=duration, notes=_text(data, "notes"))
+    db.session.add(row)
+    db.session.flush()
+    _write_api_execution_steps(row, data.get("steps") or [])
+    db.session.commit()
+    record_audit(current_api_user().username, "tm.api.execution.recorded",
+                 f"{plan.identifier}: {status.value} ({origin.value})")
+    return jsonify(execution_json(row, detail=True)), 201
+
+
+def _execution_create_context(plan_id):
     plan = db.session.get(TMPlan, plan_id or "")
     if plan is None:
-        raise APIError(404, "not_found", "plan not found")
+        raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     project = project_or_404(plan.project_id)
     if not plan_visible_to(current_api_user(), plan):
-        raise APIError(404, "not_found", "plan not found")
+        raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     if plan.is_readonly:
         raise APIError(409, "read_only_plan", "completed and archived plans are read-only")
     require_plan_write(project, plan, "execute")
-    data = json_body()
+    return plan, project
+
+
+def _execution_create_subject(project, plan, data):
     case = case_or_404(data.get("case_id"), project)
     build = build_or_404(plan, data.get("build_id"))
     if build.state != TMBuildState.OPEN:
@@ -1894,8 +2051,10 @@ def api_execution_create(plan_id):
     entry = TMPlanEntry.query.filter_by(plan_id=plan.id, case_id=case.id).first()
     if entry is None or entry.detached:
         raise APIError(404, "not_found", "case is not an active entry in this plan")
-    status = _enum(TMResultStatus, data.get("status"), "status")
-    origin = _enum(TMResultOrigin, data.get("origin", "manual"), "origin")
+    return case, build, entry
+
+
+def _execution_platform_id(project, plan, entry, build, data):
     platform_id = data.get("platform_id") or None
     if platform_id and not project.opt_platforms:
         raise APIError(400, "validation", "platforms are disabled for this project")
@@ -1904,31 +2063,35 @@ def api_execution_create(plan_id):
     if not assigned_entry_visible(current_api_user(), project, plan, entry,
                                   build.id, platform_id):
         raise APIError(404, "not_found", "case is not an assigned entry in this plan")
+    return platform_id
+
+
+def _execution_inventory_id(project, data):
     inventory_id = data.get("inventory_item_id") or None
-    if inventory_id:
-        item = db.session.get(TMInventoryItem, inventory_id)
-        if not project.opt_inventory or item is None or item.project_id != project.id:
-            raise APIError(400, "validation", "inventory_item_id is not available in this project")
-        if not item.active:
-            raise APIError(400, "validation", "inactive inventory items cannot run new executions")
+    if not inventory_id:
+        return None
+    item = db.session.get(TMInventoryItem, inventory_id)
+    if not project.opt_inventory or item is None or item.project_id != project.id:
+        raise APIError(400, "validation", "inventory_item_id is not available in this project")
+    if not item.active:
+        raise APIError(400, "validation", "inactive inventory items cannot run new executions")
+    return inventory_id
+
+
+def _execution_duration(data):
     duration = data.get("duration_seconds")
-    if duration is not None:
-        try:
-            duration = int(duration)
-            if duration < 0:
-                raise ValueError
-        except (TypeError, ValueError):
-            raise APIError(400, "validation", "duration_seconds must be a non-negative integer")
-    row = TMExecution(
-        plan_id=plan.id, case_id=case.id, build_id=build.id,
-        platform_id=platform_id, inventory_item_id=inventory_id,
-        case_version_id=entry.pinned_version_id, status=status,
-        origin=origin, executor=current_api_user().username,
-        executed_at=_parse_instant(data.get("executed_at")) or datetime.utcnow(),
-        duration_seconds=duration, notes=_text(data, "notes"))
-    db.session.add(row)
-    db.session.flush()
-    steps = data.get("steps") or []
+    if duration is None:
+        return None
+    try:
+        duration = int(duration)
+        if duration < 0:
+            raise ValueError
+    except (TypeError, ValueError):
+        raise APIError(400, "validation", "duration_seconds must be a non-negative integer")
+    return duration
+
+
+def _write_api_execution_steps(row, steps) -> None:
     if not isinstance(steps, list):
         raise APIError(400, "validation", "steps must be a list")
     for index, item in enumerate(steps):
@@ -1948,10 +2111,6 @@ def api_execution_create(plan_id):
         db.session.add(TMExecutionStep(
             execution_id=row.id, position=position, status=parsed_status,
             actual=str(item.get("actual") or "")[:2000]))
-    db.session.commit()
-    record_audit(current_api_user().username, "tm.api.execution.recorded",
-                 f"{plan.identifier}: {status.value} ({origin.value})")
-    return jsonify(execution_json(row, detail=True)), 201
 
 
 @tm_api_bp.patch("/executions/<execution_id>")
@@ -1966,7 +2125,7 @@ def api_execution_correct(execution_id):
     project = project_or_404(plan.project_id)
     if project.is_readonly:
         raise APIError(409, "read_only_project",
-                       "closed and archived projects are read-only")
+                       CLOSED_ARCHIVED_READ_ONLY_MESSAGE)
     data = json_body()
     rows = executions_for(plan.id, row.case_id, row.build_id, row.platform_id)
     if not rows or rows[0].id != row.id:
@@ -2002,12 +2161,12 @@ def api_execution_delete(execution_id):
     project = project_or_404(plan.project_id)
     if project.is_readonly:
         raise APIError(409, "read_only_project",
-                       "closed and archived projects are read-only")
+                       CLOSED_ARCHIVED_READ_ONLY_MESSAGE)
     if not can_in_plan(current_api_user(), project, plan, "results.delete"):
         raise APIError(403, "permission", "only administrators can delete results")
     TMIssueLink.query.filter_by(execution_id=row.id).delete(
         synchronize_session=False)
-    for step in list(row.step_results):
+    for step in row.step_results[:]:
         db.session.delete(step)
     db.session.delete(row)
     db.session.commit()
@@ -2019,33 +2178,31 @@ def api_execution_delete(execution_id):
 # ---------- reports ----------
 
 
-def json_safe(value, depth=0):
-    """Convert report data into deterministic JSON without following ORM
-    relationships. Report payloads intentionally retain the same keys as the
-    server-side computation, but object leaves become compact object refs."""
-    if depth > 5:
-        return None
+def _json_safe_scalar(value):
+    """Convert scalar JSON leaves; return ``(handled, converted)``."""
     if value is None or isinstance(value, (str, int, float, bool)):
-        return value
+        return True, value
     if isinstance(value, datetime):
-        return iso(value)
+        return True, iso(value)
     if hasattr(value, "isoformat") and value.__class__.__name__ == "date":
-        return value.isoformat()
+        return True, value.isoformat()
     if isinstance(value, Enum):
-        return value.value
-    if isinstance(value, dict):
-        return {str(key): json_safe(item, depth + 1)
-                for key, item in value.items()}
-    if isinstance(value, (list, tuple, set)):
-        return [json_safe(item, depth + 1) for item in value]
-    if isinstance(value, TMIssueLink):
-        return {
-            "id": value.id, "connection_id": value.connection_id,
-            "execution_id": value.execution_id, "case_id": value.case_id,
-            "external_id": value.external_id, "summary": value.summary,
-            "status": value.status, "url": value.url,
-            "sync_state": value.sync_state,
-        }
+        return True, value.value
+    return False, None
+
+
+def _json_safe_issue_link(value):
+    return {
+        "id": value.id, "connection_id": value.connection_id,
+        "execution_id": value.execution_id, "case_id": value.case_id,
+        "external_id": value.external_id, "summary": value.summary,
+        "status": value.status, "url": value.url,
+        "sync_state": value.sync_state,
+    }
+
+
+def _json_safe_compact_object(value):
+    """Extract stable scalar identifying attributes from an object leaf."""
     compact = {}
     for attr in ("id", "identifier", "name", "title", "username", "code",
                  "status", "state", "type", "version"):
@@ -2058,6 +2215,26 @@ def json_safe(value, depth=0):
                 compact[attr] = item
         elif hasattr(item, "value"):
             compact[attr] = item.value
+    return compact
+
+
+def json_safe(value, depth=0):
+    """Convert report data into deterministic JSON without following ORM
+    relationships. Report payloads intentionally retain the same keys as the
+    server-side computation, but object leaves become compact object refs."""
+    if depth > 5:
+        return None
+    handled, converted = _json_safe_scalar(value)
+    if handled:
+        return converted
+    if isinstance(value, dict):
+        return {str(key): json_safe(item, depth + 1)
+                for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [json_safe(item, depth + 1) for item in value]
+    if isinstance(value, TMIssueLink):
+        return _json_safe_issue_link(value)
+    compact = _json_safe_compact_object(value)
     if compact:
         return compact
     return str(value)
@@ -2069,9 +2246,9 @@ def api_reports_list(project_id, plan_id):
     project = project_or_404(project_id)
     plan = db.session.get(TMPlan, plan_id or "")
     if plan is None or plan.project_id != project.id:
-        raise APIError(404, "not_found", "plan not found")
+        raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     if not plan_visible_to(current_api_user(), plan):
-        raise APIError(404, "not_found", "plan not found")
+        raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     from .report_routes import available_reports
     return jsonify(items=[{"kind": key, "name": label} for key, label in
                           sorted(available_reports(project).items())])
@@ -2089,9 +2266,9 @@ def api_report_get(project_id, plan_id, kind):
     project = project_or_404(project_id)
     plan = db.session.get(TMPlan, plan_id or "")
     if plan is None or plan.project_id != project.id:
-        raise APIError(404, "not_found", "plan not found")
+        raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     if not plan_visible_to(current_api_user(), plan):
-        raise APIError(404, "not_found", "plan not found")
+        raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     from .report_routes import REPORTS, available_reports, compute_report
     if kind not in REPORTS:
         raise APIError(400, "validation", "unknown report kind")
@@ -2153,12 +2330,26 @@ def copy_plan_json(plan, depth=0):
         "errors": list(plan.get("errors") or []),
         "counts": json_safe(plan.get("counts") or {}),
     }
+    _copy_plan_scalar_fields(plan, out)
+    _copy_plan_item_lists(plan, out)
+    if isinstance(plan.get("plan_item"), dict):
+        out["plan_item"] = _copy_item_json(plan["plan_item"])
+    if depth < 2 and isinstance(plan.get("case_plan"), dict):
+        out["case_plan"] = copy_plan_json(plan["case_plan"], depth + 1)
+    out["valid"] = not out["errors"]
+    return out
+
+
+def _copy_plan_scalar_fields(plan, out) -> None:
     if "object_count" in plan:
         out["object_count"] = plan["object_count"]
     if plan.get("content_mode"):
         out["content_mode"] = plan["content_mode"]
     if plan.get("source_plan") is not None:
         out["source_plan"] = json_safe(plan["source_plan"])
+
+
+def _copy_plan_item_lists(plan, out) -> None:
     item_keys = ("suite_items", "case_items", "specification_items",
                  "group_items", "requirement_items", "relation_items",
                  "coverage_items", "platform_items", "milestone_items",
@@ -2169,12 +2360,6 @@ def copy_plan_json(plan, depth=0):
             out[key] = [_copy_item_json(item) if isinstance(item, dict)
                         else json_safe(item)
                         for item in (plan.get(key) or [])]
-    if isinstance(plan.get("plan_item"), dict):
-        out["plan_item"] = _copy_item_json(plan["plan_item"])
-    if depth < 2 and isinstance(plan.get("case_plan"), dict):
-        out["case_plan"] = copy_plan_json(plan["case_plan"], depth + 1)
-    out["valid"] = not out["errors"]
-    return out
 
 
 def copy_run_json(run, detail=False):
@@ -2265,27 +2450,8 @@ def api_copy(project_id):
     options = data.get("options") or {}
     if not isinstance(options, dict):
         raise APIError(400, "validation", "options must be an object")
-    target_id = str(options.get("target_project_id") or
-                    data.get("target_project_id") or source.id)
-    target = db.session.get(TMProject, target_id)
-    if target is None or not can_view_project(current_api_user(), target):
-        raise APIError(404, "not_found", "target project not found")
-    if target.status != TMProjectStatus.ACTIVE:
-        raise APIError(409, "read_only_project",
-                       "the target project must be Active")
-    capability = {"specification": "spec.edit",
-                  "requirements": "requirements.manage",
-                  "plan": "plans.edit"}.get(kind)
-    if capability is None:
-        raise APIError(400, "validation",
-                       "kind must be specification, requirements or plan")
-    if not can(current_api_user(), target, capability):
-        raise APIError(403, "permission",
-                       "the token owner cannot create copied content in the target project")
-    if kind == "requirements" and options.get("copy_covering_cases") and \
-            not can(current_api_user(), target, "spec.edit"):
-        raise APIError(403, "permission",
-                       "copying covering cases requires specification edit rights in the target")
+    target = _api_copy_target(source, data, options)
+    _validate_api_copy_access(target, kind, options)
     options = dict(options)
     options["target_project_id"] = target.id
     user = current_api_user()
@@ -2318,6 +2484,34 @@ def api_copy(project_id):
     record_audit(user.username, "tm.api.copy.executed",
                  f"{kind}: {source.code} -> {target.code}")
     return jsonify(dry_run=False, queued=False, copy_run=copy_run_json(run)), 201
+
+
+def _api_copy_target(source, data, options):
+    target_id = str(options.get("target_project_id") or
+                    data.get("target_project_id") or source.id)
+    target = db.session.get(TMProject, target_id)
+    if target is None or not can_view_project(current_api_user(), target):
+        raise APIError(404, "not_found", "target project not found")
+    if target.status != TMProjectStatus.ACTIVE:
+        raise APIError(409, "read_only_project",
+                       "the target project must be Active")
+    return target
+
+
+def _validate_api_copy_access(target, kind, options) -> None:
+    capability = {"specification": SPEC_EDIT_PERMISSION,
+                  "requirements": REQUIREMENTS_MANAGE_PERMISSION,
+                  "plan": PLANS_EDIT_PERMISSION}.get(kind)
+    if capability is None:
+        raise APIError(400, "validation",
+                       "kind must be specification, requirements or plan")
+    if not can(current_api_user(), target, capability):
+        raise APIError(403, "permission",
+                       "the token owner cannot create copied content in the target project")
+    if kind == "requirements" and options.get("copy_covering_cases") and \
+            not can(current_api_user(), target, SPEC_EDIT_PERMISSION):
+        raise APIError(403, "permission",
+                       "copying covering cases requires specification edit rights in the target")
 
 
 def _can_view_api_copy_run(user, run):
@@ -2399,8 +2593,8 @@ def api_copy_run_cancel(run_id):
 
 def _openapi_path(rule):
     path = rule.rule
-    if path.startswith("/tm/api/v1"):
-        path = path[len("/tm/api/v1"):] or "/"
+    if path.startswith(API_V1_PREFIX):
+        path = path[len(API_V1_PREFIX):] or "/"
     for arg in sorted(rule.arguments):
         path = path.replace(f"<{arg}>", "{" + arg + "}")
     return path
@@ -2410,56 +2604,7 @@ def openapi_document():
     """Generate the OpenAPI skeleton from the registered Flask routes so it
     cannot silently drift from the implemented surface. Shared error, auth,
     pagination and result-intake semantics are documented explicitly."""
-    paths = {}
-    for rule in sorted(current_app.url_map.iter_rules(),
-                       key=lambda row: row.rule):
-        if not rule.endpoint.startswith("tm_api.") or \
-                rule.endpoint.endswith("api_openapi"):
-            continue
-        path = _openapi_path(rule)
-        entry = paths.setdefault(path, {})
-        path_params = [{
-            "name": arg, "in": "path", "required": True,
-            "schema": {"type": "string"},
-        } for arg in sorted(rule.arguments)]
-        for method in sorted(rule.methods or []):
-            if method in ("HEAD", "OPTIONS"):
-                continue
-            view = current_app.view_functions.get(rule.endpoint)
-            doc = (getattr(view, "__doc__", "") or "").strip().splitlines()
-            summary = doc[0] if doc else rule.endpoint.rsplit(".", 1)[-1].replace("_", " ")
-            operation = {
-                "summary": summary,
-                "operationId": rule.endpoint.split(".", 1)[1],
-                "security": [{"bearerAuth": []}],
-                "responses": {
-                    "200": {"description": "Successful JSON response"},
-                    "400": {"$ref": "#/components/responses/Error"},
-                    "401": {"$ref": "#/components/responses/Error"},
-                    "403": {"$ref": "#/components/responses/Error"},
-                    "404": {"$ref": "#/components/responses/Error"},
-                    "409": {"$ref": "#/components/responses/Error"},
-                    "429": {"$ref": "#/components/responses/Error"},
-                },
-            }
-            if method in ("POST", "PATCH"):
-                operation["requestBody"] = {
-                    "required": True,
-                    "content": {"application/json": {"schema": {"type": "object"}}},
-                }
-                operation["responses"]["201"] = {"description": "Created"}
-                operation["responses"]["202"] = {"description": "Accepted for background processing"}
-            if path_params:
-                operation["parameters"] = path_params
-            if method == "GET" and any(part in path for part in
-                                       ("projects", "suites", "cases",
-                                        "requirements", "plans", "builds",
-                                        "executions", "copy-runs")):
-                operation.setdefault("parameters", []).extend([
-                    {"name": "page", "in": "query", "schema": {"type": "integer", "default": 1}},
-                    {"name": "per_page", "in": "query", "schema": {"type": "integer", "default": 50, "maximum": 100}},
-                ])
-            entry[method.lower()] = operation
+    paths = _collect_openapi_paths()
     return {
         "openapi": "3.0.3",
         "info": {
@@ -2478,7 +2623,7 @@ def openapi_document():
                 "timestamp, duration, notes and step results."
             ),
         },
-        "servers": [{"url": "/tm/api/v1"}],
+        "servers": [{"url": API_V1_PREFIX}],
         "paths": paths,
         "components": {
             "securitySchemes": {
@@ -2527,6 +2672,66 @@ def openapi_document():
             },
         },
     }
+
+
+def _collect_openapi_paths():
+    paths = {}
+    for rule in sorted(current_app.url_map.iter_rules(),
+                       key=lambda row: row.rule):
+        if not rule.endpoint.startswith("tm_api.") or \
+                rule.endpoint.endswith("api_openapi"):
+            continue
+        path = _openapi_path(rule)
+        entry = paths.setdefault(path, {})
+        path_params = [{
+            "name": arg, "in": "path", "required": True,
+            "schema": {"type": "string"},
+        } for arg in sorted(rule.arguments)]
+        for method in sorted(rule.methods or []):
+            if method in ("HEAD", "OPTIONS"):
+                continue
+            entry[method.lower()] = _openapi_operation(
+                rule, method, path, path_params)
+    return paths
+
+
+def _openapi_operation(rule, method, path, path_params):
+    view = current_app.view_functions.get(rule.endpoint)
+    doc = (getattr(view, "__doc__", "") or "").strip().splitlines()
+    summary = doc[0] if doc else rule.endpoint.rsplit(".", 1)[-1].replace("_", " ")
+    operation = {
+        "summary": summary,
+        "operationId": rule.endpoint.split(".", 1)[1],
+        "security": [{"bearerAuth": []}],
+        "responses": {
+            "200": {"description": "Successful JSON response"},
+            "400": {"$ref": ERROR_RESPONSE_REF},
+            "401": {"$ref": ERROR_RESPONSE_REF},
+            "403": {"$ref": ERROR_RESPONSE_REF},
+            "404": {"$ref": ERROR_RESPONSE_REF},
+            "409": {"$ref": ERROR_RESPONSE_REF},
+            "429": {"$ref": ERROR_RESPONSE_REF},
+        },
+    }
+    if method in ("POST", "PATCH"):
+        operation["requestBody"] = {
+            "required": True,
+            "content": {"application/json": {"schema": {"type": "object"}}},
+        }
+        operation["responses"]["201"] = {"description": "Created"}
+        operation["responses"]["202"] = {"description": "Accepted for background processing"}
+    if path_params:
+        operation["parameters"] = path_params
+    if method == "GET" and any(part in path for part in
+                               ("projects", "suites", "cases",
+                                "requirements", "plans", "builds",
+                                "executions", "copy-runs")):
+        operation.setdefault("parameters", []).extend([
+            {"name": "page", "in": "query", "schema": {"type": "integer", "default": 1}},
+            {"name": "per_page", "in": "query", "schema": {"type": "integer", "default": 50, "maximum": 100}},
+        ])
+    return operation
+
 
 
 @tm_api_bp.get("/openapi.json")

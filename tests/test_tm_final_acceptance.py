@@ -263,7 +263,9 @@ def test_theme_modes_have_first_class_stylesheet_and_script_support():
     """UIX-16/23c: explicit light/dark and system resolution are first-class."""
     from pathlib import Path
     theme_js = Path("testorchestrator/static/js/theme.js").read_text(encoding="utf-8")
-    assert '"system"' in theme_js and '"light"' in theme_js and '"dark"' in theme_js
+    assert '"system"' in theme_js
+    assert '"light"' in theme_js
+    assert '"dark"' in theme_js
     assert "prefers-color-scheme: dark" in theme_js
     assert "document.documentElement.dataset.theme" in theme_js
     css = Path("testorchestrator/static/css/app.css").read_text(encoding="utf-8")

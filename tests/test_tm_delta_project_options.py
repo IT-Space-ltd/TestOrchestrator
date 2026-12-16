@@ -72,20 +72,23 @@ def test_priority_calculation(app):
             urgency = "high"
 
         val, cls = priority_of(C(), E())
-        assert val == 9 and cls == "high"
+        assert val == 9
+        assert cls == "high"
 
         class E2:
             urgency = "low"
 
         val, cls = priority_of(C(), E2())
-        assert val == 3 and cls == "medium"
+        assert val == 3
+        assert cls == "medium"
 
         class C2:
             class importance:
                 value = "low"
 
         val, cls = priority_of(C2(), E2())
-        assert val == 1 and cls == "low"
+        assert val == 1
+        assert cls == "low"
 
 
 def test_class_limits_configurable(client, app):
@@ -104,7 +107,8 @@ def test_class_limits_configurable(client, app):
 
         # 3 × 2 = 6 → medium under the new limits (was high at ≥6)
         val, cls = priority_of(C(), E())
-        assert val == 6 and cls == "medium"
+        assert val == 6
+        assert cls == "medium"
     # invalid ranges rejected
     r = client.post("/tm/settings/project-options", data={
         "form": "limits", "high_min": "2", "medium_min": "8"},

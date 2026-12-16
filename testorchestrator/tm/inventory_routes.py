@@ -21,6 +21,20 @@ def _users():
     return User.query.filter_by(is_active=True).order_by(User.username).all()
 
 
+def _owner_from_form(form, errors):
+    owner = None
+    owner_raw = (form.get("owner_user_id") or "").strip()
+    if not owner_raw:
+        return None
+    try:
+        owner = db.session.get(User, int(owner_raw))
+    except (TypeError, ValueError):
+        owner = None
+    if owner is None or not owner.is_active:
+        errors.append("Choose an active user as owner.")
+    return owner
+
+
 def _form_values(form, project, current=None):
     """Validate INV-01 fields; returns (values, errors)."""
     name = (form.get("name") or "").strip()
@@ -40,15 +54,7 @@ def _form_values(form, project, current=None):
         clash = clash.filter(TMInventoryItem.id != current.id)
     if name and clash.first() is not None:
         errors.append("An inventory item with this name already exists.")
-    owner = None
-    owner_raw = (form.get("owner_user_id") or "").strip()
-    if owner_raw:
-        try:
-            owner = db.session.get(User, int(owner_raw))
-        except (TypeError, ValueError):
-            owner = None
-        if owner is None or not owner.is_active:
-            errors.append("Choose an active user as owner.")
+    owner = _owner_from_form(form, errors)
     return {
         "name": name[:128], "address": address[:255],
         "purpose": purpose[:255], "hardware": hardware[:512],
@@ -63,6 +69,87 @@ def _item_or_404(project, item_id):
     return item
 
 
+def _create_inventory_item(project):
+    values, errors = _form_values(request.form, project)
+    if not errors:
+        db.session.add(TMInventoryItem(
+            project_id=project.id, created_by=current_user.username,
+            **values))
+        db.session.commit()
+        record_audit(current_user.username, "tm.inventory.created",
+                     f"{project.code}: {values['name']}")
+        flash(f"Inventory item {values['name']} created.", "info")
+    for err in errors:
+        flash(err, "error")
+
+
+def _edit_inventory_item(project):
+    item = _item_or_404(project, request.form.get("item_id"))
+    values, errors = _form_values(request.form, project, item)
+    if not errors:
+        for key, value in values.items():
+            setattr(item, key, value)
+        db.session.commit()
+        record_audit(current_user.username, "tm.inventory.updated",
+                     f"{project.code}: {item.name}")
+        flash(f"Inventory item {item.name} updated.", "info")
+    for err in errors:
+        flash(err, "error")
+
+
+def _toggle_inventory_item(project):
+    item = _item_or_404(project, request.form.get("item_id"))
+    item.active = not item.active
+    db.session.commit()
+    state = "reactivated" if item.active else "deactivated"
+    record_audit(current_user.username, f"tm.inventory.{state}",
+                 f"{project.code}: {item.name}")
+    flash(f"Inventory item {item.name} {state}.", "info")
+
+
+def _delete_inventory_item(project):
+    item = _item_or_404(project, request.form.get("item_id"))
+    uses = TMExecution.query.filter_by(inventory_item_id=item.id).count()
+    if uses:
+        flash("Inventory item is referenced by executions and cannot "
+              "be deleted; deactivate it instead.", "error")
+        return
+    name = item.name
+    db.session.delete(item)
+    db.session.commit()
+    record_audit(current_user.username, "tm.inventory.deleted",
+                 f"{project.code}: {name}")
+    flash(f"Inventory item {name} deleted.", "info")
+
+
+def _apply_inventory_action(project, action):
+    if action == "create":
+        _create_inventory_item(project)
+    elif action == "edit":
+        _edit_inventory_item(project)
+    elif action == "toggle":
+        _toggle_inventory_item(project)
+    elif action == "delete":
+        _delete_inventory_item(project)
+    else:
+        abort(400)
+
+
+def _inventory_sort_key(row, sort):
+    item = row["item"]
+    if sort == "address":
+        return item.address.lower()
+    if sort == "purpose":
+        return item.purpose.lower()
+    if sort == "hardware":
+        return item.hardware.lower()
+    if sort == "owner":
+        return item.owner.username.lower() if item.owner else ""
+    if sort == "state":
+        return not item.active
+    return item.name.lower()
+
+
 @tm_bp.route("/projects/<project_id>/inventory", methods=["GET", "POST"])
 @login_required
 def inventory(project_id):
@@ -74,54 +161,7 @@ def inventory(project_id):
     if request.method == "POST":
         if not editable:
             abort(403)
-        action = request.form.get("action")
-        if action == "create":
-            values, errors = _form_values(request.form, project)
-            if not errors:
-                db.session.add(TMInventoryItem(
-                    project_id=project.id, created_by=current_user.username,
-                    **values))
-                db.session.commit()
-                record_audit(current_user.username, "tm.inventory.created",
-                             f"{project.code}: {values['name']}")
-                flash(f"Inventory item {values['name']} created.", "info")
-            for err in errors:
-                flash(err, "error")
-        elif action == "edit":
-            item = _item_or_404(project, request.form.get("item_id"))
-            values, errors = _form_values(request.form, project, item)
-            if not errors:
-                for key, value in values.items():
-                    setattr(item, key, value)
-                db.session.commit()
-                record_audit(current_user.username, "tm.inventory.updated",
-                             f"{project.code}: {item.name}")
-                flash(f"Inventory item {item.name} updated.", "info")
-            for err in errors:
-                flash(err, "error")
-        elif action == "toggle":
-            item = _item_or_404(project, request.form.get("item_id"))
-            item.active = not item.active
-            db.session.commit()
-            state = "reactivated" if item.active else "deactivated"
-            record_audit(current_user.username, f"tm.inventory.{state}",
-                         f"{project.code}: {item.name}")
-            flash(f"Inventory item {item.name} {state}.", "info")
-        elif action == "delete":
-            item = _item_or_404(project, request.form.get("item_id"))
-            uses = TMExecution.query.filter_by(inventory_item_id=item.id).count()
-            if uses:
-                flash("Inventory item is referenced by executions and cannot "
-                      "be deleted; deactivate it instead.", "error")
-            else:
-                name = item.name
-                db.session.delete(item)
-                db.session.commit()
-                record_audit(current_user.username, "tm.inventory.deleted",
-                             f"{project.code}: {name}")
-                flash(f"Inventory item {name} deleted.", "info")
-        else:
-            abort(400)
+        _apply_inventory_action(project, request.form.get("action"))
         return redirect(url_for("tm.inventory", project_id=project.id))
 
     items = TMInventoryItem.query.filter_by(project_id=project.id).all()
@@ -133,21 +173,7 @@ def inventory(project_id):
     direction = request.args.get("direction") or "asc"
     reverse = direction == "desc"
 
-    def sort_key(row):
-        item = row["item"]
-        if sort == "address":
-            return item.address.lower()
-        if sort == "purpose":
-            return item.purpose.lower()
-        if sort == "hardware":
-            return item.hardware.lower()
-        if sort == "owner":
-            return item.owner.username.lower() if item.owner else ""
-        if sort == "state":
-            return not item.active
-        return item.name.lower()
-
-    rows.sort(key=sort_key, reverse=reverse)
+    rows.sort(key=lambda row: _inventory_sort_key(row, sort), reverse=reverse)
     return render_template("tm/inventory.html", project=project, rows=rows,
                            editable=editable, users=_users(), sort=sort,
                            direction=direction)

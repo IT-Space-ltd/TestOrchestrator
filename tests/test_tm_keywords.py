@@ -124,7 +124,8 @@ def test_merge_keywords(client, app, project, case):
     with app.app_context():
         assert TMKeyword.query.filter_by(name="aaa").count() == 0
         rows = TMCaseKeyword.query.filter_by(case_id=case).all()
-        assert len(rows) == 1 and rows[0].keyword_id == b
+        assert len(rows) == 1
+        assert rows[0].keyword_id == b
 
 
 def test_search_finds_by_title_and_identifier(client, app, project, case):

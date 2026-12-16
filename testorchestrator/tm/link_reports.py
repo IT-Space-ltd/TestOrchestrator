@@ -12,14 +12,41 @@ from .link_models import LINK_ACTIVE, TMObjectLink
 from .models import (TMMainStatus, TMReqCaseLink, TMRequirement,
                      TMRequirementStatus, TMTestCase)
 
+NOT_RUN_STATUS = "not run"
+
 
 def _zero_counts():
-    return {status: 0 for status in
-            ("not run", "passed", "failed", "blocked", "skipped")}
+    return dict.fromkeys(
+        (NOT_RUN_STATUS, "passed", "failed", "blocked", "skipped"), 0)
 
 
 def _pct(part: int, total: int) -> int:
     return round((part / total) * 100) if total else 0
+
+
+def _coverage_case_row(case, case_links, to_access):
+    latest = TMExecution.query.filter_by(
+        case_id=case.id, origin=TMResultOrigin.AUTOMATED).order_by(
+        TMExecution.executed_at.desc(), TMExecution.id.desc()).first()
+    latest_status = latest.status.value if latest else NOT_RUN_STATUS
+    automation_paths = []
+    for link in case_links:
+        resolved = link.to_object_id
+        # Display data stays a live reference; missing counterpart names
+        # are represented honestly rather than copied into the report.
+        from ..execution import DiscoveredItem
+        item = db.session.get(DiscoveredItem, resolved)
+        automation_paths.append(item.path if item else "(missing automation)")
+    automation_hidden = bool(automation_paths) and not to_access
+    if not to_access:
+        automation_paths = []
+    return {
+        "case": case, "linked": bool(case_links),
+        "automation_paths": automation_paths,
+        "automation_hidden": automation_hidden,
+        "latest_status": latest_status,
+        "latest_execution": latest,
+    }
 
 
 def automation_coverage_report(project, project_link, user=None) -> dict:
@@ -50,29 +77,9 @@ def automation_coverage_report(project, project_link, user=None) -> dict:
         case_links = links_by_case.get(case.id, [])
         if case_links:
             covered += 1
-        latest = TMExecution.query.filter_by(
-            case_id=case.id, origin=TMResultOrigin.AUTOMATED).order_by(
-            TMExecution.executed_at.desc(), TMExecution.id.desc()).first()
-        latest_status = latest.status.value if latest else "not run"
-        status_counts[latest_status] += 1
-        automation_paths = []
-        for link in case_links:
-            resolved = link.to_object_id
-            # Display data stays a live reference; missing counterpart names
-            # are represented honestly rather than copied into the report.
-            from ..execution import DiscoveredItem
-            item = db.session.get(DiscoveredItem, resolved)
-            automation_paths.append(item.path if item else "(missing automation)")
-        automation_hidden = bool(automation_paths) and not to_access
-        if not to_access:
-            automation_paths = []
-        rows.append({
-            "case": case, "linked": bool(case_links),
-            "automation_paths": automation_paths,
-            "automation_hidden": automation_hidden,
-            "latest_status": latest_status,
-            "latest_execution": latest,
-        })
+        row = _coverage_case_row(case, case_links, to_access)
+        status_counts[row["latest_status"]] += 1
+        rows.append(row)
     percent = _pct(covered, eligible)
     headers = ["identifier", "title", "covered", "automation", "latest automated result"]
     csv_rows = []
@@ -118,13 +125,67 @@ def _final_automated_results(release, project_link):
     return rows
 
 
+def _manual_execution_query(plan, case, build, platform_id):
+    query = TMExecution.query.filter_by(
+        plan_id=plan.id, case_id=case.id, build_id=build.id,
+        origin=TMResultOrigin.MANUAL)
+    if platform_id:
+        return query.filter_by(platform_id=platform_id)
+    return query.filter(TMExecution.platform_id.is_(None))
+
+
+def _manual_platform_statuses(plan, case, build, platforms, counts):
+    statuses = []
+    combined_statuses = []
+    total = 0
+    for platform_id in platforms:
+        effective = _manual_execution_query(
+            plan, case, build, platform_id).order_by(
+            TMExecution.executed_at.desc(), TMExecution.id.desc()).first()
+        status = effective.status.value if effective else NOT_RUN_STATUS
+        counts[status] += 1
+        total += 1
+        statuses.append(status)
+        combined = effective_execution(
+            plan.id, case.id, build.id, platform_id)
+        combined_statuses.append(
+            combined.status.value if combined else NOT_RUN_STATUS)
+    return statuses, combined_statuses, total
+
+
+def _worst_status(values):
+    return next((status for status in
+                 ("failed", "blocked", NOT_RUN_STATUS, "skipped", "passed")
+                 if status in values), NOT_RUN_STATUS)
+
+
+def _manual_case_rows_for_build(plan, build, platforms, counts):
+    from .models import TMTestCase
+    rows = []
+    total = 0
+    for entry in plan.entries:
+        if entry.detached:
+            continue
+        case = db.session.get(TMTestCase, entry.case_id)
+        if case is None:
+            continue
+        statuses, combined_statuses, additions = _manual_platform_statuses(
+            plan, case, build, platforms, counts)
+        total += additions
+        rows.append({"case": case, "build": build, "plan": plan,
+                     "statuses": statuses,
+                     "worst": _worst_status(statuses),
+                     "combined_worst": _worst_status(combined_statuses)})
+    return rows, total
+
+
 def _manual_counts_for_builds(build_links):
     counts = _zero_counts()
     total = 0
     builds = []
     case_rows = []
     for link in build_links:
-        from .models import TMBuild, TMPlan, TMTestCase
+        from .models import TMBuild, TMPlan
         build = db.session.get(TMBuild, link.tm_object_id)
         if build is None:
             continue
@@ -133,42 +194,10 @@ def _manual_counts_for_builds(build_links):
             continue
         builds.append({"build": build, "plan": plan})
         platforms = [platform.id for platform in plan.platforms] or [None]
-        for entry in plan.entries:
-            if entry.detached:
-                continue
-            case = db.session.get(TMTestCase, entry.case_id)
-            if case is None:
-                continue
-            statuses = []
-            combined_statuses = []
-            for platform_id in platforms:
-                query = TMExecution.query.filter_by(
-                    plan_id=plan.id, case_id=case.id, build_id=build.id,
-                    origin=TMResultOrigin.MANUAL)
-                if platform_id:
-                    query = query.filter_by(platform_id=platform_id)
-                else:
-                    query = query.filter(TMExecution.platform_id.is_(None))
-                effective = query.order_by(
-                    TMExecution.executed_at.desc(),
-                    TMExecution.id.desc()).first()
-                status = effective.status.value if effective else "not run"
-                counts[status] += 1
-                total += 1
-                statuses.append(status)
-                combined = effective_execution(
-                    plan.id, case.id, build.id, platform_id)
-                combined_statuses.append(
-                    combined.status.value if combined else "not run")
-            def worst(values):
-                return next((st for st in
-                             ("failed", "blocked", "not run", "skipped",
-                              "passed")
-                             if st in values), "not run")
-            case_rows.append({"case": case, "build": build, "plan": plan,
-                              "statuses": statuses,
-                              "worst": worst(statuses),
-                              "combined_worst": worst(combined_statuses)})
+        rows, additions = _manual_case_rows_for_build(
+            plan, build, platforms, counts)
+        case_rows.extend(rows)
+        total += additions
     return counts, total, builds, case_rows
 
 
@@ -178,7 +207,7 @@ def _uncovered_requirements(project, case_rows):
     for row in case_rows:
         current = case_status.get(row["case"].id)
         status = row.get("combined_worst", row["worst"])
-        rank = {"failed": 5, "blocked": 4, "not run": 3, "skipped": 2,
+        rank = {"failed": 5, "blocked": 4, NOT_RUN_STATUS: 3, "skipped": 2,
                 "passed": 1}
         if current is None or rank.get(status, 0) > rank.get(current, 0):
             case_status[row["case"].id] = status
@@ -190,7 +219,7 @@ def _uncovered_requirements(project, case_rows):
         if not links:
             rows.append({"req": req, "reason": "no covering test case"})
             continue
-        statuses = [case_status.get(link.case_id, "not run") for link in links]
+        statuses = [case_status.get(link.case_id, NOT_RUN_STATUS) for link in links]
         if "passed" not in statuses:
             rows.append({"req": req, "reason": "no passed linked case in release scope"})
     return rows
@@ -228,6 +257,50 @@ def _verdict(settings, manual_counts, manual_total, automated_counts,
             "manual_ready": manual_ready, "automated_ready": automated_ready}
 
 
+def _counted_automated_rows(automated_rows, inventory, linked_by_item):
+    automated_counts = _zero_counts()
+    automated_only = []
+    counted_rows = []
+    for row in automated_rows:
+        if row["status"] is None:
+            continue  # unknown TO statuses intentionally produce no record
+        counted_rows.append(row)
+        status = row["status"].value
+        automated_counts[status] += 1
+        item = _discovered_for_result(
+            row["execution"], row["result"], inventory)
+        if item is None or item.id not in linked_by_item:
+            automated_only.append(row)
+    return automated_counts, counted_rows, automated_only
+
+
+def _release_readiness_row(project, release, build_links, project_link,
+                           inventory, linked_by_item, linked_by_case):
+    manual_counts, manual_total, builds, case_rows = \
+        _manual_counts_for_builds(build_links)
+    automated_counts, automated_rows, automated_only = \
+        _counted_automated_rows(
+            _final_automated_results(release, project_link),
+            inventory, linked_by_item)
+    automated_total = sum(automated_counts.values())
+    manual_only = [row for row in case_rows
+                   if row["case"].id not in linked_by_case]
+    verdict = _verdict(project_link.settings(), manual_counts, manual_total,
+                       automated_counts, automated_total)
+    blockers = manual_counts["failed"] + manual_counts["blocked"] + \
+        automated_counts["failed"] + automated_counts["blocked"]
+    return {
+        "release": release, "builds": builds,
+        "manual_counts": manual_counts, "manual_total": manual_total,
+        "automated_counts": automated_counts,
+        "automated_total": automated_total,
+        "automated_rows": automated_rows,
+        "verdict": verdict, "blockers": blockers,
+        "uncovered_requirements": _uncovered_requirements(project, case_rows),
+        "manual_only": manual_only, "automated_only": automated_only,
+    }
+
+
 def release_readiness_report(project, project_link, user=None) -> dict:
     """REP-13/LNK-32/34/35 readiness rows for active release links."""
     from ..execution import DiscoveredItem, Release
@@ -254,41 +327,9 @@ def release_readiness_report(project, project_link, user=None) -> dict:
         release = db.session.get(Release, release_id)
         if release is None:
             continue
-        manual_counts, manual_total, builds, case_rows = \
-            _manual_counts_for_builds(grouped[release_id])
-        automated_counts = _zero_counts()
-        automated_rows = _final_automated_results(release, project_link)
-        automated_only = []
-        counted_automated_rows = []
-        for row in automated_rows:
-            if row["status"] is None:
-                continue  # unknown TO statuses intentionally produce no record
-            counted_automated_rows.append(row)
-            status = row["status"].value
-            automated_counts[status] += 1
-            item = _discovered_for_result(
-                row["execution"], row["result"], inventory)
-            if item is None or item.id not in linked_by_item:
-                automated_only.append(row)
-        automated_rows = counted_automated_rows
-        automated_total = sum(automated_counts.values())
-        manual_only = [row for row in case_rows
-                       if row["case"].id not in linked_by_case]
-        verdict = _verdict(project_link.settings(), manual_counts, manual_total,
-                           automated_counts, automated_total)
-        blockers = manual_counts["failed"] + manual_counts["blocked"] + \
-            automated_counts["failed"] + automated_counts["blocked"]
-        uncovered = _uncovered_requirements(project, case_rows)
-        rows.append({
-            "release": release, "builds": builds,
-            "manual_counts": manual_counts, "manual_total": manual_total,
-            "automated_counts": automated_counts,
-            "automated_total": automated_total,
-            "automated_rows": automated_rows,
-            "verdict": verdict, "blockers": blockers,
-            "uncovered_requirements": uncovered,
-            "manual_only": manual_only, "automated_only": automated_only,
-        })
+        rows.append(_release_readiness_row(
+            project, release, grouped[release_id], project_link,
+            inventory, linked_by_item, linked_by_case))
     headers = ["release", "release status", "verdict", "manual pass %",
                "automated pass %", "open blockers", "uncovered requirements",
                "manual-only scope", "automated-only scope"]

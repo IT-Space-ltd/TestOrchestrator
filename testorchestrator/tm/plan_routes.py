@@ -15,12 +15,77 @@ from .permissions import (MATRIX, can, can_any_active_project,
                          role_in_project)
 from .routes import _get_project_or_404
 
+PLANS_EDIT_PERMISSION = "plans.edit"
+TM_PLAN_DETAIL_ENDPOINT = "tm.plan_detail"
+NOT_RUN_STATUS = "not run"
+
 
 def _editable(project, capability):
     return can(current_user, project, capability) and not project.is_readonly
 
 
 # ---------- platforms (PLAT-01) ----------
+
+
+def _create_platform(project):
+    name = (request.form.get("name") or "").strip()
+    if not name:
+        flash("Platform name is required.", "error")
+    elif TMPlatform.query.filter_by(project_id=project.id,
+                                    name=name).first():
+        flash("A platform with this name already exists.", "error")
+    else:
+        db.session.add(TMPlatform(
+            project_id=project.id, name=name[:128],
+            description=(request.form.get("description") or "")
+            .strip()[:512]))
+        db.session.commit()
+        record_audit(current_user.username, "tm.platform.created",
+                     f"{project.code}: {name}")
+        flash(f"Platform {name} created.", "info")
+
+
+def _rename_platform(plat):
+    plat.name = (request.form.get("name") or "").strip()[:128] \
+        or plat.name
+    plat.description = (
+        request.form.get("description") or "").strip()[:512]
+    db.session.commit()
+    flash("Platform updated.", "info")
+
+
+def _toggle_platform(project, plat):
+    plat.active = not plat.active
+    db.session.commit()
+    record_audit(current_user.username, "tm.platform.toggled",
+                 f"{project.code}: {plat.name} -> "
+                 f"{'active' if plat.active else 'inactive'}")
+    flash(f"Platform {plat.name} "
+          f"{'reactivated' if plat.active else 'deactivated'}.",
+          "info")
+
+
+def _delete_platform(plat):
+    used = TMPlanPlatform.query.filter_by(platform_id=plat.id).count()
+    if used:
+        # PLAT-04: may be deactivated instead of deleted when in use
+        flash("Platform is used in plans — it cannot be deleted; "
+              "deactivate it instead.", "error")
+        return
+    db.session.delete(plat)
+    db.session.commit()
+    flash("Platform deleted.", "info")
+
+
+def _apply_platform_action(project, action, plat):
+    if action == "create":
+        _create_platform(project)
+    elif action == "rename" and plat is not None:
+        _rename_platform(plat)
+    elif action == "toggle" and plat is not None:
+        _toggle_platform(project, plat)
+    elif action == "delete" and plat is not None:
+        _delete_platform(plat)
 
 
 @tm_bp.route("/projects/<project_id>/platforms", methods=["GET", "POST"])
@@ -38,49 +103,7 @@ def platforms(project_id):
         plat = db.session.get(TMPlatform, pid) if pid else None
         if plat is not None and plat.project_id != project.id:
             abort(404)
-        if action == "create":
-            name = (request.form.get("name") or "").strip()
-            if not name:
-                flash("Platform name is required.", "error")
-            elif TMPlatform.query.filter_by(project_id=project.id,
-                                            name=name).first():
-                flash("A platform with this name already exists.", "error")
-            else:
-                db.session.add(TMPlatform(
-                    project_id=project.id, name=name[:128],
-                    description=(request.form.get("description") or "")
-                    .strip()[:512]))
-                db.session.commit()
-                record_audit(current_user.username, "tm.platform.created",
-                             f"{project.code}: {name}")
-                flash(f"Platform {name} created.", "info")
-        elif action == "rename" and plat is not None:
-            plat.name = (request.form.get("name") or "").strip()[:128] \
-                or plat.name
-            plat.description = (
-                request.form.get("description") or "").strip()[:512]
-            db.session.commit()
-            flash("Platform updated.", "info")
-        elif action == "toggle" and plat is not None:
-            plat.active = not plat.active
-            db.session.commit()
-            record_audit(current_user.username, "tm.platform.toggled",
-                         f"{project.code}: {plat.name} -> "
-                         f"{'active' if plat.active else 'inactive'}")
-            flash(f"Platform {plat.name} "
-                  f"{'reactivated' if plat.active else 'deactivated'}.",
-                  "info")
-        elif action == "delete" and plat is not None:
-            used = TMPlanPlatform.query.filter_by(
-                platform_id=plat.id).count()
-            if used:
-                # PLAT-04: may be deactivated instead of deleted when in use
-                flash("Platform is used in plans — it cannot be deleted; "
-                      "deactivate it instead.", "error")
-            else:
-                db.session.delete(plat)
-                db.session.commit()
-                flash("Platform deleted.", "info")
+        _apply_platform_action(project, action, plat)
         return redirect(url_for("tm.platforms", project_id=project.id))
     rows = [{"plat": p, "uses": TMPlanPlatform.query.filter_by(
         platform_id=p.id).count()}
@@ -111,8 +134,8 @@ def plans(project_id):
                           "milestone_chip": chips.get(plan.id)})
     return render_template(
         "tm/plans.html", project=project, summaries=summaries,
-        editable=_editable(project, "plans.edit"),
-        copy_available=can_any_active_project(current_user, "plans.edit"),
+        editable=_editable(project, PLANS_EDIT_PERMISSION),
+        copy_available=can_any_active_project(current_user, PLANS_EDIT_PERMISSION),
         copy_history_available=can(current_user, project, "copy.history"))
 
 
@@ -120,7 +143,7 @@ def plans(project_id):
 @login_required
 def plan_new(project_id):
     project = _get_project_or_404(project_id)
-    if not _editable(project, "plans.edit"):
+    if not _editable(project, PLANS_EDIT_PERMISSION):
         abort(403)
     if request.method == "POST":
         name = (request.form.get("name") or "").strip()
@@ -147,7 +170,7 @@ def plan_new(project_id):
             record_audit(current_user.username, "tm.plan.created",
                          plan.identifier)
             flash(f"Test plan {plan.identifier} created.", "info")
-            return redirect(url_for("tm.plan_detail", project_id=project.id,
+            return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                                     plan_id=plan.id))
     all_platforms = TMPlatform.query.filter_by(
         project_id=project.id, active=True).order_by(TMPlatform.name).all()
@@ -172,19 +195,19 @@ def plan_progress(plan) -> dict:
     until the execution commit lands; counts derive from executions when
     the table is present, otherwise everything is 'not run'."""
     entries = [e for e in plan.entries if not e.detached]
-    counts = {"not run": len(entries), "passed": 0, "failed": 0,
+    counts = {NOT_RUN_STATUS: len(entries), "passed": 0, "failed": 0,
               "blocked": 0, "skipped": 0}
     try:
         from .exec_models import effective_results_for_plan
     except ImportError:
         return {"counts": counts, "total": len(entries)}
     eff = effective_results_for_plan(plan)
-    counts = {"not run": 0, "passed": 0, "failed": 0,
+    counts = {NOT_RUN_STATUS: 0, "passed": 0, "failed": 0,
               "blocked": 0, "skipped": 0}
     for e in entries:
         key = (e.case_id, None)
-        status = eff.get(key) or "not run"
-        counts[status if status in counts else "not run"] += 1
+        status = eff.get(key) or NOT_RUN_STATUS
+        counts[status if status in counts else NOT_RUN_STATUS] += 1
     return {"counts": counts, "total": len(entries)}
 
 
@@ -220,7 +243,7 @@ def plan_detail(project_id, plan_id):
         link_panel=object_panel_tm(current_user, project, "plan", plan.id),
         entries=entries, progress=plan_progress(plan),
         builds=build_rows, plan_origin=origin_reference_text(plan),
-        copy_available=can_any_active_project(current_user, "plans.edit"),
+        copy_available=can_any_active_project(current_user, PLANS_EDIT_PERMISSION),
         plan_attachments=attachment_rows(current_user, project,
                                          "plan", plan.id),
         build_attachment_map=attachment_map(
@@ -228,7 +251,7 @@ def plan_detail(project_id, plan_id):
         milestones=milestone_rows(project, plan, milestone_build),
         milestone_build=milestone_build,
         milestone_builds=milestone_builds,
-        editable=_editable(project, "plans.edit")
+        editable=_editable(project, PLANS_EDIT_PERMISSION)
         and not plan.is_readonly,
         milestones_editable=_milestone_editable(project, plan),
         manager=role_in_project(current_user, project.id)
@@ -273,19 +296,7 @@ def _parse_percentage(form, field):
     return value, None
 
 
-def _parse_milestone_form(project, form):
-    errors = []
-    name = (form.get("name") or "").strip()
-    if not name:
-        errors.append("Milestone name is required.")
-    target_date = (form.get("target_date") or "").strip()
-    if not target_date:
-        errors.append("Target date is required.")
-    elif not _valid_iso_date(target_date):
-        errors.append("Target date must be an ISO date (YYYY-MM-DD).")
-    basis = (form.get("goal_basis") or "executed").strip()
-    if basis not in ("executed", "passed"):
-        errors.append("Goal basis must be executed or passed.")
+def _milestone_goal_values(project, form, errors):
     goals = {}
     fields = ("goal_high", "goal_medium", "goal_low") \
         if project.opt_prioritization else ("goal_overall",)
@@ -299,6 +310,23 @@ def _parse_milestone_form(project, form):
     else:
         for field in ("goal_high", "goal_medium", "goal_low"):
             goals[field] = None
+    return goals
+
+
+def _parse_milestone_form(project, form):
+    errors = []
+    name = (form.get("name") or "").strip()
+    if not name:
+        errors.append("Milestone name is required.")
+    target_date = (form.get("target_date") or "").strip()
+    if not target_date:
+        errors.append("Target date is required.")
+    elif not _valid_iso_date(target_date):
+        errors.append("Target date must be an ISO date (YYYY-MM-DD).")
+    basis = (form.get("goal_basis") or "executed").strip()
+    if basis not in ("executed", "passed"):
+        errors.append("Goal basis must be executed or passed.")
+    goals = _milestone_goal_values(project, form, errors)
     values = {
         "name": name[:255],
         "target_date": target_date[:10],
@@ -317,7 +345,7 @@ def _milestone_or_404(plan, milestone_id):
 
 
 def _milestones_redirect(project, plan):
-    return redirect(url_for("tm.plan_detail", project_id=project.id,
+    return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                             plan_id=plan.id, _anchor="milestones"))
 
 
@@ -394,46 +422,51 @@ def milestone_delete(project_id, plan_id, milestone_id):
     return _milestones_redirect(project, plan)
 
 
+def _update_plan_from_form(project, plan):
+    """Apply plan fields and platform membership changes from the edit form."""
+    plan.name = (request.form.get("name") or "").strip()[:255] \
+        or plan.name
+    plan.description = (request.form.get("description") or "").strip()
+    plan.planned_start = (request.form.get("planned_start") or "") \
+        .strip()[:10]
+    plan.planned_end = (request.form.get("planned_end") or "") \
+        .strip()[:10]
+    plan.owner = (request.form.get("owner") or "").strip()[:64]
+    # PLAT-04: adding platforms later is fine; removal is blocked when
+    # executions exist (none can exist in a draft pipeline yet — the
+    # execution guard activates with the execution commit).
+    existing = {platform.id for platform in plan.platforms}
+    wanted = set(request.form.getlist("platform_ids"))
+    for pid in wanted - existing:
+        db.session.add(TMPlanPlatform(plan_id=plan.id, platform_id=pid))
+    for row in TMPlanPlatform.query.filter_by(plan_id=plan.id).all():
+        if row.platform_id not in wanted:
+            if _platform_has_executions(row.platform_id, plan.id):
+                flash("A platform with executions cannot be removed — "
+                      "deactivate it instead.", "error")
+                db.session.rollback()
+                return redirect(url_for(
+                    TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
+                    plan_id=plan.id))
+            db.session.delete(row)
+    db.session.commit()
+    record_audit(current_user.username, "tm.plan.edited",
+                 plan.identifier)
+    flash("Plan updated.", "info")
+    return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
+                            plan_id=plan.id))
+
+
 @tm_bp.route("/projects/<project_id>/plans/<plan_id>/edit",
              methods=["GET", "POST"])
 @login_required
 def plan_edit(project_id, plan_id):
     project = _get_project_or_404(project_id)
     plan = _get_plan_or_404(project, plan_id)
-    if not _editable(project, "plans.edit"):
+    if not _editable(project, PLANS_EDIT_PERMISSION):
         abort(403)
     if request.method == "POST":
-        plan.name = (request.form.get("name") or "").strip()[:255] \
-            or plan.name
-        plan.description = (request.form.get("description") or "").strip()
-        plan.planned_start = (request.form.get("planned_start") or "") \
-            .strip()[:10]
-        plan.planned_end = (request.form.get("planned_end") or "") \
-            .strip()[:10]
-        plan.owner = (request.form.get("owner") or "").strip()[:64]
-        # PLAT-04: adding platforms later is fine; removal is blocked when
-        # executions exist (none can exist in a draft pipeline yet — the
-        # execution guard activates with the execution commit).
-        existing = {p.id for p in plan.platforms}
-        wanted = set(request.form.getlist("platform_ids"))
-        for pid in wanted - existing:
-            db.session.add(TMPlanPlatform(plan_id=plan.id, platform_id=pid))
-        for row in TMPlanPlatform.query.filter_by(plan_id=plan.id).all():
-            if row.platform_id not in wanted:
-                if _platform_has_executions(row.platform_id, plan.id):
-                    flash("A platform with executions cannot be removed — "
-                          "deactivate it instead.", "error")
-                    db.session.rollback()
-                    return redirect(url_for(
-                        "tm.plan_detail", project_id=project.id,
-                        plan_id=plan.id))
-                db.session.delete(row)
-        db.session.commit()
-        record_audit(current_user.username, "tm.plan.edited",
-                     plan.identifier)
-        flash("Plan updated.", "info")
-        return redirect(url_for("tm.plan_detail", project_id=project.id,
-                                plan_id=plan.id))
+        return _update_plan_from_form(project, plan)
     all_platforms = TMPlatform.query.filter_by(
         project_id=project.id).order_by(TMPlatform.name).all()
     return render_template("tm/plan_form.html", project=project, plan=plan,
@@ -456,7 +489,7 @@ def plan_state(project_id, plan_id):
     Test Manager rights and is audited."""
     project = _get_project_or_404(project_id)
     plan = _get_plan_or_404(project, plan_id)
-    if not can(current_user, project, "plans.edit"):
+    if not can(current_user, project, PLANS_EDIT_PERMISSION):
         abort(403)
     action = request.form.get("action")
     transitions = {
@@ -484,7 +517,7 @@ def plan_state(project_id, plan_id):
         record_audit(current_user.username, f"tm.plan.{action}",
                      f"{plan.identifier}: {old.value} -> {dst.value}")
         flash(f"Plan {dst.label.lower()}.", "info")
-    return redirect(url_for("tm.plan_detail", project_id=project.id,
+    return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                             plan_id=plan.id))
 
 
@@ -507,16 +540,30 @@ def _plan_entry_filters(values):
             for key in PLAN_ENTRY_FILTER_KEYS}
 
 
+def _case_matches_plan_entry_filters(case, version, filters):
+    q = filters.get("q", "").lower()
+    if q and q not in case.identifier.lower() \
+            and (version is None or q not in version.title.lower()):
+        return False
+    status_f = filters.get("status", "")
+    if status_f and case.status.value != status_f:
+        return False
+    importance_f = filters.get("importance", "")
+    if importance_f and case.importance.value != importance_f:
+        return False
+    kw_f = filters.get("keyword", "")
+    if kw_f and not TMCaseKeyword.query.filter_by(
+            keyword_id=kw_f, case_id=case.id).first():
+        return False
+    return True
+
+
 def _filtered_plan_entry_cases(project, plan, filters):
     """Candidate rows for PLAN-02 after all plan-building filters.
 
     The same predicate backs the visible selection list and suite bulk-adds,
     so a filtered suite selection cannot silently pull in cases hidden by
     keyword/status/importance/custom-field criteria."""
-    q = filters.get("q", "").lower()
-    status_f = filters.get("status", "")
-    importance_f = filters.get("importance", "")
-    kw_f = filters.get("keyword", "")
     cases = TMTestCase.query.filter_by(project_id=project.id).all()
     if filters.get("cf_value"):
         from .cf_routes import filter_cases_by_custom_field
@@ -529,18 +576,63 @@ def _filtered_plan_entry_cases(project, plan, filters):
         if case.id in already:
             continue
         version = case.version_row()
-        if q and q not in case.identifier.lower() \
-                and (version is None or q not in version.title.lower()):
-            continue
-        if status_f and case.status.value != status_f:
-            continue
-        if importance_f and case.importance.value != importance_f:
-            continue
-        if kw_f and not TMCaseKeyword.query.filter_by(
-                keyword_id=kw_f, case_id=case.id).first():
+        if not _case_matches_plan_entry_filters(case, version, filters):
             continue
         rows.append({"case": case, "version": version})
     return rows
+
+
+def _chosen_plan_entry_cases(project, filtered_ids):
+    """Resolve posted suite/case ids to in-project filtered case rows."""
+    chosen = []
+    for suite_id in request.form.getlist("suite_ids"):
+        suite = db.session.get(TMSuite, suite_id)
+        if suite is not None and suite.project_id == project.id:
+            suite_cases = []
+            _cases_in_suite(suite_id, suite_cases)
+            chosen.extend(case for case in suite_cases
+                          if case.id in filtered_ids)
+    for case_id in request.form.getlist("case_ids"):
+        case = db.session.get(TMTestCase, case_id)
+        if case is not None and case.project_id == project.id \
+            and case.id in filtered_ids:
+            chosen.append(case)
+    return chosen
+
+
+def _approved_only_for_plan() -> bool:
+    try:
+        from .review_routes import require_approved_for_plan
+        return require_approved_for_plan()
+    except ImportError:
+        return False
+
+
+def _add_selected_plan_entries(plan, chosen, urgency) -> int:
+    """Append unique eligible cases with pinned versions; return count."""
+    seen, added = set(), 0
+    have = {entry.case_id for entry in plan.entries if not entry.detached}
+    top = max([entry.position for entry in plan.entries] or [0])
+    approved_only = _approved_only_for_plan()
+    for case in chosen:
+        if case.id in seen or case.id in have:
+            continue
+        seen.add(case.id)
+        if approved_only and case.status.value != "approved":
+            continue  # REV-03: only approved cases may enter a plan
+        if case.status.value == "obsolete":
+            continue  # SPEC-42 (delta): obsolete cases stay in existing
+            # plans but cannot be added to new ones
+        version = case.version_row()
+        if version is None:
+            continue
+        top += 1
+        db.session.add(TMPlanEntry(
+            plan_id=plan.id, case_id=case.id, pinned_version_id=version.id,
+            position=top, urgency=urgency))
+        added += 1
+    db.session.commit()
+    return added
 
 
 @tm_bp.route("/projects/<project_id>/plans/<plan_id>/entries/add",
@@ -552,58 +644,20 @@ def plan_entries_add(project_id, plan_id):
     Versions are pinned at addition time (VER-04)."""
     project = _get_project_or_404(project_id)
     plan = _get_plan_or_404(project, plan_id)
-    if not _editable(project, "plans.edit"):
+    if not _editable(project, PLANS_EDIT_PERMISSION):
         abort(403)
     if request.method == "POST":
-        chosen = []
         filters = _plan_entry_filters(request.form)
         filtered_ids = {row["case"].id for row in
                         _filtered_plan_entry_cases(project, plan, filters)}
-        for suite_id in request.form.getlist("suite_ids"):
-            suite = db.session.get(TMSuite, suite_id)
-            if suite is not None and suite.project_id == project.id:
-                suite_cases = []
-                _cases_in_suite(suite_id, suite_cases)
-                chosen.extend(case for case in suite_cases
-                              if case.id in filtered_ids)
-        for case_id in request.form.getlist("case_ids"):
-            c = db.session.get(TMTestCase, case_id)
-            if c is not None and c.project_id == project.id \
-                and c.id in filtered_ids:
-                chosen.append(c)
-        seen, added = set(), 0
-        have = {e.case_id for e in plan.entries if not e.detached}
-        top = max([e.position for e in plan.entries] or [0])
-        approved_only = False
-        try:
-            from .review_routes import require_approved_for_plan
-            approved_only = require_approved_for_plan()
-        except ImportError:
-            pass
-        for c in chosen:
-            if c.id in seen or c.id in have:
-                continue
-            seen.add(c.id)
-            if approved_only and c.status.value != "approved":
-                continue  # REV-03: only approved cases may enter a plan
-            if c.status.value == "obsolete":
-                continue  # SPEC-42 (delta): obsolete cases stay in existing
-                # plans but cannot be added to new ones
-            v = c.version_row()
-            if v is None:
-                continue
-            top += 1
-            db.session.add(TMPlanEntry(
-                plan_id=plan.id, case_id=c.id, pinned_version_id=v.id,
-                position=top,
-                urgency=(request.form.get("urgency") or "").strip()[:16]))
-            added += 1
-        db.session.commit()
+        chosen = _chosen_plan_entry_cases(project, filtered_ids)
+        urgency = (request.form.get("urgency") or "").strip()[:16]
+        added = _add_selected_plan_entries(plan, chosen, urgency)
         record_audit(current_user.username, "tm.plan.entries_added",
                      f"{plan.identifier}: +{added}")
         flash(f"{added} case{'s' if added != 1 else ''} added to the plan.",
               "info" if added else "error")
-        return redirect(url_for("tm.plan_detail", project_id=project.id,
+        return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                                 plan_id=plan.id))
     # selection view with filters
     filters = _plan_entry_filters(request.args)
@@ -628,7 +682,7 @@ def plan_entry_urgency(project_id, plan_id, entry_id):
     happens through multi-selection in the entries table."""
     project = _get_project_or_404(project_id)
     plan = _get_plan_or_404(project, plan_id)
-    if not _editable(project, "plans.edit"):
+    if not _editable(project, PLANS_EDIT_PERMISSION):
         abort(403)
     if not project.opt_prioritization:
         abort(404)  # PRI-05: hidden when the option is off
@@ -642,7 +696,7 @@ def plan_entry_urgency(project_id, plan_id, entry_id):
     db.session.commit()
     flash(f"Urgency set to {urg}.", "info")
     return redirect(request.form.get("next") or
-                    url_for("tm.plan_detail", project_id=project.id,
+                    url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                             plan_id=plan.id))
 
 
@@ -653,7 +707,7 @@ def plan_urgency_bulk(project_id, plan_id):
     """PRI-04: bulk-set urgency for a selection of entries."""
     project = _get_project_or_404(project_id)
     plan = _get_plan_or_404(project, plan_id)
-    if not _editable(project, "plans.edit"):
+    if not _editable(project, PLANS_EDIT_PERMISSION):
         abort(403)
     if not project.opt_prioritization:
         abort(404)
@@ -670,7 +724,7 @@ def plan_urgency_bulk(project_id, plan_id):
     record_audit(current_user.username, "tm.plan.urgency_bulk",
                  f"{plan.identifier}: {count} -> {urg}")
     flash(f"Urgency set to {urg} for {count} entries.", "info")
-    return redirect(url_for("tm.plan_detail", project_id=project.id,
+    return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                             plan_id=plan.id))
 
 
@@ -682,7 +736,7 @@ def plan_entry_remove(project_id, plan_id, entry_id):
     privileged user chooses remove-and-keep-history-as-detached."""
     project = _get_project_or_404(project_id)
     plan = _get_plan_or_404(project, plan_id)
-    if not _editable(project, "plans.edit"):
+    if not _editable(project, PLANS_EDIT_PERMISSION):
         abort(403)
     entry = db.session.get(TMPlanEntry, entry_id)
     if entry is None or entry.plan_id != plan.id:
@@ -705,7 +759,7 @@ def plan_entry_remove(project_id, plan_id, entry_id):
         db.session.delete(entry)
         db.session.commit()
         flash("Case removed from the plan.", "info")
-    return redirect(url_for("tm.plan_detail", project_id=project.id,
+    return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                             plan_id=plan.id))
 
 
@@ -724,7 +778,7 @@ def plan_entry_move(project_id, plan_id, entry_id):
     """PLAN-03: entries are user-reorderable by swapping positions."""
     project = _get_project_or_404(project_id)
     plan = _get_plan_or_404(project, plan_id)
-    if not _editable(project, "plans.edit"):
+    if not _editable(project, PLANS_EDIT_PERMISSION):
         abort(403)
     entry = db.session.get(TMPlanEntry, entry_id)
     if entry is None or entry.plan_id != plan.id:
@@ -739,7 +793,7 @@ def plan_entry_move(project_id, plan_id, entry_id):
             ordered[idx].position, ordered[swap].position = (
                 ordered[swap].position, ordered[idx].position)
             db.session.commit()
-    return redirect(url_for("tm.plan_detail", project_id=project.id,
+    return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                             plan_id=plan.id))
 
 
@@ -754,7 +808,7 @@ def plan_copy(project_id, plan_id):
     Results are never copied."""
     project = _get_project_or_404(project_id)
     plan = _get_plan_or_404(project, plan_id)
-    if not _editable(project, "plans.edit"):
+    if not _editable(project, PLANS_EDIT_PERMISSION):
         abort(403)
     mode = request.form.get("mode") or "cases"
     if mode not in ("cases", "cases_builds", "full"):
@@ -812,7 +866,7 @@ def plan_copy(project_id, plan_id):
                  f"{plan.identifier} -> {new_plan.identifier} ({mode})")
     flash(f"Plan copied as {new_plan.identifier} — results are never "
           "copied.", "info")
-    return redirect(url_for("tm.plan_detail", project_id=project.id,
+    return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                             plan_id=new_plan.id))
 
 
@@ -825,7 +879,7 @@ def plan_copy(project_id, plan_id):
 def build_new(project_id, plan_id):
     project = _get_project_or_404(project_id)
     plan = _get_plan_or_404(project, plan_id)
-    if not _editable(project, "plans.edit"):
+    if not _editable(project, PLANS_EDIT_PERMISSION):
         abort(403)
     name = (request.form.get("name") or "").strip()
     if not name:
@@ -851,7 +905,7 @@ def build_new(project_id, plan_id):
                      f"{plan.identifier}: {name}"
                      f"{' (carry-forward)' if carry else ''}")
         flash(f"Build {name} created.", "info")
-    return redirect(url_for("tm.plan_detail", project_id=project.id,
+    return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                             plan_id=plan.id))
 
 
@@ -865,7 +919,7 @@ def build_state(project_id, plan_id, build_id):
     build = db.session.get(TMBuild, build_id)
     if build is None or build.plan_id != plan.id:
         abort(404)
-    if not can(current_user, project, "plans.edit"):
+    if not can(current_user, project, PLANS_EDIT_PERMISSION):
         abort(403)
     action = request.form.get("action")
     if action == "close" and build.state == TMBuildState.OPEN:
@@ -878,13 +932,13 @@ def build_state(project_id, plan_id, build_id):
     else:
         flash(f"Cannot {action} a build in state {build.state.label}.",
               "error")
-        return redirect(url_for("tm.plan_detail", project_id=project.id,
+        return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                                 plan_id=plan.id))
     db.session.commit()
     record_audit(current_user.username, f"tm.build.{action}",
                  f"{plan.identifier}: {build.name}")
     flash(f"Build {build.state.label.lower()}.", "info")
-    return redirect(url_for("tm.plan_detail", project_id=project.id,
+    return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                             plan_id=plan.id))
 
 
@@ -899,7 +953,7 @@ def build_active(project_id, plan_id, build_id):
     build = db.session.get(TMBuild, build_id)
     if build is None or build.plan_id != plan.id:
         abort(404)
-    if not can(current_user, project, "plans.edit"):
+    if not can(current_user, project, PLANS_EDIT_PERMISSION):
         abort(403)
     build.active = not build.active
     db.session.commit()
@@ -909,5 +963,5 @@ def build_active(project_id, plan_id, build_id):
     flash(f"Build {'activated' if build.active else 'deactivated'}."
           + ("" if build.active else " Hidden from selection lists and"
              " default reports; all data is kept."), "info")
-    return redirect(url_for("tm.plan_detail", project_id=project.id,
+    return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                             plan_id=plan.id))

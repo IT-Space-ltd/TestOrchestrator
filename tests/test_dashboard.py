@@ -243,10 +243,12 @@ class TestDashboardKeyContract:
             class U:
                 def project_allowed(self, _): return True
             d = dash.snapshot(U())
-            assert "series" in d and isinstance(d["series"], list)
+            assert "series" in d
+            assert isinstance(d["series"], list)
             assert "duration_series" in d
             day_rows = [r for r in d["series"] if r["total"]]
-            assert day_rows and day_rows[0]["passed"] == 1
+            assert day_rows
+            assert day_rows[0]["passed"] == 1
 
     def test_dashboard_page_renders_nonnull_outcome_fig(self, app, client, login_as):
         login_as("admin")

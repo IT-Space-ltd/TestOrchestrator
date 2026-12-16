@@ -29,9 +29,29 @@
 - Task rows are phase-separated: implementation agents may run py_compile
   and individual focused test files, then set `status=verify`;
   `.devin/taskloop.sh` runs `.devin/verify-task.sh` (syntax gate, jinja
-  parse, fresh-DB migration chain, TM test suite) only after the agent
-  exits. Verification passes move rows to `finalize`; failures invoke a
-  repair agent with the exact log. Do not bypass this workflow.
+  parse, fresh-DB migration chain, TM test suite, final SonarLint static
+  analysis gate) only after the agent exits. Verification passes move rows
+  to `finalize`; failures invoke a repair agent with the exact log. Do not
+  bypass this workflow.
+- SonarLint batch static analysis is versioned in `tools/sonar_scan.py` and
+  is an external-verification-only JVM workload — never run the scan inside
+  an implementation agent. It uses the local SonarLint VSCode language server
+  6.5.0 with only `analyzers/sonarpython.jar`, scans Python under
+  `testorchestrator/` and `tests/`, and ignores `__pycache__`. The generated
+  root-level `migrations/versions/` tree is outside those scan roots by
+  design; alembic migration shape is verified separately by the fresh-chain
+  gate. Exact manual debugging usage, always under the memory cap:
+  `.devin/run-capped.sh .venv/bin/python tools/sonar_scan.py scan --workspace . --progress`
+  followed by `.venv/bin/python tools/sonar_scan.py gate --workspace . --results .devin/verification/sonar-results.json --baseline tools/sonar-baseline.json`.
+  The normal verification path is the combined
+  `.devin/run-capped.sh .venv/bin/python tools/sonar_scan.py check --workspace . --progress`.
+  The gate uses `data.impactSeverity` (SonarLint's zero-based
+  INFO/MINOR/MAJOR/CRITICAL/BLOCKER ordinal), fails operational scan errors,
+  and fails unbaselined Major-or-higher findings in changed Python files.
+  `tools/sonar-baseline.json` is the versioned explicit baseline for justified
+  pre-existing minor/low findings only; it never suppresses Major-or-higher
+  findings. T27's own initial verification intentionally passes `--all-files`
+  because that row establishes and remediates the whole-codebase baseline.
 - Every task commit must include a detailed body: implementation changes,
   affected areas, exact verification, remaining caveats. Update
   CHANGELOG.md (2.9.0 unreleased section) for every task — this is

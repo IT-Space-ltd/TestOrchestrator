@@ -103,7 +103,9 @@ def test_time_summary_report(client, app, scenario):
                    f"{scenario['plan']}/reports?report=time_summary")
     body = r.get_data(as_text=True)
     assert r.status_code == 200
-    assert "Per suite" in body and "Per tester" in body
+    assert "Per suite" in body
+    assert "Per tester" in body
     assert "Estimated (min)" in body
     # 600 seconds recorded = 10 minutes actual; 30 estimated
-    assert "10.0" in body and "30" in body
+    assert "10.0" in body
+    assert "30" in body

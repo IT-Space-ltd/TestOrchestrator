@@ -7,9 +7,12 @@ and the existing server-side PNG rasterizer (ARC-03/INF-13).
 
 from ..charts import _fig
 
-STATUSES = ("not run", "passed", "failed", "blocked", "skipped")
+NOT_RUN_STATUS = "not run"
+EXECUTION_UNITS_LABEL = "Execution units"
+
+STATUSES = (NOT_RUN_STATUS, "passed", "failed", "blocked", "skipped")
 STATUS_COLORS = {
-    "not run": "#757575",
+    NOT_RUN_STATUS: "#757575",
     "passed": "#2e7d32",
     "failed": "#c62828",
     "blocked": "#ef6c00",
@@ -32,7 +35,7 @@ def status_pie_figure(counts, title="Overall status") -> str:
         return "null"
     trace = {
         "type": "pie",
-        "name": "Execution units",
+        "name": EXECUTION_UNITS_LABEL,
         "labels": list(STATUSES),
         "values": values,
         "marker": {"colors": [STATUS_COLORS[s] for s in STATUSES]},
@@ -60,7 +63,7 @@ def status_stacked_bar_figure(metric_rows, title, label_axis="Group") -> str:
         })
     return _fig(traces, _layout(
         title, max(260, 42 * len(rows) + 110), barmode="stack",
-        xaxis={"title": "Execution units"},
+        xaxis={"title": EXECUTION_UNITS_LABEL},
         yaxis={"title": label_axis, "automargin": True,
                "categoryorder": "total ascending"}))
 
@@ -78,11 +81,11 @@ def burnup_figure(rows, total, title="Executed cases over time") -> str:
         {"type": "scatter", "mode": "lines",
          "name": "Total scope",
          "x": days, "y": [total for _row in rows],
-         "line": {"color": STATUS_COLORS["not run"], "dash": "dash"}},
+         "line": {"color": STATUS_COLORS[NOT_RUN_STATUS], "dash": "dash"}},
     ]
     return _fig(traces, _layout(
         title, 285,
-        yaxis={"title": "Execution units",
+        yaxis={"title": EXECUTION_UNITS_LABEL,
                "range": [0, max(total + 1, 1)]}))
 
 

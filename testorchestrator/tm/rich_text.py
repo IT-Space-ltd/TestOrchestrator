@@ -119,6 +119,59 @@ def _attachment_image(alt: str, target: str, object_type: str | None,
             f'alt="{_escape(alt)}" loading="lazy">')
 
 
+def _inline_linklike_at(text, i, recurse, object_type, object_id):
+    if text.startswith("![", i):
+        parsed = _parse_linklike(text, i + 1)
+        if parsed:
+            alt, target, end = parsed
+            image = _attachment_image(alt, target, object_type, object_id)
+            return image or _escape(alt), end
+    if text.startswith("[", i):
+        parsed = _parse_linklike(text, i)
+        if parsed:
+            label, target, end = parsed
+            url = _safe_url(target)
+            label_html = recurse(label)
+            if url:
+                return (f'<a href="{_escape(url)}" rel="noopener noreferrer '
+                        f'nofollow">{label_html}</a>'), end
+            # Unsafe or unrecognised link schemes degrade to their visible
+            # label rather than disappearing or becoming active.
+            return label_html, end
+    return None
+
+
+def _inline_pair_at(text, i, marker, tag, recurse):
+    if not text.startswith(marker, i):
+        return None
+    end = text.find(marker, i + len(marker))
+    if end <= i + len(marker):
+        return None
+    return f"<{tag}>{recurse(text[i + len(marker):end])}</{tag}>", \
+        end + len(marker)
+
+
+def _inline_formatting_at(text, i, recurse):
+    for marker, tag in (("**", "strong"), ("~~", "del")):
+        parsed = _inline_pair_at(text, i, marker, tag, recurse)
+        if parsed:
+            return parsed
+    if text.startswith("`", i):
+        end = text.find("`", i + 1)
+        if end > i + 1:
+            return f"<code>{_escape(text[i + 1:end])}</code>", end + 1
+    if text.startswith("*", i) and not text.startswith("**", i):
+        return _inline_pair_at(text, i, "*", "em", recurse)
+    if text.startswith("_", i):
+        return _inline_pair_at(text, i, "_", "em", recurse)
+    return None
+
+
+def _inline_token_at(text, i, recurse, object_type, object_id):
+    return (_inline_linklike_at(text, i, recurse, object_type, object_id)
+            or _inline_formatting_at(text, i, recurse))
+
+
 def _render_inline(text: str, object_type: str | None = None,
                    object_id: str | None = None, depth: int = 0) -> str:
     """Render the small inline subset after escaping every ordinary character.
@@ -139,60 +192,12 @@ def _render_inline(text: str, object_type: str | None = None,
         return _render_inline(value, object_type, object_id, depth + 1)
 
     while i < len(text):
-        if text.startswith("![", i):
-            parsed = _parse_linklike(text, i + 1)
-            if parsed:
-                alt, target, end = parsed
-                image = _attachment_image(alt, target, object_type, object_id)
-                out.append(image or _escape(alt))
-                i = end
-                continue
-        if text.startswith("[", i):
-            parsed = _parse_linklike(text, i)
-            if parsed:
-                label, target, end = parsed
-                url = _safe_url(target)
-                label_html = recurse(label)
-                if url:
-                    out.append(
-                        f'<a href="{_escape(url)}" rel="noopener noreferrer '
-                        f'nofollow">{label_html}</a>')
-                else:
-                    # Unsafe or unrecognised link schemes degrade to their
-                    # visible label rather than disappearing or becoming active.
-                    out.append(label_html)
-                i = end
-                continue
-        if text.startswith("**", i):
-            end = text.find("**", i + 2)
-            if end > i + 2:
-                out.append(f"<strong>{recurse(text[i + 2:end])}</strong>")
-                i = end + 2
-                continue
-        if text.startswith("~~", i):
-            end = text.find("~~", i + 2)
-            if end > i + 2:
-                out.append(f"<del>{recurse(text[i + 2:end])}</del>")
-                i = end + 2
-                continue
-        if text.startswith("`", i):
-            end = text.find("`", i + 1)
-            if end > i + 1:
-                out.append(f"<code>{_escape(text[i + 1:end])}</code>")
-                i = end + 1
-                continue
-        if text.startswith("*", i) and not text.startswith("**", i):
-            end = text.find("*", i + 1)
-            if end > i + 1:
-                out.append(f"<em>{recurse(text[i + 1:end])}</em>")
-                i = end + 1
-                continue
-        if text.startswith("_", i):
-            end = text.find("_", i + 1)
-            if end > i + 1:
-                out.append(f"<em>{recurse(text[i + 1:end])}</em>")
-                i = end + 1
-                continue
+        parsed = _inline_token_at(text, i, recurse, object_type, object_id)
+        if parsed:
+            rendered, end = parsed
+            out.append(rendered)
+            i = end
+            continue
 
         # Consume a run of ordinary text in one operation.
         nxt = len(text)
@@ -205,9 +210,48 @@ def _render_inline(text: str, object_type: str | None = None,
     return "".join(out)
 
 
-_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
-_UL_RE = re.compile(r"^\s*[-+*]\s+(.+)$")
-_OL_RE = re.compile(r"^\s*\d{1,9}[.)]\s+(.+)$")
+def _heading_parts(line: str):
+    level = 0
+    while level < len(line) and line[level] == "#":
+        level += 1
+    if not 1 <= level <= 6 or level >= len(line) or not line[level].isspace():
+        return None
+    raw = line[level:].strip()
+    if not raw:
+        return None
+    content = raw.rstrip("#").rstrip() or raw
+    return level, content
+
+
+def _unordered_item_text(line: str):
+    pos = 0
+    while pos < len(line) and line[pos].isspace():
+        pos += 1
+    if pos >= len(line) or line[pos] not in "-+*":
+        return None
+    pos += 1
+    if pos >= len(line) or not line[pos].isspace():
+        return None
+    content = line[pos:].lstrip()
+    return content or None
+
+
+def _ordered_item_text(line: str):
+    pos = 0
+    while pos < len(line) and line[pos].isspace():
+        pos += 1
+    start = pos
+    while pos < len(line) and line[pos].isdigit() and pos - start < 9:
+        pos += 1
+    if pos == start or pos >= len(line) or line[pos] not in ".)":
+        return None
+    if line[pos].isdigit():
+        return None
+    pos += 1
+    if pos >= len(line) or not line[pos].isspace():
+        return None
+    content = line[pos:].lstrip()
+    return content or None
 _HR_RE = re.compile(r"^\s*(?:-{3,}|\*{3,}|_{3,})\s*$")
 
 
@@ -215,10 +259,76 @@ def _is_block_start(line: str) -> bool:
     stripped = line.strip()
     return bool(
         not stripped or stripped.startswith("```") or
-        _HEADING_RE.match(line) or _UL_RE.match(line) or
-        _OL_RE.match(line) or stripped.startswith(">") or
+        _heading_parts(line) or _unordered_item_text(line) or
+        _ordered_item_text(line) or stripped.startswith(">") or
         _HR_RE.match(line)
     )
+
+
+def _consume_fenced_code(lines, i):
+    i += 1
+    code_lines = []
+    while i < len(lines) and not lines[i].strip().startswith("```"):
+        code_lines.append(lines[i])
+        i += 1
+    if i < len(lines):
+        i += 1  # closing fence
+    return ("<pre><code>" + _escape("\n".join(code_lines)) +
+            "</code></pre>"), i
+
+
+def _consume_list_block(lines, i, inline):
+    ordered = bool(_ordered_item_text(lines[i]))
+    tag = "ol" if ordered else "ul"
+    item_text = _ordered_item_text if ordered else _unordered_item_text
+    items = []
+    while i < len(lines):
+        content = item_text(lines[i])
+        if content is None:
+            break
+        items.append(f"<li>{inline(content)}</li>")
+        i += 1
+    return f"<{tag}>" + "".join(items) + f"</{tag}>", i
+
+
+def _consume_quote_block(lines, i, object_type, object_id):
+    quote_lines = []
+    while i < len(lines) and lines[i].strip().startswith(">"):
+        quote_lines.append(lines[i].strip()[1:].lstrip())
+        i += 1
+    inner = render_markdown("\n".join(quote_lines), object_type, object_id)
+    return f"<blockquote>{inner}</blockquote>", i
+
+
+def _consume_paragraph_block(lines, i, inline):
+    paragraph = []
+    while i < len(lines) and not _is_block_start(lines[i]):
+        paragraph.append(lines[i])
+        i += 1
+    if not paragraph:
+        # Defensive progress guard for a block-start pattern intentionally
+        # not handled above; treating it as a paragraph is still safe.
+        paragraph = [lines[i]]
+        i += 1
+    return "<p>" + "<br>\n".join(inline(p) for p in paragraph) + "</p>", i
+
+
+def _markdown_block_at(lines, i, inline, object_type, object_id):
+    line = lines[i]
+    stripped = line.strip()
+    if stripped.startswith("```"):
+        return _consume_fenced_code(lines, i)
+    heading = _heading_parts(line)
+    if heading:
+        level, content = heading
+        return f"<h{level}>{inline(content)}</h{level}>", i + 1
+    if _HR_RE.match(line):
+        return "<hr>", i + 1
+    if _unordered_item_text(line) or _ordered_item_text(line):
+        return _consume_list_block(lines, i, inline)
+    if stripped.startswith(">"):
+        return _consume_quote_block(lines, i, object_type, object_id)
+    return _consume_paragraph_block(lines, i, inline)
 
 
 def render_markdown(text: str | None, object_type: str | None = None,
@@ -247,67 +357,9 @@ def render_markdown(text: str | None, object_type: str | None = None,
         if not line.strip():
             i += 1
             continue
-
-        stripped = line.strip()
-        if stripped.startswith("```"):
-            i += 1
-            code_lines = []
-            while i < len(lines) and not lines[i].strip().startswith("```"):
-                code_lines.append(lines[i])
-                i += 1
-            if i < len(lines):
-                i += 1  # closing fence
-            blocks.append("<pre><code>" + _escape("\n".join(code_lines)) +
-                          "</code></pre>")
-            continue
-
-        heading = _HEADING_RE.match(line)
-        if heading:
-            level = len(heading.group(1))
-            blocks.append(f"<h{level}>{inline(heading.group(2))}</h{level}>")
-            i += 1
-            continue
-
-        if _HR_RE.match(line):
-            blocks.append("<hr>")
-            i += 1
-            continue
-
-        if _UL_RE.match(line) or _OL_RE.match(line):
-            ordered = bool(_OL_RE.match(line))
-            tag = "ol" if ordered else "ul"
-            item_re = _OL_RE if ordered else _UL_RE
-            items = []
-            while i < len(lines):
-                match = item_re.match(lines[i])
-                if not match:
-                    break
-                items.append(f"<li>{inline(match.group(1))}</li>")
-                i += 1
-            blocks.append(f"<{tag}>" + "".join(items) + f"</{tag}>")
-            continue
-
-        if stripped.startswith(">"):
-            quote_lines = []
-            while i < len(lines) and lines[i].strip().startswith(">"):
-                quote_lines.append(lines[i].strip()[1:].lstrip())
-                i += 1
-            inner = render_markdown("\n".join(quote_lines), object_type,
-                                    object_id)
-            blocks.append(f"<blockquote>{inner}</blockquote>")
-            continue
-
-        paragraph = []
-        while i < len(lines) and not _is_block_start(lines[i]):
-            paragraph.append(lines[i])
-            i += 1
-        if not paragraph:
-            # Defensive progress guard for a block-start pattern intentionally
-            # not handled above; treating it as a paragraph is still safe.
-            paragraph = [lines[i]]
-            i += 1
-        blocks.append("<p>" + "<br>\n".join(inline(p) for p in paragraph) +
-                      "</p>")
+        block, i = _markdown_block_at(
+            lines, i, inline, object_type, object_id)
+        blocks.append(block)
 
     return Markup("".join(blocks))
 

@@ -11,6 +11,8 @@ import json
 from ..extensions import db
 from .models import new_id, utcnow
 
+ALL_DELETE_ORPHAN = "all, delete-orphan"
+
 LINK_ACTIVE = "active"
 LINK_BROKEN = "broken"
 LINK_DETACHED = "detached"
@@ -71,13 +73,13 @@ class TMProjectLink(db.Model):
 
     tm_project = db.relationship(
         "TMProject",
-        backref=db.backref("project_links", cascade="all, delete-orphan"))
+        backref=db.backref("project_links", cascade=ALL_DELETE_ORPHAN))
     object_links = db.relationship(
         "TMObjectLink", backref="project_link", lazy="select",
-        cascade="all, delete-orphan")
+        cascade=ALL_DELETE_ORPHAN)
     events = db.relationship(
         "TMLinkEvent", backref="project_link", lazy="select",
-        cascade="all, delete-orphan",
+        cascade=ALL_DELETE_ORPHAN,
         order_by="TMLinkEvent.created_at")
 
     def settings(self) -> dict:

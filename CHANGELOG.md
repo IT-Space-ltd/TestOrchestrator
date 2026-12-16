@@ -116,6 +116,11 @@
   execution, status chips combining text, symbols and colour, explicit
   light/dark themes, and a template conformance lint enforcing the design
   system in regression tests.
+- **Static-analysis release gate:** Python source and regression tests are
+  covered by a versioned SonarLint language-server batch scan in external
+  task verification. New Major-or-higher diagnostics in changed Python files
+  fail the gate; only explicitly justified minor/low findings may be recorded
+  in the versioned baseline.
 
 ### Changed
 - Users gain Test Management access and role fields; existing

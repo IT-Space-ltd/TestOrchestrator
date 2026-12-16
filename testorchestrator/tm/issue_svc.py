@@ -216,7 +216,7 @@ class BaseIssueTrackerAdapter:
     supports_create = False
     supports_lookup = False
 
-    def issue_url(self, connection, external_id: str, data: dict = None) -> str:
+    def issue_url(self, connection, external_id: str, _data: dict = None) -> str:
         template = connection.issue_url_template or "{issue_id}"
         return _render_url(connection, template, {"issue_id": external_id})
 
@@ -344,36 +344,14 @@ def issue_context(project, plan, build, execution, case, version=None,
     from .models import TMTestCaseVersion
     if version is None:
         version = db.session.get(TMTestCaseVersion, execution.case_version_id)
-    steps = []
-    if version is not None:
-        steps = [f"{index}. {step.action}"
-                 + (f" — expected: {step.expected}" if step.expected else "")
-                 for index, step in enumerate(version.steps, 1)]
-    actual_parts = []
-    if execution.notes:
-        actual_parts.append(f"Execution notes: {execution.notes}")
-    for step in execution.step_results:
-        if step.actual:
-            actual_parts.append(f"Step {step.position + 1}: {step.actual}")
-    actual_result = "\n".join(actual_parts)
+    steps = _issue_step_lines(version)
+    actual_result = _issue_actual_result(execution)
     back_link = url_for("tm.execute_view", project_id=project.id,
                         plan_id=plan.id, build=build.id,
                         platform=execution.platform_id or "", _external=True)
-    default_description = "\n".join(part for part in [
-        f"{execution.status.value.upper()} execution of {case.identifier}: "
-        f"{version.title if version else ''}",
-        f"Plan: {plan.identifier} — {plan.name}",
-        f"Build: {build.name}",
-        f"Platform: {_platform_name(execution) or '(none)'}",
-        "",
-        "Steps:",
-        "\n".join(steps) or "(no steps)",
-        "",
-        "Actual result:",
-        actual_result or "(no actual-result notes)",
-        "",
-        f"Back-link: {back_link}",
-    ] if part != "")
+    default_description = _issue_default_description(
+        plan, build, execution, case, version, steps,
+        actual_result, back_link)
     default_summary = (f"{case.identifier}: {version.title if version else case.identifier}"
                        f" — {execution.status.value}")
     context = {
@@ -399,6 +377,43 @@ def issue_context(project, plan, build, execution, case, version=None,
         "description": description or default_description,
     }
     return context
+
+
+def _issue_step_lines(version):
+    if version is None:
+        return []
+    return [f"{index}. {step.action}"
+            + (f" — expected: {step.expected}" if step.expected else "")
+            for index, step in enumerate(version.steps, 1)]
+
+
+def _issue_actual_result(execution) -> str:
+    actual_parts = []
+    if execution.notes:
+        actual_parts.append(f"Execution notes: {execution.notes}")
+    for step in execution.step_results:
+        if step.actual:
+            actual_parts.append(f"Step {step.position + 1}: {step.actual}")
+    return "\n".join(actual_parts)
+
+
+def _issue_default_description(plan, build, execution, case,
+                               version, steps, actual_result, back_link):
+    return "\n".join(part for part in [
+        f"{execution.status.value.upper()} execution of {case.identifier}: "
+        f"{version.title if version else ''}",
+        f"Plan: {plan.identifier} — {plan.name}",
+        f"Build: {build.name}",
+        f"Platform: {_platform_name(execution) or '(none)'}",
+        "",
+        "Steps:",
+        "\n".join(steps) or "(no steps)",
+        "",
+        "Actual result:",
+        actual_result or "(no actual-result notes)",
+        "",
+        f"Back-link: {back_link}",
+    ] if part != "")
 
 
 def create_remote_issue(connection, context: dict) -> dict:
@@ -438,7 +453,7 @@ def sync_issue_link(link: TMIssueLink) -> bool:
             or not connection.lookup_url_template:
         try:
             link.url = adapter.issue_url(connection, link.external_id)
-        except (TrackerConfigError, ValueError) as exc:
+        except ValueError as exc:
             link.sync_attempts += 1
             _sync_failure(link, str(exc))
             return False
@@ -459,7 +474,7 @@ def sync_issue_link(link: TMIssueLink) -> bool:
     link.status = data.get("status", "")[:128]
     try:
         fallback_url = adapter.issue_url(connection, link.external_id)
-    except (TrackerConfigError, ValueError):
+    except ValueError:
         fallback_url = ""
     link.url = data.get("url") or fallback_url
     link.sync_state = SYNC_SYNCED

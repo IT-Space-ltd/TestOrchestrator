@@ -223,7 +223,7 @@ def verify_backend_object(backend, ref: str, checksum: str,
                           size_bytes: int | None = None) -> None:
     try:
         stream = backend.open(ref)
-        digest, size = _hash_stream(stream, size_bytes)
+        digest, _size = _hash_stream(stream, size_bytes)
     except TMStorageError:
         raise
     except Exception as exc:
@@ -422,22 +422,25 @@ def retry_downloaded_document_cleanup(limit: int = 50) -> dict:
     return out
 
 
-def tm_storage_integrity_report(max_keys: int = 20000) -> dict:
-    """Readiness/maintenance orphan check for STO-09.
+def _check_integrity_row(report, row, purpose, destination, ref):
+    try:
+        if not object_exists(row, purpose):
+            report["records_missing_file"].append(
+                {"kind": purpose, "id": row.id, "destination": destination,
+                 "key": ref, "detail": "empty or absent object"})
+    except TMStorageObjectMissing as exc:
+        report["records_missing_file"].append(
+            {"kind": purpose, "id": row.id, "destination": destination,
+             "key": ref, "detail": str(exc)[:300]})
+    except Exception as exc:
+        report["unreachable"].append(
+            {"kind": purpose, "id": row.id, "destination": destination,
+             "key": ref, "detail": str(exc)[:300]})
 
-    The report has two directions: live metadata rows whose object cannot
-    be opened, and destination keys not referenced by live TM metadata.
-    Keys on shared Orchestrator stores are reported as *unmatched
-    candidates*, never automatically deleted, because the same destination
-    may legitimately hold non-TM evidence.
-    """
+
+def _collect_live_integrity_references(report):
     from .attachment_models import TMAttachment
     from .document_models import TMGeneratedDocument
-    report = {
-        "records_missing_file": [], "unreachable": [],
-        "unmatched_file_candidates": [], "unsupported_listing": [],
-        "scanned_files": 0, "truncated": False,
-    }
     references = {}
     rows = list(TMAttachment.query.filter_by(file_state="stored").all())
     documents = TMGeneratedDocument.query.filter(
@@ -451,19 +454,11 @@ def tm_storage_integrity_report(max_keys: int = 20000) -> dict:
         destination = getattr(row, "storage_destination", "") or LOCAL_DESTINATION
         ref = getattr(row, "storage_path", "") or ""
         references.setdefault((destination, purpose), set()).add(ref)
-        try:
-            if not object_exists(row, purpose):
-                report["records_missing_file"].append(
-                    {"kind": purpose, "id": row.id, "destination": destination,
-                     "key": ref, "detail": "empty or absent object"})
-        except TMStorageObjectMissing as exc:
-            report["records_missing_file"].append(
-                {"kind": purpose, "id": row.id, "destination": destination,
-                 "key": ref, "detail": str(exc)[:300]})
-        except Exception as exc:
-            report["unreachable"].append(
-                {"kind": purpose, "id": row.id, "destination": destination,
-                 "key": ref, "detail": str(exc)[:300]})
+        _check_integrity_row(report, row, purpose, destination, ref)
+    return references
+
+
+def _add_deletion_references(references):
     # Bytes queued for retryable deletion are expected orphans of metadata
     # for a short time; they are maintenance state, not unexplained files.
     try:
@@ -476,6 +471,9 @@ def tm_storage_integrity_report(max_keys: int = 20000) -> dict:
                  else PURPOSE_DOCUMENT), set()).add(deletion.storage_path)
     except Exception:
         pass
+
+
+def _add_verified_migration_references(references):
     # Verified migration source copies are likewise explained operational
     # state: either deliberately retained rollback copies (remove-after-
     # verification off) or cleanup-pending rows visible in the migration
@@ -490,6 +488,9 @@ def tm_storage_integrity_report(max_keys: int = 20000) -> dict:
                  else PURPOSE_DOCUMENT), set()).add(item.source_key)
     except Exception:
         pass
+
+
+def _integrity_scan_targets(references):
     # Scan only destinations actually referenced by TM rows or currently
     # configured for future TM writes; never arbitrary artifact stores.
     scan_targets = set(references)
@@ -497,54 +498,101 @@ def tm_storage_integrity_report(max_keys: int = 20000) -> dict:
                       PURPOSE_ATTACHMENT))
     scan_targets.add((configured_destination(PURPOSE_DOCUMENT),
                       PURPOSE_DOCUMENT))
+    return scan_targets
+
+
+def _keys_for_integrity_scan(report, destination, purpose):
+    try:
+        backend = backend_for_destination(destination, purpose)
+        lister = getattr(backend, "list_keys", None)
+        if lister is None:
+            report["unsupported_listing"].append(
+                {"destination": destination, "purpose": purpose,
+                 "detail": "backend has no object-listing operation"})
+            return None, None
+        return backend, run_bounded(lambda lister=lister: lister())
+    except Exception as exc:
+        report["unreachable"].append(
+            {"kind": purpose, "id": "", "destination": destination,
+             "key": "", "detail": f"listing failed: {str(exc)[:280]}"})
+        return None, None
+
+
+def _known_integrity_keys(references, destination, purpose):
+    if destination == LOCAL_DESTINATION:
+        return references.get((destination, purpose), set())
+    # Remote object stores have one namespace regardless of whether
+    # attachments, generated documents, or both use the destination.
+    return set().union(*(refs for (dest, _purpose), refs in
+                         references.items() if dest == destination))
+
+
+def _remote_logical_key(backend, key):
+    logical = key
+    prefix = (getattr(backend, "prefix", "") or "").strip("/")
+    if prefix and logical.startswith(prefix + "/"):
+        logical = logical[len(prefix) + 1:]
+    return logical
+
+
+def _remote_key_in_tm_scope(backend, key) -> bool:
+    # Remote stores may legitimately be shared with Orchestrator evidence.
+    # Only the fixed three-component TM key shape is eligible for the TM
+    # orphan report; other keys are outside this maintenance scope, never
+    # false positives.
+    parts = _remote_logical_key(backend, key).split("/")
+    return len(parts) == 3 and parts[1] == "tm"
+
+
+def _record_unmatched_integrity_keys(report, references, backend,
+                                     destination, purpose, keys):
+    known = _known_integrity_keys(references, destination, purpose)
+    for key in keys:
+        if destination != LOCAL_DESTINATION and \
+                not _remote_key_in_tm_scope(backend, key):
+            continue
+        if key not in known:
+            report["unmatched_file_candidates"].append(
+                {"destination": destination, "purpose": purpose,
+                 "key": key})
+
+
+def _scan_integrity_destination(report, references, destination, purpose,
+                                max_keys):
+    backend, keys = _keys_for_integrity_scan(report, destination, purpose)
+    if keys is None:
+        return
+    if len(keys) > max_keys:
+        report["truncated"] = True
+        keys = keys[:max_keys]
+    report["scanned_files"] += len(keys)
+    _record_unmatched_integrity_keys(
+        report, references, backend, destination, purpose, keys)
+
+
+def tm_storage_integrity_report(max_keys: int = 20000) -> dict:
+    """Readiness/maintenance orphan check for STO-09.
+
+    The report has two directions: live metadata rows whose object cannot
+    be opened, and destination keys not referenced by live TM metadata.
+    Keys on shared Orchestrator stores are reported as *unmatched
+    candidates*, never automatically deleted, because the same destination
+    may legitimately hold non-TM evidence.
+    """
+    report = {
+        "records_missing_file": [], "unreachable": [],
+        "unmatched_file_candidates": [], "unsupported_listing": [],
+        "scanned_files": 0, "truncated": False,
+    }
+    references = _collect_live_integrity_references(report)
+    _add_deletion_references(references)
+    _add_verified_migration_references(references)
     remote_scanned = set()
-    for destination, purpose in sorted(scan_targets):
+    for destination, purpose in sorted(_integrity_scan_targets(references)):
         if destination != LOCAL_DESTINATION:
             if destination in remote_scanned:
                 continue
             remote_scanned.add(destination)
-        try:
-            backend = backend_for_destination(destination, purpose)
-            lister = getattr(backend, "list_keys", None)
-            if lister is None:
-                report["unsupported_listing"].append(
-                    {"destination": destination, "purpose": purpose,
-                     "detail": "backend has no object-listing operation"})
-                continue
-            keys = run_bounded(lambda: lister())
-        except Exception as exc:
-            report["unreachable"].append(
-                {"kind": purpose, "id": "", "destination": destination,
-                 "key": "", "detail": f"listing failed: {str(exc)[:280]}"})
-            continue
-        if len(keys) > max_keys:
-            report["truncated"] = True
-            keys = keys[:max_keys]
-        report["scanned_files"] += len(keys)
-        if destination == LOCAL_DESTINATION:
-            known = references.get((destination, purpose), set())
-        else:
-            # Remote object stores have one namespace regardless of whether
-            # attachments, generated documents, or both use the destination.
-            known = set().union(*(refs for (dest, _purpose), refs in
-                                  references.items() if dest == destination))
-        for key in keys:
-            if destination != LOCAL_DESTINATION:
-                logical = key
-                prefix = (getattr(backend, "prefix", "") or "").strip("/")
-                if prefix and logical.startswith(prefix + "/"):
-                    logical = logical[len(prefix) + 1:]
-                parts = logical.split("/")
-                # Remote stores may legitimately be shared with Orchestrator
-                # evidence. Only the fixed three-component TM key shape is
-                # eligible for the TM orphan report; other keys are outside
-                # this maintenance scope, never false positives. Compare the
-                # logical key after removing the destination's configured
-                # prefix, while retaining the physical key in the report.
-                if len(parts) != 3 or parts[1] != "tm":
-                    continue
-            if key not in known:
-                report["unmatched_file_candidates"].append(
-                    {"destination": destination, "purpose": purpose,
-                     "key": key})
+        _scan_integrity_destination(
+            report, references, destination, purpose, max_keys)
     return report

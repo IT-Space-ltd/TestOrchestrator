@@ -24,13 +24,16 @@ from .link_svc import (LinkError, active_project_link_for_tm,
 from .permissions import can
 from .routes import _get_project_or_404
 
+LINKS_MANAGE_PERMISSION = "links.manage"
+TM_PROJECT_LINKS_ENDPOINT = "tm.project_links"
+
 OBJECT_KINDS = ("release", "plan", "case", "suite")
 KIND_LABELS = {"release": "Release / build", "plan": "Test plan",
                "case": "Test case automation", "suite": "Suite / structure"}
 
 
 def _editable(project):
-    return can(current_user, project, "links.manage") \
+    return can(current_user, project, LINKS_MANAGE_PERMISSION) \
         and not project.is_readonly
 
 
@@ -104,9 +107,85 @@ def project_links(project_id):
                   if active else None),
         choices=choices, events=events,
         kind_labels=KIND_LABELS, editable=_editable(project),
-        can_manage=can(current_user, project, "links.manage"),
+        can_manage=can(current_user, project, LINKS_MANAGE_PERMISSION),
         to_projects=_available_to_projects(current_user),
         broken_count=broken)
+
+
+def _create_project_link_branch(project):
+    """Create or restore the project-level link for the save form."""
+    try:
+        link, restored, restored_count = create_project_link(
+            current_user, project, request.form.get("to_project_id"),
+            restore_detached=request.form.get("restore_detached") == "1")
+        db.session.commit()
+    except LinkError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for(TM_PROJECT_LINKS_ENDPOINT, project_id=project.id))
+    except IntegrityError:
+        # The active-key unique constraints are the concurrency
+        # backstop for the one-to-one project rule (LNK-10).
+        db.session.rollback()
+        flash("One of these projects is already linked.", "error")
+        return redirect(url_for(TM_PROJECT_LINKS_ENDPOINT, project_id=project.id))
+    record_audit(current_user.username, "tm.link.project.created",
+                 f"{project.code} -> TO {link.to_project_id[:8]}")
+    _emit_link_change(
+        f"Project link created for {project.code}"
+        + (f"; {restored_count} object links resumed" if restored else ""),
+        to_project_id=link.to_project_id)
+    if restored:
+        flash(f"Project link restored; {restored_count} object links resumed.",
+              "info")
+    else:
+        flash("Project link created.", "info")
+    return None
+
+
+def _unlink_project_link_branch(project):
+    """Confirm and detach the project-level link plus object links."""
+    link = _link_or_404(project)
+    if project.is_readonly:
+        abort(403)
+    active_count = sum(1 for obj in link.object_links
+                       if obj.state != LINK_DETACHED)
+    if (request.form.get("confirm_count") or "").strip() != str(active_count):
+        flash(f"Type {active_count} to confirm detaching the object links.",
+              "error")
+        return redirect(url_for(TM_PROJECT_LINKS_ENDPOINT, project_id=project.id))
+    try:
+        count = detach_project_link(current_user, link)
+        db.session.commit()
+    except LinkError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for(TM_PROJECT_LINKS_ENDPOINT, project_id=project.id))
+    record_audit(current_user.username, "tm.link.project.detached",
+                 f"{project.code}: {count} object links detached")
+    _emit_link_change(
+        f"Project link detached for {project.code}; {count} object links detached",
+        severity="warning", to_project_id=link.to_project_id)
+    flash(f"Project unlinked; {count} object links are detached history.",
+          "info")
+    return None
+
+
+def _save_project_link_settings_branch(project):
+    """Persist bridge synchronization settings for an existing link."""
+    link = _link_or_404(project)
+    if project.is_readonly or not user_can_access_to_project(
+            current_user, link.to_project_id):
+        abort(403)
+    update_project_link_settings(link, request.form,
+                                 actor=current_user.username)
+    db.session.commit()
+    record_audit(current_user.username, "tm.link.project.settings",
+                 project.code)
+    _emit_link_change(f"Link settings updated for {project.code}",
+                      to_project_id=link.to_project_id)
+    flash("Link settings saved.", "info")
+    return None
 
 
 @tm_bp.route("/projects/<project_id>/links/project", methods=["POST"])
@@ -115,76 +194,21 @@ def project_link_save(project_id):
     project = _get_project_or_404(project_id)
     if not link_area_enabled(project):
         abort(404)
-    if not can(current_user, project, "links.manage"):
+    if not can(current_user, project, LINKS_MANAGE_PERMISSION):
         abort(403)
     action = request.form.get("action")
+    branch = None
     if action == "create":
-        try:
-            link, restored, restored_count = create_project_link(
-                current_user, project, request.form.get("to_project_id"),
-                restore_detached=request.form.get("restore_detached") == "1")
-            db.session.commit()
-        except LinkError as exc:
-            db.session.rollback()
-            flash(str(exc), "error")
-            return redirect(url_for("tm.project_links", project_id=project.id))
-        except IntegrityError:
-            # The active-key unique constraints are the concurrency
-            # backstop for the one-to-one project rule (LNK-10).
-            db.session.rollback()
-            flash("One of these projects is already linked.", "error")
-            return redirect(url_for("tm.project_links", project_id=project.id))
-        record_audit(current_user.username, "tm.link.project.created",
-                     f"{project.code} -> TO {link.to_project_id[:8]}")
-        _emit_link_change(
-            f"Project link created for {project.code}"
-            + (f"; {restored_count} object links resumed" if restored else ""),
-            to_project_id=link.to_project_id)
-        if restored:
-            flash(f"Project link restored; {restored_count} object links resumed.",
-                  "info")
-        else:
-            flash("Project link created.", "info")
+        branch = _create_project_link_branch(project)
     elif action == "unlink":
-        link = _link_or_404(project)
-        if project.is_readonly:
-            abort(403)
-        active_count = sum(1 for obj in link.object_links
-                           if obj.state != LINK_DETACHED)
-        if (request.form.get("confirm_count") or "").strip() != str(active_count):
-            flash(f"Type {active_count} to confirm detaching the object links.",
-                  "error")
-            return redirect(url_for("tm.project_links", project_id=project.id))
-        try:
-            count = detach_project_link(current_user, link)
-            db.session.commit()
-        except LinkError as exc:
-            db.session.rollback()
-            flash(str(exc), "error")
-            return redirect(url_for("tm.project_links", project_id=project.id))
-        record_audit(current_user.username, "tm.link.project.detached",
-                     f"{project.code}: {count} object links detached")
-        _emit_link_change(
-            f"Project link detached for {project.code}; {count} object links detached",
-            severity="warning", to_project_id=link.to_project_id)
-        flash(f"Project unlinked; {count} object links are detached history.",
-              "info")
+        branch = _unlink_project_link_branch(project)
     elif action == "settings":
-        link = _link_or_404(project)
-        if project.is_readonly or not user_can_access_to_project(
-                current_user, link.to_project_id):
-            abort(403)
-        update_project_link_settings(link, request.form,
-                                     actor=current_user.username)
-        db.session.commit()
-        record_audit(current_user.username, "tm.link.project.settings",
-                     project.code)
-        _emit_link_change(f"Link settings updated for {project.code}",
-                          to_project_id=link.to_project_id)
-        flash("Link settings saved.", "info")
+        branch = _save_project_link_settings_branch(project)
     else:
         abort(400)
-    return redirect(url_for("tm.project_links", project_id=project.id))
+    if branch is not None:
+        return branch
+    return redirect(url_for(TM_PROJECT_LINKS_ENDPOINT, project_id=project.id))
 
 
 @tm_bp.route("/projects/<project_id>/links/objects", methods=["POST"])
@@ -204,13 +228,13 @@ def object_link_create(project_id):
     except LinkError as exc:
         db.session.rollback()
         flash(str(exc), "error")
-        return redirect(url_for("tm.project_links", project_id=project.id))
+        return redirect(url_for(TM_PROJECT_LINKS_ENDPOINT, project_id=project.id))
     record_audit(current_user.username, "tm.link.object.created",
                  f"{project.code}: {obj.kind} {obj.id[:8]}")
     _emit_link_change(f"Object link created in {project.code}: {obj.kind}",
                       to_project_id=link.to_project_id)
     flash("Object link created.", "info")
-    return redirect(url_for("tm.project_links", project_id=project.id))
+    return redirect(url_for(TM_PROJECT_LINKS_ENDPOINT, project_id=project.id))
 
 
 @tm_bp.route("/projects/<project_id>/links/objects/<object_link_id>/detach",
@@ -232,7 +256,7 @@ def object_link_detach(project_id, object_link_id):
                       severity="warning",
                       to_project_id=project_link.to_project_id)
     flash("Object link detached; the objects themselves are unchanged.", "info")
-    return redirect(url_for("tm.project_links", project_id=project.id))
+    return redirect(url_for(TM_PROJECT_LINKS_ENDPOINT, project_id=project.id))
 
 
 @tm_bp.route("/projects/<project_id>/links/check", methods=["POST"])
@@ -242,7 +266,7 @@ def project_link_check(project_id):
     project = _get_project_or_404(project_id)
     if not link_area_enabled(project):
         abort(404)
-    if not can(current_user, project, "links.manage"):
+    if not can(current_user, project, LINKS_MANAGE_PERMISSION):
         abort(403)
     link = _link_or_404(project)
     counts = check_project_link_health(link, actor=current_user.username)
@@ -257,7 +281,24 @@ def project_link_check(project_id):
     flash(f"Link health checked: {counts['active']} active, "
           f"{counts['broken']} broken.", "info")
     return redirect(request.form.get("next") or
-                    url_for("tm.project_links", project_id=project.id))
+                    url_for(TM_PROJECT_LINKS_ENDPOINT, project_id=project.id))
+
+
+def _apply_link_health_action(project, obj, action) -> bool:
+    """Apply one idempotent bulk-health action; return whether it changed."""
+    if action == "ignore" and obj.state == LINK_BROKEN:
+        obj.ignored = True
+        return True
+    if action == "unignore":
+        obj.ignored = False
+        return True
+    if action == "reverify":
+        verify_object_link(obj, actor=current_user.username)
+        return True
+    if action == "unlink" and not project.is_readonly:
+        detach_object_link(current_user, obj, reason="unlinked from link health")
+        return True
+    return False
 
 
 @tm_bp.route("/projects/<project_id>/links/health", methods=["GET", "POST"])
@@ -269,7 +310,7 @@ def link_health(project_id):
         abort(404)
     link = _link_or_404(project)
     if request.method == "POST":
-        if not can(current_user, project, "links.manage"):
+        if not can(current_user, project, LINKS_MANAGE_PERMISSION):
             abort(403)
         action = request.form.get("bulk_action")
         if action not in {"ignore", "unignore", "reverify", "unlink"}:
@@ -278,18 +319,7 @@ def link_health(project_id):
         changed = 0
         for object_link_id in ids:
             obj = _object_link_or_404(link, object_link_id)
-            if action == "ignore" and obj.state == LINK_BROKEN:
-                obj.ignored = True
-                changed += 1
-            elif action == "unignore":
-                obj.ignored = False
-                changed += 1
-            elif action == "reverify":
-                verify_object_link(obj, actor=current_user.username)
-                changed += 1
-            elif action == "unlink" and not project.is_readonly:
-                detach_object_link(current_user, obj, reason="unlinked from link health")
-                changed += 1
+            changed += 1 if _apply_link_health_action(project, obj, action) else 0
         db.session.commit()
         record_audit(current_user.username, f"tm.link.health.{action or 'unknown'}",
                      f"{project.code}: {changed} links")
@@ -308,4 +338,4 @@ def link_health(project_id):
                                             if row["link"].state == LINK_ACTIVE),
                            unignored_broken_count=sum(
                                1 for row in broken_rows if not row["link"].ignored),
-                           editable=can(current_user, project, "links.manage"))
+                           editable=can(current_user, project, LINKS_MANAGE_PERMISSION))

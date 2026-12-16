@@ -25,9 +25,14 @@ from .kw_routes import keywords_of_requirement
 from .permissions import can, can_any_active_project
 from .routes import _get_project_or_404
 
+REQUIREMENTS_MANAGE_PERMISSION = "requirements.manage"
+TITLE_REQUIRED_MESSAGE = "Title is required."
+TM_REQ_TREE_ENDPOINT = "tm.req_tree"
+TM_REQ_DETAIL_ENDPOINT = "tm.req_detail"
+
 
 def _editable(project):
-    return can(current_user, project, "requirements.manage") \
+    return can(current_user, project, REQUIREMENTS_MANAGE_PERMISSION) \
         and not project.is_readonly
 
 
@@ -157,17 +162,42 @@ def req_tree(project_id):
     spec_rows = _tree(project)
     requirements = TMRequirement.query.filter_by(project_id=project.id).all()
     versions = {r.id: r.version_row() for r in requirements}
-    links = {}
-    req_ids = {r.id for r in requirements}
-    for row in TMReqCaseLink.query.all():
-        if row.requirement_id in req_ids:
-            links[row.requirement_id] = links.get(row.requirement_id, 0) + 1
+    links = _requirement_link_counts(requirements)
     stats = {row["spec"].id: requirement_specification_stats(project, row["spec"])
              for row in spec_rows}
     group_origins = {
         item["group"].id: origin_reference_text(item["group"])
         for spec_row in spec_rows for item in spec_row["tree"]}
+    selected_req, selected_group, selected_spec = _selected_requirement_objects(
+        project, spec_rows)
+    selected_relations = (_relation_rows(selected_req)
+                          if selected_req is not None else [])
+    selected_group_item, selected_group_reqs = _selected_group_context(
+        selected_group, requirements, spec_rows)
+    return render_template(
+        "tm/req_tree.html", project=project, spec_rows=spec_rows,
+        versions=versions, links=links, editable=_editable(project),
+        copy_available=can_any_active_project(
+            current_user, REQUIREMENTS_MANAGE_PERMISSION),
+        copy_history_available=can(current_user, project, "copy.history"),
+        stats=stats, group_origins=group_origins,
+        selected_spec=selected_spec, selected_group=selected_group,
+        selected_group_item=selected_group_item,
+        selected_group_reqs=selected_group_reqs,
+        selected_req=selected_req, selected_relations=selected_relations,
+        relation_types=list(TMRequirementRelationType))
 
+
+def _requirement_link_counts(requirements):
+    links = {}
+    req_ids = {r.id for r in requirements}
+    for row in TMReqCaseLink.query.all():
+        if row.requirement_id in req_ids:
+            links[row.requirement_id] = links.get(row.requirement_id, 0) + 1
+    return links
+
+
+def _selected_requirement_objects(project, spec_rows):
     selected_req = None
     selected_group = None
     selected_spec = None
@@ -188,38 +218,30 @@ def req_tree(project_id):
         selected_spec = _get_spec_or_404(project, request.args.get("spec"))
     if selected_spec is None and spec_rows:
         selected_spec = spec_rows[0]["spec"]
-    selected_relations = (_relation_rows(selected_req)
-                          if selected_req is not None else [])
+    return selected_req, selected_group, selected_spec
+
+
+def _selected_group_context(selected_group, requirements, spec_rows):
     selected_group_item = None
     selected_group_reqs = []
-    if selected_group is not None:
-        selected_group_reqs = [req for req in requirements
-                               if req.group_id == selected_group.id]
-        for spec_row in spec_rows:
-            for item in spec_row["tree"]:
-                if item["group"].id == selected_group.id:
-                    selected_group_item = item
-                    break
-            if selected_group_item is not None:
+    if selected_group is None:
+        return None, []
+    selected_group_reqs = [req for req in requirements
+                           if req.group_id == selected_group.id]
+    for spec_row in spec_rows:
+        for item in spec_row["tree"]:
+            if item["group"].id == selected_group.id:
+                selected_group_item = item
                 break
-    return render_template(
-        "tm/req_tree.html", project=project, spec_rows=spec_rows,
-        versions=versions, links=links, editable=_editable(project),
-        copy_available=can_any_active_project(
-            current_user, "requirements.manage"),
-        copy_history_available=can(current_user, project, "copy.history"),
-        stats=stats, group_origins=group_origins,
-        selected_spec=selected_spec, selected_group=selected_group,
-        selected_group_item=selected_group_item,
-        selected_group_reqs=selected_group_reqs,
-        selected_req=selected_req, selected_relations=selected_relations,
-        relation_types=list(TMRequirementRelationType))
+        if selected_group_item is not None:
+            break
+    return selected_group_item, selected_group_reqs
 
 
 # ---------- requirement specifications (REQ-01/REQ-09) ----------
 
 
-def _spec_form_values(spec):
+def _spec_form_values(_spec):
     return {
         "title": (request.form.get("title") or "").strip(),
         "scope": request.form.get("scope") or "",
@@ -251,7 +273,7 @@ def req_spec_new(project_id):
     if request.method == "POST":
         values = _spec_form_values(None)
         if not values["title"]:
-            flash("Title is required.", "error")
+            flash(TITLE_REQUIRED_MESSAGE, "error")
         else:
             try:
                 spec = TMRequirementSpecification(
@@ -286,7 +308,7 @@ def req_spec_edit(project_id, spec_id):
     if request.method == "POST":
         values = _spec_form_values(spec)
         if not values["title"]:
-            flash("Title is required.", "error")
+            flash(TITLE_REQUIRED_MESSAGE, "error")
         else:
             try:
                 _apply_spec_form(spec, values)
@@ -313,6 +335,18 @@ def requirement_specification_stats(project, spec):
     status_counts = Counter(r.status.value for r in reqs)
     rows, _project_counts = coverage_for_project(project)
     rows = [r for r in rows if r["req"].specification_id == spec.id]
+    counts, executed, passed = _specification_coverage_counts(rows)
+    testable = counts["covered"] + counts["uncovered"]
+    coverage_percent = round((counts["covered"] / testable) * 100) \
+        if testable else 0
+    return {"status_counts": status_counts, "counts": counts,
+            "coverage_percent": coverage_percent,
+            "covered_by_executed": executed,
+            "covered_by_passed": passed,
+            "total": len(reqs), "testable": testable}
+
+
+def _specification_coverage_counts(rows):
     counts = {"covered": 0, "uncovered": 0, "not_testable": 0}
     executed = 0
     passed = 0
@@ -333,14 +367,7 @@ def requirement_specification_stats(project, spec):
             executed += 1
             if all(status == TMResultStatus.PASSED for status in latest):
                 passed += 1
-    testable = counts["covered"] + counts["uncovered"]
-    coverage_percent = round((counts["covered"] / testable) * 100) \
-        if testable else 0
-    return {"status_counts": status_counts, "counts": counts,
-            "coverage_percent": coverage_percent,
-            "covered_by_executed": executed,
-            "covered_by_passed": passed,
-            "total": len(reqs), "testable": testable}
+    return counts, executed, passed
 
 
 @tm_bp.route("/projects/<project_id>/requirements/specifications/<spec_id>")
@@ -357,7 +384,7 @@ def req_spec_detail(project_id, spec_id):
         ungrouped=ungrouped, versions=versions, stats=stats,
         editable=_editable(project),
         copy_available=can_any_active_project(
-            current_user, "requirements.manage"),
+            current_user, REQUIREMENTS_MANAGE_PERMISSION),
         origin_text=origin_reference_text(spec))
 
 
@@ -421,11 +448,10 @@ def group_new(project_id):
         if parent_group is None or parent_group.project_id != project.id:
             abort(404)
     spec = _spec_from_form(project)
-    if parent_group is not None:
-        if parent_group.specification_id != spec.id:
-            flash("The parent group belongs to another specification.",
-                  "error")
-            return redirect(url_for("tm.req_tree", project_id=project.id))
+    if parent_group is not None and parent_group.specification_id != spec.id:
+        flash("The parent group belongs to another specification.",
+              "error")
+        return redirect(url_for(TM_REQ_TREE_ENDPOINT, project_id=project.id))
     if name:
         db.session.add(TMRequirementGroup(
             project_id=project.id, specification_id=spec.id,
@@ -434,7 +460,7 @@ def group_new(project_id):
         record_audit(current_user.username, "tm.requirement_group.created",
                      f"{project.code}: {name}")
         flash(f"Group {name} created.", "info")
-    return redirect(url_for("tm.req_tree", project_id=project.id))
+    return redirect(url_for(TM_REQ_TREE_ENDPOINT, project_id=project.id))
 
 
 @tm_bp.route("/projects/<project_id>/requirements/new",
@@ -445,53 +471,57 @@ def req_new(project_id):
     if not _editable(project):
         abort(403)
     if request.method == "POST":
-        title = (request.form.get("title") or "").strip()
-        if not title:
-            flash("Title is required.", "error")
-        else:
-            group_id = request.form.get("group_id") or None
-            group = None
-            if group_id:
-                group = db.session.get(TMRequirementGroup, group_id)
-                if group is None or group.project_id != project.id:
-                    abort(404)
-            spec = _spec_from_form(project)
-            if group is not None:
-                if group.specification_id != spec.id:
-                    flash("The selected group belongs to another "
-                          "specification.", "error")
-                    return redirect(url_for("tm.req_new",
-                                            project_id=project.id))
-            req = TMRequirement(
-                project_id=project.id,
-                specification_id=spec.id,
-                identifier=project.next_identifier("REQ"),
-                group_id=group_id,
-                type=TMRequirementType(
-                    request.form.get("type") or "functional"),
-                priority=(request.form.get("priority") or "medium")[:16],
-                owner=(request.form.get("owner") or "").strip()[:64],
-                external_ref=(request.form.get("external_ref") or "")
-                .strip()[:512],
-                created_by=current_user.username)
-            db.session.add(req)
-            db.session.flush()
-            db.session.add(TMRequirementVersion(
-                requirement_id=req.id, version=1, title=title[:255],
-                description=(request.form.get("description") or ""),
-                author=current_user.username, change_note="created"))
-            db.session.commit()
-            record_audit(current_user.username, "tm.requirement.created",
-                         req.identifier)
-            flash(f"Requirement {req.identifier} created.", "info")
-            return redirect(url_for("tm.req_detail", project_id=project.id,
-                                    req_id=req.id))
+        response = _create_requirement_from_form(project)
+        if response is not None:
+            return response
     specs = _specs_for_form(project)
     groups = TMRequirementGroup.query.filter_by(project_id=project.id).all()
     return render_template("tm/req_form.html", project=project, req=None,
                            version=None, groups=groups, specs=specs,
                            types=list(TMRequirementType),
                            statuses=list(TMRequirementStatus))
+
+
+def _create_requirement_from_form(project):
+    title = (request.form.get("title") or "").strip()
+    if not title:
+        flash(TITLE_REQUIRED_MESSAGE, "error")
+        return None
+    group_id = request.form.get("group_id") or None
+    group = None
+    if group_id:
+        group = db.session.get(TMRequirementGroup, group_id)
+        if group is None or group.project_id != project.id:
+            abort(404)
+    spec = _spec_from_form(project)
+    if group is not None and group.specification_id != spec.id:
+        flash("The selected group belongs to another "
+              "specification.", "error")
+        return redirect(url_for("tm.req_new", project_id=project.id))
+    req = TMRequirement(
+        project_id=project.id,
+        specification_id=spec.id,
+        identifier=project.next_identifier("REQ"),
+        group_id=group_id,
+        type=TMRequirementType(
+            request.form.get("type") or "functional"),
+        priority=(request.form.get("priority") or "medium")[:16],
+        owner=(request.form.get("owner") or "").strip()[:64],
+        external_ref=(request.form.get("external_ref") or "")
+        .strip()[:512],
+        created_by=current_user.username)
+    db.session.add(req)
+    db.session.flush()
+    db.session.add(TMRequirementVersion(
+        requirement_id=req.id, version=1, title=title[:255],
+        description=(request.form.get("description") or ""),
+        author=current_user.username, change_note="created"))
+    db.session.commit()
+    record_audit(current_user.username, "tm.requirement.created",
+                 req.identifier)
+    flash(f"Requirement {req.identifier} created.", "info")
+    return redirect(url_for(TM_REQ_DETAIL_ENDPOINT, project_id=project.id,
+                            req_id=req.id))
 
 
 def _relation_rows(req):
@@ -541,7 +571,7 @@ def req_detail(project_id, req_id):
         "tm/req_detail.html", project=project, req=req, version=version,
         linked=linked, versions=versions, editable=_editable(project),
         copy_available=can_any_active_project(
-            current_user, "requirements.manage"),
+            current_user, REQUIREMENTS_MANAGE_PERMISSION),
         origin_text=origin_reference_text(req),
         keywords=keywords_of_requirement(req.id),
         all_keywords=TMKeyword.query.filter_by(project_id=project.id)
@@ -566,59 +596,70 @@ def req_edit(project_id, req_id):
         abort(403)
     version = req.version_row()
     if request.method == "POST":
-        title = (request.form.get("title") or "").strip()
-        if not title:
-            flash("Title is required.", "error")
-            return redirect(url_for("tm.req_edit", project_id=project.id,
-                                    req_id=req.id))
-        previous_status = req.status
-        req.type = TMRequirementType(request.form.get("type") or
-                                     req.type.value)
-        try:
-            req.status = TMRequirementStatus(
-                request.form.get("status") or req.status.value)
-        except ValueError:
-            pass
-        req.priority = (request.form.get("priority") or req.priority)[:16]
-        req.owner = (request.form.get("owner") or "").strip()[:64]
-        req.external_ref = (request.form.get("external_ref") or "") \
-            .strip()[:512]
-        note = (request.form.get("change_note") or "").strip()
-        has_links = TMReqCaseLink.query.filter_by(
-            requirement_id=req.id).count() > 0
-        in_place = previous_status == TMRequirementStatus.DRAFT \
-            and req.status == TMRequirementStatus.DRAFT and not has_links
-        if in_place:
-            version.title = title[:255]
-            version.description = request.form.get("description") or ""
-            db.session.commit()
-            flash("Requirement updated in place (draft).", "info")
-        else:
-            if not note:
-                db.session.rollback()
-                flash("A change note is required once the requirement "
-                      "leaves Draft or is used by coverage.", "error")
-                return redirect(url_for("tm.req_edit",
-                                        project_id=project.id,
-                                        req_id=req.id))
-            req.current_version += 1
-            db.session.add(TMRequirementVersion(
-                requirement_id=req.id, version=req.current_version,
-                title=title[:255],
-                description=request.form.get("description") or "",
-                author=current_user.username, change_note=note[:512]))
-            db.session.commit()
-            record_audit(current_user.username, "tm.requirement.versioned",
-                         f"{req.identifier} v{req.current_version}")
-            flash(f"New version v{req.current_version} created.", "info")
-        return redirect(url_for("tm.req_detail", project_id=project.id,
-                                req_id=req.id))
+        return _update_requirement_from_form(project, req, version)
     specs = _specs_for_form(project)
     groups = TMRequirementGroup.query.filter_by(project_id=project.id).all()
     return render_template("tm/req_form.html", project=project, req=req,
                            version=version, groups=groups, specs=specs,
                            types=list(TMRequirementType),
                            statuses=list(TMRequirementStatus))
+
+
+def _update_requirement_from_form(project, req, version):
+    title = (request.form.get("title") or "").strip()
+    if not title:
+        flash(TITLE_REQUIRED_MESSAGE, "error")
+        return redirect(url_for("tm.req_edit", project_id=project.id,
+                                req_id=req.id))
+    previous_status = req.status
+    req.type = TMRequirementType(request.form.get("type") or
+                                 req.type.value)
+    try:
+        req.status = TMRequirementStatus(
+            request.form.get("status") or req.status.value)
+    except ValueError:
+        pass
+    req.priority = (request.form.get("priority") or req.priority)[:16]
+    req.owner = (request.form.get("owner") or "").strip()[:64]
+    req.external_ref = (request.form.get("external_ref") or "") \
+        .strip()[:512]
+    note = (request.form.get("change_note") or "").strip()
+    has_links = TMReqCaseLink.query.filter_by(
+        requirement_id=req.id).count() > 0
+    in_place = previous_status == TMRequirementStatus.DRAFT \
+        and req.status == TMRequirementStatus.DRAFT and not has_links
+    if in_place:
+        version.title = title[:255]
+        version.description = request.form.get("description") or ""
+        db.session.commit()
+        flash("Requirement updated in place (draft).", "info")
+    else:
+        response = _version_requirement_from_form(project, req, title, note)
+        if response is not None:
+            return response
+    return redirect(url_for(TM_REQ_DETAIL_ENDPOINT, project_id=project.id,
+                            req_id=req.id))
+
+
+def _version_requirement_from_form(project, req, title, note):
+    if not note:
+        db.session.rollback()
+        flash("A change note is required once the requirement "
+              "leaves Draft or is used by coverage.", "error")
+        return redirect(url_for("tm.req_edit",
+                                project_id=project.id,
+                                req_id=req.id))
+    req.current_version += 1
+    db.session.add(TMRequirementVersion(
+        requirement_id=req.id, version=req.current_version,
+        title=title[:255],
+        description=request.form.get("description") or "",
+        author=current_user.username, change_note=note[:512]))
+    db.session.commit()
+    record_audit(current_user.username, "tm.requirement.versioned",
+                 f"{req.identifier} v{req.current_version}")
+    flash(f"New version v{req.current_version} created.", "info")
+    return None
 
 
 @tm_bp.route("/projects/<project_id>/requirements/<req_id>/compare")
@@ -669,14 +710,14 @@ def req_relation_new(project_id, req_id):
         project, request.form.get("related_requirement_id") or "")
     if other.id == req.id:
         flash("A requirement cannot be related to itself.", "error")
-        return redirect(url_for("tm.req_detail", project_id=project.id,
+        return redirect(url_for(TM_REQ_DETAIL_ENDPOINT, project_id=project.id,
                                 req_id=req.id))
     try:
         rel_type = TMRequirementRelationType(
             request.form.get("relation_type") or "")
     except ValueError:
         flash("Unknown relation type.", "error")
-        return redirect(url_for("tm.req_detail", project_id=project.id,
+        return redirect(url_for(TM_REQ_DETAIL_ENDPOINT, project_id=project.id,
                                 req_id=req.id))
     duplicate = TMRequirementRelation.query.filter_by(
         requirement_id=req.id, related_requirement_id=other.id,
@@ -688,7 +729,7 @@ def req_relation_new(project_id, req_id):
             relation_type=rel_type).first()
     if duplicate is not None:
         flash("This relation already exists.", "error")
-        return redirect(url_for("tm.req_detail", project_id=project.id,
+        return redirect(url_for(TM_REQ_DETAIL_ENDPOINT, project_id=project.id,
                                 req_id=req.id))
     rel = TMRequirementRelation(
         project_id=project.id, requirement_id=req.id,
@@ -699,7 +740,7 @@ def req_relation_new(project_id, req_id):
     record_audit(current_user.username, "tm.requirement.relation_created",
                  f"{req.identifier} {rel_type.value} {other.identifier}")
     flash("Requirement relation added.", "info")
-    return redirect(url_for("tm.req_detail", project_id=project.id,
+    return redirect(url_for(TM_REQ_DETAIL_ENDPOINT, project_id=project.id,
                             req_id=req.id))
 
 
@@ -724,7 +765,7 @@ def req_relation_delete(project_id, relation_id):
     record_audit(current_user.username, "tm.requirement.relation_deleted",
                  label)
     flash("Requirement relation removed.", "info")
-    return redirect(url_for("tm.req_detail", project_id=project.id,
+    return redirect(url_for(TM_REQ_DETAIL_ENDPOINT, project_id=project.id,
                             req_id=redirect_req_id))
 
 
@@ -762,7 +803,7 @@ def req_links(project_id, req_id):
     record_audit(current_user.username, "tm.requirement.linked",
                  f"{req.identifier}: {len(want)} cases")
     flash("Linked cases updated.", "info")
-    return redirect(url_for("tm.req_detail", project_id=project.id,
+    return redirect(url_for(TM_REQ_DETAIL_ENDPOINT, project_id=project.id,
                             req_id=req.id))
 
 
@@ -847,7 +888,7 @@ def req_generate(project_id):
                  f"{project.code}: {created} placeholder cases")
     flash(f"{created} placeholder case{'s' if created != 1 else ''} "
           "generated and pre-linked.", "info")
-    return redirect(url_for("tm.req_tree", project_id=project.id))
+    return redirect(url_for(TM_REQ_TREE_ENDPOINT, project_id=project.id))
 
 
 # ---------- coverage (REQ-05/REQ-10/REQ-12) ----------
@@ -861,39 +902,58 @@ def coverage_for_project(project, plan=None, build=None):
     out = []
     counts = {"covered": 0, "uncovered": 0, "not_testable": 0}
     for req in reqs:
-        link_rows = []
-        cases = []
-        for link in TMReqCaseLink.query.filter_by(requirement_id=req.id).all():
-            case = db.session.get(TMTestCase, link.case_id)
-            if case is None:
-                continue
-            cases.append(case)
-            link_rows.append({
-                "case": case, "link": link,
-                "covered_version": link.requirement_version,
-                "current_version": req.current_version,
-                "outdated": link.requirement_version != req.current_version})
-        if req.status == TMRequirementStatus.NOT_TESTABLE:
-            bucket = "not_testable"
-        elif cases:
-            bucket = "covered"
-        else:
-            bucket = "uncovered"
-        counts[bucket] += 1
-        results = {}
-        if plan is not None and cases:
-            for c in cases:
-                eff = effective_execution(
-                    plan.id, c.id, build.id if build else
-                    (plan.builds[-1].id if plan.builds else None), None)
-                results[c.id] = eff.status.value if eff else "not run"
-        out.append({"req": req, "version": req.version_row(),
-                    "specification": req.specification,
-                    "cases": cases, "link_rows": link_rows,
-                    "bucket": bucket, "results": results,
-                    "outdated_links": sum(1 for row in link_rows
-                                          if row["outdated"])})
+        row = _coverage_row(req, plan, build)
+        counts[row["bucket"]] += 1
+        out.append(row)
     return out, counts
+
+
+def _coverage_row(req, plan, build):
+    cases, link_rows = _coverage_cases_and_links(req)
+    if req.status == TMRequirementStatus.NOT_TESTABLE:
+        bucket = "not_testable"
+    elif cases:
+        bucket = "covered"
+    else:
+        bucket = "uncovered"
+    return {"req": req, "version": req.version_row(),
+            "specification": req.specification,
+            "cases": cases, "link_rows": link_rows,
+            "bucket": bucket, "results": _coverage_results(plan, build, cases),
+            "outdated_links": sum(1 for row in link_rows
+                                  if row["outdated"])}
+
+
+def _coverage_cases_and_links(req):
+    link_rows = []
+    cases = []
+    for link in TMReqCaseLink.query.filter_by(requirement_id=req.id).all():
+        case = db.session.get(TMTestCase, link.case_id)
+        if case is None:
+            continue
+        cases.append(case)
+        link_rows.append({
+            "case": case, "link": link,
+            "covered_version": link.requirement_version,
+            "current_version": req.current_version,
+            "outdated": link.requirement_version != req.current_version})
+    return cases, link_rows
+
+
+def _coverage_results(plan, build, cases):
+    results = {}
+    if plan is None or not cases:
+        return results
+    for case in cases:
+        if build:
+            result_build_id = build.id
+        elif plan.builds:
+            result_build_id = plan.builds[-1].id
+        else:
+            result_build_id = None
+        eff = effective_execution(plan.id, case.id, result_build_id, None)
+        results[case.id] = eff.status.value if eff else "not run"
+    return results
 
 
 @tm_bp.route("/projects/<project_id>/requirements/coverage")

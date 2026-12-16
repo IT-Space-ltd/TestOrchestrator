@@ -20,6 +20,8 @@ from .models import (TMBuild, TMBuildState, TMExecutionType, TMMainStatus,
 from .permissions import can
 from .routes import _get_project_or_404
 
+TM_INTAKE_RUN_DETAIL_ENDPOINT = "tm.intake_run_detail"
+
 
 def _project_and_link(project_id):
     project = _get_project_or_404(project_id)
@@ -147,7 +149,7 @@ def intake_publish(project_id):
     flash(f"Result intake completed: {run.projected_count} projected, "
           f"{run.updated_count} updated, {run.skipped_count} skipped, "
           f"{run.unmapped_count} unmapped, {run.error_count} errors.", "info")
-    return redirect(url_for("tm.intake_run_detail", project_id=project.id,
+    return redirect(url_for(TM_INTAKE_RUN_DETAIL_ENDPOINT, project_id=project.id,
                             run_id=run.id))
 
 
@@ -199,7 +201,7 @@ def intake_run_retry(project_id, run_id):
     if plan is None or build is None:
         flash("The original plan or build no longer exists; publish manually instead.",
               "error")
-        return redirect(url_for("tm.intake_run_detail", project_id=project.id,
+        return redirect(url_for(TM_INTAKE_RUN_DETAIL_ENDPOINT, project_id=project.id,
                                 run_id=old_run.id))
     try:
         run = project_to_execution(
@@ -209,11 +211,11 @@ def intake_run_retry(project_id, run_id):
     except IntakeError as exc:
         db.session.rollback()
         flash(str(exc), "error")
-        return redirect(url_for("tm.intake_run_detail", project_id=project.id,
+        return redirect(url_for(TM_INTAKE_RUN_DETAIL_ENDPOINT, project_id=project.id,
                                 run_id=old_run.id))
     flash("Intake retried idempotently; existing projections were updated, not duplicated.",
           "info")
-    return redirect(url_for("tm.intake_run_detail", project_id=project.id,
+    return redirect(url_for(TM_INTAKE_RUN_DETAIL_ENDPOINT, project_id=project.id,
                             run_id=run.id))
 
 
@@ -234,6 +236,55 @@ def _ensure_plan_entry(plan, case):
     return entry
 
 
+def _remediation_case(project, result, execution, action):
+    """Resolve or create the Drumlin case requested by remediation."""
+    if action == "link_existing":
+        case = db.session.get(TMTestCase, request.form.get("case_id") or "")
+        if case is None or case.project_id != project.id:
+            raise IntakeError("Choose an Arktos Drumlin case from this project.")
+        return case
+    if action != "create_case":
+        abort(400)
+    suite = db.session.get(TMSuite, request.form.get("suite_id") or "")
+    if suite is not None and suite.project_id != project.id:
+        raise IntakeError("Choose a suite from this project.")
+    identifier = project.next_identifier("TC")
+    title = (result.case_name or result.case_ref or "Automated test")[:255]
+    case = TMTestCase(
+        project_id=project.id, suite_id=suite.id if suite else None,
+        identifier=identifier, execution_type=TMExecutionType.AUTOMATED,
+        status=TMMainStatus.DRAFT, owner=current_user.username,
+        created_by=current_user.username)
+    db.session.add(case)
+    db.session.flush()
+    db.session.add(TMTestCaseVersion(
+        case_id=case.id, version=1, title=title,
+        summary=(f"Created from Arktos Firn result intake. "
+                 f"Origin: execution {execution.id}, result "
+                 f"{result.case_name or result.case_ref}."),
+        author=current_user.username,
+        change_note="created from automated result intake"))
+    db.session.flush()
+    return case
+
+
+def _perform_intake_remediation(project, link, execution, result, plan, run, item):
+    """Link the selected case and republish the originating intake once."""
+    case = _remediation_case(project, result, execution,
+                             request.form.get("action"))
+    create_object_link(current_user, link, "case", f"case:{case.id}",
+                       f"discovered_item:{item.discovered_item_id}")
+    _ensure_plan_entry(plan, case)
+    build = db.session.get(TMBuild, run.tm_build_id or "")
+    if build is None:
+        raise IntakeError("The original build no longer exists; publish manually instead.")
+    new_run = project_to_execution(
+        link, execution, plan, build, actor=current_user.username,
+        mode=run.mode)
+    _finish_manual_publish(project, link, execution, plan, build, new_run)
+    return new_run
+
+
 @tm_bp.route("/projects/<project_id>/links/intake/runs/<run_id>/items/<item_id>/remediate",
              methods=["POST"])
 @login_required
@@ -249,60 +300,24 @@ def intake_unmapped_remediate(project_id, run_id, item_id):
     if not item.discovered_item_id:
         flash("This result has no confidently identified Arktos Firn inventory item; link it from the object-link page first.",
               "error")
-        return redirect(url_for("tm.intake_run_detail", project_id=project.id,
+        return redirect(url_for(TM_INTAKE_RUN_DETAIL_ENDPOINT, project_id=project.id,
                                 run_id=run.id))
     execution = _execution_or_404(link, run.to_execution_id)
     result = db.session.get(TestResult, item.to_result_id)
     plan = db.session.get(TMPlan, run.tm_plan_id or "")
     if result is None or plan is None:
         flash("The original result or plan no longer exists.", "error")
-        return redirect(url_for("tm.intake_run_detail", project_id=project.id,
+        return redirect(url_for(TM_INTAKE_RUN_DETAIL_ENDPOINT, project_id=project.id,
                                 run_id=run.id))
-    action = request.form.get("action")
     try:
-        if action == "link_existing":
-            case = db.session.get(TMTestCase, request.form.get("case_id") or "")
-            if case is None or case.project_id != project.id:
-                raise IntakeError("Choose an Arktos Drumlin case from this project.")
-        elif action == "create_case":
-            suite = db.session.get(TMSuite, request.form.get("suite_id") or "")
-            if suite is not None and suite.project_id != project.id:
-                raise IntakeError("Choose a suite from this project.")
-            identifier = project.next_identifier("TC")
-            title = (result.case_name or result.case_ref or "Automated test")[:255]
-            case = TMTestCase(
-                project_id=project.id, suite_id=suite.id if suite else None,
-                identifier=identifier, execution_type=TMExecutionType.AUTOMATED,
-                status=TMMainStatus.DRAFT, owner=current_user.username,
-                created_by=current_user.username)
-            db.session.add(case)
-            db.session.flush()
-            db.session.add(TMTestCaseVersion(
-                case_id=case.id, version=1, title=title,
-                summary=(f"Created from Arktos Firn result intake. "
-                         f"Origin: execution {execution.id}, result "
-                         f"{result.case_name or result.case_ref}."),
-                author=current_user.username,
-                change_note="created from automated result intake"))
-            db.session.flush()
-        else:
-            abort(400)
-        create_object_link(current_user, link, "case", f"case:{case.id}",
-                           f"discovered_item:{item.discovered_item_id}")
-        _ensure_plan_entry(plan, case)
-        build = db.session.get(TMBuild, run.tm_build_id or "")
-        if build is None:
-            raise IntakeError("The original build no longer exists; publish manually instead.")
-        new_run = project_to_execution(
-            link, execution, plan, build, actor=current_user.username,
-            mode=run.mode)
-        _finish_manual_publish(project, link, execution, plan, build, new_run)
+        new_run = _perform_intake_remediation(
+            project, link, execution, result, plan, run, item)
     except (IntakeError, LinkError) as exc:
         db.session.rollback()
         flash(str(exc), "error")
-        return redirect(url_for("tm.intake_run_detail", project_id=project.id,
+        return redirect(url_for(TM_INTAKE_RUN_DETAIL_ENDPOINT, project_id=project.id,
                                 run_id=run.id))
     flash("Arktos Drumlin case linked and the intake was republished idempotently.",
           "info")
-    return redirect(url_for("tm.intake_run_detail", project_id=project.id,
+    return redirect(url_for(TM_INTAKE_RUN_DETAIL_ENDPOINT, project_id=project.id,
                             run_id=new_run.id))

@@ -28,10 +28,12 @@ from .models import (TMBuild, TMBuildState, TMPlan, TMPlanEntry,
 from .permissions import MATRIX, can, role_in_project
 from .routes import _get_project_or_404
 
+SPEC_EDIT_PERMISSION = "spec.edit"
+
 OBJECT_CAPABILITIES = {
-    "suite": "spec.edit",
-    "case": "spec.edit",
-    "step": "spec.edit",
+    "suite": SPEC_EDIT_PERMISSION,
+    "case": SPEC_EDIT_PERMISSION,
+    "step": SPEC_EDIT_PERMISSION,
     "requirement": "requirements.manage",
     "plan": "plans.edit",
     "build": "plans.edit",
@@ -50,6 +52,86 @@ OBJECT_LABELS = {
 }
 
 
+def _resolve_suite_attachment(project, object_id):
+    obj = db.session.get(TMSuite, object_id)
+    if obj is not None and obj.project_id == project.id:
+        return obj, f"Suite {obj.name}"
+    return None, "test suite"
+
+
+def _resolve_case_attachment(project, object_id):
+    obj = db.session.get(TMTestCase, object_id)
+    if obj is not None and obj.project_id == project.id:
+        version = obj.version_row()
+        title = version.title if version else ""
+        return obj, f"{obj.identifier} {title}".strip()
+    return None, "test case"
+
+
+def _resolve_step_attachment(project, object_id):
+    obj = db.session.get(TMStep, object_id)
+    version = db.session.get(TMTestCaseVersion, obj.version_id) \
+        if obj is not None else None
+    case = db.session.get(TMTestCase, version.case_id) \
+        if version is not None else None
+    if case is not None and case.project_id == project.id:
+        return obj, f"{case.identifier} step {obj.order + 1}"
+    return None, "test case step"
+
+
+def _resolve_requirement_attachment(project, object_id):
+    obj = db.session.get(TMRequirement, object_id)
+    if obj is not None and obj.project_id == project.id:
+        return obj, f"Requirement {obj.identifier}"
+    return None, "requirement"
+
+
+def _resolve_plan_attachment(project, object_id):
+    obj = db.session.get(TMPlan, object_id)
+    if obj is not None and obj.project_id == project.id:
+        return obj, f"Plan {obj.identifier} — {obj.name}"
+    return None, "test plan"
+
+
+def _resolve_build_attachment(project, object_id):
+    obj = db.session.get(TMBuild, object_id)
+    plan = db.session.get(TMPlan, obj.plan_id) if obj is not None else None
+    if plan is not None and plan.project_id == project.id:
+        return obj, f"Build {obj.name} ({plan.identifier})"
+    return None, "build"
+
+
+def _resolve_execution_attachment(project, object_id):
+    obj = db.session.get(TMExecution, object_id)
+    plan = db.session.get(TMPlan, obj.plan_id) if obj is not None else None
+    if plan is not None and plan.project_id == project.id:
+        return obj, f"Execution {obj.executed_at} by {obj.executor}"
+    return None, "execution"
+
+
+def _resolve_execution_step_attachment(project, object_id):
+    obj = db.session.get(TMExecutionStep, object_id)
+    execution = db.session.get(TMExecution, obj.execution_id) \
+        if obj is not None else None
+    plan = db.session.get(TMPlan, execution.plan_id) \
+        if execution is not None else None
+    if plan is not None and plan.project_id == project.id:
+        return obj, f"Execution step {obj.position + 1} ({obj.execution_id[:8]})"
+    return None, "execution step"
+
+
+ATTACHMENT_OBJECT_RESOLVERS = {
+    "suite": _resolve_suite_attachment,
+    "case": _resolve_case_attachment,
+    "step": _resolve_step_attachment,
+    "requirement": _resolve_requirement_attachment,
+    "plan": _resolve_plan_attachment,
+    "build": _resolve_build_attachment,
+    "execution": _resolve_execution_attachment,
+    "execution_step": _resolve_execution_step_attachment,
+}
+
+
 def resolve_attachment_object(project, object_type, object_id):
     """Resolve a polymorphic attachment target inside exactly this project.
 
@@ -58,59 +140,10 @@ def resolve_attachment_object(project, object_type, object_id):
     """
     if object_type not in OBJECT_TYPES:
         return None, ""
-    if object_type == "suite":
-        obj = db.session.get(TMSuite, object_id)
-        if obj is not None and obj.project_id == project.id:
-            return obj, f"Suite {obj.name}"
-        return None, "test suite"
-    if object_type == "case":
-        obj = db.session.get(TMTestCase, object_id)
-        if obj is not None and obj.project_id == project.id:
-            version = obj.version_row()
-            title = version.title if version else ""
-            return obj, f"{obj.identifier} {title}".strip()
-        return None, "test case"
-    if object_type == "step":
-        obj = db.session.get(TMStep, object_id)
-        version = db.session.get(TMTestCaseVersion, obj.version_id) \
-            if obj is not None else None
-        case = db.session.get(TMTestCase, version.case_id) \
-            if version is not None else None
-        if case is not None and case.project_id == project.id:
-            return obj, f"{case.identifier} step {obj.order + 1}"
-        return None, "test case step"
-    if object_type == "requirement":
-        obj = db.session.get(TMRequirement, object_id)
-        if obj is not None and obj.project_id == project.id:
-            return obj, f"Requirement {obj.identifier}"
-        return None, "requirement"
-    if object_type == "plan":
-        obj = db.session.get(TMPlan, object_id)
-        if obj is not None and obj.project_id == project.id:
-            return obj, f"Plan {obj.identifier} — {obj.name}"
-        return None, "test plan"
-    if object_type == "build":
-        obj = db.session.get(TMBuild, object_id)
-        plan = db.session.get(TMPlan, obj.plan_id) if obj is not None else None
-        if plan is not None and plan.project_id == project.id:
-            return obj, f"Build {obj.name} ({plan.identifier})"
-        return None, "build"
-    if object_type == "execution":
-        obj = db.session.get(TMExecution, object_id)
-        plan = db.session.get(TMPlan, obj.plan_id) if obj is not None else None
-        if plan is not None and plan.project_id == project.id:
-            return obj, f"Execution {obj.executed_at} by {obj.executor}"
-        return None, "execution"
-    if object_type == "execution_step":
-        obj = db.session.get(TMExecutionStep, object_id)
-        execution = db.session.get(TMExecution, obj.execution_id) \
-            if obj is not None else None
-        plan = db.session.get(TMPlan, execution.plan_id) \
-            if execution is not None else None
-        if plan is not None and plan.project_id == project.id:
-            return obj, f"Execution step {obj.position + 1} ({obj.execution_id[:8]})"
-        return None, "execution step"
-    return None, ""
+    resolver = ATTACHMENT_OBJECT_RESOLVERS.get(object_type)
+    if resolver is None:
+        return None, ""
+    return resolver(project, object_id)
 
 
 def _plan_for_object(object_type, obj):
@@ -196,6 +229,20 @@ def attachment_object_visible(user, project, object_type, obj) -> bool:
     return assignment is not None and assignment.user_id == user.id
 
 
+def _evidence_modify_allowed(user, project, plan, object_type, obj,
+                             attachment, deleting) -> bool:
+    """Evidence-specific open-build and delete-ownership constraints."""
+    build = _build_for_evidence(object_type, obj)
+    if build is None or build.state != TMBuildState.OPEN:
+        return False
+    if deleting and attachment is not None:
+        role = _effective_role(user, project, plan)
+        if role not in ("admin", "test_manager") and \
+                attachment.uploaded_by != user.username:
+            return False
+    return True
+
+
 def can_modify_attachment(user, project, object_type, obj, attachment=None,
                           deleting=False) -> bool:
     """Write gate for attachments, layered on the fixed TM matrix.
@@ -217,14 +264,8 @@ def can_modify_attachment(user, project, object_type, obj, attachment=None,
     if plan is not None and plan.is_readonly:
         return False
     if object_type in EVIDENCE_OBJECT_TYPES:
-        build = _build_for_evidence(object_type, obj)
-        if build is None or build.state != TMBuildState.OPEN:
-            return False
-        if deleting and attachment is not None:
-            role = _effective_role(user, project, plan)
-            if role not in ("admin", "test_manager") and \
-                    attachment.uploaded_by != user.username:
-                return False
+        return _evidence_modify_allowed(
+            user, project, plan, object_type, obj, attachment, deleting)
     return True
 
 
@@ -485,6 +526,50 @@ def _valid_type_list(raw):
     return valid, parts
 
 
+def _save_attachment_settings():
+    """Validate and persist upload type, size and retention settings."""
+    raw_types = request.form.get("allowed_types") or ""
+    valid, parts = _valid_type_list(raw_types)
+    try:
+        max_mib = int(request.form.get("max_mib") or 0)
+        retention_days = int(
+            request.form.get("evidence_retention_days") or 0)
+    except ValueError:
+        max_mib, retention_days = 0, -1
+    if not valid:
+        flash("Enter a comma-separated list of MIME types or "
+              "wildcards such as image/*.", "error")
+    elif not 1 <= max_mib <= 1024:
+        flash("Maximum size must be between 1 and 1024 MiB.", "error")
+    elif not 0 <= retention_days <= 36500:
+        flash("Evidence retention must be between 0 and 36500 days.",
+              "error")
+    else:
+        tm_set_setting("attachment.allowed_types", ",".join(parts))
+        tm_set_setting("attachment.max_bytes",
+                       str(max_mib * 1024 * 1024))
+        tm_set_setting("attachment.evidence_retention_days",
+                       str(retention_days))
+        db.session.commit()
+        record_audit(current_user.username,
+                     "tm.attachments.settings", "updated")
+        flash("Attachment settings saved.", "info")
+
+
+def _prune_attachment_evidence():
+    """Run the explicitly confirmed evidence-retention prune."""
+    if request.form.get("confirm") != "1":
+        flash("Confirm evidence pruning explicitly.", "error")
+        return
+    result = prune_expired_evidence()
+    record_audit(
+        current_user.username, "tm.attachments.pruned",
+        f"eligible={result['eligible']} pruned={result['pruned']} "
+        f"errors={result['errors']}")
+    flash(f"Evidence pruning finished: {result['pruned']} files "
+          f"pruned, {result['errors']} errors.", "info")
+
+
 @tm_bp.route("/settings/attachments", methods=["GET", "POST"])
 @login_required
 def attachment_settings():
@@ -494,43 +579,9 @@ def attachment_settings():
     if request.method == "POST":
         action = request.form.get("action") or "settings"
         if action == "settings":
-            raw_types = request.form.get("allowed_types") or ""
-            valid, parts = _valid_type_list(raw_types)
-            try:
-                max_mib = int(request.form.get("max_mib") or 0)
-                retention_days = int(
-                    request.form.get("evidence_retention_days") or 0)
-            except ValueError:
-                max_mib, retention_days = 0, -1
-            if not valid:
-                flash("Enter a comma-separated list of MIME types or "
-                      "wildcards such as image/*.", "error")
-            elif not 1 <= max_mib <= 1024:
-                flash("Maximum size must be between 1 and 1024 MiB.", "error")
-            elif not 0 <= retention_days <= 36500:
-                flash("Evidence retention must be between 0 and 36500 days.",
-                      "error")
-            else:
-                tm_set_setting("attachment.allowed_types", ",".join(parts))
-                tm_set_setting("attachment.max_bytes",
-                               str(max_mib * 1024 * 1024))
-                tm_set_setting("attachment.evidence_retention_days",
-                               str(retention_days))
-                db.session.commit()
-                record_audit(current_user.username,
-                             "tm.attachments.settings", "updated")
-                flash("Attachment settings saved.", "info")
+            _save_attachment_settings()
         elif action == "prune":
-            if request.form.get("confirm") != "1":
-                flash("Confirm evidence pruning explicitly.", "error")
-            else:
-                result = prune_expired_evidence()
-                record_audit(
-                    current_user.username, "tm.attachments.pruned",
-                    f"eligible={result['eligible']} pruned={result['pruned']} "
-                    f"errors={result['errors']}")
-                flash(f"Evidence pruning finished: {result['pruned']} files "
-                      f"pruned, {result['errors']} errors.", "info")
+            _prune_attachment_evidence()
         return redirect(url_for("tm.attachment_settings"))
     max_bytes = max_attachment_bytes()
     return render_template(

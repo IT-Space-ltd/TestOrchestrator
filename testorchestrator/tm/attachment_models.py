@@ -28,6 +28,8 @@ from .storage_svc import (LOCAL_DESTINATION, PURPOSE_ATTACHMENT,
                           non_guessable_key, object_exists, open_object,
                           put_file)
 
+OCTET_STREAM_MIME = "application/octet-stream"
+
 OBJECT_TYPES = (
     "suite", "case", "step", "requirement", "plan", "build",
     "execution", "execution_step",
@@ -214,22 +216,11 @@ def _zip_type(path: Path) -> str:
                     return packed
             return "application/zip"
     except (OSError, zipfile.BadZipFile, EOFError):
-        return "application/octet-stream"
+        return OCTET_STREAM_MIME
 
 
-def sniff_content_type(path: Path, filename: str) -> str:
-    """ATT-04 server-side type detection from magic bytes/content.
-
-    Extensions may refine an already verified container or text type, but
-    executable/active-content names and byte signatures are refused before
-    any allow-list decision.
-    """
-    data = path.read_bytes()
-    head = data[:8192]
-    ext = Path(filename or "").suffix.lower()
-    if _blocked_name(filename) or _blocked_magic(head):
-        raise AttachmentValidationError(
-            "Executable or active browser content is not allowed.")
+def _sniff_binary_content_type(path: Path, data: bytes, head: bytes, ext: str):
+    """Content type for verified binary/container magic, or None for text."""
     if head.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
     if head.startswith(b"\xff\xd8\xff"):
@@ -253,14 +244,18 @@ def sniff_content_type(path: Path, filename: str) -> str:
             ".doc": "application/msword",
             ".xls": "application/vnd.ms-excel",
             ".ppt": "application/vnd.ms-powerpoint",
-        }.get(ext, "application/octet-stream")
+        }.get(ext, OCTET_STREAM_MIME)
+    return None
 
+
+def _sniff_text_content_type(data: bytes, ext: str) -> str:
+    """Decode text once and refine the type from content plus extension."""
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
-        return "application/octet-stream"
+        return OCTET_STREAM_MIME
     if "\x00" in text:
-        return "application/octet-stream"
+        return OCTET_STREAM_MIME
     stripped = text.lstrip()
     lower_start = stripped[:200].lower()
     if "<svg" in lower_start or "<html" in lower_start:
@@ -279,6 +274,25 @@ def sniff_content_type(path: Path, filename: str) -> str:
     if ext in (".md", ".markdown"):
         return "text/markdown"
     return "text/plain"
+
+
+def sniff_content_type(path: Path, filename: str) -> str:
+    """ATT-04 server-side type detection from magic bytes/content.
+
+    Extensions may refine an already verified container or text type, but
+    executable/active-content names and byte signatures are refused before
+    any allow-list decision.
+    """
+    data = path.read_bytes()
+    head = data[:8192]
+    ext = Path(filename or "").suffix.lower()
+    if _blocked_name(filename) or _blocked_magic(head):
+        raise AttachmentValidationError(
+            "Executable or active browser content is not allowed.")
+    binary_type = _sniff_binary_content_type(path, data, head, ext)
+    if binary_type is not None:
+        return binary_type
+    return _sniff_text_content_type(data, ext)
 
 
 def store_upload(stream, filename: str, project_id: str, attachment_id: str):

@@ -13,6 +13,8 @@ from ..branding import PRODUCT_DISPLAY_NAME
 from .models import tm_setting, utcnow
 from .rich_text import render_markdown
 
+TABLE_OF_CONTENTS_LABEL = "Table of contents"
+
 OUTPUT_FORMATS = {
     "html": ("HTML document", "text/html", ".html"),
     "pdf": ("PDF print layout", "application/pdf", ".pdf"),
@@ -30,7 +32,7 @@ DOCUMENT_LANGUAGES = {
     "en": {
         "test_specification": "Test specification",
         "requirement_specification": "Requirement specification",
-        "table_of_contents": "Table of contents",
+        "table_of_contents": TABLE_OF_CONTENTS_LABEL,
         "summary": "Summary",
         "preconditions": "Preconditions",
         "steps": "Steps",
@@ -112,7 +114,7 @@ def labels_for(language: str | None) -> dict:
 
 
 def default_spec_options() -> dict:
-    out = {key: True for key in SPEC_CONTENT_OPTIONS}
+    out = dict.fromkeys(SPEC_CONTENT_OPTIONS, True)
     out["toc"] = True
     out["language"] = "en"
     return out
@@ -208,38 +210,73 @@ def _attrs_text(values) -> str:
     return " · ".join(html.escape(str(v)) for v in values if str(v or "").strip())
 
 
-def _render_section_html(section, mailable=False) -> str:
-    level = min(4, max(1, int(section.get("level", 2))))
-    anchor = html.escape(section.get("anchor", ""), quote=True)
-    heading = html.escape(str(section.get("heading", "")))
-    heading_style = "font-family:Arial,sans-serif;color:#1f2937;" if mailable else ""
-    out = [f'<h{level} id="{anchor}" style="{heading_style}">{heading}</h{level}>']
+def _render_html_table(table, mailable=False) -> str:
+    headers = table.get("headers", [])
+    rows = table.get("rows", [])
+    if mailable:
+        out = ['<table border="1" cellspacing="0" cellpadding="4" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:13px">']
+    else:
+        out = ['<table class="document-table">']
+    out.append("<thead><tr>")
+    for header in headers:
+        out.append(f"<th>{html.escape(str(header))}</th>")
+    out.append("</tr></thead><tbody>")
+    for row in rows:
+        out.append("<tr>")
+        for value in row:
+            out.append(f"<td>{html.escape(clean_text(value)).replace(chr(10), '<br>')}</td>")
+        out.append("</tr>")
+    if not rows:
+        out.append(f'<tr><td colspan="{max(1, len(headers))}"><em>No rows.</em></td></tr>')
+    out.append("</tbody></table>")
+    return "".join(out)
+
+
+def _render_section_paragraphs(section, mailable=False) -> list[str]:
+    out = []
     for paragraph in section.get("paragraphs", []):
         rendered = str(render_markdown(paragraph))
         if mailable:
             out.append(f'<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.45">{rendered}</div>')
         else:
             out.append(f'<div class="rich-text">{rendered}</div>')
+    return out
+
+
+def _render_section_html(section, mailable=False) -> str:
+    level = min(4, max(1, int(section.get("level", 2))))
+    anchor = html.escape(section.get("anchor", ""), quote=True)
+    heading = html.escape(str(section.get("heading", "")))
+    heading_style = "font-family:Arial,sans-serif;color:#1f2937;" if mailable else ""
+    out = [f'<h{level} id="{anchor}" style="{heading_style}">{heading}</h{level}>']
+    out.extend(_render_section_paragraphs(section, mailable=mailable))
     for table in section.get("tables", []):
-        headers = table.get("headers", [])
-        rows = table.get("rows", [])
-        if mailable:
-            out.append('<table border="1" cellspacing="0" cellpadding="4" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:13px">')
-        else:
-            out.append('<table class="document-table">')
-        out.append("<thead><tr>")
-        for header in headers:
-            out.append(f"<th>{html.escape(str(header))}</th>")
-        out.append("</tr></thead><tbody>")
-        for row in rows:
-            out.append("<tr>")
-            for value in row:
-                out.append(f"<td>{html.escape(clean_text(value)).replace(chr(10), '<br>')}</td>")
-            out.append("</tr>")
-        if not rows:
-            out.append(f'<tr><td colspan="{max(1, len(headers))}"><em>No rows.</em></td></tr>')
-        out.append("</tbody></table>")
+        out.append(_render_html_table(table, mailable=mailable))
     return "".join(out)
+
+
+def _html_header_parts(header_text, company, confidentiality) -> list[str]:
+    if not header_text:
+        return []
+    out = [f'<header><strong>{html.escape(company)}</strong>']
+    if confidentiality:
+        out.append(f' <span class="confidential">{html.escape(confidentiality)}</span>')
+    out.append("</header>")
+    return out
+
+
+def _html_toc_parts(content, sections) -> list[str]:
+    if not content.get("toc") or not sections:
+        return []
+    toc_label = html.escape(str(content.get("toc_label") or TABLE_OF_CONTENTS_LABEL))
+    out = [f'<nav class="toc"><h2>{toc_label}</h2><ul>']
+    for section in sections:
+        if section.get("heading"):
+            anchor = html.escape(section.get("anchor", ""), quote=True)
+            heading = html.escape(str(section["heading"]))
+            out.append(f'<li><a href="#{anchor}">{heading}</a></li>')
+    out.append("</ul></nav>")
+    return out
 
 
 def html_bytes(content: dict, branding: dict, mailable=False) -> bytes:
@@ -269,25 +306,17 @@ footer{border-bottom:0;border-top:1px solid #d7dde8;margin-top:2rem}
 @media print{body{margin:.5in}a{color:inherit;text-decoration:none}}
 </style>""")
     out.append(f'</head><body style="{body_style}">')
-    if header_text:
-        out.append(f'<header><strong>{html.escape(company)}</strong>')
-        if confidentiality:
-            out.append(f' <span class="confidential">{html.escape(confidentiality)}</span>')
-        out.append("</header>")
+    out.extend(_html_header_parts(header_text, company, confidentiality))
     out.append(f"<h1>{html.escape(title)}</h1>")
     metadata = list(content.get("metadata", []))
     metadata.append(("Generated", str(generated)))
-    out.append('<p class="metadata">')
-    out.append(" · ".join(f"<strong>{html.escape(str(k))}:</strong> {html.escape(str(v))}"
-                          for k, v in metadata if str(v or "")))
-    out.append("</p>")
-    if content.get("toc") and sections:
-        toc_label = html.escape(str(content.get("toc_label") or "Table of contents"))
-        out.append(f'<nav class="toc"><h2>{toc_label}</h2><ul>')
-        for section in sections:
-            if section.get("heading"):
-                out.append(f'<li><a href="#{html.escape(section.get("anchor", ""), quote=True)}">{html.escape(str(section["heading"]))}</a></li>')
-        out.append("</ul></nav>")
+    out.extend([
+        '<p class="metadata">',
+        " · ".join(f"<strong>{html.escape(str(k))}:</strong> {html.escape(str(v))}"
+                  for k, v in metadata if str(v or "")),
+        "</p>",
+    ])
+    out.extend(_html_toc_parts(content, sections))
     for section in sections:
         out.append(_render_section_html(section, mailable=mailable))
     if footer_text:
@@ -296,16 +325,9 @@ footer{border-bottom:0;border-top:1px solid #d7dde8;margin-top:2rem}
     return "".join(out).encode("utf-8")
 
 
-def xlsx_bytes(content: dict, branding: dict) -> bytes:
-    try:
-        from openpyxl import Workbook
-        from openpyxl.styles import Font
-    except ImportError as exc:
-        raise RuntimeError("Excel export dependency openpyxl is unavailable") from exc
-    workbook = Workbook()
-    meta = workbook.active
-    meta.title = "Metadata"
+def _populate_xlsx_metadata(meta, content, branding):
     meta.append(["Arktos Drumlin document"])
+    from openpyxl.styles import Font
     meta["A1"].font = Font(bold=True, size=14)
     for key, label in (("company_name", "Company"),
                        ("copyright_text", "Copyright"),
@@ -316,55 +338,78 @@ def xlsx_bytes(content: dict, branding: dict) -> bytes:
         meta.append([csv_safe(f"{key}: {value}")])
     meta.column_dimensions["A"].width = 120
 
+
+def _populate_xlsx_export_table(data, table):
+    from openpyxl.styles import Font
+    headers = table.get("headers", [])
+    data.append([csv_safe(value) for value in headers])
+    for cell in data[1]:
+        cell.font = Font(bold=True)
+    for row in table.get("rows", []):
+        data.append([spreadsheet_cell(value) for value in row])
+    data.freeze_panes = "A2"
+    data.auto_filter.ref = data.dimensions
+
+
+def _populate_xlsx_sections(data, sections):
+    from openpyxl.styles import Font
+    for section in sections:
+        data.append([csv_safe(section.get("heading", ""))])
+        data[data.max_row][0].font = Font(bold=True)
+        for paragraph in section.get("paragraphs", []):
+            data.append([csv_safe(markdown_plain(paragraph))])
+        for table in section.get("tables", []):
+            data.append([csv_safe(value) for value in table.get("headers", [])])
+            for row in table.get("rows", []):
+                data.append([csv_safe(value) for value in row])
+
+
+def _apply_xlsx_header_footer(ws, branding):
+    ws.oddHeader.center.text = clean_text(
+        branding.get("company_name", PRODUCT_DISPLAY_NAME))[:120]
+    footer_parts = [branding.get("copyright_text", ""),
+                    branding.get("confidentiality", ""), "Page &P of &N"]
+    ws.oddFooter.center.text = clean_text(
+        " | ".join(part for part in footer_parts if part))[:240]
+
+
+def xlsx_bytes(content: dict, branding: dict) -> bytes:
+    try:
+        from openpyxl import Workbook
+    except ImportError as exc:
+        raise RuntimeError("Excel export dependency openpyxl is unavailable") from exc
+    workbook = Workbook()
+    meta = workbook.active
+    meta.title = "Metadata"
+    _populate_xlsx_metadata(meta, content, branding)
+
     data = workbook.create_sheet("Document")
     table = content.get("export_table") or {}
-    headers = table.get("headers", [])
-    rows = table.get("rows", [])
-    if headers:
-        data.append([csv_safe(value) for value in headers])
-        for cell in data[1]:
-            cell.font = Font(bold=True)
-        for row in rows:
-            data.append([spreadsheet_cell(value) for value in row])
-        data.freeze_panes = "A2"
-        data.auto_filter.ref = data.dimensions
+    if table.get("headers", []):
+        _populate_xlsx_export_table(data, table)
     else:
-        for section in content.get("sections", []):
-            data.append([csv_safe(section.get("heading", ""))])
-            data[data.max_row][0].font = Font(bold=True)
-            for paragraph in section.get("paragraphs", []):
-                data.append([csv_safe(markdown_plain(paragraph))])
-            for tbl in section.get("tables", []):
-                data.append([csv_safe(value) for value in tbl.get("headers", [])])
-                for row in tbl.get("rows", []):
-                    data.append([csv_safe(value) for value in row])
+        _populate_xlsx_sections(data, content.get("sections", []))
     for ws in (meta, data):
-        ws.oddHeader.center.text = clean_text(
-            branding.get("company_name", PRODUCT_DISPLAY_NAME))[:120]
-        footer_parts = [branding.get("copyright_text", ""), branding.get("confidentiality", ""), "Page &P of &N"]
-        ws.oddFooter.center.text = clean_text(
-            " | ".join(part for part in footer_parts if part))[:240]
+        _apply_xlsx_header_footer(ws, branding)
     out = io.BytesIO()
     workbook.save(out)
     return out.getvalue()
 
 
-def docx_bytes(content: dict, branding: dict) -> bytes:
-    try:
-        from docx import Document
-        from docx.enum.section import WD_ORIENT
-        from docx.shared import Inches, Pt
-    except ImportError as exc:
-        raise RuntimeError("Word export dependency python-docx is unavailable") from exc
-    doc = Document()
-    section = doc.sections[0]
-    widest = max((len((content.get("export_table") or {}).get("headers", [])),
-                  max((len(tbl.get("headers", []))
-                       for sec in content.get("sections", [])
-                       for tbl in sec.get("tables", [])), default=0)))
-    if widest > 5:
+def _docx_widest_table(content) -> int:
+    return max((len((content.get("export_table") or {}).get("headers", [])),
+                max((len(tbl.get("headers", []))
+                     for sec in content.get("sections", [])
+                     for tbl in sec.get("tables", [])), default=0)))
+
+
+def _configure_docx_section(section, content, branding):
+    from docx.enum.section import WD_ORIENT
+    from docx.shared import Inches
+    if _docx_widest_table(content) > 5:
         section.orientation = WD_ORIENT.LANDSCAPE
-        section.page_width, section.page_height = section.page_height, section.page_width
+        section.page_width, section.page_height = \
+            section.page_height, section.page_width
     section.left_margin = section.right_margin = Inches(0.55)
     header = section.header.paragraphs[0]
     header.text = clean_text(" — ".join(part for part in
@@ -374,35 +419,59 @@ def docx_bytes(content: dict, branding: dict) -> bytes:
     footer.text = clean_text(" — ".join(part for part in
                                         (branding.get("copyright_text", ""),
                                          branding.get("confidentiality", "")) if part))
+
+
+def _add_docx_toc(doc, content):
+    if not content.get("toc"):
+        return
+    doc.add_heading(clean_text(content.get("toc_label") or TABLE_OF_CONTENTS_LABEL),
+                    level=2)
+    for sec in content.get("sections", []):
+        if sec.get("heading"):
+            doc.add_paragraph(clean_text(sec["heading"]), style="List Bullet")
+
+
+def _add_docx_table(doc, table):
+    headers = [clean_text(value) for value in table.get("headers", [])]
+    rows = table.get("rows", [])
+    if not headers:
+        return
+    grid = doc.add_table(rows=1, cols=len(headers))
+    grid.style = "Table Grid"
+    for pos, value in enumerate(headers):
+        grid.rows[0].cells[pos].text = value
+    for row in rows:
+        cells = grid.add_row().cells
+        for pos, value in enumerate(row[:len(headers)]):
+            cells[pos].text = clean_text(value)
+
+
+def _add_docx_sections(doc, sections):
+    for sec in sections:
+        level = min(4, max(1, int(sec.get("level", 2))))
+        doc.add_heading(clean_text(sec.get("heading", "")), level=level)
+        for paragraph in sec.get("paragraphs", []):
+            doc.add_paragraph(clean_text(markdown_plain(paragraph)))
+        for table in sec.get("tables", []):
+            _add_docx_table(doc, table)
+
+
+def docx_bytes(content: dict, branding: dict) -> bytes:
+    try:
+        from docx import Document
+        from docx.shared import Pt
+    except ImportError as exc:
+        raise RuntimeError("Word export dependency python-docx is unavailable") from exc
+    doc = Document()
+    _configure_docx_section(doc.sections[0], content, branding)
     styles = doc.styles
     styles["Normal"].font.name = "DejaVu Sans"
     styles["Normal"].font.size = Pt(9)
     doc.add_heading(clean_text(content.get("title") or "Document"), level=1)
     for key, value in content.get("metadata", []):
         doc.add_paragraph(clean_text(f"{key}: {value}"))
-    if content.get("toc"):
-        doc.add_heading(clean_text(content.get("toc_label") or "Table of contents"), level=2)
-        for sec in content.get("sections", []):
-            if sec.get("heading"):
-                doc.add_paragraph(clean_text(sec["heading"]), style="List Bullet")
-    for sec in content.get("sections", []):
-        level = min(4, max(1, int(sec.get("level", 2))))
-        doc.add_heading(clean_text(sec.get("heading", "")), level=level)
-        for paragraph in sec.get("paragraphs", []):
-            doc.add_paragraph(clean_text(markdown_plain(paragraph)))
-        for tbl in sec.get("tables", []):
-            headers = [clean_text(value) for value in tbl.get("headers", [])]
-            rows = tbl.get("rows", [])
-            if not headers:
-                continue
-            grid = doc.add_table(rows=1, cols=len(headers))
-            grid.style = "Table Grid"
-            for pos, value in enumerate(headers):
-                grid.rows[0].cells[pos].text = value
-            for row in rows:
-                cells = grid.add_row().cells
-                for pos, value in enumerate(row[:len(headers)]):
-                    cells[pos].text = clean_text(value)
+    _add_docx_toc(doc, content)
+    _add_docx_sections(doc, content.get("sections", []))
     out = io.BytesIO()
     doc.save(out)
     return out.getvalue()
@@ -420,11 +489,99 @@ def _pdf_fit(pdf, text, width):
     return (text + ellipsis) if text else ""
 
 
+def _pdf_metadata_rows(content):
+    metadata = list(content.get("metadata", []))
+    generated = content.get("generated_at")
+    if generated is not None:
+        if getattr(generated, "tzinfo", None) is not None:
+            generated = generated.astimezone(timezone.utc).isoformat()
+        metadata.append(("Generated", str(generated)))
+    return metadata
+
+
+def _write_pdf_metadata(pdf, content):
+    from fpdf.enums import XPos, YPos
+    pdf.set_font("DejaVu", "", 8)
+    for key, value in _pdf_metadata_rows(content):
+        pdf.multi_cell(0, 4.5, clean_text(f"{key}: {value}"),
+                       new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.ln(2)
+
+
+def _write_pdf_toc(pdf, content, sections):
+    from fpdf.enums import XPos, YPos
+    if not content.get("toc") or not sections:
+        return
+    pdf.set_font("DejaVu", "B", 10)
+    pdf.multi_cell(0, 6, clean_text(content.get("toc_label") or TABLE_OF_CONTENTS_LABEL),
+                   new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.set_font("DejaVu", "", 8)
+    for toc_sec in sections:
+        if not toc_sec.get("heading"):
+            continue
+        indent = min(12, max(0, int(toc_sec.get("level", 1)) - 1) * 3)
+        if indent:
+            pdf.set_x(pdf.l_margin + indent)
+        pdf.multi_cell(0, 4.5, clean_text(toc_sec["heading"]),
+                       new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.ln(2)
+
+
+def _write_pdf_table(pdf, table):
+    from fpdf.enums import WrapMode
+    from fpdf.fonts import FontFace
+    headers = [clean_text(value) for value in table.get("headers", [])]
+    rows = table.get("rows", [])
+    if not headers:
+        return
+    usable = pdf.w - pdf.l_margin - pdf.r_margin
+    if pdf.get_y() > pdf.page_break_trigger - 12:
+        pdf.add_page()
+    pdf.set_font("DejaVu", "", 6.5)
+    with pdf.table(width=usable, line_height=4.2, text_align="LEFT",
+                   wrapmode=WrapMode.CHAR, padding=0.6,
+                   headings_style=FontFace(emphasis="B", size_pt=6.5)) as pdf_table:
+        heading_row = pdf_table.row()
+        for header in headers:
+            heading_row.cell(clean_text(header))
+        for row in rows:
+            body_row = pdf_table.row()
+            values = list(row[:len(headers)])
+            values.extend([""] * (len(headers) - len(values)))
+            for value in values:
+                body_row.cell(clean_text(value))
+    pdf.ln(1)
+
+
+def _write_pdf_section(pdf, sec):
+    from fpdf.enums import XPos, YPos
+    if pdf.get_y() > pdf.page_break_trigger - 18:
+        pdf.add_page()
+    level = min(4, max(1, int(sec.get("level", 2))))
+    pdf.set_font("DejaVu", "B", max(9, 14 - level))
+    pdf.multi_cell(0, 6, clean_text(sec.get("heading", "")),
+                   new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.set_font("DejaVu", "", 8)
+    for paragraph in sec.get("paragraphs", []):
+        text = markdown_plain(paragraph)
+        if text:
+            pdf.multi_cell(0, 4.5, clean_text(text),
+                           new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    for table in sec.get("tables", []):
+        _write_pdf_table(pdf, table)
+
+
+def _pdf_widest_table(content) -> int:
+    return max((len((content.get("export_table") or {}).get("headers", [])),
+                max((len(tbl.get("headers", []))
+                     for sec in content.get("sections", [])
+                     for tbl in sec.get("tables", [])), default=0)))
+
+
 def pdf_bytes(content: dict, branding: dict) -> bytes:
     try:
         from fpdf import FPDF
-        from fpdf.enums import WrapMode, XPos, YPos
-        from fpdf.fonts import FontFace
+        from fpdf.enums import XPos, YPos
         from ..reporting.exports import ExportResourceError, _validated_font_path
     except ImportError as exc:
         raise RuntimeError("PDF export dependency fpdf2 is unavailable") from exc
@@ -450,11 +607,7 @@ def pdf_bytes(content: dict, branding: dict) -> bytes:
             text = f"{lead} · " if lead else ""
             self.cell(0, 6, f"{text}Page {self.page_no()}/{{nb}}", align="C")
 
-    widest = max((len((content.get("export_table") or {}).get("headers", [])),
-                  max((len(tbl.get("headers", []))
-                       for sec in content.get("sections", [])
-                       for tbl in sec.get("tables", [])), default=0)))
-    pdf = DocumentPDF(orientation="L" if widest > 5 else "P",
+    pdf = DocumentPDF(orientation="L" if _pdf_widest_table(content) > 5 else "P",
                       unit="mm", format="A4")
     pdf.alias_nb_pages()
     pdf.set_auto_page_break(auto=True, margin=16)
@@ -469,67 +622,11 @@ def pdf_bytes(content: dict, branding: dict) -> bytes:
     pdf.set_font("DejaVu", "B", 15)
     pdf.multi_cell(0, 8, clean_text(content.get("title") or "Document"),
                    new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-    pdf.set_font("DejaVu", "", 8)
-    metadata = list(content.get("metadata", []))
-    generated = content.get("generated_at")
-    if generated is not None:
-        if getattr(generated, "tzinfo", None) is not None:
-            generated = generated.astimezone(timezone.utc).isoformat()
-        metadata.append(("Generated", str(generated)))
-    for key, value in metadata:
-        pdf.multi_cell(0, 4.5, clean_text(f"{key}: {value}"),
-                       new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-    pdf.ln(2)
+    _write_pdf_metadata(pdf, content)
     sections = content.get("sections", [])
-    if content.get("toc") and sections:
-        pdf.set_font("DejaVu", "B", 10)
-        pdf.multi_cell(0, 6, clean_text(content.get("toc_label") or "Table of contents"),
-                       new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-        pdf.set_font("DejaVu", "", 8)
-        for toc_sec in sections:
-            if not toc_sec.get("heading"):
-                continue
-            indent = min(12, max(0, int(toc_sec.get("level", 1)) - 1) * 3)
-            if indent:
-                pdf.set_x(pdf.l_margin + indent)
-            pdf.multi_cell(0, 4.5, clean_text(toc_sec["heading"]),
-                           new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-        pdf.ln(2)
+    _write_pdf_toc(pdf, content, sections)
     for sec in sections:
-        if pdf.get_y() > pdf.page_break_trigger - 18:
-            pdf.add_page()
-        level = min(4, max(1, int(sec.get("level", 2))))
-        pdf.set_font("DejaVu", "B", max(9, 14 - level))
-        pdf.multi_cell(0, 6, clean_text(sec.get("heading", "")),
-                       new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-        pdf.set_font("DejaVu", "", 8)
-        for paragraph in sec.get("paragraphs", []):
-            text = markdown_plain(paragraph)
-            if text:
-                pdf.multi_cell(0, 4.5, clean_text(text),
-                               new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-        for tbl in sec.get("tables", []):
-            headers = [clean_text(value) for value in tbl.get("headers", [])]
-            rows = tbl.get("rows", [])
-            if not headers:
-                continue
-            usable = pdf.w - pdf.l_margin - pdf.r_margin
-            if pdf.get_y() > pdf.page_break_trigger - 12:
-                pdf.add_page()
-            pdf.set_font("DejaVu", "", 6.5)
-            with pdf.table(width=usable, line_height=4.2, text_align="LEFT",
-                           wrapmode=WrapMode.CHAR, padding=0.6,
-                           headings_style=FontFace(emphasis="B", size_pt=6.5)) as table:
-                heading_row = table.row()
-                for header in headers:
-                    heading_row.cell(clean_text(header))
-                for row in rows:
-                    body_row = table.row()
-                    values = list(row[:len(headers)])
-                    values.extend([""] * (len(headers) - len(values)))
-                    for value in values:
-                        body_row.cell(clean_text(value))
-            pdf.ln(1)
+        _write_pdf_section(pdf, sec)
     return bytes(pdf.output())
 
 

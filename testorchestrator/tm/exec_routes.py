@@ -24,8 +24,12 @@ from .permissions import can, can_in_plan, role_in_project
 from .plan_routes import _get_plan_or_404, plan_progress  # noqa: F401
 from .routes import _get_project_or_404
 
+NOT_RUN_STATUS = "not run"
+NO_SUITE_LABEL = "No suite"
+TM_EXECUTE_VIEW_ENDPOINT = "tm.execute_view"
+
 STATUSES = [s.value for s in TMResultStatus]
-RESULT_COUNT_ORDER = ["passed", "failed", "blocked", "skipped", "not run"]
+RESULT_COUNT_ORDER = ["passed", "failed", "blocked", "skipped", NOT_RUN_STATUS]
 STATUS_ICONS = {
     "passed": "✓",
     "failed": "✕",
@@ -58,37 +62,43 @@ def _exec_ctx(project, plan, build, platform_id):
     return entries
 
 
-def _select_build_and_platform(plan):
+def _selected_execution_build(plan):
     builds = list(plan.builds)
     # BLD-01 (delta): inactive builds are hidden from selection lists; a
     # deep link to one still works (it is appended to the selector).
-    active_builds = [b for b in builds if b.active]
+    active_builds = [build for build in builds if build.active]
     # the default is the last active build — never an inactive one
     build_id = request.args.get("build") or (
         active_builds[-1].id if active_builds else "")
     sel_builds = list(active_builds)
-    if build_id and all(b.id != build_id for b in sel_builds):
+    if build_id and all(build.id != build_id for build in sel_builds):
         extra = db.session.get(TMBuild, build_id)
         if extra is not None and extra.plan_id == plan.id:
             sel_builds.append(extra)
     build = db.session.get(TMBuild, build_id) if build_id else None
     if build is not None and build.plan_id != plan.id:
         build = None
+    return sel_builds, build
 
+
+def _selected_execution_platform(plan):
     platforms = sorted(plan.platforms, key=lambda item: item.name)
     requested_platform = (request.args.get("platform") or "").strip()
-    if platforms:
-        if requested_platform:
-            if not any(p.id == requested_platform for p in platforms):
-                abort(404)
-            platform_id = requested_platform
-        else:
-            # EXE-01/PLAT-03: the platform selector is a real filter. A
-            # platformed plan therefore defaults to its first platform
-            # instead of accidentally querying the null-platform bucket.
-            platform_id = platforms[0].id
-    else:
-        platform_id = None
+    if not platforms:
+        return platforms, None
+    if requested_platform:
+        if not any(platform.id == requested_platform for platform in platforms):
+            abort(404)
+        return platforms, requested_platform
+    # EXE-01/PLAT-03: the platform selector is a real filter. A
+    # platformed plan therefore defaults to its first platform
+    # instead of accidentally querying the null-platform bucket.
+    return platforms, platforms[0].id
+
+
+def _select_build_and_platform(plan):
+    sel_builds, build = _selected_execution_build(plan)
+    platforms, platform_id = _selected_execution_platform(plan)
     return sel_builds, build, platforms, platform_id
 
 
@@ -107,7 +117,7 @@ def _suite_data(project_id):
             return paths[suite_id]
         suite = by_id.get(suite_id)
         if suite is None:
-            return "No suite"
+            return NO_SUITE_LABEL
         parts = []
         seen = set()
         cursor = suite
@@ -125,18 +135,18 @@ def _suite_data(project_id):
 
 
 def _status_counts(rows):
-    counts = {status: 0 for status in RESULT_COUNT_ORDER}
+    counts = dict.fromkeys(RESULT_COUNT_ORDER, 0)
     for row in rows:
-        status = row["effective"].status.value if row["effective"] else "not run"
-        counts[status if status in counts else "not run"] += 1
+        status = row["effective"].status.value if row["effective"] else NOT_RUN_STATUS
+        counts[status if status in counts else NOT_RUN_STATUS] += 1
     return counts
 
 
-def _suite_execution_groups(project, rows, count_rows, suite_data):
+def _suite_execution_groups(_project, rows, count_rows, suite_data):
     """Group visible execution rows as a suite tree and attach per-suite
     current-build counters. Counter rows are supplied separately so user
     filters do not change the underlying current-build metrics."""
-    suites, children, paths = suite_data
+    _suites, children, paths = suite_data
     rows_by_suite = {}
     count_by_suite = {}
     for row in rows:
@@ -179,7 +189,7 @@ def _suite_execution_groups(project, rows, count_rows, suite_data):
     root_rows = rows_by_suite.get(None, [])
     if root_rows:
         out.append({
-            "suite": None, "label": "No suite", "path": "No suite",
+            "suite": None, "label": NO_SUITE_LABEL, "path": NO_SUITE_LABEL,
             "depth": 0, "rows": root_rows,
             "counts": _status_counts(count_by_suite.get(None, [])),
             "visible": True,
@@ -197,81 +207,146 @@ def _keyword_case_map(project_id):
     return out
 
 
+def _execution_filter_values(args):
+    keys = ("q", "identifier", "status", "latest_result", "assignee",
+            "keyword", "priority", "importance", "suite", "inventory_item")
+    return {key: (args.get(key) or "").strip() for key in keys}
+
+
+def _filter_execution_text(rows, filters):
+    filtered = rows
+    q = filters["q"].lower()
+    if q:
+        filtered = [row for row in filtered if row["case"] is not None and q in (
+            row["case"].identifier.lower() + " " +
+            (row["version"].title.lower() if row["version"] else ""))]
+    identifier = filters["identifier"].lower()
+    if identifier:
+        filtered = [row for row in filtered if row["case"] is not None
+                    and identifier in row["case"].identifier.lower()]
+    return filtered
+
+
+def _filter_execution_status(rows, filters):
+    status_f = filters["status"]
+    if status_f == NOT_RUN_STATUS:
+        return [row for row in rows if row["effective"] is None]
+    if status_f:
+        return [row for row in rows if row["effective"] is not None
+                and row["effective"].status.value == status_f]
+    return rows
+
+
+def _filter_execution_latest(rows, filters):
+    latest_f = filters["latest_result"]
+    if latest_f == NOT_RUN_STATUS:
+        return [row for row in rows if row.get("latest_any") is None]
+    if latest_f:
+        return [row for row in rows
+                if row.get("latest_any") is not None
+                and row["latest_any"].status.value == latest_f]
+    return rows
+
+
+def _filter_execution_assignee(project, rows, filters):
+    assignee_f = filters["assignee"] if project.opt_assignments else ""
+    if assignee_f == "unassigned":
+        return [row for row in rows if row.get("assignment") is None]
+    if assignee_f:
+        return [row for row in rows
+                if row.get("assignment") is not None
+                and str(row["assignment"].user_id) == assignee_f]
+    return rows
+
+
+def _filter_execution_case_attributes(project, rows, filters, keyword_map):
+    filtered = rows
+    keyword_f = filters["keyword"]
+    if keyword_f:
+        filtered = [row for row in filtered if row["case"] is not None
+                    and keyword_f in keyword_map.get(row["case"].id, set())]
+    priority_f = filters["priority"]
+    if priority_f and project.opt_prioritization:
+        filtered = [row for row in filtered if row.get("priority") is not None
+                    and row["priority"][1] == priority_f]
+    importance_f = filters["importance"]
+    if importance_f:
+        filtered = [row for row in filtered if row["case"] is not None
+                    and row["case"].importance.value == importance_f]
+    return filtered
+
+
+def _suite_filter_ids(suite_f, suite_children):
+    suite_ids = {suite_f}
+    stack = list(suite_children.get(suite_f, []))
+    while stack:
+        child = stack.pop()
+        if child.id in suite_ids:
+            continue
+        suite_ids.add(child.id)
+        stack.extend(suite_children.get(child.id, []))
+    return suite_ids
+
+
+def _filter_execution_suite(rows, filters, suite_children):
+    suite_f = filters["suite"]
+    if suite_f == "none":
+        return [row for row in rows if row["case"] is not None
+                and row["case"].suite_id is None]
+    if not suite_f:
+        return rows
+    suite_ids = _suite_filter_ids(suite_f, suite_children)
+    return [row for row in rows if row["case"] is not None
+            and row["case"].suite_id in suite_ids]
+
+
+def _filter_execution_inventory(project, rows, filters):
+    inventory_f = filters["inventory_item"] if project.opt_inventory else ""
+    if inventory_f == "none":
+        return [row for row in rows if row["effective"] is not None
+                and not row["effective"].inventory_item_id]
+    if inventory_f:
+        return [row for row in rows if row["effective"] is not None
+                and row["effective"].inventory_item_id == inventory_f]
+    return rows
+
+
 def _apply_execution_filters(project, rows, args, keyword_map,
                              suite_children):
     """EXE-01 baseline plus delta D10 filters. All filters operate on the
     selected build/platform effective result unless their name says
     otherwise; earlier-build results never alter current-build metrics."""
-    filtered = list(rows)
-    q = (args.get("q") or "").strip().lower()
-    identifier = (args.get("identifier") or "").strip().lower()
-    status_f = (args.get("status") or "").strip()
-    latest_f = (args.get("latest_result") or "").strip()
-    assignee_f = (args.get("assignee") or "").strip()
-    keyword_f = (args.get("keyword") or "").strip()
-    priority_f = (args.get("priority") or "").strip()
-    importance_f = (args.get("importance") or "").strip()
-    suite_f = (args.get("suite") or "").strip()
-    inventory_f = (args.get("inventory_item") or "").strip()
+    filters = _execution_filter_values(args)
+    filtered = _filter_execution_text(list(rows), filters)
+    filtered = _filter_execution_status(filtered, filters)
+    filtered = _filter_execution_latest(filtered, filters)
+    filtered = _filter_execution_assignee(project, filtered, filters)
+    filtered = _filter_execution_case_attributes(
+        project, filtered, filters, keyword_map)
+    filtered = _filter_execution_suite(filtered, filters, suite_children)
+    return _filter_execution_inventory(project, filtered, filters)
 
-    if q:
-        filtered = [r for r in filtered if r["case"] is not None and q in (
-            r["case"].identifier.lower() + " " +
-            (r["version"].title.lower() if r["version"] else ""))]
-    if identifier:
-        filtered = [r for r in filtered if r["case"] is not None
-                    and identifier in r["case"].identifier.lower()]
-    if status_f == "not run":
-        filtered = [r for r in filtered if r["effective"] is None]
-    elif status_f:
-        filtered = [r for r in filtered if r["effective"] is not None
-                    and r["effective"].status.value == status_f]
-    if latest_f == "not run":
-        filtered = [r for r in filtered if r.get("latest_any") is None]
-    elif latest_f:
-        filtered = [r for r in filtered
-                    if r.get("latest_any") is not None
-                    and r["latest_any"].status.value == latest_f]
-    if not project.opt_assignments:
-        assignee_f = ""
-    if assignee_f == "unassigned":
-        filtered = [r for r in filtered if r.get("assignment") is None]
-    elif assignee_f:
-        filtered = [r for r in filtered
-                    if r.get("assignment") is not None
-                    and str(r["assignment"].user_id) == assignee_f]
-    if keyword_f:
-        filtered = [r for r in filtered if r["case"] is not None
-                    and keyword_f in keyword_map.get(r["case"].id, set())]
-    if priority_f and project.opt_prioritization:
-        filtered = [r for r in filtered if r.get("priority") is not None
-                    and r["priority"][1] == priority_f]
-    if importance_f:
-        filtered = [r for r in filtered if r["case"] is not None
-                    and r["case"].importance.value == importance_f]
-    if suite_f == "none":
-        filtered = [r for r in filtered if r["case"] is not None
-                    and r["case"].suite_id is None]
-    elif suite_f:
-        suite_ids = {suite_f}
-        stack = list(suite_children.get(suite_f, []))
-        while stack:
-            child = stack.pop()
-            if child.id in suite_ids:
-                continue
-            suite_ids.add(child.id)
-            stack.extend(suite_children.get(child.id, []))
-        filtered = [r for r in filtered if r["case"] is not None
-                    and r["case"].suite_id in suite_ids]
-    if not project.opt_inventory:
-        inventory_f = ""
-    if inventory_f == "none":
-        filtered = [r for r in filtered if r["effective"] is not None
-                    and not r["effective"].inventory_item_id]
-    elif inventory_f:
-        filtered = [r for r in filtered if r["effective"] is not None
-                    and r["effective"].inventory_item_id == inventory_f]
-    return filtered
+
+def _visible_next_entries(project, entries, build, platform_id):
+    if not project.opt_tester_assigned_only:
+        return entries
+    from .permissions import role_in_project as _rip
+    if _rip(current_user, project.id) != "tester":
+        return entries
+    from .assign_models import assignment_for
+    visible = []
+    for entry in entries:
+        assignment = assignment_for(entry.id, build.id, platform_id)
+        if assignment is not None and assignment.user_id == current_user.id:
+            visible.append(entry)
+    return visible
+
+
+def _entry_sequence_after_current(ordered, current_case_id):
+    if current_case_id in ordered:
+        index = ordered.index(current_case_id)
+        return ordered[index + 1:] + ordered[:index]
+    return ordered
 
 
 def _next_not_run_case_id(project, plan, build, platform_id, current_case_id):
@@ -283,83 +358,71 @@ def _next_not_run_case_id(project, plan, build, platform_id, current_case_id):
     tester is never moved to an unassigned entry.
     """
     entries = [entry for entry in plan.entries if not entry.detached]
-    if project.opt_tester_assigned_only:
-        from .permissions import role_in_project as _rip
-        if _rip(current_user, project.id) == "tester":
-            from .assign_models import assignment_for
-            visible = []
-            for entry in entries:
-                assignment = assignment_for(entry.id, build.id, platform_id)
-                if assignment is not None and assignment.user_id == current_user.id:
-                    visible.append(entry)
-            entries = visible
+    entries = _visible_next_entries(project, entries, build, platform_id)
     ordered = [entry.case_id for entry in entries]
     if not ordered:
         return current_case_id
-    if current_case_id in ordered:
-        index = ordered.index(current_case_id)
-        sequence = ordered[index + 1:] + ordered[:index]
-    else:
-        sequence = ordered
+    sequence = _entry_sequence_after_current(ordered, current_case_id)
     for case_id in sequence:
         if effective_execution(plan.id, case_id, build.id, platform_id) is None:
             return case_id
     return current_case_id
 
 
-def _execution_view_data(project, plan):
-    sel_builds, build, platforms, platform_id = \
-        _select_build_and_platform(plan)
-    entries, filtered_entries, prev = [], [], {}
-    overall_counts = _status_counts([])
-    suite_groups = []
-    suites, children, suite_paths = _suite_data(project.id)
-    keyword_map = _keyword_case_map(project.id)
-    if build is not None:
-        entries = _exec_ctx(project, plan, build, platform_id)
-        prev = previous_results(plan, build)
-        latest_map = latest_results_before_build(plan, build, platform_id)
-        latest_any_map = latest_results_across_builds(plan, platform_id)
-        from .assign_models import assignment_for
-        for row in entries:
-            row["latest_previous"] = latest_map.get(row["case"].id)
-            row["latest_any"] = latest_any_map.get(row["case"].id)
-            row["assignment"] = assignment_for(
-                row["entry"].id, build.id, platform_id)
-            row["assignee_user"] = db.session.get(
-                User, row["assignment"].user_id) if row["assignment"] else None
-            row["suite_path"] = suite_paths.get(
-                row["case"].suite_id, "No suite") if row["case"] else "No suite"
+def _enrich_execution_rows(entries, plan, build, platform_id, suite_paths):
+    latest_map = latest_results_before_build(plan, build, platform_id)
+    latest_any_map = latest_results_across_builds(plan, platform_id)
+    from .assign_models import assignment_for
+    for row in entries:
+        row["latest_previous"] = latest_map.get(row["case"].id)
+        row["latest_any"] = latest_any_map.get(row["case"].id)
+        row["assignment"] = assignment_for(
+            row["entry"].id, build.id, platform_id)
+        row["assignee_user"] = db.session.get(
+            User, row["assignment"].user_id) if row["assignment"] else None
+        row["suite_path"] = suite_paths.get(
+            row["case"].suite_id, NO_SUITE_LABEL) if row["case"] else NO_SUITE_LABEL
 
-        # ACC-32: with the project option on, Testers see only entries
-        # assigned to them; other roles are unaffected
-        if project.opt_tester_assigned_only:
-            from .permissions import role_in_project as _rip
-            if _rip(current_user, project.id) == "tester":
-                entries = [r for r in entries
-                           if r.get("assignment") is not None
-                           and r["assignment"].user_id == current_user.id]
 
-        overall_counts = _status_counts(entries)
-        filtered_entries = _apply_execution_filters(
-            project, entries, request.args, keyword_map, children)
-        suite_groups = _suite_execution_groups(
-            project, filtered_entries, entries,
-            (suites, children, suite_paths))
+def _restrict_tester_execution_entries(project, entries):
+    # ACC-32: with the project option on, Testers see only entries
+    # assigned to them; other roles are unaffected
+    if not project.opt_tester_assigned_only:
+        return entries
+    from .permissions import role_in_project as _rip
+    if _rip(current_user, project.id) != "tester":
+        return entries
+    return [row for row in entries
+            if row.get("assignment") is not None
+            and row["assignment"].user_id == current_user.id]
 
-    selected_row = None
-    if filtered_entries:
-        requested_case = (request.args.get("case") or "").strip()
-        if requested_case:
-            selected_row = next((row for row in filtered_entries
-                                 if row["case"] is not None and
-                                 row["case"].id == requested_case), None)
-        if selected_row is None:
-            selected_row = next((row for row in filtered_entries
-                                 if row["effective"] is None), None)
-        if selected_row is None:
-            selected_row = filtered_entries[0]
 
+def _selected_execution_row(filtered_entries):
+    if not filtered_entries:
+        return None
+    requested_case = (request.args.get("case") or "").strip()
+    if requested_case:
+        selected = next((row for row in filtered_entries
+                         if row["case"] is not None and
+                         row["case"].id == requested_case), None)
+        if selected is not None:
+            return selected
+    selected = next((row for row in filtered_entries
+                     if row["effective"] is None), None)
+    return selected if selected is not None else filtered_entries[0]
+
+
+def _execution_filter_args():
+    filter_args = {key: value for key, value in
+                   request.args.to_dict(flat=True).items()
+                   if key not in ("format", "print", "recorded") and value != ""}
+    filter_args_base = dict(filter_args)
+    filter_args_base.pop("case", None)
+    return filter_args, filter_args_base
+
+
+def _execution_case_url_factory(project, plan, build, platform_id,
+                                filter_args_base):
     def execution_case_url(case_id):
         values = dict(filter_args_base)
         if build is not None:
@@ -369,40 +432,77 @@ def _execution_view_data(project, plan):
         else:
             values.pop("platform", None)
         values["case"] = case_id
-        return url_for("tm.execute_view", project_id=project.id,
+        return url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,
                        plan_id=plan.id, **values)
+    return execution_case_url
 
-    next_not_run_id = ""
-    if build is not None and selected_row is not None and selected_row["case"] is not None:
-        candidate_id = _next_not_run_case_id(
-            project, plan, build, platform_id, selected_row["case"].id)
-        if candidate_id != selected_row["case"].id:
-            next_not_run_id = candidate_id
 
-    keyword_options = TMKeyword.query.filter_by(project_id=project.id) \
-        .order_by(TMKeyword.name).all()
-    inventory_filter_items = []
-    if project.opt_inventory:
-        inventory_filter_items = TMInventoryItem.query.filter_by(
-            project_id=project.id, active=True).order_by(
-            TMInventoryItem.name).all()
-    filter_args = {key: value for key, value in
-                   request.args.to_dict(flat=True).items()
-                   if key not in ("format", "print", "recorded") and value != ""}
-    filter_args_base = dict(filter_args)
-    filter_args_base.pop("case", None)
+def _next_not_run_for_selection(project, plan, build, platform_id,
+                                selected_row):
+    if build is None or selected_row is None or selected_row["case"] is None:
+        return ""
+    candidate_id = _next_not_run_case_id(
+        project, plan, build, platform_id, selected_row["case"].id)
+    if candidate_id != selected_row["case"].id:
+        return candidate_id
+    return ""
+
+
+def _execution_inventory_filter_items(project):
+    if not project.opt_inventory:
+        return []
+    return TMInventoryItem.query.filter_by(
+        project_id=project.id, active=True).order_by(
+        TMInventoryItem.name).all()
+
+
+def _execution_rows_context(project, plan, build, platform_id,
+                            suite_data, keyword_map):
+    _suites, children, suite_paths = suite_data
+    entries = _exec_ctx(project, plan, build, platform_id)
+    prev = previous_results(plan, build)
+    _enrich_execution_rows(entries, plan, build, platform_id, suite_paths)
+    entries = _restrict_tester_execution_entries(project, entries)
+    filtered_entries = _apply_execution_filters(
+        project, entries, request.args, keyword_map, children)
+    suite_groups = _suite_execution_groups(
+        project, filtered_entries, entries, suite_data)
+    return entries, filtered_entries, prev, suite_groups
+
+
+def _execution_view_data(project, plan):
+    sel_builds, build, platforms, platform_id = \
+        _select_build_and_platform(plan)
+    entries, filtered_entries, prev = [], [], {}
+    overall_counts = _status_counts([])
+    suite_groups = []
+    suite_data = _suite_data(project.id)
+    suites, _children, suite_paths = suite_data
+    keyword_map = _keyword_case_map(project.id)
+    if build is not None:
+        entries, filtered_entries, prev, suite_groups = \
+            _execution_rows_context(
+                project, plan, build, platform_id, suite_data, keyword_map)
+        overall_counts = _status_counts(entries)
+
+    selected_row = _selected_execution_row(filtered_entries)
+    filter_args, filter_args_base = _execution_filter_args()
+    execution_case_url = _execution_case_url_factory(
+        project, plan, build, platform_id, filter_args_base)
     return {
         "builds": sel_builds, "build": build, "platforms": platforms,
         "platform_id": platform_id, "entries": filtered_entries,
         "all_visible_entries": entries, "prev": prev,
         "overall_counts": overall_counts, "suite_groups": suite_groups,
         "suite_options": suites, "suite_paths": suite_paths,
-        "keyword_options": keyword_options,
-        "inventory_filter_items": inventory_filter_items,
+        "keyword_options": TMKeyword.query.filter_by(project_id=project.id)
+        .order_by(TMKeyword.name).all(),
+        "inventory_filter_items": _execution_inventory_filter_items(project),
         "status_icons": STATUS_ICONS, "result_count_order": RESULT_COUNT_ORDER,
         "filter_args": filter_args, "selected_row": selected_row,
         "execution_case_url": execution_case_url,
-        "next_not_run_id": next_not_run_id,
+        "next_not_run_id": _next_not_run_for_selection(
+            project, plan, build, platform_id, selected_row),
     }
 
 
@@ -433,7 +533,7 @@ def _execution_export_values(row, platforms, platform_id):
         row["case"].identifier if row["case"] else "",
         row["version"].title if row["version"] else "",
         row.get("suite_path", ""),
-        eff.status.value if eff else "not run",
+        eff.status.value if eff else NOT_RUN_STATUS,
         row["latest_any"].status.value if row.get("latest_any") else "",
         latest.status.value if latest else "",
         assignee,
@@ -463,6 +563,75 @@ def _execution_list_csv(plan, entries, platforms, platform_id):
                  f"attachment; filename={plan.identifier}-execution-list.csv"})
 
 
+def _execution_inventory_items(project):
+    if not project.opt_inventory:
+        return []
+    return TMInventoryItem.query.filter_by(
+        project_id=project.id, active=True).order_by(
+        TMInventoryItem.name).all()
+
+
+def _execution_custom_field_context(project):
+    # CF-01/03 (delta): execution-type custom fields — shown per the
+    # visibility flag, editable in the run panel when flagged
+    cf_exec, cf_exec_edit = [], []
+    try:
+        from .cf_routes import fields_for, parse_options
+        for field in fields_for(project.id, "execution"):
+            if not field.show_in_execution:
+                continue
+            row = {"field": field, "options": parse_options(field)}
+            cf_exec.append(row)
+            if field.editable_in_execution:
+                cf_exec_edit.append(field)
+    except ImportError:
+        pass
+    return cf_exec, cf_exec_edit
+
+
+def _execution_attachment_context(project, entries):
+    execution_ids = [h.id for row in entries for h in row.get("history", [])]
+    execution_step_ids = [
+        step.id for row in entries for h in row.get("history", [])
+        for step in h.step_results]
+    from .attachment_routes import attachment_map
+    return (execution_ids,
+            attachment_map(current_user, project, "execution", execution_ids),
+            attachment_map(current_user, project, "execution_step",
+                           execution_step_ids))
+
+
+def _execution_issue_context(project, plan, execution_ids):
+    issue_link_map = {}
+    can_link_issues = False
+    if not project.opt_issue_tracker:
+        return issue_link_map, can_link_issues
+    from .issue_models import (TMIssueLink,
+                               active_connection_for_project)
+    if execution_ids:
+        for link in TMIssueLink.query.filter(
+                TMIssueLink.execution_id.in_(execution_ids)).order_by(
+                TMIssueLink.created_at.desc(), TMIssueLink.id.desc()).all():
+            issue_link_map.setdefault(link.execution_id, []).append(link)
+    can_link_issues = active_connection_for_project(project) is not None \
+        and can_in_plan(current_user, project, plan, "issues.link") \
+        and not project.is_readonly
+    return issue_link_map, can_link_issues
+
+
+def _execution_assignable_users(project, rows):
+    from .assign_routes import _assignable_users
+    assignable = list(_assignable_users(project))
+    seen_assignees = {user.id for user in assignable}
+    for row in rows:
+        user = row.get("assignee_user")
+        if user is not None and user.id not in seen_assignees:
+            assignable.append(user)
+            seen_assignees.add(user.id)
+    assignable.sort(key=lambda user: user.username)
+    return assignable
+
+
 @tm_bp.route("/projects/<project_id>/plans/<plan_id>/execute")
 @login_required
 def execute_view(project_id, plan_id):
@@ -485,58 +654,15 @@ def execute_view(project_id, plan_id):
             generated_at=datetime.now(timezone.utc),
             args=request.args, **data)
 
-    inventory_items = []
-    if project.opt_inventory:
-        inventory_items = TMInventoryItem.query.filter_by(
-            project_id=project.id, active=True).order_by(
-            TMInventoryItem.name).all()
-
-    # CF-01/03 (delta): execution-type custom fields — shown per the
-    # visibility flag, editable in the run panel when flagged
-    cf_exec, cf_exec_edit = [], []
-    try:
-        from .cf_routes import fields_for, parse_options
-        for f in fields_for(project.id, "execution"):
-            if not f.show_in_execution:
-                continue
-            row = {"field": f, "options": parse_options(f)}
-            cf_exec.append(row)
-            if f.editable_in_execution:
-                cf_exec_edit.append(f)
-    except ImportError:
-        pass
-    execution_ids = [h.id for row in entries for h in row.get("history", [])]
-    execution_step_ids = [
-        step.id for row in entries for h in row.get("history", [])
-        for step in h.step_results]
-    from .attachment_routes import attachment_map
-    execution_attachment_map = attachment_map(
-        current_user, project, "execution", execution_ids)
-    execution_step_attachment_map = attachment_map(
-        current_user, project, "execution_step", execution_step_ids)
-    issue_link_map = {}
-    can_link_issues = False
-    if project.opt_issue_tracker:
-        from .issue_models import (TMIssueLink,
-                                   active_connection_for_project)
-        if execution_ids:
-            for link in TMIssueLink.query.filter(
-                    TMIssueLink.execution_id.in_(execution_ids)).order_by(
-                    TMIssueLink.created_at.desc(), TMIssueLink.id.desc()).all():
-                issue_link_map.setdefault(link.execution_id, []).append(link)
-        can_link_issues = active_connection_for_project(project) is not None \
-            and can_in_plan(current_user, project, plan, "issues.link") \
-            and not project.is_readonly
+    inventory_items = _execution_inventory_items(project)
+    cf_exec, _cf_exec_edit = _execution_custom_field_context(project)
+    execution_ids, execution_attachment_map, execution_step_attachment_map = \
+        _execution_attachment_context(project, entries)
+    issue_link_map, can_link_issues = _execution_issue_context(
+        project, plan, execution_ids)
     current_return_to = request.full_path if request.query_string else request.path
-    from .assign_routes import _assignable_users
-    assignable = list(_assignable_users(project))
-    seen_assignees = {user.id for user in assignable}
-    for row in data["all_visible_entries"]:
-        user = row.get("assignee_user")
-        if user is not None and user.id not in seen_assignees:
-            assignable.append(user)
-            seen_assignees.add(user.id)
-    assignable.sort(key=lambda user: user.username)
+    assignable = _execution_assignable_users(
+        project, data["all_visible_entries"])
     return render_template(
         "tm/execute.html", project=project, plan=plan,
         cf_exec=cf_exec, inventory_items=inventory_items,
@@ -555,6 +681,56 @@ def execute_view(project_id, plan_id):
         and build is not None and build.state == TMBuildState.OPEN,
         args=request.args,
         **data)
+
+
+def _validate_last_result_access(project, entry, build, platform_id):
+    if not project.opt_tester_assigned_only \
+            or role_in_project(current_user, project.id) != "tester":
+        return
+    from .assign_models import assignment_for
+    assignment = assignment_for(entry.id, build.id, platform_id)
+    if assignment is None or assignment.user_id != current_user.id:
+        abort(404)
+
+
+def _last_result_version(entry, execution):
+    version = db.session.get(TMTestCaseVersion, entry.pinned_version_id)
+    if execution is not None:
+        version = db.session.get(TMTestCaseVersion,
+                                 execution.case_version_id) or version
+    return version
+
+
+def _last_result_csv_response(case, version, suite_path, build, result_build,
+                              platform_name, execution):
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow([
+        "identifier", "title", "suite", "context_build", "result_build",
+        "platform", "result", "origin", "executor", "executed_at",
+        "duration_seconds", "inventory_item", "notes"])
+    writer.writerow([_csv_cell(value) for value in [
+        case.identifier,
+        version.title if version else "",
+        suite_path,
+        build.name,
+        result_build.name if result_build else "",
+        platform_name,
+        execution.status.value if execution else NOT_RUN_STATUS,
+        execution.origin.label if execution else "",
+        execution.executor if execution else "",
+        execution.executed_at.isoformat(sep=" ")
+        if execution and execution.executed_at else "",
+        execution.duration_seconds if execution
+        and execution.duration_seconds is not None else "",
+        execution.inventory_item.name if execution
+        and execution.inventory_item else "",
+        execution.notes if execution else "",
+    ]])
+    return Response(
+        buf.getvalue(), content_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition":
+                 f"attachment; filename={case.identifier}-last-result.csv"})
 
 
 @tm_bp.route(
@@ -577,52 +753,19 @@ def case_last_result(project_id, plan_id, case_id):
     output_format = request.args.get("format") or "html"
     if output_format not in ("html", "csv"):
         abort(400)
-    if project.opt_tester_assigned_only \
-            and role_in_project(current_user, project.id) == "tester":
-        from .assign_models import assignment_for
-        assignment = assignment_for(entry.id, build.id, platform_id)
-        if assignment is None or assignment.user_id != current_user.id:
-            abort(404)
+    _validate_last_result_access(project, entry, build, platform_id)
     execution = latest_execution_across_builds(
         plan.id, case_id, platform_id)
     result_build = db.session.get(TMBuild, execution.build_id) \
         if execution else None
-    version = db.session.get(TMTestCaseVersion, entry.pinned_version_id)
-    if execution is not None:
-        version = db.session.get(TMTestCaseVersion,
-                                 execution.case_version_id) or version
+    version = _last_result_version(entry, execution)
     _suites, _children, suite_paths = _suite_data(project.id)
     platform_name = _platform_name(platforms, platform_id)
-    suite_path = suite_paths.get(case.suite_id, "No suite")
+    suite_path = suite_paths.get(case.suite_id, NO_SUITE_LABEL)
     if output_format == "csv":
-        buf = io.StringIO()
-        writer = csv.writer(buf, lineterminator="\n")
-        writer.writerow([
-            "identifier", "title", "suite", "context_build", "result_build",
-            "platform", "result", "origin", "executor", "executed_at",
-            "duration_seconds", "inventory_item", "notes"])
-        writer.writerow([_csv_cell(value) for value in [
-            case.identifier,
-            version.title if version else "",
-            suite_path,
-            build.name,
-            result_build.name if result_build else "",
-            platform_name,
-            execution.status.value if execution else "not run",
-            execution.origin.label if execution else "",
-            execution.executor if execution else "",
-            execution.executed_at.isoformat(sep=" ")
-            if execution and execution.executed_at else "",
-            execution.duration_seconds if execution
-            and execution.duration_seconds is not None else "",
-            execution.inventory_item.name if execution
-            and execution.inventory_item else "",
-            execution.notes if execution else "",
-        ]])
-        return Response(
-            buf.getvalue(), content_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition":
-                     f"attachment; filename={case.identifier}-last-result.csv"})
+        return _last_result_csv_response(
+            case, version, suite_path, build, result_build,
+            platform_name, execution)
     step_result_map = (
         {step.position: step for step in execution.step_results}
         if execution else {})
@@ -668,6 +811,97 @@ def _validate_recordable(project, plan, build):
     return True
 
 
+def _execution_duration_from_form():
+    try:
+        return int(request.form.get("duration") or 0) or None
+    except ValueError:
+        return None
+
+
+def _execute_redirect(project, plan, build, platform_id, **extra):
+    return redirect(url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,
+                            plan_id=plan.id, build=build.id,
+                            platform=platform_id or "", **extra))
+
+
+def _correctable_execution(latest, correct):
+    return bool(correct and latest is not None
+                and latest.executor == current_user.username
+                and latest.origin == TMResultOrigin.MANUAL
+                and within_grace(latest))
+
+
+def _correct_latest_execution(project, plan, entry, build, platform_id,
+                              case_id, latest, status, notes, duration):
+    # EXE-08: in-place correction, audited with old and new value
+    old = latest.status.value
+    latest.status = TMResultStatus(status)
+    latest.notes = notes
+    latest.duration_seconds = duration
+    latest.corrections += 1
+    db.session.commit()
+    record_audit(current_user.username, "tm.execution.corrected",
+                 f"{plan.identifier}/{entry.case_id[:8]}: "
+                 f"{old} -> {status}")
+    flash(f"Result corrected ({old} → {status}).", "info")
+    return _execute_redirect(project, plan, build, platform_id,
+                             case=case_id, recorded=case_id)
+
+
+def _warn_correction_window_if_needed(project, correct, latest):
+    if correct and latest is not None and not within_grace(latest) \
+            and role_in_project(current_user, project.id) not in \
+            ("admin", "test_manager"):
+        flash("The correction window has passed — a new execution record "
+              "is created instead.", "info")
+
+
+def _save_execution_custom_fields(project, execution):
+    # CF-03 (delta): execution custom fields editable during execution
+    try:
+        from .cf_routes import fields_for, save_values
+        cf_fields = [field for field in fields_for(project.id, "execution")
+                     if field.editable_in_execution]
+        if cf_fields:
+            return save_values("execution", execution.id, cf_fields,
+                               request.form)
+    except ImportError:
+        pass
+    return None
+
+
+def _write_execution_steps(execution):
+    # EXE-04: step-level results keyed by position
+    actuals = request.form.getlist("step_actual")
+    for pos, status in enumerate(request.form.getlist("step_status")):
+        if status in STATUSES:
+            db.session.add(TMExecutionStep(
+                execution_id=execution.id, position=pos,
+                status=TMResultStatus(status),
+                actual=actuals[pos][:2000] if pos < len(actuals) else ""))
+
+
+def _new_manual_execution(project, plan, build, entry, case_id, platform_id,
+                          inventory_item, status, duration, notes):
+    execution = TMExecution(
+        plan_id=plan.id, case_id=case_id, build_id=build.id,
+        platform_id=platform_id, case_version_id=entry.pinned_version_id,
+        inventory_item_id=inventory_item.id if inventory_item else None,
+        status=TMResultStatus(status), origin=TMResultOrigin.MANUAL,
+        executor=current_user.username, duration_seconds=duration,
+        notes=notes)
+    db.session.add(execution)
+    db.session.flush()
+    error = _save_execution_custom_fields(project, execution)
+    if error:
+        db.session.rollback()
+        flash(error, "error")
+        return None
+    _write_execution_steps(execution)
+    db.session.commit()
+    return execution
+
+
 @tm_bp.route(
     "/projects/<project_id>/plans/<plan_id>/execute/<case_id>/record",
     methods=["POST"])
@@ -679,7 +913,7 @@ def record_result(project_id, plan_id, case_id):
     plan = _get_plan_or_404(project, plan_id)
     build = db.session.get(TMBuild, request.form.get("build_id"))
     if not _validate_recordable(project, plan, build):
-        return redirect(url_for("tm.execute_view", project_id=project.id,
+        return redirect(url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,
                                 plan_id=plan.id))
     entry = TMPlanEntry.query.filter_by(plan_id=plan.id,
                                         case_id=case_id).first()
@@ -692,74 +926,21 @@ def record_result(project_id, plan_id, case_id):
     inventory_item, inventory_error = _inventory_from_form(project)
     if inventory_error:
         flash(inventory_error, "error")
-        return redirect(url_for("tm.execute_view", project_id=project.id,
-                                plan_id=plan.id, build=build.id,
-                                platform=platform_id or ""))
+        return _execute_redirect(project, plan, build, platform_id)
     notes = (request.form.get("notes") or "").strip()
-    try:
-        duration = int(request.form.get("duration") or 0) or None
-    except ValueError:
-        duration = None
+    duration = _execution_duration_from_form()
     correct = request.form.get("correct") == "1"
     latest = effective_execution(plan.id, case_id, build.id, platform_id)
-    if correct and latest is not None \
-            and latest.executor == current_user.username \
-            and latest.origin == TMResultOrigin.MANUAL \
-            and within_grace(latest):
-        # EXE-08: in-place correction, audited with old and new value
-        old = latest.status.value
-        latest.status = TMResultStatus(status)
-        latest.notes = notes
-        latest.duration_seconds = duration
-        latest.corrections += 1
-        db.session.commit()
-        record_audit(current_user.username, "tm.execution.corrected",
-                     f"{plan.identifier}/{entry.case_id[:8]}: "
-                     f"{old} -> {status}")
-        flash(f"Result corrected ({old} → {status}).", "info")
-        return redirect(url_for("tm.execute_view", project_id=project.id,
-                                plan_id=plan.id, build=build.id,
-                                platform=platform_id or "", case=case_id,
-                                recorded=case_id))
-    if correct and latest is not None and not within_grace(latest) \
-            and role_in_project(current_user, project.id) not in \
-            ("admin", "test_manager"):
-        flash("The correction window has passed — a new execution record "
-              "is created instead.", "info")
-    exe = TMExecution(
-        plan_id=plan.id, case_id=case_id, build_id=build.id,
-        platform_id=platform_id, case_version_id=entry.pinned_version_id,
-        inventory_item_id=inventory_item.id if inventory_item else None,
-        status=TMResultStatus(status), origin=TMResultOrigin.MANUAL,
-        executor=current_user.username, duration_seconds=duration,
-        notes=notes)
-    db.session.add(exe)
-    db.session.flush()
-    # CF-03 (delta): execution custom fields editable during execution
-    try:
-        from .cf_routes import fields_for, save_values
-        cf_fields = [f for f in fields_for(project.id, "execution")
-                     if f.editable_in_execution]
-        if cf_fields:
-            err = save_values("execution", exe.id, cf_fields, request.form)
-            if err:
-                db.session.rollback()
-                flash(err, "error")
-                return redirect(url_for(
-                    "tm.execute_view", project_id=project.id,
-                    plan_id=plan.id, build=build.id,
-                    platform=platform_id or ""))
-    except ImportError:
-        pass
-    # EXE-04: step-level results keyed by position
-    actuals = request.form.getlist("step_actual")
-    for pos, st in enumerate(request.form.getlist("step_status")):
-        if st in STATUSES:
-            db.session.add(TMExecutionStep(
-                execution_id=exe.id, position=pos,
-                status=TMResultStatus(st),
-                actual=actuals[pos][:2000] if pos < len(actuals) else ""))
-    db.session.commit()
+    if _correctable_execution(latest, correct):
+        return _correct_latest_execution(
+            project, plan, entry, build, platform_id, case_id, latest,
+            status, notes, duration)
+    _warn_correction_window_if_needed(project, correct, latest)
+    execution = _new_manual_execution(
+        project, plan, build, entry, case_id, platform_id,
+        inventory_item, status, duration, notes)
+    if execution is None:
+        return _execute_redirect(project, plan, build, platform_id)
     record_audit(current_user.username, "tm.execution.recorded",
                  f"{plan.identifier}: {status}")
     flash(f"Result recorded: {status}.", "info")
@@ -767,10 +948,8 @@ def record_result(project_id, plan_id, case_id):
     if request.form.get("next_not_run") == "1":
         selected_case_id = _next_not_run_case_id(
             project, plan, build, platform_id, case_id)
-    return redirect(url_for("tm.execute_view", project_id=project.id,
-                            plan_id=plan.id, build=build.id,
-                            platform=platform_id or "",
-                            case=selected_case_id, recorded=case_id))
+    return _execute_redirect(project, plan, build, platform_id,
+                             case=selected_case_id, recorded=case_id)
 
 
 @tm_bp.route("/projects/<project_id>/plans/<plan_id>/execute/bulk",
@@ -783,7 +962,7 @@ def bulk_record(project_id, plan_id):
     plan = _get_plan_or_404(project, plan_id)
     build = db.session.get(TMBuild, request.form.get("build_id"))
     if not _validate_recordable(project, plan, build):
-        return redirect(url_for("tm.execute_view", project_id=project.id,
+        return redirect(url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,
                                 plan_id=plan.id))
     status = request.form.get("status")
     notes = (request.form.get("notes") or "").strip()
@@ -791,13 +970,13 @@ def bulk_record(project_id, plan_id):
         abort(400)
     if not notes:
         flash("Bulk execution requires a note.", "error")
-        return redirect(url_for("tm.execute_view", project_id=project.id,
+        return redirect(url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,
                                 plan_id=plan.id, build=build.id))
     platform_id = request.form.get("platform_id") or None
     inventory_item, inventory_error = _inventory_from_form(project)
     if inventory_error:
         flash(inventory_error, "error")
-        return redirect(url_for("tm.execute_view", project_id=project.id,
+        return redirect(url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,
                                 plan_id=plan.id, build=build.id,
                                 platform=platform_id or ""))
     count = 0
@@ -818,6 +997,6 @@ def bulk_record(project_id, plan_id):
     record_audit(current_user.username, "tm.execution.bulk",
                  f"{plan.identifier}: {count}x {status}")
     flash(f"Bulk result recorded for {count} cases.", "info")
-    return redirect(url_for("tm.execute_view", project_id=project.id,
+    return redirect(url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,
                             plan_id=plan.id, build=build.id,
                             platform=platform_id or ""))

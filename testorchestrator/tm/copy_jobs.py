@@ -28,6 +28,8 @@ from .plan_copy import build_plan_copy_plan, execute_plan_copy
 from .requirement_copy import (build_requirement_copy_plan,
                                execute_requirement_copy)
 
+COPY_CREATE_RIGHTS_LOST_MESSAGE = "copying user no longer has target create rights"
+
 
 def copy_background_threshold() -> int:
     try:
@@ -119,6 +121,35 @@ def cancellation_requested(run_id: str) -> bool:
         return False
 
 
+def _require_target_create_right(user, target, permission):
+    if not can(user, target, permission):
+        raise CopyValidationError(COPY_CREATE_RIGHTS_LOST_MESSAGE)
+
+
+def _rebuild_specification_plan(user, source, target, selection, options):
+    _require_target_create_right(user, target, "spec.edit")
+    return build_spec_copy_plan(
+        user, source, target, selection.get("suite_ids") or [],
+        selection.get("case_ids") or [], options)
+
+
+def _rebuild_requirements_plan(user, source, target, selection, options):
+    _require_target_create_right(user, target, "requirements.manage")
+    return build_requirement_copy_plan(
+        user, source, target,
+        selection.get("specification_ids") or [],
+        selection.get("group_ids") or [],
+        selection.get("requirement_ids") or [], options)
+
+
+def _rebuild_test_plan_copy(user, source, target, selection, options):
+    _require_target_create_right(user, target, "plans.edit")
+    source_plan = db.session.get(TMPlan, selection.get("plan_id") or "")
+    if source_plan is None or source_plan.project_id != source.id:
+        raise CopyValidationError("source plan no longer exists")
+    return build_plan_copy_plan(user, source, target, source_plan, options)
+
+
 def _rebuild_plan(payload: dict):
     kind = payload.get("kind")
     user = db.session.get(User, payload.get("user_id") or 0)
@@ -131,27 +162,14 @@ def _rebuild_plan(payload: dict):
     selection = payload.get("selection") or {}
     options = payload.get("options") or {}
     if kind == "specification":
-        if not can(user, target, "spec.edit"):
-            raise CopyValidationError("copying user no longer has target create rights")
-        return kind, build_spec_copy_plan(
-            user, source, target, selection.get("suite_ids") or [],
-            selection.get("case_ids") or [], options)
+        return kind, _rebuild_specification_plan(
+            user, source, target, selection, options)
     if kind == "requirements":
-        if not can(user, target, "requirements.manage"):
-            raise CopyValidationError("copying user no longer has target create rights")
-        return kind, build_requirement_copy_plan(
-            user, source, target,
-            selection.get("specification_ids") or [],
-            selection.get("group_ids") or [],
-            selection.get("requirement_ids") or [], options)
+        return kind, _rebuild_requirements_plan(
+            user, source, target, selection, options)
     if kind == "plan":
-        if not can(user, target, "plans.edit"):
-            raise CopyValidationError("copying user no longer has target create rights")
-        source_plan = db.session.get(TMPlan, selection.get("plan_id") or "")
-        if source_plan is None or source_plan.project_id != source.id:
-            raise CopyValidationError("source plan no longer exists")
-        return kind, build_plan_copy_plan(user, source, target, source_plan,
-                                          options)
+        return kind, _rebuild_test_plan_copy(
+            user, source, target, selection, options)
     raise CopyValidationError("unknown copy job kind")
 
 

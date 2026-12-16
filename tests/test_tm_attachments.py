@@ -227,7 +227,8 @@ def test_suite_and_supported_object_types_render_and_scope_to_project(
     plan_page = client.get(
         f"/tm/projects/{project}/plans/{execution_ids['plan']}") \
         .get_data(as_text=True)
-    assert "plan-4.txt" in plan_page and "build-5.txt" in plan_page
+    assert "plan-4.txt" in plan_page
+    assert "build-5.txt" in plan_page
     execute_page = client.get(
         f"/tm/projects/{project}/plans/{execution_ids['plan']}/execute"
         f"?build={execution_ids['build']}").get_data(as_text=True)

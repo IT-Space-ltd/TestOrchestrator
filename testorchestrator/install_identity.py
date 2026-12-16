@@ -258,13 +258,13 @@ def unregister_legacy_systemd_units(dry_run: bool = False,
     if dry_run:
         for name in present:
             log(f"[install] would unregister legacy systemd unit {name}")
-        return tuple()
+        return ()
     if not present:
-        return tuple()
+        return ()
     if os.geteuid() != 0 or not shutil.which("systemctl"):
         log("[install] NOTE — legacy systemd units are present and must be "
             "disabled and removed manually when root/systemd is available")
-        return tuple()
+        return ()
     subprocess.run(
         ["systemctl", "disable", "--now", *LEGACY_LINUX_SERVICE_FILES],
         check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

@@ -169,7 +169,8 @@ def test_execution_references_inventory_item_and_delete_blocked(
     page = client.get(
         f"/tm/projects/{project}/plans/{execution_scenario['plan']}"
         f"/execute?build={execution_scenario['build']}").get_data(as_text=True)
-    assert "Run on" in page and "Execution rig" in page
+    assert "Run on" in page
+    assert "Execution rig" in page
 
     resp = _record(client, execution_scenario, inventory_item_id=iid)
     assert resp.status_code == 200
@@ -220,7 +221,9 @@ def test_execution_inventory_report_filter_and_group(client, app, project,
     base = (f"/tm/projects/{project}/plans/{execution_scenario['plan']}"
             "/reports?report=execution_history")
     body = client.get(base).get_data(as_text=True)
-    assert "Run on" in body and "Rig one" in body and "Rig two" in body
+    assert "Run on" in body
+    assert "Rig one" in body
+    assert "Rig two" in body
 
     filtered = client.get(base + f"&inventory_item={one}") \
         .get_data(as_text=True)
@@ -230,7 +233,8 @@ def test_execution_inventory_report_filter_and_group(client, app, project,
 
     grouped = client.get(base + "&group=inventory").get_data(as_text=True)
     assert "Grouped by inventory item" in grouped
-    assert "Rig one" in grouped and "Rig two" in grouped
+    assert "Rig one" in grouped
+    assert "Rig two" in grouped
 
     csv_text = client.get(base + "&format=csv").get_data(as_text=True)
     assert "inventory item" in csv_text.splitlines()[0]

@@ -16,6 +16,8 @@ from .permissions import can, can_view_project
 from .plan_routes import _get_plan_or_404
 from .routes import _get_project_or_404
 
+TM_EXECUTE_VIEW_ENDPOINT = "tm.execute_view"
+
 
 def _assignable_users(project):
     """Project members (plus admins) with execute capability."""
@@ -44,11 +46,26 @@ def assign(project_id, plan_id):
     if user is None or not can(user, project, "execute"):
         flash("Choose a user with execution rights in this project.",
               "error")
-        return redirect(url_for("tm.execute_view", project_id=project.id,
+        return redirect(url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,
                                 plan_id=plan.id, build=build.id))
     platform_id = request.form.get("platform_id") or None
     due = (request.form.get("due_date") or "").strip()[:10]
+    count, action = _apply_assignments(plan, build, platform_id, user, due)
+    db.session.commit()
+    if count:
+        record_audit(current_user.username, f"tm.assign.{action}",
+                     f"{plan.identifier}: {count} entries -> "
+                     f"{user.username}")
+        flash(f"{count} case{'s' if count != 1 else ''} assigned to "
+              f"{user.username}.", "info")
+    return redirect(url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,
+                            plan_id=plan.id, build=build.id,
+                            platform=platform_id or ""))
+
+
+def _apply_assignments(plan, build, platform_id, user, due):
     count = 0
+    action = "assigned"
     for case_id in request.form.getlist("case_ids"):
         entry = TMPlanEntry.query.filter_by(plan_id=plan.id,
                                             case_id=case_id).first()
@@ -64,16 +81,7 @@ def assign(project_id, plan_id):
         row.due_date = due
         row.assigned_by = current_user.username
         count += 1
-    db.session.commit()
-    if count:
-        record_audit(current_user.username, f"tm.assign.{action}",
-                     f"{plan.identifier}: {count} entries -> "
-                     f"{user.username}")
-        flash(f"{count} case{'s' if count != 1 else ''} assigned to "
-              f"{user.username}.", "info")
-    return redirect(url_for("tm.execute_view", project_id=project.id,
-                            plan_id=plan.id, build=build.id,
-                            platform=platform_id or ""))
+    return count, action
 
 
 @tm_bp.route("/projects/<project_id>/plans/<plan_id>/unassign",
@@ -95,7 +103,7 @@ def unassign(project_id, plan_id):
         record_audit(current_user.username, "tm.assign.removed",
                      f"{plan.identifier}: entry {row.entry_id[:8]}")
         flash("Assignment removed.", "info")
-    return redirect(url_for("tm.execute_view", project_id=project.id,
+    return redirect(url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,
                             plan_id=plan.id,
                             build=request.form.get("build_id") or ""))
 
@@ -106,34 +114,48 @@ def unassign(project_id, plan_id):
 def my_assignments(user, plan_id=None):
     rows = []
     q = TMAssignment.query.filter_by(user_id=user.id)
-    for a in q.all():
-        entry = db.session.get(TMPlanEntry, a.entry_id)
-        if entry is None or entry.detached:
-            continue
-        plan = db.session.get(TMPlan, entry.plan_id)
-        if plan is None or plan.status.value in ("archived",):
-            continue
-        project = db.session.get(TMProject, plan.project_id)
-        if project is None or project.status == TMProjectStatus.ARCHIVED \
-                or not can_view_project(user, project):
-            continue
-        if plan_id and plan.id != plan_id:
-            continue
-        case = db.session.get(TMTestCase, entry.case_id)
-        build = db.session.get(TMBuild, a.build_id)
-        eff = effective_execution(plan.id, entry.case_id, a.build_id,
-                                  a.platform_id)
-        rows.append({
-            "assignment": a, "entry": entry, "plan": plan, "case": case,
-            "project": project, "build": build,
-            "version": case.version_row() if case else None,
-            "effective": eff,
-            "overdue": bool(a.due_date and eff is None
-                            and a.due_date < date.today().isoformat()),
-        })
+    for assignment in q.all():
+        row = _assignment_row(user, assignment, plan_id)
+        if row is not None:
+            rows.append(row)
     rows.sort(key=lambda r: (r["assignment"].due_date or "9999",
                              r["plan"].identifier))
     return rows
+
+
+def _assignment_row(user, assignment, plan_id):
+    context = _assignment_context(user, assignment, plan_id)
+    if context is None:
+        return None
+    entry, plan, project = context
+    case = db.session.get(TMTestCase, entry.case_id)
+    build = db.session.get(TMBuild, assignment.build_id)
+    eff = effective_execution(plan.id, entry.case_id, assignment.build_id,
+                              assignment.platform_id)
+    return {
+        "assignment": assignment, "entry": entry, "plan": plan, "case": case,
+        "project": project, "build": build,
+        "version": case.version_row() if case else None,
+        "effective": eff,
+        "overdue": bool(assignment.due_date and eff is None
+                        and assignment.due_date < date.today().isoformat()),
+    }
+
+
+def _assignment_context(user, assignment, plan_id):
+    entry = db.session.get(TMPlanEntry, assignment.entry_id)
+    if entry is None or entry.detached:
+        return None
+    plan = db.session.get(TMPlan, entry.plan_id)
+    if plan is None or plan.status.value in ("archived",):
+        return None
+    project = db.session.get(TMProject, plan.project_id)
+    if project is None or project.status == TMProjectStatus.ARCHIVED \
+            or not can_view_project(user, project):
+        return None
+    if plan_id and plan.id != plan_id:
+        return None
+    return entry, plan, project
 
 
 @tm_bp.route("/my-executions")

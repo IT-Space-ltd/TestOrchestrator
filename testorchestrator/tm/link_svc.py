@@ -26,6 +26,8 @@ from .models import (TMBuild, TMExecutionType, TMMainStatus, TMPlan,
 from .exec_models import TMExecution
 from .permissions import can, can_view_project
 
+LINKS_MANAGE_PERMISSION = "links.manage"
+
 
 class LinkError(ValueError):
     """User-correctable link validation failure."""
@@ -82,14 +84,7 @@ def _to_project_or_error(user, to_project_id: str) -> Project:
     return target
 
 
-def create_project_link(user, tm_project: TMProject, to_project_id: str,
-                        *, restore_detached: bool = False) -> tuple[TMProjectLink, bool, int]:
-    """Create or restore the one-to-one project bridge (LNK-10/13).
-
-    Returns ``(link, restored_existing_row, restored_object_count)``. The
-    caller commits and writes the audit event after validation errors can
-    no longer occur.
-    """
+def _validate_project_link_target(user, tm_project, to_project_id):
     if not link_area_enabled(tm_project):
         raise LinkError("The link layer is unavailable while either module is off "
                         "or automation support is disabled for this project.")
@@ -100,31 +95,53 @@ def create_project_link(user, tm_project: TMProject, to_project_id: str,
         raise LinkError("This Arktos Drumlin project is already linked.")
     if active_project_link_for_to(target.id) is not None:
         raise LinkError("That Arktos Firn project is already linked.")
+    return target
 
+
+def _restore_object_links(prior, user) -> int:
+    restored_objects = 0
+    for obj in prior.object_links:
+        if obj.state != LINK_DETACHED:
+            continue
+        obj.state = LINK_ACTIVE
+        obj.reason = ""
+        obj.detached_by = ""
+        obj.detached_at = None
+        verify_object_link(obj, actor=user.username)
+        if obj.state == LINK_ACTIVE:
+            restored_objects += 1
+    return restored_objects
+
+
+def _restore_project_link(prior, tm_project, target, user,
+                          restore_detached):
+    prior.state = LINK_ACTIVE
+    prior.active_tm_key = tm_project.id
+    prior.active_to_key = target.id
+    prior.detached_by = ""
+    prior.detached_at = None
+    _event(prior, "project.restored", user.username,
+           f"re-linked to TO project {target.name}", None)
+    restored_objects = _restore_object_links(prior, user) \
+        if restore_detached else 0
+    return prior, True, restored_objects
+
+
+def create_project_link(user, tm_project: TMProject, to_project_id: str,
+                        *, restore_detached: bool = False) -> tuple[TMProjectLink, bool, int]:
+    """Create or restore the one-to-one project bridge (LNK-10/13).
+
+    Returns ``(link, restored_existing_row, restored_object_count)``. The
+    caller commits and writes the audit event after validation errors can
+    no longer occur.
+    """
+    target = _validate_project_link_target(user, tm_project, to_project_id)
     prior = TMProjectLink.query.filter_by(
         tm_project_id=tm_project.id, to_project_id=target.id,
         state=LINK_DETACHED).order_by(TMProjectLink.detached_at.desc()).first()
-    restored_objects = 0
     if prior is not None:
-        prior.state = LINK_ACTIVE
-        prior.active_tm_key = tm_project.id
-        prior.active_to_key = target.id
-        prior.detached_by = ""
-        prior.detached_at = None
-        _event(prior, "project.restored", user.username,
-               f"re-linked to TO project {target.name}", None)
-        if restore_detached:
-            for obj in prior.object_links:
-                if obj.state != LINK_DETACHED:
-                    continue
-                obj.state = LINK_ACTIVE
-                obj.reason = ""
-                obj.detached_by = ""
-                obj.detached_at = None
-                verify_object_link(obj, actor=user.username)
-                if obj.state == LINK_ACTIVE:
-                    restored_objects += 1
-        return prior, True, restored_objects
+        return _restore_project_link(
+            prior, tm_project, target, user, restore_detached)
 
     link = TMProjectLink(id=new_id(), tm_project_id=tm_project.id,
                          to_project_id=target.id,
@@ -211,88 +228,133 @@ def parse_object_ref(raw: str) -> tuple[str, str]:
     return obj_type, obj_id
 
 
+def _resolve_tm_build(obj_id):
+    obj = db.session.get(TMBuild, obj_id)
+    if obj is None:
+        return ResolvedObject(None, "(missing Arktos Drumlin build)", "", "Arktos Drumlin build missing")
+    plan = db.session.get(TMPlan, obj.plan_id)
+    return ResolvedObject(obj, f"{plan.identifier if plan else 'plan'} / {obj.name}",
+                          plan.project_id if plan else "")
+
+
+def _resolve_tm_plan(obj_id):
+    obj = db.session.get(TMPlan, obj_id)
+    if obj is None:
+        return ResolvedObject(None, "(missing Arktos Drumlin plan)", "", "Arktos Drumlin plan missing")
+    return ResolvedObject(obj, f"{obj.identifier} — {obj.name}", obj.project_id)
+
+
+def _resolve_tm_case(obj_id):
+    obj = db.session.get(TMTestCase, obj_id)
+    if obj is None:
+        return ResolvedObject(None, "(missing Arktos Drumlin test case)", "", "Arktos Drumlin test case missing")
+    title = obj.version_row().title if obj.version_row() else obj.identifier
+    return ResolvedObject(obj, f"{obj.identifier} — {title}", obj.project_id)
+
+
+def _resolve_tm_suite(obj_id):
+    obj = db.session.get(TMSuite, obj_id)
+    if obj is None:
+        return ResolvedObject(None, "(missing Arktos Drumlin suite)", "", "Arktos Drumlin suite missing")
+    return ResolvedObject(obj, obj.name, obj.project_id)
+
+
+def _resolve_tm_execution(obj_id):
+    obj = db.session.get(TMExecution, obj_id)
+    if obj is None:
+        return ResolvedObject(None, "(missing Arktos Drumlin execution)", "", "Arktos Drumlin execution missing")
+    plan = db.session.get(TMPlan, obj.plan_id)
+    return ResolvedObject(obj, f"manual result {obj.id[:8]}",
+                          plan.project_id if plan else "")
+
+
+_TM_OBJECT_RESOLVERS = {
+    ("release", "build"): _resolve_tm_build,
+    ("plan", "plan"): _resolve_tm_plan,
+    ("case", "case"): _resolve_tm_case,
+    ("suite", "suite"): _resolve_tm_suite,
+    ("execution", "execution"): _resolve_tm_execution,
+}
+
+
 def resolve_tm_object(kind: str, obj_type: str, obj_id: str) -> ResolvedObject:
-    if kind == "release" and obj_type == "build":
-        obj = db.session.get(TMBuild, obj_id)
-        if obj is None:
-            return ResolvedObject(None, "(missing Arktos Drumlin build)", "", "Arktos Drumlin build missing")
-        plan = db.session.get(TMPlan, obj.plan_id)
-        return ResolvedObject(obj, f"{plan.identifier if plan else 'plan'} / {obj.name}",
-                              plan.project_id if plan else "")
-    if kind == "plan" and obj_type == "plan":
-        obj = db.session.get(TMPlan, obj_id)
-        if obj is None:
-            return ResolvedObject(None, "(missing Arktos Drumlin plan)", "", "Arktos Drumlin plan missing")
-        return ResolvedObject(obj, f"{obj.identifier} — {obj.name}", obj.project_id)
-    if kind == "case" and obj_type == "case":
-        obj = db.session.get(TMTestCase, obj_id)
-        if obj is None:
-            return ResolvedObject(None, "(missing Arktos Drumlin test case)", "", "Arktos Drumlin test case missing")
-        title = obj.version_row().title if obj.version_row() else obj.identifier
-        return ResolvedObject(obj, f"{obj.identifier} — {title}", obj.project_id)
-    if kind == "suite" and obj_type == "suite":
-        obj = db.session.get(TMSuite, obj_id)
-        if obj is None:
-            return ResolvedObject(None, "(missing Arktos Drumlin suite)", "", "Arktos Drumlin suite missing")
-        return ResolvedObject(obj, obj.name, obj.project_id)
-    if kind == "execution" and obj_type == "execution":
-        obj = db.session.get(TMExecution, obj_id)
-        if obj is None:
-            return ResolvedObject(None, "(missing Arktos Drumlin execution)", "", "Arktos Drumlin execution missing")
-        plan = db.session.get(TMPlan, obj.plan_id)
-        return ResolvedObject(obj, f"manual result {obj.id[:8]}",
-                              plan.project_id if plan else "")
-    return ResolvedObject(None, "(unsupported Arktos Drumlin object)", "", "unsupported Arktos Drumlin object type")
+    resolver = _TM_OBJECT_RESOLVERS.get((kind, obj_type))
+    if resolver is None:
+        return ResolvedObject(None, "(unsupported Arktos Drumlin object)", "", "unsupported Arktos Drumlin object type")
+    return resolver(obj_id)
+
+
+def _resolve_to_release(obj_id):
+    obj = db.session.get(Release, obj_id)
+    if obj is None:
+        return ResolvedObject(None, "(missing Arktos Firn release)", "", "Arktos Firn release missing")
+    return ResolvedObject(obj, obj.name, obj.project_id)
+
+
+def _resolve_to_plan(obj_id):
+    obj = db.session.get(Plan, obj_id)
+    if obj is None:
+        return ResolvedObject(None, "(missing Arktos Firn test plan)", "", "Arktos Firn test plan missing")
+    return ResolvedObject(obj, obj.name, obj.project_id)
+
+
+def _resolve_to_case_item(obj_id):
+    obj = db.session.get(DiscoveredItem, obj_id)
+    if obj is None or obj.kind != "case":
+        return ResolvedObject(None, "(missing automated test)", "", "automation missing")
+    label = obj.name or obj.path
+    if obj.path and obj.path != label:
+        label = f"{label} ({obj.path})"
+    return ResolvedObject(obj, label, obj.project_id)
+
+
+def _resolve_to_suite(obj_id):
+    obj = db.session.get(Suite, obj_id)
+    if obj is None:
+        return ResolvedObject(None, "(missing Arktos Firn suite)", "", "Arktos Firn suite missing")
+    return ResolvedObject(obj, obj.name, obj.project_id)
+
+
+def _resolve_to_collection(obj_id):
+    obj = db.session.get(Collection, obj_id)
+    if obj is None:
+        return ResolvedObject(None, "(missing Arktos Firn collection)", "", "Arktos Firn collection missing")
+    return ResolvedObject(obj, obj.name, obj.project_id)
+
+
+def _resolve_to_structure_item(obj_id):
+    obj = db.session.get(DiscoveredItem, obj_id)
+    if obj is None or obj.kind not in ("suite", "collection"):
+        return ResolvedObject(None, "(missing Arktos Firn structure)", "", "Arktos Firn structure missing")
+    return ResolvedObject(obj, obj.name or obj.path, obj.project_id)
+
+
+def _resolve_to_execution(obj_id):
+    obj = db.session.get(Execution, obj_id)
+    if obj is None:
+        return ResolvedObject(None, "(missing Arktos Firn execution)", "", "Arktos Firn execution missing")
+    return ResolvedObject(obj, f"execution {obj.id[:8]}", obj.project_id)
+
+
+_TO_OBJECT_RESOLVERS = {
+    ("release", "release"): _resolve_to_release,
+    ("plan", "plan"): _resolve_to_plan,
+    ("case", "discovered_item"): _resolve_to_case_item,
+    ("suite", "suite"): _resolve_to_suite,
+    ("suite", "collection"): _resolve_to_collection,
+    ("suite", "discovered_item"): _resolve_to_structure_item,
+    ("execution", "execution"): _resolve_to_execution,
+}
 
 
 def resolve_to_object(kind: str, obj_type: str, obj_id: str) -> ResolvedObject:
-    if kind == "release" and obj_type == "release":
-        obj = db.session.get(Release, obj_id)
-        if obj is None:
-            return ResolvedObject(None, "(missing Arktos Firn release)", "", "Arktos Firn release missing")
-        return ResolvedObject(obj, obj.name, obj.project_id)
-    if kind == "plan" and obj_type == "plan":
-        obj = db.session.get(Plan, obj_id)
-        if obj is None:
-            return ResolvedObject(None, "(missing Arktos Firn test plan)", "", "Arktos Firn test plan missing")
-        return ResolvedObject(obj, obj.name, obj.project_id)
-    if kind == "case" and obj_type == "discovered_item":
-        obj = db.session.get(DiscoveredItem, obj_id)
-        if obj is None or obj.kind != "case":
-            return ResolvedObject(None, "(missing automated test)", "", "automation missing")
-        label = obj.name or obj.path
-        if obj.path and obj.path != label:
-            label = f"{label} ({obj.path})"
-        return ResolvedObject(obj, label, obj.project_id)
-    if kind == "suite":
-        if obj_type == "suite":
-            obj = db.session.get(Suite, obj_id)
-            if obj is None:
-                return ResolvedObject(None, "(missing Arktos Firn suite)", "", "Arktos Firn suite missing")
-            return ResolvedObject(obj, obj.name, obj.project_id)
-        if obj_type == "collection":
-            obj = db.session.get(Collection, obj_id)
-            if obj is None:
-                return ResolvedObject(None, "(missing Arktos Firn collection)", "", "Arktos Firn collection missing")
-            return ResolvedObject(obj, obj.name, obj.project_id)
-        if obj_type == "discovered_item":
-            obj = db.session.get(DiscoveredItem, obj_id)
-            if obj is None or obj.kind not in ("suite", "collection"):
-                return ResolvedObject(None, "(missing Arktos Firn structure)", "", "Arktos Firn structure missing")
-            return ResolvedObject(obj, obj.name or obj.path, obj.project_id)
-    if kind == "execution" and obj_type == "execution":
-        obj = db.session.get(Execution, obj_id)
-        if obj is None:
-            return ResolvedObject(None, "(missing Arktos Firn execution)", "", "Arktos Firn execution missing")
-        return ResolvedObject(obj, f"execution {obj.id[:8]}", obj.project_id)
-    return ResolvedObject(None, "(unsupported Arktos Firn object)", "", "unsupported Arktos Firn object type")
+    resolver = _TO_OBJECT_RESOLVERS.get((kind, obj_type))
+    if resolver is None:
+        return ResolvedObject(None, "(unsupported Arktos Firn object)", "", "unsupported Arktos Firn object type")
+    return resolver(obj_id)
 
 
-def create_object_link(user, project_link: TMProjectLink, kind: str,
-                       tm_ref: str, to_ref: str) -> TMObjectLink:
-    """Validated object bridge. LNK-14 is hard: both object projects must
-    be exactly the active project-link pair."""
-    kind = (kind or "").strip()
+def _validate_object_link_context(user, project_link, kind):
     if kind not in LINK_KINDS:
         raise LinkError("Unsupported link kind.")
     if project_link.state != LINK_ACTIVE:
@@ -309,6 +371,8 @@ def create_object_link(user, project_link: TMProjectLink, kind: str,
     if setting_key and not settings.get(setting_key, True):
         raise LinkError(f"{kind.capitalize()} links are disabled in the project link settings.")
 
+
+def _resolved_object_pair(project_link, kind, tm_ref, to_ref):
     tm_type, tm_id = parse_object_ref(tm_ref)
     to_type, to_id = parse_object_ref(to_ref)
     tm_obj = resolve_tm_object(kind, tm_type, tm_id)
@@ -322,6 +386,11 @@ def create_object_link(user, project_link: TMProjectLink, kind: str,
     if tm_obj.project_id != project_link.tm_project_id or \
             to_obj.project_id != project_link.to_project_id:
         raise LinkError("Object links are only allowed inside the linked project pair (LNK-14).")
+    return tm_type, tm_id, tm_obj, to_type, to_id, to_obj
+
+
+def _validate_object_link_uniqueness(project_link, kind, tm_type, tm_id,
+                                     to_type, to_id):
     duplicate = TMObjectLink.query.filter_by(
         project_link_id=project_link.id, kind=kind,
         tm_object_type=tm_type, tm_object_id=tm_id,
@@ -329,19 +398,24 @@ def create_object_link(user, project_link: TMProjectLink, kind: str,
         TMObjectLink.state != LINK_DETACHED).first()
     if duplicate is not None:
         raise LinkError("These objects are already linked.")
-    if kind == "suite":
-        # §8.3: structure links are the one object mapping with 1:1
-        # cardinality. Automation/plan/release mappings deliberately stay
-        # many-capable because they represent coverage, not identity.
-        existing_side = TMObjectLink.query.filter_by(
-            project_link_id=project_link.id, kind="suite").filter(
-            TMObjectLink.state != LINK_DETACHED,
-            ((TMObjectLink.tm_object_type == tm_type) &
-             (TMObjectLink.tm_object_id == tm_id)) |
-            ((TMObjectLink.to_object_type == to_type) &
-             (TMObjectLink.to_object_id == to_id))).first()
-        if existing_side is not None:
-            raise LinkError("Suite structure links are one-to-one.")
+    if kind != "suite":
+        return
+    # §8.3: structure links are the one object mapping with 1:1
+    # cardinality. Automation/plan/release mappings deliberately stay
+    # many-capable because they represent coverage, not identity.
+    existing_side = TMObjectLink.query.filter_by(
+        project_link_id=project_link.id, kind="suite").filter(
+        TMObjectLink.state != LINK_DETACHED,
+        ((TMObjectLink.tm_object_type == tm_type) &
+         (TMObjectLink.tm_object_id == tm_id)) |
+        ((TMObjectLink.to_object_type == to_type) &
+         (TMObjectLink.to_object_id == to_id))).first()
+    if existing_side is not None:
+        raise LinkError("Suite structure links are one-to-one.")
+
+
+def _write_object_link(user, project_link, kind, tm_type, tm_id, tm_obj,
+                       to_type, to_id, to_obj):
     link = TMObjectLink(
         id=new_id(), project_link_id=project_link.id, kind=kind,
         tm_object_type=tm_type, tm_object_id=tm_id,
@@ -362,6 +436,21 @@ def create_object_link(user, project_link: TMProjectLink, kind: str,
     return link
 
 
+def create_object_link(user, project_link: TMProjectLink, kind: str,
+                       tm_ref: str, to_ref: str) -> TMObjectLink:
+    """Validated object bridge. LNK-14 is hard: both object projects must
+    be exactly the active project-link pair."""
+    kind = (kind or "").strip()
+    _validate_object_link_context(user, project_link, kind)
+    tm_type, tm_id, tm_obj, to_type, to_id, to_obj = \
+        _resolved_object_pair(project_link, kind, tm_ref, to_ref)
+    _validate_object_link_uniqueness(
+        project_link, kind, tm_type, tm_id, to_type, to_id)
+    return _write_object_link(
+        user, project_link, kind, tm_type, tm_id, tm_obj,
+        to_type, to_id, to_obj)
+
+
 def detach_object_link(user, link: TMObjectLink, *, reason: str = "unlinked") -> None:
     if link.state == LINK_DETACHED:
         return
@@ -372,21 +461,17 @@ def detach_object_link(user, link: TMObjectLink, *, reason: str = "unlinked") ->
     _event(link.project_link, "object.detached", user.username, reason, link)
 
 
-def verify_object_link(link: TMObjectLink, *, actor: str = "system") -> bool:
-    """Verify existence and project-pair consistency (LNK-05/SYN-03).
-    Broken links become active again when their counterpart exists again;
-    nothing is silently dropped."""
-    if link.state == LINK_DETACHED:
-        return False
-    tm_obj = resolve_tm_object(link.kind, link.tm_object_type,
-                               link.tm_object_id)
-    to_obj = resolve_to_object(link.kind, link.to_object_type,
-                               link.to_object_id)
+def _tm_object_link_problems(link, tm_obj):
     problems = []
     if tm_obj.obj is None:
         problems.append(tm_obj.missing_reason or "Arktos Drumlin counterpart missing")
     elif link.kind == "case" and getattr(tm_obj.obj, "status", None) == TMMainStatus.OBSOLETE:
         problems.append("Arktos Drumlin test case obsolete")
+    return problems
+
+
+def _to_object_link_problems(link, to_obj):
+    problems = []
     if to_obj.obj is None:
         problems.append(to_obj.missing_reason or "Arktos Firn counterpart missing")
     elif isinstance(to_obj.obj, DiscoveredItem) and not to_obj.obj.selectable:
@@ -394,10 +479,10 @@ def verify_object_link(link: TMObjectLink, *, actor: str = "system") -> bool:
         # not a healthy automation target.
         problems.append("automation missing" if link.kind == "case"
                         else "Arktos Firn structure stale or removed")
-    if tm_obj.obj is not None and tm_obj.project_id != link.project_link.tm_project_id:
-        problems.append("Arktos Drumlin object is outside the linked project")
-    if to_obj.obj is not None and to_obj.project_id != link.project_link.to_project_id:
-        problems.append("Arktos Firn object is outside the linked project")
+    return problems
+
+
+def _apply_object_link_verification(link, problems, actor) -> bool:
     previous = link.state
     link.last_verified_at = utcnow()
     if problems:
@@ -413,6 +498,25 @@ def verify_object_link(link: TMObjectLink, *, actor: str = "system") -> bool:
         _event(link.project_link, "object.restored", actor,
                "counterparts verified", link)
     return True
+
+
+def verify_object_link(link: TMObjectLink, *, actor: str = "system") -> bool:
+    """Verify existence and project-pair consistency (LNK-05/SYN-03).
+    Broken links become active again when their counterpart exists again;
+    nothing is silently dropped."""
+    if link.state == LINK_DETACHED:
+        return False
+    tm_obj = resolve_tm_object(link.kind, link.tm_object_type,
+                               link.tm_object_id)
+    to_obj = resolve_to_object(link.kind, link.to_object_type,
+                               link.to_object_id)
+    problems = _tm_object_link_problems(link, tm_obj)
+    problems.extend(_to_object_link_problems(link, to_obj))
+    if tm_obj.obj is not None and tm_obj.project_id != link.project_link.tm_project_id:
+        problems.append("Arktos Drumlin object is outside the linked project")
+    if to_obj.obj is not None and to_obj.project_id != link.project_link.to_project_id:
+        problems.append("Arktos Firn object is outside the linked project")
+    return _apply_object_link_verification(link, problems, actor)
 
 
 def check_project_link_health(project_link: TMProjectLink, *, actor: str = "system") -> dict:
@@ -642,44 +746,62 @@ def unlinked_case_views(user, project_link: TMProjectLink) -> dict | None:
             "to_rows": to_rows, "to_count": to_count}
 
 
+def _tm_project_link_counts(link):
+    broken = detached = active = 0
+    if not link:
+        return active, broken, detached
+    for obj in link.object_links:
+        if obj.state == LINK_BROKEN and not obj.ignored:
+            broken += 1
+        elif obj.state == LINK_DETACHED:
+            detached += 1
+        else:
+            active += 1
+    return active, broken, detached
+
+
+def _linked_release_rows(link):
+    release_ids = []
+    for object_link in TMObjectLink.query.filter_by(
+            project_link_id=link.id, kind="release",
+            state=LINK_ACTIVE).order_by(TMObjectLink.created_at).all():
+        if object_link.to_object_id not in release_ids:
+            release_ids.append(object_link.to_object_id)
+    return [release for release in (
+        db.session.get(Release, release_id) for release_id in release_ids)
+        if release is not None]
+
+
+def _latest_finished_execution(to_project_id):
+    return Execution.query.filter(
+        Execution.project_id == to_project_id,
+        Execution.finished_at.isnot(None),
+        Execution.role != "parent").order_by(
+        Execution.finished_at.desc(), Execution.id.desc()).first()
+
+
+def _tm_project_panel_execution_context(link, to_access):
+    if not link or not to_access:
+        return None, []
+    return _latest_finished_execution(link.to_project_id), \
+        _linked_release_rows(link)
+
+
 def project_panel_tm(user, project: TMProject) -> dict | None:
     if not both_enabled() or not project.opt_automation:
         return None
     link = active_project_link_for_tm(project.id)
-    broken = detached = active = 0
-    if link:
-        for obj in link.object_links:
-            if obj.state == LINK_BROKEN and not obj.ignored:
-                broken += 1
-            elif obj.state == LINK_DETACHED:
-                detached += 1
-            else:
-                active += 1
+    active, broken, detached = _tm_project_link_counts(link)
     to_project = db.session.get(Project, link.to_project_id) if link else None
     to_access = bool(to_project and user_can_access_to_project(user, to_project.id))
-    latest_execution = None
-    linked_releases = []
-    if link and to_access:
-        latest_execution = Execution.query.filter(
-            Execution.project_id == link.to_project_id,
-            Execution.finished_at.isnot(None),
-            Execution.role != "parent").order_by(
-            Execution.finished_at.desc(), Execution.id.desc()).first()
-        release_ids = []
-        for object_link in TMObjectLink.query.filter_by(
-                project_link_id=link.id, kind="release",
-                state=LINK_ACTIVE).order_by(TMObjectLink.created_at).all():
-            if object_link.to_object_id not in release_ids:
-                release_ids.append(object_link.to_object_id)
-        linked_releases = [release for release in (
-            db.session.get(Release, release_id) for release_id in release_ids)
-            if release is not None]
+    latest_execution, linked_releases = \
+        _tm_project_panel_execution_context(link, to_access)
     return {"link": link, "active": active, "broken": broken,
             "detached": detached, "to_project": to_project if to_access else None,
             "to_access": to_access,
             "latest_execution": latest_execution,
             "linked_releases": linked_releases,
-            "can_manage": can(user, project, "links.manage") and not project.is_readonly}
+            "can_manage": can(user, project, LINKS_MANAGE_PERMISSION) and not project.is_readonly}
 
 
 def object_panel_tm(user, project: TMProject, obj_type: str, obj_id: str) -> dict | None:
@@ -687,37 +809,49 @@ def object_panel_tm(user, project: TMProject, obj_type: str, obj_id: str) -> dic
         return None
     link = active_project_link_for_tm(project.id)
     if link is None:
-        return {"link": None, "rows": [], "can_manage": can(user, project, "links.manage") and not project.is_readonly}
+        return {"link": None, "rows": [], "can_manage": can(user, project, LINKS_MANAGE_PERMISSION) and not project.is_readonly}
     rows = [object_link_row(user, obj) for obj in TMObjectLink.query.filter_by(
         project_link_id=link.id, tm_object_type=obj_type,
         tm_object_id=obj_id).filter(TMObjectLink.state != LINK_DETACHED).all()]
     return {"link": link, "rows": rows,
-            "can_manage": can(user, project, "links.manage") and not project.is_readonly}
+            "can_manage": can(user, project, LINKS_MANAGE_PERMISSION) and not project.is_readonly}
+
+
+def _to_project_link_counts(link):
+    counts = {"active": 0, "broken": 0, "detached": 0}
+    if not link:
+        return counts
+    for obj in link.object_links:
+        if obj.state == LINK_BROKEN and obj.ignored:
+            continue
+        counts[obj.state if obj.state in counts else "active"] += 1
+    return counts
+
+
+def _tm_project_candidates(user):
+    if not effective_tm_access(user):
+        return []
+    active_tm_ids = {row.tm_project_id for row in TMProjectLink.query.filter_by(
+        state=LINK_ACTIVE).all()}
+    candidates = []
+    for candidate in TMProject.query.filter(
+            TMProject.status == TMProjectStatus.ACTIVE).order_by(
+            TMProject.name).all():
+        if candidate.id in active_tm_ids or not candidate.opt_automation:
+            continue
+        if can(user, candidate, LINKS_MANAGE_PERMISSION):
+            candidates.append(candidate)
+    return candidates
 
 
 def project_panel_to(user, to_project_id: str) -> dict | None:
     if not both_enabled():
         return None
     link = active_project_link_for_to(to_project_id)
-    counts = {"active": 0, "broken": 0, "detached": 0}
-    if link:
-        for obj in link.object_links:
-            if obj.state == LINK_BROKEN and obj.ignored:
-                continue
-            counts[obj.state if obj.state in counts else "active"] += 1
+    counts = _to_project_link_counts(link)
     tm_project = link.tm_project if link else None
     tm_visible = tm_project is not None and can_view_project(user, tm_project)
-    candidates = []
-    if link is None and effective_tm_access(user):
-        active_tm_ids = {row.tm_project_id for row in TMProjectLink.query.filter_by(
-            state=LINK_ACTIVE).all()}
-        for candidate in TMProject.query.filter(
-                TMProject.status == TMProjectStatus.ACTIVE).order_by(
-                TMProject.name).all():
-            if candidate.id in active_tm_ids or not candidate.opt_automation:
-                continue
-            if can(user, candidate, "links.manage"):
-                candidates.append(candidate)
+    candidates = _tm_project_candidates(user) if link is None else []
     can_create = effective_tm_access(user) and can(user, None, "project.create")
     return {"link": link, "tm_project": tm_project if tm_visible else None,
             "tm_visible": tm_visible, "counts": counts,

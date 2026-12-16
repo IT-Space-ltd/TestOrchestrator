@@ -1708,16 +1708,16 @@ def project_detail(project_id):
     from ..ci_routes import SYSTEMS as _CI_SYSTEMS, _snippet_for, _can_manage
     ci_integrations = CiIntegration.query.filter_by(
         project_id=project.id).order_by(CiIntegration.created_at).all()
-    ci_ctx = dict(
-        integrations=ci_integrations,
-        tokens={t.id: t for t in ApiToken.query.filter(
+    ci_ctx = {
+        "integrations": ci_integrations,
+        "tokens": {t.id: t for t in ApiToken.query.filter(
             ApiToken.id.in_([i.token_id for i in ci_integrations])).all()}
             if ci_integrations else {},
-        systems=_CI_SYSTEMS,
-        snippets={sys_key: _snippet_for(sys_key, project)
-                  for sys_key in _CI_SYSTEMS},
-        can_manage=_can_manage(project),
-    )
+        "systems": _CI_SYSTEMS,
+        "snippets": {sys_key: _snippet_for(sys_key, project)
+                     for sys_key in _CI_SYSTEMS},
+        "can_manage": _can_manage(project),
+    }
     progress, rel_summary = _release_progress_context(project)
     active, dated_active, undated_active, overdue_active, tlo, thi = \
         _release_overview_context(project)
@@ -1795,87 +1795,102 @@ def _generated_tm_name(name: str) -> str:
     return candidate
 
 
+def _create_new_tm_project_link(project):
+    """Create a TM project shaped from the TO project and link it."""
+    from ..modules import effective_tm_access
+    from ..tm.link_svc import create_project_link
+    from ..tm.models import (PROJECT_OPTIONS, TMProject, TMProjectMember,
+                             TMRequirementSpecification,
+                             TMRequirementSpecificationStatus,
+                             TMRequirementSpecificationType, option_defaults)
+    from ..tm.permissions import can as tm_can
+    if not effective_tm_access(current_user) or not tm_can(
+            current_user, None, "project.create"):
+        abort(403)
+    tm_project = TMProject(
+        code=_generated_tm_code(project.name),
+        name=_generated_tm_name(project.name),
+        description=(project.description or ""),
+        owner=current_user.username, created_by=current_user.username)
+    defaults = option_defaults()
+    for key, _label in PROJECT_OPTIONS:
+        setattr(tm_project, key, defaults.get(key, True))
+    # Creating the project specifically as a linked automation
+    # project implies the automation area; all other switches keep
+    # the administrator-configured defaults.
+    tm_project.opt_automation = True
+    db.session.add(tm_project)
+    db.session.flush()
+    db.session.add(TMRequirementSpecification(
+        project_id=tm_project.id, title="Requirements",
+        scope="Default requirement specification.",
+        type=TMRequirementSpecificationType.FUNCTIONAL,
+        status=TMRequirementSpecificationStatus.VALID,
+        created_by=current_user.username))
+    db.session.add(TMProjectMember(
+        project_id=tm_project.id, user_id=current_user.id,
+        project_role="test_manager", added_by=current_user.username))
+    _, _restored, _count = create_project_link(
+        current_user, tm_project, project.id)
+    db.session.commit()
+    record_audit(current_user.username, "tm.project.created",
+                 f"{tm_project.code} {tm_project.name} (from Arktos Firn link)")
+    record_audit(current_user.username, "tm.link.project.created",
+                 f"TO {project.name}: created TM {tm_project.code}")
+    from ..logs import emit
+    emit("tm-links",
+         f"Project link created for {tm_project.code} from Arktos Firn",
+         category="system", project_id=project.id)
+    flash(f"Linked Arktos Drumlin project {tm_project.name} created.", "info")
+    return redirect(url_for("tm.project_links", project_id=tm_project.id))
+
+
+def _link_existing_tm_project(project):
+    """Link the selected existing TM project to this TO project."""
+    from ..tm.link_svc import create_project_link
+    from ..tm.models import TMProject
+    from ..tm.permissions import can as tm_can
+    tm_project = db.session.get(TMProject,
+                                request.form.get("tm_project_id") or "")
+    if tm_project is None or not tm_can(current_user, tm_project,
+                                        "links.manage"):
+        abort(404)
+    _, restored, restored_count = create_project_link(
+        current_user, tm_project, project.id,
+        restore_detached=request.form.get("restore_detached") == "1")
+    db.session.commit()
+    record_audit(current_user.username, "tm.link.project.created",
+                 f"TO {project.name} -> TM {tm_project.code}")
+    from ..logs import emit
+    emit("tm-links",
+         f"Project link created for {tm_project.code} from Arktos Firn",
+         category="system", project_id=project.id)
+    if restored:
+        flash(f"Project link restored; {restored_count} object links resumed.",
+              "info")
+    else:
+        flash("Arktos Drumlin project linked.", "info")
+    return redirect(url_for("tm.project_links", project_id=tm_project.id))
+
+
 @portal_bp.route("/projects/<project_id>/tm-link", methods=["POST"])
 @role_required(Role.ADMIN, Role.TEST_MANAGER)
 def project_tm_link(project_id):
     """TO-side project bridge creation (LNK-11b/c). Validation and the
     one-to-one rule stay in the TM link service; this route only adapts
     the Orchestrator form and permissions."""
-    from ..modules import both_enabled, effective_tm_access
+    from ..modules import both_enabled
     if not both_enabled():
         abort(404)
     project = _project_or_404(project_id)
-    from ..tm.link_svc import LinkError, create_project_link
-    from ..tm.models import (PROJECT_OPTIONS, TMProject, TMProjectMember,
-                             TMRequirementSpecification,
-                             TMRequirementSpecificationStatus,
-                             TMRequirementSpecificationType, option_defaults)
-    from ..tm.permissions import can as tm_can
+    from ..tm.link_svc import LinkError
     action = request.form.get("action") or "link_existing"
     try:
         if action == "create_new":
-            if not effective_tm_access(current_user) or not tm_can(
-                    current_user, None, "project.create"):
-                abort(403)
-            tm_project = TMProject(
-                code=_generated_tm_code(project.name),
-                name=_generated_tm_name(project.name),
-                description=(project.description or ""),
-                owner=current_user.username, created_by=current_user.username)
-            defaults = option_defaults()
-            for key, _label in PROJECT_OPTIONS:
-                setattr(tm_project, key, defaults.get(key, True))
-            # Creating the project specifically as a linked automation
-            # project implies the automation area; all other switches keep
-            # the administrator-configured defaults.
-            tm_project.opt_automation = True
-            db.session.add(tm_project)
-            db.session.flush()
-            db.session.add(TMRequirementSpecification(
-                project_id=tm_project.id, title="Requirements",
-                scope="Default requirement specification.",
-                type=TMRequirementSpecificationType.FUNCTIONAL,
-                status=TMRequirementSpecificationStatus.VALID,
-                created_by=current_user.username))
-            db.session.add(TMProjectMember(
-                project_id=tm_project.id, user_id=current_user.id,
-                project_role="test_manager", added_by=current_user.username))
-            link, _restored, _count = create_project_link(
-                current_user, tm_project, project.id)
-            db.session.commit()
-            record_audit(current_user.username, "tm.project.created",
-                         f"{tm_project.code} {tm_project.name} (from Arktos Firn link)")
-            record_audit(current_user.username, "tm.link.project.created",
-                         f"TO {project.name}: created TM {tm_project.code}")
-            from ..logs import emit
-            emit("tm-links",
-                 f"Project link created for {tm_project.code} from Arktos Firn",
-                 category="system", project_id=project.id)
-            flash(f"Linked Arktos Drumlin project {tm_project.name} created.", "info")
-            return redirect(url_for("tm.project_links", project_id=tm_project.id))
+            return _create_new_tm_project_link(project)
         if action != "link_existing":
             abort(400)
-        tm_project = db.session.get(TMProject,
-                                    request.form.get("tm_project_id") or "")
-        if tm_project is None or not tm_can(current_user, tm_project,
-                                            "links.manage"):
-            abort(404)
-        link, restored, restored_count = create_project_link(
-            current_user, tm_project, project.id,
-            restore_detached=request.form.get("restore_detached") == "1")
-        db.session.commit()
-        record_audit(current_user.username, "tm.link.project.created",
-                     f"TO {project.name} -> TM {tm_project.code}")
-        from ..logs import emit
-        emit("tm-links",
-             f"Project link created for {tm_project.code} from Arktos Firn",
-             category="system", project_id=project.id)
-        if restored:
-            flash(f"Project link restored; {restored_count} object links resumed.",
-                  "info")
-        else:
-            flash("Arktos Drumlin project linked.", "info")
-        return redirect(url_for("tm.project_links", project_id=tm_project.id))
+        return _link_existing_tm_project(project)
     except LinkError as exc:
         db.session.rollback()
         flash(str(exc), "error")
@@ -1884,7 +1899,6 @@ def project_tm_link(project_id):
         db.session.rollback()
         flash("One of these projects is already linked.", "error")
         return redirect(url_for(PORTAL_PROJECT_DETAIL, project_id=project.id))
-
 
 # ---------- git bindings ----------
 
@@ -4274,6 +4288,87 @@ def create_release(project_id):
                           project_id=project_id))
 
 
+def _execution_config_key(execution):
+    config = execution.snapshot().get("run_config", {})
+    return (config.get("profile", ""), config.get("browser", ""),
+            config.get("runner_id", ""), config.get("runtime_id", ""))
+
+
+def _latest_release_executions(runs):
+    """Latest run per target and execution configuration."""
+    latest_by_path = {}
+    for execution in runs:
+        source = execution.snapshot().get("source_target", {})
+        target = source.get("path", "")
+        key = (target, source.get("kind", ""), source.get("binding_id", ""),
+               _execution_config_key(execution))
+        if target and key not in latest_by_path:
+            latest_by_path[key] = execution
+    return latest_by_path
+
+
+def _release_scope_rows(items, latest_by_path):
+    """Release-scope states, keeping unavailable and unexecuted counts."""
+    scope_rows = []
+    unexecuted = 0
+    unavailable = 0
+    for item in items:
+        source = (db.session.get(DiscoveredItem, item.source_item_id)
+                  if item.source_item_id else None)
+        missing = source is None and item.source_item_id
+        latest = next((execution for (target, _kind, _binding, _config), execution
+                       in latest_by_path.items() if target == item.path), None)
+        if missing:
+            unavailable += 1
+            state = "unavailable — definition removed from repository"
+        elif latest is None:
+            unexecuted += 1
+            state = "not yet executed"
+        else:
+            state = latest.outcome.value
+        scope_rows.append({"item": item, "state": state,
+                           "missing": bool(missing),
+                           "latest": latest})
+    return scope_rows, unexecuted, unavailable
+
+
+def _available_release_collections(project_id):
+    binding = GitBinding.query.filter_by(project_id=project_id).first()
+    return DiscoveredItem.query.filter_by(
+        binding_id=binding.id if binding else "").filter(
+        DiscoveredItem.kind.in_(("suite", "collection"))).all()
+
+
+def _tm_release_readiness_panel(release):
+    """Linked TM release-readiness card, or None when not visible/enabled."""
+    from ..modules import both_enabled
+    if not both_enabled():
+        return None
+    from ..tm.link_svc import active_project_link_for_to
+    from ..tm.permissions import can_view_project as tm_can_view
+    link = active_project_link_for_to(release.project_id)
+    if link is None or link.tm_project is None or \
+            not link.tm_project.opt_automation or \
+            not link.settings().get("link_releases", True) or \
+            not tm_can_view(current_user, link.tm_project):
+        return None
+    from ..tm.link_reports import release_readiness_report
+    data = release_readiness_report(
+        link.tm_project, link, user=current_user)
+    row = next((item for item in data["readiness_rows"]
+                if item["release"].id == release.id), None)
+    if row is None:
+        return None
+    report_url = None
+    if row["builds"]:
+        report_url = url_for(
+            "tm.plan_reports", project_id=link.tm_project_id,
+            plan_id=row["builds"][0]["plan"].id,
+            report="release_readiness")
+    return {"tm_project": link.tm_project, "row": row,
+            "report_url": report_url}
+
+
 @portal_bp.route("/releases/<release_id>")
 @login_required
 def release_detail(release_id):
@@ -4284,82 +4379,20 @@ def release_detail(release_id):
     items = ReleaseItem.query.filter_by(release_id=release.id).all()
     runs = Execution.query.filter_by(release_id=release.id).order_by(
         Execution.created_at.desc()).all()
-    # scope summary vs historical totals — separate counts.
-    # latest keyed by target + execution configuration — a pass under
-    # one profile/runtime must not mask a failure under another.
-    def _cfg(e):
-        c = e.snapshot().get("run_config", {})
-        return (c.get("profile", ""), c.get("browser", ""),
-                c.get("runner_id", ""), c.get("runtime_id", ""))
-    latest_by_path = {}
-    for e in runs:
-        st = e.snapshot().get("source_target", {})
-        tgt = st.get("path", "")
-        key = (tgt, st.get("kind", ""), st.get("binding_id", ""),
-               _cfg(e))
-        if tgt and key not in latest_by_path:
-            latest_by_path[key] = e
-    scope_rows = []
-    unexecuted = 0
-    unavailable = 0
-    for it in items:
-        src = (db.session.get(DiscoveredItem, it.source_item_id)
-               if it.source_item_id else None)
-        missing = src is None and it.source_item_id
-        latest = next((e for (t, _k, _b, _c), e in
-                       latest_by_path.items() if t == it.path), None)
-        if missing:
-            unavailable += 1
-            state = "unavailable — definition removed from repository"
-        elif latest is None:
-            unexecuted += 1
-            state = "not yet executed"
-        else:
-            state = latest.outcome.value
-        scope_rows.append({"item": it, "state": state,
-                           "missing": bool(missing),
-                           "latest": latest})
-    avail = DiscoveredItem.query.filter_by(
-        binding_id=GitBinding.query.filter_by(
-            project_id=release.project_id).first().id if
-        GitBinding.query.filter_by(project_id=release.project_id).first()
-        else "").filter(
-        DiscoveredItem.kind.in_(("suite", "collection"))).all()
+    # Scope summary differs from historical totals: a pass under one
+    # profile/runtime must not mask a failure under another.
+    latest_by_path = _latest_release_executions(runs)
+    scope_rows, unexecuted, unavailable = _release_scope_rows(
+        items, latest_by_path)
+    avail = _available_release_collections(release.project_id)
     from ..tm.link_svc import object_panel_to
-    tm_readiness_panel = None
-    from ..modules import both_enabled
-    if both_enabled():
-        from ..tm.link_svc import active_project_link_for_to
-        from ..tm.permissions import can_view_project as tm_can_view
-        link = active_project_link_for_to(release.project_id)
-        if link is not None and link.tm_project is not None and \
-                link.tm_project.opt_automation and \
-                link.settings().get("link_releases", True) and \
-                tm_can_view(current_user, link.tm_project):
-            from ..tm.link_reports import release_readiness_report
-            data = release_readiness_report(
-                link.tm_project, link, user=current_user)
-            row = next((item for item in data["readiness_rows"]
-                        if item["release"].id == release.id), None)
-            if row is not None:
-                report_url = None
-                if row["builds"]:
-                    report_url = url_for(
-                        "tm.plan_reports", project_id=link.tm_project_id,
-                        plan_id=row["builds"][0]["plan"].id,
-                        report="release_readiness")
-                tm_readiness_panel = {
-                    "tm_project": link.tm_project, "row": row,
-                    "report_url": report_url,
-                }
     return render_template(
         "portal/release_detail.html", release=release, items=items,
         tm_link_panel=object_panel_to(current_user, "release", release),
-        tm_readiness_panel=tm_readiness_panel,
+        tm_readiness_panel=_tm_release_readiness_panel(release),
         runs=runs, scope_rows=scope_rows,
         unexecuted=unexecuted, unavailable=unavailable,
         avail=avail, plain_form=PlainForm())
-
 
 def _parse_date(s):
     from datetime import date as _d

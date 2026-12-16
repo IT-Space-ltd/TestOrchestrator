@@ -67,7 +67,8 @@ def test_restricted_member_cannot_see_other_plans(client, app, scenario):
     login(client, "tester")
     body = client.get(f"/tm/projects/{scenario['project']}/plans") \
         .get_data(as_text=True)
-    assert "Plan one" in body and "Plan two" not in body
+    assert "Plan one" in body
+    assert "Plan two" not in body
     r = client.get(f"/tm/projects/{scenario['project']}/plans/"
                    f"{scenario['plan2']}")
     assert r.status_code == 404  # ACC-30/ACC-15 invisible, not forbidden

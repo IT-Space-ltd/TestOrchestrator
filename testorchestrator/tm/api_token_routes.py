@@ -57,6 +57,40 @@ def can_use_tm_api(user) -> bool:
                for row in rows)
 
 
+def _create_api_token_from_form():
+    """Validate and create one token; return ``(response, secret, name)``."""
+    if not api_enabled():
+        flash("The Arktos Drumlin REST API is disabled by the "
+              "administrator.", "error")
+        return redirect(url_for("tm.api_tokens")), None, ""
+    name = (request.form.get("name") or "").strip()
+    if not name:
+        flash("Token name is required.", "error")
+        return None, None, ""
+    if len(name) > 128:
+        flash("Token name must be at most 128 characters.", "error")
+        return None, None, ""
+    try:
+        days = int(request.form.get("expires_in_days") or
+                   api_default_expiry_days())
+    except (TypeError, ValueError):
+        days = 0
+    if not 1 <= days <= 3650:
+        flash("Expiry must be between 1 and 3650 days.", "error")
+        return None, None, ""
+    secret = TMAPIToken.new_secret()
+    row = TMAPIToken(
+        user_id=current_user.id, name=name,
+        token_hash=TMAPIToken.digest(secret),
+        read_only=request.form.get("read_only") == "1",
+        expires_at=utcnow() + timedelta(days=days))
+    db.session.add(row)
+    db.session.commit()
+    record_audit(current_user.username, "tm.api_token.created",
+                 f"{name} ({'read-only' if row.read_only else 'read/write'}, expires {row.expires_at.date().isoformat()})")
+    return None, secret, name
+
+
 @tm_bp.route("/api-tokens", methods=["GET", "POST"])
 @login_required
 def api_tokens():
@@ -65,36 +99,9 @@ def api_tokens():
     new_token = None
     new_token_name = ""
     if request.method == "POST":
-        if not api_enabled():
-            flash("The Arktos Drumlin REST API is disabled by the "
-                  "administrator.", "error")
-            return redirect(url_for("tm.api_tokens"))
-        name = (request.form.get("name") or "").strip()
-        if not name:
-            flash("Token name is required.", "error")
-        elif len(name) > 128:
-            flash("Token name must be at most 128 characters.", "error")
-        else:
-            try:
-                days = int(request.form.get("expires_in_days") or
-                           api_default_expiry_days())
-            except (TypeError, ValueError):
-                days = 0
-            if not 1 <= days <= 3650:
-                flash("Expiry must be between 1 and 3650 days.", "error")
-            else:
-                secret = TMAPIToken.new_secret()
-                row = TMAPIToken(
-                    user_id=current_user.id, name=name,
-                    token_hash=TMAPIToken.digest(secret),
-                    read_only=request.form.get("read_only") == "1",
-                    expires_at=utcnow() + timedelta(days=days))
-                db.session.add(row)
-                db.session.commit()
-                record_audit(current_user.username, "tm.api_token.created",
-                             f"{name} ({'read-only' if row.read_only else 'read/write'}, expires {row.expires_at.date().isoformat()})")
-                new_token = secret
-                new_token_name = name
+        response, new_token, new_token_name = _create_api_token_from_form()
+        if response is not None:
+            return response
     rows = TMAPIToken.query.filter_by(user_id=current_user.id).order_by(
         TMAPIToken.created_at.desc()).all()
     return render_template(
@@ -120,6 +127,33 @@ def api_token_revoke(token_id):
     return redirect(url_for("tm.api_tokens"))
 
 
+def _save_api_settings_from_form():
+    """Validate and persist API settings; return a redirect when saved."""
+    enabled = request.form.get("enabled") == "1"
+    try:
+        expiry = int(request.form.get("token_default_expiry_days") or 90)
+        rate = int(request.form.get("rate_limit_per_minute") or 120)
+    except (TypeError, ValueError):
+        expiry = rate = 0
+    errors = []
+    if not 1 <= expiry <= 3650:
+        errors.append("Default token expiry must be 1..3650 days.")
+    if not 1 <= rate <= 100000:
+        errors.append("Rate limit must be 1..100000 requests per minute.")
+    if errors:
+        for error in errors:
+            flash(error, "error")
+        return None
+    tm_set_setting("api.enabled", "1" if enabled else "0")
+    tm_set_setting("api.token_default_expiry_days", str(expiry))
+    tm_set_setting("api.rate_limit_per_minute", str(rate))
+    db.session.commit()
+    record_audit(current_user.username, "tm.api_settings.updated",
+                 f"enabled={enabled} expiry={expiry} rate={rate}")
+    flash("API settings saved.", "info")
+    return redirect(url_for("tm.api_settings"))
+
+
 @tm_bp.route("/settings/api", methods=["GET", "POST"])
 @login_required
 def api_settings():
@@ -129,29 +163,9 @@ def api_settings():
     if not current_user.is_admin:
         abort(403)
     if request.method == "POST":
-        enabled = request.form.get("enabled") == "1"
-        try:
-            expiry = int(request.form.get("token_default_expiry_days") or 90)
-            rate = int(request.form.get("rate_limit_per_minute") or 120)
-        except (TypeError, ValueError):
-            expiry = rate = 0
-        errors = []
-        if not 1 <= expiry <= 3650:
-            errors.append("Default token expiry must be 1..3650 days.")
-        if not 1 <= rate <= 100000:
-            errors.append("Rate limit must be 1..100000 requests per minute.")
-        if errors:
-            for error in errors:
-                flash(error, "error")
-        else:
-            tm_set_setting("api.enabled", "1" if enabled else "0")
-            tm_set_setting("api.token_default_expiry_days", str(expiry))
-            tm_set_setting("api.rate_limit_per_minute", str(rate))
-            db.session.commit()
-            record_audit(current_user.username, "tm.api_settings.updated",
-                         f"enabled={enabled} expiry={expiry} rate={rate}")
-            flash("API settings saved.", "info")
-            return redirect(url_for("tm.api_settings"))
+        response = _save_api_settings_from_form()
+        if response is not None:
+            return response
     return render_template(
         "tm/api_settings.html", enabled=api_enabled(),
         token_default_expiry_days=api_default_expiry_days(),
