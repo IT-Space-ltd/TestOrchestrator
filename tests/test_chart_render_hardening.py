@@ -161,11 +161,34 @@ def test_heatmap_and_box_plotly_json_render_valid_pngs():
         assert image.size == (RENDER_WIDTH, RENDER_HEIGHT)
 
 
+def test_pie_plotly_json_renders_valid_png_with_slice_colors():
+    fig = json.dumps({
+        "data": [{"type": "pie", "labels": ["passed", "failed"],
+                  "values": [3, 1],
+                  "marker": {"colors": ["#2e7d32", "#c62828"]}}],
+        "layout": {"title": {"text": "Overall status"}},
+    })
+    raw = render_figure_png(fig, key="pie")
+    image = Image.open(io.BytesIO(raw))
+    assert image.size == (RENDER_WIDTH, RENDER_HEIGHT)
+    colors = {pixel[:3] for pixel in image.convert("RGB").getdata()}
+    assert (46, 125, 50) in colors
+    assert (198, 40, 40) in colors
+
+
+def test_multiple_pie_traces_fail_explicitly():
+    fig = json.dumps({"data": [
+        {"type": "pie", "values": [1], "labels": ["a"]},
+        {"type": "pie", "values": [1], "labels": ["b"]}]})
+    with pytest.raises(RuntimeError, match="pie export supports exactly one trace"):
+        render_figure_png(fig, key="pies")
+
+
 def test_unsupported_trace_type_fails_explicitly():
-    fig = json.dumps({"data": [{"type": "pie", "values": [1], "labels": ["a"]}],
+    fig = json.dumps({"data": [{"type": "contour", "z": [[1]]}],
                       "layout": {}})
     with pytest.raises(RuntimeError, match="unsupported Plotly trace type"):
-        render_figure_png(fig, key="pie")
+        render_figure_png(fig, key="contour")
 
 
 def test_mixed_trace_types_fail_explicitly():

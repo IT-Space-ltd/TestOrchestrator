@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Home page widgets · Test Management{% endblock %}
+{% block content %}
+<h1>Home page widgets</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<section class="card">
+  <h2>REP-41 optional widgets</h2>
+  <p class="muted">These switches apply to every Test Management user. Widgets only aggregate projects, plans and assignments already visible to the signed-in user.</p>
+  <form method="post" class="field-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label><input type="checkbox" name="tester_metrics" value="1"{% if widgets.tester %} checked{% endif %}> Tester metrics with open assignments</label>
+      <small class="muted">Shows each user's open, completed and overdue assignment counts plus the nearest open assignments.</small></div>
+    <div class="field"><label><input type="checkbox" name="plan_metrics" value="1"{% if widgets.plan %} checked{% endif %}> Plan progress metrics</label>
+      <small class="muted">Shows latest-build progress and pass rates for active plans visible in the user's projects.</small></div>
+    <div class="form-actions"><button type="submit" class="button primary">Save widget settings</button></div>
+  </form>
+</section>
+{% endblock %}

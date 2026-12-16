@@ -7,6 +7,60 @@
 {% endif %}
 <p class="muted">Manual and hybrid test management: specification trees,
   test plans, builds, executions and coverage.</p>
+{% if tester_widget is not none or plan_widget is not none %}
+<div class="dash-2col tm-home-widgets">
+  {% if tester_widget %}
+  <section class="card dashboard-card">
+    <h2>My open assignments</h2>
+    <div class="metric-grid">
+      <div class="metric"><span class="metric-num">{{ tester_widget.open_total }}</span><span class="metric-label">open</span></div>
+      <div class="metric"><span class="metric-num">{{ tester_widget.overdue_total }}</span><span class="metric-label">overdue</span></div>
+      <div class="metric"><span class="metric-num">{{ tester_widget.completed_total }}</span><span class="metric-label">completed</span></div>
+      <div class="metric"><span class="metric-num">{{ tester_widget.assigned_total }}</span><span class="metric-label">assigned total</span></div>
+    </div>
+    <p>{% for status, count in tester_widget.status_counts.items() %}<span class="badge">{{ count }} {{ status }}</span> {% endfor %}</p>
+    {% if tester_widget.open_rows %}
+    <table class="data-table">
+      <thead><tr><th>Plan</th><th>Case</th><th>Build</th><th>Due</th></tr></thead>
+      <tbody>
+        {% for row in tester_widget.open_rows %}
+        <tr{% if row.overdue %} class="row-alert"{% endif %}>
+          <td class="mono">{{ row.plan.identifier }}</td>
+          <td><span class="mono">{{ row.case.identifier if row.case else '—' }}</span>{% if row.version %}<br>{{ row.version.title }}{% endif %}</td>
+          <td>{{ row.build.name if row.build else '—' }}</td>
+          <td>{{ row.assignment.due_date or '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    <p><a href="{{ url_for('tm.my_executions') }}">Open my executions</a>{% if tester_widget.more_open %} <span class="muted">— {{ tester_widget.more_open }} more open assignment{{ 's' if tester_widget.more_open != 1 }} not shown here</span>{% endif %}</p>
+  </section>
+  {% endif %}
+  {% if plan_widget is not none %}
+  <section class="card dashboard-card">
+    <h2>Plan progress</h2>
+    {% if plan_widget %}
+    <table class="data-table">
+      <thead><tr><th>Plan</th><th>Build</th><th>Progress</th><th>Results</th></tr></thead>
+      <tbody>
+        {% for row in plan_widget %}
+        <tr>
+          <td><a class="mono" href="{{ url_for('tm.plan_detail', project_id=row.project.id, plan_id=row.plan.id) }}">{{ row.plan.identifier }}</a><br><span class="muted">{{ row.project.code }}</span></td>
+          <td>{{ row.build.name if row.build else '—' }}</td>
+          <td><progress class="dashboard-progress" value="{{ row.progress }}" max="100">{{ row.progress }}%</progress><br>{{ row.executed }}/{{ row.total }} · {{ row.progress }}%{% if row.pass_rate is not none %} · {{ row.pass_rate }}% pass rate{% endif %}</td>
+          <td>{% for status, count in [('passed', row.passed), ('failed', row.failed), ('blocked', row.blocked), ('skipped', row.skipped), ('not run', row.not_run)] %}<span class="badge">{{ count }} {{ status }}</span> {% endfor %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">No active plans are visible in your projects.</p>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endif %}
 {% if not projects %}
 <div class="empty-state">
   <h2>Welcome to your Test Management workspace</h2>
@@ -37,6 +91,7 @@
     <a href="{{ url_for('tm.project_option_settings') }}">Project option defaults</a> ·
     <a href="{{ url_for('tm.copy_settings') }}">Copy settings</a> ·
     <a href="{{ url_for('tm.document_settings') }}">Document settings</a> ·
+    <a href="{{ url_for('tm.home_settings') }}">Home page widgets</a> ·
     <a href="{{ url_for('tm.cf_admin') }}">Custom fields</a> ·
     <a href="{{ url_for('tm.issue_tracker_settings') }}">Issue trackers</a> ·
     <a href="{{ url_for('tm.api_settings') }}">REST API settings</a>

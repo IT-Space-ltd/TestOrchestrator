@@ -24,7 +24,7 @@ from .models import (TMBuild, TMBuildState, TMPlan, TMProject, TMProjectMember,
                      TMRequirement, TMRequirementSpecification,
                      TMRequirementSpecificationStatus,
                      TMRequirementSpecificationType, TMSearchFilter, TMTestCase,
-                     TMVisibility, plan_visible_to)
+                     TMVisibility, plan_visible_to, tm_set_setting)
 from .permissions import can, can_view_project, membership_role_choices
 
 
@@ -313,9 +313,37 @@ def home():
             TMProject.status != TMProjectStatus.ARCHIVED
         ).order_by(TMProject.name).all()
     from .api_token_routes import api_enabled, can_use_tm_api
+    from .home_widgets import (home_widget_settings, plan_widget_context,
+                               tester_widget_context)
+    widgets = home_widget_settings()
     return render_template(
         "tm/home.html", projects=projects,
-        show_api_tokens=api_enabled() and can_use_tm_api(current_user))
+        show_api_tokens=api_enabled() and can_use_tm_api(current_user),
+        home_widgets=widgets,
+        tester_widget=(tester_widget_context(current_user)
+                       if widgets["tester"] else None),
+        plan_widget=(plan_widget_context(current_user, projects)
+                     if widgets["plan"] else None))
+
+
+@tm_bp.route("/settings/home-page", methods=["GET", "POST"])
+@login_required
+def home_settings():
+    """REP-41 administrator switches for optional Home-page widgets."""
+    if not getattr(current_user, "is_admin", False):
+        abort(403)
+    if request.method == "POST":
+        tm_set_setting("home.tester_metrics",
+                       "1" if request.form.get("tester_metrics") == "1" else "0")
+        tm_set_setting("home.plan_metrics",
+                       "1" if request.form.get("plan_metrics") == "1" else "0")
+        db.session.commit()
+        record_audit(current_user.username, "tm.settings.home", "updated")
+        flash("Home page widget settings saved.", "info")
+        return redirect(url_for("tm.home_settings"))
+    from .home_widgets import home_widget_settings
+    return render_template("tm/home_settings.html",
+                           widgets=home_widget_settings())
 
 
 # ---------- projects ----------

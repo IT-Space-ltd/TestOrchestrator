@@ -3,19 +3,23 @@ CSV-exportable. REP-06/07/12/13 land with requirements and the link
 bridge; REP-09 is the workload report."""
 
 import json
+from urllib.parse import urlencode
 
-from flask import (abort, flash, redirect, render_template, request,
-                   url_for)
+from flask import (Response, abort, flash, redirect, render_template,
+                   request, url_for)
 from flask_login import current_user, login_required
 
 from ..extensions import db
 from ..models import record_audit
 from . import tm_bp
 from .assign_models import TMAssignment
+from .charts import (burnup_figure, milestone_figure, status_pie_figure,
+                     status_stacked_bar_figure)
 from .document_builders import build_report_content
 from .document_exports import OUTPUT_FORMATS, document_branding
 from .document_jobs import deliver_document, validate_format
-from .exec_models import (TMExecution, TMResultOrigin, effective_execution)
+from .exec_models import (TMExecution, TMResultOrigin, _execution_time_key,
+                          effective_execution)
 from .models import (TMBuild, TMCaseKeyword,
                      TMInventoryItem, TMKeyword, TMPlan, TMPlanEntry,
                      TMProject, TMReportFilter, TMSuite, TMTestCase,
@@ -42,6 +46,7 @@ REPORTS = {
     "metrics_build": "REP-33 Metrics by build",
     "query_metrics": "REP-34 Query metrics",
     "full_test": "REP-35 Full test report",
+    "charts": "REP-36 Charts",
     "issues_per_case": "REP-37 Issues per case",
     "milestones": "REP-38 Milestone goals",
     "time_summary": "REP-39 Time summary (estimated vs actual)",
@@ -488,6 +493,207 @@ def _full_test_report(plan, entries, builds, issue_enabled=True,
             "headers": headers, "rows": csv_rows}
 
 
+def _chart_export_rows(charts):
+    headers = ["chart", "item", "total units", "done/executed",
+               "not run", "passed", "failed", "blocked", "skipped",
+               "percent", "goal percent"]
+    rows = []
+    for chart in charts:
+        key = chart["key"]
+        if key == "overall_status":
+            total = sum(row[1] for row in chart["table_rows"])
+            for row in chart["table_rows"]:
+                counts = {status: 0 for status in STATUSES}
+                counts[row[0]] = row[1]
+                rows.append([chart["title"], row[0], total, "",
+                             counts["not run"], counts["passed"],
+                             counts["failed"], counts["blocked"],
+                             counts["skipped"], row[2], ""])
+        elif key in {"status_by_keyword", "status_by_tester",
+                     "status_by_top_suite"}:
+            for row in chart["metric_rows"]:
+                executed = row["total"] - row["counts"]["not run"]
+                rows.append([chart["title"], row["label"], row["total"],
+                             executed, row["counts"]["not run"],
+                             row["counts"]["passed"], row["counts"]["failed"],
+                             row["counts"]["blocked"],
+                             row["counts"]["skipped"], "", ""])
+        elif key == "burnup":
+            for row in chart["table_rows"]:
+                rows.append([chart["title"], row[0], row[2], row[1],
+                             "", "", "", "", "", row[3], ""])
+        elif key == "milestones":
+            for row in chart["table_rows"]:
+                rows.append([chart["title"], row[0] + " · " + row[1],
+                             row[3], row[2], "", "", "", "", "",
+                             row[4], row[5]])
+    return headers, rows
+
+
+def _burnup_rows(plan, entries, build_id):
+    """First-execution burn-up rows for the selected build.
+
+    An execution unit is one case on one required platform (or the implicit
+    no-platform run). Since execution records are immutable and no result
+    can become Not run again, the first record's day is the point where the
+    unit entered the executed cumulative series."""
+    platforms = [platform.id for platform in plan.platforms] or [None]
+    valid_cases = {row["case"].id for row in entries
+                   if row["case"] is not None and not row["entry"].detached}
+    total = len(valid_cases) * len(platforms)
+    if not build_id or not total:
+        return [], total
+    valid_platforms = set(platforms)
+    first_by_unit = {}
+    executions = TMExecution.query.filter_by(
+        plan_id=plan.id, build_id=build_id).all()
+    executions.sort(key=lambda row: (_execution_time_key(row.executed_at),
+                                     row.id))
+    for execution in executions:
+        platform_id = execution.platform_id if platforms != [None] else None
+        if execution.case_id not in valid_cases \
+                or platform_id not in valid_platforms:
+            continue
+        key = (execution.case_id, platform_id)
+        if key not in first_by_unit:
+            first_by_unit[key] = execution
+    rows = []
+    cumulative = 0
+    current_day = None
+    for execution in sorted(first_by_unit.values(),
+                            key=lambda row: (_execution_time_key(row.executed_at),
+                                             row.id)):
+        day = execution.executed_at.date().isoformat() \
+            if execution.executed_at else "unknown"
+        if current_day is not None and day != current_day:
+            rows.append({"day": current_day, "executed": cumulative,
+                         "total": total,
+                         "pct": round(100 * cumulative / total)})
+        current_day = day
+        cumulative += 1
+    if current_day is not None:
+        rows.append({"day": current_day, "executed": cumulative,
+                     "total": total,
+                     "pct": round(100 * cumulative / total)})
+    return rows, total
+
+
+def _charts_report(project, plan, entries, build_id, include_inactive=False):
+    """REP-36 chart aggregation on the same latest-effective semantics as
+    the tabular reports. Data tables accompany every figure so the numbers
+    remain available without JavaScript or image rendering."""
+    overall = _empty_counts()
+    for row in entries:
+        case = row["case"]
+        if case is None:
+            continue
+        for unit in _platform_units(plan, case.id, build_id):
+            overall[unit["status"]] += 1
+    overall_total = sum(overall.values())
+    overall_rows = [[status, overall[status],
+                     round(100 * overall[status] / overall_total)
+                     if overall_total else 0]
+                    for status in STATUSES]
+
+    suites_by_id = _suites_by_id(project.id)
+
+    def top_label(row):
+        suite = _top_suite(row["case"], suites_by_id)
+        return ((suite.id, suite.name) if suite is not None
+                else ("", "(no suite)"))
+
+    top_rows, _headers, _csv_rows = _grouped_metric_report(
+        plan, entries, build_id, top_label, "top-level suite")
+
+    keyword_map = _keyword_map([row["case"].id for row in entries
+                                if row["case"] is not None])
+
+    def keyword_labels(row):
+        keywords = keyword_map.get(row["case"].id, [])
+        return [keyword.name for keyword in keywords] or ["(no keyword)"]
+
+    keyword_rows, _headers, _csv_rows = _grouped_metric_report(
+        plan, entries, build_id, keyword_labels, "keyword")
+
+    tester_grouped = {}
+    for row in entries:
+        case = row["case"]
+        if case is None:
+            continue
+        for unit in _platform_units(plan, case.id, build_id):
+            execution = unit["execution"]
+            tester = execution.executor if execution else "(not run)"
+            tester_grouped.setdefault(tester, _empty_counts())[
+                unit["status"]] += 1
+    tester_rows = _metric_rows(tester_grouped)
+
+    burn_rows, burn_total = _burnup_rows(plan, entries, build_id)
+    build = db.session.get(TMBuild, build_id) if build_id else None
+    from .milestones import milestone_rows
+    milestone_data = milestone_rows(project, plan, build)
+    milestone_flat = []
+    milestone_table = []
+    for item in milestone_data:
+        for scope, detail in item["details"].items():
+            label = f"{item['milestone'].name} · {scope}"
+            milestone_flat.append({"label": label, "pct": detail["pct"],
+                                   "goal": detail["goal"]})
+            milestone_table.append([item["milestone"].name, scope,
+                                    detail["done"], detail["total"],
+                                    detail["pct"], detail["goal"]])
+
+    def metric_table(rows):
+        return [[row["label"], row["total"]]
+                + [row["counts"][status] for status in STATUSES]
+                for row in rows]
+
+    metric_headers = ["group", "total"] + list(STATUSES)
+    charts = [
+        {"key": "overall_status", "title": "Overall status",
+         "description": "Latest effective result per case and required platform in the selected build.",
+         "figure": status_pie_figure(overall),
+         "headers": ["status", "count", "percent"],
+         "table_rows": overall_rows},
+        {"key": "status_by_keyword", "title": "Status by keyword",
+         "description": "Latest effective execution units grouped by keyword; cases with several keywords contribute to each keyword.",
+         "figure": status_stacked_bar_figure(
+             keyword_rows, "Status by keyword", "Keyword"),
+         "metric_rows": keyword_rows,
+         "headers": metric_headers, "table_rows": metric_table(keyword_rows)},
+        {"key": "status_by_tester", "title": "Status by tester",
+         "description": "Latest effective execution units grouped by the executor of the effective record; units without a result are grouped as not run.",
+         "figure": status_stacked_bar_figure(
+             tester_rows, "Status by tester", "Tester"),
+         "metric_rows": tester_rows,
+         "headers": metric_headers, "table_rows": metric_table(tester_rows)},
+        {"key": "status_by_top_suite", "title": "Status by top-level suite",
+         "description": "Latest effective execution units grouped by the top-level specification suite.",
+         "figure": status_stacked_bar_figure(
+             top_rows, "Status by top-level suite", "Top-level suite"),
+         "metric_rows": top_rows,
+         "headers": metric_headers, "table_rows": metric_table(top_rows)},
+        {"key": "burnup", "title": "Burn-up of executed cases",
+         "description": "Cumulative first execution of each case/platform unit in the selected build against the total scope.",
+         "figure": burnup_figure(burn_rows, burn_total),
+         "headers": ["day", "executed", "total", "percent"],
+         "table_rows": [[row["day"], row["executed"], row["total"],
+                         row["pct"]] for row in burn_rows]},
+        {"key": "milestones", "title": "Milestone chart",
+         "description": "Completion percentage and configured goal for every milestone scope in the selected build.",
+         "figure": milestone_figure(milestone_flat),
+         "headers": ["milestone", "scope", "done", "total",
+                     "completion %", "goal %"],
+         "table_rows": milestone_table},
+    ]
+    headers, rows = _chart_export_rows(charts)
+    return {"charts": charts, "chart_keys": [chart["key"] for chart in charts],
+            "selected_build_id": build_id or "",
+            "chart_query": urlencode({
+                "build": build_id or "",
+                "include_inactive": "1" if include_inactive else ""}),
+            "headers": headers, "rows": rows}
+
+
 def compute_report(project, plan, kind, args, user=None):
     """REP-23: aggregation computed on the server in Python."""
     if kind in {"automation_coverage", "release_readiness"}:
@@ -528,6 +734,10 @@ def compute_report(project, plan, kind, args, user=None):
         else default_build_id
     platforms = plan.platforms
     pids = [p.id for p in platforms] or [None]
+
+    if kind == "charts":
+        return _charts_report(project, plan, entries, build_id,
+                              include_inactive=include_inactive)
 
     def eff(case_id, bid=None, pid=None):
         return effective_execution(plan.id, case_id, bid or build_id, pid)
@@ -1126,5 +1336,30 @@ def plan_reports(project_id, plan_id):
                            builds=plan.builds, args=args,
                            export_formats=OUTPUT_FORMATS,
                            branding=document_branding(),
+                           include_plotly=kind == "charts",
                            can_manage_filters=can(current_user, project,
                                                   "plans.edit"))
+
+
+@tm_bp.route("/projects/<project_id>/plans/<plan_id>/charts/<chart_key>.png")
+@login_required
+def plan_chart_png(project_id, plan_id, chart_key):
+    """REP-36: server-rendered PNG export of one permission-scoped chart."""
+    project = _get_project_or_404(project_id)
+    plan = _get_plan_or_404(project, plan_id)
+    data = compute_report(project, plan, "charts", request.args,
+                          user=current_user)
+    chart = next((row for row in data["charts"] if row["key"] == chart_key),
+                 None)
+    if chart is None:
+        abort(404)
+    figure = chart["figure"]
+    if figure == "null":
+        figure = json.dumps({"data": [], "layout": {}})
+    from ..reporting.chart_render import render_figure_png
+    png = render_figure_png(figure, key=chart_key)
+    filename = f"{plan.identifier}-{chart_key}.png"
+    return Response(png, mimetype="image/png", headers={
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Cache-Control": "no-store",
+    })

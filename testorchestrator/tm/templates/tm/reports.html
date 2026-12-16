@@ -265,6 +265,29 @@
 {% if not data.query_rows %}<tr><td colspan="9" class="muted">No cases match the selected filters.</td></tr>{% endif %}
 </tbody></table>
 
+{% elif kind == 'charts' %}
+<p class="muted">REP-36 charts use the same latest-result-per-case/build/platform aggregation as the metric tables. Every chart is paired with its underlying data table and a server-rendered PNG export.</p>
+{% for chart in data.charts %}
+<section class="card tm-chart-card" id="chart-{{ chart.key }}">
+  <div class="tm-chart-header">
+    <h2>{{ chart.title }}</h2>
+    <p><a class="button secondary sm" href="{{ url_for('tm.plan_chart_png', project_id=project.id, plan_id=plan.id, chart_key=chart.key) }}?{{ data.chart_query }}">Download PNG</a></p>
+  </div>
+  <p class="muted">{{ chart.description }}</p>
+  {% if chart.figure != 'null' %}
+  <div data-plotly-fig="{{ chart.figure }}"><span class="muted chart-loading">Loading chart…</span></div>
+  {% else %}
+  <p class="muted">No chart data in the selected scope.</p>
+  {% endif %}
+  <table class="data-table">
+    <thead><tr>{% for header in chart.headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for row in chart.table_rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}
+      {% if not chart.table_rows %}<tr><td colspan="{{ chart.headers | length }}" class="muted">No data.</td></tr>{% endif %}
+    </tbody>
+  </table>
+</section>
+{% endfor %}
 {% elif kind == 'full_test' %}
 <p class="muted">Latest result in every build. Linked issues are shown here when issue-tracker integration is available; notes come from the effective latest execution only.</p>
 <table class="data-table"><thead><tr><th>Identifier</th><th>Title</th>{% for build in data.full_builds %}<th>{{ build.name }}{% if not build.active %} (inactive){% endif %}</th>{% endfor %}<th>Notes</th>{% if data.issues_enabled %}<th>Linked issues</th>{% endif %}</tr></thead>

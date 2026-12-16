@@ -7,7 +7,7 @@ Chrome installation.  This module therefore rasterizes the same figure JSON
 with Pillow — already an approved export dependency — using the vendored
 DejaVu fonts.
 
-Supported report traces are the bar, scatter/line, heatmap, and box forms
+Supported report traces are the bar, scatter/line, heatmap, box and pie forms
 produced by ``testorchestrator.charts`` for report pages and report-builder
 sections. Unsupported figure types fail explicitly rather than silently
 producing a chartless report.
@@ -215,6 +215,8 @@ def _trace_color(trace, index):
 def _trace_point_colors(trace, index, count):
     marker = trace.get("marker") if isinstance(trace.get("marker"), dict) else {}
     raw = marker.get("color")
+    if raw is None:
+        raw = marker.get("colors")
     base = _trace_color(trace, index)
     if isinstance(raw, (list, tuple)):
         colors = [_color(value, base) for value in raw[:count]]
@@ -886,6 +888,71 @@ def _render_box(_img, draw, traces, layout, plot):
         _draw_centered_label(draw, label, cx, bottom + 9, font)
     return True
 
+
+def _pie_point_colors(trace, count):
+    """Point colours for one pie trace, defaulting to a per-slice palette."""
+    marker = trace.get("marker") if isinstance(trace.get("marker"), dict) else {}
+    raw = marker.get("colors")
+    if raw is None:
+        raw = marker.get("color")
+
+    def fallback(index):
+        return _DEFAULT_COLORS[index % len(_DEFAULT_COLORS)]
+
+    if isinstance(raw, (list, tuple)):
+        return [_color(raw[index] if index < len(raw) else None,
+                       fallback(index))
+                for index in range(count)]
+    single = _color(raw, None)
+    return [single or fallback(index) for index in range(count)]
+
+
+def _pie_values(trace):
+    labels = [str(v) for v in list(trace.get("labels") or [])[:MAX_POINTS_PER_TRACE]]
+    raw = list(trace.get("values") or [])[:MAX_POINTS_PER_TRACE]
+    values = [_number(v) for v in raw]
+    count = min(len(labels), len(values))
+    labels = labels[:count]
+    values = values[:count]
+    colors = _pie_point_colors(trace, count)
+    return labels, values, colors
+
+
+def _render_pie(_img, draw, traces, _layout, plot):
+    if len(traces) != 1:
+        return False
+    trace = traces[0]
+    labels, values, colors = _pie_values(trace)
+    pairs = [(label, value, color) for label, value, color
+             in zip(labels, values, colors)
+             if value is not None and value > 0]
+    total = sum(value for _label, value, _color in pairs)
+    if not pairs or total <= 0:
+        return False
+    left, right, top, bottom = plot
+    diameter = max(1, min(right - left, bottom - top) - 16)
+    cx = (left + right) / 2
+    cy = (top + bottom) / 2
+    x1, y1 = cx - diameter / 2, cy - diameter / 2
+    x2, y2 = cx + diameter / 2, cy + diameter / 2
+    start = -90.0
+    font = _font(13, True)
+    for label, value, color in pairs:
+        sweep = 360.0 * value / total
+        end = start + sweep
+        draw.pieslice((x1, y1, x2, y2), start=start, end=end,
+                      fill=color, outline="white", width=2)
+        if sweep >= 16:
+            angle = math.radians(start + sweep / 2)
+            tx = cx + math.cos(angle) * diameter * 0.31
+            ty = cy + math.sin(angle) * diameter * 0.31
+            text = f"{round(100 * value / total)}%"
+            draw.text((tx - _text_width(draw, text, font) / 2, ty - 7),
+                      text, fill=_contrast_text(color), font=font)
+        start = end
+    return True
+
+
 def _figure_from_json(fig_json, key):
     try:
         figure = json.loads(fig_json) if isinstance(fig_json, str) else fig_json
@@ -911,7 +978,7 @@ def _validate_heatmap_data(zrows, key):
 
 
 def _validate_trace_sizes(trace, key):
-    for field in ("x", "y"):
+    for field in ("x", "y", "labels", "values"):
         value = trace.get(field)
         if isinstance(value, (list, tuple)) and len(value) > MAX_POINTS_PER_TRACE:
             raise RuntimeError(f"{key}: too many points in trace")
@@ -924,12 +991,14 @@ def _validate_traces(traces, key):
     if any(not isinstance(trace, dict) for trace in traces):
         raise RuntimeError(f"{key}: malformed Plotly trace")
     kinds = {trace.get("type") for trace in traces}
-    if not kinds or not kinds <= {"bar", "scatter", "heatmap", "box"}:
+    if not kinds or not kinds <= {"bar", "scatter", "heatmap", "box", "pie"}:
         unsupported = ", ".join(sorted(str(k or "unknown") for k in kinds))
         raise RuntimeError(
             f"{key}: unsupported Plotly trace type for server export: {unsupported}")
     if len(kinds) != 1:
         raise RuntimeError(f"{key}: mixed Plotly trace types are not supported")
+    if kinds == {"pie"} and len(traces) != 1:
+        raise RuntimeError(f"{key}: pie export supports exactly one trace")
     for trace in traces:
         _validate_trace_sizes(trace, key)
 
@@ -942,9 +1011,13 @@ def _figure_canvas(draw, layout, traces):
                   fill="#111827", font=_font(20, True))
     legend_entries = []
     if layout.get("showlegend", True):
-        legend_entries = [(str(t.get("name") or f"Series {i + 1}"),
-                           _trace_color(t, i)) for i, t in enumerate(traces)
-                          if t.get("type") != "heatmap" and t.get("showlegend", True)]
+        if traces and traces[0].get("type") == "pie":
+            labels, _values, colors = _pie_values(traces[0])
+            legend_entries = list(zip(labels, colors))
+        else:
+            legend_entries = [(str(t.get("name") or f"Series {i + 1}"),
+                               _trace_color(t, i)) for i, t in enumerate(traces)
+                              if t.get("type") != "heatmap" and t.get("showlegend", True)]
     legend_height = _draw_legend(draw, legend_entries, RENDER_WIDTH, RENDER_HEIGHT)
     top = title_height + 22
     bottom = RENDER_HEIGHT - legend_height - 76
@@ -970,6 +1043,8 @@ def _render_supported_traces(img, draw, traces, layout, plot, key):
         if len(traces) != 1:
             raise RuntimeError(f"{key}: heatmap export supports exactly one trace")
         return _render_heatmap(img, draw, traces[0], layout, plot)
+    if first_type == "pie":
+        return _render_pie(img, draw, traces, layout, plot)
     return _render_box(img, draw, traces, layout, plot)
 
 

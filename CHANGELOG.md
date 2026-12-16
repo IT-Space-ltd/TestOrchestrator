@@ -3,6 +3,59 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Test Management REP-36 report charts and REP-41 optional Home-page
+  widgets.** The plan report menu now includes a Charts report with six
+  permission-scoped views: an overall-status pie chart, stacked status bars
+  by keyword, executing tester and top-level suite, a burn-up of first
+  execution over time, and a milestone completion-versus-goal chart. The
+  aggregations reuse the established latest-effective result semantics and
+  platform execution units rather than introducing a second counting rule;
+  multi-keyword cases intentionally contribute to each keyword, grouped
+  tables disclose the same numbers as their charts, and the burn-up counts
+  one unit per case and required platform in the selected build. Milestone
+  bars use the shared MIL completion calculation, including priority-class
+  scopes when those goals exist. Chart data remains available as ordinary
+  report tables and through the flattened CSV/document export rows, so the
+  information does not depend on JavaScript or image rendering.
+
+  Browser charts use the already vendored Plotly assets (ARC-03), loaded
+  only for the Charts report through the shared base template rather than
+  inline template scripts. Every chart also has a server-rendered PNG
+  download URL which recomputes the same permission-, project- and
+  build-scoped figure and returns it with attachment/no-store headers. The
+  existing Pillow rasterizer now supports single-trace pie figures in
+  addition to bar, scatter, heatmap and box figures, validates the same
+  trace/point bounds, preserves per-slice semantic colours with a per-slice
+  fallback palette, renders an explicit no-data image for empty pies, and
+  continues to reject mixed, oversized, malformed or unsupported figures
+  instead of silently omitting them.
+
+  REP-41 adds administrator-controlled global switches for optional tester
+  metrics and plan metrics widgets. The tester widget shows the signed-in
+  user's assigned, open, completed and overdue assignment counts, status
+  totals and nearest open assignments; the plan widget shows latest-build
+  progress, pass rate and status counts for active plans visible in the
+  user's home-page projects. Both widgets re-evaluate project visibility,
+  private-project membership and ACC-30 selected-plan visibility on every
+  request, and the settings form is system-admin only and audited. No
+  schema migration is needed because the switches use the existing TM
+  module-setting store.
+
+  External verification passed on 2026-12-16: all changed Python files
+  compile, the TM templates parse, a fresh database applies the complete
+  migration chain, and the memory-capped TM/module/workspace regression
+  core passes 318 tests in 242.68 seconds (376 warnings; deprecation and
+  test-collection notices, no failures). Focused coverage includes the 3
+  template-lint tests and 12 home/chart tests covering chart rendering and
+  aggregation, latest-result replacement, platform-unit burn-up, milestone
+  values, CSV and all six PNG exports, pie raster colours/full-circle
+  rendering, widget toggles/empty states, administrator gating/audit, and
+  private-project/selected-plan hiding. Browser Plotly behaviour is
+  verified by markup/asset contracts rather than a browser runner; the PNG
+  downloads are deterministic server-side Pillow rasterizations of the same
+  figure JSON rather than browser pixel captures, and the burn-up table is
+  sparse at first-execution dates rather than filling empty calendar days.
+
 - **Test Management advanced case-search completion and CF-07 custom-field
   filtering (delta SRC-03/CF-07).** The global case search now exposes and
   combines the complete Delta criterion set: identifier substring, exact
