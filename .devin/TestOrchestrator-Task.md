@@ -30,11 +30,12 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T19 | Delta D20 phase 3: two-pane specification tree with counts, copy wizard UI, project dashboard with milestone chips (MIL-06) | done | 2 | Done: D20 phase 3 implemented — wide two-pane specification tree/detail pane with nested suites and root cases, direct/subtree counts, server and client filtering, filter-preserving deep links, keyboard-safe tree links and CSP-safe modal create/edit/move/delete dialogs with focus trapping; wide project dashboard metrics, latest-effective case/build/coverage/status progress visuals, MIL-06 milestone chips/state table, plan progress, latest executions and linked-project automation health; shared six-step copy wizard indicator, explicit dry-run/no-change preview notes, warning chips and accessible report/history progress bars. No schema migration. External verification 2026-12-16 passed: py_compile of changed Python files, TM Jinja parse, fresh-database alembic migration chain, memory-capped TM/module/workspace regression core 298 passed in 231.35s (333 warnings only/pre-existing). Implementation-phase focused checks also passed: new UI contract 6, template lint 3, specification 10, projects 11, execution 8, delta execution view 8, plans 7, rich text 7, attachments 8, copy engine 10, cross-project copy 13, plan copy 15, Link Bridge 11. Finalize review corrected the detail pane nested-suite subtree count and dashboard wide layout; the small post-heavyweight corrections passed py_compile, focused Jinja parses, tests/test_tm_ui_spec_dashboard.py 6 passed in 3.95s, and tests/test_tm_template_lint.py plus tests/test_tm_specification.py 13 passed in 6.78s. Caveats: browser behaviour is markup/script contract-tested rather than browser-runner tested; dashboard is navigation-refreshed rather than live-polled and trend/status visuals are semantic progress bars while chart-asset integration remains later work; bulk specification operations, requirements-tree composition, role/theme render matrices and UIX screenshot acceptance remain later D20/final-acceptance work. No known functional gap in the row scope. |
 | T20 | SRC-03 completion: custom-field-value and origin-reference search criteria, saved filters storing all criteria, CF-07 filters in tree/plans/reports | done | 2 | Done: SRC-03/CF-07 implemented — full combinable case-search criteria (identifier, exact current version, content text, keyword any/all, requirement, status, importance, execution type, owner, custom-field value and origin provenance); additive u4v5w6x7y8z9 TMSearchFilter migration with personal/project-shared saved criteria, audit, cleanup and permission re-evaluation on load; shared exact/default-aware/discrete-multiselect custom-field filtering in search, specification tree, plan building and REP-34 with disabled/unenabled-field oracle guards; filtered direct and recursive-suite plan additions. External verification 2026-12-16 passed: py_compile of changed Python files, TM Jinja parse, fresh-database alembic migration chain, memory-capped TM/module/workspace regression core 306 passed in 230.39s (349 warnings only/pre-existing), including 8 focused search-criteria tests. Caveats: independent criteria are conjunctively AND-combined, while keyword any/all applies inside the keyword criterion rather than a nested boolean-expression builder; matching is server-side substring/exact matching rather than database full-text indexing; custom-field report filtering is on the configurable REP-34 surface. No known functional gap in the row scope. |
 | T21 | REP-41 home page widgets + REP-36 charts using existing chart assets | done | 2 | Done: REP-36/REP-41 implemented — charts report with permission-scoped latest-effective overall pie, keyword/tester/top-level-suite bars, platform-aware first-execution burn-up and milestone goal chart; fallback tables and flattened CSV/document rows; CSP-safe conditional vendored Plotly loading; per-chart permission-scoped server PNG exports with bounded Pillow pie rendering. REP-41 adds audited administrator global Home-widget switches, assignment metrics/open rows and active-plan latest-build progress honoring private-project membership and ACC-30 selected-plan visibility. No migration. External verification 2026-12-16 passed: py_compile of changed Python files, Jinja parse, fresh-database migration chain, and memory-capped TM/module/workspace regression core 318 passed in 242.68s (376 warnings only; deprecation/test-collection notices), including 12 focused home/chart tests and 3 template-lint tests. Caveats: browser Plotly behavior is markup/asset contract-tested rather than browser-runner tested; PNG downloads are deterministic Pillow rasterizations of the same figure JSON rather than browser pixel captures; burn-up rows are sparse at first-execution dates rather than filling empty calendar days. No known functional gap in the row scope. |
-| T22 | Final delta acceptance pass: verify §6.2 acceptance criteria 1-31, fix gaps, update manuals + changelog for 2.9.0 | pending | 0 | Release gate |
+| T22 | Final delta acceptance pass: verify §6.2 acceptance criteria 1-31, fix gaps, update manuals + changelog for 2.9.0 | in_progress | 2 | Release gate |
 | T23 | Product rename tier 1: display names to Arktos Cryosphere/Drumlin/Firn incl. the seven affected test files | pending | 0 |  |
 | T24 | Product rename: separate displayed product name from licence-checked PRODUCT string (licences keep working) | pending | 0 |  |
 | T25 | Product rename tier 2: Windows/Linux service names, install paths, backup file names with upgrade migration path | pending | 0 |  |
 | T26 | Product rename tier 3: installers, release file names, packaging, docs and manuals | pending | 0 |  |
+| T27 | Static analysis pass (SonarLint-equivalent): pylint baseline over the whole codebase, remediate TM-module hotspots, wire as standing gate | pending | 0 |  |
 
 ## Task details
 
@@ -214,3 +215,34 @@ Own release item. Requires an upgrade path, not just renames:
 4. Rebuild installers only if the build pipeline is runnable in this
    environment; otherwise document exactly what must be rebuilt at release
    time in the commit body and the changelog.
+
+### T27 — static analysis pass (SonarLint-equivalent, final row)
+
+Runs only after every other row — including the rename rows T23-T26 — so
+the analysis covers the final codebase state.
+
+1. Establish the project's static-analysis baseline with the pylint in
+   the virtualenv (4.1.4). First measure: run pylint over
+   testorchestrator/ with a configuration matching the codebase's
+   historical SonarLint focus — cognitive complexity, too-many-branches/
+   statements/arguments, duplicated code smells, unused code, dangerous
+   defaults, bare excepts. Do NOT enable style-only noise the project
+   never enforced (line length opinions, docstring presence) — the gate
+   must be about defect risks, matching how the December SonarLint
+   remediation was scoped.
+2. Create the project configuration file (pyproject.toml section or
+   .pylintrc) so the gate is reproducible and versioned.
+3. Remediate the hotspots the TM module work introduced — expect
+   complexity in report computation, copy engine phases, import apply
+   logic and the larger route modules. Follow the established pattern
+   from commits 83e9dd8b/6569ab43: decompose monoliths into focused
+   helpers, no behavioral change, tests must stay green.
+4. Wire the gate into .devin/verify-task.sh as a fast final step so no
+   future row can regress it, with an explicit baseline list of
+   grandfathered pre-existing violations (the TO side of the codebase was
+   remediated to zero in December — keep it at zero; only genuinely
+   unfixable items may be grandfathered with a written justification).
+5. Pre-existing violations outside the TM module: report them honestly
+   in the commit body; fix what is cheap, grandfather with justification
+   what is not. Never suppress whole rule categories to make the gate
+   pass.
