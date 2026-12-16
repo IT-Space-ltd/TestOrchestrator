@@ -26,6 +26,14 @@ class TMGeneratedDocument(db.Model):
     size_bytes = db.Column(db.Integer, nullable=True)
     checksum_sha256 = db.Column(db.String(64), nullable=False, default="")
     storage_path = db.Column(db.String(512), nullable=True, unique=True)
+    storage_destination = db.Column(
+        db.String(64), nullable=False, default="local", server_default="local",
+        index=True)
+    # One-shot downloads keep their key/checksum metadata for audit and
+    # migration reporting even after the byte object is removed; this flag
+    # distinguishes intentional removal from a missing file.
+    file_deleted = db.Column(db.Boolean, nullable=False, default=False,
+                             server_default=db.false())
     options_json = db.Column(db.Text, nullable=False, default="{}")
     keep_file = db.Column(db.Boolean, nullable=False, default=False)
     error = db.Column(db.Text, nullable=False, default="")

@@ -1598,10 +1598,34 @@ def system_health():
         report_files = report_files_cap_state()
     except Exception:
         report_files = None
+    tm_storage_rows = []
+    tm_storage_error = ""
+    tm_storage_jobs = {"queued": 0, "running": 0, "deletion_pending": 0,
+                       "deletion_failed": 0, "latest": None}
+    try:
+        from .. import modules
+        if modules.is_enabled(modules.MODULE_TM):
+            from ..tm.storage_svc import configured_storage_health
+            from ..tm.storage_models import TMStorageDeletion, TMStorageMigration
+            tm_storage_rows = configured_storage_health(probe=True)
+            tm_storage_jobs["queued"] = TMStorageMigration.query.filter_by(
+                status="queued").count()
+            tm_storage_jobs["running"] = TMStorageMigration.query.filter_by(
+                status="running").count()
+            tm_storage_jobs["deletion_pending"] = TMStorageDeletion.query.filter_by(
+                status="pending").count()
+            tm_storage_jobs["deletion_failed"] = TMStorageDeletion.query.filter_by(
+                status="failed").count()
+            tm_storage_jobs["latest"] = TMStorageMigration.query.order_by(
+                TMStorageMigration.created_at.desc()).first()
+    except Exception as exc:
+        tm_storage_error = str(exc)[:500]
     return render_template(
         "system/health.html", status=status, healthy=healthy,
         active_work=_active_work_count(), last_restart=last_restart,
-        restart_form=ApplyForm(), report_files=report_files)
+        restart_form=ApplyForm(), report_files=report_files,
+        tm_storage_rows=tm_storage_rows, tm_storage_error=tm_storage_error,
+        tm_storage_jobs=tm_storage_jobs)
 
 
 @system_bp.route("/services/restart", methods=["POST"])
@@ -2814,6 +2838,7 @@ def backup_page():
         "system/backup.html", fresh=fresh,
         last=_bk.last_backup_info(app), counts=_bk.section_counts(),
         excluded=_bk.EXCLUDED, min_pp=_bk.MIN_PASSPHRASE,
+        tm_storage=_bk.tm_storage_manifest(),
         create_form=create_form, stage_form=stage_form,
         setup_token_hint=_fresh_install())
 

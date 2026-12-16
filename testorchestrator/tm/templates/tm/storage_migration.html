@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Storage migration report · Test Management{% endblock %}
+{% block content %}
+<h1>Storage migration report</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<section class="card">
+  <h2>Job {{ migration.id[:8] }}</h2>
+  <p><span class="badge {{ 'success' if migration.status == 'completed' else ('danger' if migration.status == 'failed' else '') }}">{{ migration.status }}</span>
+    target <strong>{{ migration.to_destination }}</strong>; source scope
+    <strong>{{ 'all non-target destinations' if migration.from_destination == '*' else migration.from_destination }}</strong></p>
+  <table class="audit-table">
+    <tbody>
+      <tr><th>Created</th><td>{{ migration.created_at|localtime }} by {{ migration.started_by }}</td></tr>
+      <tr><th>Started</th><td>{{ migration.started_at|localtime if migration.started_at else '—' }}</td></tr>
+      <tr><th>Finished</th><td>{{ migration.finished_at|localtime if migration.finished_at else '—' }}</td></tr>
+      <tr><th>Total files</th><td>{{ migration.total_count }}</td></tr>
+      <tr><th>Moved / verified</th><td>{{ migration.moved_count }} / {{ migration.verified_count }}</td></tr>
+      <tr><th>Failed / skipped</th><td>{{ migration.failed_count }} / {{ migration.skipped_count }}</td></tr>
+      <tr><th>Resumes</th><td>{{ migration.resume_count }}</td></tr>
+      <tr><th>Remove after verification</th><td>{{ 'yes' if migration.remove_after_verification else 'no' }}</td></tr>
+    </tbody>
+  </table>
+  {% if migration.error %}<p class="error">{{ migration.error }}</p>{% endif %}
+  <div class="form-actions">
+    {% if migration.status in ['failed', 'completed_with_errors', 'cancelled', 'running'] %}
+    <form method="post" action="{{ url_for('tm.storage_migration_resume', migration_id=migration.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-primary">Resume / retry</button>
+    </form>
+    {% endif %}
+    {% if migration.status in ['queued', 'running'] %}
+    <form method="post" action="{{ url_for('tm.storage_migration_cancel', migration_id=migration.id) }}" data-confirm="Cancel this storage migration at the next file boundary?">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-danger">Cancel migration</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+<section class="card">
+  <h2>Item report</h2>
+  <table class="audit-table">
+    <thead><tr><th>File</th><th>Kind</th><th>Status</th><th>Source</th><th>Target key</th><th>Checksum</th><th>Error</th></tr></thead>
+    <tbody>
+      {% for item in items %}
+      <tr>
+        <td>{{ item.filename }}<br><span class="muted">{{ item.object_id[:8] }} · {{ item.size_bytes }} B</span></td>
+        <td>{{ item.object_kind }}</td>
+        <td><span class="badge {{ 'success' if item.status == 'verified' else ('danger' if item.status == 'failed' else '') }}">{{ item.status }}</span>{% if item.cleanup_pending %} cleanup pending{% endif %}</td>
+        <td>{{ item.source_destination }}<br><span class="muted">{{ item.source_key }}</span></td>
+        <td>{{ item.target_key or '—' }}</td>
+        <td><code>{{ item.checksum_sha256[:16] }}</code></td>
+        <td>{{ item.error or '—' }}</td>
+      </tr>
+      {% else %}<tr><td colspan="7" class="muted">No files have been processed yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

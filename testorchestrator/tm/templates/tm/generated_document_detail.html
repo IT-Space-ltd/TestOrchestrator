@@ -17,7 +17,7 @@
   {% if document.status == 'queued' %}<p class="muted">The document is queued for the existing background worker.</p>{% endif %}
   {% if document.status == 'running' %}<p class="muted">The background worker is generating the document.</p>{% endif %}
   {% if document.status == 'failed' %}<p class="flash flash-error" role="alert">Generation failed: {{ document.error }}</p>{% endif %}
-  {% if document.status == 'downloaded' %}<p class="muted">The temporary file was removed after its first download. Regenerate the document if it is needed again.</p>{% endif %}
+  {% if document.status == 'downloaded' and document.file_deleted %}<p class="muted">The temporary file was removed after its first download. Regenerate the document if it is needed again.</p>{% elif document.status == 'downloaded' %}<p class="muted">The document was downloaded. Removing its temporary file failed and is being retried by storage cleanup; the document cannot be downloaded again.</p>{% endif %}
   {% if document.status == 'completed' %}
   <p><a class="btn btn-primary" href="{{ url_for('tm.generated_document_download', project_id=project.id, document_id=document.id) }}">Download {{ document.filename }}</a></p>
   {% endif %}

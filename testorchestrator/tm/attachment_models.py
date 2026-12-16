@@ -1,14 +1,13 @@
 """Test Management attachments (main spec §7.12).
 
-Baseline storage is deliberately local and inside the instance directory:
-files never live below the web root and are reached only through the
-permission-checked download routes. Metadata rows are polymorphic because
+Files are stored through the shared Test Orchestrator storage backends
+(delta D19): the default is the product-data-directory local destination,
+while administrators may select any validated existing local, mounted or
+S3-compatible destination. Metadata rows are polymorphic because
 attachments outlive their owning objects for execution history; object
-deletion therefore cannot cascade away evidence.
-
-The storage-destination abstraction and S3-compatible destinations are
-delta D19 (T14). This module keeps the storage path indirection and
-checksum metadata needed by that later migration work.
+deletion therefore cannot cascade away evidence. Every row records the
+destination holding its bytes so changing the destination affects new
+files only.
 """
 
 import hashlib
@@ -23,6 +22,11 @@ from flask import current_app
 
 from ..extensions import db
 from .models import new_id, tm_setting, utcnow
+from .storage_svc import (LOCAL_DESTINATION, PURPOSE_ATTACHMENT,
+                          TMStorageError, TMStorageObjectMissing,
+                          configured_destination, delete_object,
+                          non_guessable_key, object_exists, open_object,
+                          put_file)
 
 OBJECT_TYPES = (
     "suite", "case", "step", "requirement", "plan", "build",
@@ -83,6 +87,12 @@ class TMAttachment(db.Model):
     size_bytes = db.Column(db.Integer, nullable=False)
     checksum_sha256 = db.Column(db.String(64), nullable=False)
     storage_path = db.Column(db.String(512), nullable=False, unique=True)
+    # Destination identity is part of the immutable file location. ``local``
+    # is the product-data-directory default; any other value is an existing
+    # ArtifactStore id. Historical rows remain readable after reconfiguration.
+    storage_destination = db.Column(
+        db.String(64), nullable=False, default=LOCAL_DESTINATION,
+        server_default=LOCAL_DESTINATION, index=True)
     description = db.Column(db.Text, nullable=False, default="")
     uploaded_by = db.Column(db.String(64), nullable=False)
     uploaded_by_id = db.Column(db.Integer, nullable=True, index=True)
@@ -122,6 +132,10 @@ def attachment_root() -> Path:
 
 
 def attachment_file_path(attachment) -> Path:
+    if (getattr(attachment, "storage_destination", LOCAL_DESTINATION)
+            or LOCAL_DESTINATION) != LOCAL_DESTINATION:
+        raise AttachmentValidationError(
+            "attachment bytes are not on the local default destination")
     root = attachment_root().resolve()
     path = (root / attachment.storage_path).resolve()
     if path != root and root not in path.parents:
@@ -270,9 +284,9 @@ def sniff_content_type(path: Path, filename: str) -> str:
 def store_upload(stream, filename: str, project_id: str, attachment_id: str):
     """Validate, sniff, checksum and atomically store one upload.
 
-    Returns ``(content_type, size, sha256, relative_storage_path)``. The
-    caller owns creating the metadata row; on validation failure no final
-    file is left behind.
+    Returns ``(content_type, size, sha256, storage_reference, destination)``.
+    The caller owns creating the metadata row; on validation or write failure
+    no final file is left behind.
     """
     root = attachment_root()
     root.mkdir(parents=True, exist_ok=True)
@@ -300,11 +314,18 @@ def store_upload(stream, filename: str, project_id: str, attachment_id: str):
             raise AttachmentValidationError(
                 f"File type {content_type} is not allowed by the "
                 "attachment settings.")
-        relative = f"{project_id}/{attachment_id}"
-        final = root / relative
-        final.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(tmp, final)
-        return content_type, size, digest.hexdigest(), relative
+        relative = non_guessable_key(project_id, attachment_id)
+        destination = configured_destination(PURPOSE_ATTACHMENT)
+        try:
+            stored_ref = put_file(tmp, relative, destination,
+                                  PURPOSE_ATTACHMENT)
+        except TMStorageError:
+            raise
+        except Exception as exc:
+            raise TMStorageError(
+                f"attachment storage write failed: {exc}") from exc
+        return (content_type, size, digest.hexdigest(), stored_ref,
+                destination)
     finally:
         try:
             if tmp.exists():
@@ -313,18 +334,22 @@ def store_upload(stream, filename: str, project_id: str, attachment_id: str):
             pass
 
 
+def stored_file_exists(attachment) -> bool:
+    """Existence probe through the row's recorded destination. Backend
+    errors are propagated — callers must not treat an unreachable store as
+    a missing file and prune/delete metadata by mistake."""
+    return object_exists(attachment, PURPOSE_ATTACHMENT)
+
+
+def open_stored_file(attachment):
+    return open_object(attachment, PURPOSE_ATTACHMENT)
+
+
 def delete_stored_file(attachment) -> bool:
     try:
-        path = attachment_file_path(attachment)
-    except AttachmentValidationError:
+        return delete_object(attachment, PURPOSE_ATTACHMENT)
+    except TMStorageError:
         return False
-    try:
-        if path.is_file():
-            path.unlink()
-            return True
-    except OSError:
-        return False
-    return False
 
 
 def _utc(dt):
@@ -376,7 +401,23 @@ def prune_expired_evidence(now=None) -> dict:
     rows = expired_evidence(now)
     out["eligible"] = len(rows)
     for row in rows:
-        if delete_stored_file(row) or not attachment_file_path(row).is_file():
+        try:
+            missing = not stored_file_exists(row)
+        except TMStorageObjectMissing:
+            missing = True
+        except TMStorageError as exc:
+            out["errors"] += 1
+            try:
+                from ..logs import emit as emit_operational
+                emit_operational(
+                    "tm.storage",
+                    f"evidence retention could not reach attachment storage: {exc}",
+                    severity="error", category="storage",
+                    project_id=row.project_id)
+            except Exception:
+                pass
+            continue
+        if delete_stored_file(row) or missing:
             row.file_state = "pruned"
             row.pruned_at = now
             row.prune_reason = "evidence removed by retention policy"

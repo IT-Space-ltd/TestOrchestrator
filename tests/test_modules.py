@@ -128,6 +128,25 @@ def test_navigation_hides_disabled_module_entries(client, app):
     assert b">Projects</a>" not in resp.data
 
 
+def test_tm_storage_surfaces_follow_module_visibility(client, app):
+    """OFF-01: the TM storage hub/health affordance is hidden while TM is
+    off; enabling the module exposes the administrator surface again."""
+    login(client, "admin")
+    settings = client.get("/system/settings")
+    assert settings.status_code == 200
+    assert b"Test Management storage" not in settings.data
+    health = client.get("/system/health")
+    assert health.status_code == 200
+    assert b"Test Management storage" not in health.data
+    with app.app_context():
+        modules.set_enabled(modules.MODULE_TM, True, "admin")
+        modules.invalidate_cache()
+    settings = client.get("/system/settings")
+    assert b"Test Management storage" in settings.data
+    health = client.get("/system/health")
+    assert b"Test Management storage" in health.data
+
+
 def test_modules_page_admin_only(client):
     """SET-05: module toggles are validated server-side; non-admin roles
     are rejected regardless of what the UI renders."""

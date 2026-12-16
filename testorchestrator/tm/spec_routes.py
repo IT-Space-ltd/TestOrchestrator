@@ -52,6 +52,27 @@ def _editable(project, case=None):
     return can(current_user, project, "spec.edit") and not project.is_readonly
 
 
+def _retire_specification_attachment_files(project_id, suite_ids=(), cases=()):
+    """STO-09 object-deletion semantics: attachment metadata stays as an
+    immutable tombstone, but byte objects leave the destination through the
+    durable retrying deletion queue in the same transaction as the object
+    deletion. Execution evidence objects are not involved here."""
+    from .attachment_models import TMAttachment
+    from .storage_jobs import retire_attachment_files
+    case_ids = {case.id for case in cases}
+    step_ids = {step.id for case in cases for version in case.versions
+                for step in version.steps}
+    wanted = {"suite": set(suite_ids), "case": case_ids,
+              "step": step_ids}
+    rows = []
+    for row in TMAttachment.query.filter_by(
+            project_id=project_id, file_state="stored").all():
+        if row.object_type in wanted and \
+                row.object_id in wanted[row.object_type]:
+            rows.append(row)
+    return retire_attachment_files(rows)
+
+
 def _parse_steps(form) -> list[dict]:
     """Step rows from the editor (SPEC-11): indexed action/expected
     inputs plus a bulk-paste block of tab/newline separated rows."""
@@ -291,6 +312,8 @@ def suite_delete(project_id, suite_id):
               "child suites) — confirm delete-with-contents explicitly.",
               "error")
         return redirect(url_for("tm.spec_tree", project_id=project.id))
+    _retire_specification_attachment_files(project.id, suite_ids=ids,
+                                           cases=cases)
     for c in cases:
         for v in c.versions:
             db.session.delete(v)
@@ -488,6 +511,7 @@ def case_delete(project_id, case_id):
               "Set it to Obsolete instead; it stays in history.", "error")
         return redirect(url_for("tm.case_detail", project_id=project.id,
                                 case_id=case.id))
+    _retire_specification_attachment_files(project.id, cases=[case])
     for v in case.versions:
         db.session.delete(v)
     identifier = case.identifier

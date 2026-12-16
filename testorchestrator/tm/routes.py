@@ -335,6 +335,19 @@ def project_delete(project_id):
         return redirect(url_for("tm.project_detail", project_id=project.id))
     code, name = project.code, project.name
     members = len(project.members)
+    # STO-09: hard project deletion queues every TM byte object before the
+    # metadata cascade commits. Queue rows carry destination/key outside
+    # the project schema, so unreachable storage can be retried after the
+    # project rows are gone rather than creating silent orphans.
+    from .attachment_models import TMAttachment
+    from .document_models import TMGeneratedDocument
+    from .storage_jobs import retire_attachment_files, retire_document_file
+    retire_attachment_files(TMAttachment.query.filter_by(
+        project_id=project.id, file_state="stored").all(),
+        reason="project deleted")
+    for document in TMGeneratedDocument.query.filter_by(
+            project_id=project.id).all():
+        retire_document_file(document)
     db.session.delete(project)
     db.session.commit()
     record_audit(current_user.username, "tm.project.deleted",

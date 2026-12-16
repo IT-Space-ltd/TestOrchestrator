@@ -18,10 +18,12 @@ from typing import Iterable
 from ..extensions import db
 from ..logs import emit as emit_operational
 from ..models import record_audit
+from ..storage import run_bounded
 from .attachment_models import (AttachmentValidationError, TMAttachment,
-                                attachment_file_path, attachment_root,
-                                max_attachment_bytes, store_upload,
-                                type_is_allowed)
+                                max_attachment_bytes, type_is_allowed)
+from .storage_svc import (PURPOSE_ATTACHMENT, TMStorageError,
+                          TMStorageObjectMissing, backend_for_destination,
+                          copy_attachment_file, object_exists)
 from .cf_routes import validate_value
 from .copy_models import TMCopyItem, TMCopyRun
 from .copy_progress import clear_copy_progress, write_copy_progress
@@ -265,11 +267,20 @@ def _attachment_dependencies(object_type: str, object_id: str, copy_files: bool,
             outcome, note = "dropped", "attachments disabled for this copy"
         else:
             try:
-                path = attachment_file_path(row)
-                if not path.is_file():
+                if row.file_state != "stored" or not object_exists(
+                        row, PURPOSE_ATTACHMENT):
                     outcome, note = "dropped", "stored file is missing"
-            except AttachmentValidationError:
-                outcome, note = "dropped", "stored file path is invalid"
+            except (AttachmentValidationError, OSError):
+                outcome, note = "dropped", "stored file reference is invalid"
+            except TMStorageObjectMissing:
+                outcome, note = "dropped", "stored file is missing"
+            except TMStorageError as exc:
+                outcome, note = "dropped", f"stored file is unavailable: {exc}"
+                emit_operational(
+                    "tm.storage",
+                    f"copy could not read attachment {row.id} from its configured destination: {exc}",
+                    severity="error", category="storage",
+                    project_id=row.project_id)
             if outcome == "copied" and row.size_bytes > limit:
                 outcome, note = "dropped", "file exceeds the target attachment size limit"
             if outcome == "copied" and not type_is_allowed(row.content_type):
@@ -828,19 +839,21 @@ def _copy_one_attachment(dep, target_project, object_type, object_id, user,
     if source is None:
         raise AttachmentValidationError("source attachment no longer exists")
     new_attachment_id = new_id()
-    with open(attachment_file_path(source), "rb") as stream:
-        content_type, size, checksum, relative = store_upload(
-            stream, source.filename, target_project.id, new_attachment_id)
+    relative, destination = copy_attachment_file(
+        source, target_project.id, new_attachment_id)
+    # Register compensation immediately after the byte copy succeeds —
+    # a database flush failure must not leave an unreferenced object.
+    written_files.append((relative, destination))
     row = TMAttachment(
         id=new_attachment_id, project_id=target_project.id,
         object_type=object_type, object_id=object_id,
-        filename=source.filename, content_type=content_type,
-        size_bytes=size, checksum_sha256=checksum, storage_path=relative,
+        filename=source.filename, content_type=source.content_type,
+        size_bytes=source.size_bytes, checksum_sha256=source.checksum_sha256,
+        storage_path=relative, storage_destination=destination,
         description=source.description, uploaded_by=user.username,
         uploaded_by_id=getattr(user, "id", None))
     db.session.add(row)
     db.session.flush()
-    written_files.append(relative)
     return row
 
 
@@ -863,7 +876,7 @@ def _process_dependencies(deps, target_project, object_type, object_id, user,
                     written_files)
                 new_identifier, new_object_id = copied.filename, copied.id
                 attachment_map_out[dep["source_id"]] = copied.id
-            except (AttachmentValidationError, OSError) as exc:
+            except (AttachmentValidationError, OSError, TMStorageError) as exc:
                 outcome, note = "dropped", str(exc)
         elif dep["type"] == "custom_field_value" and outcome == "copied":
             field = db.session.get(TMCustomField, dep["field_id"])
@@ -1123,13 +1136,15 @@ def _store_run_counts(run):
 
 
 def _discard_written_files(written_files):
-    root = attachment_root().resolve()
-    for relative in written_files:
+    """Best-effort compensation for bytes written before an atomic-copy
+    rollback. Entries are (storage reference, destination id); deletion
+    failures are safe because the rows they would have belonged to were
+    rolled back and the orphan maintenance check can report the object."""
+    for relative, destination in written_files:
         try:
-            path = (root / relative).resolve()
-            if path != root and root in path.parents and path.is_file():
-                path.unlink()
-        except OSError:
+            backend = backend_for_destination(destination, PURPOSE_ATTACHMENT)
+            run_bounded(lambda: backend.delete(relative))
+        except Exception:
             pass
 
 

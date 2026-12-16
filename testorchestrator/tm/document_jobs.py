@@ -21,6 +21,10 @@ from .document_exports import (OUTPUT_FORMATS, build_document_output,
                                document_branding, document_filename)
 from .document_models import TMGeneratedDocument
 from .models import TMPlan, TMProject, TMRequirementSpecification, tm_setting, utcnow
+from .storage_svc import (PURPOSE_DOCUMENT, TMStorageError,
+                          TMStorageObjectMissing, configured_destination,
+                          delete_object, non_guessable_key, open_object,
+                          put_file, record_storage_failure)
 from .permissions import can_view_project
 
 
@@ -40,6 +44,8 @@ def generated_document_root() -> Path:
 
 
 def generated_document_path(document) -> Path:
+    if (getattr(document, "storage_destination", "local") or "local") != "local":
+        raise ValueError("document bytes are not on the local default destination")
     root = generated_document_root().resolve()
     path = (root / document.storage_path).resolve()
     if path != root and root not in path.parents:
@@ -57,9 +63,7 @@ def validate_format(fmt) -> str:
 def _store_bytes(document: TMGeneratedDocument, payload: bytes) -> None:
     root = generated_document_root()
     root.mkdir(parents=True, exist_ok=True)
-    relative = f"{document.project_id}/{document.id}"
-    final = root / relative
-    final.parent.mkdir(parents=True, exist_ok=True)
+    relative = non_guessable_key(document.project_id, document.id)
     tmp = root / f".document-{secrets.token_hex(8)}"
     try:
         with open(tmp, "wb") as out:
@@ -67,14 +71,17 @@ def _store_bytes(document: TMGeneratedDocument, payload: bytes) -> None:
             out.flush()
             os.fsync(out.fileno())
         os.chmod(tmp, 0o600)
-        os.replace(tmp, final)
+        destination = configured_destination(PURPOSE_DOCUMENT)
+        stored_ref = put_file(tmp, relative, destination, PURPOSE_DOCUMENT)
     finally:
         try:
             if tmp.exists():
                 tmp.unlink()
         except OSError:
             pass
-    document.storage_path = relative
+    document.storage_path = stored_ref
+    document.storage_destination = destination
+    document.file_deleted = False
     document.size_bytes = len(payload)
     document.checksum_sha256 = hashlib.sha256(payload).hexdigest()
 
@@ -229,6 +236,10 @@ def process_document_jobs(limit: int = 1) -> int:
                          f"{document.project_id}: {document.title} [{fmt}]")
         except Exception as exc:
             db.session.rollback()
+            if isinstance(exc, TMStorageError):
+                record_storage_failure(
+                    "generate", configured_destination(PURPOSE_DOCUMENT),
+                    PURPOSE_DOCUMENT, exc)
             try:
                 if document is not None and document.storage_path:
                     remove_generated_file(document)
@@ -249,14 +260,29 @@ def process_document_jobs(limit: int = 1) -> int:
 
 
 def read_generated_document(document: TMGeneratedDocument) -> bytes:
-    path = generated_document_path(document)
-    return path.read_bytes()
-
-
-def remove_generated_file(document: TMGeneratedDocument) -> None:
+    stream = open_object(document, PURPOSE_DOCUMENT)
     try:
-        path = generated_document_path(document)
-        if path.is_file():
-            path.unlink()
-    except (OSError, ValueError):
-        pass
+        return stream.read()
+    finally:
+        try:
+            stream.close()
+        except Exception:
+            pass
+
+
+def remove_generated_file(document: TMGeneratedDocument) -> bool:
+    """Best-effort generated-file deletion with honest operational logging.
+    Returns True when the object is gone (or already absent); False means
+    the destination rejected/failed deletion and a later cleanup pass must
+    retry. The caller decides whether to clear the metadata reference."""
+    try:
+        delete_object(document, PURPOSE_DOCUMENT)
+        return True
+    except TMStorageObjectMissing:
+        return True
+    except (OSError, ValueError, TMStorageError) as exc:
+        record_storage_failure(
+            "generated-file-delete",
+            getattr(document, "storage_destination", "local"),
+            PURPOSE_DOCUMENT, exc)
+        return False

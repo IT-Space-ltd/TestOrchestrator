@@ -358,7 +358,7 @@ def test_evidence_retention_prunes_bytes_but_keeps_metadata(
             event="tm.attachments.pruned").count() == 1
 
 
-def test_object_deletion_does_not_cascade_attachment_metadata_or_bytes(
+def test_object_deletion_tombstones_metadata_and_queues_byte_removal(
         client, app, project):
     ids = _make_case(app, project)
     resp = _upload(client, project, "case", ids["case"], data=b"keep me",
@@ -374,15 +374,26 @@ def test_object_deletion_does_not_cascade_attachment_metadata_or_bytes(
     assert resp.status_code == 200
     with app.app_context():
         assert db.session.get(TMTestCase, ids["case"]) is None
-        assert db.session.get(TMAttachment, aid) is not None
-        assert path.is_file()
-    # Metadata and bytes remain reachable to project members for execution
-    # history even though the owning object no longer has a management page.
+        attachment = db.session.get(TMAttachment, aid)
+        assert attachment is not None
+        # Delta D19 STO-09 supersedes the pre-delta byte-preserving object
+        # deletion behaviour: metadata remains as immutable history, but
+        # the bytes are tombstoned immediately and physically removed by
+        # the retrying storage-deletion cleanup.
+        assert attachment.file_state == "pruned"
+        assert attachment.prune_reason == "owning object deleted"
     assert client.get(f"/tm/projects/{project}/attachments/{aid}/download") \
-        .status_code == 200
+        .status_code == 410
     assert client.get(
         f"/tm/projects/{project}/attachments/case/{ids['case']}") \
         .status_code == 404
+    with app.app_context():
+        from testorchestrator.tm.storage_jobs import process_storage_deletions
+        from testorchestrator.tm.storage_models import TMStorageDeletion
+        assert process_storage_deletions() == 1
+        deletion = TMStorageDeletion.query.one()
+        assert deletion.status == "completed"
+        assert not path.exists()
 
 
 def test_plan_scoped_attachments_enforce_plan_visibility_and_role_override(

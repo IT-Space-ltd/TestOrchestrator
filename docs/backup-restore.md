@@ -22,6 +22,12 @@ TOBK | uint32le header_len | header_json | AES-256-GCM ciphertext
   (format/app versions, db revision, platform, timestamp, per-section row
   counts + SHA-256, per-file SHA-256, the exclusion list with reasons),
   `sections` (row dicts per config table), `files` (`secret.key` only).
+  When Test Management storage is configured, the manifest may also contain
+  a non-secret `tm_storage` object with the selected destination ids,
+  destination type/configuration and credential-reference names. This is
+  recovery information and an external-storage warning only: credential
+  values and attachment/generated-document object bytes are never embedded
+  in the settings archive.
 - No tar/zip container: the whole payload is one bounded JSON document —
   no extraction surface, therefore no traversal/symlink/bomb classes.
   Section and file names are additionally checked against a fixed

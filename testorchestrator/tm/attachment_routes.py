@@ -12,10 +12,14 @@ from ..models import record_audit
 from . import tm_bp
 from .attachment_models import (EVIDENCE_OBJECT_TYPES, OBJECT_TYPES,
                                 AttachmentValidationError, TMAttachment,
-                                allowed_type_patterns, attachment_file_path,
-                                delete_stored_file, evidence_retention_days,
-                                expired_evidence, max_attachment_bytes, new_id,
+                                allowed_type_patterns, delete_stored_file,
+                                evidence_retention_days, expired_evidence,
+                                max_attachment_bytes, new_id, open_stored_file,
                                 prune_expired_evidence, store_upload)
+from .storage_jobs import queue_storage_deletion
+from .storage_svc import (PURPOSE_ATTACHMENT, TMStorageError,
+                          TMStorageObjectMissing, configured_destination,
+                          record_storage_failure)
 from .exec_models import TMExecution, TMExecutionStep
 from .models import (TMBuild, TMBuildState, TMPlan, TMPlanEntry,
                      TMRequirement, TMStep, TMSuite, TMTestCase,
@@ -319,10 +323,18 @@ def attachment_upload(project_id, object_type, object_id):
             request.form.get("description") or "").strip()[:2000],
         uploaded_by=current_user.username, uploaded_by_id=current_user.id)
     try:
-        content_type, size, checksum, relative = store_upload(
+        content_type, size, checksum, relative, destination = store_upload(
             upload.stream, filename, project.id, attachment.id)
     except AttachmentValidationError as exc:
         flash(str(exc), "error")
+        return redirect(redirect_target)
+    except TMStorageError as exc:
+        record_storage_failure(
+                "upload", configured_destination(PURPOSE_ATTACHMENT),
+                "attachment", exc)
+        flash("Attachment storage is unavailable — the file was not saved. "
+              "No local fallback was used; retry when the destination recovers.",
+              "error")
         return redirect(redirect_target)
     except OSError:
         flash("Attachment storage is unavailable — the file was not saved.",
@@ -332,6 +344,7 @@ def attachment_upload(project_id, object_type, object_id):
     attachment.size_bytes = size
     attachment.checksum_sha256 = checksum
     attachment.storage_path = relative
+    attachment.storage_destination = destination
     db.session.add(attachment)
     try:
         db.session.commit()
@@ -366,12 +379,15 @@ def attachment_download(project_id, attachment_id):
     if attachment.file_state != "stored":
         abort(410)
     try:
-        path = attachment_file_path(attachment)
-    except AttachmentValidationError:
+        stream = open_stored_file(attachment)
+    except TMStorageObjectMissing:
         abort(404)
-    if not path.is_file():
-        abort(404)
-    response = send_file(path, mimetype=attachment.content_type,
+    except TMStorageError as exc:
+        record_storage_failure(
+            "download", attachment.storage_destination, "attachment", exc)
+        abort(503, description="Attachment storage is temporarily unavailable; "
+              "retry when the configured destination recovers.")
+    response = send_file(stream, mimetype=attachment.content_type,
                          as_attachment=True,
                          download_name=attachment.filename)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -392,12 +408,15 @@ def attachment_thumbnail(project_id, attachment_id):
     if attachment.file_state != "stored" or not attachment.is_image:
         abort(404)
     try:
-        path = attachment_file_path(attachment)
-    except AttachmentValidationError:
+        stream = open_stored_file(attachment)
+    except TMStorageObjectMissing:
         abort(404)
-    if not path.is_file():
-        abort(404)
-    response = send_file(path, mimetype=attachment.content_type,
+    except TMStorageError as exc:
+        record_storage_failure(
+            "thumbnail", attachment.storage_destination, "attachment", exc)
+        abort(503, description="Attachment storage is temporarily unavailable; "
+              "retry when the configured destination recovers.")
+    response = send_file(stream, mimetype=attachment.content_type,
                          as_attachment=False,
                          download_name=attachment.filename)
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -436,18 +455,11 @@ def attachment_delete(project_id, attachment_id):
     filename = attachment.filename
     object_type = attachment.object_type
     object_id = attachment.object_id
-    path_missing = True
-    if attachment.file_state == "stored":
-        try:
-            path_missing = not attachment_file_path(attachment).is_file()
-        except AttachmentValidationError:
-            path_missing = True
-        if not path_missing and not delete_stored_file(attachment):
-            flash("The file bytes could not be removed from storage; the "
-                  "attachment was left unchanged.", "error")
-            return redirect(_safe_redirect_target(
-                "tm.attachment_manager", project_id=project.id,
-                object_type=object_type, object_id=object_id))
+    if attachment.file_state == "stored" and attachment.storage_path:
+        # The deletion request is committed atomically with the metadata
+        # removal. Byte deletion itself is performed by the bounded worker
+        # and retried from this durable row if the destination is down.
+        queue_storage_deletion(attachment, "attachment")
     db.session.delete(attachment)
     db.session.commit()
     record_audit(current_user.username, "tm.attachment.deleted",

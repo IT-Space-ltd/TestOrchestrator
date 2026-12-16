@@ -52,6 +52,32 @@
     </tbody>
   </table>
 </section>
+{% if module_states.tm %}
+<section class="card" aria-label="Test Management storage health">
+  <h2>Test Management storage</h2>
+  {% if tm_storage_error %}
+  <p class="error">Storage health unavailable: {{ tm_storage_error }}</p>
+  {% else %}
+  <table class="audit-table health-table">
+    <thead><tr><th>Purpose</th><th>Destination</th><th>Probe</th></tr></thead>
+    <tbody>
+      {% for row in tm_storage_rows %}
+      <tr><td>{{ row.purpose }}</td><td>{{ row.label }}</td>
+        <td><span class="badge {{ 'ok' if row.ok else 'danger' }}">{{ 'ok' if row.ok else 'unreachable' }}</span>
+          {{ row.message }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted">Migration queue: {{ tm_storage_jobs.queued }} queued,
+    {{ tm_storage_jobs.running }} running. Byte-deletion cleanup:
+    {{ tm_storage_jobs.deletion_pending }} pending,
+    {{ tm_storage_jobs.deletion_failed }} failed/retrying.
+    {% if tm_storage_jobs.latest %}Latest job:
+    <a href="{{ url_for('tm.storage_migration_detail', migration_id=tm_storage_jobs.latest.id) }}">{{ tm_storage_jobs.latest.status }}</a>.{% endif %}
+    <a href="{{ url_for('tm.storage_settings') }}">Storage settings</a></p>
+  {% endif %}
+</section>
+{% endif %}
 <section class="card">
   <h2>Restart services</h2>
   {% if active_work %}

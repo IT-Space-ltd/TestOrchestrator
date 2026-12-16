@@ -5720,6 +5720,12 @@ def worker_once() -> int:
         db.session.rollback()
         # Test Management document jobs must not starve execution dispatch
     try:
+        from .tm.storage_jobs import process_storage_migrations
+        n += process_storage_migrations()
+    except Exception:
+        db.session.rollback()
+        # Test Management storage migrations must not starve execution dispatch
+    try:
         from .tm.intake_svc import process_automatic_result_intake
         n += process_automatic_result_intake()
     except Exception:

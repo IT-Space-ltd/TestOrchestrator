@@ -156,6 +156,48 @@ class _FSStore:
     def path(self, ref: str) -> Path:
         return self._dst(ref)
 
+    def open(self, ref: str):
+        return open(self._dst(ref), "rb")
+
+    def copy(self, ref: str, key: str) -> str:
+        """Independent server-side copy inside the filesystem store.
+
+        copyfile creates a separate inode/content copy (never a hard link),
+        then the copied bytes are size/hash verified against the source.
+        """
+        import shutil
+        src = self._dst(ref)
+        dst = self._dst(key)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dst.parent / (".to-copy-" + secrets.token_hex(6))
+        try:
+            shutil.copyfile(src, tmp)
+            os.replace(tmp, dst)
+        finally:
+            try:
+                if tmp.exists():
+                    tmp.unlink()
+            except OSError:
+                pass
+        from .results import sha256_file
+        if sha256_file(src) != sha256_file(dst) or \
+                src.stat().st_size != dst.stat().st_size:
+            raise StoreError("post-copy verification failed")
+        return str(dst.relative_to(self.root))
+
+    def list_keys(self, prefix: str = "") -> list[str]:
+        root = self.root.resolve()
+        if not root.is_dir():
+            return []
+        out = []
+        for path in root.rglob("*"):
+            if not path.is_file() or path.name.startswith(".to-"):
+                continue
+            ref = str(path.relative_to(root))
+            if not prefix or ref.startswith(prefix):
+                out.append(ref)
+        return sorted(out)
+
     def delete(self, ref: str) -> bool:
         p = self._dst(ref)
         if p.is_file():
@@ -293,6 +335,33 @@ class _S3Store:
         body = self._client.get_object(Bucket=self.bucket,
                                        Key=ref)["Body"]
         return body
+
+    def copy(self, ref: str, key: str) -> str:
+        """Server-side object copy inside the same bucket/prefix — the
+        bytes do not travel through the application server."""
+        target = self._key(key)
+        self._client.copy_object(
+            Bucket=self.bucket, Key=target,
+            CopySource={"Bucket": self.bucket, "Key": ref})
+        source_head = self._client.head_object(Bucket=self.bucket, Key=ref)
+        target_head = self._client.head_object(Bucket=self.bucket, Key=target)
+        if source_head.get("ContentLength") != target_head.get("ContentLength"):
+            raise StoreError("s3 copy size verification failed")
+        return target
+
+    def list_keys(self, prefix: str = "") -> list[str]:
+        out = []
+        token = None
+        while True:
+            kwargs = {"Bucket": self.bucket, "Prefix": self._key(prefix)}
+            if token:
+                kwargs["ContinuationToken"] = token
+            page = self._client.list_objects_v2(**kwargs)
+            out.extend(obj["Key"] for obj in page.get("Contents", []))
+            if not page.get("IsTruncated"):
+                break
+            token = page.get("NextContinuationToken")
+        return sorted(out)
 
     def delete(self, ref: str) -> bool:
         self._client.delete_object(Bucket=self.bucket, Key=ref)

@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}Storage settings · Test Management{% endblock %}
+{% block content %}
+<h1>Test Management storage destinations</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<section class="card">
+  <h2>Destination selection</h2>
+  <p class="muted">Destinations are defined and connection-tested in the existing Test Orchestrator storage screens. Selecting one here affects <strong>new</strong> Test Management files only; existing files remain readable because every file record stores its destination.</p>
+  <form method="post" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="destinations">
+    <div class="field">
+      <label for="attachment_destination">Test Management attachment storage</label>
+      <select id="attachment_destination" name="attachment_destination">
+        {% for destination in destinations if destination.selectable %}
+        <option value="{{ destination.id }}" {% if destination.id == attachment_destination %}selected{% endif %}>{{ destination.label }} — {{ destination.kind }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="document_destination">Generated documents and reports</label>
+      <select id="document_destination" name="document_destination">
+        <option value="" {% if not document_setting %}selected{% endif %}>Same as attachments (current: {{ attachment_destination if attachment_destination == 'local' else 'selected destination' }})</option>
+        {% for destination in destinations if destination.selectable %}
+        <option value="{{ destination.id }}" {% if destination.id == document_setting %}selected{% endif %}>{{ destination.label }} — {{ destination.kind }}</option>
+        {% endfor %}
+      </select>
+      <span class="muted">Default: same destination as attachments.</span>
+    </div>
+    <div class="form-actions"><button type="submit" class="btn btn-primary">Save destination settings</button></div>
+  </form>
+</section>
+<section class="card">
+  <h2>Available tested destinations</h2>
+  <table class="audit-table">
+    <thead><tr><th>Destination</th><th>Type</th><th>Connection test</th><th>Last error</th></tr></thead>
+    <tbody>
+      {% for destination in destinations %}
+      <tr>
+        <td>{{ destination.label }}<br><span class="muted">{{ destination.id if destination.id != 'local' else 'product data directory' }}</span></td>
+        <td>{{ destination.kind }}</td>
+        <td>
+          {% if destination.id == 'local' %}<span class="badge success">default</span>
+          {% elif destination.validated_at %}<span class="badge success">tested {{ destination.validated_at|localtime }}</span>
+          {% elif destination.selectable %}<span class="badge">selectable</span>
+          {% else %}<span class="badge danger">not tested</span>{% endif %}
+        </td>
+        <td>{{ destination.last_error or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="card">
+  <h2>Configured destination health</h2>
+  <table class="audit-table">
+    <thead><tr><th>Purpose</th><th>Destination</th><th>State</th></tr></thead>
+    <tbody>
+      {% for row in health_rows %}
+      <tr><td>{{ row.purpose }}</td><td>{{ row.label }}</td>
+        <td><span class="badge {{ 'success' if row.ok else 'danger' }}">{{ 'configured' if row.ok else 'problem' }}</span> {{ row.message }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if last_storage_error %}<p class="error"><strong>Last storage error:</strong> {{ last_storage_error }}</p>{% endif %}
+  <p class="muted">Live write/read/delete probing is shown in System → Health; this page uses the existing destination test evidence to avoid blocking ordinary settings rendering.</p>
+</section>
+<section class="card">
+  <h2>Start storage migration</h2>
+  <p class="muted">The background job moves files that are not already at the selected target. Every file is copied, read back and checksum-verified before its database record changes. interruption leaves files readable from their original location and the job can resume.</p>
+  <form method="post" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="start_migration">
+    <div class="field">
+      <label for="target_destination">Target destination</label>
+      <select id="target_destination" name="target_destination">
+        {% for destination in destinations if destination.selectable %}
+        <option value="{{ destination.id }}">{{ destination.label }} — {{ destination.kind }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <label><input type="checkbox" name="include_attachments" value="1" checked> Migrate attachments</label>
+    <label><input type="checkbox" name="include_documents" value="1"> Migrate retained generated documents/reports</label>
+    <label><input type="checkbox" name="remove_after_verification" value="1"> Remove old copies after checksum verification</label>
+    <div class="form-actions"><button type="submit" class="btn btn-primary">Queue migration job</button></div>
+  </form>
+</section>
+<section class="card">
+  <h2>Migration jobs</h2>
+  <table class="audit-table">
+    <thead><tr><th>Started</th><th>Status</th><th>Progress</th><th>Target</th><th>Report</th></tr></thead>
+    <tbody>
+      {% for migration in migrations %}
+      <tr>
+        <td>{{ migration.created_at|localtime }}<br><span class="muted">{{ migration.started_by }}</span></td>
+        <td><span class="badge {{ 'success' if migration.status == 'completed' else ('danger' if migration.status == 'failed' else '') }}">{{ migration.status }}</span></td>
+        <td>{{ migration.verified_count + migration.failed_count + migration.skipped_count }} / {{ migration.total_count }}</td>
+        <td>{{ migration.to_destination }}</td>
+        <td><a href="{{ url_for('tm.storage_migration_detail', migration_id=migration.id) }}">Open report</a></td>
+      </tr>
+      {% else %}<tr><td colspan="5" class="muted">No storage migrations have been started.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

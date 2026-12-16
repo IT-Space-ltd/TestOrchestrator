@@ -168,6 +168,55 @@ def section_counts() -> dict:
     return {name: model.query.count() for name, model in _config_models()}
 
 
+def tm_storage_manifest() -> dict:
+    """Non-secret TM storage-destination configuration recorded in backups
+    (STO-10). Credential values never appear — only the existing reference
+    name — and external object storage carries an explicit operator warning."""
+    tm_storage = {"configured": False}
+    try:
+        from .execution import ArtifactStore
+        from .tm.storage_svc import LOCAL_DESTINATION, configured_destination
+        ids = {
+            "attachments": configured_destination("attachment"),
+            "documents": configured_destination("document"),
+        }
+        destinations = []
+        external = False
+        for destination_id in sorted(set(ids.values())):
+            if destination_id == LOCAL_DESTINATION:
+                destinations.append({"id": destination_id, "kind": "local",
+                                      "location": "product data directory"})
+                continue
+            store = db.session.get(ArtifactStore, destination_id)
+            if store is None:
+                destinations.append({"id": destination_id, "kind": "missing",
+                                      "location": "missing"})
+                continue
+            external = external or store.kind in ("s3", "gcs", "azure")
+            cfg = dict(store.config())
+            cfg.pop("credential", None)
+            cfg.pop("secret", None)
+            destinations.append({
+                "id": store.id, "name": store.name, "kind": store.kind,
+                "config": cfg,
+                "credential_ref": store.credential_ref,
+                "retired": bool(store.retired),
+            })
+        tm_storage = {
+            "configured": True,
+            "destinations": destinations,
+            "selected": ids,
+            "warning": ("Test Management files in external object storage "
+                        "are not part of this archive; bucket versioning or "
+                        "replication is the administrator's responsibility."
+                        if external else ""),
+        }
+    except Exception as exc:
+        tm_storage = {"configured": False,
+                      "warning": f"TM storage configuration unreadable: {exc}"}
+    return tm_storage
+
+
 def _payload(app) -> dict:
     """Consistent snapshot: all config rows read inside ONE transaction,
     so a concurrent edit cannot produce a half-saved file."""
@@ -188,6 +237,7 @@ def _payload(app) -> dict:
         raw = key_path.read_bytes()
         files[SECRET_KEY] = base64.b64encode(raw).decode()
         manifest_files[SECRET_KEY] = hashlib.sha256(raw).hexdigest()
+    tm_storage = tm_storage_manifest()
     return {
         "manifest": {
             "format_version": FORMAT_VERSION,
@@ -197,6 +247,7 @@ def _payload(app) -> dict:
             "created_utc": datetime.now(timezone.utc).isoformat(),
             "sections": manifest_sections,
             "files": manifest_files,
+            "tm_storage": tm_storage,
             "excluded": [{"items": i, "reason": r} for i, r in EXCLUDED],
         },
         "sections": sections,

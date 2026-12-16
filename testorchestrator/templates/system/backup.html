@@ -19,6 +19,16 @@
    normally.</p>
 {% endif %}
 
+{% if tm_storage.warning %}
+<section class="card warning">
+  <h2>External Test Management storage</h2>
+  <p class="error"><strong>Backup scope warning:</strong> {{ tm_storage.warning }}</p>
+  <p class="muted">The archive records the destination configuration and
+  credential reference names, but object bytes in S3-compatible/external
+  storage require bucket versioning or replication managed by the administrator.</p>
+</section>
+{% endif %}
+
 <section class="card">
   <h2>Last backup</h2>
   {% if last %}

@@ -155,8 +155,20 @@ def prune_orphans(dry_run: bool = True) -> dict:
                 continue                    # re-guard at delete time
             shutil.rmtree(d)
             removed.append(str(d))
+    tm_storage = {"available": False}
+    try:
+        from .tm.storage_svc import (retry_downloaded_document_cleanup,
+                                     tm_storage_integrity_report)
+        tm_storage = tm_storage_integrity_report()
+        tm_storage["available"] = True
+        tm_storage["downloaded_document_cleanup"] = (
+            {"skipped": "dry-run"} if dry_run else
+            retry_downloaded_document_cleanup())
+    except Exception as exc:
+        tm_storage = {"available": False, "error": str(exc)[:500]}
     return {
         "dry_run": dry_run,
         "orphans": [str(d) for d in orphans],
         "removed": removed,
+        "tm_storage": tm_storage,
     }

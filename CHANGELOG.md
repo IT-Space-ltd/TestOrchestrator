@@ -3,6 +3,109 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Test Management attachment/generated-document storage destinations:
+  existing local/mounted/S3-compatible backends, resumable checksum-verified
+  migration, outage-safe deletion and health/backup visibility (delta D19,
+  STO-01..13).** The additive `n6o7p8q9r0s1` migration records the storage
+  destination on every attachment and retained generated document, tracks
+  one-shot generated-file deletion, and adds durable storage migration,
+  migration-item and byte-deletion tables. Existing rows receive the
+  additive `local` server default, preserving the previous product-data
+  directory location without rewriting files. TM still stores only metadata
+  in its own schema; file bytes now go through the existing Test
+  Orchestrator artifact-store backends, configuration rows, credential
+  references and connection-test evidence rather than a parallel TM storage
+  engine. Credential values are never copied into TM settings, logs or the
+  backup manifest.
+
+  Administrators get a Test Management storage-settings page with separate
+  system-wide attachment and generated-document destinations. The default
+  remains local product data; generated documents default to the attachment
+  destination. Only existing, non-retired destinations that have passed
+  their connection test are selectable, while every file row stores the
+  destination that actually holds its bytes so changing the setting affects
+  new files only and historical downloads remain routed to the old
+  destination. Uploads, generated reports, copied automation evidence and
+  copied project attachments write only to the configured destination —
+  there is no silent local fallback. Storage keys are server-generated,
+  project-grouped and filename-independent (`project/tm/object` before any
+  destination prefix); downloads continue through the existing permission
+  checks and never use public or pre-signed URLs. Upload validation and
+  size/type policy still run before writing, and request-path backend I/O
+  is bounded by the shared storage timeout pool.
+
+  Storage outages now have explicit semantics: uploads and generation fail
+  with a retry hint, downloads/thumbnails return a clear temporary-
+  unavailability response, missing objects remain ordinary 404s, and
+  unreachable stores are operationally logged and surfaced in System →
+  Health instead of being misread as absent files. Copying between projects
+  creates independent objects at the currently configured destination. It
+  uses server-side copies where the backend supports them and bounded
+  temporary-file streaming otherwise; either path verifies size/checksum,
+  rollback compensation deletes through the correct destination, and
+  unavailable source files are dropped into the copy report rather than
+  silently shared or misrepresented. Result-intake key-artifact copying uses
+  the same validated/checksummed attachment path.
+
+  The optional migration job is queued and executed by the existing worker
+  in bounded batches without starving execution dispatch. It can move
+  attachments and, at administrator choice, retained generated documents;
+  every item is copied, read back and checksum/size-verified before its
+  metadata destination is switched. Old-copy removal happens only when the
+  administrator selected remove-after-verification and only after that
+  commit. Interrupted jobs resume from durable per-item state, explicit
+  resume retries failed/skipped files without recopying verified files,
+  cancellation stops at file boundaries, and the detail page exposes
+  progress, per-item source/target keys, checksums, errors and final JSON
+  counts. Direct attachment deletion, specification/project deletion and
+  one-shot generated-document cleanup use durable retryable byte-deletion
+  state or cleanup passes; failures stay visible in operational logs and
+  health instead of being ignored. Readiness/maintenance now reports both
+  records missing files and unmatched TM-shaped file candidates, while
+  deliberately retained migration sources and queued deletions are explained
+  rather than false-positive orphans; unmatched keys on shared object stores
+  are never auto-deleted.
+
+  Backup/restore pages and the encrypted backup manifest record non-secret
+  destination configuration and credential reference names. When an
+  external object-store destination is configured, the UI and manifest warn
+  clearly that object bytes are outside the archive and bucket versioning or
+  replication remains the administrator's responsibility. The backup
+  container remains the existing bounded settings format: it records the
+  configuration but does not embed attachment/document object bytes for any
+  destination, so local/mounted byte protection remains the responsibility
+  of instance or mounted-storage backup rather than the settings archive.
+  Switching either module off leaves stored objects untouched; the worker
+  does not process TM migration/deletion work while the TM module is
+  disabled.
+
+  External verification on 2026-12-16 passed before a finalize-only
+  module-visibility correction: Python compilation passed for the changed
+  migration, storage backends/services/jobs/routes, attachment, document,
+  copy, intake,
+  dispatcher, evidence, backup and focused test modules; every Test
+  Management template parsed as Jinja; the additive migration chain applied
+  cleanly on a fresh database; and the memory-capped TM regression core
+  passed 266 tests in 186.42 seconds (285 warnings only), including the 11
+  focused storage-destination tests. Earlier sequential implementation
+  checks also passed `tests/test_tm_storage_destinations.py` (11),
+  `tests/test_tm_attachments.py` (8), `tests/test_tm_copy_engine.py` (10),
+  `tests/test_tm_documents.py` (8), `tests/test_tm_result_intake.py` (12),
+  and `tests/test_tm_projects.py` (11). Caveats: S3-compatible behavior is
+  covered with the focused in-process fake client rather than a live bucket
+  or mounted-share outage; migration progress uses the existing worker
+  sweep rather than a separate daemon; execution-evidence retention remains
+  an operator-invoked Test Management pruning pass rather than being merged
+  into the per-Orchestrator-project retention sweep; evidence-retention
+  deletion failures remain eligible for the next operator-invoked pruning
+  pass; and the settings backup does not embed object bytes as described
+  above. The finalize-only correction hid and server-side gated the TM
+  storage settings/health surfaces while the TM module is off (OFF-01 /
+  INF-18); after it, py_compile passed for `system/routes.py` and
+  `tests/test_modules.py`, and `tests/test_modules.py` passed 14 tests in
+  7.84 seconds with the settings and health pages rendered in both module
+  states.
+
 - **Test Management ↔ Test Orchestrator Link Bridge phase 2: automated
   result intake, precedence resolution, evidence provenance, REP-12
   automation coverage and REP-13 release readiness (main spec §8.5/§8.6,

@@ -440,10 +440,11 @@ def _copy_key_artifacts(plan, tm_execution, execution: Execution,
         stream = None
         try:
             stream = _open_artifact_stream(execution, artifact)
-            content_type, size, checksum, relative = store_upload(
+            content_type, size, checksum, relative, destination = store_upload(
                 stream, filename, plan.project_id, row.id)
             if artifact.sha256 and checksum != artifact.sha256:
                 row.storage_path = relative
+                row.storage_destination = destination
                 delete_stored_file(row)
                 raise AttachmentValidationError(
                     "artifact checksum mismatch; copy refused")
@@ -451,6 +452,7 @@ def _copy_key_artifacts(plan, tm_execution, execution: Execution,
             row.size_bytes = size
             row.checksum_sha256 = checksum
             row.storage_path = relative
+            row.storage_destination = destination
             db.session.add(row)
             db.session.flush()
             copied.append({

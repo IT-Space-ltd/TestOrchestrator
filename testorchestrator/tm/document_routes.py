@@ -16,6 +16,7 @@ from .document_jobs import (deliver_document, read_generated_document,
                             remove_generated_file, safe_document_response,
                             validate_format)
 from .document_models import TMGeneratedDocument
+from .storage_svc import TMStorageError, record_storage_failure
 from .models import TMPlan, plan_visible_to, tm_set_setting, tm_setting, utcnow
 from .routes import _get_project_or_404
 
@@ -133,16 +134,26 @@ def generated_document_download(project_id, document_id):
         abort(404)
     try:
         data = read_generated_document(document)
+    except TMStorageError as exc:
+        record_storage_failure(
+            "download", document.storage_destination, "document", exc)
+        abort(503, description="Generated-document storage is temporarily unavailable; retry when the configured destination recovers.")
     except (OSError, ValueError):
         abort(404)
     document.downloaded_at = utcnow()
     if not document.keep_file:
         document.status = "downloaded"
+        if remove_generated_file(document):
+            # The byte object is gone, while key/checksum metadata stays
+            # available for audit and diagnostics. file_deleted is the
+            # explicit tombstone used by migration and integrity checks.
+            document.file_deleted = True
+        else:
+            document.error = ("downloaded; byte removal failed and will be "
+                              "retried by storage cleanup")
     db.session.commit()
     record_audit(current_user.username, "tm.document.downloaded",
                  f"{project.code}: {document.title} [{document.format}]")
-    response = safe_document_response(data, document.filename or "document",
-                                      document.content_type or "application/octet-stream")
-    if not document.keep_file:
-        remove_generated_file(document)
-    return response
+    return safe_document_response(
+        data, document.filename or "document",
+        document.content_type or "application/octet-stream")
