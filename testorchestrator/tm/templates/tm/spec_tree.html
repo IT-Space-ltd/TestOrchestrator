@@ -95,6 +95,14 @@
     <select id="keyword" name="keyword"><option value="">any</option>
       {% for kw in keywords %}<option value="{{ kw.id }}"{% if args.get('keyword') == kw.id %} selected{% endif %}>{{ kw.name }}</option>{% endfor %}
     </select></div>
+  {% if project.opt_custom_fields and case_fields %}
+  <div class="field"><label for="cf_field">Custom field</label>
+    <select id="cf_field" name="cf_field"><option value="">any case field</option>
+      {% for field in case_fields %}<option value="{{ field.id }}"{% if args.get('cf_field') == field.id %} selected{% endif %}>{{ field.label }}</option>{% endfor %}
+    </select></div>
+  <div class="field"><label for="cf_value">Custom field value</label>
+    <input type="text" id="cf_value" name="cf_value" value="{{ args.get('cf_value', '') }}" maxlength="512"></div>
+  {% endif %}
   <div class="form-actions"><button type="submit" class="button secondary">Filter</button>
     <a class="button secondary" href="{{ url_for('tm.spec_tree', project_id=project.id) }}">Reset</a></div>
 </form>

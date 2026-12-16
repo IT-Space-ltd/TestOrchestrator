@@ -266,7 +266,14 @@ def spec_tree(project_id):
         tagged = {r.case_id for r in
                   TMCaseKeyword.query.filter_by(keyword_id=kw_f).all()}
         filtered = [c for c in filtered if c.id in tagged]
-    filtering = bool(q or status_f or type_f or importance_f or kw_f)
+    cf_field = (request.args.get("cf_field") or "").strip()
+    cf_value = (request.args.get("cf_value") or "").strip()
+    if cf_value:
+        from .cf_routes import filter_cases_by_custom_field
+        filtered = filter_cases_by_custom_field(
+            filtered, project, cf_field, cf_value)
+    filtering = bool(q or status_f or type_f or importance_f or kw_f
+                     or cf_value)
     visible = filtered if filtering else all_cases
     by_suite: dict = {}
     root_cases_out = []
@@ -296,7 +303,8 @@ def spec_tree(project_id):
         elif root_cases_out:
             selected_case = root_cases_out[0]
 
-    filter_keys = ("q", "status", "execution_type", "importance", "keyword")
+    filter_keys = ("q", "status", "execution_type", "importance", "keyword",
+                   "cf_field", "cf_value")
 
     def selection_url(suite_id=None, case_id=None):
         params = {key: request.args.get(key) for key in filter_keys
@@ -309,6 +317,9 @@ def spec_tree(project_id):
         return url_for("tm.spec_tree", project_id=project.id) + \
             (f"?{query}" if query else "")
 
+    from .cf_routes import fields_for
+    case_fields = fields_for(project.id, "case") \
+        if project.opt_custom_fields else []
     from .attachment_routes import attachment_map
     suite_attachment_map = attachment_map(
         current_user, project, "suite",
@@ -335,6 +346,7 @@ def spec_tree(project_id):
                          for case in all_cases},
         keywords=TMKeyword.query.filter_by(project_id=project.id)
         .order_by(TMKeyword.name).all(),
+        case_fields=case_fields,
         args=request.args)
 
 

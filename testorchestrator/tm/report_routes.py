@@ -16,7 +16,7 @@ from .document_builders import build_report_content
 from .document_exports import OUTPUT_FORMATS, document_branding
 from .document_jobs import deliver_document, validate_format
 from .exec_models import (TMExecution, TMResultOrigin, effective_execution)
-from .models import (TMBuild, TMCaseKeyword, TMCustomFieldValue,
+from .models import (TMBuild, TMCaseKeyword,
                      TMInventoryItem, TMKeyword, TMPlan, TMPlanEntry,
                      TMProject, TMReportFilter, TMSuite, TMTestCase,
                      priority_of)
@@ -295,7 +295,8 @@ def _query_metrics_report(project, plan, entries, build_id, args):
     """REP-34: composable filter criteria plus counts and a result list.
     Filtering is deliberately server-side and uses the same latest-result
     rule as every other metrics report."""
-    from .cf_routes import fields_for
+    from .cf_routes import (case_custom_value_map,
+                            custom_field_value_matches, fields_for)
 
     case_ids = [row["case"].id for row in entries if row["case"] is not None]
     keyword_map = _keyword_map(case_ids)
@@ -326,13 +327,19 @@ def _query_metrics_report(project, plan, entries, build_id, args):
     case_fields = fields_for(project.id, "case") \
         if project.opt_custom_fields else []
     case_field_map = {field.id: field for field in case_fields}
-    cf_field = case_field_map.get(cf_field_id)
-    cf_invalid = bool(cf_field_id) and cf_field is None
-    cf_values = {}
-    if cf_field is not None:
-        cf_values = {value.object_id: value.value for value in
-                     TMCustomFieldValue.query.filter_by(
-                         field_id=cf_field.id, object_type="case").all()}
+    cf_fields = []
+    cf_invalid = False
+    if cf_value_filter:
+        if cf_field_id:
+            cf_field = case_field_map.get(cf_field_id)
+            cf_invalid = cf_field is None
+            cf_fields = [cf_field] if cf_field is not None else []
+        else:
+            # REP-34/CF-07: a value without a field selection may match any
+            # enabled case custom field, mirroring tree and search behavior.
+            cf_fields = list(case_fields)
+    cf_values = case_custom_value_map(
+        case_ids, [field.id for field in cf_fields]) if cf_fields else {}
 
     rows = []
     counts = _empty_counts()
@@ -358,14 +365,14 @@ def _query_metrics_report(project, plan, entries, build_id, args):
         priority_label = f"{prio[1]} ({prio[0]})" if prio else "—"
         if priority_filter and priority_class != priority_filter:
             continue
-        if cf_field is not None and cf_value_filter:
-            actual = cf_values.get(case.id, "")
-            if cf_field.type == "multiselect":
-                parts = [part.strip() for part in actual.split(",")]
-                match = cf_value_filter in parts
-            else:
-                match = actual == cf_value_filter
-            if not match:
+        if cf_value_filter:
+            if cf_invalid or not cf_fields:
+                continue
+            values = cf_values.get(case.id, {})
+            if not any(custom_field_value_matches(
+                    field, values.get(field.id, field.default_value or ""),
+                    cf_value_filter)
+                    for field in cf_fields):
                 continue
 
         suite = suites_by_id.get(case.suite_id)

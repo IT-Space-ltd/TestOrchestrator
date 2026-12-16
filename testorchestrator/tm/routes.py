@@ -23,8 +23,8 @@ from .models import (TMBuild, TMBuildState, TMPlan, TMProject, TMProjectMember,
                      TMProjectStatus,
                      TMRequirement, TMRequirementSpecification,
                      TMRequirementSpecificationStatus,
-                     TMRequirementSpecificationType, TMTestCase, TMVisibility,
-                     plan_visible_to)
+                     TMRequirementSpecificationType, TMSearchFilter, TMTestCase,
+                     TMVisibility, plan_visible_to)
 from .permissions import can, can_view_project, membership_role_choices
 
 
@@ -661,6 +661,8 @@ def project_delete(project_id):
     from .issue_models import TMIssueLink
     from .storage_jobs import retire_attachment_files, retire_document_file
     TMIssueLink.query.filter_by(project_id=project.id).delete(
+        synchronize_session=False)
+    TMSearchFilter.query.filter_by(project_id=project.id).delete(
         synchronize_session=False)
     retire_attachment_files(TMAttachment.query.filter_by(
         project_id=project.id, file_state="stored").all(),

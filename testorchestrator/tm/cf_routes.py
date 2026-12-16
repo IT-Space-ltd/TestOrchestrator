@@ -34,6 +34,70 @@ def values_for(object_type, object_id):
                 object_type=object_type, object_id=object_id).all()}
 
 
+def custom_field_value_matches(field, actual, wanted):
+    """CF-07 exact-value predicate, with multiselect values compared as
+    discrete comma-separated items rather than fragile substrings."""
+    if wanted is None or wanted == "":
+        return True
+    actual = actual or ""
+    if field is not None and field.type == "multiselect":
+        return wanted in [part.strip() for part in actual.split(",")]
+    return actual == wanted
+
+
+def case_custom_value_map(case_ids, field_ids=None):
+    """Bulk-load custom field values for cases as
+    ``{case_id: {field_id: value}}`` without per-case queries."""
+    case_ids = list(dict.fromkeys(case_ids))
+    if not case_ids:
+        return {}
+    query = TMCustomFieldValue.query.filter(
+        TMCustomFieldValue.object_type == "case",
+        TMCustomFieldValue.object_id.in_(case_ids))
+    if field_ids is not None:
+        field_ids = list(dict.fromkeys(field_ids))
+        if not field_ids:
+            return {}
+        query = query.filter(TMCustomFieldValue.field_id.in_(field_ids))
+    out = {}
+    for row in query.all():
+        out.setdefault(row.object_id, {})[row.field_id] = row.value
+    return out
+
+
+def filter_cases_by_custom_field(cases, project, field_id, wanted):
+    """CF-07: filter case rows by a custom field value.
+
+    ``wanted`` activates the criterion. Choosing no field means any enabled
+    case field may match; choosing one constrains the match to that field.
+    Hidden/disabled feature data is never used as a filtering oracle: when
+    the project option is off or the selected field is not enabled, no case
+    matches an active custom-field criterion.
+    """
+    cases = list(cases)
+    wanted = (wanted or "").strip()
+    if not wanted:
+        return cases
+    if not getattr(project, "opt_custom_fields", False):
+        return []
+    fields = fields_for(project.id, "case")
+    if field_id:
+        fields = [field for field in fields if field.id == field_id]
+    if not fields:
+        return []
+    value_map = case_custom_value_map(
+        [case.id for case in cases], [field.id for field in fields])
+    out = []
+    for case in cases:
+        values = value_map.get(case.id, {})
+        if any(custom_field_value_matches(
+                field, values.get(field.id, field.default_value or ""),
+                wanted)
+               for field in fields):
+            out.append(case)
+    return out
+
+
 def validate_value(f, raw):
     """CF-01/02 (delta): full validation of one value; returns an error
     string or None. Enforced in forms, import and the API alike."""

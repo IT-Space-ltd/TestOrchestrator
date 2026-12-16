@@ -498,6 +498,51 @@ def _cases_in_suite(suite_id, acc):
         _cases_in_suite(sub.id, acc)
 
 
+PLAN_ENTRY_FILTER_KEYS = ("q", "status", "importance", "keyword",
+                          "cf_field", "cf_value")
+
+
+def _plan_entry_filters(values):
+    return {key: (values.get(key) or "").strip()
+            for key in PLAN_ENTRY_FILTER_KEYS}
+
+
+def _filtered_plan_entry_cases(project, plan, filters):
+    """Candidate rows for PLAN-02 after all plan-building filters.
+
+    The same predicate backs the visible selection list and suite bulk-adds,
+    so a filtered suite selection cannot silently pull in cases hidden by
+    keyword/status/importance/custom-field criteria."""
+    q = filters.get("q", "").lower()
+    status_f = filters.get("status", "")
+    importance_f = filters.get("importance", "")
+    kw_f = filters.get("keyword", "")
+    cases = TMTestCase.query.filter_by(project_id=project.id).all()
+    if filters.get("cf_value"):
+        from .cf_routes import filter_cases_by_custom_field
+        cases = filter_cases_by_custom_field(
+            cases, project, filters.get("cf_field", ""),
+            filters.get("cf_value", ""))
+    already = {e.case_id for e in plan.entries if not e.detached}
+    rows = []
+    for case in cases:
+        if case.id in already:
+            continue
+        version = case.version_row()
+        if q and q not in case.identifier.lower() \
+                and (version is None or q not in version.title.lower()):
+            continue
+        if status_f and case.status.value != status_f:
+            continue
+        if importance_f and case.importance.value != importance_f:
+            continue
+        if kw_f and not TMCaseKeyword.query.filter_by(
+                keyword_id=kw_f, case_id=case.id).first():
+            continue
+        rows.append({"case": case, "version": version})
+    return rows
+
+
 @tm_bp.route("/projects/<project_id>/plans/<plan_id>/entries/add",
              methods=["GET", "POST"])
 @login_required
@@ -511,13 +556,20 @@ def plan_entries_add(project_id, plan_id):
         abort(403)
     if request.method == "POST":
         chosen = []
+        filters = _plan_entry_filters(request.form)
+        filtered_ids = {row["case"].id for row in
+                        _filtered_plan_entry_cases(project, plan, filters)}
         for suite_id in request.form.getlist("suite_ids"):
-            if db.session.get(TMSuite, suite_id) and \
-                    db.session.get(TMSuite, suite_id).project_id == project.id:
-                _cases_in_suite(suite_id, chosen)
+            suite = db.session.get(TMSuite, suite_id)
+            if suite is not None and suite.project_id == project.id:
+                suite_cases = []
+                _cases_in_suite(suite_id, suite_cases)
+                chosen.extend(case for case in suite_cases
+                              if case.id in filtered_ids)
         for case_id in request.form.getlist("case_ids"):
             c = db.session.get(TMTestCase, case_id)
-            if c is not None and c.project_id == project.id:
+            if c is not None and c.project_id == project.id \
+                and c.id in filtered_ids:
                 chosen.append(c)
         seen, added = set(), 0
         have = {e.case_id for e in plan.entries if not e.detached}
@@ -554,34 +606,18 @@ def plan_entries_add(project_id, plan_id):
         return redirect(url_for("tm.plan_detail", project_id=project.id,
                                 plan_id=plan.id))
     # selection view with filters
-    q = (request.args.get("q") or "").strip().lower()
-    status_f = (request.args.get("status") or "").strip()
-    importance_f = (request.args.get("importance") or "").strip()
-    kw_f = (request.args.get("keyword") or "").strip()
-    cases = TMTestCase.query.filter_by(project_id=project.id).all()
-    already = {e.case_id for e in plan.entries if not e.detached}
-    rows = []
-    for c in cases:
-        if c.id in already:
-            continue
-        v = c.version_row()
-        if q and q not in c.identifier.lower() \
-                and (v is None or q not in v.title.lower()):
-            continue
-        if status_f and c.status.value != status_f:
-            continue
-        if importance_f and c.importance.value != importance_f:
-            continue
-        if kw_f and not TMCaseKeyword.query.filter_by(
-                keyword_id=kw_f, case_id=c.id).first():
-            continue
-        rows.append({"case": c, "version": v})
+    filters = _plan_entry_filters(request.args)
+    rows = _filtered_plan_entry_cases(project, plan, filters)
     suites = TMSuite.query.filter_by(project_id=project.id).all()
     keywords = TMKeyword.query.filter_by(project_id=project.id) \
         .order_by(TMKeyword.name).all()
+    from .cf_routes import fields_for
+    case_fields = fields_for(project.id, "case") \
+        if project.opt_custom_fields else []
     return render_template("tm/plan_entries_add.html", project=project,
                            plan=plan, rows=rows, suites=suites,
-                           keywords=keywords, args=request.args)
+                           keywords=keywords, case_fields=case_fields,
+                           args=request.args)
 
 
 @tm_bp.route("/projects/<project_id>/plans/<plan_id>/entries/<entry_id>/urgency",

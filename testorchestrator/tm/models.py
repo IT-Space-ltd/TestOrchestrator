@@ -948,6 +948,40 @@ class TMCustomFieldValue(db.Model):
     )
 
 
+class TMSearchFilter(db.Model):
+    """SRC-03: a saved advanced case-search filter.
+
+    Personal rows are visible only to their owner. Shared rows are anchored
+    to one project and visible to users who pass that project's sight gate;
+    loading a filter never widens result visibility because the criteria are
+    re-evaluated against the current user's accessible projects each time.
+    """
+
+    __tablename__ = "tm_search_filters"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    name = db.Column(db.String(128), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"),
+                        nullable=False, index=True)
+    created_by = db.Column(db.String(64), nullable=False, default="")
+    project_id = db.Column(db.String(32), db.ForeignKey("tm_projects.id"),
+                           nullable=True, index=True)
+    shared = db.Column(db.Boolean, nullable=False, default=False)
+    criteria_json = db.Column(db.Text, nullable=False, default="{}")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=utcnow)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=utcnow, onupdate=utcnow)
+
+    def criteria(self):
+        import json as _json
+        try:
+            value = _json.loads(self.criteria_json or "{}")
+        except (ValueError, TypeError):
+            return {}
+        return value if isinstance(value, dict) else {}
+
+
 class TMReportFilter(db.Model):
     """REP-22/REP-34: a named, project-scoped report filter preset.
 

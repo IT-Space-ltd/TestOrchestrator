@@ -3,6 +3,55 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Test Management advanced case-search completion and CF-07 custom-field
+  filtering (delta SRC-03/CF-07).** The global case search now exposes and
+  combines the complete Delta criterion set: identifier substring, exact
+  current-version number, text in title/summary/preconditions/postconditions/
+  steps, comma-separated keywords with strict any/all semantics, requirement
+  identifier, status, importance, execution type, owner, custom-field value
+  and origin reference. Origin matching covers the copied project code,
+  copied identifier/version, copy date and copying user, while the quick
+  search continues to span identifiers, content and origin provenance. All
+  criteria are whitelisted, size-limited and AND-combined, results remain
+  restricted to currently visible projects, and saved filter payloads store
+  criteria only so loading them re-evaluates current permissions and data.
+  A new additive `u4v5w6x7y8z9` migration introduces personal and
+  project-shared saved search filters with ownership, project anchoring,
+  audit events, safe malformed-JSON handling, project-deletion cleanup and
+  read-only-project protection; shared filters are visible only through the
+  anchored project's visibility gate and can be deleted by their owner or a
+  project editor.
+
+  CF-07 filtering now uses one shared exact-value predicate in search, the
+  specification tree, plan-entry building and REP-34 query metrics. Values
+  can be constrained to one enabled case field or matched across any enabled
+  case field; multiselect values compare discrete comma-separated items
+  rather than substrings, and effective default values are honoured when no
+  explicit value row exists. Disabled project options, retired/unenabled
+  fields and invalid field selections match nothing rather than exposing
+  hidden values as a filtering oracle. The specification tree preserves the
+  custom-field filter in deep links and selections. Plan-entry building uses
+  the same filtered candidate set for the visible list, direct case
+  submissions and recursive suite bulk-adds, preventing filtered-out cases
+  from entering a plan through a selected suite or crafted form values.
+  REP-34 saved report filter sets can store and reload the custom-field
+  criteria through the existing preset mechanism.
+
+  Implementation-phase checks passed under the memory cap: the focused
+  `tests/test_tm_search_criteria.py` file passes 8 tests covering every
+  saved criterion, custom-field search/tree/plan/report behavior, shared
+  filter visibility, multiselect discreteness, effective defaults and the
+  disabled-option oracle guard; `tests/test_tm_plans.py` passes 7 tests,
+  `tests/test_tm_reports.py` passes 5 tests, `tests/test_tm_keywords.py`
+  passes 7 tests, template lint passes 3 tests, and all changed Python
+  files compile. External finalize verification also passed under the
+  memory cap: changed-Python compilation, TM Jinja template parsing, the
+  fresh-database Alembic migration chain and the TM/module/workspace
+  regression core pass with 306 tests in 230.39 seconds (349 warnings only,
+  pre-existing deprecations/collection notices). Search criteria combine
+  conjunctively; the keyword any/all selector applies within the keyword
+  criterion rather than exposing a nested boolean-expression builder.
+
 - **Test Management two-pane specification tree, project dashboard and
   copy-wizard composition (delta D20 phase 3, UIX-09/12/17/19/20,
   PRJ-10, MIL-06).** The specification screen now uses the wide two-pane
