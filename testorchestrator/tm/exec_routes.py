@@ -20,7 +20,7 @@ from .exec_models import (TMExecution, TMExecutionStep, TMResultOrigin,
 from .models import (TMBuild, TMBuildState, TMCaseKeyword, TMInventoryItem,
                      TMKeyword, TMPlanEntry, TMSuite, TMTestCase,
                      TMTestCaseVersion)
-from .permissions import can, role_in_project
+from .permissions import can, can_in_plan, role_in_project
 from .plan_routes import _get_plan_or_404, plan_progress  # noqa: F401
 from .routes import _get_project_or_404
 
@@ -445,6 +445,20 @@ def execute_view(project_id, plan_id):
         current_user, project, "execution", execution_ids)
     execution_step_attachment_map = attachment_map(
         current_user, project, "execution_step", execution_step_ids)
+    issue_link_map = {}
+    can_link_issues = False
+    if project.opt_issue_tracker:
+        from .issue_models import (TMIssueLink,
+                                   active_connection_for_project)
+        if execution_ids:
+            for link in TMIssueLink.query.filter(
+                    TMIssueLink.execution_id.in_(execution_ids)).order_by(
+                    TMIssueLink.created_at.desc(), TMIssueLink.id.desc()).all():
+                issue_link_map.setdefault(link.execution_id, []).append(link)
+        can_link_issues = active_connection_for_project(project) is not None \
+            and can_in_plan(current_user, project, plan, "issues.link") \
+            and not project.is_readonly
+    current_return_to = request.full_path if request.query_string else request.path
     from .assign_routes import _assignable_users
     assignable = list(_assignable_users(project))
     seen_assignees = {user.id for user in assignable}
@@ -459,6 +473,9 @@ def execute_view(project_id, plan_id):
         cf_exec=cf_exec, inventory_items=inventory_items,
         execution_attachment_map=execution_attachment_map,
         execution_step_attachment_map=execution_step_attachment_map,
+        issue_link_map=issue_link_map,
+        can_link_issues=can_link_issues,
+        current_return_to=current_return_to,
         assignable=assignable,
         can_assign=project.opt_assignments
         and can(current_user, project, "assignments.manage")

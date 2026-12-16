@@ -36,6 +36,16 @@
     </select>
   </div>
   <div class="field">
+    <label for="issue_tracker_connection_id">Issue tracker connection</label>
+    <select id="issue_tracker_connection_id" name="issue_tracker_connection_id">
+      <option value="">None</option>
+      {% for connection in issue_connections %}
+      <option value="{{ connection.id }}"{% if project and project.issue_tracker_connection_id == connection.id %} selected{% endif %}>{{ connection.name }} — {{ connection.type_label }}{% if not connection.active %} (inactive){% endif %}</option>
+      {% endfor %}
+    </select>
+    <small class="muted">Optional; used only when the project option “Issue tracker” is on. Administrators configure connections under Test Management administration.</small>
+  </div>
+  <div class="field">
     <label for="start_date">Start date</label>
     <input type="date" id="start_date" name="start_date"
            value="{{ project.start_date.isoformat() if project and project.start_date else '' }}">

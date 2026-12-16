@@ -90,6 +90,12 @@ class TMProject(db.Model):
     opt_assignments = db.Column(db.Boolean, nullable=False, default=True)
     opt_issue_tracker = db.Column(db.Boolean, nullable=False, default=True)
     opt_inventory = db.Column(db.Boolean, nullable=False, default=True)
+    # ISS-02: at most one administrator-configured tracker connection per
+    # project. Nullable because the integration and the project option are
+    # both optional; the connection row owns the adapter configuration.
+    issue_tracker_connection_id = db.Column(
+        db.String(32), db.ForeignKey("tm_issue_tracker_connections.id"),
+        nullable=True, index=True)
     # ACC-32: when on, Testers see only plan entries assigned to them
     opt_tester_assigned_only = db.Column(db.Boolean, nullable=False,
                                          default=False)

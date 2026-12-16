@@ -30,6 +30,7 @@ from .api_models import TMAPIToken, TOKEN_PREFIX
 from .api_token_routes import api_enabled, api_rate_limit_per_minute
 from .exec_models import (TMExecution, TMExecutionStep, TMResultOrigin,
                           TMResultStatus, executions_for, within_grace)
+from .issue_models import TMIssueLink
 from .copy_models import TMCopyRun
 from .copy_engine import (CopyExecutionError, build_spec_copy_plan,
                           execute_spec_copy)
@@ -2004,6 +2005,8 @@ def api_execution_delete(execution_id):
                        "closed and archived projects are read-only")
     if not can_in_plan(current_api_user(), project, plan, "results.delete"):
         raise APIError(403, "permission", "only administrators can delete results")
+    TMIssueLink.query.filter_by(execution_id=row.id).delete(
+        synchronize_session=False)
     for step in list(row.step_results):
         db.session.delete(step)
     db.session.delete(row)
@@ -2035,6 +2038,14 @@ def json_safe(value, depth=0):
                 for key, item in value.items()}
     if isinstance(value, (list, tuple, set)):
         return [json_safe(item, depth + 1) for item in value]
+    if isinstance(value, TMIssueLink):
+        return {
+            "id": value.id, "connection_id": value.connection_id,
+            "execution_id": value.execution_id, "case_id": value.case_id,
+            "external_id": value.external_id, "summary": value.summary,
+            "status": value.status, "url": value.url,
+            "sync_state": value.sync_state,
+        }
     compact = {}
     for attr in ("id", "identifier", "name", "title", "username", "code",
                  "status", "state", "type", "version"):

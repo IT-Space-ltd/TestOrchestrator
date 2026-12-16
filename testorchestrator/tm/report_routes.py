@@ -42,15 +42,18 @@ REPORTS = {
     "metrics_build": "REP-33 Metrics by build",
     "query_metrics": "REP-34 Query metrics",
     "full_test": "REP-35 Full test report",
+    "issues_per_case": "REP-37 Issues per case",
     "milestones": "REP-38 Milestone goals",
     "time_summary": "REP-39 Time summary (estimated vs actual)",
 }
 
 
 def available_reports(project):
-    """Report menu with STA-02 applied: manual-only/module-off projects
-    expose no Link Bridge report entries at all."""
+    """Report menu with project options and STA-02 applied: hidden feature
+    areas expose no report entries at all."""
     rows = dict(REPORTS)
+    if not project.opt_issue_tracker:
+        rows.pop("issues_per_case", None)
     try:
         from .link_svc import active_project_link_for_tm, link_area_enabled
         link = active_project_link_for_tm(project.id)
@@ -203,6 +206,48 @@ def _platform_units(plan, case_id, build_id, requested_platform=None):
             "status": execution.status.value if execution else "not run",
         })
     return units
+
+
+def _plan_issue_links(plan, build_ids=None, user=None):
+    """Local issue links provenanced to executions of this plan, optionally
+    limited to the builds visible in one report computation."""
+    from .issue_models import TMIssueLink
+    if build_ids is not None and not build_ids:
+        return []
+    query = TMIssueLink.query.join(
+        TMExecution, TMIssueLink.execution_id == TMExecution.id).filter(
+        TMExecution.plan_id == plan.id)
+    if build_ids is not None:
+        query = query.filter(TMExecution.build_id.in_(build_ids))
+    rows = query.order_by(
+        TMIssueLink.created_at.desc(), TMIssueLink.id.desc()).all()
+    if user is not None:
+        from .issue_svc import issue_link_visible
+        rows = [link for link in rows if issue_link_visible(user, link)]
+    return rows
+
+
+def _issue_map_by_case(plan, enabled=True, build_ids=None, user=None):
+    if not enabled:
+        return {}
+    out = {}
+    for link in _plan_issue_links(plan, build_ids, user):
+        out.setdefault(link.case_id, []).append(link)
+    return out
+
+
+def _issue_map_by_execution(plan, enabled=True, user=None):
+    if not enabled:
+        return {}
+    out = {}
+    for link in _plan_issue_links(plan, user=user):
+        out.setdefault(link.execution_id, []).append(link)
+    return out
+
+
+def _issue_text(links):
+    from .issue_svc import issue_text
+    return issue_text(links)
 
 
 def _suite_descendant_ids(suites_by_id, root_id):
@@ -378,11 +423,15 @@ def _query_metrics_report(project, plan, entries, build_id, args):
             "headers": headers, "rows": csv_rows}
 
 
-def _full_test_report(plan, entries, builds):
+def _full_test_report(plan, entries, builds, issue_enabled=True,
+                      user=None):
     """REP-35: cases × builds matrix. Every cell is latest-only for the
     exact case/build/platform combination and carries its latest notes."""
     ordered_builds = sorted(builds, key=lambda build: (build.created_at,
                                                        build.id))
+    build_ids = [build.id for build in ordered_builds]
+    issue_map = _issue_map_by_case(plan, issue_enabled, build_ids,
+                                    user=user)
     matrix = []
     csv_rows = []
     for row in entries:
@@ -412,17 +461,23 @@ def _full_test_report(plan, entries, builds):
                 unit_labels.append(label)
             csv_cells.append("; ".join(unit_labels))
             cells.append({"build": build, "units": units})
+        case_issues = issue_map.get(case.id, [])
         matrix.append({"case": case, "version": row["version"],
                        "cells": cells, "notes": " | ".join(notes_parts),
-                       "issues": ""})
-        csv_rows.append([case.identifier,
-                         row["version"].title if row["version"] else ""]
-                        + csv_cells
-                        + [" | ".join(notes_parts), ""])
+                       "issue_links": case_issues,
+                       "issues": _issue_text(case_issues)})
+        csv_row = [case.identifier,
+                   row["version"].title if row["version"] else ""] \
+            + csv_cells + [" | ".join(notes_parts)]
+        if issue_enabled:
+            csv_row.append(_issue_text(case_issues))
+        csv_rows.append(csv_row)
     headers = ["identifier", "title"] + [build.name for build in
-                                         ordered_builds] + [
-        "notes", "linked issues"]
+                                         ordered_builds] + ["notes"]
+    if issue_enabled:
+        headers.append("linked issues")
     return {"full_rows": matrix, "full_builds": ordered_builds,
+            "issues_enabled": issue_enabled,
             "headers": headers, "rows": csv_rows}
 
 
@@ -448,6 +503,8 @@ def compute_report(project, plan, kind, args, user=None):
             abort(404)
         return release_readiness_report(project, project_link, user=user)
 
+    if user is None:
+        user = current_user
     entries = _entries_ctx(plan)
     builds = {b.id: b for b in plan.builds}
     include_inactive = args.get("include_inactive") == "1"
@@ -565,9 +622,52 @@ def compute_report(project, plan, kind, args, user=None):
         return _query_metrics_report(project, plan, entries, build_id,
                                      args)
 
+    if kind == "issues_per_case":
+        if not project.opt_issue_tracker:
+            abort(404)  # OPT-03
+        from .issue_svc import issue_display_rows
+        issue_map = _issue_map_by_case(plan, True, user=user)
+        report_rows = []
+        seen_case_ids = set()
+        for row in entries:
+            case = row["case"]
+            if case is None:
+                continue
+            seen_case_ids.add(case.id)
+            unique_links = issue_display_rows(issue_map.get(case.id, []))
+            report_rows.append({
+                "case": case, "version": row["version"],
+                "issue_links": unique_links,
+                "issue_count": len(unique_links),
+                "issues": _issue_text(unique_links),
+            })
+        for case_id, links in issue_map.items():
+            if case_id in seen_case_ids:
+                continue
+            case = db.session.get(TMTestCase, case_id)
+            if case is None or case.project_id != project.id:
+                continue
+            unique_links = issue_display_rows(links)
+            report_rows.append({
+                "case": case, "version": case.version_row(),
+                "issue_links": unique_links,
+                "issue_count": len(unique_links),
+                "issues": _issue_text(unique_links),
+            })
+        report_rows.sort(key=lambda row: row["case"].identifier)
+        return {"issue_rows": report_rows,
+                "headers": ["identifier", "title", "issue count",
+                            "linked issues"],
+                "rows": [[row["case"].identifier,
+                          row["version"].title if row["version"] else "",
+                          row["issue_count"], row["issues"]]
+                         for row in report_rows]}
+
     if kind == "full_test":
         visible_builds = list(builds.values())
-        return _full_test_report(plan, entries, visible_builds)
+        return _full_test_report(plan, entries, visible_builds,
+                                 issue_enabled=project.opt_issue_tracker,
+                                 user=user)
 
     if kind == "plan_status":
         counts = {"not run": 0, "passed": 0, "failed": 0, "blocked": 0,
@@ -604,6 +704,10 @@ def compute_report(project, plan, kind, args, user=None):
                                  "skipped")]
                          for k, v in sorted(per_suite.items())]}
     if kind in ("case_overview", "failed_blocked", "not_run"):
+        from .issue_svc import issue_display_rows
+        issue_enabled = project.opt_issue_tracker
+        execution_issue_map = _issue_map_by_execution(
+            plan, issue_enabled, user=user)
         rows = []
         for r in entries:
             e = eff(r["case"].id)
@@ -612,17 +716,26 @@ def compute_report(project, plan, kind, args, user=None):
                 continue
             if kind == "not_run" and st != "not run":
                 continue
+            links = issue_display_rows(
+                execution_issue_map.get(e.id, [])) if e is not None else []
             rows.append({
                 "case": r["case"], "version": r["version"], "status": st,
                 "notes": e.notes if e else "",
-                "executor": e.executor if e else ""})
-        return {"entries": rows,
-                "headers": ["identifier", "title", "result", "executor",
-                            "notes"],
-                "rows": [[r["case"].identifier,
-                          r["version"].title if r["version"] else "",
-                          r["status"], r["executor"], r["notes"]]
-                         for r in rows]}
+                "executor": e.executor if e else "",
+                "issue_links": links, "issues": _issue_text(links)})
+        headers = ["identifier", "title", "result", "executor", "notes"]
+        if issue_enabled:
+            headers.append("linked issues")
+        csv_rows = []
+        for r in rows:
+            out = [r["case"].identifier,
+                   r["version"].title if r["version"] else "",
+                   r["status"], r["executor"], r["notes"]]
+            if issue_enabled:
+                out.append(r["issues"])
+            csv_rows.append(out)
+        return {"entries": rows, "issues_enabled": issue_enabled,
+                "headers": headers, "rows": csv_rows}
     if kind == "build_comparison":
         a_id, b_id = args.get("build_a"), args.get("build_b")
         rows = []
@@ -713,8 +826,12 @@ def compute_report(project, plan, kind, args, user=None):
                           m["version"].title if m["version"] else ""]
                          + m["cells"] for m in matrix]}
     if kind == "execution_history":
+        from .issue_svc import issue_display_rows
         rows = []
         inventory_enabled = project.opt_inventory
+        issue_enabled = project.opt_issue_tracker
+        execution_issue_map = _issue_map_by_execution(
+            plan, issue_enabled, user=user)
         inventory_items = TMInventoryItem.query.filter_by(
             project_id=project.id).order_by(TMInventoryItem.name).all() \
             if inventory_enabled else []
@@ -732,8 +849,10 @@ def compute_report(project, plan, kind, args, user=None):
             if inventory_filter and inventory_filter != "none" \
                     and ex.inventory_item_id != inventory_filter:
                 continue  # INV-03: report filter by inventory item
+            links = issue_display_rows(execution_issue_map.get(ex.id, []))
             rows.append({"ex": ex, "case": case, "build": build,
-                         "item": ex.inventory_item})
+                         "item": ex.inventory_item,
+                         "issue_links": links, "issues": _issue_text(links)})
 
         grouped = {}
         for row in rows:
@@ -754,6 +873,8 @@ def compute_report(project, plan, kind, args, user=None):
         if inventory_enabled:
             headers.append("inventory item")
         headers.append("notes")
+        if issue_enabled:
+            headers.append("linked issues")
         csv_rows = []
         for r in rows:
             out = [str(r["ex"].executed_at),
@@ -764,10 +885,13 @@ def compute_report(project, plan, kind, args, user=None):
             if inventory_enabled:
                 out.append(r["item"].name if r["item"] else "")
             out.append(r["ex"].notes)
+            if issue_enabled:
+                out.append(r["issues"])
             csv_rows.append(out)
 
         return {"history": rows, "inventory_items": inventory_items,
                 "inventory_enabled": inventory_enabled,
+                "issues_enabled": issue_enabled,
                 "inventory_filter": inventory_filter,
                 "group_inventory": inventory_enabled
                 and args.get("group") == "inventory",

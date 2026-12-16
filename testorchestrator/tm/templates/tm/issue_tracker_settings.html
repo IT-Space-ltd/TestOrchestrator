@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Issue trackers · Test Management{% endblock %}
+{% block content %}
+<h1>Issue tracker connections</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<p class="muted">Administrators configure reusable tracker connections here and projects select at most one connection. Credential fields contain only the <strong>name</strong> of a credential stored under System → Credentials; secret values are never shown or stored in these settings.</p>
+
+<section class="card">
+  <h2>Configured connections</h2>
+  {% if connections %}
+  <table class="table">
+    <thead><tr><th>Name</th><th>Type</th><th>Base URL</th><th>Credential reference</th><th>Projects</th><th>State</th><th></th></tr></thead>
+    <tbody>
+    {% for connection in connections %}
+      <tr>
+        <td><strong>{{ connection.name }}</strong></td>
+        <td>{{ connection.type_label }}</td>
+        <td class="mono">{{ connection.base_url }}</td>
+        <td>{% if connection.credential_ref %}<code>{{ connection.credential_ref }}</code>{% else %}<span class="muted">none</span>{% endif %}</td>
+        <td>{{ assignment_counts.get(connection.id, 0) }}</td>
+        <td><span class="badge{% if connection.active %} badge-pass{% endif %}">{{ 'active' if connection.active else 'inactive' }}</span></td>
+        <td>
+          <form method="post" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="toggle">
+            <input type="hidden" name="connection_id" value="{{ connection.id }}">
+            <button type="submit" class="btn btn-secondary btn-sm">{{ 'Deactivate' if connection.active else 'Activate' }}</button>
+          </form>
+        </td>
+      </tr>
+      <tr><td colspan="7">
+        <details><summary class="btn btn-secondary btn-sm">Edit {{ connection.name }}</summary>
+          <form method="post" class="form-grid">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="update">
+            <input type="hidden" name="connection_id" value="{{ connection.id }}">
+            <div class="field"><label>Name *</label><input type="text" name="name" required maxlength="128" value="{{ connection.name }}"></div>
+            <div class="field"><label>Type</label><select name="tracker_type">
+              <option value="link_only"{% if connection.tracker_type == 'link_only' %} selected{% endif %}>Link only — build URLs from a pattern</option>
+              <option value="rest"{% if connection.tracker_type == 'rest' %} selected{% endif %}>Generic REST/webhook adapter</option>
+            </select></div>
+            <div class="field"><label>Base URL *</label><input type="url" name="base_url" required maxlength="1024" value="{{ connection.base_url }}"></div>
+            <div class="field"><label>Credential reference</label><select name="credential_ref">
+              <option value="">none</option>
+              {% for name in secret_names %}<option value="{{ name }}"{% if connection.credential_ref == name %} selected{% endif %}>{{ name }}</option>{% endfor %}
+            </select><small class="muted">For the generic REST adapter, a <code>user:password</code> credential is sent as Basic auth; any other value is sent as a bearer token.</small></div>
+            <div class="field"><label>Issue URL pattern</label><input type="text" name="issue_url_template" maxlength="1024" value="{{ connection.issue_url_template }}" placeholder="/browse/{issue_id}"></div>
+            <div class="field"><label>Lookup URL pattern (REST)</label><input type="text" name="lookup_url_template" maxlength="1024" value="{{ connection.lookup_url_template }}" placeholder="/rest/api/2/issue/{issue_id}"></div>
+            <div class="field"><label>Create URL pattern (REST)</label><input type="text" name="create_url_template" maxlength="1024" value="{{ connection.create_url_template }}" placeholder="/rest/api/2/issue"></div>
+            <div class="field"><label>Field mapping JSON</label><textarea name="field_mapping_json" rows="5" class="mono">{{ connection.field_mapping_json }}</textarea></div>
+            <div class="form-actions"><button type="submit" class="btn btn-primary">Save connection</button></div>
+          </form>
+        </details>
+      </td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No issue tracker connections configured.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2>Create connection</h2>
+  <details{% if not connections %} open{% endif %}>
+    <summary class="btn btn-primary btn-sm">New issue tracker connection</summary>
+    <form method="post" class="form-grid">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="create">
+      <div class="field"><label for="new-name">Name *</label><input id="new-name" type="text" name="name" required maxlength="128"></div>
+      <div class="field"><label for="new-type">Type</label><select id="new-type" name="tracker_type">
+        <option value="link_only">Link only — build URLs from a pattern</option>
+        <option value="rest">Generic REST/webhook adapter</option>
+      </select></div>
+      <div class="field"><label for="new-base">Base URL *</label><input id="new-base" type="url" name="base_url" required maxlength="1024" placeholder="https://tracker.example"></div>
+      <div class="field"><label for="new-cred">Credential reference</label><select id="new-cred" name="credential_ref">
+        <option value="">none</option>
+        {% for name in secret_names %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
+      </select><small class="muted">Name only. Store or rotate the value under System → Credentials.</small></div>
+      <div class="field"><label for="new-issue-url">Issue URL pattern</label><input id="new-issue-url" type="text" name="issue_url_template" maxlength="1024" placeholder="/browse/{issue_id}"><small class="muted">Required for link-only connections; must contain <code>{issue_id}</code>.</small></div>
+      <div class="field"><label for="new-lookup">Lookup URL pattern (REST)</label><input id="new-lookup" type="text" name="lookup_url_template" maxlength="1024" placeholder="/rest/api/2/issue/{issue_id}"></div>
+      <div class="field"><label for="new-create">Create URL pattern (REST)</label><input id="new-create" type="text" name="create_url_template" maxlength="1024" placeholder="/rest/api/2/issue"></div>
+      <div class="field"><label for="new-mapping">Field mapping JSON</label><textarea id="new-mapping" name="field_mapping_json" rows="6" class="mono">{
+  "create": {
+    "summary": "{summary}",
+    "description": "{description}"
+  },
+  "response": {
+    "external_id": "key",
+    "summary": "fields.summary",
+    "status": "fields.status.name"
+  }
+}</textarea>
+      <small class="muted">Create values are templates using <code>{summary}</code>, <code>{description}</code>, <code>{case_title}</code>, <code>{steps_text}</code>, <code>{actual_result}</code>, <code>{build_name}</code>, <code>{platform_name}</code> and <code>{back_link}</code>. Response values are dotted JSON paths.</small></div>
+      <div class="form-actions"><button type="submit" class="btn btn-primary">Create connection</button></div>
+    </form>
+  </details>
+</section>
+{% endblock %}

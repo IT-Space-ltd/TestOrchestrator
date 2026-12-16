@@ -1826,6 +1826,22 @@ details.adv-card ul { margin-top: .6rem; }
   margin: 0.25rem 0 0.25rem 0.75rem;
   font-size: 0.9rem;
 }
+.execution-issues {
+  margin-top: 0.25rem;
+  font-size: 0.9rem;
+}
+.issue-links .inline-form {
+  display: inline-block;
+  margin: 0.15rem 0.2rem 0 0;
+}
+.issue-link-list {
+  list-style: none;
+  margin: 0.2rem 0;
+  padding-left: 0;
+}
+.issue-link-list li {
+  margin: 0.15rem 0;
+}
 
 /* TM delta1 D10: execution result chips are recognisable by icon, text,
    shape and colour; counters share the same semantics in screen and print. */

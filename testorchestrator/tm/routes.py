@@ -18,6 +18,7 @@ from ..extensions import db
 from ..models import User, record_audit
 from ..modules import effective_tm_access
 from . import tm_bp
+from .issue_models import TMIssueTrackerConnection
 from .models import (TMProject, TMProjectMember, TMProjectStatus,
                      TMRequirementSpecification,
                      TMRequirementSpecificationStatus,
@@ -135,6 +136,34 @@ def _project_options_ctx(project):
              else defaults.get(k, True)) for k, label in PROJECT_OPTIONS]
 
 
+def _issue_connection_choices(project=None):
+    """Active connections for ISS-02 assignment, plus the current assignment
+    when it has since been deactivated so the form never silently drops it."""
+    rows = TMIssueTrackerConnection.query.filter_by(active=True).order_by(
+        TMIssueTrackerConnection.name).all()
+    current_id = getattr(project, "issue_tracker_connection_id", None) \
+        if project is not None else None
+    if current_id and all(row.id != current_id for row in rows):
+        current = db.session.get(TMIssueTrackerConnection, current_id)
+        if current is not None:
+            rows.append(current)
+    return rows
+
+
+def _validate_issue_connection_assignment(form, project=None) \
+        -> tuple[str, str]:
+    """Return (connection_id, error) for the optional project assignment."""
+    raw = (form.get("issue_tracker_connection_id") or "").strip()
+    if not raw:
+        return "", ""
+    connection = db.session.get(TMIssueTrackerConnection, raw)
+    unchanged = project is not None \
+        and project.issue_tracker_connection_id == raw
+    if connection is None or (not connection.active and not unchanged):
+        return "", "Choose an active issue tracker connection."
+    return connection.id, ""
+
+
 @tm_bp.route("/projects/new", methods=["GET", "POST"])
 @login_required
 def project_new():
@@ -157,6 +186,10 @@ def project_new():
         if TMProject.query.filter_by(code=code).first():
             errors.append("This short code is already in use — codes are "
                           "never reused because identifiers embed them.")
+        issue_connection_id, issue_error = \
+            _validate_issue_connection_assignment(request.form)
+        if issue_error:
+            errors.append(issue_error)
         if not errors:
             vis = (request.form.get("visibility") or "private")
             project = TMProject(
@@ -166,6 +199,7 @@ def project_new():
                             else TMVisibility.PRIVATE),
                 owner=current_user.username,
                 created_by=current_user.username,
+                issue_tracker_connection_id=issue_connection_id or None,
             )
             # OPT-01/02: options come from the admin defaults; the
             # creation form may explicitly override them
@@ -206,7 +240,8 @@ def project_new():
         for e in errors:
             flash(e, "error")
     return render_template("tm/project_form.html", project=None,
-                           project_options=_project_options_ctx(None))
+                           project_options=_project_options_ctx(None),
+                           issue_connections=_issue_connection_choices(None))
 
 
 @tm_bp.route("/projects/<project_id>")
@@ -247,6 +282,10 @@ def project_edit(project_id):
                                   TMProjectStatus.ON_HOLD])).first()
         if clash:
             errors.append("A project with this name already exists.")
+        issue_connection_id, issue_error = \
+            _validate_issue_connection_assignment(request.form, project)
+        if issue_error:
+            errors.append(issue_error)
         if not errors:
             # The code is immutable once identifiers exist — identifiers
             # embed it (ID-01/PRJ-02).
@@ -280,6 +319,8 @@ def project_edit(project_id):
                 vals = request.form.getlist("optform_tester_assigned")
                 if vals:
                     project.opt_tester_assigned_only = vals[-1] == "1"
+                project.issue_tracker_connection_id = \
+                    issue_connection_id or None
                 for field in ("start_date", "end_date"):
                     raw = (request.form.get(field) or "").strip()
                     setattr(project, field,
@@ -294,7 +335,8 @@ def project_edit(project_id):
         for e in errors:
             flash(e, "error")
     return render_template("tm/project_form.html", project=project,
-                           project_options=_project_options_ctx(project))
+                           project_options=_project_options_ctx(project),
+                           issue_connections=_issue_connection_choices(project))
 
 
 @tm_bp.route("/projects/<project_id>/status", methods=["POST"])
@@ -344,7 +386,10 @@ def project_delete(project_id):
     # project rows are gone rather than creating silent orphans.
     from .attachment_models import TMAttachment
     from .document_models import TMGeneratedDocument
+    from .issue_models import TMIssueLink
     from .storage_jobs import retire_attachment_files, retire_document_file
+    TMIssueLink.query.filter_by(project_id=project.id).delete(
+        synchronize_session=False)
     retire_attachment_files(TMAttachment.query.filter_by(
         project_id=project.id, file_state="stored").all(),
         reason="project deleted")

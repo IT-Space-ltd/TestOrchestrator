@@ -398,6 +398,15 @@ def case_detail(project_id, case_id):
     step_rows = attachment_map(
         current_user, project, "step",
         [step.id for step in version.steps] if version else [])
+    issue_links = []
+    if project.opt_issue_tracker:
+        from .issue_models import TMIssueLink
+        from .issue_svc import issue_display_rows, issue_link_visible
+        issue_links = issue_display_rows([
+            link for link in TMIssueLink.query.filter_by(case_id=case.id)
+            .order_by(TMIssueLink.created_at.desc(), TMIssueLink.id.desc())
+            .all()
+            if issue_link_visible(current_user, link)])
     return render_template("tm/case_detail.html", project=project,
                            case=case, version=version,
                            link_panel=object_panel_tm(
@@ -419,6 +428,9 @@ def case_detail(project_id, case_id):
                                project_id=project.id)
                            .order_by(TMKeyword.name).all(),
                            editable=_editable(project),
+                           issue_links=issue_links,
+                           can_manage_issues=False,
+                           current_return_to=request.path,
                            copy_available=can_any_active_project(
                                current_user, "spec.edit"))
 

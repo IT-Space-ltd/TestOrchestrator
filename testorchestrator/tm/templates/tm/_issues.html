@@ -1,0 +1,36 @@
+{% macro issue_list(project, links, execution=None, can_manage=False, return_to='') -%}
+<div class="issue-links">
+  {% if links %}
+  <ul class="issue-link-list">
+    {% for link in links %}
+    <li>
+      {% if link.url and (link.url.startswith('http://') or link.url.startswith('https://')) %}
+      <a href="{{ link.url }}" target="_blank" rel="noopener noreferrer" class="mono">{{ link.external_id }}</a>
+      {% else %}<span class="mono">{{ link.external_id }}</span>{% endif %}
+      {% if link.summary %}<span>{{ link.summary }}</span>{% endif %}
+      {% if link.status %}<span class="badge">{{ link.status }}</span>{% endif %}
+      <span class="badge{% if link.sync_state == 'failed' %} badge-danger{% elif link.sync_state == 'synced' %} badge-pass{% endif %}">{{ link.sync_label }}</span>
+      {% if link.sync_error %}<br><span class="muted">sync warning: {{ link.sync_error }}</span>{% endif %}
+      {% if can_manage %}
+      {% if link.connection and link.connection.tracker_type != 'link_only' %}
+      <form method="post" action="{{ url_for('tm.issue_link_retry', project_id=project.id, link_id=link.id) }}" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="return_to" value="{{ return_to }}">
+        <button type="submit" class="btn btn-secondary btn-sm">retry sync</button>
+      </form>
+      {% endif %}
+      <form method="post" action="{{ url_for('tm.issue_link_unlink', project_id=project.id, link_id=link.id) }}" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="return_to" value="{{ return_to }}">
+        <button type="submit" class="btn btn-secondary btn-sm">unlink</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<span class="muted">No linked issues.</span>{% endif %}
+  {% if can_manage and execution and execution.status.value in ('failed', 'blocked') %}
+  <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.execution_issues', project_id=project.id, execution_id=execution.id, return_to=return_to) }}">Link or create issue</a>
+  {% endif %}
+</div>
+{%- endmacro %}

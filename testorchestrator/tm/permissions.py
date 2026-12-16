@@ -90,6 +90,25 @@ def can(user, project, capability: str) -> bool:
     return role in allowed
 
 
+def can_in_plan(user, project, plan, capability: str) -> bool:
+    """Plan-scoped fixed-matrix check.
+
+    ACC-31 makes the per-plan override the effective role for objects in
+    that plan while preserving the project sight gate and read-only
+    internal-visibility non-member behavior from ``can()``.
+    """
+    if project is None or plan is None or not can(user, project, "view"):
+        return False
+    allowed = MATRIX.get(capability, set())
+    if getattr(user, "is_admin", False):
+        return "admin" in allowed
+    if not effective_tm_access(user):
+        return False
+    from .models import role_in_plan
+    role = role_in_plan(user, plan, role_in_project(user, project.id))
+    return role in allowed
+
+
 def can_any_active_project(user, capability: str) -> bool:
     """Whether the user holds a capability in at least one Active project.
     Copy entry points use this because the source project only needs read

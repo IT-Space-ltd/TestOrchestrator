@@ -3,6 +3,72 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Test Management issue tracker integration with administrator-managed
+  reusable connections, execution issue linking/creation, outage-tolerant
+  synchronisation and linked-issue reports (main spec §7.13 ISS-01..07,
+  EXE-12, REP-03/10/35/37).** The additive `t2u3v4w5x6y7` migration
+  introduces issue tracker connections and local issue-link rows plus the
+  nullable project connection assignment. Administrators can configure any
+  number of named connections in Test Management administration, choose the
+  version-1 link-only or generic REST/webhook adapter type, set base and
+  issue/create/lookup URL patterns, and configure JSON field mappings.
+  Credentials are selected only by reference name from the existing protected
+  credential store; secret values are never accepted, rendered, copied into
+  TM settings, audit rows or operational logs. Connections can be deactivated
+  without deleting project assignments or historical links.
+
+  A project can assign at most one active connection while the existing
+  per-project Issue tracker option controls whether the area exists at all.
+  Switching the option off hides linking actions and REP-37 without deleting
+  links or assignments, and closed/archived projects remain read-only. The
+  fixed `issues.link` matrix capability is enforced for every mutating link
+  action with ACC-31 plan-role overrides, private-project non-members and
+  plan-restricted members still receive 404, assigned-only tester restrictions
+  are applied
+  to execution deep links and execution-provenanced link display, and
+  unlink/retry actions use same-application return targets.
+
+  From a Failed or Blocked execution, permitted users can link an existing
+  issue by external ID or, when the REST connection has a create endpoint,
+  create a new remote issue. Creation is pre-filled from the immutable case
+  version and execution context — case title, steps, actual-result notes,
+  build, platform and an external back-link — while remaining editable before
+  submission. Link rows are execution-provenanced local metadata and never
+  alter immutable result history; duplicate execution/connection/external-ID
+  combinations are rejected atomically, unlinking affects only the local
+  association, and administrator deletion of an execution removes its local
+  link rows before the execution row.
+
+  The link-only adapter builds safe browser URLs from the configured pattern.
+  The generic REST adapter resolves credential references at call time as
+  Basic (`user:password`) or bearer authentication, uses bounded timeouts,
+  validates rendered http(s) URLs, maps configurable creation payloads and
+  dotted response paths, and exposes a Python adapter registration interface
+  for future tracker-specific plugins. Lookup synchronisation stores the
+  remote summary/status/display URL when available. Tracker outages never
+  enter the result-recording path: failed lookups leave the local link stored
+  with a visible synchronisation warning, write redacted operational-log
+  events correlated to project/execution, and explicit retry actions update
+  the attempt counter and log successful recovery. Remote creation failure is
+  reported without creating a misleading local link.
+
+  Linked issue ID, summary and tracker status are rendered in execution
+  history, case detail, REP-03 failed/blocked rows, REP-10 execution history
+  and the REP-35 full-test matrix, including generated/exported report rows.
+  The new REP-37 Issues per case report lists each plan case with the count
+  and deduplicated list of linked issues provenanced to that plan, is hidden
+  when the project option is off, participates in the normal REP-20 export
+  formats and is exposed through the existing permission-checked report JSON
+  API. External verification passed on 2026-12-16: Python compilation of all
+  changed Python files, TM Jinja template parsing, a fresh-database alembic
+  migration chain, and the memory-capped TM/module/workspace regression core
+  (284 passed in 211.96 seconds; warnings were pre-existing deprecations and
+  test-collection notices). Finalize review then confined case-detail issue
+  management controls to the execution surface so aggregate case rows cannot
+  offer actions whose exact ACC-31/32 plan permission is different; focused
+  re-verification passed with Python compilation, Jinja parsing and
+  `tests/test_tm_issue_tracker.py` (10 passed in 9.18 seconds, 30 warnings).
+
 - **Test Management REST API with self-service expiring tokens, stable
   external result intake, generated OpenAPI and mandatory-dry-run copying
   (main spec §7.17 API-01..06, delta CPY-13).** The additive

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "tm/_attachments.html" as att %}
 {% import "tm/_object_links.html" as object_links %}
+{% import "tm/_issues.html" as issue_ui %}
 {% block title %}{{ case.identifier }} · {{ project.name }}{% endblock %}
 {% block content %}
 <p><a class="button ghost sm" href="{{ url_for('tm.spec_tree', project_id=project.id) }}">← Specification</a></p>
@@ -53,6 +54,12 @@
 {{ att.attachment_panel(project, 'case', case.id, case_attachments, editable,
                         'Case attachments', request.path) }}
 {{ object_links.object_link_panel(project, link_panel, 'Automation') }}
+{% if project.opt_issue_tracker %}
+<section class="card">
+  <h2>Linked issues</h2>
+  {{ issue_ui.issue_list(project, issue_links, none, can_manage_issues, current_return_to) }}
+</section>
+{% endif %}
 {% if cf_rows %}
 <section class="card">
   <h2>Custom fields</h2>

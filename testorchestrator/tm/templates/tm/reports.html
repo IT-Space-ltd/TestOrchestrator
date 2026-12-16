@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "tm/_issues.html" as issue_ui %}
 {% block title %}Reports · {{ plan.identifier }}{% endblock %}
 {% block content %}
 {% macro metric_table(title, rows, first_header) %}
@@ -173,11 +174,13 @@
 {% endif %}
 
 {% elif kind in ('case_overview', 'failed_blocked', 'not_run') %}
-<table class="table"><thead><tr><th>Identifier</th><th>Title</th><th>Result</th><th>Executor</th><th>Notes</th></tr></thead>
+<table class="table"><thead><tr><th>Identifier</th><th>Title</th><th>Result</th><th>Executor</th><th>Notes</th>{% if data.issues_enabled %}<th>Linked issues</th>{% endif %}</tr></thead>
 <tbody>{% for r in data.entries %}<tr>
   <td class="mono">{{ r.case.identifier }}</td><td>{{ r.version.title if r.version else '—' }}</td>
-  <td><span class="badge">{{ r.status }}</span></td><td>{{ r.executor }}</td><td class="muted">{{ r.notes }}</td></tr>{% endfor %}
-  {% if not data.entries %}<tr><td colspan="5" class="muted">No matching cases.</td></tr>{% endif %}
+  <td><span class="badge">{{ r.status }}</span></td><td>{{ r.executor }}</td><td class="muted">{{ r.notes }}</td>
+  {% if data.issues_enabled %}<td>{{ issue_ui.issue_list(project, r.issue_links, none, false, '') }}</td>{% endif %}
+</tr>{% endfor %}
+  {% if not data.entries %}<tr><td colspan="{{ 6 if data.issues_enabled else 5 }}" class="muted">No matching cases.</td></tr>{% endif %}
 </tbody></table>
 
 {% elif kind == 'build_comparison' %}
@@ -265,7 +268,7 @@
 
 {% elif kind == 'full_test' %}
 <p class="muted">Latest result in every build. Linked issues are shown here when issue-tracker integration is available; notes come from the effective latest execution only.</p>
-<table class="table"><thead><tr><th>Identifier</th><th>Title</th>{% for build in data.full_builds %}<th>{{ build.name }}{% if not build.active %} (inactive){% endif %}</th>{% endfor %}<th>Notes</th><th>Linked issues</th></tr></thead>
+<table class="table"><thead><tr><th>Identifier</th><th>Title</th>{% for build in data.full_builds %}<th>{{ build.name }}{% if not build.active %} (inactive){% endif %}</th>{% endfor %}<th>Notes</th>{% if data.issues_enabled %}<th>Linked issues</th>{% endif %}</tr></thead>
 <tbody>{% for r in data.full_rows %}<tr>
   <td class="mono">{{ r.case.identifier }}</td>
   <td>{{ r.version.title if r.version else '—' }}</td>
@@ -279,9 +282,21 @@
     {% endfor %}
   </td>{% endfor %}
   <td class="muted">{{ r.notes }}</td>
-  <td>{{ r.issues if r.issues else '—' }}</td>
+  {% if data.issues_enabled %}<td>{{ issue_ui.issue_list(project, r.issue_links, none, false, '') }}</td>{% endif %}
 </tr>{% endfor %}
-{% if not data.full_rows %}<tr><td colspan="{{ 4 + data.full_builds | length }}" class="muted">No cases in this plan.</td></tr>{% endif %}
+{% if not data.full_rows %}<tr><td colspan="{{ (4 if data.issues_enabled else 3) + (data.full_builds | length) }}" class="muted">No cases in this plan.</td></tr>{% endif %}
+</tbody></table>
+
+{% elif kind == 'issues_per_case' %}
+<p class="muted">All linked issues provenanced to executions of this plan, grouped by case. Re-links of the same external issue are counted once.</p>
+<table class="table"><thead><tr><th>Identifier</th><th>Title</th><th>Issue count</th><th>Linked issues</th></tr></thead>
+<tbody>{% for r in data.issue_rows %}<tr>
+  <td class="mono"><a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=r.case.id) }}">{{ r.case.identifier }}</a></td>
+  <td>{{ r.version.title if r.version else '—' }}</td>
+  <td>{{ r.issue_count }}</td>
+  <td>{{ issue_ui.issue_list(project, r.issue_links, none, false, '') }}</td>
+</tr>{% endfor %}
+{% if not data.issue_rows %}<tr><td colspan="4" class="muted">No cases in this plan.</td></tr>{% endif %}
 </tbody></table>
 
 {% elif kind == 'milestones' %}
@@ -373,12 +388,14 @@
   {% if not data.grouped_inventory %}<tr><td colspan="6" class="muted">No executions match.</td></tr>{% endif %}
 </tbody></table></section>
 {% endif %}
-<table class="table"><thead><tr><th>When (UTC)</th><th>Case</th><th>Build</th><th>Result</th><th>Origin</th><th>Executor</th>{% if data.inventory_enabled %}<th>Run on</th>{% endif %}<th>Notes</th></tr></thead>
+<table class="table"><thead><tr><th>When (UTC)</th><th>Case</th><th>Build</th><th>Result</th><th>Origin</th><th>Executor</th>{% if data.inventory_enabled %}<th>Run on</th>{% endif %}<th>Notes</th>{% if data.issues_enabled %}<th>Linked issues</th>{% endif %}</tr></thead>
 <tbody>{% for r in data.history %}<tr>
   <td>{{ r.ex.executed_at }}</td><td class="mono">{{ r.case.identifier if r.case else '—' }}</td>
   <td>{{ r.build.name if r.build else '—' }}</td><td><span class="badge">{{ r.ex.status.value }}</span></td>
-  <td>{{ r.ex.origin.label }}</td><td>{{ r.ex.executor }}</td>{% if data.inventory_enabled %}<td>{{ r.item.name if r.item else '—' }}</td>{% endif %}<td class="muted">{{ r.ex.notes }}</td></tr>{% endfor %}
-  {% if not data.history %}<tr><td colspan="{{ 8 if data.inventory_enabled else 7 }}" class="muted">No executions recorded yet.</td></tr>{% endif %}
+  <td>{{ r.ex.origin.label }}</td><td>{{ r.ex.executor }}</td>{% if data.inventory_enabled %}<td>{{ r.item.name if r.item else '—' }}</td>{% endif %}<td class="muted">{{ r.ex.notes }}</td>
+  {% if data.issues_enabled %}<td>{{ issue_ui.issue_list(project, r.issue_links, none, false, '') }}</td>{% endif %}
+</tr>{% endfor %}
+  {% if not data.history %}<tr><td colspan="{{ (8 if data.inventory_enabled else 7) + (1 if data.issues_enabled else 0) }}" class="muted">No executions recorded yet.</td></tr>{% endif %}
 </tbody></table>
 {% endif %}
 {% if branding.copyright_text or branding.confidentiality %}

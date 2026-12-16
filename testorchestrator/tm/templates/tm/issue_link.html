@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Link issue · {{ case.identifier }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ return_to }}">← Back to execution</a></p>
+<h1>Issue tracker — {{ case.identifier }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<section class="card">
+  <h2>Execution context</h2>
+  <dl class="about-facts">
+    <dt>Case</dt><dd><span class="mono">{{ case.identifier }}</span> — {{ context.case_title }}</dd>
+    <dt>Result</dt><dd><span class="badge">{{ execution.status.value }}</span> by {{ execution.executor }}</dd>
+    <dt>Plan / build</dt><dd>{{ plan.identifier }} / {{ build.name }}</dd>
+    {% if context.platform_name %}<dt>Platform</dt><dd>{{ context.platform_name }}</dd>{% endif %}
+    <dt>Tracker</dt><dd>{{ connection.name }} ({{ connection.type_label }})</dd>
+  </dl>
+  <p class="muted">Tracker outages never change or block the execution result. If lookup fails, the local link remains stored with a visible synchronisation warning and can be retried.</p>
+</section>
+<div class="card-grid">
+<section class="card">
+  <h2>Link an existing issue</h2>
+  <form method="post" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="return_to" value="{{ return_to }}">
+    <input type="hidden" name="action" value="link">
+    <div class="field"><label for="external_id">Issue ID *</label>
+      <input id="external_id" type="text" name="external_id" required maxlength="255" class="mono" placeholder="PROJ-123">
+    </div>
+    <div class="field"><label for="link-summary">Summary fallback (optional)</label>
+      <input id="link-summary" type="text" name="summary" maxlength="512" value="{{ context.summary }}">
+      <small class="muted">Used when the tracker is link-only or temporarily unavailable; a successful REST lookup replaces it.</small>
+    </div>
+    <div class="form-actions"><button type="submit" class="btn btn-primary">Link issue</button></div>
+  </form>
+</section>
+{% if supports_create %}
+<section class="card">
+  <h2>Create a new issue</h2>
+  <p class="muted">The payload is pre-filled with the case title, steps, actual result, build, platform and a back-link. You can edit it before submission.</p>
+  <form method="post" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="return_to" value="{{ return_to }}">
+    <input type="hidden" name="action" value="create">
+    <div class="field"><label for="create-summary">Summary *</label>
+      <input id="create-summary" type="text" name="summary" required maxlength="512" value="{{ context.summary }}">
+    </div>
+    <div class="field"><label for="create-description">Description</label>
+      <textarea id="create-description" name="description" rows="14" maxlength="8000">{{ context.description }}</textarea>
+    </div>
+    <div class="form-actions"><button type="submit" class="btn btn-primary">Create and link issue</button></div>
+  </form>
+</section>
+{% else %}
+<section class="card">
+  <h2>Create a new issue</h2>
+  <p class="muted">This connection is link-only, so issues must be created in the tracker itself and then linked by ID.</p>
+</section>
+{% endif %}
+</div>
+{% endblock %}
