@@ -32,10 +32,26 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T21 | REP-41 home page widgets + REP-36 charts using existing chart assets | done | 2 | Done: REP-36/REP-41 implemented — charts report with permission-scoped latest-effective overall pie, keyword/tester/top-level-suite bars, platform-aware first-execution burn-up and milestone goal chart; fallback tables and flattened CSV/document rows; CSP-safe conditional vendored Plotly loading; per-chart permission-scoped server PNG exports with bounded Pillow pie rendering. REP-41 adds audited administrator global Home-widget switches, assignment metrics/open rows and active-plan latest-build progress honoring private-project membership and ACC-30 selected-plan visibility. No migration. External verification 2026-12-16 passed: py_compile of changed Python files, Jinja parse, fresh-database migration chain, and memory-capped TM/module/workspace regression core 318 passed in 242.68s (376 warnings only; deprecation/test-collection notices), including 12 focused home/chart tests and 3 template-lint tests. Caveats: browser Plotly behavior is markup/asset contract-tested rather than browser-runner tested; PNG downloads are deterministic Pillow rasterizations of the same figure JSON rather than browser pixel captures; burn-up rows are sparse at first-execution dates rather than filling empty calendar days. No known functional gap in the row scope. |
 | T22 | Final delta acceptance pass: verify §6.2 acceptance criteria 1-31, fix gaps, update manuals + changelog for 2.9.0 | done | 3 | Done: Delta acceptance pass complete — CPY-47 automation-link copy control (default drop/report, explicit shared-bridge-only copy, Link Bridge history), OPT-04 priority-drop hardening in plan copy (urgency + priority-class milestone goals dropped/reported when target prioritization off, re-checked at execution), SPEC-13 bulk spec operations with atomic non-admin delete protection and orphan cleanup, requirements two-pane tree/detail, active nav/current-project sidebar, text+symbol outcome chips, 80-frame role/theme screenshot evidence + hash manifest + 5000-case Chromium tree measurement (collapse ~27ms/expand ~154ms), acceptance matrix+coverage docs mapping all 31 §6.2 criteria, user/admin manual 2.9.0 sections (§19/§33), CHANGELOG 2.9.0 entry, tracker D1/D17/D20 marked done. Focused implementation checks passed under cap: copy_automation_links 3, plan_copy 16, specification 13, final_acceptance 6, template_lint 3, ui_spec_dashboard 6, ui_execution 5, link_bridge 11; py_compile clean; matrix refs 41/41 resolve. External verification 2026-12-16 passed: py_compile, Jinja parse, fresh-database migration chain, memory-capped TM/module/workspace regression core 331 passed in 258.66s (391 warnings only; deprecation/test-collection notices). Finalize hash audit confirmed 80/80 screenshot files present with manifest SHA-256 matches. No schema migration. Caveats: visual sameness remains human release review; browser timings are recorded evidence not assertions; screenshots are seeded review evidence not pixel baselines. No known functional gap in row scope. |
 | T23 | Product rename tier 1: display names to Arktos Cryosphere/Drumlin/Firn incl. the seven affected test files | done | 3 | Done: tier-1 display-only rename implemented — Arktos Cryosphere suite/application, Arktos Drumlin Test Management, Arktos Firn Test Orchestrator across shell/login/About/error/dashboard, portal/system/TM templates, flash/error/API/OpenAPI text, link/intake/copy/storage wording, CI labels, report/document metadata and CSS references; affected assertions updated plus focused tests/test_tm_product_rename.py. Kept tm/to keys, licensing PRODUCT, Test Manager role, package/URL/path/service/installer/Git-export roots, stable file names and actor metadata unchanged. First external round exposed order-dependent module-cache leakage in the new test (332 passed/1 failed); scoped teardown repair then focused product-rename plus projects check passed 13. Final external verification 2026-12-16 passed: py_compile changed Python files, TM Jinja parse, fresh-database alembic migration chain, memory-capped TM/module/workspace regression core 333 passed in 229.39s (391 warnings only; deprecation/test-collection notices). Finalize corrected one article typo and tracker row shape; post-correction TM Jinja parse/article scan passed. Caveats: T24 licence/display separation, T25 services/paths/file names, T26 installers/packaging/docs/manuals remain pending; internal comments and operational artifact/service/path names intentionally retain legacy names. No schema migration and no known functional gap in row scope. |
-| T24 | Product rename: separate displayed product name from licence-checked PRODUCT string (licences keep working) | pending | 0 |  |
+| T24 | Product rename: separate displayed product name from licence-checked PRODUCT string (licences keep working) | verify | 1 | Implemented licence/display separation: branding.py central suite/module display constants, Jinja product_display_name injected and used by 48 server templates (66 display substitutions), and APP_NAME/module registry/report/CI/backup/document outputs derive from constants. Licensing keeps canonical legacy TestOrchestrator as the issued product identifier used by current fixtures/scripts, adds an immutable Arktos Cryosphere accepted alias for future renamed issuance, keeps TO1 unchanged, still rejects unrelated products, and remains standalone-importable for installer validation. Focused implementation checks under cap passed: py_compile changed Python files; tests/test_tm_license_display_separation.py 6 passed; tests/test_tm_product_rename.py 2 passed; tests/test_tm_template_lint.py 3 passed; git diff --check clean. CHANGELOG and tracker updated. No schema migration. External heavyweight verification pending. |
 | T25 | Product rename tier 2: Windows/Linux service names, install paths, backup file names with upgrade migration path | pending | 0 |  |
 | T26 | Product rename tier 3: installers, release file names, packaging, docs and manuals | pending | 0 |  |
 | T27 | Static analysis pass (SonarLint-equivalent): pylint baseline over the whole codebase, remediate TM-module hotspots, wire as standing gate | pending | 0 |  |
+| T28 | Delta2 VER core: version integrity VER-01..06 — locking on results, copy-on-edit with change notes, deletion rules, requirement locking | pending | 0 |  |
+| T29 | Delta2 RES: one result definition RES-01..06 — sequence numbers, shared current/latest semantics, report labels, identical-counts acceptance | pending | 0 |  |
+| T30 | Delta2 BLD+WFL: build semantics BLD-01..05 refinements + review workflow completion WFL-01..06 (author-approval option, obsolete-revive) | pending | 0 |  |
+| T31 | Delta2 VER comparison VER-10..14: word-level field diffs, step list matching, requirement comparison, reachable from plan entries | pending | 0 |  |
+| T32 | Delta2 VER adoption VER-20..27: newer-version indicators, preview-confirm adoption, closed-build freeze, needs-retest flags, auto-adopt option | pending | 0 |  |
+| T33 | Delta2 KWV: keywords per version KWV-01..05 incl. no-report-change migration | pending | 0 |  |
+| T34 | Delta2 REL: test case relations REL-01..10 — typed inverse pairs, cycle rejection, dependency enforcement with override, plan-add offers | pending | 0 |  |
+| T35 | Delta2 MON: in-app watching of changes MON-01..06 — feed, unread counts, auto-watch preference, retention | pending | 0 |  |
+| T36 | Delta2 TPL: text templates TPL-01..06 — scopes/defaults, insert control, placeholders, sanitising | pending | 0 |  |
+| T37 | Delta2 ITG: native issue tracker adapters ITG-01..07 — Jira, GitHub, GitLab, Redmine, Mantis, Bugzilla, YouTrack with capability degradation | pending | 0 |  |
+| T38 | Delta2 CTR: code repository links CTR-01..06 — connections, per-version script links, existence check, Firn reuse | pending | 0 |  |
+| T39 | Delta2 ERS: external requirement sources ERS-01..06 — one-way sync with preview, versioning, obsolete-never-delete | pending | 0 |  |
+| T40 | Delta2 BSL: baselines BSL-01..07 — plan/spec snapshots, comparison, checksums, storage-destination integration | pending | 0 |  |
+| T41 | Delta2 XCH: XML exchange XCH-01..09 — hardened parsing, schemas, round-trip acceptance, mapping profiles | pending | 0 |  |
+| T42 | Delta2 PLG: extensions PLG-01..08 — discovery, enable/disable, extension points, fault isolation | pending | 0 |  |
+| T43 | Delta2 final acceptance pass: verify §17 criteria 1-10 + G-01..07 + UI-01..06, update manuals + changelog | pending | 0 |  |
 
 ## Task details
 
@@ -253,3 +269,345 @@ Python files need no compile_commands. Write the driver as
 5. The scan is heavyweight (JVM startup plus per-file analysis): it
    belongs in the external verification phase only, never inside an
    implementation agent. Document exact usage in AGENTS.md.
+
+
+### T28 — Delta2 VER core: version integrity (VER-01..06)
+
+Spec: `docs/tm/TestManagement_Specification_Delta_2.md` section 1. This row
+is the foundation for T31/T32/T33/T38/T40 — the locking and copy-on-edit
+semantics must be exactly right.
+
+1. VER-01: a case version with at least one execution result is locked for
+   title, summary, preconditions, postconditions, steps, execution type and
+   importance. VER-02: editing a locked version creates the next version as
+   a copy, opens it for editing, tells the user; new version starts in Draft
+   when the project requires review, otherwise the project default state.
+   VER-05: mandatory change note on VER-02-created versions; every version
+   carries author/timestamp/change note.
+2. VER-03: keywords, attachments, custom-field values, review comments and
+   workflow status stay editable on any version including locked ones, each
+   change audited.
+3. VER-04: sequential never-reused version numbers per case; versions with
+   results can never be deleted; the newest result-free version may be
+   deleted by spec-edit-rights users only when no plan entry references it.
+4. VER-06: same rules for requirements — a requirement version locks once
+   any case links to that specific version or a baseline contains it
+   (baseline hook may be a no-op until T40, but write the check against a
+   single central predicate so T40 only flips it on).
+5. Migration (G-05): additive only; existing versions gain author/timestamp
+   backfill and nullable change notes; behaviour for existing data unchanged
+   until an edit is attempted. Document the behaviour change in migration
+   notes.
+6. G-03/G-04: audit all state changes; expose version locking/create-next-
+   version semantics through the REST API with identical permission checks;
+   update the OpenAPI document.
+7. Check how the current immutable-versioning implementation already works
+   (spec §7.3 versioning was built in the original implementation) — this
+   row is a refinement, not a rewrite. Reuse, don't parallel-implement.
+   Tests: locked-version edit yields new version; executed content immutable;
+   deletion rules; requirement locking on coverage link.
+
+### T29 — Delta2 RES: one result definition (RES-01..06)
+
+Spec section 2.
+
+1. RES-01: strictly increasing sequence number per execution record
+   (migration backfills existing rows in recorded-time order). Ordering is
+   recorded time then sequence; corrections keep place and increment the
+   correction counter.
+2. RES-02/03: implement the three definitions (current-in-build, latest-
+   overall, earlier-build informational-only) in ONE shared module that
+   every screen, report, chart, home widget, export, API response and
+   link-layer figure calls. Audit the existing call sites — the current
+   implementation has per-feature result aggregation that must converge.
+   Reports label which definition they use.
+3. RES-04: imported/intake results keep source timestamps and never jump
+   ahead of later-recorded results.
+4. RES-05: admin-only result deletion recalculates figures, audited.
+5. RES-06 acceptance test: prepared dataset — counts identical across plan
+   page, execution screen, dashboard, every report and the API. Write this
+   as a focused test module.
+6. G-05: no behaviour change for existing figures beyond the ordering
+   tie-break; document in migration notes if any figure shifts.
+
+### T30 — Delta2 BLD+WFL: build semantics and review workflow completion
+
+Spec sections 3-4. Much exists (D13 built active/inactive; the review
+workflow exists since the original implementation) — this row reconciles
+with the delta's exact wording.
+
+1. BLD-02 wording flip: reports INCLUDE inactive builds unless filtered
+   out — check against the Delta-1 implementation which excluded them by
+   default with an opt-in checkbox. The delta-2 default is inclusion;
+   implement a filter-out control instead. BLD-04: latest build = most
+   recently created ACTIVE build. BLD-05: both flags shown separately with
+   one-line explanations.
+2. WFL-01: verify the transition table exactly, including Future → Draft
+   and Obsolete → Draft (the latter as a NEW version per VER-02). WFL-02:
+   project option "author may not approve own version", off by default.
+   WFL-03: with review required, editing an Approved version always creates
+   a new Draft even without results; without review, in-place editing is
+   allowed until results exist (aligns with T28 — coordinate semantics in
+   the shared version-edit path).
+3. WFL-06: transitions audited with optional comment; comments stay
+   attached to the version.
+4. Tests per row of the transition table plus the WFL-02/03 options.
+
+### T31 — Delta2 VER comparison (VER-10..14)
+
+Spec section 1 "Version comparison". Depends on T28.
+
+1. VER-10: compare any two versions of a case from case history — per-field
+   added/removed/changed across title/summary/preconditions/postconditions/
+   execution type/importance/keywords/custom-field values/change notes;
+   word-level text highlighting (server-rendered, no new front-end
+   libraries — a small server-side word-diff producing safe HTML through
+   the existing sanitiser).
+2. VER-11: steps compared as a list — added/removed/changed (action and
+   expected separately)/moved, matched by position and text similarity.
+3. VER-12: same for requirement versions. VER-13: read-only, view rights,
+   reachable from plan entries (pinned vs newest). VER-14: 200-step
+   comparison opens within 2 seconds — implement efficiently (single-pass
+   diff, eager loading) and record a measurement as evidence.
+4. UI-02: two-column view with inline highlights and one-click switch
+   between side-by-side and unified.
+5. API exposure per G-04. Tests: field-level diff correctness, step move
+   detection, permission gates.
+
+### T32 — Delta2 VER adoption in plans (VER-20..27)
+
+Spec section 1 "Adopting newer versions in a plan". Depends on T28, T29,
+T31 (comparison links).
+
+1. VER-20 newest-eligible-version predicate shared across the module.
+   VER-21: indicators in plan, execution screen and plan list (count
+   badge per plan — UI-03).
+2. VER-22: adoption action for one entry/selection/suite/all-outdated with
+   preview listing case/old/new/comparison-link — nothing changes before
+   confirmation (reuse the copy wizard's preview-confirm pattern per
+   UI-03).
+3. VER-23: closed builds frozen — adoption never alters their results or
+   counts. VER-24: open-build results against older versions stay,
+   flagged "result is for an earlier version", counted in a separate
+   needs-re-test figure in readiness reports — never silently not-run.
+   VER-25: one audited operation per run listing every entry changed;
+   assignments kept.
+4. VER-26: plan option auto-adopt at approval time, off by default,
+   same rules. VER-27: pinned version becoming Obsolete → entry stays,
+   flagged, appears in plan health list.
+5. Tests: closed-build freeze, re-test figure correctness, audit content,
+   auto-adopt at approval.
+
+### T33 — Delta2 KWV: keywords per version (KWV-01..05)
+
+Spec section 5. Depends on T28.
+
+1. KWV-01: keywords move from case-level to version-level; new versions
+   inherit the source version's keywords. Migration KWV-03: copy each
+   existing case-level keyword onto EVERY existing version of the case so
+   no report changes at upgrade — write a test proving a pre-upgrade
+   keyword report is byte-identical post-migration.
+2. KWV-02: filters, plan building and keyword reports use the keywords of
+   the version in question (pinned in plans, newest in specification).
+   KWV-04: import/export/copy wizard/search/API carry per-version keywords.
+   KWV-05: editable on locked versions, audited.
+3. Audit every existing keyword consumer — this touches search criteria,
+   REP charts by keyword, plan-entry building, CSV round-trip.
+
+### T34 — Delta2 REL: test case relations (REL-01..10)
+
+Spec section 6.
+
+1. REL-01/02: typed relation pairs with inverse labels (related-to,
+   depends-on/required-by, blocks/blocked-by, duplicate-of/has-duplicate);
+   same-project only; self/duplicate/cross-project rejected.
+2. REL-03: depends-on and blocks may not cycle — reject with the chain
+   shown. Implement iterative deepening or DFS over the directed graph;
+   test cycles of length 1..5.
+3. REL-04: listed on the case page in both directions with identifier,
+   title, workflow status; obsolete cases marked (REL-08). REL-10: case
+   deletion removes relations, audited; spec-edit rights required.
+4. REL-05: execution screen shows depends-on cases with current result in
+   same build+platform (warning by default). REL-06: project option
+   "enforce dependencies" blocks result recording when a dependency is not
+   Passed there; override by Admin/Test Manager with mandatory audited
+   comment.
+5. REL-07: adding a case to a plan offers its dependencies (one
+   confirmation, individually deselectable). REL-09: copy wizard copies a
+   relation only when both ends are in the copy set, otherwise omits and
+   lists in the copy report; import/export/API/search support relations.
+6. Permission matrix addition per spec section 15; API per G-04.
+
+### T35 — Delta2 MON: watching changes (MON-01..06)
+
+Spec section 7. In-app only — never any outbound message (spec §0).
+
+1. MON-01/02: watch requirements, requirement specifications, cases;
+   feed entries for new version, status change, link/unlink, coverage
+   change, new review comment, relation change, removal.
+2. MON-03: "Watched changes" page newest-first with object/type/unread
+   filters; nav + home widget unread counts; mark read individually/all.
+3. MON-04: opt-in auto-watch of created/owned objects per user preference.
+   MON-05: feed entries filtered by current view rights; configurable
+   retention (default 90 days) cleaned by the existing scheduler; max
+   1,000 watched objects per user enforced.
+4. MON-06 + G-04: full API. Audit/permission matrix per spec section 15.
+
+### T36 — Delta2 TPL: text templates (TPL-01..06)
+
+Spec section 8.
+
+1. TPL-01/02: templates with name/target-field/rich-text/scope — the nine
+   target fields; global (Admin), project (Manager/Designer), personal
+   scopes; one default per field+scope with personal-over-project-over-
+   global override.
+2. TPL-03: pre-fill new-object fields with applicable default; "Insert
+   template" control in editors (cursor insert or confirmed replace —
+   CSP-safe, no inline handlers, reuse existing UI script patterns).
+3. TPL-04: placeholders project code/today/current user/identifier
+   resolved on insertion; unknown placeholders untouched. TPL-05: same
+   rich-text sanitising as everywhere. TPL-06: template changes never alter
+   derived content; project templates includable in copy wizard.
+4. Permission matrix + API per spec.
+
+### T37 — Delta2 ITG: native issue tracker adapters (ITG-01..07)
+
+Spec section 9. Builds on T16's connection infrastructure — extend the
+existing adapter registry, do not parallel-implement.
+
+1. ITG-01: native adapters for Jira (Cloud + Data Center), GitHub Issues,
+   GitLab Issues, Redmine, Mantis, Bugzilla, YouTrack; generic REST remains
+   for others. ITG-02: per-adapter capability declarations with graceful
+   degradation to link-only and UI disclosure.
+2. ITG-03: create-from-failed/blocked pre-fill (title, description, case
+   identifier+version, failed step, expected/actual, build, platform,
+   back-link), editable before sending, auto-linked. ITG-04: per-project
+   mapping screen with test call before saving.
+3. ITG-05: status sync on the existing scheduler with backoff, rate-limit
+   respect, configurable lookup caching. ITG-06: secrets store, TLS verify
+   default, timeouts, private/loopback/link-local refusal unless an Admin
+   explicitly allows a host. ITG-07: connection-level audit + operational
+   logs.
+4. Testing reality: no live external trackers exist — implement adapters
+   against documented vendor REST shapes with monkeypatched/in-process
+   HTTP verification, and record that limitation honestly in the commit
+   body and tracker. Never fake a live integration claim.
+
+### T38 — Delta2 CTR: code repository links (CTR-01..06)
+
+Spec section 10. Depends on T28 (script links are per-version).
+
+1. CTR-01/02: admin-defined repository connections (GitHub, GitLab,
+   Bitbucket, generic Git web URL), reusing existing Firn repository
+   connections/credentials where present; Manager binds connections to
+   projects.
+2. CTR-03/04: script links (repository, path, branch/tag/commit) on case
+   VERSIONS, carried to new versions and through import/export/copy/API;
+   case page renders links opening the file in the repository; optional
+   existence check.
+3. CTR-05: automated cases may reference Firn-discovered items through the
+   existing link layer. CTR-06: ITG-06 credential/TLS/private-target rules.
+4. API per G-04.
+
+### T39 — Delta2 ERS: external requirement sources (ERS-01..06)
+
+Spec section 11. Reuses ITG connection/credential handling (T37) — if T37
+is not done when this starts, implement the shared connection base first
+and let T37 extend it.
+
+1. ERS-01/02: admin-defined sources (Jira, GitHub, GitLab, Redmine, generic
+   REST with field-mapping profile), Manager binds to a requirement
+   specification with query + field mapping.
+2. ERS-03: one-way sync, on-demand or scheduled; first run requires
+   preview-confirm (create/change/obsolete/unchanged), unattended optional
+   afterwards. ERS-04: changed source item → new requirement version with
+   automatic change note; local-only fields untouched; removed/closed items
+   mark Obsolete, never delete. ERS-05: source reference with back-link;
+   mapped fields blocked for local editing with master-note.
+3. ERS-06: per-run logs stored like import/copy runs; ITG-06 rules.
+4. Test with in-process fake sources; never claim live integration.
+
+### T40 — Delta2 BSL: baselines (BSL-01..07)
+
+Spec section 12. Depends on T28/T29/T31.
+
+1. BSL-01/02: immutable plan baselines (entries+pinned versions, platforms,
+   builds+state, per-build result summaries, assignments, coverage) and
+   specification baselines (suite tree, case versions+statuses, requirement
+   versions, links, relations, keywords) — snapshot serialization must be
+   compact and checksummed (BSL-03).
+2. BSL-03: manual creation or automatic on build-close/plan-completion per
+   project option. BSL-04: compare two baselines or baseline-vs-current —
+   entries added/removed, version changes linking to the VER-10 comparison,
+   status/result/coverage changes; exportable in every existing report
+   format.
+3. BSL-05: baseline-contained versions count as locked for VER-06 — flip
+   on the central predicate hook left by T28. BSL-06: no editing; create
+   needs Manager/Admin; delete Admin-only with mandatory audited reason.
+   BSL-07: primary database or configured storage destination, included in
+   storage migration.
+4. Permission matrix + API per spec.
+
+### T41 — Delta2 XCH: XML exchange (XCH-01..09)
+
+Spec section 14. Depends on T33/T34/T38 (payload includes per-version
+keywords, relations, script links).
+
+1. XCH-01/02: XML export+import for suites/cases, requirement
+   specifications, plans and execution results; published schema per format
+   with version attribute; validation errors carry line and element.
+2. XCH-03: hardened parsing — no external entities, no DTDs, entity
+   expansion disabled, size/depth/element-count limits; clear rejection
+   messages. Use defusedxml if already in the dependency closure, otherwise
+   implement equivalent hardening over the stdlib parser — check
+   dependencies before adding anything.
+3. XCH-04: preview-confirm-atomic per existing import behaviour; conflict
+   policies skip/create-new-version/rename; per-object report. XCH-05:
+   attachments embedded (size limit) or archive-referenced, normal type/
+   size checks and active storage destination. XCH-06: results import by
+   case identifier + plan/build/platform names, source timestamps (RES-04),
+   origin "import", unmatched-row choice. XCH-07: foreign-XML mapping
+   profiles saved per project.
+4. XCH-08 acceptance test: export project → import into empty project →
+   identical content with regenerated mapped identifiers incl. relations
+   and links. XCH-09: JSON/CSV untouched.
+5. Permission matrix addition: XML import/export is Admin+Manager only.
+
+### T42 — Delta2 PLG: extensions (PLG-01..08)
+
+Spec section 13. Independent but deliberately late — extension points are
+most useful once the surfaces they extend exist. The spec itself flags
+this as the riskiest item: in-process extensions trust the installing
+administrator; implement exactly as specified, no half-measures, no stubs.
+
+1. PLG-01/02: extensions are Python packages installed server-side by the
+   administrator (no web upload/install); Settings lists name/version/
+   author/compatible-versions/capabilities/state; enable/disable without
+   restart; incompatible refused at start with reason shown.
+2. PLG-03 extension points: report kinds, tracker adapters, requirement
+   source adapters, import/export formats, read-only panels in defined
+   slots on case/requirement/plan/execution pages, read-only event
+   observers. PLG-04: documented service interface only — no role bypass,
+   no direct table reads, core data changes only through the interface.
+3. PLG-05: fault isolation — a failing extension never breaks a core page;
+   error logged and shown in its entry; repeated failures (configurable
+   threshold) auto-disable with audit. Acceptance criterion 8 tests this.
+4. PLG-06: server-side template rendering; extension scripts/styles served
+   from the extension's own package under the product origin; no inline
+   script ever (CSP unchanged). PLG-07: settings/secrets through existing
+   stores. PLG-08: admin-only audited management; unsigned extensions
+   labelled as such.
+5. Ship one minimal example extension under `examples/` exercising a
+   report kind and a read-only panel, used by the tests.
+
+### T43 — Delta2 final acceptance pass
+
+Spec section 17 plus G-01..07 and UI-01..06. Mirror the Delta-1 T22
+approach: numbered verification of all ten acceptance criteria with a
+traceability matrix (`docs/tm/DELTA2-ACCEPTANCE-MATRIX.md`), fix gaps
+found, update User/Admin manuals, update the 2.9.0 changelog (concise
+release-note style per AGENTS.md), update DELTA2-IMPLEMENTATION-TRACKER.md
+statuses. Verify the out-of-scope negative criteria: no user groups, no
+outbound notifications, no custom roles, no direct-database tracker
+adapters — grep-level proof, not just absence-of-evidence. Verify G-02
+module-off invisibility and keyboard/accessibility per UI-06.

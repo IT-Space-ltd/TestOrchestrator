@@ -1,0 +1,53 @@
+# Delta 2 implementation tracker
+
+Spec: `docs/tm/TestManagement_Specification_Delta_2.md` — version integrity,
+result logic and remaining functions. Every requirement is Must. Rows are
+executed through `.devin/TestOrchestrator-Task.md` (T28-T43) after the Delta-1
+acceptance, rename and static-analysis rows.
+
+| Item | Scope | Task row | Status |
+|---|---|---|---|
+| VER-01..06 | Version integrity core: locking, copy-on-edit, change notes, deletion rules, requirement locking | T28 | pending |
+| RES-01..06 | One result definition: sequence numbers, shared semantics, labelling, recount acceptance | T29 | pending |
+| BLD-01..05 | Build semantics refinements (flags, latest-build definition, explanations) | T30 | pending |
+| WFL-01..06 | Review workflow completion (transition table, author-approval option, obsolete-revive as new version) | T30 | pending |
+| VER-10..14 | Version comparison (word-level diffs, step matching, requirements, plan-entry reach) | T31 | pending |
+| VER-20..27 | Plan version adoption (indicators, preview-confirm, closed-build freeze, re-test flags, auto-adopt) | T32 | pending |
+| KWV-01..05 | Keywords per version incl. no-change migration | T33 | pending |
+| REL-01..10 | Test case relations (types, cycle rejection, enforcement, plan-add offers) | T34 | pending |
+| MON-01..06 | In-app watching of changes | T35 | pending |
+| TPL-01..06 | Text templates | T36 | pending |
+| ITG-01..07 | Native issue tracker adapters (Jira, GitHub, GitLab, Redmine, Mantis, Bugzilla, YouTrack) | T37 | pending |
+| CTR-01..06 | Code repository links | T38 | pending |
+| ERS-01..06 | External requirement sources | T39 | pending |
+| BSL-01..07 | Baselines | T40 | pending |
+| XCH-01..09 | XML exchange | T41 | pending |
+| PLG-01..08 | Extensions (plugins) | T42 | pending |
+| §17 + UI-01..06 + G-01..07 | Delta-2 acceptance pass, manuals, changelog | T43 | pending |
+
+## Dependency notes
+
+- VER core (T28) precedes comparison (T31), adoption (T32), keywords per
+  version (T33), script links (T38) and baselines (T40): all of them depend
+  on the locking/version-copy semantics.
+- RES (T29) precedes adoption reporting (T32) and baseline result summaries
+  (T40): the shared result definitions must exist before new counters are
+  added.
+- XCH (T41) must come after KWV (T33), REL (T34) and CTR (T38) because the
+  XML formats carry per-version keywords, relations and script links.
+- ITG (T37) builds on the T16 generic adapter infrastructure; ERS (T39)
+  reuses ITG connection/credential handling; CTR (T38) follows ITG-06 rules.
+- PLG (T42) is independent but deliberately late: extension points for
+  report kinds, tracker adapters, requirement sources and import/export
+  formats are most useful once those surfaces exist. The spec itself flags
+  PLG as the riskiest item (in-process trust).
+- Out of scope per spec §0: user groups, outbound notifications, custom
+  roles/permission editor, direct-database tracker adapters — do not build,
+  do not leave stubs.
+
+## Upgrade-safety notes (G-05)
+
+- Existing behaviour must be preserved until a rule is deliberately used:
+  version locking only affects edits after upgrade; KWV migration copies
+  case-level keywords onto every version so no report changes; RES sequence
+  numbers backfill in recorded-time order.
