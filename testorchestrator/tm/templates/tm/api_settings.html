@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}API settings · Test Management{% endblock %}
+{% block content %}
+<h1>Test Management API settings</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<section class="card">
+  <h2>REST API</h2>
+  <form method="post" class="field-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label><input type="checkbox" name="enabled" value="1"{% if enabled %} checked{% endif %}> Enable the Test Management REST API</label>
+      <small class="muted">When disabled, API endpoints return a consistent API-disabled error. Existing tokens are retained and are not deleted.</small></div>
+    <div class="field"><label for="token_default_expiry_days">Default token expiry (days)</label>
+      <input type="number" id="token_default_expiry_days" name="token_default_expiry_days" min="1" max="3650" value="{{ token_default_expiry_days }}"></div>
+    <div class="field"><label for="rate_limit_per_minute">Rate limit per token (requests/minute)</label>
+      <input type="number" id="rate_limit_per_minute" name="rate_limit_per_minute" min="1" max="100000" value="{{ rate_limit_per_minute }}"></div>
+    <div class="form-actions"><button type="submit" class="button primary">Save API settings</button></div>
+  </form>
+</section>
+{% endblock %}

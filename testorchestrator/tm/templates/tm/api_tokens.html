@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}API tokens · Test Management{% endblock %}
+{% block content %}
+<h1>Test Management API tokens</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+{% if new_token %}
+<section class="card">
+  <h2>Copy token “{{ new_token_name }}” now</h2>
+  <p class="flash flash-warning" role="alert">This is the only time the token is shown. It is stored only as a hash and cannot be recovered later.</p>
+  <p><code class="mono">{{ new_token }}</code></p>
+</section>
+{% endif %}
+<section class="card">
+  <h2>Create token</h2>
+  {% if api_enabled %}
+  <form method="post" class="field-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label for="name">Name</label>
+      <input id="name" name="name" maxlength="128" required></div>
+    <div class="field"><label for="expires_in_days">Expiry (days)</label>
+      <input id="expires_in_days" name="expires_in_days" type="number" min="1" max="3650" value="{{ default_expiry_days }}" required></div>
+    <div class="field"><label><input type="checkbox" name="read_only" value="1"> Read-only token</label>
+      <small class="muted">Read-only tokens cannot create, update, delete, submit results or confirm copies. Writable tokens still cannot exceed your current project role.</small></div>
+    <div class="form-actions"><button type="submit" class="button primary">Create token</button></div>
+  </form>
+  {% else %}
+  <p class="muted">The Test Management REST API is currently disabled by the administrator.</p>
+  {% endif %}
+</section>
+<section class="card">
+  <h2>Your tokens</h2>
+  {% if tokens %}
+  <table class="table"><thead><tr><th>Name</th><th>Mode</th><th>Created</th><th>Expires</th><th>Last used</th><th>State</th><th></th></tr></thead><tbody>
+    {% for token in tokens %}
+    <tr>
+      <td>{{ token.name }}</td>
+      <td>{{ "read-only" if token.read_only else "read/write" }}</td>
+      <td>{{ token.created_at | localtime }}</td>
+      <td>{{ token.expires_at | localtime }}</td>
+      <td>{{ token.last_used_at | localtime if token.last_used_at else "never" }}</td>
+      <td>{% if token.revoked_at %}revoked {{ token.revoked_at | localtime }}{% elif token.expired %}expired{% else %}active{% endif %}</td>
+      <td>{% if not token.revoked_at %}<form method="post" action="{{ url_for('tm.api_token_revoke', token_id=token.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="button secondary sm">Revoke</button></form>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted">No tokens yet.</p>{% endif %}
+  <p class="muted">Use the token as <code>Authorization: Bearer tmak_…</code> against <code>/tm/api/v1</code>. The OpenAPI description is available at <code>/tm/api/v1/openapi.json</code> to valid token holders.</p>
+</section>
+{% endblock %}

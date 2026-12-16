@@ -2,6 +2,9 @@
 {% block title %}Home · Test Management{% endblock %}
 {% block content %}
 <h1>Test Management</h1>
+{% if show_api_tokens %}
+<p><a href="{{ url_for('tm.api_tokens') }}">API tokens</a></p>
+{% endif %}
 <p class="muted">Manual and hybrid test management: specification trees,
   test plans, builds, executions and coverage.</p>
 {% if not projects %}
@@ -34,7 +37,8 @@
     <a href="{{ url_for('tm.project_option_settings') }}">Project option defaults</a> ·
     <a href="{{ url_for('tm.copy_settings') }}">Copy settings</a> ·
     <a href="{{ url_for('tm.document_settings') }}">Document settings</a> ·
-    <a href="{{ url_for('tm.cf_admin') }}">Custom fields</a>
+    <a href="{{ url_for('tm.cf_admin') }}">Custom fields</a> ·
+    <a href="{{ url_for('tm.api_settings') }}">REST API settings</a>
   </p>
 </section>
 {% endif %}

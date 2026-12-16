@@ -168,7 +168,7 @@ def module_for_endpoint(endpoint: str | None) -> str | None:
     bp = endpoint.split(".", 1)[0]
     if bp in _PLATFORM_BLUEPRINTS:
         return None
-    if bp == "tm":
+    if bp in ("tm", "tm_api"):
         return MODULE_TM
     if bp in ("portal", "api", "ingest"):
         return MODULE_TO
@@ -185,6 +185,16 @@ def module_gate_response():
     if owner is None or is_enabled(owner):
         return None
     name = MODULES[owner]["name"]
+    if request.path.startswith("/tm/api/"):
+        from flask import jsonify
+        return jsonify({
+            "error": {
+                "kind": "module_disabled",
+                "message": f"The {name} module is currently switched off by "
+                           "your administrator.",
+                "details": {},
+            },
+        }), 403
     if request.path.startswith("/api/") or request.path.startswith("/ingest/"):
         from flask import jsonify
         return jsonify({

@@ -99,7 +99,10 @@ def home():
         projects = TMProject.query.filter(
             TMProject.status != TMProjectStatus.ARCHIVED
         ).order_by(TMProject.name).all()
-    return render_template("tm/home.html", projects=projects)
+    from .api_token_routes import api_enabled, can_use_tm_api
+    return render_template(
+        "tm/home.html", projects=projects,
+        show_api_tokens=api_enabled() and can_use_tm_api(current_user))
 
 
 # ---------- projects ----------

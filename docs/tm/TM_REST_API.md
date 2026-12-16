@@ -1,0 +1,235 @@
+# Test Management REST API
+
+The Test Management module exposes a JSON REST API under `/tm/api/v1`.
+It implements the main specification section 7.17 contract: token-based
+read/write access to projects, specifications, requirements, plans, builds,
+executions and reports while preserving the fixed TM permission matrix,
+project visibility, feature switches, immutable versioning and execution
+history semantics.
+
+The generated OpenAPI 3 description is available to valid token holders at:
+
+```text
+GET /tm/api/v1/openapi.json
+GET /tm/api/v1/openapi.json?download=1
+```
+
+## Authentication and tokens
+
+Use an `Authorization` bearer header:
+
+```text
+Authorization: Bearer tmak_...
+```
+
+Tokens are created by users for themselves in **Test Management → API
+tokens**. Token creation requires a TM role permitted by the fixed matrix
+(Administrator, Test Manager, Test Designer or Tester). Every token has:
+
+- a user-supplied name;
+- an expiry between 1 and 3650 days;
+- an optional read-only flag;
+- immediate revocation;
+- created, expiry, last-use and revocation metadata in the token list.
+
+The bearer secret is shown exactly once. Only its SHA-256 digest is stored,
+so a lost token cannot be recovered and must be replaced. Tokens never widen
+the owner's authority: every request re-evaluates the owner's current TM
+access, project membership, project-specific role and module state. A
+read-only token is a ceiling, not a role; writable tokens still cannot exceed
+the owner's project permissions. Plan-scoped operations apply ACC-31
+per-plan role overrides. When a project enables assigned-only visibility,
+tester tokens see and can execute only their assigned entry/build/platform
+units; unassigned execution units are indistinguishable from missing objects.
+
+Administrators configure installation-wide API enablement, default expiry
+and per-token rate limits in **Test Management → Administration → REST API
+settings**. Disabling the API keeps token rows but makes API endpoints return
+the consistent API-disabled error.
+
+## Errors, pagination and filtering
+
+Errors use one machine-readable shape:
+
+```json
+{
+  "error": {
+    "kind": "validation",
+    "message": "title is required",
+    "details": {}
+  }
+}
+```
+
+Important `kind` values include `auth`, `read_only`, `permission`,
+`not_found`, `validation`, `conflict`, `read_only_project`,
+`read_only_plan`, `closed_build`, `copy_invalid`, `preview_required`,
+`rate_limited`, `api_disabled` and `module_disabled`.
+
+Collection endpoints accept:
+
+- `page` — one-based page number, default `1`;
+- `per_page` — page size, default `50`, maximum `100`;
+- endpoint-specific equality filters such as `status`, `state`, `plan_id`,
+  `build_id`, `case_id`, `suite_id`, `specification_id` or `group_id`;
+- text filter `q` where documented by the endpoint behaviour.
+
+Collection responses contain `items` and a `pagination` object with `page`,
+`per_page`, `total` and `pages`. Private-project non-members receive 404 for
+object URLs and never see those objects in collections. Internal projects
+remain read-only for non-members regardless of their default TM role.
+
+## Object surface
+
+The API exposes versioned JSON representations of the core TM objects:
+
+- projects: list/create/get/update/delete, including project option flags;
+- specification suites: list/create/get/update/delete;
+- test cases: list/create/get/update/delete with versioned content and steps;
+- requirement specifications, groups and requirements: list/create/read/
+  update/delete with requirement versioning rules;
+- plans and plan entries: list/create/get/update/delete and pinned-version
+  entry add/remove;
+- builds: list/create/get/update/delete;
+- executions: filtered project list, detail, intake, correction and
+  administrator deletion;
+- reports: available report list and server-computed report JSON;
+- copy operations and copy-run history/cancellation.
+
+Hard deletes enforce the same product invariants as the browser UI. For
+example, projects must be archived and confirmed by code, executed or
+planned cases are not hard-deleted, covered requirements are retired through
+status instead, and execution deletion remains administrator-only. Closed or
+archived projects and completed or archived plans are read-only.
+
+Approved test cases and requirements beyond Draft are not silently rewritten:
+updates follow the same immutable-version rules as the browser application,
+including mandatory change notes where required.
+
+## Stable external result-intake contract
+
+Automation tools and third-party runners submit manual or external results
+with:
+
+```text
+POST /tm/api/v1/plans/{plan_id}/executions
+Content-Type: application/json
+Authorization: Bearer tmak_...
+```
+
+Required fields:
+
+```json
+{
+  "case_id": "case object id",
+  "build_id": "build object id",
+  "status": "passed"
+}
+```
+
+Optional fields:
+
+```json
+{
+  "platform_id": "platform object id, must belong to the plan",
+  "inventory_item_id": "active inventory item object id",
+  "origin": "manual or automated (default manual)",
+  "executed_at": "ISO-8601 timestamp",
+  "duration_seconds": 42,
+  "notes": "runner/output summary",
+  "steps": [
+    {"position": 0, "status": "passed", "actual": "step output"}
+  ]
+}
+```
+
+`status` and step statuses are `passed`, `failed`, `blocked` or `skipped`.
+The case must be an active pinned entry in the plan and the build must be
+open. Inventory and platform references are validated against the project,
+plan and enabled feature switches.
+
+Every successful call appends one immutable execution record. Re-execution
+does not overwrite history; the product's latest-result and precedence rules
+calculate the effective result. `PATCH /executions/{id}` is not general
+editing: it is the audited EXE-08 correction path and is limited to the
+latest execution, the owning executor inside the correction grace period or
+users with correction rights for others. Administrator-only deletion is
+audited.
+
+## Copying with mandatory dry run
+
+Delta CPY-13 exposes the same copy engine used by the browser wizard:
+
+```text
+POST /tm/api/v1/projects/{source_project_id}/copy
+```
+
+Request shape:
+
+```json
+{
+  "kind": "specification",
+  "dry_run": true,
+  "selection": {
+    "suite_ids": [],
+    "case_ids": []
+  },
+  "options": {
+    "target_project_id": "target project id"
+  }
+}
+```
+
+`kind` is one of:
+
+- `specification` — `selection.suite_ids` and/or `selection.case_ids`;
+- `requirements` — `selection.specification_ids`, `selection.group_ids`
+  and/or `selection.requirement_ids`;
+- `plan` — `selection.plan_id`.
+
+Copy options are the engine options documented in the generated OpenAPI and
+copy UI, including target containers, origin retention, version/status mode,
+attachment and keyword handling, custom-field enablement, already-copied and
+name-conflict policy, invalid-object policy and plan-copy content options.
+
+A dry run never changes source or target data. It returns the calculated
+copy tree, per-object `copied`/`reused`/`skipped`/`dropped` outcomes,
+dependency notes, counts and validation errors. When the plan is valid it
+also returns a stateless `confirm_token`:
+
+```json
+{
+  "dry_run": true,
+  "preview": {
+    "valid": true,
+    "confirm_token": "...",
+    "counts": {},
+    "case_items": []
+  }
+}
+```
+
+To execute, repeat the identical kind, source, target, selection and options
+with `dry_run:false` and the returned token. The token is an HMAC over the
+exact request payload, so clients cannot skip the preview or alter the
+operation after previewing it. Large confirmed operations are queued for the
+same worker as browser copies and return HTTP 202 with a queued copy run;
+smaller operations execute atomically and return HTTP 201 with the completed
+copy run. Atomic failure creates no partial target objects.
+
+Copy reports are available at `GET /copy-runs` and
+`GET /copy-runs/{id}`. Queued or running operations can be cancelled with
+`POST /copy-runs/{id}/cancel` by the creator or a target-project manager.
+Cancellation of a running worker is rollback-before-commit, preserving the
+no-partial-result invariant.
+
+Read-only tokens may perform copy dry runs but cannot confirm copies.
+
+## Module and feature switches
+
+When the entire Test Management module is switched off, `/tm/api/v1` answers
+HTTP 403 with `error.kind = "module_disabled"`; no TM data is exposed. When
+a per-project feature such as requirements, inventory or link reporting is
+off, affected object endpoints and report kinds behave as though the feature
+does not exist (normally 404) while stored data remains intact. This is the
+API equivalent of the browser OFF-02/STA-02 behaviour.

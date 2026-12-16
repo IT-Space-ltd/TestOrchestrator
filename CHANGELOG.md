@@ -3,6 +3,74 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Test Management REST API with self-service expiring tokens, stable
+  external result intake, generated OpenAPI and mandatory-dry-run copying
+  (main spec §7.17 API-01..06, delta CPY-13).** The additive
+  `o7p8q9r0s1t2` migration introduces TM-specific API token rows separate
+  from the existing Test Orchestrator CI/CD credentials. Users permitted by
+  the fixed TM matrix create tokens only for themselves, choose expiry and
+  an optional read-only ceiling, see the bearer secret exactly once, and can
+  inspect created/expiry/last-use/revocation metadata or revoke tokens
+  immediately. Only SHA-256 digests are stored; token administration and mutating API operations are audited.
+  Administrators control installation-wide API enablement, default token
+  expiry and the per-token rate limit from new TM REST API settings, while
+  token owners can reach self-service management from the TM home page.
+
+  The JSON-only `/tm/api/v1` surface is bearer authenticated and CSRF
+  exempt, and every request re-evaluates the owning user's current TM
+  access, private/internal project visibility, membership role, per-plan
+  role overrides, assigned-only tester visibility and module state rather
+  than widening authority through the credential. It exposes
+  read/write access to projects, specification suites and versioned test
+  cases, requirement specifications/groups/versioned requirements, plans,
+  pinned plan entries, builds, immutable executions, server-computed reports
+  and copy-run history. Validation, filtering, page/per-page pagination and
+  one consistent `{error:{kind,message,details}}` response shape apply across
+  the surface; rate limiting is per token. Writes retain browser invariants:
+  project delete requires archival and the project code, closed projects and
+  completed/archived plans are read-only, approved/versioned content follows
+  immutable-version and change-note rules, result corrections use the EXE-08
+  permission/grace logic, and hard deletes remain blocked where execution,
+  coverage or history exists. Private-project non-members receive 404 and
+  internal-project non-members remain read-only. Disabled module or project
+  feature endpoints return the API's JSON module-disabled/not-found behavior
+  rather than HTML or leaked data.
+
+  `POST /plans/{plan_id}/executions` is the documented stable integration
+  contract for automation tools and third-party runners. It validates the
+  pinned case, open build, plan platform and active inventory item, accepts
+  manual/automated origin, ISO timestamp, duration, notes and step results,
+  and always appends an immutable execution record so latest-result and
+  precedence semantics remain server-side. `PATCH` on an execution is only
+  the audited correction path, not general mutable execution content.
+
+  Copying is available through `POST /projects/{id}/copy` for specification,
+  requirement and plan copy kinds. A `dry_run:true` call invokes the same
+  dependency/conflict/already-copied planner as the wizard without changing
+  either project and returns the outcome tree, counts, errors and a stateless
+  HMAC confirm token. A mutating call must repeat the identical selection
+  and options with that token, preserving mandatory-preview discipline in a
+  stateless API. Small confirmed operations execute atomically in-process;
+  operations above the existing threshold enter the same worker-backed queue,
+  report progress and support creator/target-manager cancellation with
+  rollback-before-commit. Read-only tokens may preview but never confirm.
+  Copy reports remain available through permission-aware API history/detail
+  endpoints.
+
+  `/openapi.json` generates a downloadable OpenAPI 3 description from the
+  registered routes and documents bearer authentication, errors, pagination
+  and the result-intake schema; `docs/tm/TM_REST_API.md` is the product
+  integration guide. External heavyweight verification passed on the
+  implementation tree: Python compilation of the new/changed files, Jinja
+  template parsing, the fresh-database alembic migration chain and the
+  memory-capped TM regression core (274 tests passed in 196.44 seconds;
+  warnings were pre-existing datetime/dependency deprecations). Finalize
+  review additionally gated the TM home-page API-token link so it renders
+  only for users whose fixed-matrix capability permits token ownership
+  while the API is enabled; focused memory-capped re-runs passed
+  (`tests/test_workspaces.py` 16 passed in 10.02 seconds,
+  `tests/test_tm_api.py` 7 passed in 5.32 seconds).
+
 - **Test Management attachment/generated-document storage destinations:
   existing local/mounted/S3-compatible backends, resumable checksum-verified
   migration, outage-safe deletion and health/backup visibility (delta D19,
