@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block title %}Add Runtime · Arktos Cryosphere{% endblock %}
+{% block title %}Add Runtime · {{ product_display_name }}{% endblock %}
 {% block content %}
 <p><a class="button ghost sm" href="{{ url_for('system.infrastructure') }}">← Back to infrastructure</a></p>
 <h1>Add Runtime</h1>
-<p class="muted">A runtime tells Arktos Cryosphere which installed
+<p class="muted">A runtime tells {{ product_display_name }} which installed
 tools to use on a worker or SSH target. <strong>Adding a runtime
 does not install software.</strong> KRE (Katalon Runtime Engine)
 is included — KRE itself must already be installed and licensed

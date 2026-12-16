@@ -9,6 +9,7 @@ from flask import (Response, current_app, flash, redirect,
 from flask_login import current_user, login_required
 
 from .. import settings as settings_mod
+from ..branding import PRODUCT_DISPLAY_NAME
 from ..config import BASE_DIR
 from ..extensions import db
 from ..models import AuditEvent, Role, record_audit
@@ -20,7 +21,7 @@ from . import main_bp
 # numbers, addresses, legal claims, or copyright wording without approval.
 COMPANY_NAME = "IT-Space Kft."
 COMPANY_HOMEPAGE = "https://it-space.info"
-APP_NAME = "Arktos Cryosphere"
+APP_NAME = PRODUCT_DISPLAY_NAME
 
 # assets/branding/README.md tracks approval status. The official
 # owner-supplied logo (iT-space-logo-400x400.png, RGBA, transparency

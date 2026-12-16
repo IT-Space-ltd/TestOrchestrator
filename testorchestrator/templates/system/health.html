@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}System health · Arktos Cryosphere{% if report_files %}
+{% block title %}System health · {{ product_display_name }}{% if report_files %}
 <div class="card{% if report_files.capped %} warning{% endif %}">
   <h2>Generated report files</h2>
   {% if report_files.capped %}
@@ -90,7 +90,7 @@
     disconnects briefly — reconnect and check this page for the result.
     Remote workers and their KRE executions are not touched.</p>
   <form method="post" action="{{ url_for('system.restart_services') }}"
-        data-confirm="Restart Arktos Cryosphere services? The browser will disconnect briefly.">
+        data-confirm="Restart {{ product_display_name }} services? The browser will disconnect briefly.">
     {{ restart_form.csrf_token }}
     <button class="button primary" type="submit"
       {{ "disabled" if not status.managed }}>Restart services</button>

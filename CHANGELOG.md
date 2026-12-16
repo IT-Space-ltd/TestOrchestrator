@@ -8,9 +8,16 @@
   management module as **Arktos Drumlin**, and the automation module as
   **Arktos Firn** across page titles, navigation, administration screens,
   flash/API messages and report covers. Internal module keys (`tm`/`to`),
-  the licence product string, the Test Manager role label, Python package,
-  URL paths, service/installer names, database/config paths and export file
-  names are unchanged; the migration and packaging tiers follow separately.
+  the legacy licence product identifier, the Test Manager role label,
+  Python package, URL paths, service/installer names, database/config paths
+  and export file names are unchanged; the migration and packaging tiers
+  follow separately.
+- **Licence/display product-name separation.** User-visible suite branding
+  is centralized separately from licence verification across pages and
+  generated report, CI, backup and document text. Existing
+  `TestOrchestrator`-signed TO1 licences remain valid, a transition alias
+  for the renamed Arktos Cryosphere identity is also accepted, and
+  unrelated product payloads remain rejected.
 - **Test Management module — the major feature of 2.9.0.** Manual and
   hybrid test management as a second product module with its own workspace,
   switching through a persistent workspace switch:

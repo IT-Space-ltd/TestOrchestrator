@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Partition preview · Arktos Cryosphere{% endblock %}
+{% block title %}Partition preview · {{ product_display_name }}{% endblock %}
 {% block content %}
 <p><a class="button ghost sm" href="{{ url_for('portal.discovered_detail', item_id=item.id) }}">← Back</a></p>
 <h1>Partition preview — {{ item.path }}</h1>

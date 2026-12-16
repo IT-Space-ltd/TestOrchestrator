@@ -15,7 +15,11 @@ from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
 MALFORMED_CODE = 'malformed code'
 
-PRODUCT = "TestOrchestrator"
+LICENSE_PRODUCT = "TestOrchestrator"
+LICENSE_PRODUCT_ARKTOS = "Arktos Cryosphere"
+PRODUCT = LICENSE_PRODUCT
+ACCEPTED_LICENSE_PRODUCTS = frozenset(
+    {LICENSE_PRODUCT, LICENSE_PRODUCT_ARKTOS})
 FORMAT = "TO1"
 
 # Verification keys by key_id — production key provisioned via config,
@@ -66,7 +70,8 @@ def parse(code: str) -> dict | str:
         return MALFORMED_CODE
     if payload.get("version") != 1:
         return "unsupported format"
-    if payload.get("product") != PRODUCT:
+    product = payload.get("product")
+    if not isinstance(product, str) or product not in ACCEPTED_LICENSE_PRODUCTS:
         return "wrong product"
     kid = payload.get("key_id")
     if kid not in _VERIFY_KEYS:

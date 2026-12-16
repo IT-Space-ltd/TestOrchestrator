@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Settings · Arktos Cryosphere{% endblock %}
+{% block title %}Settings · {{ product_display_name }}{% endblock %}
 {% block content %}
 <h1>Settings</h1>
 <p class="muted">Task-oriented configuration. Bundled components (Buildbot,
   Java, dispatch internals) are configured and verified by
-  Arktos Cryosphere itself — no separate component setup is required.
+  {{ product_display_name }} itself — no separate component setup is required.
   Low-level component overrides live under each area's own page and
   under Integrations.</p>
 {% with messages = get_flashed_messages(with_categories=true) %}

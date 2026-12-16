@@ -216,6 +216,13 @@ def create_app(config_object=Config) -> Flask:
     login_manager.login_view = "auth.login"
     _configure_release_metadata(app)
     _configure_jinja_helpers(app)
+    from .branding import (PRODUCT_DISPLAY_NAME, TM_DISPLAY_NAME,
+                           TO_DISPLAY_NAME)
+    app.jinja_env.globals.update(
+        product_display_name=PRODUCT_DISPLAY_NAME,
+        tm_display_name=TM_DISPLAY_NAME,
+        to_display_name=TO_DISPLAY_NAME,
+    )
     # Per-user display zone: event instants render in the signed-in
     # user's saved IANA zone with a numeric offset (never a `Z`).
     from . import usertz as _utz

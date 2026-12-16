@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Third-party notices · Arktos Cryosphere{% endblock %}
+{% block title %}Third-party notices · {{ product_display_name }}{% endblock %}
 {% block content %}
 <h1>Third-party notices and licences</h1>
-<p>Arktos Cryosphere bundles the following third-party components. Their
+<p>{{ product_display_name }} bundles the following third-party components. Their
    notices and licence texts are distributed locally with the application and
    are readable offline.</p>
 {% if license_files %}

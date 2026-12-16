@@ -9,6 +9,7 @@ import re
 from datetime import timezone
 from html.parser import HTMLParser
 
+from ..branding import PRODUCT_DISPLAY_NAME
 from .models import tm_setting, utcnow
 from .rich_text import render_markdown
 
@@ -339,7 +340,7 @@ def xlsx_bytes(content: dict, branding: dict) -> bytes:
                     data.append([csv_safe(value) for value in row])
     for ws in (meta, data):
         ws.oddHeader.center.text = clean_text(
-            branding.get("company_name", "Arktos Cryosphere"))[:120]
+            branding.get("company_name", PRODUCT_DISPLAY_NAME))[:120]
         footer_parts = [branding.get("copyright_text", ""), branding.get("confidentiality", ""), "Page &P of &N"]
         ws.oddFooter.center.text = clean_text(
             " | ".join(part for part in footer_parts if part))[:240]

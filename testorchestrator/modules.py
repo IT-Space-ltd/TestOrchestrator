@@ -31,19 +31,20 @@ from flask import render_template, request
 
 from .extensions import db
 from . import settings as _settings
+from .branding import TM_DISPLAY_NAME, TO_DISPLAY_NAME
 
 MODULE_TO = "to"
 MODULE_TM = "tm"
 
 MODULES = {
     MODULE_TO: {
-        "name": "Arktos Firn",
+        "name": TO_DISPLAY_NAME,
         "description": "Automated test orchestration: discovery from Git, "
                        "runtimes and targets, executions, evidence and "
                        "automation reports.",
     },
     MODULE_TM: {
-        "name": "Arktos Drumlin",
+        "name": TM_DISPLAY_NAME,
         "description": "Manual and hybrid test management: specification "
                        "trees, test plans, builds, manual execution, "
                        "requirements and coverage.",

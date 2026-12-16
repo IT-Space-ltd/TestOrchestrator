@@ -22,6 +22,7 @@ import secrets
 from flask import abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
+from .branding import PRODUCT_DISPLAY_NAME
 from .execution import (ApiToken, CiIntegration, Project, utcnow)
 from .extensions import db
 from .models import Role, record_audit
@@ -77,7 +78,7 @@ python3 to-ingest.pyz --server {base} --project {project} \
 """,
     "github-actions": """# .github/workflows/tests.yml — if: always() uploads even when the
 # test step failed; the workflow outcome is still failure.
-- name: Push results to Arktos Cryosphere
+- name: Push results to {product_display_name}
   if: always()
   env:
     TO_TOKEN: ${{{{ secrets.TO_TOKEN }}}}
@@ -105,7 +106,7 @@ push_results:
     "circleci": """# .circleci/config.yml — when: always uploads even on test failure.
 # TO_TOKEN is a project environment variable (secret).
 - run:
-    name: Push results to Arktos Cryosphere
+    name: Push results to {product_display_name}
     when: always
     command: |
       umask 077; printf %s "$TO_TOKEN" > .to-token
@@ -191,7 +192,9 @@ def _integration_or_404(project, integration_id):
 
 def _snippet_for(system: str, project) -> str:
     base = request.url_root.rstrip("/")
-    return SNIPPETS[system].format(base=base, project=project.id)
+    return SNIPPETS[system].format(
+        base=base, project=project.id,
+        product_display_name=PRODUCT_DISPLAY_NAME)
 
 
 def client_path():

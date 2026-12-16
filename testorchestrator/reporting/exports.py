@@ -17,6 +17,8 @@ from PIL import Image
 from fpdf import FPDF
 from fpdf.enums import XPos, YPos
 
+from ..branding import PRODUCT_DISPLAY_NAME
+
 NO_FILTERS_APPLIED = 'No filters applied.'
 NO_TABULAR_DATA = 'No tabular data.'
 FILTER_SNAPSHOT = 'Filter snapshot'
@@ -199,7 +201,7 @@ class _ReportPDF(FPDF):
     def header(self):
         self.set_font("DejaVu", "B", 8)
         self.set_text_color(90, 90, 90)
-        self.cell(0, 5, "Arktos Cryosphere report export", align="R")
+        self.cell(0, 5, f"{PRODUCT_DISPLAY_NAME} report export", align="R")
         self.ln(7)
 
     def footer(self):
@@ -567,7 +569,7 @@ def _xlsx_chart_input(chart_submissions):
 def _write_xlsx_metadata(meta_ws, report_type, table, report, viewer_tz,
                          expected_charts):
     from openpyxl.styles import Font
-    meta_ws.append(["Arktos Cryosphere report export"])
+    meta_ws.append([f"{PRODUCT_DISPLAY_NAME} report export"])
     meta_ws["A1"].font = Font(bold=True, size=14)
     for line in _metadata_lines(report_type, table, report, viewer_tz,
                                 expected_charts, None):

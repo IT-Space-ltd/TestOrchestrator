@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Import preview · Arktos Cryosphere{% endblock %}
+{% block title %}Import preview · {{ product_display_name }}{% endblock %}
 {% block content %}
 <h1>Import preview &rarr; {{ provider.name }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}

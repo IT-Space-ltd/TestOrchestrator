@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Directory sign in · Arktos Cryosphere{% endblock %}
+{% block title %}Directory sign in · {{ product_display_name }}{% endblock %}
 {% block content %}
 <h1>Sign in with {{ provider.name }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
@@ -20,6 +20,6 @@
   <button type="submit" class="button">Sign in</button>
 </form>
 <p><small class="muted">Credentials are verified against the directory through a
-TLS-protected bind. They are never stored by Arktos Cryosphere.</small></p>
+TLS-protected bind. They are never stored by {{ product_display_name }}.</small></p>
 <p><a href="{{ url_for('auth.login') }}">Back to local sign in</a></p>
 {% endblock %}

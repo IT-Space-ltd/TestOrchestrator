@@ -5,9 +5,14 @@
 installer, `/licence` activation page, or Admin → Licence.
 
 ## Payload (canonical JSON, sorted keys, compact separators)
-`version`, `key_id`, `licence_id`, `product` (`TestOrchestrator`),
-`customer`, `valid_from`, `valid_until` (ISO-8601 UTC). No installation
-binding — licences are portable (owner decision).
+`version`, `key_id`, `licence_id`, `product`, `customer`,
+`valid_from`, `valid_until` (ISO-8601 UTC). No installation binding —
+licences are portable (owner decision). Existing issuer signing uses the
+canonical product identity `TestOrchestrator`; that identity therefore
+remains valid indefinitely. During the Arktos rename the verifier also
+accepts the transition alias `Arktos Cryosphere` so a future issuer can
+move to the displayed suite name without invalidating already issued
+TO1 licences. Other product values remain rejected.
 
 ## Cryptography
 Ed25519 sign/verify. The app holds only the public key

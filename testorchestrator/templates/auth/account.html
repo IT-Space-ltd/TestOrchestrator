@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}My Account · Arktos Cryosphere{% endblock %}
+{% block title %}My Account · {{ product_display_name }}{% endblock %}
 {% block content %}
 <h1>My Account</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Execution {{ ex.id[:8] }} · Arktos Cryosphere{% endblock %}
+{% block title %}Execution {{ ex.id[:8] }} · {{ product_display_name }}{% endblock %}
 {% block content_class %}content-wide{% endblock %}
 {% block content %}
 <p><a class="button ghost sm" href="{{ url_for('portal.project_detail', project_id=ex.project_id) }}">← Back to project</a></p>

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Workers & runtimes · Arktos Cryosphere{% endblock %}
+{% block title %}Workers & runtimes · {{ product_display_name }}{% endblock %}
 {% block content_class %}wide{% endblock %}
 {% block content %}
 <h1>System &rarr; Workers &amp; Test Framework Runtimes</h1>
@@ -456,11 +456,11 @@ license them.</p>
     <fieldset class="field"><legend>Execution location</legend>
       <div class="checkbox"><input type="radio" name="exec_location"
         id="loc-local" value="local" checked>
-        <label for="loc-local">On the Arktos Cryosphere machine</label></div>
+        <label for="loc-local">On the {{ product_display_name }} machine</label></div>
       <div class="checkbox"><input type="radio" name="exec_location"
         id="loc-remote" value="remote">
         <label for="loc-remote">On another machine</label></div>
-      <small><strong>Local:</strong> Arktos Cryosphere runs this
+      <small><strong>Local:</strong> {{ product_display_name }} runs this
         executable on the controller's own Buildbot worker — it and
         the working directory must exist on this host.<br>
         <strong>Remote:</strong> the executable lives on a registered
@@ -500,7 +500,7 @@ license them.</p>
         {% for s in runtime_secret_names %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
       </select>
       <small>Optional. <em>Name</em> of a 'runtime' secret stored under
-      System → Credentials — never the value itself. Arktos Cryosphere
+      System → Credentials — never the value itself. {{ product_display_name }}
       delivers it to the worker or SSH target securely per execution
       and removes it afterwards. Needed when the runtime requires an
       auth token (e.g. a KRE API key).<br>
