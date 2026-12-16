@@ -485,7 +485,7 @@ def test_rep13_release_readiness_report_combines_manual_and_automated(client, ap
     # read-through without copying manual results into TO history.
     resp = client.get(f"/releases/{ids['release']}")
     assert resp.status_code == 200
-    assert b"Test Management release readiness" in resp.data
+    assert b"Arktos Drumlin release readiness" in resp.data
     assert b"manual passed" in resp.data
     assert b"Open full readiness report" in resp.data
 

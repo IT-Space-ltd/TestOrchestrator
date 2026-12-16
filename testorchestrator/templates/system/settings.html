@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Settings · TestOrchestrator{% endblock %}
+{% block title %}Settings · Arktos Cryosphere{% endblock %}
 {% block content %}
 <h1>Settings</h1>
 <p class="muted">Task-oriented configuration. Bundled components (Buildbot,
   Java, dispatch internals) are configured and verified by
-  TestOrchestrator itself — no separate component setup is required.
+  Arktos Cryosphere itself — no separate component setup is required.
   Low-level component overrides live under each area's own page and
   under Integrations.</p>
 {% with messages = get_flashed_messages(with_categories=true) %}
@@ -19,7 +19,7 @@
     </svg>
     <span class="hub-text">
       <h2>Modules</h2>
-      <p class="muted">Switch the Test Management and Test Orchestrator
+      <p class="muted">Switch the Arktos Drumlin and Arktos Firn
       modules on or off — data is always retained.</p></span></a>
   <a class="card link-card hub" href="{{ url_for('system.network') }}">
     <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -60,7 +60,7 @@
       <path d="M4 7a8 3 0 0 1 16 0v10a8 3 0 0 1-16 0z"/><path d="M4 7a8 3 0 0 0 16 0"/><path d="M4 12a8 3 0 0 0 16 0"/>
     </svg>
     <span class="hub-text">
-      <h2>Test Management storage</h2>
+      <h2>Arktos Drumlin storage</h2>
       <p class="muted">Attachment and generated-document destinations,
       migration jobs, connection-test state.</p></span></a>
   {% endif %}
@@ -106,7 +106,7 @@
         &amp; notices.</p></span></summary>
     <ul>
       <li><a href="{{ url_for('system.integrations_page') }}">Integrations
-        (git export)</a> — orchestrator settings are managed
+        (git export)</a> — Arktos Firn settings are managed
         here; defaults are derived automatically.</li>
       <li><a href="{{ url_for('main.audit') }}">Audit</a>,
           <a href="{{ url_for('main.changelog') }}">Changelog</a>,

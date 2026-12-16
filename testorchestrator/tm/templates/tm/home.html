@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}Home · Test Management{% endblock %}
+{% block title %}Home · Arktos Drumlin{% endblock %}
 {% block content %}
-<h1>Test Management</h1>
+<h1>Arktos Drumlin</h1>
 {% if show_api_tokens %}
 <p><a href="{{ url_for('tm.api_tokens') }}">API tokens</a></p>
 {% endif %}
@@ -63,7 +63,7 @@
 {% endif %}
 {% if not projects %}
 <div class="empty-state">
-  <h2>Welcome to your Test Management workspace</h2>
+  <h2>Welcome to your Arktos Drumlin workspace</h2>
   <p class="muted">You are not a member of any project yet. Create your
     first project — no connection to automation is needed — or ask a
     Test Manager to add you to one.</p>

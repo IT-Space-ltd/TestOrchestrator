@@ -7,20 +7,20 @@
 {% endwith %}
 
 {% if not to_access %}
-<section class="card"><p class="muted">Result intake is hidden because you do not currently have Test Orchestrator access to the linked counterpart project.</p></section>
+<section class="card"><p class="muted">Result intake is hidden because you do not currently have Arktos Firn access to the linked counterpart project.</p></section>
 {% else %}
 <section class="card">
   <h2>Manual publish preview</h2>
   <p class="muted">Projection is idempotent. Only the final attempt is projected unless the project link setting says otherwise; unmapped results are listed and never block intake.</p>
   <form method="get" class="filter-bar">
-    <div class="field"><label for="execution_id">Finished Test Orchestrator execution</label>
+    <div class="field"><label for="execution_id">Finished Arktos Firn execution</label>
       <select id="execution_id" name="execution_id" required>
         <option value="">Choose…</option>
         {% for execution in executions %}
         <option value="{{ execution.id }}"{% if selected_execution and selected_execution.id == execution.id %} selected{% endif %}>{{ execution.id[:8] }} — {{ execution.finished_at|localtime_short }} — {{ execution.outcome.value }}</option>
         {% endfor %}
       </select></div>
-    <div class="field"><label for="target">Management plan / build</label>
+    <div class="field"><label for="target">Arktos Drumlin plan / build</label>
       <select id="target" name="target" required>
         <option value="">Choose…</option>
         {% for target in targets %}
@@ -40,7 +40,7 @@
   <p><span class="badge success">{{ projected_count }} mapped</span>
      <span class="badge">{{ unmapped_count }} not mapped</span>
      <span class="badge">{{ preview_rows|length }} result rows</span></p>
-  <table class="data-table"><thead><tr><th>Automated result</th><th>Discovered test</th><th>Management case</th><th>TM status</th><th>Attempts</th></tr></thead><tbody>
+  <table class="data-table"><thead><tr><th>Automated result</th><th>Discovered test</th><th>Arktos Drumlin case</th><th>TM status</th><th>Attempts</th></tr></thead><tbody>
     {% for row in preview_rows %}
     <tr>
       <td><span class="mono">{{ row.result.case_name or row.result.case_ref }}</span><br><small class="muted">{{ row.result.status.value }} · {{ '%.2f'|format(row.result.duration_s) }}s</small></td>
@@ -57,9 +57,9 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="execution_id" value="{{ selected_execution.id }}">
     <input type="hidden" name="target" value="{{ selected_target }}">
-    <button type="submit" class="button primary">Publish to Test Management</button>
+    <button type="submit" class="button primary">Publish to Arktos Drumlin</button>
   </form>
-  {% else %}<p class="muted">Publishing requires Test Manager link rights and access to the linked Orchestrator project.</p>{% endif %}
+  {% else %}<p class="muted">Publishing requires Test Manager link rights and access to the linked Arktos Firn project.</p>{% endif %}
 </section>
 {% endif %}
 

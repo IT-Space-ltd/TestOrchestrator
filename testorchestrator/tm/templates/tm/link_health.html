@@ -25,7 +25,7 @@
   <form method="post" action="{{ url_for('tm.link_health', project_id=project.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <table class="data-table">
-      <thead><tr>{% if editable %}<th></th>{% endif %}<th>Kind</th><th>Test Management</th><th>Test Orchestrator</th><th>Reason</th><th>Last verified</th><th>Ignored</th></tr></thead>
+      <thead><tr>{% if editable %}<th></th>{% endif %}<th>Kind</th><th>Arktos Drumlin</th><th>Arktos Firn</th><th>Reason</th><th>Last verified</th><th>Ignored</th></tr></thead>
       <tbody>
       {% for row in broken_rows %}
         <tr>
@@ -57,7 +57,7 @@
 <section class="card">
   <h2>Detached link history</h2>
   {% if detached_rows %}
-  <table class="data-table"><thead><tr><th>Kind</th><th>Test Management</th><th>Test Orchestrator</th><th>Reason</th><th>Detached</th></tr></thead><tbody>
+  <table class="data-table"><thead><tr><th>Kind</th><th>Arktos Drumlin</th><th>Arktos Firn</th><th>Reason</th><th>Detached</th></tr></thead><tbody>
     {% for row in detached_rows %}<tr>
       <td>{{ row.link.kind }}</td><td>{{ row.tm_label }}</td><td>{{ row.to_label }}</td>
       <td>{{ row.link.reason }}</td><td>{{ row.link.detached_at|localtime_short if row.link.detached_at else '—' }} by {{ row.link.detached_by or '—' }}</td>

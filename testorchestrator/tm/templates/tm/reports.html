@@ -358,17 +358,17 @@
   <td class="mono"><a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=row.case.id) }}">{{ row.case.identifier }}</a></td>
   <td>{{ row.case.version_row().title if row.case.version_row() else '—' }}</td>
   <td>{% if row.linked %}<span class="badge success">yes</span>{% else %}<span class="badge">no</span>{% endif %}</td>
-  <td>{% if row.automation_hidden %}<span class="muted">Counterpart details hidden — no Orchestrator access</span>{% else %}{% for path in row.automation_paths %}<span class="mono">{{ path }}</span>{% if not loop.last %}<br>{% endif %}{% else %}<span class="muted">—</span>{% endfor %}{% endif %}</td>
+  <td>{% if row.automation_hidden %}<span class="muted">Counterpart details hidden — no Arktos Firn access</span>{% else %}{% for path in row.automation_paths %}<span class="mono">{{ path }}</span>{% if not loop.last %}<br>{% endif %}{% else %}<span class="muted">—</span>{% endfor %}{% endif %}</td>
   <td><span class="badge">{{ row.latest_status }}</span>{% if row.latest_execution %}<br><small class="muted">{{ row.latest_execution.executed_at }}</small>{% endif %}</td>
 </tr>{% endfor %}
 {% if not data.coverage_rows %}<tr><td colspan="5" class="muted">No automation-eligible cases in this project.</td></tr>{% endif %}
 </tbody></table>
 
 {% elif kind == 'release_readiness' %}
-{% if not data.readiness_rows %}<section class="card"><p class="muted">No active Test Orchestrator release ↔ management build links exist for this project.</p></section>{% endif %}
+{% if not data.readiness_rows %}<section class="card"><p class="muted">No active Arktos Firn release ↔ Arktos Drumlin build links exist for this project.</p></section>{% endif %}
 {% for row in data.readiness_rows %}
 <section class="card">
-  <h2>{% if data.to_access %}{{ row.release.name }} <span class="badge">{{ row.release.status }}</span>{% else %}<span class="muted">Counterpart release details hidden — no Orchestrator access</span>{% endif %}
+  <h2>{% if data.to_access %}{{ row.release.name }} <span class="badge">{{ row.release.status }}</span>{% else %}<span class="muted">Counterpart release details hidden — no Arktos Firn access</span>{% endif %}
     <span class="badge{% if row.verdict.ready %} success{% endif %}">{{ row.verdict.label }}</span></h2>
   <p class="muted">{{ row.verdict.reason }}. The verdict is advisory and does not change either side's lifecycle state.</p>
   <div class="card-grid">
@@ -395,7 +395,7 @@
       {% if row.manual_only %}<ul>{% for item in row.manual_only[:50] %}<li><span class="mono">{{ item.case.identifier }}</span> in {{ item.build.name }}</li>{% endfor %}</ul>{% else %}<p class="muted">None.</p>{% endif %}
     </div>
     <div><h3>Automated-only scope ({{ row.automated_only|length }})</h3>
-      {% if not data.to_access %}<p class="muted">Counterpart details hidden — no Orchestrator access.</p>{% elif row.automated_only %}<ul>{% for item in row.automated_only[:50] %}<li><span class="mono">{{ item.result.case_name or item.result.case_ref }}</span> in <a href="{{ url_for('portal.execution_detail', execution_id=item.execution.id) }}">{{ item.execution.id[:8] }}</a></li>{% endfor %}</ul>{% else %}<p class="muted">None.</p>{% endif %}
+      {% if not data.to_access %}<p class="muted">Counterpart details hidden — no Arktos Firn access.</p>{% elif row.automated_only %}<ul>{% for item in row.automated_only[:50] %}<li><span class="mono">{{ item.result.case_name or item.result.case_ref }}</span> in <a href="{{ url_for('portal.execution_detail', execution_id=item.execution.id) }}">{{ item.execution.id[:8] }}</a></li>{% endfor %}</ul>{% else %}<p class="muted">None.</p>{% endif %}
     </div>
   </div>
 </section>

@@ -27,8 +27,8 @@ def _restore_module_states(app):
 
 
 def test_defaults_upgraded_installation_unchanged(app):
-    """CMP-01: an existing installation upgrades with Test Management
-    off and Test Orchestrator on — no functional or visual change."""
+    """CMP-01: an existing installation upgrades with Arktos Drumlin
+    off and Arktos Firn on — no functional or visual change."""
     with app.app_context():
         modules.invalidate_cache()
         assert modules.is_enabled(modules.MODULE_TO) is True
@@ -97,7 +97,7 @@ def test_disabled_module_blocks_portal_pages(client, app):
     resp = client.get("/projects")
     assert resp.status_code == 403
     assert b"switched off" in resp.data
-    assert b"Test Orchestrator" in resp.data
+    assert b"Arktos Firn" in resp.data
     # Platform pages stay reachable in every combination.
     assert client.get("/system/modules").status_code == 200
 
@@ -134,17 +134,17 @@ def test_tm_storage_surfaces_follow_module_visibility(client, app):
     login(client, "admin")
     settings = client.get("/system/settings")
     assert settings.status_code == 200
-    assert b"Test Management storage" not in settings.data
+    assert b"Arktos Drumlin storage" not in settings.data
     health = client.get("/system/health")
     assert health.status_code == 200
-    assert b"Test Management storage" not in health.data
+    assert b"Arktos Drumlin storage" not in health.data
     with app.app_context():
         modules.set_enabled(modules.MODULE_TM, True, "admin")
         modules.invalidate_cache()
     settings = client.get("/system/settings")
-    assert b"Test Management storage" in settings.data
+    assert b"Arktos Drumlin storage" in settings.data
     health = client.get("/system/health")
-    assert b"Test Management storage" in health.data
+    assert b"Arktos Drumlin storage" in health.data
 
 
 def test_modules_page_admin_only(client):
@@ -184,7 +184,7 @@ def test_last_module_protection_through_route(client, app):
 
 
 def test_to_off_with_active_executions_requires_choice(client, app):
-    """OFF-08: switching Test Orchestrator off while executions are
+    """OFF-08: switching Arktos Firn off while executions are
     active requires an explicit consequence choice."""
     from testorchestrator.execution import Execution, ExecutionState, Project
     with app.app_context():

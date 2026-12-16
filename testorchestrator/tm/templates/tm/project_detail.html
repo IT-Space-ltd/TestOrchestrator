@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ project.name }} · Test Management{% endblock %}
+{% block title %}{{ project.name }} · Arktos Drumlin{% endblock %}
 {% block content_class %}content-wide{% endblock %}
 {% block content %}
 {% with messages = get_flashed_messages(with_categories=true) %}
@@ -123,7 +123,7 @@
   <h2>Automation</h2>
   {% if link_panel.link %}
   <p><span class="badge success">Linked</span>
-    {% if link_panel.to_project %}to <strong>{{ link_panel.to_project.name }}</strong>{% elif not link_panel.to_access %}<span class="muted">to an Orchestrator project you cannot access</span>{% endif %}</p>
+    {% if link_panel.to_project %}to <strong>{{ link_panel.to_project.name }}</strong>{% elif not link_panel.to_access %}<span class="muted">to an Arktos Firn project you cannot access</span>{% endif %}</p>
   <div class="dashboard-mini-metrics">
     <span><strong>{{ link_panel.active }}</strong> active object links</span>
     <span><strong>{{ link_panel.broken }}</strong> broken</span>
@@ -131,10 +131,10 @@
   </div>
   <div class="automation-health">
     {% if link_panel.latest_execution %}
-    <p><strong>Last Orchestrator execution:</strong>
+    <p><strong>Last Arktos Firn execution:</strong>
       <span class="badge">{{ link_panel.latest_execution.outcome.value }}</span>
       {{ link_panel.latest_execution.finished_at | localtime }}</p>
-    {% else %}<p class="muted">No finished Orchestrator executions yet.</p>{% endif %}
+    {% else %}<p class="muted">No finished Arktos Firn executions yet.</p>{% endif %}
     {% if link_panel.linked_releases %}
     <p><strong>Linked releases:</strong>
       {% for release in link_panel.linked_releases %}<span class="badge">{{ release.name }} · {{ release.status }}</span>{% endfor %}</p>
@@ -143,8 +143,8 @@
   <p><a class="button secondary sm" href="{{ url_for('tm.project_links', project_id=project.id) }}">Manage links</a>
      <a class="button secondary sm" href="{{ url_for('tm.link_health', project_id=project.id) }}">Link health</a></p>
   {% else %}
-  <p class="muted">Not linked to a Test Orchestrator project. Linking is optional and reversible; it enables explicit object links without copying data.</p>
-  {% if link_panel.can_manage %}<p><a class="button primary sm" href="{{ url_for('tm.project_links', project_id=project.id) }}">Link to Test Orchestrator…</a></p>{% endif %}
+  <p class="muted">Not linked to an Arktos Firn project. Linking is optional and reversible; it enables explicit object links without copying data.</p>
+  {% if link_panel.can_manage %}<p><a class="button primary sm" href="{{ url_for('tm.project_links', project_id=project.id) }}">Link to Arktos Firn…</a></p>{% endif %}
   {% endif %}
 </section>
 {% endif %}

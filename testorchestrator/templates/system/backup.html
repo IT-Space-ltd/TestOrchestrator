@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Backup &amp; restore · TestOrchestrator{% endblock %}
+{% block title %}Backup &amp; restore · Arktos Cryosphere{% endblock %}
 {% block content_class %}wide{% endblock %}
 {% block content %}
 <div class="brand-hero">
@@ -21,7 +21,7 @@
 
 {% if tm_storage.warning %}
 <section class="card warning">
-  <h2>External Test Management storage</h2>
+  <h2>External Arktos Drumlin storage</h2>
   <p class="error"><strong>Backup scope warning:</strong> {{ tm_storage.warning }}</p>
   <p class="muted">The archive records the destination configuration and
   credential reference names, but object bytes in S3-compatible/external

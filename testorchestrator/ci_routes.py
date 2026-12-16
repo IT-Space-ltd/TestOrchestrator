@@ -77,7 +77,7 @@ python3 to-ingest.pyz --server {base} --project {project} \
 """,
     "github-actions": """# .github/workflows/tests.yml — if: always() uploads even when the
 # test step failed; the workflow outcome is still failure.
-- name: Push results to TestOrchestrator
+- name: Push results to Arktos Cryosphere
   if: always()
   env:
     TO_TOKEN: ${{{{ secrets.TO_TOKEN }}}}
@@ -105,7 +105,7 @@ push_results:
     "circleci": """# .circleci/config.yml — when: always uploads even on test failure.
 # TO_TOKEN is a project environment variable (secret).
 - run:
-    name: Push results to TestOrchestrator
+    name: Push results to Arktos Cryosphere
     when: always
     command: |
       umask 077; printf %s "$TO_TOKEN" > .to-token

@@ -1782,7 +1782,8 @@ def _generated_tm_code(name: str) -> str:
 def _generated_tm_name(name: str) -> str:
     """Pre-fill from TO while preserving PRJ-02 active-name uniqueness."""
     from ..tm.models import TMProject, TMProjectStatus
-    base = (name or "Management project").strip()[:235] or "Management project"
+    base = ((name or "Arktos Drumlin project").strip()[:235]
+            or "Arktos Drumlin project")
     candidate = base
     counter = 2
     while TMProject.query.filter(
@@ -1843,14 +1844,14 @@ def project_tm_link(project_id):
                 current_user, tm_project, project.id)
             db.session.commit()
             record_audit(current_user.username, "tm.project.created",
-                         f"{tm_project.code} {tm_project.name} (from Orchestrator link)")
+                         f"{tm_project.code} {tm_project.name} (from Arktos Firn link)")
             record_audit(current_user.username, "tm.link.project.created",
                          f"TO {project.name}: created TM {tm_project.code}")
             from ..logs import emit
             emit("tm-links",
-                 f"Project link created for {tm_project.code} from Orchestrator",
+                 f"Project link created for {tm_project.code} from Arktos Firn",
                  category="system", project_id=project.id)
-            flash(f"Linked management project {tm_project.name} created.", "info")
+            flash(f"Linked Arktos Drumlin project {tm_project.name} created.", "info")
             return redirect(url_for("tm.project_links", project_id=tm_project.id))
         if action != "link_existing":
             abort(400)
@@ -1867,13 +1868,13 @@ def project_tm_link(project_id):
                      f"TO {project.name} -> TM {tm_project.code}")
         from ..logs import emit
         emit("tm-links",
-             f"Project link created for {tm_project.code} from Orchestrator",
+             f"Project link created for {tm_project.code} from Arktos Firn",
              category="system", project_id=project.id)
         if restored:
             flash(f"Project link restored; {restored_count} object links resumed.",
                   "info")
         else:
-            flash("Management project linked.", "info")
+            flash("Arktos Drumlin project linked.", "info")
         return redirect(url_for("tm.project_links", project_id=tm_project.id))
     except LinkError as exc:
         db.session.rollback()

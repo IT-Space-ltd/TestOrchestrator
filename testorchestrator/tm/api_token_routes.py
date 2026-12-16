@@ -66,7 +66,7 @@ def api_tokens():
     new_token_name = ""
     if request.method == "POST":
         if not api_enabled():
-            flash("The Test Management REST API is disabled by the "
+            flash("The Arktos Drumlin REST API is disabled by the "
                   "administrator.", "error")
             return redirect(url_for("tm.api_tokens"))
         name = (request.form.get("name") or "").strip()

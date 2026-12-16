@@ -249,7 +249,7 @@ def _automation_payload(execution: Execution, result: TestResult,
 
 def _notes_for(execution: Execution, result: TestResult, status) -> str:
     message = (result.message or "").strip()
-    prefix = (f"Automated result projected from Test Orchestrator execution "
+    prefix = (f"Automated result projected from Arktos Firn execution "
               f"{execution.id}; attempt {result.attempt}; "
               f"source status {getattr(result.status, 'value', result.status)}; "
               f"effective TM status {status.value}. "
@@ -279,9 +279,9 @@ def validate_projection_target(project_link: TMProjectLink,
     if execution.project_id != project_link.to_project_id:
         raise IntakeError("The selected execution is outside the linked project pair.")
     if execution.finished_at is None or execution.state not in TERMINAL_PROJECTABLE_STATES:
-        raise IntakeError("Only finished terminal Test Orchestrator executions can be projected.")
+        raise IntakeError("Only finished terminal Arktos Firn executions can be projected.")
     if plan.project_id != project_link.tm_project_id:
-        raise IntakeError("The selected management plan is outside the linked project pair.")
+        raise IntakeError("The selected Arktos Drumlin plan is outside the linked project pair.")
     if build.plan_id != plan.id:
         raise IntakeError("The selected build does not belong to the selected plan.")
     if build.state != TMBuildState.OPEN:
@@ -434,7 +434,7 @@ def _copy_key_artifacts(plan, tm_execution, execution: Execution,
             content_type="application/octet-stream", size_bytes=0,
             checksum_sha256="", storage_path="",
             description=(
-                f"Copied key artifact from Test Orchestrator execution "
+                f"Copied key artifact from Arktos Firn execution "
                 f"{execution.id}, result {result.id}, artifact {artifact.id}."
             ), uploaded_by=actor or "Orchestrator", uploaded_by_id=None)
         stream = None
@@ -617,7 +617,7 @@ def project_to_execution(project_link: TMProjectLink, execution: Execution,
             if not cases:
                 run.unmapped_count += 1
                 _write_item(run, execution, result, item, "", "", "unmapped",
-                            "no active management case automation link", payload,
+                            "no active Arktos Drumlin case automation link", payload,
                             every_attempt=every_attempt)
                 continue
             for case in cases:

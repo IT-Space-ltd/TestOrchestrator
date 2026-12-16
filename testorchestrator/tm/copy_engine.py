@@ -455,9 +455,9 @@ def _shared_automation_project_link(source_project, target_project):
     target_link = TMProjectLink.query.filter_by(
         tm_project_id=target_project.id, state=LINK_ACTIVE).first()
     if source_link is None or target_link is None:
-        return None, "source and target projects are not both linked to Test Orchestrator"
+        return None, "source and target projects are not both linked to Arktos Firn"
     if source_link.to_project_id != target_link.to_project_id:
-        return None, "source and target projects are not linked to the same Test Orchestrator project"
+        return None, "source and target projects are not linked to the same Arktos Firn project"
     return target_link, ""
 
 
@@ -1050,7 +1050,7 @@ def _process_dependencies(deps, target_project, object_type, object_id, user,
                     new_identifier = dep.get("source_identifier", "")
                     new_object_id = copied_link.id
             else:
-                outcome, note = "dropped", "shared Test Orchestrator project bridge is no longer active"
+                outcome, note = "dropped", "shared Arktos Firn project bridge is no longer active"
         elif dep["type"] == "user" and outcome == "copied":
             # User dependencies are mapping decisions made while planning;
             # object ownership is applied by the object copier itself.

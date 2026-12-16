@@ -128,12 +128,12 @@ def test_object_link_requires_linked_project_pair(client, app):
     assert resp.status_code == 404
     _link_projects(client, tm_id, to_id)
     resp = client.get(f"/tm/projects/{tm_id}/links")
-    assert b"Management cases without automation link (1)" in resp.data
-    assert b"Orchestrator tests without management case (1)" in resp.data
+    assert b"Arktos Drumlin cases without automation link (1)" in resp.data
+    assert b"Arktos Firn tests without Arktos Drumlin case (1)" in resp.data
     resp = _link_case(client, tm_id, item_id, case_id)
     assert b"Object link created" in resp.data
-    assert b"Management cases without automation link (0)" in resp.data
-    assert b"Orchestrator tests without management case (0)" in resp.data
+    assert b"Arktos Drumlin cases without automation link (0)" in resp.data
+    assert b"Arktos Firn tests without Arktos Drumlin case (0)" in resp.data
     with app.app_context():
         obj = TMObjectLink.query.one()
         assert obj.kind == "case"
@@ -358,7 +358,7 @@ def test_to_project_panel_can_link_existing_management_project(client, app):
         "restore_detached": "1",
     }, follow_redirects=True)
     assert resp.status_code == 200
-    assert b"Management project linked" in resp.data
+    assert b"Arktos Drumlin project linked" in resp.data
     with app.app_context():
         link = TMProjectLink.query.filter_by(tm_project_id=tm_id).one()
         assert link.to_project_id == to_id
@@ -374,7 +374,7 @@ def test_to_project_panel_and_create_linked_management_project(client, app):
     login(client, "admin")
     resp = client.get(f"/projects/{to_id}")
     assert resp.status_code == 200
-    assert b"Management link" in resp.data
+    assert b"Arktos Drumlin link" in resp.data
     assert b"Not linked" in resp.data
     resp = client.post(f"/projects/{to_id}/tm-link", data={
         "action": "create_new",

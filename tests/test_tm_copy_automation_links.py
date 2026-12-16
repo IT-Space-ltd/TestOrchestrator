@@ -171,7 +171,7 @@ def test_automation_link_never_crosses_to_a_different_orchestrator_project(app):
     _plan, run_id, dependency = _copy_one_case(
         app, ids, ids["target"], "1")
     assert dependency["outcome"] == "dropped"
-    assert "same Test Orchestrator project" in dependency["note"]
+    assert "same Arktos Firn project" in dependency["note"]
     with app.app_context():
         copied_case = TMTestCase.query.filter_by(
             project_id=ids["target"]).one()

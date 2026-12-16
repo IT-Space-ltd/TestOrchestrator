@@ -1,4 +1,4 @@
-"""Test Management projects + membership tests (spec §7.1, §7.2, §12)."""
+"""Arktos Drumlin projects + membership tests (spec §7.1, §7.2, §12)."""
 
 import pytest
 
@@ -186,7 +186,7 @@ def test_membership_management(client, app):
     resp = client.post(f"/tm/projects/{pid}/members",
                        data={"action": "add", "username": "tester"},
                        follow_redirects=True)
-    assert b"no Test Management access" in resp.data
+    assert b"no Arktos Drumlin access" in resp.data
     with app.app_context():
         tester = User.query.filter_by(username="tester").first()
         tester.tm_access = True

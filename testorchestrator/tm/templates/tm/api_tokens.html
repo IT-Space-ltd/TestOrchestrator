@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}API tokens · Test Management{% endblock %}
+{% block title %}API tokens · Arktos Drumlin{% endblock %}
 {% block content %}
-<h1>Test Management API tokens</h1>
+<h1>Arktos Drumlin API tokens</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
@@ -26,7 +26,7 @@
     <div class="form-actions"><button type="submit" class="button primary">Create token</button></div>
   </form>
   {% else %}
-  <p class="muted">The Test Management REST API is currently disabled by the administrator.</p>
+  <p class="muted">The Arktos Drumlin REST API is currently disabled by the administrator.</p>
   {% endif %}
 </section>
 <section class="card">

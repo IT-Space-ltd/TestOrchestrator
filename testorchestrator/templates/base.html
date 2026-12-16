@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}TestOrchestrator{% endblock %}</title>
+  <title>{% block title %}Arktos Cryosphere{% endblock %}</title>
   <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v={{ app_v }}">
   <link rel="icon" type="image/png"
@@ -16,10 +16,10 @@
   <div class="workspace-switch" role="group" aria-label="Workspace">
     <a class="workspace-segment{% if current_workspace == 'tm' %} active{% endif %}"
        href="{{ url_for('tm.home') }}"
-       {% if current_workspace == 'tm' %}aria-current="true"{% endif %}>Test Management</a>
+       {% if current_workspace == 'tm' %}aria-current="true"{% endif %}>Arktos Drumlin</a>
     <a class="workspace-segment{% if current_workspace != 'tm' %} active{% endif %}"
        href="{{ url_for('main.dashboard') }}"
-       {% if current_workspace != 'tm' %}aria-current="true"{% endif %}>Test Orchestrator</a>
+       {% if current_workspace != 'tm' %}aria-current="true"{% endif %}>Arktos Firn</a>
   </div>
 </div>
 {% endif %}
@@ -29,9 +29,9 @@
     <a class="sidebar-brand" href="{{ url_for('tm.home') if current_workspace == 'tm' else url_for('main.dashboard') }}">
       <img src="{{ url_for('static', filename='branding/iT-space-logo.png') }}"
            alt="IT-Space Kft. logo" class="brand-logo">
-      <span class="sidebar-brand-text"><span>TestOrchestrator</span>{% if current_workspace == 'tm' %}<span class="sidebar-brand-subtitle">Test Management</span>{% endif %}</span></a>
+      <span class="sidebar-brand-text"><span>Arktos Cryosphere</span>{% if current_workspace == 'tm' %}<span class="sidebar-brand-subtitle">Arktos Drumlin</span>{% endif %}</span></a>
     {% if current_workspace == 'tm' %}
-    <div class="workspace-badge" aria-label="Current workspace">Test Management</div>
+    <div class="workspace-badge" aria-label="Current workspace">Arktos Drumlin</div>
     {% endif %}
     <nav aria-label="Main navigation">
       <ul class="nav-list">

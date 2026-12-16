@@ -5,7 +5,7 @@
   {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 <div class="page-head">
-  <h1>Orchestrator links <span class="muted mono">{{ project.code }}</span></h1>
+  <h1>Arktos Firn links <span class="muted mono">{{ project.code }}</span></h1>
   {% if link %}<span class="badge success">Active</span>{% else %}<span class="badge">Not linked</span>{% endif %}
 </div>
 
@@ -13,7 +13,7 @@
   <h2>Project link</h2>
   {% if link %}
   <dl class="about-facts">
-    <dt>Test Orchestrator project</dt><dd>{% if to_project %}{{ to_project.name }} <span class="mono muted">{{ link.to_project_id[:8] }}</span>{% elif to_project_visible %}<span class="mono">{{ link.to_project_id[:8] }}</span>{% else %}<span class="muted">No Test Orchestrator access</span>{% endif %}</dd>
+    <dt>Arktos Firn project</dt><dd>{% if to_project %}{{ to_project.name }} <span class="mono muted">{{ link.to_project_id[:8] }}</span>{% elif to_project_visible %}<span class="mono">{{ link.to_project_id[:8] }}</span>{% else %}<span class="muted">No Arktos Firn access</span>{% endif %}</dd>
     <dt>Created</dt><dd>{{ link.created_at|localtime_short }} by {{ link.created_by }}</dd>
     <dt>Object links</dt><dd>{{ rows|length }} total · {{ broken_count }} broken</dd>
   </dl>
@@ -49,7 +49,7 @@
     <form method="post" action="{{ url_for('tm.project_link_save', project_id=project.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="create">
-      <div class="field"><label for="to_project_id">Test Orchestrator project</label>
+      <div class="field"><label for="to_project_id">Arktos Firn project</label>
         <select id="to_project_id" name="to_project_id" required>
           <option value="">Choose…</option>
           {% for p in to_projects %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
@@ -58,7 +58,7 @@
       <label><input type="checkbox" name="restore_detached" value="1" checked> Restore detached object links when re-linking the same pair</label>
       <div class="form-actions"><button type="submit" class="button primary">Link projects</button></div>
     </form>
-    {% if not to_projects %}<p class="muted">No accessible Test Orchestrator projects are available. Access is evaluated with your Orchestrator project permissions.</p>{% endif %}
+    {% if not to_projects %}<p class="muted">No accessible Arktos Firn projects are available. Access is evaluated with your Arktos Firn project permissions.</p>{% endif %}
     {% else %}<p class="muted">Only project Test Managers and administrators can manage links.</p>{% endif %}
   {% endif %}
 </section>
@@ -87,7 +87,7 @@
         {% for value in ['latest','manual','automated','worst'] %}<option value="{{ value }}"{% if settings.result_precedence == value %} selected{% endif %}>{{ value.capitalize() }}</option>{% endfor %}
       </select></div>
       <div class="field"><label>Automated result user</label><select name="user_mapping">
-        <option value="system_actor"{% if settings.user_mapping == 'system_actor' %} selected{% endif %}>Orchestrator system actor</option>
+        <option value="system_actor"{% if settings.user_mapping == 'system_actor' %} selected{% endif %}>Arktos Firn system actor</option>
         <option value="triggering_user"{% if settings.user_mapping == 'triggering_user' %} selected{% endif %}>User who triggered publish</option>
       </select></div>
       <div class="field"><label>Release verdict rule</label><select name="verdict_rule">
@@ -103,7 +103,7 @@
       <div class="field"><label>Automated readiness threshold %</label>
         <input type="number" name="automated_threshold" min="0" max="100" value="{{ settings.automated_threshold }}"></div>
     </div>
-    <label><input type="checkbox" name="copy_key_artifacts" value="1"{% if settings.copy_key_artifacts %} checked{% endif %}> Copy key artifacts into Test Management storage during result intake</label>
+    <label><input type="checkbox" name="copy_key_artifacts" value="1"{% if settings.copy_key_artifacts %} checked{% endif %}> Copy key artifacts into Arktos Drumlin storage during result intake</label>
     <label><input type="checkbox" name="project_every_attempt" value="1"{% if settings.project_every_attempt %} checked{% endif %}> Project every attempt instead of only the final attempt</label>
     <div class="form-actions"><button type="submit" class="button secondary">Save link settings</button></div>
   </form>
@@ -120,7 +120,7 @@
   <h2>Object links</h2>
   {% if rows %}
   <table class="data-table">
-    <thead><tr><th>Kind</th><th>Test Management</th><th>Test Orchestrator</th><th>State</th><th>Last verified</th>{% if editable %}<th></th>{% endif %}</tr></thead>
+    <thead><tr><th>Kind</th><th>Arktos Drumlin</th><th>Arktos Firn</th><th>State</th><th>Last verified</th>{% if editable %}<th></th>{% endif %}</tr></thead>
     <tbody>
       {% for row in rows %}
       <tr>
@@ -144,18 +144,18 @@
 <section class="card">
   <h2>Unlinked objects</h2>
   {% if unlinked is none %}
-  <p class="muted">Unlinked-object inventories are hidden because you do not currently have Test Orchestrator access to the linked counterpart project.</p>
+  <p class="muted">Unlinked-object inventories are hidden because you do not currently have Arktos Firn access to the linked counterpart project.</p>
   {% else %}
   <div class="card-grid">
     <div>
-      <h3>Management cases without automation link ({{ unlinked.tm_count }})</h3>
+      <h3>Arktos Drumlin cases without automation link ({{ unlinked.tm_count }})</h3>
       {% if unlinked.tm_rows %}<ul>
         {% for case in unlinked.tm_rows %}<li><a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=case.id) }}">{{ case.identifier }}</a></li>{% endfor %}
       </ul>{% if unlinked.tm_count > unlinked.tm_rows|length %}<p class="muted">Showing first {{ unlinked.tm_rows|length }}.</p>{% endif %}
       {% else %}<p class="muted">None.</p>{% endif %}
     </div>
     <div>
-      <h3>Orchestrator tests without management case ({{ unlinked.to_count }})</h3>
+      <h3>Arktos Firn tests without Arktos Drumlin case ({{ unlinked.to_count }})</h3>
       {% if unlinked.to_rows %}<ul>
         {% for item in unlinked.to_rows %}<li><a href="{{ url_for('portal.discovered_detail', item_id=item.id) }}">{{ item.name or item.path }}</a> <span class="muted mono">{{ item.path }}</span></li>{% endfor %}
       </ul>{% if unlinked.to_count > unlinked.to_rows|length %}<p class="muted">Showing first {{ unlinked.to_rows|length }}.</p>{% endif %}
@@ -168,8 +168,8 @@
 {% if history_rows %}
 <section class="card">
   <h2>Detached object-link history</h2>
-  <p class="muted">Detached links are retained as history; the underlying Test Management and Test Orchestrator objects are unchanged (LNK-12).</p>
-  <table class="data-table"><thead><tr><th>Kind</th><th>Test Management object</th><th>Test Orchestrator object</th><th>Created</th><th>Detached</th></tr></thead><tbody>
+  <p class="muted">Detached links are retained as history; the underlying Arktos Drumlin and Arktos Firn objects are unchanged (LNK-12).</p>
+  <table class="data-table"><thead><tr><th>Kind</th><th>Arktos Drumlin object</th><th>Arktos Firn object</th><th>Created</th><th>Detached</th></tr></thead><tbody>
     {% for row in history_rows %}
     <tr>
       <td>{{ kind_labels[row.link.kind] }}</td>
@@ -187,7 +187,7 @@
 <section class="card">
   <h2>Create object link</h2>
   {% if not choices %}
-  <p class="muted">Object pickers are hidden because you do not currently have Test Orchestrator access to the linked counterpart project.</p>
+  <p class="muted">Object pickers are hidden because you do not currently have Arktos Firn access to the linked counterpart project.</p>
   {% else %}
   <p class="muted">Only objects inside this linked project pair can be selected (LNK-14).</p>
   <div class="card-grid">
@@ -196,11 +196,11 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="kind" value="{{ kind }}">
       <h3>{{ kind_labels[kind] }}</h3>
-      <div class="field"><label>Test Management object</label>
+      <div class="field"><label>Arktos Drumlin object</label>
         <select name="tm_ref" required><option value="">Choose…</option>
           {% for choice in choices[kind].tm %}<option value="{{ choice.value }}">{{ choice.label }}</option>{% endfor %}
         </select></div>
-      <div class="field"><label>Test Orchestrator object</label>
+      <div class="field"><label>Arktos Firn object</label>
         <select name="to_ref" required><option value="">Choose…</option>
           {% for choice in choices[kind].to %}<option value="{{ choice.value }}">{{ choice.label }}</option>{% endfor %}
         </select></div>

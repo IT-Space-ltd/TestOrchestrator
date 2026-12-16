@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Workers & runtimes · TestOrchestrator{% endblock %}
+{% block title %}Workers & runtimes · Arktos Cryosphere{% endblock %}
 {% block content_class %}wide{% endblock %}
 {% block content %}
 <h1>System &rarr; Workers &amp; Test Framework Runtimes</h1>
@@ -234,7 +234,7 @@ license them.</p>
     configured allowance — the first release is scoped to
     operator-partitioned seats. Sum of allowances across workers must
     not exceed purchased floating seats; no shared-pool enforcement and
-    no visibility into sessions started outside the Orchestrator.</p>
+    no visibility into sessions started outside Arktos Firn.</p>
     <div class="field">{{ runner_form.allowed_projects.label }} {{ runner_form.allowed_projects(size=4) }}
       <small>Optional. Restrict this worker to listed projects;
       empty = all projects may dispatch here.</small></div>
@@ -456,11 +456,11 @@ license them.</p>
     <fieldset class="field"><legend>Execution location</legend>
       <div class="checkbox"><input type="radio" name="exec_location"
         id="loc-local" value="local" checked>
-        <label for="loc-local">On the TestOrchestrator machine</label></div>
+        <label for="loc-local">On the Arktos Cryosphere machine</label></div>
       <div class="checkbox"><input type="radio" name="exec_location"
         id="loc-remote" value="remote">
         <label for="loc-remote">On another machine</label></div>
-      <small><strong>Local:</strong> TestOrchestrator runs this
+      <small><strong>Local:</strong> Arktos Cryosphere runs this
         executable on the controller's own Buildbot worker — it and
         the working directory must exist on this host.<br>
         <strong>Remote:</strong> the executable lives on a registered
@@ -500,7 +500,7 @@ license them.</p>
         {% for s in runtime_secret_names %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
       </select>
       <small>Optional. <em>Name</em> of a 'runtime' secret stored under
-      System → Credentials — never the value itself. TestOrchestrator
+      System → Credentials — never the value itself. Arktos Cryosphere
       delivers it to the worker or SSH target securely per execution
       and removes it afterwards. Needed when the runtime requires an
       auth token (e.g. a KRE API key).<br>

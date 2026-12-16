@@ -116,11 +116,11 @@ def test_workspace_identity_and_sidebar_navigation_contract(client, acceptance_s
     home = client.get("/tm/home")
     assert home.status_code == 200
     text = home.get_data(as_text=True)
-    assert "Test Management workspace" not in text
+    assert "Arktos Drumlin workspace" not in text
     assert "workspace-identity" not in text
     assert 'class="workspace-badge"' in text
     assert "sidebar-brand-subtitle" in text
-    assert "Test Management</span>" in text
+    assert "Arktos Drumlin</span>" in text
     assert 'href="/tm/home"' in text
     assert 'aria-current="page">Home</a>' in text
 
@@ -132,7 +132,7 @@ def test_workspace_identity_and_sidebar_navigation_contract(client, acceptance_s
     assert "<summary>Current project</summary>" in project_text
     assert 'aria-current="page">Specification</a>' in project_text
     assert 'aria-current="page">Home</a>' not in project_text
-    assert "Test Management workspace" not in project_text
+    assert "Arktos Drumlin workspace" not in project_text
 
 
 def test_requirements_two_pane_tree_and_selection_contract(client, acceptance_scenario):

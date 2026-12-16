@@ -9,7 +9,7 @@
 <section class="card">
   <h2>Summary</h2>
   <dl class="about-facts">
-    <dt>Execution</dt><dd>{% if not to_access %}<span class="muted">Counterpart details hidden — no Orchestrator access</span>{% elif execution %}<a href="{{ url_for('portal.execution_detail', execution_id=execution.id) }}" class="mono">{{ execution.id[:8] }}</a>{% else %}<span class="mono">{{ run.to_execution_id[:8] }}</span> (missing){% endif %}</dd>
+    <dt>Execution</dt><dd>{% if not to_access %}<span class="muted">Counterpart details hidden — no Arktos Firn access</span>{% elif execution %}<a href="{{ url_for('portal.execution_detail', execution_id=execution.id) }}" class="mono">{{ execution.id[:8] }}</a>{% else %}<span class="mono">{{ run.to_execution_id[:8] }}</span> (missing){% endif %}</dd>
     <dt>Target</dt><dd>{{ run.plan.identifier if run.plan else '—' }} / {{ run.build.name if run.build else '—' }}</dd>
     <dt>Mode / actor</dt><dd>{{ run.mode }} / {{ run.actor }}</dd>
     <dt>Status</dt><dd><span class="badge{% if run.status == 'completed' %} success{% endif %}">{{ run.status }}</span></dd>
@@ -25,11 +25,11 @@
 </section>
 
 {% if not to_access %}
-<section class="card"><h2>Result projection items</h2><p class="muted">Detailed automated-result identities and evidence links are hidden because you do not have access to the linked Orchestrator project. Counts in the summary remain available for the management-side audit log.</p></section>
+<section class="card"><h2>Result projection items</h2><p class="muted">Detailed automated-result identities and evidence links are hidden because you do not have access to the linked Arktos Firn project. Counts in the summary remain available for the management-side audit log.</p></section>
 {% else %}
 <section class="card">
   <h2>Result projection items</h2>
-  <table class="data-table"><thead><tr><th>Result</th><th>Discovered test</th><th>Management case</th><th>Action</th><th>Message</th><th>Links</th></tr></thead><tbody>
+  <table class="data-table"><thead><tr><th>Result</th><th>Discovered test</th><th>Arktos Drumlin case</th><th>Action</th><th>Message</th><th>Links</th></tr></thead><tbody>
     {% for row in rows %}
     {% set item = row.item %}
     {% set payload = row.payload %}
@@ -58,7 +58,7 @@
         <select name="suite_id"><option value="">No suite</option>
           {% for suite in suites %}<option value="{{ suite.id }}">{{ suite.name }}</option>{% endfor %}
         </select>
-        <button type="submit" class="button secondary sm">Create management case & republish</button>
+        <button type="submit" class="button secondary sm">Create Arktos Drumlin case & republish</button>
       </form>
     </td></tr>
     {% endif %}

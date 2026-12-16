@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}Attachment settings · Test Management{% endblock %}
+{% block title %}Attachment settings · Arktos Drumlin{% endblock %}
 {% block content %}
-<h1>Test Management attachment settings</h1>
+<h1>Arktos Drumlin attachment settings</h1>
 <p><a href="{{ url_for('tm.storage_settings') }}">Storage destinations and migration</a></p>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}

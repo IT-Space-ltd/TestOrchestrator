@@ -59,9 +59,9 @@
 </section>
 {% endif %}
 {% if module_states.tm %}
-<section class="card" aria-label="Test Management settings">
-  <h2>Test Management</h2>
-  <p class="muted">Workspace access and the default Test Management
+<section class="card" aria-label="Arktos Drumlin settings">
+  <h2>Arktos Drumlin</h2>
+  <p class="muted">Workspace access and the default Arktos Drumlin
     role. Administrators always have full access to both workspaces
     through their role — the flags below never restrict them.</p>
   <form method="post" action="{{ url_for('system.save_user_tm_settings', user_id=u.id) }}">
@@ -69,13 +69,13 @@
     <div class="field">
       <label><input type="checkbox" name="tm_access" value="1"
              {% if u.tm_access %}checked{% endif %}>
-        Test Management access</label>
+        Arktos Drumlin access</label>
       <label><input type="checkbox" name="to_access" value="1"
              {% if u.to_access %}checked{% endif %}>
-        Test Orchestrator access</label>
+        Arktos Firn access</label>
     </div>
     <div class="field">
-      <label for="tm-role">Test Management role</label>
+      <label for="tm-role">Arktos Drumlin role</label>
       <select id="tm-role" name="tm_role">
         <option value=""{% if not u.tm_role %} selected{% endif %}>Derived from system role</option>
         {% for value, label in [("test_manager","Test Manager"),("test_designer","Test Designer"),("tester","Tester"),("viewer","Viewer")] %}
@@ -87,7 +87,7 @@
       <label for="default-workspace">Default workspace</label>
       <select id="default-workspace" name="default_workspace">
         <option value=""{% if not u.default_workspace %} selected{% endif %}>System default</option>
-        {% for value, label in [("tm","Test Management"),("to","Test Orchestrator"),("last","Last used")] %}
+        {% for value, label in [("tm","Arktos Drumlin"),("to","Arktos Firn"),("last","Last used")] %}
         <option value="{{ value }}"{% if u.default_workspace == value %} selected{% endif %}>{{ label }}</option>
         {% endfor %}
       </select>
@@ -100,7 +100,7 @@
         {% endfor %}
       </select>
     </div>
-    <button type="submit" class="button">Save Test Management settings</button>
+    <button type="submit" class="button">Save Arktos Drumlin settings</button>
   </form>
 </section>
 {% endif %}

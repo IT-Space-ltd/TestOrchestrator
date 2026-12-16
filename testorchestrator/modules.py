@@ -37,13 +37,13 @@ MODULE_TM = "tm"
 
 MODULES = {
     MODULE_TO: {
-        "name": "Test Orchestrator",
+        "name": "Arktos Firn",
         "description": "Automated test orchestration: discovery from Git, "
                        "runtimes and targets, executions, evidence and "
                        "automation reports.",
     },
     MODULE_TM: {
-        "name": "Test Management",
+        "name": "Arktos Drumlin",
         "description": "Manual and hybrid test management: specification "
                        "trees, test plans, builds, manual execution, "
                        "requirements and coverage.",

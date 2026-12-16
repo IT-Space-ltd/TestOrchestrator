@@ -1,18 +1,18 @@
 {% extends "base.html" %}
-{% block title %}Storage settings · Test Management{% endblock %}
+{% block title %}Storage settings · Arktos Drumlin{% endblock %}
 {% block content %}
-<h1>Test Management storage destinations</h1>
+<h1>Arktos Drumlin storage destinations</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 <section class="card">
   <h2>Destination selection</h2>
-  <p class="muted">Destinations are defined and connection-tested in the existing Test Orchestrator storage screens. Selecting one here affects <strong>new</strong> Test Management files only; existing files remain readable because every file record stores its destination.</p>
+  <p class="muted">Destinations are defined and connection-tested in the existing Arktos Firn storage screens. Selecting one here affects <strong>new</strong> Arktos Drumlin files only; existing files remain readable because every file record stores its destination.</p>
   <form method="post" class="form-grid">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="destinations">
     <div class="field">
-      <label for="attachment_destination">Test Management attachment storage</label>
+      <label for="attachment_destination">Arktos Drumlin attachment storage</label>
       <select id="attachment_destination" name="attachment_destination">
         {% for destination in destinations if destination.selectable %}
         <option value="{{ destination.id }}" {% if destination.id == attachment_destination %}selected{% endif %}>{{ destination.label }} — {{ destination.kind }}</option>

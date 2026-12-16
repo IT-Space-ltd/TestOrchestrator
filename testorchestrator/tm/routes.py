@@ -83,7 +83,7 @@ _PAGE_LABELS = {
     "copy_pull": "Copy into project",
     "copy_runs": "Copy history",
     "copy_report": "Copy report",
-    "project_links": "Orchestrator links",
+    "project_links": "Arktos Firn links",
     "link_health": "Link health",
     "intake_log": "Result intake",
     "intake_run_detail": "Intake run",
@@ -729,7 +729,7 @@ def project_members(project_id):
             if user is None or not user.is_active:
                 flash("No active user with that username.", "error")
             elif not effective_tm_access(user):
-                flash("That user has no Test Management access — an "
+                flash("That user has no Arktos Drumlin access — an "
                       "administrator can grant it on the user record.",
                       "error")
             elif TMProjectMember.query.filter_by(

@@ -56,7 +56,7 @@ def test_https_serves_app(frontend, app):
             context=_ctx_trust(), timeout=5)
         body = r.read().decode()
         assert r.status == 200
-        assert "Sign in" in body or "TestOrchestrator" in body
+        assert "Sign in" in body or "Arktos Cryosphere" in body
         # the notice is present when no valid licence exists — the
         # informational licensing behaviour must survive the tier swap
         assert "This version is not supported" in body

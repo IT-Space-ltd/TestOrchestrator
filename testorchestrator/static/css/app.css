@@ -1,4 +1,4 @@
-/* TestOrchestrator — locally bundled styles. No external fonts or CDNs. */
+/* Arktos Cryosphere — locally bundled styles. No external fonts or CDNs. */
 
 :root {
   --bg: #f7f8fa;
@@ -2044,7 +2044,7 @@ h2[data-depth="10"] { margin-left: 10rem; }
 .execution-print-table { width: 100%; }
 .printable-card { padding: 0.8rem 1rem; }
 
-/* Test Management rich text (delta D15): server-rendered Markdown fragments
+/* Arktos Drumlin rich text (delta D15): server-rendered Markdown fragments
    and their live previews use the same compact, token-based presentation. */
 .rich-text > :first-child { margin-top: 0; }
 .rich-text > :last-child { margin-bottom: 0; }
@@ -2106,7 +2106,7 @@ h2[data-depth="10"] { margin-left: 10rem; }
 .markdown-preview-body { padding: 0.5rem; min-height: 2rem; }
 td .markdown-live-preview { min-width: 14rem; }
 
-/* Test Management components (delta D20/UIX-03): token-based primitives
+/* Arktos Drumlin components (delta D20/UIX-03): token-based primitives
    introduced by the template-conformance correction pass. */
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

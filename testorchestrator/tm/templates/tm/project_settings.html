@@ -22,7 +22,7 @@
     {% if project.opt_custom_fields and can_manage_custom_fields %}<a class="button secondary" href="{{ url_for('tm.cf_project', project_id=project.id) }}">Custom fields</a>{% endif %}
     {% if project.opt_inventory %}<a class="button secondary" href="{{ url_for('tm.inventory', project_id=project.id) }}">Inventory</a>{% endif %}
     {% if can_view_copy_history %}<a class="button secondary" href="{{ url_for('tm.copy_runs', project_id=project.id) }}">Copy history</a>{% endif %}
-    {% if link_panel %}<a class="button secondary" href="{{ url_for('tm.project_links', project_id=project.id) }}">Orchestrator links</a>{% endif %}
+    {% if link_panel %}<a class="button secondary" href="{{ url_for('tm.project_links', project_id=project.id) }}">Arktos Firn links</a>{% endif %}
   </div>
   {% if project.opt_inventory and not can_manage_inventory %}<p class="muted">Inventory is visible; only Test Managers and administrators can change it.</p>{% endif %}
 </section>

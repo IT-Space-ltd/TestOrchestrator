@@ -107,7 +107,7 @@ def test_admin_selects_tested_destination_and_old_files_stay_readable(
 
     page = client.get("/tm/settings/storage")
     assert page.status_code == 200
-    assert b"Test Management attachment storage" in page.data
+    assert b"Arktos Drumlin attachment storage" in page.data
     assert b"tested" in page.data
 
     # Admin-only system setting: a non-admin TM user cannot mutate it.
@@ -191,7 +191,7 @@ def test_untested_destination_refused_and_outage_is_explicit(
 
     health = client.get("/system/health")
     assert health.status_code == 200
-    assert b"Test Management storage" in health.data
+    assert b"Arktos Drumlin storage" in health.data
     assert b"unreachable" in health.data
 
 

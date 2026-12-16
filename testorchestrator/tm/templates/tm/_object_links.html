@@ -3,9 +3,9 @@
 <section class="card">
   <h2>{{ title }}</h2>
   {% if not panel.link %}
-    <p class="muted">This project is not linked to a Test Orchestrator project.</p>
+    <p class="muted">This project is not linked to an Arktos Firn project.</p>
   {% elif panel.rows %}
-    <table class="data-table"><thead><tr><th>Kind</th><th>Orchestrator counterpart</th><th>State</th><th>Last verified</th>{% if panel.can_manage %}<th></th>{% endif %}</tr></thead><tbody>
+    <table class="data-table"><thead><tr><th>Kind</th><th>Arktos Firn counterpart</th><th>State</th><th>Last verified</th>{% if panel.can_manage %}<th></th>{% endif %}</tr></thead><tbody>
       {% for row in panel.rows %}<tr>
         <td>{{ row.link.kind }}</td>
         <td>{% if row.to_url %}<a href="{{ row.to_url }}">{{ row.to_label }}</a>{% else %}{{ row.to_label }}{% endif %}
@@ -20,7 +20,7 @@
       </tr>{% endfor %}
     </tbody></table>
   {% else %}
-    <p class="muted">No orchestrator counterpart linked to this object.</p>
+    <p class="muted">No Arktos Firn counterpart linked to this object.</p>
   {% endif %}
   {% if panel.link %}<p><a class="button secondary sm" href="{{ url_for('tm.project_links', project_id=project.id) }}">Manage links</a></p>{% endif %}
 </section>

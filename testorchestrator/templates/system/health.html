@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}System health · TestOrchestrator{% if report_files %}
+{% block title %}System health · Arktos Cryosphere{% if report_files %}
 <div class="card{% if report_files.capped %} warning{% endif %}">
   <h2>Generated report files</h2>
   {% if report_files.capped %}
@@ -22,10 +22,10 @@
 <h1>System &rarr; Health &amp; services</h1>
 <section class="card" aria-label="Module states">
   <h2>Modules</h2>
-  <p>Test Management:
+  <p>Arktos Drumlin:
     {% if module_states.tm %}<span class="badge badge-pass">On</span>
     {% else %}<span class="badge">Off</span>{% endif %}
-    &nbsp;Test Orchestrator:
+    &nbsp;Arktos Firn:
     {% if module_states.to %}<span class="badge badge-pass">On</span>
     {% else %}<span class="badge">Off</span>{% endif %}
     <a class="muted" href="{{ url_for('system.modules_page') }}">Manage</a></p>
@@ -53,8 +53,8 @@
   </table>
 </section>
 {% if module_states.tm %}
-<section class="card" aria-label="Test Management storage health">
-  <h2>Test Management storage</h2>
+<section class="card" aria-label="Arktos Drumlin storage health">
+  <h2>Arktos Drumlin storage</h2>
   {% if tm_storage_error %}
   <p class="error">Storage health unavailable: {{ tm_storage_error }}</p>
   {% else %}
@@ -90,7 +90,7 @@
     disconnects briefly — reconnect and check this page for the result.
     Remote workers and their KRE executions are not touched.</p>
   <form method="post" action="{{ url_for('system.restart_services') }}"
-        data-confirm="Restart TestOrchestrator services? The browser will disconnect briefly.">
+        data-confirm="Restart Arktos Cryosphere services? The browser will disconnect briefly.">
     {{ restart_form.csrf_token }}
     <button class="button primary" type="submit"
       {{ "disabled" if not status.managed }}>Restart services</button>

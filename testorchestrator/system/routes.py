@@ -3342,7 +3342,7 @@ def save_user_tm_settings(user_id):
     if user is None:
         abort(404)
     if not is_enabled(MODULE_TM):
-        flash("The Test Management module is off — its user fields are "
+        flash("The Arktos Drumlin module is off — its user fields are "
               "hidden and cannot be edited.", "error")
         return redirect(url_for(SYSTEM_USER_ACCESS, user_id=user.id))
     ApplyForm().validate_on_submit()
@@ -3373,5 +3373,5 @@ def save_user_tm_settings(user_id):
              user.default_workspace, user.notify_assignments)
     record_audit(current_user.username, "user.tm_settings",
                  f"{user.username}: {before} -> {after}")
-    flash(f"Test Management settings for {user.username} saved.", "info")
+    flash(f"Arktos Drumlin settings for {user.username} saved.", "info")
     return redirect(url_for(SYSTEM_USER_ACCESS, user_id=user.id))

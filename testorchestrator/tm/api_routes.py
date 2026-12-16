@@ -141,7 +141,7 @@ def tm_api_required(view=None, *, write_optional: bool = False):
         def wrapped(*args, **kwargs):
             if not api_enabled():
                 raise APIError(403, "api_disabled",
-                               "The Test Management REST API is disabled by the administrator.")
+                               "The Arktos Drumlin REST API is disabled by the administrator.")
             row = _token_row()
             if row is None or row.revoked_at is not None:
                 raise APIError(401, "auth", "invalid or revoked token")
@@ -152,11 +152,11 @@ def tm_api_required(view=None, *, write_optional: bool = False):
                 raise APIError(401, "auth", "token owner is deactivated")
             if not effective_tm_access(owner):
                 raise APIError(403, "permission",
-                               "token owner has no Test Management access")
+                               "token owner has no Arktos Drumlin access")
             mutating = request.method in {"POST", "PUT", "PATCH", "DELETE"}
             if mutating and row.read_only and not write_optional:
                 raise APIError(403, "read_only",
-                               "read-only tokens cannot mutate Test Management data")
+                               "read-only tokens cannot mutate Arktos Drumlin data")
             _rate_limit(row)
             row.last_used_at = utcnow()
             db.session.commit()
@@ -2463,10 +2463,10 @@ def openapi_document():
     return {
         "openapi": "3.0.3",
         "info": {
-            "title": "TestOrchestrator Test Management REST API",
+            "title": "Arktos Drumlin REST API",
             "version": "1.0.0",
             "description": (
-                "Token-authenticated JSON API for Test Management. Tokens are "
+                "Token-authenticated JSON API for Arktos Drumlin. Tokens are "
                 "user-created, expire, may be read-only and never widen the "
                 "owner's project role. Mutations honour the same permission "
                 "matrix, immutable versioning, module switches and execution "

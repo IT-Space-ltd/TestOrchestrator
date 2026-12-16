@@ -304,7 +304,7 @@ def xlsx_bytes(content: dict, branding: dict) -> bytes:
     workbook = Workbook()
     meta = workbook.active
     meta.title = "Metadata"
-    meta.append(["TestOrchestrator Test Management document"])
+    meta.append(["Arktos Drumlin document"])
     meta["A1"].font = Font(bold=True, size=14)
     for key, label in (("company_name", "Company"),
                        ("copyright_text", "Copyright"),
@@ -339,7 +339,7 @@ def xlsx_bytes(content: dict, branding: dict) -> bytes:
                     data.append([csv_safe(value) for value in row])
     for ws in (meta, data):
         ws.oddHeader.center.text = clean_text(
-            branding.get("company_name", "TestOrchestrator"))[:120]
+            branding.get("company_name", "Arktos Cryosphere"))[:120]
         footer_parts = [branding.get("copyright_text", ""), branding.get("confidentiality", ""), "Page &P of &N"]
         ws.oddFooter.center.text = clean_text(
             " | ".join(part for part in footer_parts if part))[:240]
@@ -435,7 +435,7 @@ def pdf_bytes(content: dict, branding: dict) -> bytes:
             text = " — ".join(part for part in
                               (branding.get("company_name", ""),
                                branding.get("confidentiality", "")) if part) or \
-                "TestOrchestrator Test Management document"
+                "Arktos Drumlin document"
             self.cell(0, 5, _pdf_fit(self, text, self.w - self.l_margin - self.r_margin), align="R")
             self.ln(7)
 

@@ -76,9 +76,9 @@ def _event(project_link, event: str, actor: str, detail: str = "",
 def _to_project_or_error(user, to_project_id: str) -> Project:
     target = db.session.get(Project, to_project_id or "")
     if target is None:
-        raise LinkError("Choose an existing Test Orchestrator project.")
+        raise LinkError("Choose an existing Arktos Firn project.")
     if not effective_to_access(user) or not user.project_allowed(target.id):
-        raise LinkError("You do not have access to that Test Orchestrator project.")
+        raise LinkError("You do not have access to that Arktos Firn project.")
     return target
 
 
@@ -97,9 +97,9 @@ def create_project_link(user, tm_project: TMProject, to_project_id: str,
         raise LinkError("Read-only projects cannot be linked.")
     target = _to_project_or_error(user, to_project_id)
     if active_project_link_for_tm(tm_project.id) is not None:
-        raise LinkError("This Test Management project is already linked.")
+        raise LinkError("This Arktos Drumlin project is already linked.")
     if active_project_link_for_to(target.id) is not None:
-        raise LinkError("That Test Orchestrator project is already linked.")
+        raise LinkError("That Arktos Firn project is already linked.")
 
     prior = TMProjectLink.query.filter_by(
         tm_project_id=tm_project.id, to_project_id=target.id,
@@ -215,46 +215,46 @@ def resolve_tm_object(kind: str, obj_type: str, obj_id: str) -> ResolvedObject:
     if kind == "release" and obj_type == "build":
         obj = db.session.get(TMBuild, obj_id)
         if obj is None:
-            return ResolvedObject(None, "(missing management build)", "", "management build missing")
+            return ResolvedObject(None, "(missing Arktos Drumlin build)", "", "Arktos Drumlin build missing")
         plan = db.session.get(TMPlan, obj.plan_id)
         return ResolvedObject(obj, f"{plan.identifier if plan else 'plan'} / {obj.name}",
                               plan.project_id if plan else "")
     if kind == "plan" and obj_type == "plan":
         obj = db.session.get(TMPlan, obj_id)
         if obj is None:
-            return ResolvedObject(None, "(missing management plan)", "", "management plan missing")
+            return ResolvedObject(None, "(missing Arktos Drumlin plan)", "", "Arktos Drumlin plan missing")
         return ResolvedObject(obj, f"{obj.identifier} — {obj.name}", obj.project_id)
     if kind == "case" and obj_type == "case":
         obj = db.session.get(TMTestCase, obj_id)
         if obj is None:
-            return ResolvedObject(None, "(missing management test case)", "", "management test case missing")
+            return ResolvedObject(None, "(missing Arktos Drumlin test case)", "", "Arktos Drumlin test case missing")
         title = obj.version_row().title if obj.version_row() else obj.identifier
         return ResolvedObject(obj, f"{obj.identifier} — {title}", obj.project_id)
     if kind == "suite" and obj_type == "suite":
         obj = db.session.get(TMSuite, obj_id)
         if obj is None:
-            return ResolvedObject(None, "(missing management suite)", "", "management suite missing")
+            return ResolvedObject(None, "(missing Arktos Drumlin suite)", "", "Arktos Drumlin suite missing")
         return ResolvedObject(obj, obj.name, obj.project_id)
     if kind == "execution" and obj_type == "execution":
         obj = db.session.get(TMExecution, obj_id)
         if obj is None:
-            return ResolvedObject(None, "(missing management execution)", "", "management execution missing")
+            return ResolvedObject(None, "(missing Arktos Drumlin execution)", "", "Arktos Drumlin execution missing")
         plan = db.session.get(TMPlan, obj.plan_id)
         return ResolvedObject(obj, f"manual result {obj.id[:8]}",
                               plan.project_id if plan else "")
-    return ResolvedObject(None, "(unsupported management object)", "", "unsupported management object type")
+    return ResolvedObject(None, "(unsupported Arktos Drumlin object)", "", "unsupported Arktos Drumlin object type")
 
 
 def resolve_to_object(kind: str, obj_type: str, obj_id: str) -> ResolvedObject:
     if kind == "release" and obj_type == "release":
         obj = db.session.get(Release, obj_id)
         if obj is None:
-            return ResolvedObject(None, "(missing orchestrator release)", "", "orchestrator release missing")
+            return ResolvedObject(None, "(missing Arktos Firn release)", "", "Arktos Firn release missing")
         return ResolvedObject(obj, obj.name, obj.project_id)
     if kind == "plan" and obj_type == "plan":
         obj = db.session.get(Plan, obj_id)
         if obj is None:
-            return ResolvedObject(None, "(missing orchestrator test plan)", "", "orchestrator test plan missing")
+            return ResolvedObject(None, "(missing Arktos Firn test plan)", "", "Arktos Firn test plan missing")
         return ResolvedObject(obj, obj.name, obj.project_id)
     if kind == "case" and obj_type == "discovered_item":
         obj = db.session.get(DiscoveredItem, obj_id)
@@ -268,24 +268,24 @@ def resolve_to_object(kind: str, obj_type: str, obj_id: str) -> ResolvedObject:
         if obj_type == "suite":
             obj = db.session.get(Suite, obj_id)
             if obj is None:
-                return ResolvedObject(None, "(missing orchestrator suite)", "", "orchestrator suite missing")
+                return ResolvedObject(None, "(missing Arktos Firn suite)", "", "Arktos Firn suite missing")
             return ResolvedObject(obj, obj.name, obj.project_id)
         if obj_type == "collection":
             obj = db.session.get(Collection, obj_id)
             if obj is None:
-                return ResolvedObject(None, "(missing orchestrator collection)", "", "orchestrator collection missing")
+                return ResolvedObject(None, "(missing Arktos Firn collection)", "", "Arktos Firn collection missing")
             return ResolvedObject(obj, obj.name, obj.project_id)
         if obj_type == "discovered_item":
             obj = db.session.get(DiscoveredItem, obj_id)
             if obj is None or obj.kind not in ("suite", "collection"):
-                return ResolvedObject(None, "(missing orchestrator structure)", "", "orchestrator structure missing")
+                return ResolvedObject(None, "(missing Arktos Firn structure)", "", "Arktos Firn structure missing")
             return ResolvedObject(obj, obj.name or obj.path, obj.project_id)
     if kind == "execution" and obj_type == "execution":
         obj = db.session.get(Execution, obj_id)
         if obj is None:
-            return ResolvedObject(None, "(missing orchestrator execution)", "", "orchestrator execution missing")
+            return ResolvedObject(None, "(missing Arktos Firn execution)", "", "Arktos Firn execution missing")
         return ResolvedObject(obj, f"execution {obj.id[:8]}", obj.project_id)
-    return ResolvedObject(None, "(unsupported orchestrator object)", "", "unsupported orchestrator object type")
+    return ResolvedObject(None, "(unsupported Arktos Firn object)", "", "unsupported Arktos Firn object type")
 
 
 def create_object_link(user, project_link: TMProjectLink, kind: str,
@@ -302,7 +302,7 @@ def create_object_link(user, project_link: TMProjectLink, kind: str,
         raise LinkError("The link layer is unavailable for this project.")
     if not user_can_access_to_project(user, project_link.to_project_id):
         raise LinkError("You do not currently have access to the linked "
-                        "Test Orchestrator project.")
+                        "Arktos Firn project.")
     settings = project_link.settings()
     setting_key = {"release": "link_releases", "plan": "link_plans",
                    "case": "link_cases", "execution": "link_executions"}.get(kind)
@@ -314,11 +314,11 @@ def create_object_link(user, project_link: TMProjectLink, kind: str,
     tm_obj = resolve_tm_object(kind, tm_type, tm_id)
     to_obj = resolve_to_object(kind, to_type, to_id)
     if tm_obj.obj is None:
-        raise LinkError(tm_obj.missing_reason or "The management object does not exist.")
+        raise LinkError(tm_obj.missing_reason or "The Arktos Drumlin object does not exist.")
     if to_obj.obj is None:
-        raise LinkError(to_obj.missing_reason or "The orchestrator object does not exist.")
+        raise LinkError(to_obj.missing_reason or "The Arktos Firn object does not exist.")
     if isinstance(to_obj.obj, DiscoveredItem) and not to_obj.obj.selectable:
-        raise LinkError("Stale or removed Orchestrator inventory items cannot be linked.")
+        raise LinkError("Stale or removed Arktos Firn inventory items cannot be linked.")
     if tm_obj.project_id != project_link.tm_project_id or \
             to_obj.project_id != project_link.to_project_id:
         raise LinkError("Object links are only allowed inside the linked project pair (LNK-14).")
@@ -357,7 +357,7 @@ def create_object_link(user, project_link: TMProjectLink, kind: str,
         # LNK-23 is a user decision, never silent. The UI offers the edit;
         # this hint is stored in history for visibility.
         _event(project_link, "object.hint", user.username,
-               "management case is Manual; consider execution type Both or Automated",
+               "Arktos Drumlin case is Manual; consider execution type Both or Automated",
                link)
     return link
 
@@ -384,20 +384,20 @@ def verify_object_link(link: TMObjectLink, *, actor: str = "system") -> bool:
                                link.to_object_id)
     problems = []
     if tm_obj.obj is None:
-        problems.append(tm_obj.missing_reason or "management counterpart missing")
+        problems.append(tm_obj.missing_reason or "Arktos Drumlin counterpart missing")
     elif link.kind == "case" and getattr(tm_obj.obj, "status", None) == TMMainStatus.OBSOLETE:
-        problems.append("management test case obsolete")
+        problems.append("Arktos Drumlin test case obsolete")
     if to_obj.obj is None:
-        problems.append(to_obj.missing_reason or "orchestrator counterpart missing")
+        problems.append(to_obj.missing_reason or "Arktos Firn counterpart missing")
     elif isinstance(to_obj.obj, DiscoveredItem) and not to_obj.obj.selectable:
         # LNK-24: preserved-but-nonselectable inventory is stale/removed,
         # not a healthy automation target.
         problems.append("automation missing" if link.kind == "case"
-                        else "orchestrator structure stale or removed")
+                        else "Arktos Firn structure stale or removed")
     if tm_obj.obj is not None and tm_obj.project_id != link.project_link.tm_project_id:
-        problems.append("management object is outside the linked project")
+        problems.append("Arktos Drumlin object is outside the linked project")
     if to_obj.obj is not None and to_obj.project_id != link.project_link.to_project_id:
-        problems.append("orchestrator object is outside the linked project")
+        problems.append("Arktos Firn object is outside the linked project")
     previous = link.state
     link.last_verified_at = utcnow()
     if problems:
@@ -576,8 +576,8 @@ def object_link_row(user, link: TMObjectLink) -> dict:
         user, link.project_link.to_project_id)
     return {
         "link": link,
-        "tm_label": tm_obj.label if tm_visible else "No Test Management access",
-        "to_label": to_obj.label if to_visible else "No Test Orchestrator access",
+        "tm_label": tm_obj.label if tm_visible else "No Arktos Drumlin access",
+        "to_label": to_obj.label if to_visible else "No Arktos Firn access",
         "tm_url": _tm_url(link.project_link, link) if tm_visible else "",
         "to_url": _to_url(link) if to_visible else "",
         "tm_exists": tm_obj.obj is not None,

@@ -43,7 +43,7 @@ def test_ab01_about_requires_authentication(client):
 def test_ab02_about_content(client, login_as, role):
     login_as(role)
     html = client.get("/about").data.decode()
-    assert "TestOrchestrator" in html
+    assert "Arktos Cryosphere" in html
     assert "IT-Space Kft." in html
     assert 'alt="IT-Space Kft. logo"' in html
     assert 'href="https://it-space.info"' in html

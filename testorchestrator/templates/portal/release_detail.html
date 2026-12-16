@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ release.name }} · TestOrchestrator{% endblock %}
+{% block title %}{{ release.name }} · Arktos Cryosphere{% endblock %}
 {% block content %}
 <p><a class="button ghost sm" href="{{ url_for('portal.project_detail', project_id=release.project_id, tab='releases') }}">← Back to release</a></p>
 <h1>{{ release.name }} <span class="badge {{ release.status }}">{{ release.status }}</span></h1>
@@ -20,9 +20,9 @@
 {% if tm_readiness_panel %}
 {% set readiness = tm_readiness_panel.row %}
 <section class="card">
-  <h2>Test Management release readiness
+  <h2>Arktos Drumlin release readiness
     <span class="badge{% if readiness.verdict.ready %} badge-pass{% endif %}">{{ readiness.verdict.label }}</span></h2>
-  <p class="muted">Manual results stay in Test Management and are read through the link; they are not pushed into Orchestrator history. {{ readiness.verdict.reason }}.</p>
+  <p class="muted">Manual results stay in Arktos Drumlin and are read through the link; they are not pushed into Arktos Firn history. {{ readiness.verdict.reason }}.</p>
   <p>
     <span class="badge">{{ readiness.verdict.manual_pct }}% manual passed / {{ readiness.manual_total }}</span>
     <span class="badge">{{ readiness.verdict.automated_pct }}% automated passed / {{ readiness.automated_total }}</span>

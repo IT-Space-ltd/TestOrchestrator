@@ -206,7 +206,7 @@ def tm_storage_manifest() -> dict:
             "configured": True,
             "destinations": destinations,
             "selected": ids,
-            "warning": ("Test Management files in external object storage "
+            "warning": ("Arktos Drumlin files in external object storage "
                         "are not part of this archive; bucket versioning or "
                         "replication is the administrator's responsibility."
                         if external else ""),
@@ -294,7 +294,7 @@ def parse_header(data: bytes) -> dict:
     if len(data) > MAX_ARCHIVE_BYTES:
         raise BackupError("file exceeds maximum size")
     if len(data) < 8 or data[:4] != MAGIC:
-        raise BackupError("not a TestOrchestrator backup file")
+        raise BackupError("not an Arktos Cryosphere backup file")
     hlen = int.from_bytes(data[4:8], "little")
     if hlen < 1 or hlen > MAX_HEADER_BYTES or 8 + hlen >= len(data):
         raise BackupError("corrupt header length")

@@ -20,7 +20,7 @@ from . import main_bp
 # numbers, addresses, legal claims, or copyright wording without approval.
 COMPANY_NAME = "IT-Space Kft."
 COMPANY_HOMEPAGE = "https://it-space.info"
-APP_NAME = "TestOrchestrator"
+APP_NAME = "Arktos Cryosphere"
 
 # assets/branding/README.md tracks approval status. The official
 # owner-supplied logo (iT-space-logo-400x400.png, RGBA, transparency

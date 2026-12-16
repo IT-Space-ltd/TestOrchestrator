@@ -70,7 +70,7 @@ def test_workspace_for_path_deep_links():
 
 
 def test_switch_hidden_when_tm_module_off(client, app):
-    """WS-02: with Test Management off the product looks exactly as
+    """WS-02: with Arktos Drumlin off the product looks exactly as
     before — no workspace switch anywhere."""
     login(client, "admin")
     resp = client.get("/system/users")
@@ -112,14 +112,14 @@ def test_login_lands_in_default_workspace(client, app):
         admin.default_workspace = "tm"
         db.session.commit()
     resp = login(client, "admin")
-    assert b"Test Management" in resp.data
-    assert b"Welcome to your Test Management workspace" in resp.data
+    assert b"Arktos Drumlin" in resp.data
+    assert b"Welcome to your Arktos Drumlin workspace" in resp.data
 
 
 def test_login_default_is_orchestrator(client, app):
     _both_on(app)
     resp = login(client, "admin")
-    assert b"Welcome to your Test Management workspace" not in resp.data
+    assert b"Welcome to your Arktos Drumlin workspace" not in resp.data
 
 
 def test_last_workspace_remembered_passively(client, app):
@@ -134,7 +134,7 @@ def test_last_workspace_remembered_passively(client, app):
         admin.default_workspace = "last"
         db.session.commit()
     resp = login(client, "admin")
-    assert b"Welcome to your Test Management workspace" in resp.data
+    assert b"Welcome to your Arktos Drumlin workspace" in resp.data
 
 
 def test_save_tm_settings_validates_and_audits(client, app):

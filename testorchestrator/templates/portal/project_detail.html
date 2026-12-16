@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ project.name }} · TestOrchestrator{% endblock %}
+{% block title %}{{ project.name }} · Arktos Cryosphere{% endblock %}
 {% block content_class %}content-wide{% endblock %}
 {% block content %}
 <h1>{{ project.name }}</h1>
@@ -1064,7 +1064,7 @@
   {% if can_edit %}
   <details class="add-block" id="add-store-details">
     <summary class="button">Add storage</summary>
-  <p class="muted">A storage destination tells TestOrchestrator where
+  <p class="muted">A storage destination tells Arktos Cryosphere where
   to keep result files after runs finish. Adding a destination does
   not install software, mount shares, create buckets, or change host
   permissions.</p>
@@ -1079,7 +1079,7 @@
           <input type="radio" name="kind" value="local" checked>
           <span class="fw-tile-body">
             <strong>Local folder</strong>
-            <small class="muted">A folder on the TestOrchestrator
+            <small class="muted">A folder on the Arktos Cryosphere
             storage host — not a path on your laptop or a worker's
             temporary checkout.</small></span>
         </label>
@@ -1112,7 +1112,7 @@
         <div class="field"><label for="store-root-local">Storage folder</label>
           <input id="store-root-local" name="root" maxlength="512"
                  placeholder="/var/lib/testorchestrator/artifacts">
-          <small class="muted">Absolute path on the TestOrchestrator
+          <small class="muted">Absolute path on the Arktos Cryosphere
           host. The application's storage process must have
           permission to use it, and it must sit inside the
           administrator-approved roots list.</small></div>
@@ -1232,7 +1232,7 @@
             <div class="field"><label for="store-prefix">Key prefix (optional)</label>
               <input id="store-prefix" name="prefix" maxlength="256"
                      placeholder="testorchestrator/">
-              <small class="muted">The prefix groups TestOrchestrator
+              <small class="muted">The prefix groups Arktos Cryosphere
               files inside the bucket. It is not a local filesystem
               path.</small></div>
             <div class="field"><label for="store-region">Region (if required)</label>
@@ -1250,7 +1250,7 @@
               (optional)</label>
               <input id="store-ca" name="ca_bundle" maxlength="256"
                      placeholder="/var/lib/testorchestrator/tls/ca.pem">
-              <small class="muted">PEM file on the TestOrchestrator
+              <small class="muted">PEM file on the Arktos Cryosphere
               host, inside an administrator-approved storage root.
               TLS verification is always on — this only changes
               which certificate authority is trusted.</small></div>
@@ -1291,7 +1291,7 @@
   <h3>Artifact capture</h3>
   <p class="muted">These are <strong>collection</strong>
   permissions — they control which generated files
-  TestOrchestrator transfers and retains. They do
+  Arktos Cryosphere transfers and retains. They do
   <strong>not</strong> guarantee a framework will produce those
   files, and they do not prevent a framework from generating them
   on the worker (generation is a framework setting). The policy is

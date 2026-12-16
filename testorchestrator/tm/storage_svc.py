@@ -73,7 +73,7 @@ def destination_error(destination_id: str, purpose: str, action: str,
                       exc) -> TMStorageError:
     label = destination_label(destination_id)
     return TMStorageError(
-        f"The configured Test Management {purpose} storage destination "
+        f"The configured Arktos Drumlin {purpose} storage destination "
         f"{label!r} is unavailable while {action}: {exc}")
 
 

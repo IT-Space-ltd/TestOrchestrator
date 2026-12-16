@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ "Edit" if project else "New" }} project · Test Management{% endblock %}
+{% block title %}{{ "Edit" if project else "New" }} project · Arktos Drumlin{% endblock %}
 {% block content %}
 <h1>{{ "Edit project" if project else "New project" }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
@@ -7,7 +7,7 @@
   <p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>
   {% endfor %}
 {% endwith %}
-<p class="muted">A Test Management project needs no connection to
+<p class="muted">An Arktos Drumlin project needs no connection to
   automation — no Git, no runtimes, no targets. You can always link it
   later.</p>
 <form method="post" class="form-grid">
@@ -32,7 +32,7 @@
     <label for="visibility">Visibility</label>
     <select id="visibility" name="visibility">
       <option value="private"{% if not project or project.visibility.value == "private" %} selected{% endif %}>Private — members only</option>
-      <option value="internal"{% if project and project.visibility.value == "internal" %} selected{% endif %}>Internal — read-only for all Test Management users</option>
+      <option value="internal"{% if project and project.visibility.value == "internal" %} selected{% endif %}>Internal — read-only for all Arktos Drumlin users</option>
     </select>
   </div>
   <div class="field">
@@ -43,7 +43,7 @@
       <option value="{{ connection.id }}"{% if project and project.issue_tracker_connection_id == connection.id %} selected{% endif %}>{{ connection.name }} — {{ connection.type_label }}{% if not connection.active %} (inactive){% endif %}</option>
       {% endfor %}
     </select>
-    <small class="muted">Optional; used only when the project option “Issue tracker” is on. Administrators configure connections under Test Management administration.</small>
+    <small class="muted">Optional; used only when the project option “Issue tracker” is on. Administrators configure connections under Arktos Drumlin administration.</small>
   </div>
   <div class="field">
     <label for="start_date">Start date</label>

@@ -60,11 +60,11 @@ def _target_choices(project):
 def _parse_target(project, raw: str):
     plan_id, sep, build_id = (raw or "").partition(":")
     if not sep:
-        raise IntakeError("Choose a management plan and build.")
+        raise IntakeError("Choose an Arktos Drumlin plan and build.")
     plan = db.session.get(TMPlan, plan_id)
     build = db.session.get(TMBuild, build_id)
     if plan is None or build is None or plan.project_id != project.id:
-        raise IntakeError("Choose a management plan and build from this project.")
+        raise IntakeError("Choose an Arktos Drumlin plan and build from this project.")
     return plan, build
 
 
@@ -223,7 +223,7 @@ def _ensure_plan_entry(plan, case):
         return entry
     version = case.version_row()
     if version is None:
-        raise IntakeError("The selected management case has no version row.")
+        raise IntakeError("The selected Arktos Drumlin case has no version row.")
     positions = [row.position for row in TMPlanEntry.query.filter_by(
         plan_id=plan.id).all()]
     position = max(positions, default=0) + 1
@@ -247,7 +247,7 @@ def intake_unmapped_remediate(project_id, run_id, item_id):
     if item is None or item.run_id != run.id or item.action != "unmapped":
         abort(404)
     if not item.discovered_item_id:
-        flash("This result has no confidently identified Orchestrator inventory item; link it from the object-link page first.",
+        flash("This result has no confidently identified Arktos Firn inventory item; link it from the object-link page first.",
               "error")
         return redirect(url_for("tm.intake_run_detail", project_id=project.id,
                                 run_id=run.id))
@@ -263,7 +263,7 @@ def intake_unmapped_remediate(project_id, run_id, item_id):
         if action == "link_existing":
             case = db.session.get(TMTestCase, request.form.get("case_id") or "")
             if case is None or case.project_id != project.id:
-                raise IntakeError("Choose a management case from this project.")
+                raise IntakeError("Choose an Arktos Drumlin case from this project.")
         elif action == "create_case":
             suite = db.session.get(TMSuite, request.form.get("suite_id") or "")
             if suite is not None and suite.project_id != project.id:
@@ -279,7 +279,7 @@ def intake_unmapped_remediate(project_id, run_id, item_id):
             db.session.flush()
             db.session.add(TMTestCaseVersion(
                 case_id=case.id, version=1, title=title,
-                summary=(f"Created from Test Orchestrator result intake. "
+                summary=(f"Created from Arktos Firn result intake. "
                          f"Origin: execution {execution.id}, result "
                          f"{result.case_name or result.case_ref}."),
                 author=current_user.username,
@@ -302,7 +302,7 @@ def intake_unmapped_remediate(project_id, run_id, item_id):
         flash(str(exc), "error")
         return redirect(url_for("tm.intake_run_detail", project_id=project.id,
                                 run_id=run.id))
-    flash("Management case linked and the intake was republished idempotently.",
+    flash("Arktos Drumlin case linked and the intake was republished idempotently.",
           "info")
     return redirect(url_for("tm.intake_run_detail", project_id=project.id,
                             run_id=new_run.id))
