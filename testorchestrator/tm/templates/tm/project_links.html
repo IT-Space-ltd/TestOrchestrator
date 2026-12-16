@@ -20,6 +20,7 @@
   </dl>
   <div class="form-actions">
     <a class="btn btn-secondary" href="{{ url_for('tm.link_health', project_id=project.id) }}">Link health{% if broken_count %} ({{ broken_count }} broken){% endif %}</a>
+    <a class="btn btn-secondary" href="{{ url_for('tm.intake_log', project_id=project.id) }}">Result intake</a>
     {% if can_manage %}
     <form method="post" action="{{ url_for('tm.project_link_check', project_id=project.id) }}" class="inline-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -84,7 +85,7 @@
       </select></div>
       {% endfor %}
       <div class="field"><label>Result precedence</label><select name="result_precedence">
-        {% for value in ['automated','manual','latest'] %}<option value="{{ value }}"{% if settings.result_precedence == value %} selected{% endif %}>{{ value.capitalize() }}</option>{% endfor %}
+        {% for value in ['latest','manual','automated','worst'] %}<option value="{{ value }}"{% if settings.result_precedence == value %} selected{% endif %}>{{ value.capitalize() }}</option>{% endfor %}
       </select></div>
       <div class="field"><label>Automated result user</label><select name="user_mapping">
         <option value="system_actor"{% if settings.user_mapping == 'system_actor' %} selected{% endif %}>Orchestrator system actor</option>
@@ -98,8 +99,13 @@
         <option value="blocked"{% if settings.error_status == 'blocked' %} selected{% endif %}>Blocked</option>
         <option value="failed"{% if settings.error_status == 'failed' %} selected{% endif %}>Failed</option>
       </select></div>
+      <div class="field"><label>Manual readiness threshold %</label>
+        <input type="number" name="manual_threshold" min="0" max="100" value="{{ settings.manual_threshold }}"></div>
+      <div class="field"><label>Automated readiness threshold %</label>
+        <input type="number" name="automated_threshold" min="0" max="100" value="{{ settings.automated_threshold }}"></div>
     </div>
     <label><input type="checkbox" name="copy_key_artifacts" value="1"{% if settings.copy_key_artifacts %} checked{% endif %}> Copy key artifacts into Test Management storage during result intake</label>
+    <label><input type="checkbox" name="project_every_attempt" value="1"{% if settings.project_every_attempt %} checked{% endif %}> Project every attempt instead of only the final attempt</label>
     <div class="form-actions"><button type="submit" class="btn btn-secondary">Save link settings</button></div>
   </form>
   {% else %}

@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Result intake · {{ project.name }}{% endblock %}
+{% block content %}
+<p><a class="button ghost sm" href="{{ url_for('tm.project_links', project_id=project.id) }}">← Orchestrator links</a></p>
+<h1>Automated result intake <span class="muted mono">{{ project.code }}</span></h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+
+{% if not to_access %}
+<section class="card"><p class="muted">Result intake is hidden because you do not currently have Test Orchestrator access to the linked counterpart project.</p></section>
+{% else %}
+<section class="card">
+  <h2>Manual publish preview</h2>
+  <p class="muted">Projection is idempotent. Only the final attempt is projected unless the project link setting says otherwise; unmapped results are listed and never block intake.</p>
+  <form method="get" class="filter-bar">
+    <div class="field"><label for="execution_id">Finished Test Orchestrator execution</label>
+      <select id="execution_id" name="execution_id" required>
+        <option value="">Choose…</option>
+        {% for execution in executions %}
+        <option value="{{ execution.id }}"{% if selected_execution and selected_execution.id == execution.id %} selected{% endif %}>{{ execution.id[:8] }} — {{ execution.finished_at|localtime_short }} — {{ execution.outcome.value }}</option>
+        {% endfor %}
+      </select></div>
+    <div class="field"><label for="target">Management plan / build</label>
+      <select id="target" name="target" required>
+        <option value="">Choose…</option>
+        {% for target in targets %}
+        <option value="{{ target.value }}"{% if selected_target == target.value %} selected{% endif %}>{{ target.label }}{% if not target.build.active %} (inactive){% endif %}{% if target.build.state.value == 'closed' %} (closed){% endif %}</option>
+        {% endfor %}
+      </select></div>
+    <div class="form-actions"><button type="submit" class="btn btn-secondary">Preview projection</button></div>
+  </form>
+  {% if target_error %}<p class="flash flash-error" role="alert">{{ target_error }}</p>{% endif %}
+</section>
+
+{% if preview_rows is not none %}
+<section class="card">
+  <h2>Projection preview</h2>
+  {% set projected_count = preview_rows|selectattr('projected')|list|length %}
+  {% set unmapped_count = preview_rows|rejectattr('mapped')|list|length %}
+  <p><span class="badge badge-pass">{{ projected_count }} mapped</span>
+     <span class="badge">{{ unmapped_count }} not mapped</span>
+     <span class="badge">{{ preview_rows|length }} result rows</span></p>
+  <table class="table"><thead><tr><th>Automated result</th><th>Discovered test</th><th>Management case</th><th>TM status</th><th>Attempts</th></tr></thead><tbody>
+    {% for row in preview_rows %}
+    <tr>
+      <td><span class="mono">{{ row.result.case_name or row.result.case_ref }}</span><br><small class="muted">{{ row.result.status.value }} · {{ '%.2f'|format(row.result.duration_s) }}s</small></td>
+      <td>{% if row.item %}{{ row.item.name or row.item.path }}<br><small class="muted mono">{{ row.item.path }}</small>{% else %}<span class="muted">no confident inventory match</span>{% endif %}</td>
+      <td>{% if row.cases %}{% for case in row.cases %}<span class="mono">{{ case.identifier }}</span>{% if not loop.last %}, {% endif %}{% endfor %}{% else %}<span class="badge">Not mapped</span>{% endif %}</td>
+      <td>{% if row.status %}<span class="badge">{{ row.status.value }}</span>{% else %}<span class="muted">no record</span>{% endif %}</td>
+      <td>{{ row.result.attempt }}{% if row.attempts|length > 1 %}<br><small class="muted">{{ row.attempts|length }} attempts; final is effective</small>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    {% if not preview_rows %}<tr><td colspan="5" class="muted">This execution has no parsed test results to project.</td></tr>{% endif %}
+  </tbody></table>
+  {% if can_publish %}
+  <form method="post" action="{{ url_for('tm.intake_publish', project_id=project.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="execution_id" value="{{ selected_execution.id }}">
+    <input type="hidden" name="target" value="{{ selected_target }}">
+    <button type="submit" class="btn btn-primary">Publish to Test Management</button>
+  </form>
+  {% else %}<p class="muted">Publishing requires Test Manager link rights and access to the linked Orchestrator project.</p>{% endif %}
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Intake log</h2>
+  {% if runs %}
+  <table class="table"><thead><tr><th>When</th><th>Execution</th><th>Mode</th><th>Status</th><th>Projected</th><th>Updated</th><th>Skipped</th><th>Not mapped</th><th>Errors</th><th></th></tr></thead><tbody>
+    {% for run in runs %}
+    <tr>
+      <td>{{ run.created_at|localtime_short }}</td>
+      <td class="mono">{{ run.to_execution_id[:8] }}</td>
+      <td>{{ run.mode }}</td>
+      <td><span class="badge{% if run.status == 'completed' %} badge-pass{% endif %}">{{ run.status }}</span>{% if run.error %}<br><small class="muted">{{ run.error }}</small>{% endif %}</td>
+      <td>{{ run.projected_count }}</td><td>{{ run.updated_count }}</td><td>{{ run.skipped_count }}</td><td>{{ run.unmapped_count }}</td><td>{{ run.error_count }}</td>
+      <td><a class="btn btn-secondary btn-sm" href="{{ url_for('tm.intake_run_detail', project_id=project.id, run_id=run.id) }}">Open</a></td>
+    </tr>
+    {% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted">No result-intake runs yet.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

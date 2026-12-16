@@ -5720,6 +5720,13 @@ def worker_once() -> int:
         db.session.rollback()
         # Test Management document jobs must not starve execution dispatch
     try:
+        from .tm.intake_svc import process_automatic_result_intake
+        n += process_automatic_result_intake()
+    except Exception:
+        db.session.rollback()
+        # TM result intake must not starve execution dispatch; the next
+        # worker tick retries from the durable intake/project-link state.
+    try:
         from .reporting.scheduled import fire_due_report_schedules
         n += fire_due_report_schedules()
     except Exception:

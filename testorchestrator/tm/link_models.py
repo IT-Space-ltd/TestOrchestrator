@@ -32,6 +32,9 @@ LINK_SETTING_DEFAULTS = {
     "verdict_rule": "all_must_pass",
     "error_status": "blocked",
     "copy_key_artifacts": False,
+    "project_every_attempt": False,
+    "manual_threshold": 100,
+    "automated_threshold": 100,
 }
 
 

@@ -1,10 +1,26 @@
 {% extends "base.html" %}
 {% block title %}Project options · Test Management{% endblock %}
+
 {% block content %}
 <h1>Project options and priority</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
+<section class="card">
+  <h2>Execution result precedence (EXE-21)</h2>
+  <p class="muted">Used when a case has manual and automated results in the same build. A linked project may override this default in its link settings.</p>
+  <form method="post" class="form-grid" style="max-width: 30rem">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="form" value="execution">
+    <div class="field"><label>Result precedence</label>
+      <select name="result_precedence">
+        {% for value, label in [('latest','Latest wins'),('manual','Manual wins'),('automated','Automated wins'),('worst','Worst wins')] %}
+        <option value="{{ value }}"{% if result_precedence == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select></div>
+    <div class="form-actions"><button type="submit" class="btn btn-primary">Save precedence</button></div>
+  </form>
+</section>
 <section class="card">
   <h2>Defaults for new projects (OPT-02)</h2>
   <p class="muted">These switches only show or hide areas — no data is ever deleted. Existing projects are unaffected.</p>

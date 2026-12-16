@@ -3,6 +3,137 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Test Management ↔ Test Orchestrator Link Bridge phase 2: automated
+  result intake, precedence resolution, evidence provenance, REP-12
+  automation coverage and REP-13 release readiness (main spec §8.5/§8.6,
+  LNK-15, LNK-27, LNK-32/34/35, LNK-40..49, EXE-21, SYN-06, STA-02).**
+  The additive `m5n6o7p8q9r0` migration adds automation provenance to TM
+  execution records and creates durable `tm_result_intake_runs` /
+  `tm_result_intake_items` ledger tables. Intake runs retain mode, actor,
+  status, target plan/build, error text and projected/updated/skipped/
+  unmapped/error counts; item rows retain the exact Test Orchestrator
+  execution/result identity, discovered inventory identity, management
+  case/execution projection, action, message and metadata payload. The
+  uniqueness key uses an empty-string sentinel for unmapped rows because
+  SQL NULLs do not deduplicate portably. Cross-workspace execution and
+  result identifiers remain typed references without hard foreign keys,
+  so retention and module state on either side still cannot cascade into
+  the other workspace.
+
+  Manual publish is available from the linked Orchestrator execution page
+  and from the TM result-intake page. The user chooses a finished terminal
+  execution plus a plan/build target, sees which parsed results map to
+  which management cases, and only then publishes. Publication validates
+  the active project pair, execution module settings, open/active build
+  state and target consistency, then projects TO results into automated
+  TM execution records. Projection identity is the stable logical result
+  triple (case reference, class/name and iteration), not the mutable
+  per-attempt database row, so a late retry updates the existing
+  projection instead of duplicating it. Default mode projects only the
+  final attempt while retaining attempt history in provenance; the
+  per-link project-every-attempt switch writes separate attempt records
+  and final-attempt ordering still selects the final row as effective.
+  TO passed/failed/error/skipped/cancelled/timeout statuses map according
+  to LNK-42, including the configurable error-to-blocked-or-failed switch;
+  unknown statuses intentionally produce no TM record. Projected records
+  carry the TO execution identifier, logical result key, attempt, times,
+  duration, runtime/target, deep links to the execution, report and
+  artifact archive, and the triggering-user-or-Orchestrator attribution
+  selected in link settings. When copy-key-artifacts is enabled,
+  result-mapped log/screenshot/video/HAR artifacts are copied into the
+  existing checksum-verified, permission-checked TM attachment storage,
+  subject to the existing TM attachment type/size policy;
+  copy failures are recorded as metadata but never suppress the
+  authoritative automated result, and artifact filenames carry the source
+  artifact id so republication does not duplicate evidence. Multi-platform
+  plans store copied-evidence references per platform execution row.
+
+  Unmapped results never block intake. The durable intake item is visible
+  in the run detail and offers one-click remediation: link the confidently
+  identified Orchestrator inventory item to an existing management case or
+  create a draft automated management case, add it to the target plan when
+  needed, create the validated object link and republish the same intake
+  idempotently. The original unmapped projection row is consumed rather
+  than left as a duplicate, while historical runs remain inspectable.
+  Failed or partial intakes can be retried from the run detail; retry is a
+  republication of the original execution/target and therefore updates
+  current rows instead of appending duplicates. Intake publication,
+  remediation and retry write audit and operational-log entries.
+
+  Automatic mode is handled by the existing sequential worker loop as a
+  bounded event-equivalent sweep. For active project links whose execution
+  mode is automatic, terminal non-parent executions in the linked
+  Orchestrator project are matched to an active release↔build bridge; the
+  first writable linked build is preferred, while a closed/inactive target
+  records an honest failed intake instead of silently dropping the event.
+  A durable automatic-run marker prevents repeated worker ticks from
+  projecting the same execution twice; manual publish/retry remains the
+  explicit repair path after users fix links or targets. Worker failures
+  roll back without starving ordinary execution dispatch.
+
+  EXE-21 result precedence is now real configuration rather than a fixed
+  latest-only rule. The installation project-options page provides the
+  default latest/manual/automated/worst rule, and an active project bridge
+  can override it in link settings. Effective-result selection first
+  collapses immutable history to the latest row per origin, so manual or
+  automated preference compares current facts rather than stale superseded
+  attempts. Worst-wins ranks failed, blocked, skipped and passed in that
+  order. The shared effective-result helper is used by execution views,
+  existing reports, assignments, requirement/milestone rollups and the new
+  readiness logic, keeping precedence consistent instead of implementing
+  a one-off report-only rule.
+
+  REP-12 automation coverage is available only for automation-enabled
+  linked projects and reports active case automation links over the
+  eligible non-obsolete case denominator, excluding cases explicitly
+  flagged not automatable. Rows show linked automation paths, latest
+  automated TM-side result and coverage percentage; CSV/export content is
+  server-computed like other reports. REP-13 release readiness groups all
+  active release↔build links by Orchestrator release and presents manual
+  and automated sides without copying manual results into Orchestrator
+  history. The manual side counts linked build execution units by manual
+  origin only; the automated side collapses repeated executions/retries
+  to effective TO results for terminal executions assigned to the linked
+  release. The advisory verdict supports all-must-pass, independent
+  manual/automated percentage thresholds, manual-only and automated-only
+  rules. The report exposes failed/blocked open blockers, uncovered or
+  not-passing requirements, and link-based manual-only/automated-only gap
+  lists so asymmetric automation and plan coverage is visible. The
+  Orchestrator release page shows a compact read-through readiness panel
+  and a link to the full TM report when the user can view the linked
+  management project.
+
+  STA-02 and SYN-06 remain hard boundaries in the new link, intake and
+  report surfaces: link reports disappear from menus and answer 404 for
+  manual-only projects, disabled object types or either module being off;
+  counterpart execution/test/release identities are replaced by
+  permission placeholders there when the user lacks access to the linked
+  Orchestrator project, including CSV/export rows; TO panels likewise
+  appear only when the user can view the TM counterpart.
+
+  External verification on 2026-12-16 passed without finalize-phase code
+  corrections: Python compilation of the changed migration, service,
+  route, report, dispatcher and test modules; Jinja parsing of the TM and
+  changed portal templates; a fresh-database alembic migration chain; and
+  the memory-capped TM regression core, 255 passed in 182.71 seconds
+  (283 warnings only: existing datetime/WTForms deprecations plus the
+  known pytest collection warning for the imported TO `TestResult`
+  model). Caveats: automatic intake is the worker sweep described above
+  rather than a direct synchronous execution-completion callback or the
+  final internal-event design; LNK-42 uses the fixed baseline mapping
+  with the configurable error-to-blocked-or-failed switch, not yet a
+  fully editable status-mapping table; attempt history and provenance are
+  stored with projected records, but the ordinary TM execution-history UI
+  does not yet render the full structured automation payload; REP-13 is
+  scoped to executions assigned to the release and uses link-based gap
+  lists, while exact mutable ReleaseItem suite/collection membership
+  filtering and release-scope-versus-plan-scope comparison remain
+  acceptance-hardening work; copied evidence is limited to artifacts
+  already mapped by Test Orchestrator to the projected result; advanced
+  auto-match assistants, searchable multi-select pickers, release-status
+  propagation and combined progress synchronization remain later work
+  outside this vertical slice.
+
 - **Test Management ↔ Test Orchestrator Link Bridge phase 1: reversible
   project links, typed object links, permission-aware panels and link health
   (main spec §8, LNK-01..07, LNK-10..15, parts of LNK-20/60..64, SYN-01/03/06,

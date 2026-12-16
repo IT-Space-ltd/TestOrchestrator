@@ -188,7 +188,7 @@ def build_content_for_payload(payload):
                 or not plan_visible_to(user, plan):
             raise ValueError("report plan no longer exists or is not visible")
         args = payload.get("args") or {}
-        data = compute_report(project, plan, report_kind, args)
+        data = compute_report(project, plan, report_kind, args, user=user)
         content = build_report_content(project, plan, report_kind,
                                        REPORTS[report_kind], data, args)
         return project, plan, content, content["title"]

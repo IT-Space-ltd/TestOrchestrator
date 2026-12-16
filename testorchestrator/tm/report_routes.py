@@ -34,6 +34,8 @@ REPORTS = {
     "traceability": "REP-07 Traceability matrix",
     "platform_matrix": "REP-08 Platform matrix",
     "execution_history": "REP-10 Execution history",
+    "automation_coverage": "REP-12 Automation coverage",
+    "release_readiness": "REP-13 Release readiness",
     "metrics_top_suite": "REP-30 Metrics by top-level suite",
     "metrics_keyword": "REP-31 Metrics by keyword",
     "metrics_people": "REP-32 Metrics by tester / owner",
@@ -43,6 +45,28 @@ REPORTS = {
     "milestones": "REP-38 Milestone goals",
     "time_summary": "REP-39 Time summary (estimated vs actual)",
 }
+
+
+def available_reports(project):
+    """Report menu with STA-02 applied: manual-only/module-off projects
+    expose no Link Bridge report entries at all."""
+    rows = dict(REPORTS)
+    try:
+        from .link_svc import active_project_link_for_tm, link_area_enabled
+        link = active_project_link_for_tm(project.id)
+        if not link_area_enabled(project) or link is None:
+            rows.pop("automation_coverage", None)
+            rows.pop("release_readiness", None)
+        else:
+            settings = link.settings()
+            if not settings.get("link_cases", True):
+                rows.pop("automation_coverage", None)
+            if not settings.get("link_releases", True):
+                rows.pop("release_readiness", None)
+    except Exception:
+        rows.pop("automation_coverage", None)
+        rows.pop("release_readiness", None)
+    return rows
 
 
 def _entries_ctx(plan):
@@ -402,8 +426,28 @@ def _full_test_report(plan, entries, builds):
             "headers": headers, "rows": csv_rows}
 
 
-def compute_report(project, plan, kind, args):
+def compute_report(project, plan, kind, args, user=None):
     """REP-23: aggregation computed on the server in Python."""
+    if kind in {"automation_coverage", "release_readiness"}:
+        from .link_reports import (automation_coverage_report,
+                                   release_readiness_report)
+        from .link_svc import active_project_link_for_tm, link_area_enabled
+        if not link_area_enabled(project):
+            abort(404)
+        project_link = active_project_link_for_tm(project.id)
+        if project_link is None:
+            abort(404)
+        if user is None:
+            user = current_user
+        settings = project_link.settings()
+        if kind == "automation_coverage":
+            if not settings.get("link_cases", True):
+                abort(404)
+            return automation_coverage_report(project, project_link, user=user)
+        if not settings.get("link_releases", True):
+            abort(404)
+        return release_readiness_report(project, project_link, user=user)
+
     entries = _entries_ctx(plan)
     builds = {b.id: b for b in plan.builds}
     include_inactive = args.get("include_inactive") == "1"
@@ -903,8 +947,11 @@ def plan_reports(project_id, plan_id):
     plan = _get_plan_or_404(project, plan_id)
     kind = request.args.get("report") or request.form.get("report") \
         or "plan_status"
+    visible_reports = available_reports(project)
     if kind not in REPORTS:
         abort(400)
+    if kind not in visible_reports:
+        abort(404)  # STA-02: link reports do not exist for manual-only projects
     export_post = request.method == "POST" and bool(request.form.get("format"))
     if request.method == "POST" and not export_post:
         if kind != "query_metrics":
@@ -921,7 +968,7 @@ def plan_reports(project_id, plan_id):
         loaded["preset"] = selected_preset.id
         args = loaded
 
-    data = compute_report(project, plan, kind, args)
+    data = compute_report(project, plan, kind, args, user=current_user)
     if kind == "query_metrics":
         data["selected_preset"] = selected_preset
     export_format = request.form.get("format") if export_post \
@@ -944,7 +991,7 @@ def plan_reports(project_id, plan_id):
                                 allow_background=request.method == "POST",
                                 persist=True)
     return render_template("tm/reports.html", project=project, plan=plan,
-                           kind=kind, reports=REPORTS, data=data,
+                           kind=kind, reports=visible_reports, data=data,
                            builds=plan.builds, args=args,
                            export_formats=OUTPUT_FORMATS,
                            branding=document_branding(),

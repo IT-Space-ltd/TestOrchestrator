@@ -169,14 +169,21 @@ def update_project_link_settings(project_link: TMProjectLink, form,
                                  *, actor: str = "system") -> None:
     current = project_link.settings()
     for key in ("link_releases", "link_plans", "link_cases",
-                "link_executions", "copy_key_artifacts"):
+                "link_executions", "copy_key_artifacts",
+                "project_every_attempt"):
         current[key] = form.get(key) == "1"
+    for key in ("manual_threshold", "automated_threshold"):
+        try:
+            value = int(form.get(key) or current.get(key) or 100)
+        except (TypeError, ValueError):
+            value = 100
+        current[key] = min(100, max(0, value))
     for key, allowed in (
         ("release_mode", ("manual", "automatic")),
         ("plan_mode", ("manual", "automatic")),
         ("case_mode", ("manual", "automatic")),
         ("execution_mode", ("manual", "automatic")),
-        ("result_precedence", ("automated", "manual", "latest")),
+        ("result_precedence", ("automated", "manual", "latest", "worst")),
         ("user_mapping", ("system_actor", "triggering_user")),
         ("verdict_rule", ("all_must_pass", "thresholds", "manual_only",
                           "automated_only")),

@@ -4325,9 +4325,36 @@ def release_detail(release_id):
         else "").filter(
         DiscoveredItem.kind.in_(("suite", "collection"))).all()
     from ..tm.link_svc import object_panel_to
+    tm_readiness_panel = None
+    from ..modules import both_enabled
+    if both_enabled():
+        from ..tm.link_svc import active_project_link_for_to
+        from ..tm.permissions import can_view_project as tm_can_view
+        link = active_project_link_for_to(release.project_id)
+        if link is not None and link.tm_project is not None and \
+                link.tm_project.opt_automation and \
+                link.settings().get("link_releases", True) and \
+                tm_can_view(current_user, link.tm_project):
+            from ..tm.link_reports import release_readiness_report
+            data = release_readiness_report(
+                link.tm_project, link, user=current_user)
+            row = next((item for item in data["readiness_rows"]
+                        if item["release"].id == release.id), None)
+            if row is not None:
+                report_url = None
+                if row["builds"]:
+                    report_url = url_for(
+                        "tm.plan_reports", project_id=link.tm_project_id,
+                        plan_id=row["builds"][0]["plan"].id,
+                        report="release_readiness")
+                tm_readiness_panel = {
+                    "tm_project": link.tm_project, "row": row,
+                    "report_url": report_url,
+                }
     return render_template(
         "portal/release_detail.html", release=release, items=items,
         tm_link_panel=object_panel_to(current_user, "release", release),
+        tm_readiness_panel=tm_readiness_panel,
         runs=runs, scope_rows=scope_rows,
         unexecuted=unexecuted, unavailable=unavailable,
         avail=avail, plain_form=PlainForm())
@@ -4754,12 +4781,32 @@ def execution_detail(execution_id):
     store_active = ArtifactStore.query.filter_by(
         project_id=ex.project_id, active=True, retired=False
     ).first() is not None
+    tm_intake_panel = None
+    from ..modules import both_enabled
+    if ex.finished_at is not None and both_enabled():
+        from ..tm.link_models import TMProjectLink, LINK_ACTIVE
+        from ..tm.permissions import can as tm_can, can_view_project as tm_can_view
+        link = TMProjectLink.query.filter_by(
+            to_project_id=ex.project_id, state=LINK_ACTIVE).first()
+        if link is not None and link.tm_project is not None and \
+                link.tm_project.opt_automation and \
+                link.settings().get("link_executions", True) and \
+                tm_can_view(current_user, link.tm_project):
+            tm_intake_panel = {
+                "tm_project": link.tm_project,
+                "can_publish": tm_can(current_user, link.tm_project,
+                                      "links.manage"),
+                "automatic": link.settings().get("execution_mode") == "automatic",
+                "url": url_for("tm.intake_log", project_id=link.tm_project_id,
+                               execution_id=ex.id),
+            }
     return render_template(
         "portal/execution_detail.html", ex=ex, counts=counts,
         plain_form=PlainForm(), can_edit=can_edit,
         unresolved=unresolved, units=units, parent=parent,
         actual_concurrency=actual_concurrency,
         store_active=store_active,
+        tm_intake_panel=tm_intake_panel,
         rl_enabled=settings_mod.get("reportinglabs_enabled", True))
 
 

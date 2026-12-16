@@ -165,6 +165,18 @@
   {% endif %}
 </section>
 
+{% if tm_intake_panel %}
+<section class="card">
+  <h2>Test Management result intake</h2>
+  <p class="muted">This finished execution belongs to a linked Orchestrator project. Publishing projects linked automated results into Test Management idempotently; evidence remains here and is referenced by deep links.</p>
+  <p>
+    <a class="button secondary" href="{{ tm_intake_panel.url }}">Open result intake / manual publish</a>
+    {% if tm_intake_panel.automatic %}<span class="badge">automatic intake enabled</span>{% endif %}
+    {% if not tm_intake_panel.can_publish %}<span class="muted">You can view the link but need Test Manager link rights to publish.</span>{% endif %}
+  </p>
+</section>
+{% endif %}
+
 {% if parent %}
 <section class="card">
   <p>Unit of run <a href="{{ url_for('portal.execution_detail', execution_id=parent.id) }}"><code>{{ parent.id[:8] }}</code></a>

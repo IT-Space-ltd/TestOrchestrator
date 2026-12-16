@@ -191,6 +191,12 @@ def project_option_settings():
                 return redirect(url_for("tm.project_option_settings"))
             tm_set_setting("priority.class_limits", _json.dumps(
                 {"high_min": high_min, "medium_min": medium_min}))
+        elif request.form.get("form") == "execution":
+            precedence = (request.form.get("result_precedence") or "").strip()
+            if precedence not in {"latest", "manual", "automated", "worst"}:
+                flash("Choose a valid result precedence rule.", "error")
+                return redirect(url_for("tm.project_option_settings"))
+            tm_set_setting("execution.result_precedence", precedence)
         db.session.commit()
         record_audit(current_user.username, "tm.settings.project_options",
                      "updated")
@@ -201,4 +207,5 @@ def project_option_settings():
         "tm/project_option_settings.html",
         options=[(k, label) for k, label in PROJECT_OPTIONS],
         defaults=option_defaults(), high_min=high_min,
-        medium_min=medium_min)
+        medium_min=medium_min,
+        result_precedence=tm_setting("execution.result_precedence", "latest"))

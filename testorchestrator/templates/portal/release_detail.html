@@ -17,6 +17,24 @@
 
 {% include "portal/_tm_link_panel.html" %}
 
+{% if tm_readiness_panel %}
+{% set readiness = tm_readiness_panel.row %}
+<section class="card">
+  <h2>Test Management release readiness
+    <span class="badge{% if readiness.verdict.ready %} badge-pass{% endif %}">{{ readiness.verdict.label }}</span></h2>
+  <p class="muted">Manual results stay in Test Management and are read through the link; they are not pushed into Orchestrator history. {{ readiness.verdict.reason }}.</p>
+  <p>
+    <span class="badge">{{ readiness.verdict.manual_pct }}% manual passed / {{ readiness.manual_total }}</span>
+    <span class="badge">{{ readiness.verdict.automated_pct }}% automated passed / {{ readiness.automated_total }}</span>
+    <span class="badge">{{ readiness.blockers }} open blockers</span>
+    <span class="badge">{{ readiness.uncovered_requirements|length }} uncovered requirements</span>
+    <span class="badge">{{ readiness.manual_only|length }} manual-only</span>
+    <span class="badge">{{ readiness.automated_only|length }} automated-only</span>
+  </p>
+  {% if tm_readiness_panel.report_url %}<p><a class="button secondary" href="{{ tm_readiness_panel.report_url }}">Open full readiness report</a></p>{% endif %}
+</section>
+{% endif %}
+
 <div class="stat-cards">
   <div class="stat-card"><b>{{ runs|length }}</b><span>executions (history)</span></div>
   <div class="stat-card"><b>{{ items|length }}</b><span>in scope</span></div>
