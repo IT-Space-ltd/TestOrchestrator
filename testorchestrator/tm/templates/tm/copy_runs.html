@@ -16,7 +16,11 @@
     <td>{{ run.content_mode }}</td>
     <td class="muted">{{ project_names.get(run.source_project_id, run.source_project_id) }} → {{ project_names.get(run.target_project_id, run.target_project_id) }}</td>
     {% set live = live_progress.get(run.id) %}
-    <td>{% if live and live.total %}{{ live.done }}/{{ live.total }} work items{% elif run.progress_total %}{{ run.progress_done }}/{{ run.progress_total }} work items{% else %}—{% endif %}{% if live and live.message %}<br><span class="muted">{{ live.message }}</span>{% elif run.progress_message %}<br><span class="muted">{{ run.progress_message }}</span>{% endif %}</td>
+    {% set done = live.done if live else run.progress_done %}
+    {% set total = live.total if live else run.progress_total %}
+    <td>{% if total %}
+      <progress class="job-progress-bar job-progress-inline" value="{{ (100 * done / total) | round(0) }}" max="100">{{ (100 * done / total) | round(0) }}%</progress>
+      {{ done }}/{{ total }} work items{% else %}—{% endif %}{% if live and live.message %}<br><span class="muted">{{ live.message }}</span>{% elif run.progress_message %}<br><span class="muted">{{ run.progress_message }}</span>{% endif %}</td>
     <td>{{ run.created_by }}</td>
     <td>{{ run.items | length }}</td>
     <td><a class="button ghost sm" href="{{ url_for('tm.copy_report', project_id=project.id, run_id=run.id) }}">Open</a></td>

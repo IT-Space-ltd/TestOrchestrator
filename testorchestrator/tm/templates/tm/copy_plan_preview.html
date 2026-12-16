@@ -1,10 +1,13 @@
 {% extends "base.html" %}
+{% import "tm/_copy_steps.html" as copy_ui %}
 {% block title %}Plan copy preview · {{ project.name }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <h1>4. Plan copy preview</h1>
-  <p class="muted">Mandatory dry run for <strong class="mono">{{ source_plan.identifier }}</strong> — {{ source_plan.name }}. Nothing has been copied yet.</p>
+  <p class="muted">Mandatory dry run for <strong class="mono">{{ source_plan.identifier }}</strong> — {{ source_plan.name }}. Review the dry run before confirming.</p>
 </div>
+{{ copy_ui.copy_step_indicator(4) }}
+<p class="copy-preview-note"><strong>Nothing will change yet.</strong> This preview is a dry run; source and target objects remain unchanged until confirmation.</p>
 {% if errors %}
 <section class="card">
   <h2>Validation errors</h2>
@@ -37,16 +40,16 @@
     <tbody><tr>
       <td class="mono">{{ plan.plan_item.source_identifier }}</td>
       <td>{{ plan.plan_item.name }}</td>
-      <td><span class="badge">{{ plan.plan_item.outcome }}</span></td>
+      <td>{{ copy_ui.copy_outcome_chip(plan.plan_item.outcome) }}</td>
       <td>{{ plan.plan_item.owner }}</td>
-      <td>{{ plan.plan_item.note or '—' }}</td>
+      <td><div class="copy-warning-row">{{ copy_ui.copy_warning_chips(plan.plan_item.note, plan.plan_item.dependencies) }}</div>{{ plan.plan_item.note or '—' }}</td>
     </tr></tbody>
   </table>
   {% if plan.plan_item.dependencies %}
   <h3>Plan dependencies</h3>
   <table class="data-table">
     <thead><tr><th>Type</th><th>Source</th><th>Outcome</th><th>Note</th></tr></thead>
-    <tbody>{% for dep in plan.plan_item.dependencies %}<tr><td>{{ dep.type }}</td><td>{{ dep.source_identifier }}</td><td><span class="badge">{{ dep.outcome }}</span></td><td>{{ dep.note }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for dep in plan.plan_item.dependencies %}<tr><td>{{ dep.type }}</td><td>{{ dep.source_identifier }}</td><td>{{ copy_ui.copy_outcome_chip(dep.outcome) }}</td><td>{{ dep.note }}</td></tr>{% endfor %}</tbody>
   </table>
   {% endif %}
 </section>
@@ -57,19 +60,19 @@
     <div>
       <h3>Platforms</h3>
       <table class="data-table"><thead><tr><th>Name</th><th>Outcome</th><th>Note</th></tr></thead><tbody>
-      {% for item in plan.platform_items %}<tr><td>{{ item.source_identifier }}</td><td><span class="badge">{{ item.outcome }}</span></td><td>{{ item.note or '—' }}</td></tr>{% else %}<tr><td colspan="3" class="muted">No platforms linked.</td></tr>{% endfor %}
+      {% for item in plan.platform_items %}<tr><td>{{ item.source_identifier }}</td><td>{{ copy_ui.copy_outcome_chip(item.outcome) }}</td><td><div class="copy-warning-row">{{ copy_ui.copy_warning_chips(item.note) }}</div>{{ item.note or '—' }}</td></tr>{% else %}<tr><td colspan="3" class="muted">No platforms linked.</td></tr>{% endfor %}
       </tbody></table>
     </div>
     <div>
       <h3>Milestones</h3>
       <table class="data-table"><thead><tr><th>Name</th><th>Target date</th><th>Outcome</th><th>Note</th></tr></thead><tbody>
-      {% for item in plan.milestone_items %}<tr><td>{{ item.source_identifier }}</td><td>{{ item.target_date or '—' }}</td><td><span class="badge">{{ item.outcome }}</span></td><td>{{ item.note or '—' }}</td></tr>{% else %}<tr><td colspan="4" class="muted">No milestones.</td></tr>{% endfor %}
+      {% for item in plan.milestone_items %}<tr><td>{{ item.source_identifier }}</td><td>{{ item.target_date or '—' }}</td><td>{{ copy_ui.copy_outcome_chip(item.outcome) }}</td><td><div class="copy-warning-row">{{ copy_ui.copy_warning_chips(item.note) }}</div>{{ item.note or '—' }}</td></tr>{% else %}<tr><td colspan="4" class="muted">No milestones.</td></tr>{% endfor %}
       </tbody></table>
     </div>
   </div>
   <h3>Build shells</h3>
   <table class="data-table"><thead><tr><th>Name</th><th>Outcome</th><th>Note</th></tr></thead><tbody>
-  {% for item in plan.build_items %}<tr><td>{{ item.source_identifier }}</td><td><span class="badge">{{ item.outcome }}</span></td><td>{{ item.note or '—' }}</td></tr>{% else %}<tr><td colspan="3" class="muted">No builds.</td></tr>{% endfor %}
+  {% for item in plan.build_items %}<tr><td>{{ item.source_identifier }}</td><td>{{ copy_ui.copy_outcome_chip(item.outcome) }}</td><td><div class="copy-warning-row">{{ copy_ui.copy_warning_chips(item.note) }}</div>{{ item.note or '—' }}</td></tr>{% else %}<tr><td colspan="3" class="muted">No builds.</td></tr>{% endfor %}
   </tbody></table>
 </section>
 
@@ -81,10 +84,10 @@
     <thead><tr><th>Type</th><th>Source identifier</th><th>Outcome</th><th>Note</th></tr></thead>
     <tbody>
     {% for item in plan.case_plan.suite_items %}
-      {% if not item.wrapper %}<tr><td>suite</td><td class="mono">{{ item.source_identifier }}</td><td><span class="badge">{{ item.outcome }}</span></td><td>{{ item.note or '—' }}</td></tr>{% endif %}
+      {% if not item.wrapper %}<tr><td>suite</td><td class="mono">{{ item.source_identifier }}</td><td>{{ copy_ui.copy_outcome_chip(item.outcome) }}</td><td><div class="copy-warning-row">{{ copy_ui.copy_warning_chips(item.note) }}</div>{{ item.note or '—' }}</td></tr>{% endif %}
     {% endfor %}
     {% for item in plan.case_plan.case_items %}
-      <tr><td>test case</td><td class="mono">{{ item.source_identifier }}</td><td><span class="badge">{{ item.outcome }}</span></td><td>{{ item.note or '—' }}</td></tr>
+      <tr><td>test case</td><td class="mono">{{ item.source_identifier }}</td><td>{{ copy_ui.copy_outcome_chip(item.outcome) }}</td><td><div class="copy-warning-row">{{ copy_ui.copy_warning_chips(item.note) }}</div>{{ item.note or '—' }}</td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -102,8 +105,8 @@
       <td class="mono">{{ item.source_identifier }}</td>
       <td>{{ item.pinned_version_number }}</td>
       <td>{{ item.urgency or '—' }}</td>
-      <td><span class="badge">{{ item.outcome }}</span></td>
-      <td>{% if item.target_case_id %}target case <span class="mono">{{ item.target_case_id }}</span>; {% endif %}{{ item.note or '—' }}</td>
+      <td>{{ copy_ui.copy_outcome_chip(item.outcome) }}</td>
+      <td><div class="copy-warning-row">{{ copy_ui.copy_warning_chips(item.note) }}</div>{% if item.target_case_id %}target case <span class="mono">{{ item.target_case_id }}</span>; {% endif %}{{ item.note or '—' }}</td>
     </tr>
     {% else %}<tr><td colspan="6" class="muted">The source plan has no case entries.</td></tr>
     {% endfor %}
@@ -117,7 +120,7 @@
 <section class="card">
   <h2>Assignments</h2>
   <table class="data-table"><thead><tr><th>Assignee</th><th>Outcome</th><th>Note</th></tr></thead><tbody>
-  {% for item in plan.assignment_items %}<tr><td>{{ item.source_identifier }}</td><td><span class="badge">{{ item.outcome }}</span></td><td>{{ item.note or '—' }}</td></tr>{% endfor %}
+  {% for item in plan.assignment_items %}<tr><td>{{ item.source_identifier }}</td><td>{{ copy_ui.copy_outcome_chip(item.outcome) }}</td><td><div class="copy-warning-row">{{ copy_ui.copy_warning_chips(item.note) }}</div>{{ item.note or '—' }}</td></tr>{% endfor %}
   </tbody></table>
 </section>
 {% endif %}

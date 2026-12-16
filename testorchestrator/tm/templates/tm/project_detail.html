@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ project.name }} · Test Management{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}
@@ -8,6 +9,10 @@
 {% endwith %}
 <div class="page-head">
   <h1>Overview</h1>
+  <div class="form-actions">
+    <a class="button secondary sm" href="{{ url_for('tm.project_reports', project_id=project.id) }}">Open reports</a>
+    <a class="button secondary sm" href="{{ url_for('tm.generated_documents', project_id=project.id) }}">Generated documents</a>
+  </div>
 </div>
 {% if project.description %}<div class="rich-text">{{ project.description | rich_text }}</div>{% endif %}
 <dl class="about-facts">
@@ -16,23 +21,125 @@
   {% if project.start_date %}<dt>Start</dt><dd>{{ project.start_date.isoformat() }}</dd>{% endif %}
   {% if project.end_date %}<dt>End</dt><dd>{{ project.end_date.isoformat() }}</dd>{% endif %}
 </dl>
-<section class="card">
-  <h2>Project outputs</h2>
-  <p class="muted">Generated documents and project-level report output are collected in the Reports area.</p>
-  <div class="form-actions">
-    <a class="button secondary" href="{{ url_for('tm.project_reports', project_id=project.id) }}">Open reports</a>
-    <a class="button secondary" href="{{ url_for('tm.generated_documents', project_id=project.id) }}">Generated documents</a>
-  </div>
-</section>
+
+<div class="metric-grid" aria-label="Project dashboard metrics">
+  <article class="metric dashboard-metric">
+    <span class="metric-num">{{ dashboard.case_total }}</span>
+    <span class="metric-label">Cases</span>
+  </article>
+  <article class="metric dashboard-metric">
+    <span class="metric-num">{{ dashboard.approved_count }}</span>
+    <span class="metric-label">Approved cases</span>
+  </article>
+  <article class="metric dashboard-metric">
+    <span class="metric-num">{{ dashboard.active_plan_count }}</span>
+    <span class="metric-label">Active plans</span>
+  </article>
+  <article class="metric dashboard-metric">
+    <span class="metric-num">{{ dashboard.latest_pass_rate if dashboard.latest_pass_rate is not none else "—" }}{% if dashboard.latest_pass_rate is not none %}%{% endif %}</span>
+    <span class="metric-label">Latest build pass rate</span>
+  </article>
+  <article class="metric dashboard-metric">
+    <span class="metric-num">{{ dashboard.open_blocker_count }}</span>
+    <span class="metric-label">Open blockers</span>
+  </article>
+  <article class="metric dashboard-metric">
+    <span class="metric-num">{{ dashboard.coverage.percent if dashboard.coverage.percent is not none else "—" }}{% if dashboard.coverage.percent is not none %}%{% endif %}</span>
+    <span class="metric-label">Requirements covered</span>
+  </article>
+</div>
+
+<div class="dash-2col dashboard-grid">
+  <section class="card dashboard-card">
+    <h2>Case status distribution</h2>
+    {% if dashboard.case_total %}
+    <div class="dashboard-progress-list">
+      {% for key, label in (("draft", "Draft"), ("ready_for_review", "Ready for review"), ("in_review", "In review"), ("rework", "Rework"), ("approved", "Approved"), ("obsolete", "Obsolete"), ("future", "Future")) %}
+      <div class="dashboard-progress-row">
+        <span class="dashboard-progress-label">{{ label }}</span>
+        <progress class="dashboard-progress" value="{{ dashboard.case_status_counts.get(key, 0) }}" max="{{ dashboard.case_total }}">{{ dashboard.case_status_counts.get(key, 0) }}</progress>
+        <strong>{{ dashboard.case_status_counts.get(key, 0) }}</strong>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}<p class="muted">No test cases yet.</p>{% endif %}
+  </section>
+
+  <section class="card dashboard-card">
+    <h2>Pass-rate trend</h2>
+    {% if dashboard.pass_trend %}
+    <div class="dashboard-progress-list">
+      {% for row in dashboard.pass_trend %}
+      <div class="dashboard-progress-row">
+        <span class="dashboard-progress-label" title="{{ row.label }}">{{ row.label }}</span>
+        <progress class="dashboard-progress" value="{{ row.pass_rate or 0 }}" max="100">{{ row.pass_rate or 0 }}%</progress>
+        <strong>{{ row.pass_rate if row.pass_rate is not none else "—" }}{% if row.pass_rate is not none %}%{% endif %}</strong>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}<p class="muted">No executions yet — the trend appears after the first recorded result.</p>{% endif %}
+  </section>
+
+  <section class="card dashboard-card">
+    <h2>Requirement coverage</h2>
+    {% if dashboard.coverage.total %}
+    <p><strong>{{ dashboard.coverage.covered }}/{{ dashboard.coverage.total }}</strong> testable requirements are covered
+      ({{ dashboard.coverage.percent }}%).</p>
+    <progress class="dashboard-progress dashboard-progress-wide" value="{{ dashboard.coverage.percent }}" max="100">{{ dashboard.coverage.percent }}%</progress>
+    <p class="muted">{{ dashboard.coverage.uncovered }} uncovered · {{ dashboard.coverage.not_testable }} not testable</p>
+    {% else %}<p class="muted">No testable requirements yet.</p>{% endif %}
+    <p><a class="button secondary sm" href="{{ url_for('tm.coverage', project_id=project.id) }}">Open coverage</a></p>
+  </section>
+
+  <section class="card dashboard-card">
+    <h2>Milestone state</h2>
+    {% if milestone_chips %}
+    <div class="milestone-chip-list">
+      {% for chip in milestone_chips %}
+      {% if chip.current %}
+      <a class="milestone-chip milestone-{{ chip.current.state }}" href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=chip.plan.id) }}">
+        <span class="milestone-chip-plan">{{ chip.plan.identifier }}</span>
+        <span class="milestone-chip-name">{{ chip.current.milestone.name }}</span>
+        <span class="badge milestone-{{ chip.current.state }}">{{ chip.current.state_label }}</span>
+      </a>
+      {% endif %}
+      {% endfor %}
+    </div>
+    <div class="dashboard-progress-list">
+      {% for key, label in (("reached", "Reached"), ("on_track", "On track"), ("at_risk", "At risk"), ("missed", "Missed")) %}
+      <div class="dashboard-progress-row">
+        <span class="dashboard-progress-label">{{ label }}</span>
+        <progress class="dashboard-progress" value="{{ dashboard.milestone_states.get(key, 0) }}" max="{{ milestone_chips|length }}">{{ dashboard.milestone_states.get(key, 0) }}</progress>
+        <strong>{{ dashboard.milestone_states.get(key, 0) }}</strong>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}<p class="muted">No milestones defined yet.</p>{% endif %}
+  </section>
+</div>
+
 {% if link_panel %}
-<section class="card">
-  <h2>Automation link</h2>
+<section class="card dashboard-card automation-tile">
+  <h2>Automation</h2>
   {% if link_panel.link %}
   <p><span class="badge success">Linked</span>
-    {% if link_panel.to_project %}to <strong>{{ link_panel.to_project.name }}</strong>{% elif not link_panel.to_access %}<span class="muted">to an Orchestrator project you cannot access</span>{% endif %} ·
-    {{ link_panel.active }} active object links ·
-    {% if link_panel.broken %}<span class="badge danger">{{ link_panel.broken }} broken</span>{% else %}no broken links{% endif %}
-    · {{ link_panel.detached }} detached</p>
+    {% if link_panel.to_project %}to <strong>{{ link_panel.to_project.name }}</strong>{% elif not link_panel.to_access %}<span class="muted">to an Orchestrator project you cannot access</span>{% endif %}</p>
+  <div class="dashboard-mini-metrics">
+    <span><strong>{{ link_panel.active }}</strong> active object links</span>
+    <span><strong>{{ link_panel.broken }}</strong> broken</span>
+    <span><strong>{{ link_panel.detached }}</strong> detached</span>
+  </div>
+  <div class="automation-health">
+    {% if link_panel.latest_execution %}
+    <p><strong>Last Orchestrator execution:</strong>
+      <span class="badge">{{ link_panel.latest_execution.outcome.value }}</span>
+      {{ link_panel.latest_execution.finished_at | localtime }}</p>
+    {% else %}<p class="muted">No finished Orchestrator executions yet.</p>{% endif %}
+    {% if link_panel.linked_releases %}
+    <p><strong>Linked releases:</strong>
+      {% for release in link_panel.linked_releases %}<span class="badge">{{ release.name }} · {{ release.status }}</span>{% endfor %}</p>
+    {% else %}<p class="muted">No linked releases.</p>{% endif %}
+  </div>
   <p><a class="button secondary sm" href="{{ url_for('tm.project_links', project_id=project.id) }}">Manage links</a>
      <a class="button secondary sm" href="{{ url_for('tm.link_health', project_id=project.id) }}">Link health</a></p>
   {% else %}
@@ -41,10 +148,58 @@
   {% endif %}
 </section>
 {% endif %}
-<section class="card">
-  <h2>Project dashboard</h2>
-  {% if milestone_chips %}
-  <h3>Milestones</h3>
+
+<div class="dash-2col dashboard-grid">
+  <section class="card dashboard-card">
+    <h2>Plan progress</h2>
+    {% if dashboard.plan_rows %}
+    <table class="data-table">
+      <thead><tr><th>Plan</th><th>Status</th><th>Progress</th><th>Pass rate</th><th>Open builds</th></tr></thead>
+      <tbody>
+        {% for row in dashboard.plan_rows %}
+        <tr>
+          <td><a href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=row.plan.id) }}">{{ row.plan.identifier }} — {{ row.plan.name }}</a></td>
+          <td>{{ row.plan.status.label }}</td>
+          <td>
+            <progress class="dashboard-progress" value="{{ row.progress }}" max="100">{{ row.progress }}%</progress>
+            {{ row.executed }}/{{ row.total }}
+          </td>
+          <td>{{ row.pass_rate if row.pass_rate is not none else "—" }}{% if row.pass_rate is not none %}%{% endif %}</td>
+          <td>{{ row.open_builds }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted">No visible plans yet.</p>{% endif %}
+  </section>
+
+  <section class="card dashboard-card">
+    <h2>Latest executions</h2>
+    {% if dashboard.latest_executions %}
+    <table class="data-table">
+      <thead><tr><th>Case</th><th>Result</th><th>Origin</th><th>Build</th><th>When</th></tr></thead>
+      <tbody>
+        {% for row in dashboard.latest_executions %}
+        <tr>
+          <td>
+            {% if row.case %}<span class="mono">{{ row.case.identifier }}</span>{% endif %}
+            {{ row.version.title if row.version else "—" }}
+          </td>
+          <td><span class="result-chip result-{{ row.execution.status.value }}">{{ row.execution.status.label }}</span></td>
+          <td><span class="badge">{{ row.execution.origin.label }}</span></td>
+          <td>{% if row.build %}{{ row.build.name }}{% else %}—{% endif %}</td>
+          <td>{{ row.execution.executed_at.strftime("%Y-%m-%d %H:%M") if row.execution.executed_at else "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted">No executions recorded yet.</p>{% endif %}
+  </section>
+</div>
+
+{% if milestone_chips %}
+<section class="card dashboard-card">
+  <h2>Milestones</h2>
   <table class="data-table">
     <thead><tr><th>Plan</th><th>Nearest milestone</th><th>State</th><th>Target</th><th>Reached</th></tr></thead>
     <tbody>
@@ -61,10 +216,6 @@
       {% endfor %}
     </tbody>
   </table>
-  {% endif %}
-  <p class="muted">Specification, coverage, latest execution summary and
-    pass-rate trend appear here as the remaining dashboard areas land
-    (PRJ-10).</p>
 </section>
-
+{% endif %}
 {% endblock %}

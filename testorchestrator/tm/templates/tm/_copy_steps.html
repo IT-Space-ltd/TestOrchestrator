@@ -1,0 +1,27 @@
+{% macro copy_step_indicator(active_step) %}
+<nav class="copy-step-indicator" aria-label="Copy wizard progress">
+  <ol class="copy-step-list">
+    {% for label in ("Select objects", "Choose target", "Configure options", "Review preview", "Copy progress", "Copy report") %}
+    <li class="copy-step{% if loop.index == active_step %} copy-step-current{% elif loop.index < active_step %} copy-step-complete{% endif %}"{% if loop.index == active_step %} aria-current="step"{% endif %}>
+      <span class="copy-step-number" aria-hidden="true">{{ loop.index }}</span>
+      <span class="copy-step-label">{{ label }}</span>
+    </li>
+    {% endfor %}
+  </ol>
+</nav>
+{% endmacro %}
+
+{% macro copy_outcome_chip(outcome) %}
+<span class="badge{% if outcome in ('skipped', 'dropped') %} warning{% endif %}">{{ outcome }}</span>
+{% endmacro %}
+
+{% macro copy_warning_chips(note, dependencies=()) %}
+  {% if note %}
+    {% set lowered = note | lower %}
+    {% if 'conflict' in lowered %}<span class="badge warning">Conflict</span>{% endif %}
+    {% if 'drop' in lowered or 'missing' in lowered or 'invalid' in lowered or 'skip' in lowered %}<span class="badge warning">Warning</span>{% endif %}
+  {% endif %}
+  {% for dep in dependencies %}
+    {% if dep.outcome in ('dropped', 'skipped') %}<span class="badge warning">{{ dep.outcome }}</span>{% endif %}
+  {% endfor %}
+{% endmacro %}

@@ -3,6 +3,83 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Test Management two-pane specification tree, project dashboard and
+  copy-wizard composition (delta D20 phase 3, UIX-09/12/17/19/20,
+  PRJ-10, MIL-06).** The specification screen now uses the wide two-pane
+  pattern instead of a stack of suite cards: nested suites and root-level
+  cases render in an ARIA tree with expand/collapse controls, keyboard
+  navigation, direct and child-inclusive case counts, filtered totals and
+  root cases in the same hierarchy. Server-side text/status/type/
+  importance/keyword filtering keeps matching cases visible together with
+  their ancestor suites, while a client-side tree filter gives immediate
+  narrowing without another request. Selecting a suite or case opens a
+  detail pane whose links preserve the active filters; suites show origin,
+  rich description/details, attachments and their direct cases, and cases
+  show identity, status, origin, summary, preconditions and steps with an
+  Open full detail action. Create-suite/create-case, edit-or-move-suite
+  and delete-suite forms are modal dialogs rendered by the server and
+  operated by the shared CSP-safe script — no inline handlers — with
+  Escape/backdrop close, focus trapping and focus return. The shared tree
+  script is loaded only for project-scoped TM pages and now lets link
+  rows activate normally with Enter while retaining arrow-key expansion.
+
+  The project overview is now a real PRJ-10 dashboard rather than a
+  placeholder. Metric tiles show total cases, approved cases, active
+  plans, latest-build pass rate, open blockers and requirement coverage;
+  token-based progress visualisations cover case status distribution,
+  recent build pass-rate trend, requirement coverage, milestone state and
+  per-plan progress. Tables summarise visible plan progress/open builds
+  and the latest execution records with manual/automated origin chips.
+  MIL-06 milestone chips link to their plans, expose state labels in text
+  and are backed by the milestone table. Linked-project automation health
+  includes active/broken/detached object-link counts, the latest finished
+  Orchestrator execution outcome/time and linked release names/statuses
+  when the user may access the counterpart project. Dashboard aggregation
+  uses latest-effective execution semantics and a new bulk-loading helper
+  for effective build results, avoiding per-case execution queries while
+  preserving EXE-20/EXE-21 precedence.
+
+  Specification, requirement and test-plan copy workflows now share a
+  six-step visual indicator (select, target, options, preview, progress,
+  report) with `aria-current="step"` across wizard, preview and report
+  pages. Dry-run previews state clearly that nothing will change yet,
+  keep the predicted counts per object type and decorate conflict,
+  skipped and dropped outcomes/dependencies with warning chips. Copy
+  reports show the same step context plus an accessible job-progress bar
+  with work-item counts, percentage, live worker message and CSV download;
+  copy history rows use the same compact progress visual. No schema
+  migration is required.
+
+  Implementation-phase checks passed under the memory cap:
+  `tests/test_tm_ui_spec_dashboard.py` 6 passed (tree/count/detail/
+  filtering/dialog-script contract, dashboard metrics/milestones/latest
+  executions, copy steps/preview/report/history), template lint 3 passed,
+  specification regression 10 passed, projects 11 passed, execution 8
+  passed, delta execution view 8 passed, plans 7 passed, rich text 7
+  passed, attachments 8 passed, copy engine 10 passed, cross-project copy
+  13 passed, plan copy 15 passed and Link Bridge 11 passed; changed
+  Python files compile and a direct Jinja parse accepted all TM
+  templates.
+
+  Final external verification on 2026-12-16 passed Python compilation of
+  the changed files, parsing of all TM Jinja templates, the fresh-database
+  alembic migration chain, and the memory-capped TM/module/workspace
+  regression core: 298 passed in 231.35 seconds. The 333 warnings were
+  the pre-existing SQLAlchemy/OpenSSL deprecations and test-collection
+  notices. Finalize review corrected the detail pane's nested-suite
+  subtree count and put the dashboard on the same wide content layout as
+  the Test Orchestrator dashboard; because those small corrections
+  post-dated the heavyweight run, they were re-verified with py_compile,
+  focused Jinja parses, tests/test_tm_ui_spec_dashboard.py (6 passed in
+  3.95s), and the template-lint plus specification regression pair
+  (13 passed in 6.78s). Caveats: browser behaviour is covered by
+  markup/script contract tests rather than a browser runner; the dashboard
+  is navigation-refreshed rather than live-polled, and its trend/status
+  visualisations are semantic progress bars in this phase while chart-asset
+  integration remains later work; bulk specification
+  operations, requirements-tree composition, role/theme render matrices
+  and screenshot acceptance remain later Delta/final-acceptance work.
+
 - **Test Management unified project navigation and keyboard-operable
   two-pane execution screen (delta D20 phase 2, UIX-01/02/06/10/15/19,
   EXE-01/02/10).** Every project-scoped Test Management page now renders the

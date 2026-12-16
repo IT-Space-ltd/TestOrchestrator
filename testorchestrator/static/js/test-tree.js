@@ -8,7 +8,8 @@
       [...tree.querySelectorAll('[role="treeitem"]')]
         .filter((li) => li.offsetParent !== null);
     function focusable(li) {
-      return li.querySelector(".tree-toggle:not([disabled])") ||
+      return li.querySelector(".spec-suite-link") ||
+             li.querySelector(".tree-toggle:not([disabled])") ||
              li.querySelector(".tree-leaf") || li;
     }
     items().forEach((li, i) => {
@@ -45,7 +46,8 @@
       } else if (e.key === "ArrowLeft" && hasGroup && expanded) {
         setExpanded(cur, false); e.preventDefault();
       } else if (e.key === "Enter" || e.key === " ") {
-        if (hasGroup) {
+        const link = e.target.closest && e.target.closest("a[href]");
+        if (hasGroup && !link) {
           setExpanded(cur, !expanded); e.preventDefault();
         }
       }

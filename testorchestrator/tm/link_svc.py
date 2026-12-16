@@ -657,9 +657,28 @@ def project_panel_tm(user, project: TMProject) -> dict | None:
                 active += 1
     to_project = db.session.get(Project, link.to_project_id) if link else None
     to_access = bool(to_project and user_can_access_project(user, to_project))
+    latest_execution = None
+    linked_releases = []
+    if link and to_access:
+        latest_execution = Execution.query.filter(
+            Execution.project_id == link.to_project_id,
+            Execution.finished_at.isnot(None),
+            Execution.role != "parent").order_by(
+            Execution.finished_at.desc(), Execution.id.desc()).first()
+        release_ids = []
+        for object_link in TMObjectLink.query.filter_by(
+                project_link_id=link.id, kind="release",
+                state=LINK_ACTIVE).order_by(TMObjectLink.created_at).all():
+            if object_link.to_object_id not in release_ids:
+                release_ids.append(object_link.to_object_id)
+        linked_releases = [release for release in (
+            db.session.get(Release, release_id) for release_id in release_ids)
+            if release is not None]
     return {"link": link, "active": active, "broken": broken,
             "detached": detached, "to_project": to_project if to_access else None,
             "to_access": to_access,
+            "latest_execution": latest_execution,
+            "linked_releases": linked_releases,
             "can_manage": can(user, project, "links.manage") and not project.is_readonly}
 
 

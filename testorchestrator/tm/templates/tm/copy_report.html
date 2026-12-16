@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "tm/_copy_steps.html" as copy_ui %}
 {% block title %}Copy report · {{ project.name }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -8,6 +9,7 @@
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
+{{ copy_ui.copy_step_indicator(5 if run.status in ('queued', 'running') else 6) }}
 <dl class="about-facts">
   <dt>Status</dt><dd><span class="badge">{{ run.status }}</span>{% if run.cancel_requested %} <span class="muted">cancel requested</span>{% endif %}</dd>
   <dt>Operation</dt><dd>{{ run.content_mode }}</dd>
@@ -19,6 +21,13 @@
   <dt>Started</dt><dd>{{ run.started_at | localtime if run.started_at else '—' }}</dd>
   <dt>Finished</dt><dd>{{ run.finished_at | localtime if run.finished_at else '—' }}</dd>
 </dl>
+<div class="job-progress" role="status" aria-live="polite">
+  <progress class="job-progress-bar" value="{{ job_progress.percent }}" max="100">{{ job_progress.percent }}%</progress>
+  <span class="job-progress-text">
+    {% if job_progress.total %}{{ job_progress.done }}/{{ job_progress.total }} work items · {% endif %}{{ job_progress.percent }}%
+  </span>
+  <span class="job-progress-message">{{ job_progress.message or run.status }}</span>
+</div>
 {% if may_cancel %}
 <section class="card">
   <h2>Cancel background copy</h2>

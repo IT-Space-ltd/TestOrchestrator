@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "tm/_copy_steps.html" as copy_ui %}
 {% block title %}Copy specification · {{ project.name }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -8,6 +9,7 @@
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
+{{ copy_ui.copy_step_indicator(1 if mode == 'select' else 3) }}
 
 {% if mode == 'select' %}
 <section class="card">

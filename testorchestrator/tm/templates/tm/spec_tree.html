@@ -1,20 +1,82 @@
 {% extends "base.html" %}
 {% import "tm/_attachments.html" as att %}
 {% block title %}Specification · {{ project.name }}{% endblock %}
-{% block content %}
-<div class="page-head">
-  <h1>Test Specification</h1>
-<p class="muted"><a href="{{ url_for('tm.import_cases', project_id=project.id) }}">Import CSV</a> · <a href="{{ url_for('tm.export_cases', project_id=project.id) }}">Export CSV</a> · <a href="{{ url_for('tm.test_specification_document', project_id=project.id) }}">Generate document</a> · <a href="{{ url_for('tm.generated_documents', project_id=project.id) }}">Generated documents</a>{% if copy_available %} · <a href="{{ url_for('tm.copy_spec_wizard', project_id=project.id) }}">Copy to…</a> · <a href="{{ url_for('tm.copy_pull', project_id=project.id, kind='specification') }}">Copy from another project…</a>{% endif %}{% if copy_history_available %} · <a href="{{ url_for('tm.copy_runs', project_id=project.id) }}">Copy reports</a>{% endif %}</p>
-  {% if editable %}
-  <a class="button primary" href="{{ url_for('tm.case_new', project_id=project.id) }}">New test case</a>
+{% block content_class %}content-wide{% endblock %}
+
+{% macro case_leaf(case, level) -%}
+<li role="treeitem" aria-level="{{ level }}" data-spec-node
+    data-search="{{ case.identifier }} {{ case.version_row().title if case.version_row() else '' }}">
+  <a class="tree-leaf spec-case-link" tabindex="-1"
+     href="{{ selection_url(case_id=case.id) }}"
+     {% if selected_case and selected_case.id == case.id %}aria-current="true"{% endif %}>
+    <span class="mono">{{ case.identifier }}</span>
+    <span class="spec-tree-case-title">{{ case.version_row().title if case.version_row() else '—' }}</span>
+    <span class="badge">{{ case.status.label }}</span>
+  </a>
+</li>
+{%- endmacro %}
+
+{% macro suite_tree_node(node, level) -%}
+<li role="treeitem" aria-level="{{ level }}" class="tree-node spec-tree-node"
+    {% if node.children or node.cases %}aria-expanded="true"{% endif %}
+    data-spec-node data-search="{{ node.suite.name }}">
+  {% if node.children or node.cases %}
+  <button type="button" class="tree-toggle" tabindex="-1"
+          aria-label="Toggle suite {{ node.suite.name }}">▾</button>
+  {% else %}
+  <button type="button" class="tree-toggle" tabindex="-1" disabled aria-hidden="true">▸</button>
   {% endif %}
+  <div class="spec-tree-row">
+    <a class="tree-name spec-suite-link" href="{{ selection_url(suite_id=node.suite.id) }}"
+       {% if selected_suite and selected_suite.id == node.suite.id %}aria-current="true"{% endif %}>{{ node.suite.name }}</a>
+    <span class="spec-count">{{ node.display_count }} case{{ 's' if node.display_count != 1 else '' }}</span>
+    {% if node.aggregate_display_count != node.display_count %}
+    <span class="spec-count spec-aggregate">{{ node.aggregate_display_count }} incl. children</span>
+    {% endif %}
+    {% if filtering and node.total_count != node.display_count %}
+    <span class="spec-count spec-total">{{ node.total_count }} total</span>
+    {% endif %}
+  </div>
+  {% if node.children or node.cases %}
+  <ul role="group">
+    {% for child in node.children %}{{ suite_tree_node(child, level + 1) }}{% endfor %}
+    {% for case in node.cases %}{{ case_leaf(case, level + 1) }}{% endfor %}
+  </ul>
+  {% endif %}
+</li>
+{%- endmacro %}
+
+{% block content %}
+<div class="page-head no-print">
+  <h1>Test specification</h1>
+  <div class="form-actions">
+    {% if editable %}
+    <button type="button" class="button primary" data-dialog-open="create-case-dialog">Create test case</button>
+    <button type="button" class="button secondary" data-dialog-open="create-suite-dialog">Create suite</button>
+    {% endif %}
+  </div>
 </div>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}
   <p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>
   {% endfor %}
 {% endwith %}
-<form method="get" class="filter-bar">
+
+<section class="card spec-toolbar-card" aria-label="Specification actions">
+  <div class="spec-toolbar">
+    <a class="button secondary sm" href="{{ url_for('tm.import_cases', project_id=project.id) }}">Import CSV</a>
+    <a class="button secondary sm" href="{{ url_for('tm.export_cases', project_id=project.id) }}">Export CSV</a>
+    <a class="button secondary sm" href="{{ url_for('tm.test_specification_document', project_id=project.id) }}">Generate document</a>
+    <a class="button secondary sm" href="{{ url_for('tm.generated_documents', project_id=project.id) }}">Generated documents</a>
+    {% if copy_available %}
+    <a class="button secondary sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id) }}">Copy to project…</a>
+    <a class="button secondary sm" href="{{ url_for('tm.copy_pull', project_id=project.id, kind='specification') }}">Copy from another project…</a>
+    {% endif %}
+    {% if copy_history_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_runs', project_id=project.id) }}">Copy reports</a>{% endif %}
+  </div>
+</section>
+
+<form method="get" class="filter-bar spec-server-filters">
   <div class="field"><label for="q">Text / identifier</label>
     <input type="search" id="q" name="q" value="{{ args.get('q','') }}"></div>
   <div class="field"><label for="status">Status</label>
@@ -36,102 +98,224 @@
   <div class="form-actions"><button type="submit" class="button secondary">Filter</button>
     <a class="button secondary" href="{{ url_for('tm.spec_tree', project_id=project.id) }}">Reset</a></div>
 </form>
-{% if editable %}
-<section class="card">
-  <h2>New suite</h2>
-  <form method="post" action="{{ url_for('tm.suite_new', project_id=project.id) }}" class="filter-bar">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="field"><label for="suite-name">Name</label>
-      <input type="text" id="suite-name" name="name" required></div>
-    <div class="field"><label for="suite-parent">Parent suite</label>
-      <select id="suite-parent" name="parent_id">
-        <option value="">— root —</option>
-        {% for row in tree %}<option value="{{ row.suite.id }}">{{ "—" * row.depth }} {{ row.suite.name }}</option>{% endfor %}
-      </select></div>
-    <div class="form-actions"><button type="submit" class="button secondary">Create suite</button></div>
-  </form>
-</section>
-{% endif %}
-{% set ns = namespace(rendered=0) %}
-{% for row in tree %}
-  {% set shown_cases = by_suite.get(row.suite.id, []) %}
-  {% if not filtering or shown_cases or row.case_count == 0 %}
-  <section class="card indent" data-depth="{{ row.depth }}">
-    <div class="page-head">
-      <h2>{{ row.suite.name }} <span class="muted">({{ row.case_count }} cases)</span></h2>
-      {% if copy_available %}<p><a class="button secondary sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, suite_id=row.suite.id) }}">Copy to…</a></p>{% endif %}
-      {% if editable %}
-      <details class="inline-details"><summary class="button secondary sm">Suite actions</summary>
-        <form method="post" action="{{ url_for('tm.suite_edit', project_id=project.id, suite_id=row.suite.id) }}" class="form-grid">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <div class="field"><label>Name</label><input type="text" name="name" value="{{ row.suite.name }}" required></div>
-          <div class="field"><label>Move under</label>
-            <select name="parent_id">
-              <option value="">— root —</option>
-              {% for other in tree %}{% if other.suite.id != row.suite.id %}
-              <option value="{{ other.suite.id }}"{% if row.suite.parent_id == other.suite.id %} selected{% endif %}>{{ "—" * other.depth }} {{ other.suite.name }}</option>
-              {% endif %}{% endfor %}
-            </select></div>
-          <div class="field"><label>Description</label><textarea name="description" rows="2" data-markdown-editor data-markdown-object-type="suite" data-markdown-object-id="{{ row.suite.id }}">{{ row.suite.description }}</textarea></div>
-          <div class="field"><label>Details</label><textarea name="details" rows="3" data-markdown-editor data-markdown-object-type="suite" data-markdown-object-id="{{ row.suite.id }}">{{ row.suite.details }}</textarea></div>
-          <div class="form-actions"><button type="submit" class="button secondary sm">Save suite</button></div>
-        </form>
-        <form method="post" action="{{ url_for('tm.suite_delete', project_id=project.id, suite_id=row.suite.id) }}"
-              data-confirm="Delete this suite?">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <label class="muted"><input type="checkbox" name="with_contents" value="1"> delete with contents</label>
-          <button type="submit" class="button danger sm">Delete suite</button>
-        </form>
-      </details>
+
+<div class="specification-layout">
+  <details class="spec-tree-collapsible" open>
+    <summary>Specification tree</summary>
+    <aside class="spec-tree-panel" aria-label="Specification navigation">
+      <div class="spec-tree-panel-header">
+        <div class="field">
+          <label for="spec-tree-filter">Filter visible tree</label>
+          <input type="search" id="spec-tree-filter" data-spec-tree-filter
+                 placeholder="Suite, case or identifier">
+        </div>
+        <p class="muted">Arrow keys move through the tree; left and right collapse or expand suites.</p>
+      </div>
+      <div class="spec-tree-scroll">
+        {% if display_nodes or root_cases %}
+        <div class="test-tree spec-tree" role="tree" aria-label="Specification tree" data-test-tree>
+          <ul role="presentation" class="tree-root">
+            {% for node in display_nodes %}{{ suite_tree_node(node, 1) }}{% endfor %}
+            {% for case in root_cases %}{{ case_leaf(case, 1) }}{% endfor %}
+          </ul>
+        </div>
+        {% else %}
+        <div class="empty-state">
+          <p class="muted">No test cases or suites match. Create a suite or test case to build the specification.</p>
+        </div>
+        {% endif %}
+      </div>
+    </aside>
+  </details>
+
+  <section class="spec-detail-panel" aria-label="Selected specification object">
+    {% if selected_suite %}
+    <div class="spec-suite-detail">
+      <div class="page-head">
+        <div>
+          <p class="spec-selection-summary">Suite</p>
+          <h2>{{ selected_suite.name }}</h2>
+        </div>
+        <div class="form-actions">
+          {% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, suite_id=selected_suite.id) }}">Copy to project…</a>{% endif %}
+          {% if editable %}
+          <button type="button" class="button secondary sm" data-dialog-open="edit-suite-dialog">Edit or move suite</button>
+          <button type="button" class="button danger sm" data-dialog-open="delete-suite-dialog">Delete suite</button>
+          {% endif %}
+        </div>
+      </div>
+      <dl class="about-facts">
+        <dt>Direct cases</dt><dd>{{ by_suite.get(selected_suite.id, []) | length }}</dd>
+        {% set selected_suite_node = spec_node_map.get(selected_suite.id) %}
+        <dt>Cases in subtree</dt><dd>{{ selected_suite_node['aggregate_display_count'] if selected_suite_node else 0 }}</dd>
+        {% if suite_origin_map.get(selected_suite.id) %}<dt>Origin</dt><dd>{{ suite_origin_map.get(selected_suite.id) }}</dd>{% endif %}
+      </dl>
+      {% if selected_suite.description %}<section class="card"><h3>Description</h3><div class="rich-text">{{ selected_suite.description | rich_text('suite', selected_suite.id) }}</div></section>{% endif %}
+      {% if selected_suite.details %}<section class="card"><h3>Details</h3><div class="rich-text">{{ selected_suite.details | rich_text('suite', selected_suite.id) }}</div></section>{% endif %}
+      <section class="card">
+        <h3>Attachments</h3>
+        <p class="attachment-summary">{{ att.attachment_links(project, suite_attachment_map.get(selected_suite.id, []), 'suite', selected_suite.id) }}</p>
+      </section>
+      <section class="card">
+        <h3>Direct test cases</h3>
+        {% set direct_cases = by_suite.get(selected_suite.id, []) %}
+        {% if direct_cases %}
+        <table class="data-table">
+          <thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Type</th><th>Importance</th><th>Version</th><th>Actions</th></tr></thead>
+          <tbody>
+          {% for case in direct_cases %}
+          <tr>
+            <td class="mono">{{ case.identifier }}</td>
+            <td><a href="{{ selection_url(case_id=case.id) }}">{{ case.version_row().title if case.version_row() else '—' }}</a></td>
+            <td>{{ case.status.label }}</td>
+            <td>{{ case.execution_type.label }}</td>
+            <td>{{ case.importance.label }}</td>
+            <td class="muted">{{ case.current_version }}</td>
+            <td><a class="button ghost sm" href="{{ url_for('tm.case_detail', project_id=project.id, case_id=case.id) }}">Open</a></td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        {% else %}<p class="muted">No direct test cases in the current filter.</p>{% endif %}
+      </section>
+    </div>
+    {% elif selected_case %}
+    <div class="spec-case-detail">
+      <div class="page-head">
+        <div>
+          <p class="spec-selection-summary">Test case</p>
+          <h2><span class="mono">{{ selected_case.identifier }}</span> — {{ selected_version.title if selected_version else '—' }}</h2>
+        </div>
+        <span class="badge">{{ selected_case.status.label }}</span>
+      </div>
+      <div class="spec-detail-actions">
+        <a class="button secondary sm" href="{{ url_for('tm.case_detail', project_id=project.id, case_id=selected_case.id) }}">Open full detail</a>
+        {% if editable %}<a class="button secondary sm" href="{{ url_for('tm.case_edit', project_id=project.id, case_id=selected_case.id) }}">Edit test case</a>{% endif %}
+        {% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, case_id=selected_case.id) }}">Copy to project…</a>{% endif %}
+      </div>
+      <dl class="about-facts">
+        <dt>Status</dt><dd>{{ selected_case.status.label }}</dd>
+        <dt>Type</dt><dd>{{ selected_case.execution_type.label }}</dd>
+        <dt>Importance</dt><dd>{{ selected_case.importance.label }}</dd>
+        <dt>Version</dt><dd>{{ selected_case.current_version }}</dd>
+        {% if selected_case.owner %}<dt>Owner</dt><dd>{{ selected_case.owner }}</dd>{% endif %}
+        {% if case_origin_map.get(selected_case.id) %}<dt>Origin</dt><dd>{{ case_origin_map.get(selected_case.id) }}</dd>{% endif %}
+      </dl>
+      {% if selected_version %}
+      <section class="card">
+        <h3>Summary</h3>
+        {% if selected_version.summary %}<div class="rich-text">{{ selected_version.summary | rich_text('case', selected_case.id) }}</div>{% else %}<p class="muted">No summary.</p>{% endif %}
+      </section>
+      {% if selected_version.preconditions %}
+      <section class="card"><h3>Preconditions</h3><div class="rich-text">{{ selected_version.preconditions | rich_text('case', selected_case.id) }}</div></section>
+      {% endif %}
+      <section class="card">
+        <h3>Steps</h3>
+        {% if selected_version.steps %}
+        <ol>
+          {% for step in selected_version.steps %}
+          <li><div class="rich-text">{{ step.action | rich_text('step', step.id) }}</div>{% if step.expected %}<div class="rich-text"><span class="muted">Expected:</span> {{ step.expected | rich_text_inline('step', step.id) }}</div>{% endif %}</li>
+          {% endfor %}
+        </ol>
+        {% else %}<p class="muted">No steps in this version.</p>{% endif %}
+      </section>
       {% endif %}
     </div>
-    {% if row.suite.description %}<div class="rich-text muted">{{ row.suite.description | rich_text('suite', row.suite.id) }}</div>{% endif %}
-    {% if row.suite.details %}<div class="rich-text">{{ row.suite.details | rich_text('suite', row.suite.id) }}</div>{% endif %}
-    {% if suite_origin_map.get(row.suite.id) %}<p class="muted"><small>{{ suite_origin_map.get(row.suite.id) }}</small></p>{% endif %}
-    <p class="attachment-summary">
-      {{ att.attachment_links(project, suite_attachment_map.get(row.suite.id, []), 'suite', row.suite.id) }}
-    </p>
-    {% if shown_cases %}
-    <table class="data-table">
-      <thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Type</th><th>Importance</th><th>v</th><th>Actions</th></tr></thead>
-      <tbody>
-        {% for c in shown_cases %}
-        <tr>
-          <td class="mono">{{ c.identifier }}</td>
-          <td><a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=c.id) }}">{{ c.version_row().title if c.version_row() else '—' }}</a></td>
-          <td>{{ c.status.label }}</td>
-          <td>{{ c.execution_type.label }}</td>
-          <td>{{ c.importance.label }}</td>
-          <td class="muted">{{ c.current_version }}</td>
-          <td>{% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, case_id=c.id) }}">Copy to…</a>{% endif %}{% if case_origin_map.get(c.id) %}<br><small class="muted">{{ case_origin_map.get(c.id) }}</small>{% endif %}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+    {% else %}
+    <div class="empty-state spec-empty-detail">
+      <p class="muted">Select a suite or test case in the tree. Creation and copy actions are available from the toolbar when your role permits them.</p>
+    </div>
     {% endif %}
   </section>
-  {% endif %}
-{% endfor %}
-{% set root_shown = root_cases %}
-{% if root_shown %}
-<section class="card">
-  <h2>Cases without suite</h2>
-  <table class="data-table">
-    <thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Type</th><th>Actions</th></tr></thead>
-    <tbody>
-      {% for c in root_shown %}
-      <tr><td class="mono">{{ c.identifier }}</td>
-        <td><a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=c.id) }}">{{ c.version_row().title if c.version_row() else '—' }}</a></td>
-        <td>{{ c.status.label }}</td><td>{{ c.execution_type.label }}</td><td>{% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, case_id=c.id) }}">Copy to…</a>{% endif %}</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
-{% endif %}
-{% if not cases %}
-<div class="empty-state">
-  <p class="muted">No test cases yet — create your first suite and test
-    case to build the specification.</p>
 </div>
+
+{% if editable %}
+<div class="dialog-backdrop" id="create-suite-dialog" role="dialog" aria-modal="true"
+     aria-labelledby="create-suite-title" hidden>
+  <div class="dialog-panel">
+    <div class="page-head">
+      <h2 id="create-suite-title">Create suite</h2>
+      <button type="button" class="button ghost sm" data-dialog-close aria-label="Close create suite dialog">×</button>
+    </div>
+    <form method="post" action="{{ url_for('tm.suite_new', project_id=project.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="suite-name">Name</label>
+        <input type="text" id="suite-name" name="name" required></div>
+      <div class="field"><label for="suite-parent">Parent suite</label>
+        <select id="suite-parent" name="parent_id">
+          <option value="">— root —</option>
+          {% for row in tree %}<option value="{{ row.suite.id }}"{% if selected_suite and row.suite.id == selected_suite.id %} selected{% endif %}>{{ "—" * row.depth }} {{ row.suite.name }}</option>{% endfor %}
+        </select></div>
+      <div class="form-actions"><button type="submit" class="button primary">Create suite</button></div>
+    </form>
+  </div>
+</div>
+
+<div class="dialog-backdrop" id="create-case-dialog" role="dialog" aria-modal="true"
+     aria-labelledby="create-case-title" hidden>
+  <div class="dialog-panel">
+    <div class="page-head">
+      <h2 id="create-case-title">Create test case</h2>
+      <button type="button" class="button ghost sm" data-dialog-close aria-label="Close create test case dialog">×</button>
+    </div>
+    <form method="post" action="{{ url_for('tm.case_new', project_id=project.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if selected_suite %}<input type="hidden" name="suite_id" value="{{ selected_suite.id }}">{% endif %}
+      <div class="field"><label for="quick-case-title">Title</label>
+        <input type="text" id="quick-case-title" name="title" required></div>
+      <div class="field"><label for="quick-case-summary">Summary</label>
+        <textarea id="quick-case-summary" name="summary" rows="3"></textarea></div>
+      <div class="form-actions">
+        <button type="submit" class="button primary">Create test case</button>
+        <a class="button secondary" href="{{ url_for('tm.case_new', project_id=project.id) }}">Open full form</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if selected_suite %}
+<div class="dialog-backdrop" id="edit-suite-dialog" role="dialog" aria-modal="true"
+     aria-labelledby="edit-suite-title" hidden>
+  <div class="dialog-panel">
+    <div class="page-head">
+      <h2 id="edit-suite-title">Edit or move suite</h2>
+      <button type="button" class="button ghost sm" data-dialog-close aria-label="Close edit suite dialog">×</button>
+    </div>
+    <form method="post" action="{{ url_for('tm.suite_edit', project_id=project.id, suite_id=selected_suite.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="edit-suite-name">Name</label>
+        <input type="text" id="edit-suite-name" name="name" value="{{ selected_suite.name }}" required></div>
+      <div class="field"><label for="edit-suite-parent">Move under</label>
+        <select id="edit-suite-parent" name="parent_id">
+          <option value="">— root —</option>
+          {% for other in tree %}{% if other.suite.id != selected_suite.id %}
+          <option value="{{ other.suite.id }}"{% if selected_suite.parent_id == other.suite.id %} selected{% endif %}>{{ "—" * other.depth }} {{ other.suite.name }}</option>
+          {% endif %}{% endfor %}
+        </select></div>
+      <div class="field"><label for="edit-suite-description">Description</label>
+        <textarea id="edit-suite-description" name="description" rows="2" data-markdown-editor data-markdown-object-type="suite" data-markdown-object-id="{{ selected_suite.id }}">{{ selected_suite.description }}</textarea></div>
+      <div class="field"><label for="edit-suite-details">Details</label>
+        <textarea id="edit-suite-details" name="details" rows="3" data-markdown-editor data-markdown-object-type="suite" data-markdown-object-id="{{ selected_suite.id }}">{{ selected_suite.details }}</textarea></div>
+      <div class="form-actions"><button type="submit" class="button primary">Save suite</button></div>
+    </form>
+  </div>
+</div>
+
+<div class="dialog-backdrop" id="delete-suite-dialog" role="dialog" aria-modal="true"
+     aria-labelledby="delete-suite-title" hidden>
+  <div class="dialog-panel">
+    <div class="page-head">
+      <h2 id="delete-suite-title">Delete suite</h2>
+      <button type="button" class="button ghost sm" data-dialog-close aria-label="Close delete suite dialog">×</button>
+    </div>
+    <p>Delete <strong>{{ selected_suite.name }}</strong>? Non-empty suites require the explicit contents confirmation.</p>
+    <form method="post" action="{{ url_for('tm.suite_delete', project_id=project.id, suite_id=selected_suite.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="muted"><input type="checkbox" name="with_contents" value="1"> delete with contents</label>
+      <div class="form-actions"><button type="submit" class="button danger">Delete suite</button></div>
+    </form>
+  </div>
+</div>
+{% endif %}
 {% endif %}
 {% endblock %}

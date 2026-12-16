@@ -106,6 +106,109 @@
     });
   }
 
+  // --- Test Management shared dialog panels and specification tree filter ---
+  // Dialogs are ordinary server-rendered .dialog-backdrop panels. Behaviour
+  // is delegated so the templates carry no inline handlers; focus is trapped
+  // while a dialog is open and returns to the invoking control on close.
+  var activeTmDialog = null;
+  var activeTmDialogInvoker = null;
+  function tmDialogFocusable(dialog) {
+    return Array.prototype.slice.call(dialog.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]), ' +
+      'select:not([disabled]), textarea:not([disabled]), ' +
+      '[tabindex]:not([tabindex="-1"])'
+    )).filter(function (el) { return !el.hidden && el.offsetParent !== null; });
+  }
+  function closeTmDialog() {
+    if (!activeTmDialog) { return; }
+    activeTmDialog.hidden = true;
+    var invoker = activeTmDialogInvoker;
+    activeTmDialog = null;
+    activeTmDialogInvoker = null;
+    if (invoker && typeof invoker.focus === "function") { invoker.focus(); }
+  }
+  document.addEventListener("click", function (e) {
+    var opener = e.target.closest && e.target.closest("[data-dialog-open]");
+    if (opener) {
+      var target = document.getElementById(opener.getAttribute("data-dialog-open"));
+      if (target) {
+        e.preventDefault();
+        activeTmDialog = target;
+        activeTmDialogInvoker = opener;
+        target.hidden = false;
+        var focusTarget = target.querySelector("input, select, textarea, button, a[href]");
+        if (focusTarget) { focusTarget.focus(); }
+      }
+      return;
+    }
+    var closer = e.target.closest && e.target.closest("[data-dialog-close]");
+    if (closer && activeTmDialog && activeTmDialog.contains(closer)) {
+      e.preventDefault();
+      closeTmDialog();
+      return;
+    }
+    if (activeTmDialog && e.target === activeTmDialog) {
+      closeTmDialog();
+    }
+  });
+  document.addEventListener("keydown", function (e) {
+    if (!activeTmDialog) { return; }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeTmDialog();
+      return;
+    }
+    if (e.key !== "Tab") { return; }
+    var items = tmDialogFocusable(activeTmDialog);
+    if (!items.length) { return; }
+    var first = items[0];
+    var last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
+
+  var specTreeFilter = document.querySelector("[data-spec-tree-filter]");
+  if (specTreeFilter) {
+    var specTree = document.querySelector("[data-test-tree]");
+    var specNodes = specTree ? Array.prototype.slice.call(
+      specTree.querySelectorAll("[data-spec-node]")) : [];
+    function specChildrenVisible(node) {
+      var group = node.querySelector(':scope > ul[role="group"]');
+      if (!group) { return false; }
+      return Array.prototype.slice.call(group.children)
+        .some(function (child) { return !child.hidden; });
+    }
+    function applySpecTreeFilter() {
+      var needle = (specTreeFilter.value || "").toLowerCase().trim();
+      specNodes.slice().reverse().forEach(function (node) {
+        var group = node.querySelector(':scope > ul[role="group"]');
+        if (!needle) {
+          node.hidden = false;
+          if (group) {
+            group.hidden = node.getAttribute("aria-expanded") !== "true";
+          }
+          return;
+        }
+        var own = (node.getAttribute("data-search") || "").toLowerCase()
+          .indexOf(needle) !== -1;
+        var childVisible = specChildrenVisible(node);
+        node.hidden = !own && !childVisible;
+        if (group) { group.hidden = !childVisible; }
+      });
+    }
+    specTreeFilter.addEventListener("input", applySpecTreeFilter);
+    if (specTree) {
+      specTree.addEventListener("click", function () {
+        window.setTimeout(applySpecTreeFilter, 0);
+      });
+    }
+  }
+
   // --- SSH fields reveal on the add-target form ---
   var sshBox = document.getElementById("ssh-fields");
   if (sshBox) {

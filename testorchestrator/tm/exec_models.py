@@ -207,6 +207,37 @@ def effective_execution(plan_id, case_id, build_id, platform_id):
         rows, result_precedence_for_plan(plan_id))
 
 
+def effective_results_for_build(plan, build_id):
+    """Latest-effective statuses for one build with bulk execution loading.
+
+    The grouping and EXE-21 precedence are identical to repeated
+    ``effective_execution`` calls, but executions for the build are loaded
+    once. Dashboards and plan progress use this path because per-entry
+    queries multiply quickly on large projects."""
+    rows = TMExecution.query.filter_by(
+        plan_id=plan.id, build_id=build_id).all()
+    grouped = {}
+    for row in rows:
+        grouped.setdefault((row.case_id, row.platform_id), []).append(row)
+    for group_rows in grouped.values():
+        group_rows.sort(
+            key=lambda row: (_execution_time_key(row.executed_at),
+                             _automation_attempt_number(row), row.id),
+            reverse=True)
+    precedence = result_precedence_for_plan(plan.id)
+    out = {}
+    platforms = [p.id for p in plan.platforms] or [None]
+    for entry in plan.entries:
+        if entry.detached:
+            continue
+        for pid in platforms:
+            eff = choose_effective_execution(
+                grouped.get((entry.case_id, pid), []), precedence)
+            if eff is not None:
+                out[(entry.case_id, pid)] = eff.status.value
+    return out
+
+
 def effective_results_for_plan(plan, build_id=None):
     """PLAN-07 support: {(case_id, platform_id): status-string} for the
     plan's non-detached entries, latest build when not given."""
@@ -217,16 +248,7 @@ def effective_results_for_plan(plan, build_id=None):
         if not builds:
             return {}
         build_id = builds[0].id
-    out = {}
-    platforms = [p.id for p in plan.platforms] or [None]
-    for entry in plan.entries:
-        if entry.detached:
-            continue
-        for pid in platforms:
-            eff = effective_execution(plan.id, entry.case_id, build_id, pid)
-            if eff is not None:
-                out[(entry.case_id, pid)] = eff.status.value
-    return out
+    return effective_results_for_build(plan, build_id)
 
 
 def entry_has_executions(entry) -> bool:

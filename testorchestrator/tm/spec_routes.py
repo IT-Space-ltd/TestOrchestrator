@@ -7,6 +7,8 @@ creates a new immutable version (VER-01) so no history is ever lost.
 
 from .kw_routes import keywords_of  # noqa: E402  (re-exported helper)
 
+from urllib.parse import urlencode
+
 from flask import abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
@@ -46,6 +48,85 @@ def _suite_tree(project_id):
         return out
 
     return walk(None, 0), [c for c in cases if c.suite_id is None], cases
+
+
+def _display_specification_nodes(project_id, visible_cases, filtering=False,
+                                 text_filter=""):
+    """Nested suite/case nodes for the D20 two-pane specification screen.
+
+    ``visible_cases`` is the server-filtered case list. During filtering a
+    suite remains visible when it matches the text itself or is an ancestor of
+    a matching case; counts beside the rows describe the currently visible
+    direct cases, while total counts disclose the unfiltered direct content.
+    """
+    suites = TMSuite.query.filter_by(project_id=project_id).order_by(
+        TMSuite.order, TMSuite.name).all()
+    all_cases = TMTestCase.query.filter_by(project_id=project_id).all()
+    direct_totals = {}
+    for case in all_cases:
+        direct_totals[case.suite_id] = direct_totals.get(case.suite_id, 0) + 1
+    by_suite = {}
+    root_cases = []
+    for case in visible_cases:
+        if case.suite_id is None:
+            root_cases.append(case)
+        else:
+            by_suite.setdefault(case.suite_id, []).append(case)
+
+    children = {}
+    by_id = {}
+    for suite in suites:
+        by_id[suite.id] = suite
+        children.setdefault(suite.parent_id, []).append(suite)
+
+    include_ids = {suite.id for suite in suites}
+    if filtering:
+        include_ids = set()
+        needle = (text_filter or "").strip().lower()
+
+        def add_ancestors(suite_id):
+            current = by_id.get(suite_id)
+            while current is not None and current.id not in include_ids:
+                include_ids.add(current.id)
+                current = by_id.get(current.parent_id)
+
+        for case in visible_cases:
+            if case.suite_id:
+                add_ancestors(case.suite_id)
+        if needle:
+            for suite in suites:
+                if needle in suite.name.lower():
+                    add_ancestors(suite.id)
+
+    def build(suite):
+        child_nodes = [build(child) for child in children.get(suite.id, [])
+                       if child.id in include_ids]
+        cases = sorted(by_suite.get(suite.id, []),
+                       key=lambda row: row.identifier)
+        child_visible = sum(node["display_count"] for node in child_nodes)
+        child_total = sum(node["total_count"] for node in child_nodes)
+        return {
+            "suite": suite,
+            "children": child_nodes,
+            "cases": cases,
+            "display_count": len(cases),
+            "total_count": direct_totals.get(suite.id, 0),
+            "aggregate_display_count": len(cases) + child_visible,
+            "aggregate_total_count": direct_totals.get(suite.id, 0) + child_total,
+        }
+
+    nodes = [build(suite) for suite in children.get(None, [])
+             if suite.id in include_ids]
+    return nodes, sorted(root_cases, key=lambda row: row.identifier)
+
+
+def _spec_node_map(nodes):
+    """Flatten nested display nodes so detail panes can reuse their counts."""
+    out = {}
+    for node in nodes:
+        out[node["suite"].id] = node
+        out.update(_spec_node_map(node["children"]))
+    return out
 
 
 def _editable(project, case=None):
@@ -194,14 +275,54 @@ def spec_tree(project_id):
             root_cases_out.append(c)
         else:
             by_suite.setdefault(c.suite_id, []).append(c)
+    display_nodes, root_cases_out = _display_specification_nodes(
+        project.id, visible, filtering=filtering, text_filter=q)
+
+    selected_case = None
+    selected_suite = None
+    selected_case_id = (request.args.get("case") or "").strip()
+    selected_suite_id = (request.args.get("suite") or "").strip()
+    if selected_case_id:
+        candidate = db.session.get(TMTestCase, selected_case_id)
+        if candidate is not None and candidate.project_id == project.id:
+            selected_case = candidate
+    elif selected_suite_id:
+        candidate = db.session.get(TMSuite, selected_suite_id)
+        if candidate is not None and candidate.project_id == project.id:
+            selected_suite = candidate
+    if selected_case is None and selected_suite is None:
+        if display_nodes:
+            selected_suite = display_nodes[0]["suite"]
+        elif root_cases_out:
+            selected_case = root_cases_out[0]
+
+    filter_keys = ("q", "status", "execution_type", "importance", "keyword")
+
+    def selection_url(suite_id=None, case_id=None):
+        params = {key: request.args.get(key) for key in filter_keys
+                  if request.args.get(key)}
+        if suite_id:
+            params["suite"] = suite_id
+        if case_id:
+            params["case"] = case_id
+        query = urlencode(params)
+        return url_for("tm.spec_tree", project_id=project.id) + \
+            (f"?{query}" if query else "")
+
     from .attachment_routes import attachment_map
     suite_attachment_map = attachment_map(
         current_user, project, "suite",
         [row["suite"].id for row in tree])
     return render_template(
         "tm/spec_tree.html", project=project, tree=tree,
+        display_nodes=display_nodes,
+        spec_node_map=_spec_node_map(display_nodes),
         cases=all_cases, by_suite=by_suite, root_cases=root_cases_out,
         filtering=filtering,
+        selected_case=selected_case, selected_suite=selected_suite,
+        selected_version=(selected_case.version_row()
+                          if selected_case is not None else None),
+        selection_url=selection_url,
         statuses=list(TMMainStatus), types=list(TMExecutionType),
         importances=list(TMImportance),
         editable=_editable(project),

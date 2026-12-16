@@ -877,10 +877,24 @@ def copy_report(project_id, run_id):
             project_names[row.id] = f"{row.name} ({row.code})"
     live_progress = ({run.id: read_copy_progress(run.id)}
                      if run.status == "running" else {})
+    live = live_progress.get(run.id) or {}
+    done = live.get("done", run.progress_done)
+    total = live.get("total", run.progress_total)
+    if total:
+        percent = max(0, min(100, round(100 * done / total)))
+    elif run.status == "completed":
+        percent = 100
+    else:
+        percent = 0
+    job_progress = {
+        "done": done, "total": total, "percent": percent,
+        "message": live.get("message") or run.progress_message,
+    }
     return render_template(
         "tm/copy_report.html", project=project, run=run,
         counts=run.counts(), options=run.options(), may_cancel=may_cancel,
-        project_names=project_names, live_progress=live_progress)
+        project_names=project_names, live_progress=live_progress,
+        job_progress=job_progress)
 
 
 def _csv_safe(value):

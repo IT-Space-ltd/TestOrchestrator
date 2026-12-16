@@ -233,5 +233,5 @@ def test_case_identifier_is_immutable_and_searches(client, app, project):
                      TMTestCase.query.filter_by(project_id=project).all())
         assert ids == ["SPEC-TC-0001", "SPEC-TC-0002"]
     resp = client.get(f"/tm/projects/{project}/spec?q=SPEC-TC-0002")
-    assert b'<td class="mono">SPEC-TC-0002</td>' in resp.data
-    assert b'<td class="mono">SPEC-TC-0001</td>' not in resp.data
+    assert b'data-search="SPEC-TC-0002' in resp.data
+    assert b'data-search="SPEC-TC-0001' not in resp.data

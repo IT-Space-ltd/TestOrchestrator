@@ -1,10 +1,13 @@
 {% extends "base.html" %}
+{% import "tm/_copy_steps.html" as copy_ui %}
 {% block title %}Requirement copy preview · {{ project.name }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <h1>4. Requirement copy preview</h1>
-  <p class="muted">Dry run only — nothing has been copied yet. Review counts, conflicts, dependencies, relations and covering cases before confirming.</p>
+  <p class="muted">Dry run only — review counts, conflicts, dependencies, relations and covering cases before confirming.</p>
 </div>
+{{ copy_ui.copy_step_indicator(4) }}
+<p class="copy-preview-note"><strong>Nothing will change yet.</strong> This preview is a dry run; source and target objects remain unchanged until confirmation.</p>
 {% if errors %}
 <section class="card">
   <h2>Cannot confirm</h2>
@@ -33,8 +36,9 @@
       <td>{{ item.type }}</td>
       <td class="mono">{{ item.source_identifier or '—' }}</td>
       <td>{{ item.title if item.type != 'requirement_group' else item.name }}</td>
-      <td><span class="badge">{{ item.outcome }}</span></td>
+      <td>{{ copy_ui.copy_outcome_chip(item.outcome) }}</td>
       <td>
+        <div class="copy-warning-row">{{ copy_ui.copy_warning_chips(item.note, item.dependencies) }}</div>
         {% if item.note %}<div>{{ item.note }}</div>{% endif %}
         {% for dep in item.dependencies %}<div>{{ dep.type }} <span class="mono">{{ dep.source_identifier }}</span>: {{ dep.outcome }}{% if dep.note %} — {{ dep.note }}{% endif %}</div>{% endfor %}
         {% if not item.note and not item.dependencies %}<span class="muted">ready</span>{% endif %}
@@ -51,7 +55,7 @@
     <thead><tr><th>Type</th><th>Source</th><th>Outcome</th><th>Note</th></tr></thead>
     <tbody>
     {% for item in plan.relation_items + plan.coverage_items %}
-    <tr><td>{{ item.type }}</td><td class="mono">{{ item.source_identifier }}</td><td><span class="badge">{{ item.outcome }}</span></td><td>{{ item.note }}</td></tr>
+    <tr><td>{{ item.type }}</td><td class="mono">{{ item.source_identifier }}</td><td>{{ copy_ui.copy_outcome_chip(item.outcome) }}</td><td>{{ item.note }}</td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -67,8 +71,8 @@
     <tr>
       <td>{{ item.type }}</td><td class="mono">{{ item.source_identifier or '—' }}</td>
       <td>{{ item.name if item.type == 'suite' else item.title }}</td>
-      <td><span class="badge">{{ item.outcome }}</span></td>
-      <td>{% if item.note %}<div>{{ item.note }}</div>{% endif %}
+      <td>{{ copy_ui.copy_outcome_chip(item.outcome) }}</td>
+      <td><div class="copy-warning-row">{{ copy_ui.copy_warning_chips(item.note, item.dependencies) }}</div>{% if item.note %}<div>{{ item.note }}</div>{% endif %}
         {% for dep in item.dependencies %}<div>{{ dep.type }} <span class="mono">{{ dep.source_identifier }}</span>: {{ dep.outcome }}{% if dep.note %} — {{ dep.note }}{% endif %}</div>{% endfor %}
       </td>
     </tr>

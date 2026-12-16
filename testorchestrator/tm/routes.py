@@ -517,9 +517,9 @@ def project_new():
 @tm_bp.route("/projects/<project_id>")
 @login_required
 def project_detail(project_id):
-    """Project dashboard shell (PRJ-10). Counts fill in as the
-    specification/execution areas land; milestone chips are live (MIL-06)."""
+    """Project dashboard (PRJ-10/UIX-12) with live milestone chips (MIL-06)."""
     project = _get_project_or_404(project_id)
+    from .dashboard import project_dashboard_context
     from .milestones import milestone_chip_rows
     from .models import TMPlan, plan_visible_to
     plans = [p for p in TMPlan.query.filter_by(project_id=project.id)
@@ -527,9 +527,11 @@ def project_detail(project_id):
              if plan_visible_to(current_user, p)]
     milestone_chips = [c for c in milestone_chip_rows(project, plans)
                        if c["current"] is not None]
+    dashboard = project_dashboard_context(project, plans, milestone_chips)
     from .link_svc import project_panel_tm
     return render_template("tm/project_detail.html", project=project,
                            milestone_chips=milestone_chips,
+                           dashboard=dashboard,
                            link_panel=project_panel_tm(current_user, project))
 
 

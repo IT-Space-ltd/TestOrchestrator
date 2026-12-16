@@ -1,10 +1,13 @@
 {% extends "base.html" %}
+{% import "tm/_copy_steps.html" as copy_ui %}
 {% block title %}Copy preview · {{ project.name }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <h1>4. Copy preview</h1>
-  <p class="muted">Dry run only — nothing has been copied yet. Review counts, conflicts, dependencies and earlier copies before confirming.</p>
+  <p class="muted">Dry run only — review counts, conflicts, dependencies and earlier copies before confirming.</p>
 </div>
+{{ copy_ui.copy_step_indicator(4) }}
+<p class="copy-preview-note"><strong>Nothing will change yet.</strong> This preview is a dry run; source and target objects remain unchanged until confirmation.</p>
 {% if errors %}
 <section class="card">
   <h2>Cannot confirm</h2>
@@ -33,13 +36,14 @@
       <td>{{ item.type }}</td>
       <td class="mono">{{ item.source_identifier or '—' }}</td>
       <td>{{ item.name if item.type == 'suite' else item.title }}</td>
-      <td><span class="badge">{{ item.outcome }}</span></td>
+      <td>{{ copy_ui.copy_outcome_chip(item.outcome) }}</td>
       <td>
+        <div class="copy-warning-row">{{ copy_ui.copy_warning_chips(item.note, item.dependencies) }}</div>
         {% if item.note %}<div>{{ item.note }}</div>{% endif %}
         {% if item.dependencies %}
         <ul>
         {% for dep in item.dependencies %}
-          <li>{{ dep.type }} <span class="mono">{{ dep.source_identifier }}</span>: {{ dep.outcome }}{% if dep.note %} — {{ dep.note }}{% endif %}</li>
+          <li>{{ dep.type }} <span class="mono">{{ dep.source_identifier }}</span>: {{ copy_ui.copy_outcome_chip(dep.outcome) }}{% if dep.note %} — {{ dep.note }}{% endif %}</li>
         {% endfor %}
         </ul>
         {% endif %}
