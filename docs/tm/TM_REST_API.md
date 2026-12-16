@@ -85,9 +85,11 @@ The API exposes versioned JSON representations of the core TM objects:
 
 - projects: list/create/get/update/delete, including project option flags;
 - specification suites: list/create/get/update/delete;
-- test cases: list/create/get/update/delete with versioned content and steps;
+- test cases: list/create/get/update/delete with versioned content and steps,
+  plus eligible newest-version deletion;
 - requirement specifications, groups and requirements: list/create/read/
-  update/delete with requirement versioning rules;
+  update/delete with requirement versioning rules and eligible
+  newest-version deletion;
 - plans and plan entries: list/create/get/update/delete and pinned-version
   entry add/remove;
 - builds: list/create/get/update/delete;
@@ -104,7 +106,14 @@ archived projects and completed or archived plans are read-only.
 
 Approved test cases and requirements beyond Draft are not silently rewritten:
 updates follow the same immutable-version rules as the browser application,
-including mandatory change notes where required.
+including mandatory change notes where required. A test-case version with an
+execution result is content-locked, as is a requirement version pinned by a
+coverage link. Changing locked content returns the next copy version rather
+than modifying the executed or linked version; as in the browser application,
+workflow status, keywords, attachments, custom-field values and review
+comments are outside that content lock. Version delete endpoints return 409
+when the version has results,
+is linked or pinned in a plan, or is not the newest version.
 
 ## Stable external result-intake contract
 

@@ -434,6 +434,8 @@ def cf_case_save(project_id, case_id):
         flash(error, "error")
     else:
         db.session.commit()
+        record_audit(current_user.username, "tm.case.custom_fields_updated",
+                     case.identifier)
         flash("Custom fields saved.", "info")
     return redirect(url_for("tm.case_detail", project_id=project.id,
                             case_id=case.id))

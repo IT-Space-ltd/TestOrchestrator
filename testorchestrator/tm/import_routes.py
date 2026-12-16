@@ -18,6 +18,7 @@ from .models import (TMExecutionType, TMImportance, TMStep, TMSuite,
 from .permissions import can
 from .routes import _get_project_or_404
 from .spec_routes import _editable  # noqa: F401
+from .versioning import allocate_next_case_version
 
 COLUMNS = ["identifier", "suite", "title", "summary", "preconditions",
            "postconditions",
@@ -152,14 +153,24 @@ def _version_from_import_row(case_id, version, row, user, change_note):
                              summary=row["summary"],
                              preconditions=row["preconditions"],
                              postconditions=row["postconditions"],
+                             execution_type=TMExecutionType(row["execution_type"]),
+                             importance=TMImportance(row["importance"]),
                              author=user, change_note=change_note)
 
 
 def _apply_import_update(item, row, user):
     case = item["case"]
-    case.current_version += 1
+    number = allocate_next_case_version(case)
     version = _version_from_import_row(
-        case.id, case.current_version, row, user, "imported update")
+        case.id, number, row, user, "imported update")
+    case.execution_type = version.execution_type
+    case.importance = version.importance
+    case.owner = row["owner"][:64]
+    try:
+        case.estimated_minutes = (int(row["estimated_minutes"])
+                                  if row["estimated_minutes"] else None)
+    except ValueError:
+        case.estimated_minutes = None
     db.session.add(version)
     db.session.flush()
     _add_import_steps(version.id, row["steps"])

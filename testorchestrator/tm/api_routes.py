@@ -51,6 +51,16 @@ from .models import (PROJECT_OPTIONS, TMBuild, TMBuildState, TMExecutionType,
                      TMSuite, TMTestCase, TMTestCaseVersion, TMVisibility,
                      plan_visible_to, role_in_plan, utcnow)
 from .permissions import MATRIX, can, can_view_project, role_in_project
+from .versioning import (allocate_next_requirement_version,
+                         case_content_signature, case_version_delete_blocker,
+                         case_version_locked, copy_case_version,
+                         delete_case_version,
+                         delete_requirement_version,
+                         initial_status_for_copied_case_version,
+                         requirement_content_copy_required,
+                         requirement_version_delete_blocker,
+                         requirement_version_locked,
+                         retire_version_step_attachment_files)
 
 API_V1_PREFIX = "/tm/api/v1"
 CLOSED_ARCHIVED_READ_ONLY_MESSAGE = "closed and archived projects are read-only"
@@ -390,8 +400,13 @@ def step_json(row):
 def case_version_json(row, include_steps=True):
     data = {"id": row.id, "version": row.version, "title": row.title,
             "summary": row.summary, "preconditions": row.preconditions,
-            "postconditions": row.postconditions, "author": row.author,
-            "change_note": row.change_note, "created_at": iso(row.created_at)}
+            "postconditions": row.postconditions,
+            "execution_type": row.execution_type.value,
+            "importance": row.importance.value,
+            "author": row.author,
+            "change_note": row.change_note, "created_at": iso(row.created_at),
+            "content_locked": case_version_locked(row),
+            "delete_blocker": case_version_delete_blocker(row)}
     if include_steps:
         data["steps"] = [step_json(step) for step in row.steps]
     return data
@@ -405,6 +420,8 @@ def case_json(row, detail=False):
             "importance": row.importance.value, "status": row.status.value,
             "owner": row.owner, "estimated_minutes": row.estimated_minutes,
             "order": row.order, "current_version": row.current_version,
+            "version_seq": row.version_seq,
+            "current_version_content_locked": case_version_locked(current),
             "not_automatable": row.not_automatable,
             "not_automatable_reason": row.not_automatable_reason,
             "created_by": row.created_by, "created_at": iso(row.created_at),
@@ -434,6 +451,17 @@ def requirement_group_json(row):
             "parent_id": row.parent_id, "name": row.name, "order": row.order}
 
 
+def requirement_version_json(version):
+    return {"id": version.id, "version": version.version,
+            "title": version.title,
+            "description": version.description,
+            "author": version.author,
+            "change_note": version.change_note,
+            "created_at": iso(version.created_at),
+            "content_locked": requirement_version_locked(version),
+            "delete_blocker": requirement_version_delete_blocker(version)}
+
+
 def requirement_json(row, detail=False):
     version = row.version_row()
     data = {"id": row.id, "project_id": row.project_id,
@@ -442,17 +470,18 @@ def requirement_json(row, detail=False):
             "type": row.type.value, "status": row.status.value,
             "priority": row.priority, "owner": row.owner,
             "external_ref": row.external_ref,
-            "current_version": row.current_version, "order": row.order,
-            "created_by": row.created_by,
+            "current_version": row.current_version,
+            "version_seq": row.version_seq,
+            "current_version_content_locked": requirement_version_locked(version),
+            "order": row.order, "created_by": row.created_by,
             "title": version.title if version else ""}
     if detail:
-        data["version"] = ({"id": version.id, "version": version.version,
-                            "title": version.title,
-                            "description": version.description,
-                            "author": version.author,
-                            "change_note": version.change_note,
-                            "created_at": iso(version.created_at)}
+        data["version"] = (requirement_version_json(version)
                            if version else None)
+        data["versions"] = [
+            requirement_version_json(row_version) for row_version in
+            TMRequirementVersion.query.filter_by(requirement_id=row.id)
+            .order_by(TMRequirementVersion.version).all()]
         data["origin"] = {"project_code": row.origin_project_code,
                           "identifier": row.origin_identifier,
                           "version": row.origin_version,
@@ -893,11 +922,21 @@ def _write_case_steps(version, steps):
                               action=step["action"], expected=step["expected"]))
 
 
-def _apply_case_metadata(case, data):
+def _apply_case_content_metadata(case, data, version=None):
     if "execution_type" in data:
-        case.execution_type = _enum(TMExecutionType, data["execution_type"], "execution_type")
+        value = _enum(TMExecutionType, data["execution_type"], "execution_type")
+        case.execution_type = value
+        if version is not None:
+            version.execution_type = value
     if "importance" in data:
-        case.importance = _enum(TMImportance, data["importance"], "importance")
+        value = _enum(TMImportance, data["importance"], "importance")
+        case.importance = value
+        if version is not None:
+            version.importance = value
+
+
+def _apply_case_metadata(case, data, version=None):
+    _apply_case_content_metadata(case, data, version)
     if "status" in data:
         case.status = _enum(TMMainStatus, data["status"], "status")
     for key in ("owner",):
@@ -978,6 +1017,8 @@ def api_case_create(project_id):
         summary=_text(data, "summary"),
         preconditions=_text(data, "preconditions"),
         postconditions=_text(data, "postconditions"),
+        execution_type=case.execution_type,
+        importance=case.importance,
         change_note=_text(data, "change_note", "Initial version", 512) or "Initial version")
     db.session.add(version)
     db.session.flush()
@@ -1005,43 +1046,61 @@ def _apply_case_suite(project, case, data) -> None:
     case.suite_id = suite_id
 
 
-def _case_needs_new_version(case) -> bool:
-    return case.status == TMMainStatus.APPROVED or \
+def _api_steps_signature(steps) -> list[tuple[str, str]]:
+    return [(row["action"], row["expected"])
+            for row in sorted(steps, key=lambda item: item.get("order", 0))]
+
+
+def _api_case_content_changed(current, data, steps) -> bool:
+    signature = case_content_signature(current)
+    for key in ("title", "summary", "preconditions", "postconditions"):
+        if key in data and _text(data, key, getattr(current, key),
+                                 255 if key == "title" else None) != signature[key]:
+            return True
+    if "execution_type" in data and _enum(
+            TMExecutionType, data["execution_type"],
+            "execution_type").value != signature["execution_type"]:
+        return True
+    if "importance" in data and _enum(
+            TMImportance, data["importance"],
+            "importance").value != signature["importance"]:
+        return True
+    return steps is not None and \
+        _api_steps_signature(steps) != signature["steps"]
+
+
+def _case_copy_policy_applies(case, current) -> bool:
+    return case_version_locked(current) or \
+        case.status == TMMainStatus.APPROVED or \
         bool(get_setting("tm_always_version", False))
 
 
-def _case_change_note(case, data, needs_new_version: bool) -> str:
+def _case_change_note(case, current, data, needs_new_version: bool) -> str:
     note = _text(data, "change_note", "", 512)
-    if needs_new_version and case.status == TMMainStatus.APPROVED and not note:
+    locked = case_version_locked(current)
+    if needs_new_version and (locked or case.status == TMMainStatus.APPROVED) \
+            and not note:
+        reason = "a version with execution results" if locked else "an approved case"
         raise APIError(400, "validation",
-                       "change_note is required when editing an approved case")
+                       f"change_note is required when editing {reason}")
     return note
 
 
 def _create_api_case_version(case, current, data, note, steps):
-    version = TMTestCaseVersion(
-        case_id=case.id, version=case.current_version + 1,
-        author=current_api_user().username,
-        title=_text(data, "title", current.title, 255),
-        summary=data.get("summary", current.summary),
-        preconditions=data.get("preconditions", current.preconditions),
-        postconditions=data.get("postconditions", current.postconditions),
-        change_note=note or "API edit")
-    case.current_version += 1
-    db.session.add(version)
-    db.session.flush()
-    if steps is None:
-        steps = [{"action": row.action, "expected": row.expected,
-                  "order": row.order} for row in current.steps]
-    _write_case_steps(version, steps)
+    version = copy_case_version(case, current, current_api_user().username,
+                                note or "API edit", steps=steps)
+    version.title = _text(data, "title", current.title, 255)
+    version.summary = _text(data, "summary", current.summary)
+    version.preconditions = _text(data, "preconditions", current.preconditions)
+    version.postconditions = _text(data, "postconditions", current.postconditions)
     return version
 
 
 def _update_api_case_version(current, data, steps):
     for key in ("title", "summary", "preconditions", "postconditions"):
         if key in data:
-            setattr(current, key, data[key] if key != "title" else
-                    _text(data, key, "", 255))
+            setattr(current, key, _text(
+                data, key, "", 255 if key == "title" else None))
     if steps is not None:
         for row in current.steps[:]:
             db.session.delete(row)
@@ -1063,17 +1122,26 @@ def api_case_update(case_id):
     if current is None:
         raise APIError(409, "conflict", "test case has no current version")
     _apply_case_suite(project, case, data)
-    needs_new_version = _case_needs_new_version(case)
-    note = _case_change_note(case, data, needs_new_version)
-    _apply_case_metadata(case, data)
     steps = _steps_payload(data, current)
+    content_changed = _api_case_content_changed(current, data, steps)
+    needs_new_version = content_changed and \
+        _case_copy_policy_applies(case, current)
+    note = _case_change_note(case, current, data, needs_new_version)
+    source_number = current.version
     if needs_new_version:
         version = _create_api_case_version(case, current, data, note, steps)
-    else:
+    elif content_changed:
         version = _update_api_case_version(current, data, steps)
+    else:
+        version = current
+    _apply_case_metadata(case, data, version)
+    if needs_new_version:
+        case.status = initial_status_for_copied_case_version(project)
     db.session.commit()
-    record_audit(current_api_user().username, "tm.api.case.updated",
-                 f"{case.identifier} v{version.version}")
+    event = "tm.api.case.version_created" if needs_new_version else "tm.api.case.updated"
+    detail = (f"{case.identifier} v{source_number} -> v{version.version}"
+              if needs_new_version else f"{case.identifier} v{version.version}")
+    record_audit(current_api_user().username, event, detail)
     return jsonify(case_json(case, detail=True))
 
 
@@ -1095,6 +1163,30 @@ def api_case_delete(case_id):
     db.session.commit()
     record_audit(current_api_user().username, "tm.api.case.deleted", identifier)
     return jsonify(deleted=True, id=case_id, identifier=identifier)
+
+
+@tm_api_bp.delete("/cases/<case_id>/versions/<int:version_number>")
+@tm_api_required
+def api_case_version_delete(case_id, version_number):
+    """Delete the newest result-free, plan-unreferenced test case version (VER-04)."""
+    case = case_or_404(case_id)
+    project = project_or_404(case.project_id)
+    require_project_write(project, SPEC_EDIT_PERMISSION)
+    version = case.version_row(version_number)
+    if version is None:
+        raise APIError(404, "not_found", "test case version not found")
+    blocker = case_version_delete_blocker(version)
+    if blocker:
+        raise APIError(409, "conflict",
+                       f"version {version_number} cannot be deleted: {blocker}")
+    retire_version_step_attachment_files(project.id, version)
+    delete_case_version(version)
+    db.session.commit()
+    record_audit(current_api_user().username, "tm.api.case.version_deleted",
+                 f"{case.identifier} v{version_number}")
+    return jsonify(deleted=True, case_id=case.id, version=version_number,
+                   current_version=case.current_version,
+                   version_seq=case.version_seq)
 
 
 # ---------- requirements ----------
@@ -1438,6 +1530,106 @@ def api_requirement_get(req_id):
     return jsonify(requirement_json(row, detail=True))
 
 
+def _current_requirement_version(row):
+    version = row.version_row()
+    if version is None:
+        raise APIError(409, "conflict", "requirement has no current version")
+    return version
+
+
+def _requirement_update_location(project, row, data):
+    if "specification_id" not in data and "group_id" not in data:
+        return row.specification_id, row.group_id
+    return _validate_req_location(project, data, row)
+
+
+def _optional_enum(enum_cls, data, key, current):
+    if key not in data:
+        return current
+    return _enum(enum_cls, data[key], key)
+
+
+def _requirement_metadata_updates(row, data):
+    updates = {}
+    for key, maximum in (("priority", 16), ("owner", 64), ("external_ref", 512)):
+        if key in data:
+            updates[key] = _text(data, key, getattr(row, key), maximum)
+    return updates
+
+
+def _requirement_content_update(data, version):
+    title = _text(data, "title", version.title, 255)
+    if not title:
+        raise APIError(400, "validation", TITLE_REQUIRED_MESSAGE)
+    description = data.get("description", version.description)
+    if not isinstance(description, str):
+        raise APIError(400, "validation", "description must be a string")
+    changed = title != version.title or description != version.description
+    return title, description, changed
+
+
+def _requirement_update_changes(project, row, data, version):
+    changes = {
+        "location": _requirement_update_location(project, row, data),
+        "type": _optional_enum(TMRequirementType, data, "type", row.type),
+        "previous_status": row.status,
+        "status": _optional_enum(TMRequirementStatus, data, "status", row.status),
+        "metadata": _requirement_metadata_updates(row, data),
+    }
+    title, description, content_changed = _requirement_content_update(data, version)
+    changes.update(title=title, description=description,
+                   content_changed=content_changed)
+    return changes
+
+
+def _requirement_change_note(data, needs_new_version):
+    note = _text(data, "change_note", "", 512)
+    if needs_new_version and not note:
+        raise APIError(400, "validation",
+                       "change_note is required once a requirement leaves Draft or is covered")
+    return note
+
+
+def _apply_requirement_update(row, data, changes):
+    row.specification_id, row.group_id = changes["location"]
+    row.type = changes["type"]
+    row.status = changes["status"]
+    for key, value in changes["metadata"].items():
+        setattr(row, key, value)
+    if "order" in data:
+        row.order = _int(data, "order")
+
+
+def _new_api_requirement_version(row, title, description, note):
+    number = allocate_next_requirement_version(row)
+    version = TMRequirementVersion(
+        requirement_id=row.id, version=number, title=title,
+        description=description, author=current_api_user().username,
+        change_note=note)
+    db.session.add(version)
+    return version
+
+
+def _write_api_requirement_update(row, version, changes):
+    if changes["needs_new_version"]:
+        return _new_api_requirement_version(
+            row, changes["title"], changes["description"], changes["note"])
+    if changes["content_changed"]:
+        version.title = changes["title"]
+        version.description = changes["description"]
+    return version
+
+
+def _audit_api_requirement_update(row, source_number, version, needs_new_version):
+    if needs_new_version:
+        event = "tm.api.requirement.version_created"
+        detail = f"{row.identifier} v{source_number} -> v{version.version}"
+    else:
+        event = "tm.api.requirement.updated"
+        detail = f"{row.identifier} v{version.version}"
+    record_audit(current_api_user().username, event, detail)
+
+
 @tm_api_bp.patch("/requirements/<req_id>")
 @tm_api_required
 def api_requirement_update(req_id):
@@ -1446,45 +1638,18 @@ def api_requirement_update(req_id):
     _requirements_enabled(project)
     require_project_write(project, REQUIREMENTS_MANAGE_PERMISSION)
     data = json_body()
-    version = row.version_row()
-    if version is None:
-        raise APIError(409, "conflict", "requirement has no current version")
-    if "specification_id" in data or "group_id" in data:
-        row.specification_id, row.group_id = _validate_req_location(project, data, row)
-    if "type" in data:
-        row.type = _enum(TMRequirementType, data["type"], "type")
-    previous_status = row.status
-    if "status" in data:
-        row.status = _enum(TMRequirementStatus, data["status"], "status")
-    for key, maximum in (("priority", 16), ("owner", 64), ("external_ref", 512)):
-        if key in data:
-            setattr(row, key, _text(data, key, getattr(row, key), maximum))
-    if "order" in data:
-        row.order = _int(data, "order")
-    title = _text(data, "title", version.title, 255)
-    if not title:
-        raise APIError(400, "validation", TITLE_REQUIRED_MESSAGE)
-    description = data.get("description", version.description)
-    has_links = TMReqCaseLink.query.filter_by(requirement_id=row.id).count() > 0
-    in_place = previous_status == TMRequirementStatus.DRAFT and \
-        row.status == TMRequirementStatus.DRAFT and not has_links
-    if in_place:
-        version.title = title
-        version.description = description
-    else:
-        note = _text(data, "change_note", "", 512)
-        if not note:
-            raise APIError(400, "validation",
-                           "change_note is required once a requirement leaves Draft or is covered")
-        row.current_version += 1
-        version = TMRequirementVersion(
-            requirement_id=row.id, version=row.current_version, title=title,
-            description=description, author=current_api_user().username,
-            change_note=note)
-        db.session.add(version)
+    version = _current_requirement_version(row)
+    changes = _requirement_update_changes(project, row, data, version)
+    needs_new_version = requirement_content_copy_required(
+        version, changes["previous_status"], changes["status"],
+        changes["content_changed"])
+    changes["needs_new_version"] = needs_new_version
+    changes["note"] = _requirement_change_note(data, needs_new_version)
+    _apply_requirement_update(row, data, changes)
+    source_number = version.version
+    version = _write_api_requirement_update(row, version, changes)
     db.session.commit()
-    record_audit(current_api_user().username, "tm.api.requirement.updated",
-                 f"{row.identifier} v{version.version}")
+    _audit_api_requirement_update(row, source_number, version, needs_new_version)
     return jsonify(requirement_json(row, detail=True))
 
 
@@ -1505,6 +1670,31 @@ def api_requirement_delete(req_id):
     db.session.commit()
     record_audit(current_api_user().username, "tm.api.requirement.deleted", identifier)
     return jsonify(deleted=True, id=req_id, identifier=identifier)
+
+
+@tm_api_bp.delete("/requirements/<req_id>/versions/<int:version_number>")
+@tm_api_required
+def api_requirement_version_delete(req_id, version_number):
+    """Delete the newest uncovered requirement version (VER-04/VER-06)."""
+    row = requirement_or_404(req_id)
+    project = project_or_404(row.project_id)
+    _requirements_enabled(project)
+    require_project_write(project, REQUIREMENTS_MANAGE_PERMISSION)
+    version = row.version_row(version_number)
+    if version is None:
+        raise APIError(404, "not_found", "requirement version not found")
+    blocker = requirement_version_delete_blocker(version)
+    if blocker:
+        raise APIError(409, "conflict",
+                       f"version {version_number} cannot be deleted: {blocker}")
+    delete_requirement_version(version)
+    db.session.commit()
+    record_audit(current_api_user().username,
+                 "tm.api.requirement.version_deleted",
+                 f"{row.identifier} v{version_number}")
+    return jsonify(deleted=True, requirement_id=row.id, version=version_number,
+                   current_version=row.current_version,
+                   version_seq=row.version_seq)
 
 
 # ---------- plans, entries and builds ----------
@@ -2597,6 +2787,7 @@ def _openapi_path(rule):
         path = path[len(API_V1_PREFIX):] or "/"
     for arg in sorted(rule.arguments):
         path = path.replace(f"<{arg}>", "{" + arg + "}")
+        path = path.replace(f"<int:{arg}>", "{" + arg + "}")
     return path
 
 
@@ -2615,7 +2806,11 @@ def openapi_document():
                 "user-created, expire, may be read-only and never widen the "
                 "owner's project role. Mutations honour the same permission "
                 "matrix, immutable versioning, module switches and execution "
-                "history rules as the browser UI. List endpoints use page/per_page "
+                "history rules as the browser UI. Executed test-case versions "
+                "and exactly linked requirement versions are content-locked; "
+                "content edits create audited copy versions, and eligible "
+                "newest versions have DELETE version endpoints. List endpoints "
+                "use page/per_page "
                 "pagination and endpoint-specific equality/text filters. Errors "
                 "use {error:{kind,message,details}}. The stable external result "
                 "intake contract is POST /plans/{plan_id}/executions with case_id, "
@@ -2685,7 +2880,7 @@ def _collect_openapi_paths():
         entry = paths.setdefault(path, {})
         path_params = [{
             "name": arg, "in": "path", "required": True,
-            "schema": {"type": "string"},
+            "schema": {"type": "integer" if arg == "version_number" else "string"},
         } for arg in sorted(rule.arguments)]
         for method in sorted(rule.methods or []):
             if method in ("HEAD", "OPTIONS"):

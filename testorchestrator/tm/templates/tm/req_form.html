@@ -41,9 +41,9 @@
   <div class="field"><label for="external_ref">External reference (URL or free text)</label>
     <input type="text" id="external_ref" name="external_ref" maxlength="512" value="{{ req.external_ref if req else '' }}"></div>
   {% if req %}
-  <div class="field"><label for="change_note">Change note (mandatory once not Draft)</label>
+  <div class="field"><label for="change_note">Change note (mandatory once not Draft or covered)</label>
     <input type="text" id="change_note" name="change_note" maxlength="512">
-    {% if req.status.value != 'draft' %}<small class="muted">Required — editing creates a new immutable version.</small>{% endif %}</div>
+    {% if content_locked %}<small class="muted">This version is locked by coverage. Changing its content creates the next version as a copy.</small>{% elif req.status.value != 'draft' %}<small class="muted">Required — editing creates a new immutable version.</small>{% endif %}</div>
   {% endif %}
   <div class="form-actions">
     <button type="submit" class="button primary">{% if req %}Save{% else %}Create requirement{% endif %}</button>

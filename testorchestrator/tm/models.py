@@ -258,6 +258,7 @@ class TMTestCase(db.Model):
     estimated_minutes = db.Column(db.Integer, nullable=True)
     order = db.Column(db.Integer, nullable=False, default=0)
     current_version = db.Column(db.Integer, nullable=False, default=1)
+    version_seq = db.Column(db.Integer, nullable=False, default=1)
     # Automation coverage (LNK-27): excluded from the coverage
     # denominator when flagged, with a mandatory reason.
     not_automatable = db.Column(db.Boolean, nullable=False, default=False)
@@ -288,11 +289,17 @@ class TMTestCase(db.Model):
     )
 
     def version_row(self, number: int | None = None):
-        want = number or self.current_version
+        want = self.current_version if number is None else number
         for v in self.versions:
             if v.version == want:
                 return v
         return None
+
+    @validates("current_version")
+    def _sync_case_version_seq(self, _key, value):
+        if value and (self.version_seq or 0) < value:
+            self.version_seq = value
+        return value
 
 
 class TMTestCaseVersion(db.Model):
@@ -310,6 +317,10 @@ class TMTestCaseVersion(db.Model):
     preconditions = db.Column(db.Text, nullable=False, default="")
     # SPEC-40 (delta): postconditions / cleanup, versioned like all content
     postconditions = db.Column(db.Text, nullable=False, default="")
+    execution_type = db.Column(db.Enum(TMExecutionType), nullable=False,
+                               default=TMExecutionType.MANUAL)
+    importance = db.Column(db.Enum(TMImportance), nullable=False,
+                           default=TMImportance.MEDIUM)
     author = db.Column(db.String(64), nullable=False, default="")
     change_note = db.Column(db.String(512), nullable=False, default="")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False,
@@ -726,6 +737,7 @@ class TMRequirement(db.Model):
     owner = db.Column(db.String(64), nullable=False, default="")
     external_ref = db.Column(db.String(512), nullable=False, default="")
     current_version = db.Column(db.Integer, nullable=False, default=1)
+    version_seq = db.Column(db.Integer, nullable=False, default=1)
     # REQ tree ordering is preserved by copies (CPY-72). Existing rows use
     # the additive migration default until ordering UI arrives.
     order = db.Column(db.Integer, nullable=False, default=0)
@@ -741,9 +753,15 @@ class TMRequirement(db.Model):
         index=True)
 
     def version_row(self, number=None):
-        want = number or self.current_version
+        want = self.current_version if number is None else number
         return TMRequirementVersion.query.filter_by(
             requirement_id=self.id, version=want).first()
+
+    @validates("current_version")
+    def _sync_requirement_version_seq(self, _key, value):
+        if value and (self.version_seq or 0) < value:
+            self.version_seq = value
+        return value
 
 
 class TMRequirementVersion(db.Model):

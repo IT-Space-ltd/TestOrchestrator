@@ -182,6 +182,8 @@ def case_keywords(project_id, case_id):
     for kid in want - have:
         db.session.add(TMCaseKeyword(keyword_id=kid, case_id=case.id))
     db.session.commit()
+    record_audit(current_user.username, "tm.case.keywords_updated",
+                 f"{case.identifier}: {len(want)} keywords")
     flash("Keywords updated.", "info")
     return redirect(url_for("tm.case_detail", project_id=project.id,
                             case_id=case.id))
@@ -214,6 +216,8 @@ def requirement_keywords(project_id, req_id):
     for kid in want - have:
         db.session.add(TMRequirementKeyword(keyword_id=kid, requirement_id=req.id))
     db.session.commit()
+    record_audit(current_user.username, "tm.requirement.keywords_updated",
+                 f"{req.identifier}: {len(want)} keywords")
     flash("Keywords updated.", "info")
     return redirect(url_for("tm.req_detail", project_id=project.id,
                             req_id=req.id))

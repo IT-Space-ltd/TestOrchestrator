@@ -8,9 +8,9 @@
   {% endfor %}
 {% endwith %}
 {% if case and case.status.value == "approved" %}
-<p class="flash flash-info">This case is approved — saving creates a new
-  immutable version (VER-01); the previous version stays read-only in
-  history.</p>
+<p class="flash flash-info">This case is approved — changing versioned content
+  creates a new immutable version (VER-01); the previous version stays
+  read-only in history.</p>
 {% endif %}
 <form method="post" class="form-grid">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -31,11 +31,11 @@
     <textarea id="postconditions" name="postconditions" rows="2" data-markdown-editor data-markdown-object-type="{% if case %}case{% endif %}" data-markdown-object-id="{% if case %}{{ case.id }}{% endif %}">{{ version.postconditions if version else '' }}</textarea></div>
   <div class="field"><label for="execution_type">Execution type</label>
     <select id="execution_type" name="execution_type">
-      {% for tp in types %}<option value="{{ tp.value }}"{% if case and case.execution_type == tp %} selected{% endif %}>{{ tp.label }}</option>{% endfor %}
+      {% for tp in types %}<option value="{{ tp.value }}"{% if version and version.execution_type == tp %} selected{% endif %}>{{ tp.label }}</option>{% endfor %}
     </select></div>
   <div class="field"><label for="importance">Importance</label>
     <select id="importance" name="importance">
-      {% for im in importances %}<option value="{{ im.value }}"{% if case and case.importance == im %} selected{% endif %}>{{ im.label }}</option>{% endfor %}
+      {% for im in importances %}<option value="{{ im.value }}"{% if version and version.importance == im %} selected{% endif %}>{{ im.label }}</option>{% endfor %}
     </select></div>
   <div class="field"><label for="status">Status</label>
     <select id="status" name="status">
@@ -67,9 +67,10 @@
   </table>
   <div class="field"><label for="steps_bulk">Bulk paste steps <span class="muted">(one per line, action TAB expected — or action | expected)</span></label>
     <textarea id="steps_bulk" name="steps_bulk" rows="3"></textarea></div>
-  {% if case and case.status.value == "approved" %}
-  <div class="field"><label for="change_note">Change note * <span class="muted">(required for approved cases)</span></label>
+  {% if case and (case.status.value == "approved" or content_locked) %}
+  <div class="field"><label for="change_note">Change note * <span class="muted">(required when content editing creates a new version)</span></label>
     <input type="text" id="change_note" name="change_note" maxlength="512"></div>
+  {% if content_locked %}<p class="muted">This version has execution results. Changing locked content creates the next version as a copy; keywords, attachments, custom fields, review comments and workflow status remain editable without altering the executed version.</p>{% endif %}
   {% endif %}
   <div class="form-actions">
     <button type="submit" class="button primary">Save</button>

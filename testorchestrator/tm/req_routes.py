@@ -24,6 +24,11 @@ from .models import (TMKeyword, TMPlan, TMReqCaseLink, TMRequirement,
 from .kw_routes import keywords_of_requirement
 from .permissions import can, can_any_active_project
 from .routes import _get_project_or_404
+from .versioning import (allocate_next_requirement_version,
+                         delete_requirement_version,
+                         requirement_content_copy_required,
+                         requirement_version_delete_blocker,
+                         requirement_version_locked)
 
 REQUIREMENTS_MANAGE_PERMISSION = "requirements.manage"
 TITLE_REQUIRED_MESSAGE = "Title is required."
@@ -570,6 +575,11 @@ def req_detail(project_id, req_id):
     return render_template(
         "tm/req_detail.html", project=project, req=req, version=version,
         linked=linked, versions=versions, editable=_editable(project),
+        version_states={
+            row.version: {
+                "locked": requirement_version_locked(row),
+                "delete_blocker": requirement_version_delete_blocker(row),
+            } for row in versions},
         copy_available=can_any_active_project(
             current_user, REQUIREMENTS_MANAGE_PERMISSION),
         origin_text=origin_reference_text(req),
@@ -588,8 +598,9 @@ def req_detail(project_id, req_id):
              methods=["GET", "POST"])
 @login_required
 def req_edit(project_id, req_id):
-    """REQ-03/REQ-12: draft requirements edit in place; once Valid or used,
-    editing creates a new immutable revision with mandatory change note."""
+    """REQ-03/VER-06: draft requirements edit in place; once non-Draft or
+    exactly coverage-linked, content editing creates an immutable copy with
+    a mandatory change note."""
     project = _get_req_project_or_404(project_id)
     req = _get_req_or_404(project, req_id)
     if not _editable(project):
@@ -602,7 +613,52 @@ def req_edit(project_id, req_id):
     return render_template("tm/req_form.html", project=project, req=req,
                            version=version, groups=groups, specs=specs,
                            types=list(TMRequirementType),
-                           statuses=list(TMRequirementStatus))
+                           statuses=list(TMRequirementStatus),
+                           content_locked=requirement_version_locked(version))
+
+
+def _requirement_form_status(req):
+    try:
+        return TMRequirementStatus(
+            request.form.get("status") or req.status.value)
+    except ValueError:
+        return req.status
+
+
+def _requirement_form_values(req, title):
+    return {
+        "title": title,
+        "type": TMRequirementType(request.form.get("type") or req.type.value),
+        "status": _requirement_form_status(req),
+        "priority": (request.form.get("priority") or req.priority)[:16],
+        "owner": (request.form.get("owner") or "").strip()[:64],
+        "external_ref": (request.form.get("external_ref") or "").strip()[:512],
+        "note": (request.form.get("change_note") or "").strip(),
+        "description": request.form.get("description") or "",
+    }
+
+
+def _requirement_form_content_changed(values, version):
+    return values["title"][:255] != version.title or \
+        values["description"] != version.description
+
+
+def _apply_requirement_form_fields(req, values):
+    req.type = values["type"]
+    req.status = values["status"]
+    req.priority = values["priority"]
+    req.owner = values["owner"]
+    req.external_ref = values["external_ref"]
+
+
+def _save_unlocked_requirement_edit(req, version, values, content_changed):
+    if content_changed:
+        version.title = values["title"][:255]
+        version.description = values["description"]
+    db.session.commit()
+    record_audit(current_user.username, "tm.requirement.updated",
+                 f"{req.identifier} v{version.version}")
+    flash("Requirement updated.", "info")
 
 
 def _update_requirement_from_form(project, req, version):
@@ -611,37 +667,27 @@ def _update_requirement_from_form(project, req, version):
         flash(TITLE_REQUIRED_MESSAGE, "error")
         return redirect(url_for("tm.req_edit", project_id=project.id,
                                 req_id=req.id))
+    values = _requirement_form_values(req, title)
     previous_status = req.status
-    req.type = TMRequirementType(request.form.get("type") or
-                                 req.type.value)
-    try:
-        req.status = TMRequirementStatus(
-            request.form.get("status") or req.status.value)
-    except ValueError:
-        pass
-    req.priority = (request.form.get("priority") or req.priority)[:16]
-    req.owner = (request.form.get("owner") or "").strip()[:64]
-    req.external_ref = (request.form.get("external_ref") or "") \
-        .strip()[:512]
-    note = (request.form.get("change_note") or "").strip()
-    has_links = TMReqCaseLink.query.filter_by(
-        requirement_id=req.id).count() > 0
-    in_place = previous_status == TMRequirementStatus.DRAFT \
-        and req.status == TMRequirementStatus.DRAFT and not has_links
-    if in_place:
-        version.title = title[:255]
-        version.description = request.form.get("description") or ""
-        db.session.commit()
-        flash("Requirement updated in place (draft).", "info")
+    content_changed = _requirement_form_content_changed(values, version)
+    needs_new_version = requirement_content_copy_required(
+        version, previous_status, values["status"], content_changed)
+    _apply_requirement_form_fields(req, values)
+    if not needs_new_version:
+        _save_unlocked_requirement_edit(req, version, values, content_changed)
     else:
-        response = _version_requirement_from_form(project, req, title, note)
+        response = _version_requirement_from_form(project, req, values)
         if response is not None:
             return response
+    if needs_new_version:
+        return redirect(url_for("tm.req_edit", project_id=project.id,
+                                req_id=req.id))
     return redirect(url_for(TM_REQ_DETAIL_ENDPOINT, project_id=project.id,
                             req_id=req.id))
 
 
-def _version_requirement_from_form(project, req, title, note):
+def _version_requirement_from_form(project, req, values):
+    note = values["note"]
     if not note:
         db.session.rollback()
         flash("A change note is required once the requirement "
@@ -649,17 +695,45 @@ def _version_requirement_from_form(project, req, title, note):
         return redirect(url_for("tm.req_edit",
                                 project_id=project.id,
                                 req_id=req.id))
-    req.current_version += 1
+    source_number = req.current_version
+    number = allocate_next_requirement_version(req)
     db.session.add(TMRequirementVersion(
-        requirement_id=req.id, version=req.current_version,
-        title=title[:255],
-        description=request.form.get("description") or "",
+        requirement_id=req.id, version=number,
+        title=values["title"][:255],
+        description=values["description"],
         author=current_user.username, change_note=note[:512]))
     db.session.commit()
-    record_audit(current_user.username, "tm.requirement.versioned",
-                 f"{req.identifier} v{req.current_version}")
-    flash(f"New version v{req.current_version} created.", "info")
+    record_audit(current_user.username, "tm.requirement.version_created",
+                 f"{req.identifier} v{source_number} -> v{number}")
+    flash(f"New version v{number} created.", "info")
     return None
+
+
+@tm_bp.route("/projects/<project_id>/requirements/<req_id>/versions/<int:version_number>/delete",
+             methods=["POST"])
+@login_required
+def req_version_delete(project_id, req_id, version_number):
+    """VER-06/VER-04: delete only an unlocked newest requirement version."""
+    project = _get_req_project_or_404(project_id)
+    req = _get_req_or_404(project, req_id)
+    if not _editable(project):
+        abort(403)
+    version = req.version_row(version_number)
+    if version is None:
+        abort(404)
+    blocker = requirement_version_delete_blocker(version)
+    if blocker:
+        flash(f"Version {version_number} cannot be deleted: {blocker}.", "error")
+        return redirect(url_for(TM_REQ_DETAIL_ENDPOINT,
+                                project_id=project.id, req_id=req.id))
+    delete_requirement_version(version)
+    db.session.commit()
+    record_audit(current_user.username, "tm.requirement.version_deleted",
+                 f"{req.identifier} v{version_number}")
+    flash(f"Requirement version {version_number} deleted; its number is never reused.",
+          "info")
+    return redirect(url_for(TM_REQ_DETAIL_ENDPOINT,
+                            project_id=project.id, req_id=req.id))
 
 
 @tm_bp.route("/projects/<project_id>/requirements/<req_id>/compare")
@@ -839,6 +913,8 @@ def case_reqs(project_id, case_id):
             requirement_id=rid, case_id=case.id,
             requirement_version=requirements[rid].current_version))
     db.session.commit()
+    record_audit(current_user.username, "tm.case.requirements_linked",
+                 f"{case.identifier}: {len(want)} requirements")
     flash("Requirements updated.", "info")
     return redirect(url_for("tm.case_detail", project_id=project.id,
                             case_id=case.id))

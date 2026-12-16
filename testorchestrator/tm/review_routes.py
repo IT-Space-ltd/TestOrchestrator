@@ -122,6 +122,8 @@ def review_comment(project_id, case_id):
             case_id=case.id, version_id=v.id if v else "",
             author=current_user.username, text=text[:4000]))
         db.session.commit()
+        record_audit(current_user.username, "tm.case.review_comment_added",
+                     f"{case.identifier} v{v.version if v else '?'}")
         flash("Review comment added.", "info")
     return redirect(url_for("tm.case_detail", project_id=project.id,
                             case_id=case.id))

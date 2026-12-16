@@ -108,10 +108,18 @@
     <div class="form-actions"><button type="submit" class="button secondary sm">Compare versions</button></div>
   </form>
   {% endif %}
-  <table class="data-table"><thead><tr><th>Version</th><th>Title</th><th>Author</th><th>Note</th><th>When</th></tr></thead>
-  <tbody>{% for v in versions %}<tr>
-    <td>v{{ v.version }}</td><td>{{ v.title }}</td><td>{{ v.author }}</td>
-    <td class="muted">{{ v.change_note }}</td><td class="muted">{{ v.created_at }}</td></tr>{% endfor %}
+  <table class="data-table"><thead><tr><th>Version</th><th>Title</th><th>Author</th><th>Note</th><th>When</th><th>Actions</th></tr></thead>
+  <tbody>{% for v in versions %}
+    {% set state = version_states.get(v.version, {}) %}
+    <tr><td>v{{ v.version }}{% if state.locked %} <span class="badge">content locked</span>{% endif %}</td><td>{{ v.title }}</td><td>{{ v.author }}</td>
+    <td class="muted">{{ v.change_note }}</td><td class="muted">{{ v.created_at }}</td>
+    <td>{% if editable and not state.delete_blocker %}
+      <form method="post" action="{{ url_for('tm.req_version_delete', project_id=project.id, req_id=req.id, version_number=v.version) }}" class="inline"
+            data-confirm="Delete requirement version {{ v.version }}? Its number is never reused.">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="button danger sm">Delete version</button>
+      </form>
+    {% elif state.delete_blocker %}<span class="muted">{{ state.delete_blocker }}</span>{% endif %}</td></tr>{% endfor %}
   </tbody></table>
 </section>
 {% endblock %}

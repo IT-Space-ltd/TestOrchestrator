@@ -22,6 +22,11 @@ from .models import (TMCaseKeyword, TMCustomFieldValue, TMExecutionType, TMImpor
                      origin_reference_text)
 from .permissions import can, can_any_active_project
 from .routes import _get_project_or_404
+from .versioning import (case_content_signature,
+                         case_version_delete_blocker, case_version_locked,
+                         copy_case_version, delete_case_version,
+                         initial_status_for_copied_case_version,
+                         retire_version_step_attachment_files)
 
 SPEC_EDIT_PERMISSION = "spec.edit"
 TM_SPEC_TREE_ENDPOINT = "tm.spec_tree"
@@ -235,20 +240,53 @@ def _case_form_errors(form) -> list[str]:
     return errors
 
 
-def _apply_case_fields(case, version_row, form):
-    version_row.title = (form.get("title") or "").strip()
-    version_row.summary = (form.get("summary") or "").strip()
-    version_row.preconditions = (form.get("preconditions") or "").strip()
-    version_row.postconditions = (form.get("postconditions") or "").strip()
-    case.execution_type = TMExecutionType(
-        form.get("execution_type") if form.get("execution_type")
-        in ("manual", "automated", "both") else "manual")
-    case.importance = TMImportance(
-        form.get("importance") if form.get("importance")
-        in ("high", "medium", "low") else "medium")
+def _form_execution_type(form, version=None):
+    raw = form.get("execution_type")
+    if raw is None and version is not None:
+        raw = getattr(version.execution_type, "value", version.execution_type)
+    return TMExecutionType(
+        raw if raw in ("manual", "automated", "both") else "manual")
+
+
+def _form_importance(form, version=None):
+    raw = form.get("importance")
+    if raw is None and version is not None:
+        raw = getattr(version.importance, "value", version.importance)
+    return TMImportance(
+        raw if raw in ("high", "medium", "low") else "medium")
+
+
+def _form_text_field(form, key, version=None):
+    if key in form:
+        return (form.get(key) or "").strip()
+    return (getattr(version, key, "") or "") if version is not None else ""
+
+
+def _form_steps(form, version=None):
+    editor_keys = {"step_action", "step_expected", "steps_bulk"}
+    if version is not None and not any(key in form for key in editor_keys):
+        return [{"action": step.action, "expected": step.expected,
+                 "order": step.order} for step in version.steps]
+    return _parse_steps(form)
+
+
+def _apply_case_content_fields(case, version_row, form, source_version=None):
+    version_row.title = _form_text_field(form, "title", source_version)
+    version_row.summary = _form_text_field(form, "summary", source_version)
+    version_row.preconditions = _form_text_field(
+        form, "preconditions", source_version)
+    version_row.postconditions = _form_text_field(
+        form, "postconditions", source_version)
+    version_row.execution_type = _form_execution_type(form, source_version)
+    version_row.importance = _form_importance(form, source_version)
+    case.execution_type = version_row.execution_type
+    case.importance = version_row.importance
+
+
+def _apply_case_unlocked_fields(case, form, include_status=True):
     status = form.get("status") or "draft"
-    if status in TMMainStatus.__members__ or status in {
-            s.value for s in TMMainStatus}:
+    if include_status and (status in TMMainStatus.__members__ or status in {
+            s.value for s in TMMainStatus}):
         case.status = TMMainStatus(status)
     case.owner = (form.get("owner") or "").strip()
     est = (form.get("estimated_minutes") or "").strip()
@@ -257,6 +295,30 @@ def _apply_case_fields(case, version_row, form):
     case.not_automatable_reason = (
         (form.get("not_automatable_reason") or "").strip()
         if case.not_automatable else "")
+
+
+def _apply_case_fields(case, version_row, form):
+    _apply_case_content_fields(case, version_row, form)
+    _apply_case_unlocked_fields(case, form)
+
+
+def _form_content_signature(form, version=None) -> dict:
+    return {
+        "title": _form_text_field(form, "title", version),
+        "summary": _form_text_field(form, "summary", version),
+        "preconditions": _form_text_field(form, "preconditions", version),
+        "postconditions": _form_text_field(form, "postconditions", version),
+        "execution_type": _form_execution_type(form, version).value,
+        "importance": _form_importance(form, version).value,
+        "steps": [(row["action"], row["expected"])
+                  for row in _form_steps(form, version)],
+    }
+
+
+def _case_content_changed(version, form) -> bool:
+    if version is None:
+        return True
+    return case_content_signature(version) != _form_content_signature(form, version)
 
 
 # ---------- tree ----------
@@ -607,6 +669,11 @@ def case_detail(project_id, case_id):
                                project_id=project.id)
                            .order_by(TMKeyword.name).all(),
                            editable=_editable(project),
+                           version_states={
+                               row.version: {
+                                   "locked": case_version_locked(row),
+                                   "delete_blocker": case_version_delete_blocker(row),
+                               } for row in case.versions},
                            issue_links=issue_links,
                            can_manage_issues=False,
                            current_return_to=request.path,
@@ -614,35 +681,45 @@ def case_detail(project_id, case_id):
                                current_user, SPEC_EDIT_PERMISSION))
 
 
-def _case_edit_validation(case, form):
+def _case_edit_validation(case, version, form):
     errors = _case_form_errors(form)
-    needs_new_version = (
-        case.status in (TMMainStatus.APPROVED,) or
-        get_setting("tm_always_version", False))
+    content_changed = _case_content_changed(version, form)
+    locked = case_version_locked(version)
+    policy_copies = (locked or case.status == TMMainStatus.APPROVED or
+                     bool(get_setting("tm_always_version", False)))
+    needs_new_version = content_changed and policy_copies
     note = (form.get("change_note") or "").strip()
-    if needs_new_version and case.status == TMMainStatus.APPROVED \
+    if needs_new_version and (locked or case.status == TMMainStatus.APPROVED) \
             and not note:
-        errors.append("A change note is required when editing an "
-                      "approved case (VER-02).")
-    return errors, needs_new_version, note
+        reason = "a version with execution results" if locked else "an approved case"
+        errors.append("A change note is required when editing "
+                      f"{reason} (VER-02).")
+    return errors, needs_new_version, note, content_changed, locked
 
 
-def _write_case_edit_version(case, version, form, needs_new_version, note):
+def _copy_case_version_for_edit(case, version, form, note):
+    new_version = copy_case_version(
+        case, version, current_user.username, note,
+        steps=_form_steps(form, version))
+    _apply_case_content_fields(case, new_version, form, source_version=version)
+    return new_version
+
+
+def _write_case_edit_version(project, case, version, form, needs_new_version,
+                             note, content_changed):
     if needs_new_version:
-        new_version = TMTestCaseVersion(
-            case_id=case.id, version=case.current_version + 1,
-            author=current_user.username, change_note=note)
-        _apply_case_fields(case, new_version, form)
-        case.current_version += 1
-        db.session.add(new_version)
-        db.session.flush()
-        _write_steps(new_version, _parse_steps(form))
+        new_version = _copy_case_version_for_edit(case, version, form, note)
+        case.status = initial_status_for_copied_case_version(project)
         return new_version
-    _apply_case_fields(case, version, form)
-    for step in tuple(version.steps):
-        db.session.delete(step)
-    db.session.flush()
-    _write_steps(version, _parse_steps(form))
+    if content_changed:
+        old_steps = case_content_signature(version)["steps"]
+        new_steps = _form_content_signature(form, version)["steps"]
+        _apply_case_content_fields(case, version, form, source_version=version)
+        if old_steps != new_steps:
+            for step in tuple(version.steps):
+                db.session.delete(step)
+            db.session.flush()
+            _write_steps(version, _form_steps(form, version))
     return version
 
 
@@ -657,15 +734,28 @@ def _validate_case_edit_suite(project, case, form):
     case.suite_id = suite_id
 
 
-def _save_case_edit(project, case, version, form, needs_new_version, note):
+def _save_case_edit(project, case, version, form, needs_new_version, note,
+                    content_changed):
+    source_number = version.version
     target = _write_case_edit_version(
-        case, version, form, needs_new_version, note)
+        project, case, version, form, needs_new_version, note, content_changed)
+    _apply_case_unlocked_fields(case, form,
+                                include_status=not needs_new_version)
     _validate_case_edit_suite(project, case, form)
     db.session.commit()
-    record_audit(
-        current_user.username, "tm.case.updated",
-        f"{case.identifier} v{target.version}")
-    flash(f"Test case saved (version {target.version}).", "info")
+    event = "tm.case.version_created" if needs_new_version else "tm.case.updated"
+    detail = (f"{case.identifier} v{source_number} -> v{target.version}"
+              if needs_new_version else f"{case.identifier} v{target.version}")
+    record_audit(current_user.username, event, detail)
+    if needs_new_version:
+        flash(f"Version {source_number} is locked or approved, so version "
+              f"{target.version} was created as a copy and opened for editing.",
+              "info")
+    else:
+        flash(f"Test case saved (version {target.version}).", "info")
+    if needs_new_version:
+        return redirect(url_for("tm.case_edit", project_id=project.id,
+                                case_id=case.id))
     return redirect(url_for(TM_CASE_DETAIL_ENDPOINT,
                             project_id=project.id, case_id=case.id))
 
@@ -674,9 +764,9 @@ def _save_case_edit(project, case, version, form, needs_new_version, note):
              methods=["GET", "POST"])
 @login_required
 def case_edit(project_id, case_id):
-    """VER-01/02: editing an approved case creates a new immutable
-    version (change note required); editing a draft may modify in place
-    unless the versioning policy setting demands always-versioning."""
+    """VER-01/02: editing locked or approved content creates an immutable
+    copy version (change note required); metadata and unlocked content may
+    modify in place unless the versioning policy demands always-versioning."""
     project = _get_project_or_404(project_id)
     case = db.session.get(TMTestCase, case_id)
     if case is None or case.project_id != project.id:
@@ -685,11 +775,11 @@ def case_edit(project_id, case_id):
         abort(403)
     version = case.version_row()
     if request.method == "POST":
-        errors, needs_new_version, note = _case_edit_validation(
-            case, request.form)
+        errors, needs_new_version, note, content_changed, _locked = \
+            _case_edit_validation(case, version, request.form)
         if not errors:
             return _save_case_edit(project, case, version, request.form,
-                                   needs_new_version, note)
+                                   needs_new_version, note, content_changed)
         for e in errors:
             flash(e, "error")
     suites = TMSuite.query.filter_by(project_id=project.id).order_by(
@@ -700,7 +790,38 @@ def case_edit(project_id, case_id):
                            version=version, suites=suites,
                            statuses=list(TMMainStatus),
                            types=list(TMExecutionType),
-                           importances=list(TMImportance), steps=steps)
+                           importances=list(TMImportance), steps=steps,
+                           content_locked=case_version_locked(version))
+
+
+@tm_bp.route("/projects/<project_id>/cases/<case_id>/versions/<int:version_number>/delete",
+             methods=["POST"])
+@login_required
+def case_version_delete(project_id, case_id, version_number):
+    """VER-04: delete only the newest result-free, unreferenced version."""
+    project = _get_project_or_404(project_id)
+    case = db.session.get(TMTestCase, case_id)
+    if case is None or case.project_id != project.id:
+        abort(404)
+    if not _editable(project):
+        abort(403)
+    version = case.version_row(version_number)
+    if version is None:
+        abort(404)
+    blocker = case_version_delete_blocker(version)
+    if blocker:
+        flash(f"Version {version_number} cannot be deleted: {blocker}.", "error")
+        return redirect(url_for(TM_CASE_DETAIL_ENDPOINT,
+                                project_id=project.id, case_id=case.id))
+    retire_version_step_attachment_files(project.id, version)
+    delete_case_version(version)
+    db.session.commit()
+    record_audit(current_user.username, "tm.case.version_deleted",
+                 f"{case.identifier} v{version_number}")
+    flash(f"Version {version_number} deleted; its number is never reused.",
+          "info")
+    return redirect(url_for(TM_CASE_DETAIL_ENDPOINT,
+                            project_id=project.id, case_id=case.id))
 
 
 @tm_bp.route("/projects/<project_id>/cases/<case_id>/delete",
@@ -805,21 +926,49 @@ def _protected_bulk_delete_cases(cases):
             if used and not current_user.is_admin]
 
 
-def _set_enum_bulk_value(cases, form, operation):
-    enums = {
-        "importance": (TMImportance, "importance"),
-        "status": (TMMainStatus, "status"),
-        "execution_type": (TMExecutionType, "execution_type"),
-    }
-    enum_type, field = enums[operation]
+def _bulk_content_copy_needed(case, version) -> bool:
+    return case_version_locked(version) or \
+        case.status == TMMainStatus.APPROVED or \
+        bool(get_setting("tm_always_version", False))
+
+
+def _set_content_enum_bulk_value(project, cases, form, operation):
+    enum_type = TMImportance if operation == "importance" else TMExecutionType
     try:
         value = enum_type(form.get(operation) or "")
     except ValueError:
         abort(400)
+    changed = copied = 0
+    for case in cases:
+        version = case.version_row()
+        if version is None or getattr(version, operation) == value:
+            continue
+        if _bulk_content_copy_needed(case, version):
+            note = f"Bulk {operation.replace('_', ' ')} change to {value.label}"
+            new_version = copy_case_version(
+                case, version, current_user.username, note)
+            setattr(new_version, operation, value)
+            setattr(case, operation, value)
+            case.status = initial_status_for_copied_case_version(project)
+            copied += 1
+        else:
+            setattr(version, operation, value)
+            setattr(case, operation, value)
+        changed += 1
+    return changed, copied
+
+
+def _set_enum_bulk_value(project, cases, form, operation):
+    if operation in {"importance", "execution_type"}:
+        return _set_content_enum_bulk_value(project, cases, form, operation)
+    try:
+        value = TMMainStatus(form.get(operation) or "")
+    except ValueError:
+        abort(400)
     changed = 0
     for case in cases:
-        if getattr(case, field) != value:
-            setattr(case, field, value)
+        if case.status != value:
+            case.status = value
             changed += 1
     return changed
 
@@ -874,16 +1023,18 @@ def _apply_delete_bulk(project, cases):
 def _apply_spec_bulk_operation(project, cases, operation, form, keyword,
                                target_suite):
     if operation in {"importance", "status", "execution_type"}:
-        return _set_enum_bulk_value(cases, form, operation)
-    if operation == "owner":
-        return _set_owner_bulk_value(cases, form)
-    if operation in {"add_keyword", "remove_keyword"}:
-        return _apply_keyword_bulk(cases, operation, keyword)
-    if operation == "move":
-        return _apply_move_bulk(cases, target_suite)
-    if operation == "delete":
-        return _apply_delete_bulk(project, cases)
-    return 0
+        result = _set_enum_bulk_value(project, cases, form, operation)
+    elif operation == "owner":
+        result = _set_owner_bulk_value(cases, form)
+    elif operation in {"add_keyword", "remove_keyword"}:
+        result = _apply_keyword_bulk(cases, operation, keyword)
+    elif operation == "move":
+        result = _apply_move_bulk(cases, target_suite)
+    elif operation == "delete":
+        result = _apply_delete_bulk(project, cases)
+    else:
+        result = 0
+    return result if isinstance(result, tuple) else (result, 0)
 
 
 @tm_bp.route("/projects/<project_id>/spec/bulk", methods=["POST"])
@@ -926,19 +1077,22 @@ def spec_bulk(project_id):
                   f"history ({names}). Set them Obsolete instead.", "error")
             return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
 
-    changed = _apply_spec_bulk_operation(
+    changed, copied_versions = _apply_spec_bulk_operation(
         project, cases, operation, request.form, keyword, target_suite)
 
     db.session.commit()
     identifiers = ", ".join(case.identifier for case in cases[:10])
     record_audit(current_user.username, "tm.spec.bulk",
                  f"{project.code}: {operation} on {len(cases)} cases "
-                 f"({identifiers})")
+                 f"({identifiers}); {copied_versions} copy versions")
     if operation == "delete":
         flash(f"Bulk operation applied: deleted {changed} test cases.", "info")
     else:
+        copy_text = (f"; {copied_versions} locked or approved cases moved to "
+                     "new copy versions" if copied_versions else "")
         flash(f"Bulk operation {operation.replace('_', ' ')} applied to "
-              f"{len(cases)} selected test cases ({changed} changed).", "info")
+              f"{len(cases)} selected test cases ({changed} changed)"
+              f"{copy_text}.", "info")
     return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
 
 

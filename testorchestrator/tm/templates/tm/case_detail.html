@@ -25,8 +25,8 @@
 </div>
 <dl class="about-facts">
   <dt>Status</dt><dd>{{ case.status.label }}</dd>
-  <dt>Execution type</dt><dd>{{ case.execution_type.label }}</dd>
-  <dt>Importance</dt><dd>{{ case.importance.label }}</dd>
+  <dt>Execution type</dt><dd>{{ version.execution_type.label if version else case.execution_type.label }}</dd>
+  <dt>Importance</dt><dd>{{ version.importance.label if version else case.importance.label }}</dd>
   <dt>Version</dt><dd>v{{ case.current_version }} ({{ case.versions | length }} total)</dd>
   {% if case.owner %}<dt>Owner</dt><dd>{{ case.owner }}</dd>{% endif %}
   {% if case.estimated_minutes %}<dt>Estimate</dt><dd>{{ case.estimated_minutes }} min</dd>{% endif %}
@@ -151,11 +151,20 @@
 <section class="card">
   <h2>Version history</h2>
   <table class="data-table">
-    <thead><tr><th>Version</th><th>Author</th><th>When</th><th>Change note</th></tr></thead>
+    <thead><tr><th>Version</th><th>Author</th><th>When</th><th>Change note</th><th>Actions</th></tr></thead>
     <tbody>
       {% for v in case.versions | reverse %}
-      <tr><td>v{{ v.version }}{% if v.version == case.current_version %} (current){% endif %}</td>
-        <td>{{ v.author }}</td><td>{{ v.created_at | localtime }}</td><td class="muted">{{ v.change_note }}</td></tr>
+      {% set state = version_states.get(v.version, {}) %}
+      <tr><td>v{{ v.version }}{% if v.version == case.current_version %} (current){% endif %}
+        {% if state.locked %}<span class="badge">content locked</span>{% endif %}</td>
+        <td>{{ v.author }}</td><td>{{ v.created_at | localtime }}</td><td class="muted">{{ v.change_note }}</td>
+        <td>{% if editable and not state.delete_blocker %}
+          <form method="post" action="{{ url_for('tm.case_version_delete', project_id=project.id, case_id=case.id, version_number=v.version) }}" class="inline"
+                data-confirm="Delete version {{ v.version }}? Its number is never reused.">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="button danger sm">Delete version</button>
+          </form>
+        {% elif state.delete_blocker %}<span class="muted">{{ state.delete_blocker }}</span>{% endif %}</td></tr>
       {% endfor %}
     </tbody>
   </table>

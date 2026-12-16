@@ -121,6 +121,13 @@
   task verification. New Major-or-higher diagnostics in changed Python files
   fail the gate; only explicitly justified minor/low findings may be recorded
   in the versioned baseline.
+- **Version integrity hardening:** executed test-case versions and exactly
+  coverage-linked requirement versions are content-locked. Editing locked
+  content creates an audited copy version with a mandatory change note,
+  version numbers are never reused, and eligible newest versions can be
+  deleted in the browser UI or REST API. Keywords, attachments, custom-field
+  values, review comments and workflow status remain independently editable
+  and audited.
 
 ### Changed
 - Users gain Test Management access and role fields; existing

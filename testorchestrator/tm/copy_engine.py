@@ -35,6 +35,7 @@ from .models import (TMCaseKeyword, TMCustomField, TMCustomFieldProject,
                      TMProjectStatus, TMReqCaseLink, TMRequirement,
                      TMRequirementKeyword, TMStep, TMSuite, TMTestCase,
                      TMTestCaseVersion, new_id, tm_setting, utcnow)
+from .versioning import sync_case_classification_from_version
 
 EXISTING_PREFIX = "existing:"
 ALREADY_COPIED_REASON = "already copied from this source object"
@@ -1323,6 +1324,8 @@ def _copy_versions(source_case, new_case, user, options, run, target_project,
             summary=_remap_attachment_refs(source_version.summary, case_attachment_map),
             preconditions=_remap_attachment_refs(source_version.preconditions, case_attachment_map),
             postconditions=_remap_attachment_refs(source_version.postconditions, case_attachment_map),
+            execution_type=source_version.execution_type,
+            importance=source_version.importance,
             author=author, change_note=change_note)
         db.session.add(new_version)
         db.session.flush()
@@ -1458,6 +1461,7 @@ def _process_copied_case_dependencies(item, source, case, ctx):
         ctx["target_project"], ctx["written_files"], ctx["keyword_map"],
         case_attachment_map, title_override=item["title"],
         pinned_version_number=item.get("pinned_version_number"))
+    sync_case_classification_from_version(case, case.version_row())
     non_attachment_deps = [
         dep for dep in item["dependencies"]
         if dep["type"] != "attachment"]

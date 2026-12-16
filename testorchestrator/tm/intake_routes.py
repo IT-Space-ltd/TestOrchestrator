@@ -14,9 +14,9 @@ from .intake_svc import (IntakeError, preview_execution, project_to_execution,
 from .link_svc import (LinkError, active_project_link_for_tm,
                        create_object_link, link_area_enabled,
                        user_can_access_to_project)
-from .models import (TMBuild, TMBuildState, TMExecutionType, TMMainStatus,
-                     TMPlan, TMPlanEntry, TMTestCase, TMTestCaseVersion,
-                     TMSuite)
+from .models import (TMBuild, TMBuildState, TMExecutionType, TMImportance,
+                     TMMainStatus, TMPlan, TMPlanEntry, TMTestCase,
+                     TMTestCaseVersion, TMSuite)
 from .permissions import can
 from .routes import _get_project_or_404
 
@@ -262,6 +262,8 @@ def _remediation_case(project, result, execution, action):
         summary=(f"Created from Arktos Firn result intake. "
                  f"Origin: execution {execution.id}, result "
                  f"{result.case_name or result.case_ref}."),
+        execution_type=TMExecutionType.AUTOMATED,
+        importance=TMImportance.MEDIUM,
         author=current_user.username,
         change_note="created from automated result intake"))
     db.session.flush()
