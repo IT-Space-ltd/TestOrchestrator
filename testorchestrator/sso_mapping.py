@@ -14,6 +14,8 @@ import json
 import os
 from dataclasses import dataclass
 
+from .install_identity import LEGACY_LINUX_DATA_DIR, LINUX_DATA_DIR
+
 
 class MappingError(ValueError):
     pass
@@ -52,7 +54,8 @@ def _secret() -> bytes:
 
 
 def _load_cached() -> bytes:
-    for cand in ("/var/lib/testorchestrator/secret.key",):
+    for cand in (f"{LINUX_DATA_DIR}/secret.key",
+                 f"{LEGACY_LINUX_DATA_DIR}/secret.key"):
         try:
             with open(cand, "rb") as f:
                 data = f.read()

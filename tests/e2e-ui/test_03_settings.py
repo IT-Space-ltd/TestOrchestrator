@@ -58,6 +58,6 @@ def test_settings_hub_links(admin_page):
 
 # BOUNDARY (recorded, not a failure): structured-logging settings
 # (TO_LOGS_JSON_ENABLED et al.) are env-level ops settings in
-# /etc/testorchestrator/web.env — there is deliberately no portal form
+# /etc/arktos-cryosphere/web.env — there is deliberately no portal form
 # for them (docs/external-logging.md). The logs pages themselves are
 # covered by the export checks in test_06_execution.

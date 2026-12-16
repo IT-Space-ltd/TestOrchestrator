@@ -1,7 +1,7 @@
 """Web tier + unit wiring in the Linux installer (scripts/install.py).
 
 The shipped release has exactly one frontend: the Cheroot in-process
-web tier behind the canonical ``testorchestrator-web.service`` unit.
+web tier behind the canonical ``arktos-cryosphere-web.service`` unit.
 Buildbot is the sole orchestrator — master + local worker + ssh
 dispatcher units are always staged and enabled alongside the app
 units; there is no backend-switch flag or orchestrator choice.
@@ -26,11 +26,11 @@ def test_enabled_units_are_buildbot_only():
     master/local/ssh — nothing Dagu or Caddy."""
     units = inst._enabled_units(_args())
     assert units == (
-        "testorchestrator-web",
-        "testorchestrator-worker",
-        "testorchestrator-buildbot-master",
-        "testorchestrator-buildbot-local",
-        "testorchestrator-buildbot-ssh",
+        "arktos-cryosphere-web",
+        "arktos-cryosphere-worker",
+        "arktos-cryosphere-buildbot-master",
+        "arktos-cryosphere-buildbot-local",
+        "arktos-cryosphere-buildbot-ssh",
     )
     for u in units:
         assert "dagu" not in u
@@ -40,7 +40,7 @@ def test_enabled_units_are_buildbot_only():
 def test_web_unit_template_ships_in_repo():
     """The canonical web unit exists in deploy/ — staging must never
     reference a missing source."""
-    assert (REPO / "deploy" / "testorchestrator-web.service").is_file()
+    assert (REPO / "deploy" / "arktos-cryosphere-web.service").is_file()
 
 
 def test_no_dagu_or_caddy_units_in_repo():
@@ -58,9 +58,9 @@ def test_buildbot_units_execstart_entrypoints(tmp_path):
              "--python", sys.executable])
     units = sorted((tmp_path / "bb" / "units").glob("*.service"))
     assert {u.name for u in units} == {
-        "testorchestrator-buildbot-master.service",
-        "testorchestrator-buildbot-local.service",
-        "testorchestrator-buildbot-ssh.service",
+        "arktos-cryosphere-buildbot-master.service",
+        "arktos-cryosphere-buildbot-local.service",
+        "arktos-cryosphere-buildbot-ssh.service",
     }
     for u in units:
         es = [ln for ln in u.read_text().splitlines()
@@ -81,7 +81,7 @@ def test_stage_web_unit_writes_canonical_name(tmp_path):
     for d in (cfg, payload, data):
         d.mkdir()
     inst._stage_web_unit(cfg, payload, data)
-    unit = cfg / "testorchestrator-web.service"
+    unit = cfg / "arktos-cryosphere-web.service"
     assert unit.is_file()
     text = unit.read_text()
     # requested dirs replace the deploy template's production paths,

@@ -1111,7 +1111,7 @@
       <fieldset class="store-cfg" data-kind="local">
         <div class="field"><label for="store-root-local">Storage folder</label>
           <input id="store-root-local" name="root" maxlength="512"
-                 placeholder="/var/lib/testorchestrator/artifacts">
+                 placeholder="/var/lib/arktos-cryosphere/artifacts">
           <small class="muted">Absolute path on the {{ product_display_name }}
           host. The application's storage process must have
           permission to use it, and it must sit inside the
@@ -1169,7 +1169,7 @@
                      placeholder="default AWS endpoints"></div>
             <div class="field"><label for="s-ca-amz">Custom CA bundle (optional)</label>
               <input id="s-ca-amz" name="ca_bundle" maxlength="256"
-                     placeholder="/var/lib/testorchestrator/tls/ca.pem"></div>
+                     placeholder="/var/lib/arktos-cryosphere/tls/ca.pem"></div>
           </div>
         </fieldset>
 
@@ -1249,7 +1249,7 @@
             <div class="field"><label for="store-ca">Custom CA bundle
               (optional)</label>
               <input id="store-ca" name="ca_bundle" maxlength="256"
-                     placeholder="/var/lib/testorchestrator/tls/ca.pem">
+                     placeholder="/var/lib/arktos-cryosphere/tls/ca.pem">
               <small class="muted">PEM file on the {{ product_display_name }}
               host, inside an administrator-approved storage root.
               TLS verification is always on — this only changes

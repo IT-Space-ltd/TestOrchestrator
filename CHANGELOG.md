@@ -18,6 +18,16 @@
   `TestOrchestrator`-signed TO1 licences remain valid, a transition alias
   for the renamed Arktos Cryosphere identity is also accepted, and
   unrelated product payloads remain rejected.
+- **Product rename tier 2 — services, install paths, and backup names.**
+  Linux services, the service account, default install/data/config paths,
+  and Windows scheduled tasks now use Arktos Cryosphere names. Upgrades
+  stop and unregister legacy services, move the default Linux directories
+  with compatibility links, and register the renamed services. Backup
+  downloads use the new file prefix while restore continues to accept
+  legacy filenames; `TO_*` environment variables remain stable, and the
+  internal `testorchestrator.db` filename is kept to avoid moving the live
+  database outside the already-migrated instance directory and to preserve
+  downgrade/recovery tooling.
 - **Test Management module — the major feature of 2.9.0.** Manual and
   hybrid test management as a second product module with its own workspace,
   switching through a persistent workspace switch:

@@ -126,6 +126,7 @@ def test_main_stops_services_before_https_port_validation(monkeypatch, tmp_path)
         data = str(tmp_path / "data")
         config = str(tmp_path / "config")
         dry_run = True
+        yes = True
 
     calls = []
     monkeypatch.setattr(inst, "_parse_install_args", lambda: Args())

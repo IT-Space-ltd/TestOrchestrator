@@ -46,6 +46,7 @@ sys.meta_path.insert(0, _VendoredReportingLabs())
 from .config import BASE_DIR, Config, INSTANCE_DIR
 from .extensions import csrf, db, login_manager, migrate
 from .release import load_release_metadata
+from .install_identity import LINUX_PAYLOAD_DIR
 from .security import TrustedProxyFix, security_headers
 
 
@@ -794,7 +795,7 @@ def _register_update_cli(app: Flask) -> None:
     @click.argument("bundle_dir")
     @click.option("--key", "pubkey", default=None,
                   help="trusted public key (default TO_UPDATE_KEY)")
-    @click.option("--live", "live_dir", default="/opt/testorchestrator")
+    @click.option("--live", "live_dir", default=LINUX_PAYLOAD_DIR)
     @click.option("--drain-timeout", default=120, type=int)
     def update_apply(bundle_dir, pubkey, live_dir, drain_timeout):
         """Wired update lifecycle (§14): verify -> drain -> backup -> stage
@@ -831,7 +832,7 @@ def _register_update_cli(app: Flask) -> None:
 
     @app.cli.command("update-recover")
     @click.argument("backup_tar")
-    @click.option("--into", "target", default="/opt/testorchestrator")
+    @click.option("--into", "target", default=LINUX_PAYLOAD_DIR)
     def update_recover(backup_tar, target):
         """Offline recovery: restore a backup tarball without the web UI."""
         from pathlib import Path

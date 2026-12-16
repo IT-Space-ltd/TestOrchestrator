@@ -246,10 +246,10 @@ def _seed_items():
         assert cp.returncode == 0, cp.stdout + cp.stderr
         remote = (
             f"set -a; . {APP_ENV_FILE}; set +a; "
-            "cd /opt/testorchestrator; "
-            "runuser -u testorchestrator -- env "
-            "PYTHONPATH=/opt/testorchestrator "
-            "/opt/testorchestrator/venv/bin/python "
+            "cd /opt/arktos-cryosphere; "
+            "runuser -u arktos-cryosphere -- env "
+            "PYTHONPATH=/opt/arktos-cryosphere "
+            "/opt/arktos-cryosphere/venv/bin/python "
             "/tmp/to-host-seed.py")
         r = subprocess.run(
             ["ssh", "-i", APP_KEY, "-o", "BatchMode=yes",
@@ -260,8 +260,8 @@ def _seed_items():
     else:
         r = subprocess.run(
             ["sudo", "env",
-             "PYTHONPATH=/opt/testorchestrator",
-             "/opt/testorchestrator/venv/bin/python",
+             "PYTHONPATH=/opt/arktos-cryosphere",
+             "/opt/arktos-cryosphere/venv/bin/python",
              str(SEED_SCRIPT)],
             capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -478,7 +478,7 @@ def test_framework_cell(admin_page, item, runtime, want):
 # TO_APP_HOST is set the path is remote on that host; otherwise local.
 # Scratch example: /tmp/testorchestrator-scratch/instance/buildbot/artifacts
 MASTER_STORE = os.environ.get(
-    "TO_MASTER_STORE", "/var/lib/testorchestrator/buildbot/artifacts")
+    "TO_MASTER_STORE", "/var/lib/arktos-cryosphere/buildbot/artifacts")
 
 
 def _store_listing(store_root, exec_id):

@@ -67,7 +67,7 @@ INCLUDE = [
 REQUIRED = [
     "wsgi.py", "testorchestrator/__init__.py", "requirements.txt",
     RELEASE_RELEASE_JSON, "install.sh", "scripts/install.py",
-    "migrations", "deploy/testorchestrator-web.service",
+    "migrations", "deploy/arktos-cryosphere-web.service",
     "deploy/buildbot/master.cfg",
     "scripts/provision_buildbot.py",
     "scripts/to_ssh_exec.py",

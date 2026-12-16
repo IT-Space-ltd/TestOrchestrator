@@ -14,7 +14,7 @@ def _cfg(units, scope):
 
 
 def test_schtasks_scope_validates_task_names():
-    with _cfg("TestOrchestratorWeb,TestOrchestratorWorker", "schtasks"):
+    with _cfg("ArktosCryosphereWeb,ArktosCryosphereWorker", "schtasks"):
         assert routes._managed_config()["valid"] is True
     with _cfg("Bad;Task&Name", "schtasks"):
         assert routes._managed_config()["valid"] is False
@@ -25,9 +25,9 @@ def test_schtasks_default_units_when_env_empty():
                                  "TO_SERVICE_UNITS": ""}):
         cfg = routes._managed_config()
         assert cfg["scope"] == "schtasks"
-        assert cfg["units"] == ["TestOrchestratorWeb",
-                                "TestOrchestratorWorker",
-                                "TestOrchestratorBuildbotMaster"]
+        assert cfg["units"] == ["ArktosCryosphereWeb",
+                                "ArktosCryosphereWorker",
+                                "ArktosCryosphereBuildbotMaster"]
 
 
 def test_invalid_scope_rejected():
@@ -157,9 +157,9 @@ def test_schtasks_run_failure_deletes_own_task():
     assert ok is False
     delete = m.call_args_list[2].args[0]
     assert "/Delete" in delete
-    assert "TestOrchestrator-RestartHelper-" in delete[3]
+    assert "ArktosCryosphere-RestartHelper-" in delete[3]
     # unique name: the TN value carries a uuid suffix
-    assert delete[3] != "TestOrchestrator-RestartHelper"
+    assert delete[3] != "ArktosCryosphere-RestartHelper"
 
 
 def test_schtasks_spaces_in_paths_quoted():
@@ -190,9 +190,9 @@ def test_systemd_launch_is_async_transient_service():
         unit = routes._launch_restart_helper("/tmp/h.py", "user")
     cmd = m.call_args.args[0]
     assert "--scope" not in cmd
-    assert any(a.startswith("--unit=to-restart-helper-")
+    assert any(a.startswith("--unit=arktos-cryosphere-restart-helper-")
                for a in cmd)
-    assert unit.startswith("to-restart-helper-")
+    assert unit.startswith("arktos-cryosphere-restart-helper-")
 
 
 def test_no_launcher_returns_false_not_popen():
@@ -226,7 +226,7 @@ def test_restart_dispatch_returns_redirect(app, client, login_as,
     monkeypatch.setattr(r, "_restart_marker",
                         lambda: tmp_path / "rr.json")
     monkeypatch.setattr(r, "_launch_restart_helper",
-                        lambda hp, scope: "to-restart-helper-t1.service")
+                        lambda hp, scope: "arktos-cryosphere-restart-helper-t1.service")
     login_as("admin")
     resp = client.post("/system/services/restart",
                        follow_redirects=False)
@@ -251,12 +251,12 @@ def test_restart_records_exact_helper_unit(app, client, login_as,
     monkeypatch.setattr(r, "_restart_marker",
                         lambda: tmp_path / "rr.json")
     monkeypatch.setattr(r, "_launch_restart_helper",
-                        lambda hp, scope: "to-restart-helper-u9.service")
+                        lambda hp, scope: "arktos-cryosphere-restart-helper-u9.service")
     login_as("admin")
     client.post("/system/services/restart")
     marker = tmp_path / "rr.json"
     rec = json.loads(marker.read_text())
-    assert rec["helper_unit"] == "to-restart-helper-u9.service"
+    assert rec["helper_unit"] == "arktos-cryosphere-restart-helper-u9.service"
     assert rec["result"] == "pending"
     assert rec["pre_invocations"]["u1.service"] == "1"
 

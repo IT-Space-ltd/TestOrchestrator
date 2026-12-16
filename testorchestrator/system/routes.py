@@ -15,6 +15,9 @@ from flask import (Response, abort, current_app, flash, redirect,
 from flask_login import current_user
 
 from ..extensions import db
+from ..install_identity import (
+    LINUX_RESTART_HELPER_PREFIX, LINUX_SERVICE_FILES,
+    WINDOWS_RESTART_HELPER_PREFIX, WINDOWS_TASKS)
 
 from .. import settings as settings_mod
 from ..netconf import (NetApplyError, apply_config, rollback_config)
@@ -1399,11 +1402,7 @@ def settings_home():
 
 # ---------- system health & application-managed services ----------
 
-_DEFAULT_UNITS = ("testorchestrator-web.service",
-                  "testorchestrator-worker.service",
-                  "testorchestrator-buildbot-master.service",
-                  "testorchestrator-buildbot-local.service",
-                  "testorchestrator-buildbot-ssh.service")
+_DEFAULT_UNITS = LINUX_SERVICE_FILES
 _UNIT_RE = re.compile(r"^[a-zA-Z0-9@._ -]+\.service$")
 _TASK_RE = re.compile(r"^[a-zA-Z0-9@._ -]+$")
 _RESTART_FLAG = "restart-request.json"
@@ -1418,8 +1417,7 @@ def _managed_config() -> dict:
     raw = os.environ.get("TO_SERVICE_UNITS", "")
     scope = os.environ.get("TO_SERVICE_SCOPE",
                            "schtasks" if os.name == "nt" else "system")
-    default = (["TestOrchestratorWeb", "TestOrchestratorWorker",
-                "TestOrchestratorBuildbotMaster"] if scope == "schtasks"
+    default = (list(WINDOWS_TASKS[:3]) if scope == "schtasks"
         else list(_DEFAULT_UNITS))
     units = [u.strip() for u in raw.split(",") if u.strip()] or default
     name_re = _TASK_RE if scope == "schtasks" else _UNIT_RE
@@ -1742,7 +1740,7 @@ def _launch_restart_helper(helper_path, scope: str) -> "bool | str":
     py = sys.executable or "python3"
     uid = uuid.uuid4().hex[:8]
     if scope in ("user", "system") and shutil.which("systemd-run"):
-        unit = f"to-restart-helper-{uid}.service"
+        unit = f"{LINUX_RESTART_HELPER_PREFIX}{uid}.service"
         cmd = ["systemd-run"]
         if scope == "user":
             cmd.append("--user")
@@ -1758,7 +1756,7 @@ def _launch_restart_helper(helper_path, scope: str) -> "bool | str":
             return unit
         return False
     if scope == "schtasks" and shutil.which("schtasks"):
-        task = f"TestOrchestrator-RestartHelper-{uid}"
+        task = f"{WINDOWS_RESTART_HELPER_PREFIX}{uid}"
         # Unique name per request — no shared-name overwrite; /Create
         # checked BEFORE /Run so a stale task is never relaunched.
         tr = f'"{py}" "{helper_path}"'

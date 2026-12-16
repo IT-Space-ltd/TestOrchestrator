@@ -18,6 +18,8 @@ import os
 import sys
 from pathlib import Path
 
+from . import install_identity
+
 
 def _app():
     from . import create_app
@@ -311,17 +313,18 @@ def _write_unit(path, body: str) -> None:
 
 
 def _active_to_units() -> list:
-    """Names of currently active systemd units matching testorchestrator-*.
+    """Names of active systemd units for current or legacy install identities.
     Empty when systemd is unavailable or nothing runs."""
     import shutil, subprocess
     if not shutil.which("systemctl"):
         return []
     r = subprocess.run(
         ["systemctl", "list-units", "--type=service", "--state=active",
-         "--no-legend", "--no-pager", "testorchestrator-*"],
+         "--no-legend", "--no-pager"],
         capture_output=True, text=True, check=False)
+    prefixes = install_identity.LINUX_UNIT_PREFIXES
     return [ln.split()[0] for ln in r.stdout.splitlines()
-            if ln.split() and ln.split()[0].startswith("testorchestrator-")]
+            if ln.split() and ln.split()[0].startswith(prefixes)]
 
 
 def _process_cmdline(pid: int) -> str:
@@ -381,12 +384,13 @@ def _payload_processes(payload) -> list:
     return found
 
 
-def _stop_services_before_copy(payload, dry_run: bool) -> int:
+def _stop_services_before_copy(payload, dry_run: bool,
+                                extra_payloads=()) -> int:
     """Upgrade defense (owner-mandated after the 2.6.0 cell: a survivor
     of an incomplete stop held the payload python busy and the copy
     crashed mid-write, bricking the server). BEFORE anything is
-    written: stop every active testorchestrator-* unit, then refuse
-    to install while any process still references the payload tree.
+    written: stop every active current/legacy install unit, then refuse
+    to install while any process still references either payload tree.
     Returns 0 when safe to proceed."""
     import os, shutil, subprocess, time
     if dry_run:
@@ -399,26 +403,29 @@ def _stop_services_before_copy(payload, dry_run: bool) -> int:
             subprocess.run(["systemctl", "stop", *units], check=False,
                            stdout=subprocess.DEVNULL)
             time.sleep(3)
-    if payload.exists():
-        left = _payload_processes(payload)
+    for root in dict.fromkeys((Path(payload), *(Path(p) for p in extra_payloads))):
+        if not root.exists():
+            continue
+        left = _payload_processes(root)
         if left:
             detail = "; ".join(f"pid {p}: {c}" for p, c in left[:5])
             print(f"[install] FAILED — processes still reference "
-                  f"{payload} after the service stop; refusing to "
+                  f"{root} after the service stop; refusing to "
                   f"overwrite a busy tree. Stop them and re-run: "
                   f"{detail}", file=sys.stderr)
             return 2
     return 0
 
 
-def _install_preflight(args, payload) -> int:
+def _install_preflight(args, payload, extra_payloads=()) -> int:
     if not args.dry_run and _port_occupied(args.url) and not args.upgrade:
         print(f"[install] FAILED — {args.url} already answers; a fresh "
               "install cannot start its service there. If this is an "
               "in-place upgrade pass --upgrade (its readiness is then "
               "verified against this install's id).", file=sys.stderr)
         return 2
-    return _stop_services_before_copy(payload, args.dry_run)
+    return _stop_services_before_copy(payload, args.dry_run,
+                                      extra_payloads)
 
 
 def _copy_install_payload(args, payload, data, config, app_src, pkg):
@@ -483,6 +490,36 @@ def _run_install_migrations(args, data, secret) -> int:
     return 0
 
 
+def _ensure_install_service_user(args, data) -> None:
+    """Create the renamed least-privilege service account when possible.
+
+    The pre-rename account is deliberately not deleted; migration moves the
+    data ownership to the new account while leaving the unused legacy account
+    for the operator to retire. Without this step an upgraded host would have
+    units naming arktos-cryosphere but only the legacy account present.
+    """
+    user = args.service_user
+    if user in ("", "root"):
+        return
+    import os, pwd, shutil, subprocess
+    try:
+        pwd.getpwnam(user)
+    except KeyError:
+        if args.dry_run or os.geteuid() != 0 or not shutil.which("useradd"):
+            print(f"[install] NOTE — service user {user!r} does not "
+                  "exist; create it before the units can start")
+            return
+        subprocess.check_call(
+            ["useradd", "--system", "--user-group", "--no-create-home",
+             "--home-dir", str(data), "--shell", "/usr/sbin/nologin",
+             user])
+        print(f"[install] created service user {user}")
+    if args.dry_run or os.geteuid() != 0:
+        return
+    subprocess.check_call(["chown", "-R", f"{user}:{user}",
+                           str(Path(data).resolve())])
+
+
 def _install_unit_bodies(args, payload, data, env_file, toctl):
     service_user = args.service_user
     unit_common = (f"[Unit]\nAfter=network.target\n\n"
@@ -496,12 +533,12 @@ def _install_unit_bodies(args, payload, data, env_file, toctl):
                    f"ReadWritePaths={data}\n\n"
                    f"[Install]\nWantedBy=multi-user.target\n")
     return {
-        "testorchestrator-web.service":
-            ("TestOrchestrator web",
+        install_identity.LINUX_WEB_SERVICE:
+            ("Arktos Cryosphere web",
              f"ExecStart={toctl} web\n"
              f"ExecStartPre={toctl} db-upgrade\n"),
-        "testorchestrator-worker.service":
-            ("TestOrchestrator dispatch worker",
+        install_identity.LINUX_WORKER_SERVICE:
+            ("Arktos Cryosphere dispatch worker",
              f"ExecStart={toctl} worker\n"),
     }, unit_common
 
@@ -534,6 +571,24 @@ def _enable_install_units(args, config, units):
         print("[install] units staged in config — not started; enable "
               "as root when ready (staging ≠ enablement)")
 
+
+def _execute_install_rename(plan, dry_run: bool) -> int:
+    """Apply the canonical pre-rename path migration after service stop."""
+    if plan.conflicts:
+        print("[install] FAILED — cannot migrate pre-rename install paths: "
+              + "; ".join(plan.conflicts), file=sys.stderr)
+        return 2
+    install_identity.unregister_legacy_systemd_units(dry_run=dry_run)
+    if not plan.needed:
+        return 0
+    try:
+        install_identity.execute_linux_rename(plan, dry_run=dry_run)
+    except RuntimeError as exc:
+        print(f"[install] FAILED — {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def cmd_install(args) -> int:
     """Install the frozen package without external python/pip/venv."""
     from pathlib import Path
@@ -544,7 +599,14 @@ def cmd_install(args) -> int:
     pkg = app_src.parent
     toctl = payload / "app" / "toctl"
 
-    rc = _install_preflight(args, payload)
+    rename_plan = install_identity.plan_linux_rename(payload, data, config)
+    if rename_plan.conflicts:
+        return _execute_install_rename(rename_plan, args.dry_run)
+    rc = _install_preflight(
+        args, payload, rename_plan.legacy_paths("payload"))
+    if rc:
+        return rc
+    rc = _execute_install_rename(rename_plan, args.dry_run)
     if rc:
         return rc
     _copy_install_payload(args, payload, data, config, app_src, pkg)
@@ -552,6 +614,7 @@ def cmd_install(args) -> int:
     rc = _run_install_migrations(args, data, secret)
     if rc:
         return rc
+    _ensure_install_service_user(args, data)
     env_file = config / "web.env"
     units, unit_common = _install_unit_bodies(
         args, payload, data, env_file, toctl)
@@ -637,11 +700,12 @@ def main(argv=None) -> int:
         "install",
         help="install the frozen package — payload, config, "
              "migrations, services; no external python")
-    p.add_argument("--payload", default="/opt/testorchestrator")
-    p.add_argument("--data", default="/var/lib/testorchestrator")
-    p.add_argument("--config", default="/etc/testorchestrator")
+    p.add_argument("--payload", default=install_identity.LINUX_PAYLOAD_DIR)
+    p.add_argument("--data", default=install_identity.LINUX_DATA_DIR)
+    p.add_argument("--config", default=install_identity.LINUX_CONFIG_DIR)
     p.add_argument("--https-port", type=int, default=443)
-    p.add_argument("--service-user", default="testorchestrator")
+    p.add_argument("--service-user",
+                   default=install_identity.LINUX_SERVICE_USER)
     p.add_argument("--secret-key", default="")
     p.add_argument("--no-service-start", action="store_true")
     p.add_argument("--upgrade", action="store_true",

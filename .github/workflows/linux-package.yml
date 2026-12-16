@@ -103,16 +103,16 @@ jobs:
             --https-port 8444 --no-service-start --yes
           # exactly one web unit — the in-process Cheroot tier; no
           # proxy unit files are staged anywhere
-          test -f /tmp/ci-config-ch/testorchestrator-web.service
+          test -f /tmp/ci-config-ch/arktos-cryosphere-web.service
           ! compgen -G "/tmp/ci-config-ch/*caddy*" > /dev/null
           ! compgen -G "/tmp/ci-config-ch/*dagu*" > /dev/null
-          grep -qi "cheroot" /tmp/ci-config-ch/testorchestrator-web.service
+          grep -qi "cheroot" /tmp/ci-config-ch/arktos-cryosphere-web.service
           # rerun is idempotent
           bash install.sh \
             --payload /tmp/ci-payload-ch --data /tmp/ci-data-ch \
             --config /tmp/ci-config-ch \
             --https-port 8444 --no-service-start --yes
-          test -f /tmp/ci-config-ch/testorchestrator-web.service
+          test -f /tmp/ci-config-ch/arktos-cryosphere-web.service
           # the installed venv must carry the offline wheels
           /tmp/ci-payload-ch/venv/bin/python -c "import cheroot; print('cheroot', cheroot.__version__)"
           echo "PASS single-frontend install + idempotent rerun"

@@ -3,7 +3,7 @@ the host-clone acceptance topology (approved harness adaptation, option b).
 
 Differences from host_seed.py (VM topology):
 - sys.path targets the clone payload (TO_CLONE_PAYLOAD, default
-  /tmp/testorchestrator-verify/final-payload), not /opt/testorchestrator.
+  /tmp/testorchestrator-verify/final-payload), not /opt/arktos-cryosphere.
 - Database is the clone's own: TO_DATABASE_URI env or the instance's
   database.uri file — never hardcoded.
 - REFUSES to seed an unrecognized database: the target must be the

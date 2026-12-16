@@ -22,6 +22,8 @@ from flask import current_app
 
 from . import settings as settings_mod
 from .execution import Runner
+from .install_identity import (
+    LINUX_BUILDBOT_MASTER_SERVICE, WINDOWS_TASK_BUILDBOT_MASTER)
 from .secrets_store import read_secret
 
 LOCAL_WORKER = "to-local"
@@ -224,13 +226,13 @@ def trigger_reconfig() -> bool:
         try:
             subprocess.run(
                 ["schtasks", "/End", "/TN",
-                 "TestOrchestratorBuildbotMaster"],
+                 WINDOWS_TASK_BUILDBOT_MASTER],
                 capture_output=True, timeout=30)
             import time
             time.sleep(2)
             r = subprocess.run(
                 ["schtasks", "/Run", "/TN",
-                 "TestOrchestratorBuildbotMaster"],
+                 WINDOWS_TASK_BUILDBOT_MASTER],
                 capture_output=True, timeout=30)
             return r.returncode == 0
         except (OSError, subprocess.TimeoutExpired):
@@ -259,7 +261,7 @@ def _pidfile_master_pid(pidfile: str):
 
 def _systemd_master_pid() -> int | None:
     import subprocess
-    for unit in ("testorchestrator-buildbot-master.service",):
+    for unit in (LINUX_BUILDBOT_MASTER_SERVICE,):
         for scope in ("--user", ""):
             try:
                 out = subprocess.run(

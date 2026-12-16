@@ -305,12 +305,12 @@ One frozen binary implements every runtime role — no system python:
 | `toctl install-info` | resolved instance/db/paths JSON |
 | `toctl evidence-prune [--apply]` | dry-run report of orphan evidence dirs under managed roots; `--apply` removes them (never shared/unmanaged files) |
 
-Services (systemd): `testorchestrator-web`, `testorchestrator-worker`,
-`testorchestrator-buildbot-master`, `-buildbot-local`,
+Services (systemd): `arktos-cryosphere-web`, `arktos-cryosphere-worker`,
+`arktos-cryosphere-buildbot-master`, `-buildbot-local`,
 `-buildbot-ssh`. Units ExecStart the
-frozen binary only. Logs: `journalctl -u testorchestrator-*`.
+frozen binary only. Logs: `journalctl -u arktos-cryosphere-*`.
 Persistent data (`db`, evidence, certs, backups, imported evidence)
-lives outside the payload — `/var/lib/testorchestrator` by default.
+lives outside the payload — `/var/lib/arktos-cryosphere` by default.
 
 ## Multi-KRE execution
 

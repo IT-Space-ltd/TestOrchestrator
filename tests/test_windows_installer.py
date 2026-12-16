@@ -20,10 +20,10 @@ import init_env  # noqa: E402
 import provision_buildbot as pb  # noqa: E402
 
 NSI = REPO / "packaging" / "windows" / "app-installer.nsi"
-TASKS = ("TestOrchestratorWeb", "TestOrchestratorWorker",
-         "TestOrchestratorBuildbotMaster",
-         "TestOrchestratorBuildbotLocal",
-         "TestOrchestratorBuildbotSSH")
+TASKS = ("ArktosCryosphereWeb", "ArktosCryosphereWorker",
+         "ArktosCryosphereBuildbotMaster",
+         "ArktosCryosphereBuildbotLocal",
+         "ArktosCryosphereBuildbotSSH")
 
 
 def test_nsi_exists_and_has_no_legacy_components():

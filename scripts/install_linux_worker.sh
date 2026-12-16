@@ -10,7 +10,7 @@
 #
 # Usage (as root, or with sudo):
 #   install_linux_worker.sh --master portal.example.com:9989 \
-#       --name bb-linux-01 --passwd-file /etc/testorchestrator/worker-pw
+#       --name bb-linux-01 --passwd-file /etc/arktos-cryosphere/worker-pw
 #
 # Options:
 #   --master HOST:PORT      controller PB endpoint (required)

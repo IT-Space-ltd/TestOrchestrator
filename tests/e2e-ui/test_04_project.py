@@ -80,7 +80,7 @@ def test_vm_e2e_project_binding_and_real_sync(admin_page):
         bform.locator("input[name=name]").fill("vm-bind")
         bform.locator("input[name=url]").fill(
             os.environ.get("TO_E2E_FIXTURE_URL",
-                        "file:///var/lib/testorchestrator/fixture"))
+                        "file:///var/lib/arktos-cryosphere/fixture"))
         bform.locator("input[name=ref]").fill("master")
         bform.locator("button[type=submit]").click()
         page.wait_for_load_state("load")

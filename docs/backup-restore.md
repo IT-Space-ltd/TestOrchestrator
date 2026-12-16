@@ -7,11 +7,15 @@ a separate, separately sized backup feature later.
 
 ## File format
 
-`testorchestrator-settings-<app_version>-<YYYYMMDDTHHMMSSZ>.tobackup`
+`arktos-cryosphere-settings-<app_version>-<YYYYMMDDTHHMMSSZ>.tobackup`
 
 ```
 TOBK | uint32le header_len | header_json | AES-256-GCM ciphertext
 ```
+
+Restore does not depend on the download filename: both this renamed
+pattern and pre-rename `testorchestrator-settings-*.tobackup` files are
+accepted. The `TOBK` magic header is intentionally stable.
 
 - `header_json` (plaintext): `format_version`, `app_version`,
   `db_revision` (alembic version_num), `platform`, `created_utc`, `kdf`

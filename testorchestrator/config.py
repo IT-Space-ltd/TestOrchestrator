@@ -9,11 +9,15 @@ import os
 import sys
 from pathlib import Path
 
+from .install_identity import (
+    DATABASE_FILENAME, LEGACY_LINUX_CONFIG_DIR, LINUX_CONFIG_DIR)
+
 
 def _load_env_file():
     """Load the platform env file written by the installer.
 
-    systemd sources ``/etc/testorchestrator/web.env`` via ``EnvironmentFile=``;
+    systemd sources ``/etc/arktos-cryosphere/web.env`` via ``EnvironmentFile=``;
+    the pre-rename /etc/testorchestrator path remains a compatibility fallback.
     Task Scheduler has no equivalent, so Windows installs must load
     ``%ProgramData%\\TestOrchestrator\\testorchestrator.env`` themselves. Real
     environment variables always win (setdefault) so the file only supplies
@@ -24,7 +28,8 @@ def _load_env_file():
         pd = os.environ.get("ProgramData", r"C:\ProgramData")
         candidates.append(Path(pd) / "TestOrchestrator" / "testorchestrator.env")
     else:
-        candidates.append(Path("/etc/testorchestrator/web.env"))
+        candidates.append(Path(LINUX_CONFIG_DIR) / "web.env")
+        candidates.append(Path(LEGACY_LINUX_CONFIG_DIR) / "web.env")
     for path in candidates:
         try:
             text = path.read_text(encoding="utf-8")
@@ -110,7 +115,9 @@ def _database_uri() -> str:
         stored = ""
     if stored:
         return stored
-    return f"sqlite:///{INSTANCE_DIR / 'testorchestrator.db'}"
+    # The database file name is intentionally stable across the product
+    # rename; install_identity.DATABASE_FILENAME documents why.
+    return f"sqlite:///{INSTANCE_DIR / DATABASE_FILENAME}"
 
 
 class Config:

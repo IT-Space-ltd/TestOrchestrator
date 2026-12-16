@@ -40,6 +40,21 @@ import subprocess
 import sys
 from pathlib import Path
 
+
+def _load_install_identity():
+    """Load the stdlib-only install identity without importing the Flask app."""
+    import importlib.util as ilu
+    repo = Path(__file__).resolve().parent.parent
+    spec = ilu.spec_from_file_location(
+        "to_install_identity",
+        repo / "testorchestrator" / "install_identity.py")
+    mod = ilu.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+INSTALL_IDENTITY = _load_install_identity()
 MASTER_CFG = 'master.cfg'
 
 LOCAL_WORKER = "to-local"
@@ -92,7 +107,8 @@ def _provision_args(argv):
                     help="explicit REST credential (rotation); "
                          "otherwise preserved or generated")
     ap.add_argument("--repo-root", default=".")
-    ap.add_argument("--service-user", default="testorchestrator",
+    ap.add_argument("--service-user",
+                    default=INSTALL_IDENTITY.LINUX_SERVICE_USER,
                     help="User=/Group= written into the staged units")
     ap.add_argument("--setup", action="store_true",
                     help="also create the master + worker basedirs "
@@ -177,19 +193,19 @@ def _stage_units(a, py, master_dir, local_dir, disp_dir, units_dir):
         print("[buildbot] units skipped (--no-units)")
         return
     units = {
-        "testorchestrator-buildbot-master.service": _unit(
-            "testorchestrator-buildbot-master",
-            "TestOrchestrator Buildbot master",
+        INSTALL_IDENTITY.LINUX_SERVICE_FILES[2]: _unit(
+            INSTALL_IDENTITY.LINUX_UNIT_STEMS[2],
+            "Arktos Cryosphere Buildbot master",
             f"{pydir}/buildbot start --nodaemon {master_dir}",
             master_dir, user=a.service_user),
-        "testorchestrator-buildbot-local.service": _unit(
-            "testorchestrator-buildbot-local",
-            "TestOrchestrator Buildbot local worker",
+        INSTALL_IDENTITY.LINUX_SERVICE_FILES[3]: _unit(
+            INSTALL_IDENTITY.LINUX_UNIT_STEMS[3],
+            "Arktos Cryosphere Buildbot local worker",
             f"{pydir}/buildbot-worker start --nodaemon "
             f"{local_dir}", local_dir, user=a.service_user),
-        "testorchestrator-buildbot-ssh.service": _unit(
-            "testorchestrator-buildbot-ssh",
-            "TestOrchestrator Buildbot SSH dispatcher",
+        INSTALL_IDENTITY.LINUX_SERVICE_FILES[4]: _unit(
+            INSTALL_IDENTITY.LINUX_UNIT_STEMS[4],
+            "Arktos Cryosphere Buildbot SSH dispatcher",
             f"{pydir}/buildbot-worker start --nodaemon "
             f"{disp_dir}", disp_dir, user=a.service_user),
     }

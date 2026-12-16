@@ -254,6 +254,6 @@ def test_buildbot_units_run_as_service_user(tmp_path):
     UI-issued worker passwords never reached the running master."""
     import provision_buildbot as pb
     out = pb._unit("u.service", "d", "x", tmp_path,
-                   user="testorchestrator")
-    assert "User=testorchestrator" in out
-    assert "Group=testorchestrator" in out
+                   user="arktos-cryosphere")
+    assert "User=arktos-cryosphere" in out
+    assert "Group=arktos-cryosphere" in out

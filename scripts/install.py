@@ -8,8 +8,8 @@ an explicit validated alternative is required).
 
 Not claimed for Windows/SLES until separately validated (compatibility.md).
 
-Usage: sudo python3 scripts/install.py --payload /opt/testorchestrator \
-         [--data /var/lib/testorchestrator] [--config /etc/testorchestrator]
+Usage: sudo python3 scripts/install.py --payload /opt/arktos-cryosphere \
+         [--data /var/lib/arktos-cryosphere] [--config /etc/arktos-cryosphere]
 """
 
 import argparse
@@ -20,10 +20,25 @@ import subprocess
 import sys
 from pathlib import Path
 
-TESTORCHESTRATOR_WEB_SERVICE = 'testorchestrator-web.service'
-
 REPO = Path(__file__).resolve().parent.parent
-SERVICE_USER = "testorchestrator"
+
+
+def _load_install_identity():
+    """Load the stdlib-only identity module without importing the Flask app."""
+    import importlib.util as ilu
+    spec = ilu.spec_from_file_location(
+        "to_install_identity",
+        REPO / "testorchestrator" / "install_identity.py")
+    mod = ilu.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+INSTALL_IDENTITY = _load_install_identity()
+WEB_SERVICE = INSTALL_IDENTITY.LINUX_WEB_SERVICE
+WORKER_SERVICE = INSTALL_IDENTITY.LINUX_WORKER_SERVICE
+SERVICE_USER = INSTALL_IDENTITY.LINUX_SERVICE_USER
 
 # Everything the supported runtime needs — a missing or silently-skipped
 # item is an installer defect (a missing vendored package once left
@@ -48,18 +63,23 @@ REQUIRED_PAYLOAD_FILES = (
 
 
 def _active_to_units() -> list:
-    """Names of currently active systemd units matching testorchestrator-*.
-    Empty when systemd is unavailable or nothing runs."""
+    """Names of active systemd units for current or legacy install identities.
+
+    Empty when systemd is unavailable or nothing runs. Listing unfiltered
+    units keeps the migration reliable: both testorchestrator-* survivors and
+    already-renamed arktos-cryosphere-* units are stopped before payload writes.
+    """
     if not shutil.which("systemctl"):
         return []
     r = subprocess.run(
         ["systemctl", "list-units", "--type=service", "--state=active",
-         "--no-legend", "--no-pager", "testorchestrator-*"],
+         "--no-legend", "--no-pager"],
         capture_output=True, text=True, check=False)
     units = []
+    prefixes = INSTALL_IDENTITY.LINUX_UNIT_PREFIXES
     for line in r.stdout.splitlines():
         parts = line.split()
-        if parts and parts[0].startswith("testorchestrator-"):
+        if parts and parts[0].startswith(prefixes):
             units.append(parts[0])
     return units
 
@@ -118,13 +138,14 @@ def _payload_processes(payload: Path) -> list:
     return found
 
 
-def stop_services_before_payload_copy(args, payload: Path) -> None:
+def stop_services_before_payload_copy(args, payload: Path,
+                                      extra_payloads=()) -> None:
     """Upgrade defense (owner-mandated after the 2.6.0 cell: a survivor
     of an incomplete stop held python3.12 busy and the copy crashed
     mid-write, bricking the server). BEFORE anything is written:
-    stop every active testorchestrator-* unit, then verify no process
-    still references the payload tree — refusing to install rather
-    than writing into a busy tree. No-op on fresh installs."""
+    stop every active current/legacy install unit, then verify no process
+    still references either payload tree — refusing to install rather than
+    writing into a busy tree. No-op on fresh installs."""
     if args.dry_run:
         return
     if os.geteuid() == 0 and shutil.which("systemctl"):
@@ -136,12 +157,14 @@ def stop_services_before_payload_copy(args, payload: Path) -> None:
                            stdout=subprocess.DEVNULL)
             import time
             time.sleep(3)
-    if payload.exists():
-        left = _payload_processes(payload)
+    for root in dict.fromkeys((Path(payload), *(Path(p) for p in extra_payloads))):
+        if not root.exists():
+            continue
+        left = _payload_processes(root)
         if left:
             detail = "; ".join(f"pid {p}: {c}" for p, c in left[:5])
             sys.exit(
-                f"error: processes still reference {payload} after the "
+                f"error: processes still reference {root} after the "
                 f"service stop — refusing to overwrite a busy tree. "
                 f"Stop them and re-run: {detail}")
 
@@ -157,9 +180,9 @@ def port_free(port: int, host: str = "127.0.0.1") -> bool:
 
 def _parse_install_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--payload", default="/opt/testorchestrator")
-    parser.add_argument("--data", default="/var/lib/testorchestrator")
-    parser.add_argument("--config", default="/etc/testorchestrator")
+    parser.add_argument("--payload", default=INSTALL_IDENTITY.LINUX_PAYLOAD_DIR)
+    parser.add_argument("--data", default=INSTALL_IDENTITY.LINUX_DATA_DIR)
+    parser.add_argument("--config", default=INSTALL_IDENTITY.LINUX_CONFIG_DIR)
     parser.add_argument("--https-port", type=int, default=443)
     parser.add_argument("--http-port", type=int, default=8080)
     parser.add_argument("--service-user", default=SERVICE_USER)
@@ -178,6 +201,31 @@ def _parse_install_args() -> argparse.Namespace:
                              "code; restore-from-backup is the supported "
                              "rollback path instead")
     return parser.parse_args()
+
+
+def _linux_rename_plan(payload: Path, data: Path, config: Path):
+    """Canonical pre-rename layout migration plan for this invocation."""
+    return INSTALL_IDENTITY.plan_linux_rename(payload, data, config)
+
+
+def _refuse_rename_conflicts(plan) -> None:
+    if plan.conflicts:
+        sys.exit("error: cannot migrate pre-rename install paths: "
+                 + "; ".join(plan.conflicts))
+
+
+def _execute_linux_rename(plan, dry_run: bool) -> None:
+    """Stop-service migration step: unregister old units, then move/link paths."""
+    INSTALL_IDENTITY.unregister_legacy_systemd_units(dry_run=dry_run)
+    if not plan.needed:
+        return
+    if dry_run:
+        print("[install] pre-rename install layout detected; "
+              "path migration would run")
+    try:
+        INSTALL_IDENTITY.execute_linux_rename(plan, dry_run=dry_run)
+    except RuntimeError as exc:
+        sys.exit(f"error: {exc}")
 
 
 def _run_downgrade_guard(args, payload: Path, data: Path) -> None:
@@ -263,7 +311,7 @@ def _persist_licence(data_dir: str, parsed, code: str) -> None:
     (Path(data_dir) / "licence.json").write_text(_j.dumps([lic]))
 
 
-def _seed_application_license(args) -> None:
+def _seed_application_license(args, code=None) -> None:
     """Validate/persist the optional informational licence seed."""
     # Port policy (v1.8 §3): occupied 443 -> explicit alternative required.
     # Optional licence seed — the application licence is informational
@@ -271,7 +319,8 @@ def _seed_application_license(args) -> None:
     # supplied via TO_LICENCE_CODE (never logged) it is validated early
     # and persisted for the portal's status display; invalid or absent
     # codes never abort the install.
-    code = _license_code(args)
+    if code is None:
+        code = _license_code(args)
     if args.dry_run or not code:
         return
     parse, register_key = _load_licensing_module()
@@ -419,12 +468,12 @@ def _stage_service_units(args, payload: Path, data: Path,
     # Service units: web (Cheroot in-process tier), dispatch
     # worker, buildbot master + workers — full lifecycle wiring,
     # activation needs root on the target host.
-    _stage_web_unit(config, payload, data)
+    _stage_web_unit(config, payload, data, args.service_user)
     _write_web_env(config, data, args.https_port, args.http_port)
-    (config / "testorchestrator-worker.service").write_text(
-        f"[Unit]\nDescription=TestOrchestrator dispatch worker\n"
+    (config / WORKER_SERVICE).write_text(
+        f"[Unit]\nDescription=Arktos Cryosphere dispatch worker\n"
         f"After=network.target\n\n[Service]\nType=simple\n"
-        f"User=testorchestrator\nGroup=testorchestrator\n"
+        f"User={args.service_user}\nGroup={args.service_user}\n"
         f"WorkingDirectory={payload}\n"
         f"EnvironmentFile={config}/web.env\n"
         f"Environment=FLASK_APP=wsgi:app\n"
@@ -486,11 +535,8 @@ def _install_payload(args, payload: Path, data: Path,
 def _report_install_result(args, config: Path) -> None:
     print(f"[install] local URL: https://localhost"
           f"{'' if args.https_port == 443 else f':{args.https_port}'}/")
-    print("[install] logs: journalctl -u testorchestrator-web "
-          "-u testorchestrator-worker "
-          "-u testorchestrator-buildbot-master "
-          "-u testorchestrator-buildbot-local "
-          "-u testorchestrator-buildbot-ssh")
+    print("[install] logs: journalctl "
+          + " ".join(f"-u {unit}" for unit in INSTALL_IDENTITY.LINUX_UNIT_STEMS))
     if args.dry_run or not args.no_service_start and os.geteuid() == 0:
         ready = readiness_check(args)
         print(f"[install] readiness: {ready}")
@@ -511,9 +557,21 @@ def main() -> None:
     args = _parse_install_args()
     payload, data, config = (Path(args.payload), Path(args.data),
                              Path(args.config))
-    _run_downgrade_guard(args, payload, data)
-    _seed_application_license(args)
-    stop_services_before_payload_copy(args, payload)
+    rename_plan = _linux_rename_plan(payload, data, config)
+    _refuse_rename_conflicts(rename_plan)
+    # Inspect the pre-move data/payload when a canonical pre-rename install is
+    # present. The guard must run before the migration mutates any path.
+    _run_downgrade_guard(
+        args,
+        Path(rename_plan.source_path("payload", payload)),
+        Path(rename_plan.source_path("data", data)))
+    # Collect any interactive licence input before services are stopped;
+    # validation/persistence still happens only after the path migration.
+    licence_code = _license_code(args)
+    stop_services_before_payload_copy(
+        args, payload, rename_plan.legacy_paths("payload"))
+    _execute_linux_rename(rename_plan, args.dry_run)
+    _seed_application_license(args, licence_code)
     _validate_https_port(args)
     _create_install_directories(args, payload, data, config)
     if not args.dry_run:
@@ -527,7 +585,7 @@ def bundled_python(payload: Path) -> Path:
 
 # --- services + readiness ------------------------------------------------
 
-UNITS = ("testorchestrator-web", "testorchestrator-worker")
+UNITS = INSTALL_IDENTITY.LINUX_UNIT_STEMS[:2]
 
 
 def _write_web_env(config: Path, data: Path,
@@ -549,6 +607,10 @@ def _write_web_env(config: Path, data: Path,
         "TO_SECRET_KEY", "TO_INSTALL_ID", "TO_BUILDBOT_ENDPOINT",
         "TO_BUILDBOT_HOME", "TO_BUILDBOT_PIDFILE", "TO_BUILDBOT_PB_PORT",
         "TO_BUILDBOT_WWW_PORT", "TO_HTTPS_PORT", "TO_HTTP_PORT",
+        # The unit file supplies the renamed default set. A preserved
+        # pre-rename override would make the health/restart surface manage
+        # removed units, so it is not carried forward blindly.
+        "TO_SERVICE_UNITS",
     }
     if env_file.exists():
         for line in env_file.read_text().splitlines():
@@ -588,29 +650,28 @@ def _write_web_env(config: Path, data: Path,
           f"(secrets {'preserved' if preserved else 'generated'})")
 
 
-BB_UNITS = (
-    "testorchestrator-buildbot-master",
-    "testorchestrator-buildbot-local",
-    "testorchestrator-buildbot-ssh",
-)
+BB_UNITS = INSTALL_IDENTITY.LINUX_UNIT_STEMS[2:]
 
 
-def _stage_web_unit(config: Path, payload: Path, data: Path) -> None:
+def _stage_web_unit(config: Path, payload: Path, data: Path,
+                    service_user: str = SERVICE_USER) -> None:
     """Stage the web unit under its canonical name — the Cheroot
     in-process tier is the only shipped frontend. The deploy template
     carries the default /opt paths; substitute the requested dirs."""
-    text = (REPO / "deploy" / TESTORCHESTRATOR_WEB_SERVICE).read_text()
+    text = (REPO / "deploy" / WEB_SERVICE).read_text()
     text = (text
-            .replace("/opt/testorchestrator", str(payload))
-            .replace("/etc/testorchestrator", str(config))
-            .replace("/var/lib/testorchestrator", str(data))
+            .replace(INSTALL_IDENTITY.LINUX_PAYLOAD_DIR, str(payload))
+            .replace(INSTALL_IDENTITY.LINUX_CONFIG_DIR, str(config))
+            .replace(INSTALL_IDENTITY.LINUX_DATA_DIR, str(data))
+            .replace(f"User={SERVICE_USER}", f"User={service_user}")
+            .replace(f"Group={SERVICE_USER}", f"Group={service_user}")
             # Fresh install must not crash-loop the services on an
             # unmigrated DB — migrate before every web start (matches
             # the frozen toctl unit's ExecStartPre).
             .replace("ExecStart=",
                      f"ExecStartPre={payload}/venv/bin/python "
                      "-m testorchestrator db-upgrade\nExecStart=", 1))
-    (config / TESTORCHESTRATOR_WEB_SERVICE).write_text(text)
+    (config / WEB_SERVICE).write_text(text)
 
 
 def _enabled_units(_args) -> tuple:
@@ -648,7 +709,8 @@ def _ensure_service_user(user: str, data: Path, dry_run: bool) -> None:
         print(f"[install] created service user {user}")
     if dry_run or os.geteuid() != 0:
         return
-    subprocess.check_call(["chown", "-R", f"{user}:{user}", str(data)])
+    subprocess.check_call(["chown", "-R", f"{user}:{user}",
+                           str(data.resolve())])
 
 
 def enable_services(args, config: Path) -> bool:
@@ -662,9 +724,8 @@ def enable_services(args, config: Path) -> bool:
               "root/systemd is available")
         return False
     units = _enabled_units(args)
-    staged_web = (config / TESTORCHESTRATOR_WEB_SERVICE).read_bytes()
-    installed_web = Path(
-        "/etc/systemd/system/testorchestrator-web.service")
+    staged_web = (config / WEB_SERVICE).read_bytes()
+    installed_web = Path("/etc/systemd/system") / WEB_SERVICE
     web_changed = (not installed_web.exists()
                    or installed_web.read_bytes() != staged_web)
     for u in units:
@@ -675,13 +736,13 @@ def enable_services(args, config: Path) -> bool:
             print(f"[install] WARNING: unit source missing for {u}")
     subprocess.check_call(["systemctl", "daemon-reload"])
     web_active = _systemctl("is-active", "--quiet",
-                            "testorchestrator-web",
+                            INSTALL_IDENTITY.LINUX_UNIT_STEMS[0],
                             check=False).returncode == 0
     if web_active and web_changed:
         # Unit content changed (template update) —
         # enable --now alone never restarts a running service.
         subprocess.check_call(
-            ["systemctl", "restart", "testorchestrator-web"])
+            ["systemctl", "restart", INSTALL_IDENTITY.LINUX_UNIT_STEMS[0]])
     subprocess.check_call(["systemctl", "enable", "--now", *units])
     print(f"[install] services enabled+started: {', '.join(units)}")
     return True
@@ -838,6 +899,19 @@ def create_buildbot_venv_offline(payload: Path, bb_wheels: Path,
     return bb_venv
 
 
+def _app_venv_ok(payload: Path, venv: Path) -> bool:
+    """Existing app venv usable after a payload-path move? The interpreter
+    symlink must resolve to a live file inside the current payload; a venv
+    carried from /opt/testorchestrator otherwise keeps dangling pre-rename
+    paths and pip exits before the upgrade can rewrite the payload."""
+    py = venv / "bin" / "python"
+    try:
+        resolved = py.resolve(strict=True)
+    except OSError:
+        return False
+    return str(resolved).startswith(str(payload.resolve()) + os.sep)
+
+
 def create_venv_offline(payload: Path) -> Path:
     """Create the app venv from the BUNDLED runtime + vendored wheels —
     no host python/pip and no network required."""
@@ -846,6 +920,9 @@ def create_venv_offline(payload: Path) -> Path:
     venv = payload / "venv"
     if rt is None:
         raise SystemExit("bundled runtime missing — package incomplete")
+    if (venv.exists() or venv.is_symlink()) and not _app_venv_ok(payload, venv):
+        print(f"[install] rebuilding relocated/stale venv: {venv}")
+        _remove_buildbot_venv(payload, venv)
     if not venv.exists():
         subprocess.check_call([str(rt), "-m", "venv", str(venv)])
     subprocess.check_call([

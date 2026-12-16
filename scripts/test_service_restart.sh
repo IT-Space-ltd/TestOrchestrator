@@ -14,7 +14,7 @@ ID="$(date +%s)-$$"
 ROOT="/tmp/to-mgd-$ID"
 UNITDIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 WEB="to-mgd-${ID}-web.service"; STUB="to-mgd-${ID}-stub.service"
-HELPER="to-restart-helper-*"
+HELPER="arktos-cryosphere-restart-helper-*"
 PORT=$((40000 + RANDOM % 1000))
 ADMIN_PASS='DevOnly-Restart!1'
 EVID="$ROOT/evidence"

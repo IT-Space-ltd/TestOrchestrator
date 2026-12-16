@@ -204,11 +204,11 @@ Section "Install TestOrchestrator" SecMain
     ; python children bound to their ports
     FileOpen $0 "$DATA_DIR\stop_to.cmd" w
     FileWrite $0 "@echo off$\r$\n"
-    FileWrite $0 'schtasks /End /TN "TestOrchestratorWeb"$\r$\n'
-    FileWrite $0 'schtasks /End /TN "TestOrchestratorWorker"$\r$\n'
-    FileWrite $0 'schtasks /End /TN "TestOrchestratorBuildbotMaster"$\r$\n'
-    FileWrite $0 'schtasks /End /TN "TestOrchestratorBuildbotLocal"$\r$\n'
-    FileWrite $0 'schtasks /End /TN "TestOrchestratorBuildbotSSH"$\r$\n'
+    FileWrite $0 'schtasks /End /TN "ArktosCryosphereWeb"$\r$\n'
+    FileWrite $0 'schtasks /End /TN "ArktosCryosphereWorker"$\r$\n'
+    FileWrite $0 'schtasks /End /TN "ArktosCryosphereBuildbotMaster"$\r$\n'
+    FileWrite $0 'schtasks /End /TN "ArktosCryosphereBuildbotLocal"$\r$\n'
+    FileWrite $0 'schtasks /End /TN "ArktosCryosphereBuildbotSSH"$\r$\n'
     FileWrite $0 "powershell -NoProfile -Command $\"$$root = '$INSTDIR\'; $$ps = Get-CimInstance Win32_Process | Where-Object { ($$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$root,[StringComparison]::OrdinalIgnoreCase)) -or ($$_.CommandLine -and $$_.CommandLine.IndexOf($$root,[StringComparison]::OrdinalIgnoreCase) -ge 0) }; $$ps | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }; $$ps | ForEach-Object { Wait-Process -Id $$_.ProcessId -Timeout 20 -ErrorAction SilentlyContinue }$\"$\r$\n"
     FileClose $0
     ; uninstall helper: untrust this installation's root CA by thumbprint
@@ -231,11 +231,11 @@ Section "Install TestOrchestrator" SecMain
     FileWrite $0 ":run$\r$\n"
     FileWrite $0 'call "$DATA_DIR\untrust_ca.cmd"$\r$\n'
     FileWrite $0 'call "$DATA_DIR\stop_to.cmd"$\r$\n'
-    FileWrite $0 'schtasks /Delete /TN "TestOrchestratorWeb" /F$\r$\n'
-    FileWrite $0 'schtasks /Delete /TN "TestOrchestratorWorker" /F$\r$\n'
-    FileWrite $0 'schtasks /Delete /TN "TestOrchestratorBuildbotMaster" /F$\r$\n'
-    FileWrite $0 'schtasks /Delete /TN "TestOrchestratorBuildbotLocal" /F$\r$\n'
-    FileWrite $0 'schtasks /Delete /TN "TestOrchestratorBuildbotSSH" /F$\r$\n'
+    FileWrite $0 'schtasks /Delete /TN "ArktosCryosphereWeb" /F$\r$\n'
+    FileWrite $0 'schtasks /Delete /TN "ArktosCryosphereWorker" /F$\r$\n'
+    FileWrite $0 'schtasks /Delete /TN "ArktosCryosphereBuildbotMaster" /F$\r$\n'
+    FileWrite $0 'schtasks /Delete /TN "ArktosCryosphereBuildbotLocal" /F$\r$\n'
+    FileWrite $0 'schtasks /Delete /TN "ArktosCryosphereBuildbotSSH" /F$\r$\n'
     FileWrite $0 'reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\TestOrchestrator" /f >nul 2>&1$\r$\n'
     FileWrite $0 'rmdir /s /q "$INSTDIR"$\r$\n'
     FileWrite $0 'echo %* | findstr /i /c:"/PURGE" >nul && rmdir /s /q "$DATA_DIR"$\r$\n'
@@ -246,33 +246,49 @@ Section "Install TestOrchestrator" SecMain
     FileWrite $0 "powershell -NoProfile -Command $\"if(Test-Path '$DATA_DIR\certs\local-ca.pem'){$$t=(New-Object System.Security.Cryptography.X509Certificates.X509Certificate2('$DATA_DIR\certs\local-ca.pem')).Thumbprint; Remove-Item -Path ('HKLM:\SOFTWARE\Microsoft\SystemCertificates\Root\Certificates\'+$$t) -Recurse -Force -ErrorAction SilentlyContinue}$\"$\r$\n"
     FileClose $0
 
+    ; Arktos service rename migration: upgrades may arrive from a
+    ; pre-rename install whose TestOrchestrator* task registrations are
+    ; still present even after the old stop_to.cmd ran. End and unregister
+    ; those task names before registering the Arktos replacements; missing
+    ; tasks are expected and harmless.
+    nsExec::ExecToLog 'schtasks /End /TN "TestOrchestratorWeb"'
+    nsExec::ExecToLog 'schtasks /End /TN "TestOrchestratorWorker"'
+    nsExec::ExecToLog 'schtasks /End /TN "TestOrchestratorBuildbotMaster"'
+    nsExec::ExecToLog 'schtasks /End /TN "TestOrchestratorBuildbotLocal"'
+    nsExec::ExecToLog 'schtasks /End /TN "TestOrchestratorBuildbotSSH"'
+    nsExec::ExecToLog 'schtasks /Delete /TN "TestOrchestratorWeb" /F'
+    nsExec::ExecToLog 'schtasks /Delete /TN "TestOrchestratorWorker" /F'
+    nsExec::ExecToLog 'schtasks /Delete /TN "TestOrchestratorBuildbotMaster" /F'
+    nsExec::ExecToLog 'schtasks /Delete /TN "TestOrchestratorBuildbotLocal" /F'
+    nsExec::ExecToLog 'schtasks /Delete /TN "TestOrchestratorBuildbotSSH" /F'
+
     ; scheduled tasks for web + dispatch worker + buildbot master +
     ; local worker + ssh dispatcher (start at boot) — failures are
     ; logged + surfaced, never silently dropped
-    nsExec::ExecToLog 'cmd /c "schtasks /Create /TN "TestOrchestratorWeb" /SC ONSTART /RU SYSTEM /RL HIGHEST /F /TR "\"$DATA_DIR\run_web.cmd\"" >> "$DATA_DIR\logs\install.log" 2>&1"'
+    nsExec::ExecToLog 'cmd /c "schtasks /Create /TN "ArktosCryosphereWeb" /SC ONSTART /RU SYSTEM /RL HIGHEST /F /TR "\"$DATA_DIR\run_web.cmd\"" >> "$DATA_DIR\logs\install.log" 2>&1"'
     Pop $0
     ${If} $0 != "0"
-        MessageBox MB_ICONEXCLAMATION "Scheduled-task registration failed for TestOrchestratorWeb (code $0) — see $DATA_DIR\logs\install.log"
+        MessageBox MB_ICONEXCLAMATION "Scheduled-task registration failed for ArktosCryosphereWeb (code $0) — see $DATA_DIR\logs\install.log"
     ${EndIf}
-    nsExec::ExecToLog 'cmd /c "schtasks /Create /TN "TestOrchestratorWorker" /SC ONSTART /RU SYSTEM /RL HIGHEST /F /TR "\"$DATA_DIR\run_worker.cmd\"" >> "$DATA_DIR\logs\install.log" 2>&1"'
+    nsExec::ExecToLog 'cmd /c "schtasks /Create /TN "ArktosCryosphereWorker" /SC ONSTART /RU SYSTEM /RL HIGHEST /F /TR "\"$DATA_DIR\run_worker.cmd\"" >> "$DATA_DIR\logs\install.log" 2>&1"'
     Pop $0
     ${If} $0 != "0"
-        MessageBox MB_ICONEXCLAMATION "Scheduled-task registration failed for TestOrchestratorWorker (code $0) — see $DATA_DIR\logs\install.log"
+        MessageBox MB_ICONEXCLAMATION "Scheduled-task registration failed for ArktosCryosphereWorker (code $0) — see $DATA_DIR\logs\install.log"
     ${EndIf}
-    nsExec::ExecToLog 'cmd /c "schtasks /Create /TN "TestOrchestratorBuildbotMaster" /SC ONSTART /RU SYSTEM /RL HIGHEST /F /TR "\"$DATA_DIR\run_bbmaster.cmd\"" >> "$DATA_DIR\logs\install.log" 2>&1"'
+    nsExec::ExecToLog 'cmd /c "schtasks /Create /TN "ArktosCryosphereBuildbotMaster" /SC ONSTART /RU SYSTEM /RL HIGHEST /F /TR "\"$DATA_DIR\run_bbmaster.cmd\"" >> "$DATA_DIR\logs\install.log" 2>&1"'
     Pop $0
     ${If} $0 != "0"
-        MessageBox MB_ICONEXCLAMATION "Scheduled-task registration failed for TestOrchestratorBuildbotMaster (code $0) — see $DATA_DIR\logs\install.log"
+        MessageBox MB_ICONEXCLAMATION "Scheduled-task registration failed for ArktosCryosphereBuildbotMaster (code $0) — see $DATA_DIR\logs\install.log"
     ${EndIf}
-    nsExec::ExecToLog 'cmd /c "schtasks /Create /TN "TestOrchestratorBuildbotLocal" /SC ONSTART /RU SYSTEM /RL HIGHEST /F /TR "\"$DATA_DIR\run_bblocal.cmd\"" >> "$DATA_DIR\logs\install.log" 2>&1"'
+    nsExec::ExecToLog 'cmd /c "schtasks /Create /TN "ArktosCryosphereBuildbotLocal" /SC ONSTART /RU SYSTEM /RL HIGHEST /F /TR "\"$DATA_DIR\run_bblocal.cmd\"" >> "$DATA_DIR\logs\install.log" 2>&1"'
     Pop $0
     ${If} $0 != "0"
-        MessageBox MB_ICONEXCLAMATION "Scheduled-task registration failed for TestOrchestratorBuildbotLocal (code $0) — see $DATA_DIR\logs\install.log"
+        MessageBox MB_ICONEXCLAMATION "Scheduled-task registration failed for ArktosCryosphereBuildbotLocal (code $0) — see $DATA_DIR\logs\install.log"
     ${EndIf}
-    nsExec::ExecToLog 'cmd /c "schtasks /Create /TN "TestOrchestratorBuildbotSSH" /SC ONSTART /RU SYSTEM /RL HIGHEST /F /TR "\"$DATA_DIR\run_bbssh.cmd\"" >> "$DATA_DIR\logs\install.log" 2>&1"'
+    nsExec::ExecToLog 'cmd /c "schtasks /Create /TN "ArktosCryosphereBuildbotSSH" /SC ONSTART /RU SYSTEM /RL HIGHEST /F /TR "\"$DATA_DIR\run_bbssh.cmd\"" >> "$DATA_DIR\logs\install.log" 2>&1"'
     Pop $0
     ${If} $0 != "0"
-        MessageBox MB_ICONEXCLAMATION "Scheduled-task registration failed for TestOrchestratorBuildbotSSH (code $0) — see $DATA_DIR\logs\install.log"
+        MessageBox MB_ICONEXCLAMATION "Scheduled-task registration failed for ArktosCryosphereBuildbotSSH (code $0) — see $DATA_DIR\logs\install.log"
     ${EndIf}
 
     ; firewall — SYSTEM Scheduled Tasks never trigger the interactive
@@ -287,15 +303,15 @@ Section "Install TestOrchestrator" SecMain
 
     ; start now — the app is usable immediately after install,
     ; no reboot required
-    nsExec::ExecToLog 'cmd /c "schtasks /Run /TN "TestOrchestratorBuildbotMaster" >> "$DATA_DIR\logs\install.log" 2>&1"'
+    nsExec::ExecToLog 'cmd /c "schtasks /Run /TN "ArktosCryosphereBuildbotMaster" >> "$DATA_DIR\logs\install.log" 2>&1"'
     Pop $0
-    nsExec::ExecToLog 'cmd /c "schtasks /Run /TN "TestOrchestratorBuildbotLocal" >> "$DATA_DIR\logs\install.log" 2>&1"'
+    nsExec::ExecToLog 'cmd /c "schtasks /Run /TN "ArktosCryosphereBuildbotLocal" >> "$DATA_DIR\logs\install.log" 2>&1"'
     Pop $0
-    nsExec::ExecToLog 'cmd /c "schtasks /Run /TN "TestOrchestratorBuildbotSSH" >> "$DATA_DIR\logs\install.log" 2>&1"'
+    nsExec::ExecToLog 'cmd /c "schtasks /Run /TN "ArktosCryosphereBuildbotSSH" >> "$DATA_DIR\logs\install.log" 2>&1"'
     Pop $0
-    nsExec::ExecToLog 'cmd /c "schtasks /Run /TN "TestOrchestratorWeb" >> "$DATA_DIR\logs\install.log" 2>&1"'
+    nsExec::ExecToLog 'cmd /c "schtasks /Run /TN "ArktosCryosphereWeb" >> "$DATA_DIR\logs\install.log" 2>&1"'
     Pop $0
-    nsExec::ExecToLog 'cmd /c "schtasks /Run /TN "TestOrchestratorWorker" >> "$DATA_DIR\logs\install.log" 2>&1"'
+    nsExec::ExecToLog 'cmd /c "schtasks /Run /TN "ArktosCryosphereWorker" >> "$DATA_DIR\logs\install.log" 2>&1"'
     Pop $0
 
     ; Trust this installation's generated root CA in the LocalMachine
@@ -381,11 +397,11 @@ Section "Uninstall"
     Pop $0
     ; give killed children a beat to release file locks before RMDir
     Sleep 1500
-    nsExec::ExecToLog 'schtasks /Delete /TN "TestOrchestratorWeb" /F'
-    nsExec::ExecToLog 'schtasks /Delete /TN "TestOrchestratorWorker" /F'
-    nsExec::ExecToLog 'schtasks /Delete /TN "TestOrchestratorBuildbotMaster" /F'
-    nsExec::ExecToLog 'schtasks /Delete /TN "TestOrchestratorBuildbotLocal" /F'
-    nsExec::ExecToLog 'schtasks /Delete /TN "TestOrchestratorBuildbotSSH" /F'
+    nsExec::ExecToLog 'schtasks /Delete /TN "ArktosCryosphereWeb" /F'
+    nsExec::ExecToLog 'schtasks /Delete /TN "ArktosCryosphereWorker" /F'
+    nsExec::ExecToLog 'schtasks /Delete /TN "ArktosCryosphereBuildbotMaster" /F'
+    nsExec::ExecToLog 'schtasks /Delete /TN "ArktosCryosphereBuildbotLocal" /F'
+    nsExec::ExecToLog 'schtasks /Delete /TN "ArktosCryosphereBuildbotSSH" /F'
     nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="TestOrchestrator HTTPS"'
     nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="TestOrchestrator HTTP redirect"'
     nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="TestOrchestrator Buildbot PB"'

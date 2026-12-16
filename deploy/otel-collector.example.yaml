@@ -32,7 +32,7 @@ extensions:
 receivers:
   file_log/testorchestrator:
     include:
-      - /var/lib/testorchestrator/logs/events*.jsonl
+      - /var/lib/arktos-cryosphere/logs/events*.jsonl
     start_at: end            # new installs: don't replay history
     storage: file_storage    # checkpoint offsets across restarts
     operators:

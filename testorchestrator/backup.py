@@ -46,6 +46,7 @@ from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 from .branding import PRODUCT_DISPLAY_NAME
 from .extensions import db
+from .install_identity import BACKUP_FILE_PREFIX
 
 SECRET_KEY = 'secret.key'
 
@@ -347,7 +348,7 @@ def decrypt_backup(data: bytes, passphrase: str) -> dict:
 
 def backup_filename(app) -> str:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    return (f"testorchestrator-settings-{_app_version(app)}-"
+    return (f"{BACKUP_FILE_PREFIX}-{_app_version(app)}-"
             f"{stamp}.tobackup")
 
 

@@ -1,12 +1,12 @@
 """Seed the non-.prj discovered items + framework projects for the
-VM-E2E project — runs under sudo with PYTHONPATH=/opt/testorchestrator.
+VM-E2E project — runs under sudo with PYTHONPATH=/opt/arktos-cryosphere.
 Katalon items arrive via real binding Sync; this seeds only the
 framework-project inventory the suite dispatches (documented boundary:
 the e2e suite does not ship framework projects through the UI).
 """
 import sys
 
-sys.path.insert(0, "/opt/testorchestrator")
+sys.path.insert(0, "/opt/arktos-cryosphere")
 from testorchestrator import create_app  # noqa: E402
 from testorchestrator.extensions import db  # noqa: E402
 from testorchestrator.execution import (  # noqa: E402

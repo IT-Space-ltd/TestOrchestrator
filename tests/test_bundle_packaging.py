@@ -193,7 +193,7 @@ def test_install_persists_https_port_in_env(tmp_path, monkeypatch):
     args = types.SimpleNamespace(
         payload=str(tmp_path / "payload"), data=str(tmp_path / "data"),
         config=str(tmp_path / "config"), https_port=8443,
-        service_user="testorchestrator", secret_key="", upgrade=False,
+        service_user="arktos-cryosphere", secret_key="", upgrade=False,
         yes=True, url="http://127.0.0.1:19988", dry_run=True,
         no_service_start=True)
     # dry-run writes nothing — assert on the constructed env content by
