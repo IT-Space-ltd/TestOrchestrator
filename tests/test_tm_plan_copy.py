@@ -603,3 +603,39 @@ def test_mode_b_reused_case_that_cannot_satisfy_pin_is_dropped_in_preview(app):
         assert TMTestCase.query.filter_by(project_id=scn["target"].id).count() == 1
         assert any(row.object_type == "plan_entry" and row.outcome == "dropped"
                    for row in run.items)
+
+
+def test_plan_copy_drops_and_reports_priority_data_when_target_prioritization_off(app):
+    """OPT-04/PRI-05: urgency and priority-class milestone goals do not cross
+    into a target project whose prioritization option is off."""
+    with app.app_context():
+        scn = _plan_scenario()
+        scn["target"].opt_prioritization = False
+        scn["milestone"].goal_overall = None
+        scn["milestone"].goal_high = 100
+        scn["milestone"].goal_medium = 80
+        scn["milestone"].goal_low = 60
+        db.session.commit()
+        preview = build_plan_copy_plan(
+            _admin(), scn["source"], scn["target"], scn["plan"], _options(scn))
+        assert preview["errors"] == []
+        entry_note = preview["entry_items"][0]["note"]
+        milestone_note = preview["milestone_items"][0]["note"]
+        assert "prioritization is disabled" in entry_note
+        assert "priority-class goals" in milestone_note
+
+        run = execute_plan_copy(preview)
+        copied_plan = TMPlan.query.filter_by(project_id=scn["target"].id).one()
+        copied_entry = copied_plan.entries[0]
+        assert copied_entry.urgency == ""
+        copied_milestone = TMMilestone.query.filter_by(plan_id=copied_plan.id).one()
+        assert copied_milestone.goal_overall is None
+        assert copied_milestone.goal_high is None
+        assert copied_milestone.goal_medium is None
+        assert copied_milestone.goal_low is None
+        entry_report = [row for row in run.items
+                        if row.object_type == "plan_entry"][0]
+        milestone_report = [row for row in run.items
+                            if row.object_type == "milestone"][0]
+        assert "prioritization is disabled" in entry_report.note
+        assert "priority-class goals" in milestone_report.note

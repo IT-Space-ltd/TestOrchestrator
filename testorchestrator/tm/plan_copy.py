@@ -29,6 +29,20 @@ from .models import (TMBuild, TMBuildState, TMMainStatus, TMMilestone,
 from .permissions import can
 
 CONTENT_MODES = ("plan_only", "with_cases", "mapped_existing")
+URGENCY_OPTION_OFF_NOTE = (
+    "urgency dropped because prioritization is disabled in the target project")
+PRIORITY_GOALS_OPTION_OFF_NOTE = (
+    "priority-class goals dropped because prioritization is disabled in the "
+    "target project")
+
+
+def _join_note(*parts) -> str:
+    return "; ".join(part for part in parts if part)
+
+
+def _note_without(note: str, exact: str) -> str:
+    return "; ".join(part.strip() for part in (note or "").split(";")
+                     if part.strip() and part.strip() != exact)
 
 
 def _truth(raw, key, default=False):
@@ -77,6 +91,7 @@ def default_plan_options(target_project_id="", target_suite_id="") -> dict:
         "keyword_missing": "create", "enable_custom_fields": "0",
         "already_copied": "reuse", "name_conflict": "suffix",
         "invalid_policy": "atomic", "match_links_by_title": "0",
+        "copy_automation_links": "0",
         "copy_execution_order": "1", "copy_urgency": "1",
         "copy_assignments": "0", "copy_builds": "0",
         "copy_platforms": "1", "platform_missing": "create",
@@ -315,10 +330,15 @@ def build_plan_copy_plan(user, source_project, target_project, source_plan,
 
     for milestone in sorted(source_plan.milestones,
                             key=lambda row: (row.position, row.name)):
+        note = "" if option_data["copy_milestones"] else "milestone copy option disabled"
+        if option_data["copy_milestones"] and not target_project.opt_prioritization \
+                and any(getattr(milestone, f"goal_{level}") is not None
+                        for level in ("high", "medium", "low")):
+            note = _join_note(note, PRIORITY_GOALS_OPTION_OFF_NOTE)
         item = {"type": "milestone", "source": milestone,
                 "source_id": milestone.id, "source_identifier": milestone.name,
                 "outcome": "copied" if option_data["copy_milestones"] else "skipped",
-                "note": "" if option_data["copy_milestones"] else "milestone copy option disabled",
+                "note": note,
                 "target_date": _shift_iso_date(milestone.target_date, milestone_shift)}
         plan["milestone_items"].append(item)
 
@@ -367,6 +387,10 @@ def build_plan_copy_plan(user, source_project, target_project, source_plan,
                 if option_data["exclude_obsolete"]:
                     item.update(outcome="skipped",
                                 note=f"{reason_text} excluded by option")
+        if item["outcome"] == "copied" and entry.urgency \
+                and option_data["copy_urgency"] \
+                and not target_project.opt_prioritization:
+            item["note"] = _join_note(item["note"], URGENCY_OPTION_OFF_NOTE)
         plan["entry_items"].append(item)
         if item["outcome"] == "copied" and source_case is not None:
             active_entries.append(item)
@@ -514,17 +538,27 @@ def _execute_platforms(plan, run, new_plan):
 
 def _execute_milestones(plan, run, new_plan):
     user = plan["user"]
+    target_project = plan["target_project"]
     for item in plan["milestone_items"]:
         outcome, note = item["outcome"], item["note"]
+        note = _note_without(note, PRIORITY_GOALS_OPTION_OFF_NOTE)
         new_identifier, new_object_id = "", ""
         if outcome == "copied":
             source = item["source"]
+            has_priority_goals = any(
+                getattr(source, f"goal_{level}") is not None
+                for level in ("high", "medium", "low"))
+            keep_priority_goals = target_project.opt_prioritization
+            if has_priority_goals and not keep_priority_goals:
+                note = _join_note(note, PRIORITY_GOALS_OPTION_OFF_NOTE)
             row = TMMilestone(
                 plan_id=new_plan.id, name=source.name,
                 target_date=item["target_date"], description=source.description,
                 goal_basis=source.goal_basis, goal_overall=source.goal_overall,
-                goal_high=source.goal_high, goal_medium=source.goal_medium,
-                goal_low=source.goal_low, position=source.position,
+                goal_high=source.goal_high if keep_priority_goals else None,
+                goal_medium=source.goal_medium if keep_priority_goals else None,
+                goal_low=source.goal_low if keep_priority_goals else None,
+                position=source.position,
                 created_by=user.username)
             db.session.add(row)
             db.session.flush()
@@ -563,6 +597,7 @@ def _execute_entries(plan, run, new_plan, case_map):
     next_position = 0
     for item in plan["entry_items"]:
         outcome, note = item["outcome"], item["note"]
+        note = _note_without(note, URGENCY_OPTION_OFF_NOTE)
         new_identifier, new_object_id = "", ""
         source_case = item.get("source_case")
         target_case = None
@@ -586,10 +621,14 @@ def _execute_entries(plan, run, new_plan, case_map):
             else:
                 next_position += 1
                 position = item["position"] if plan["options"]["copy_execution_order"] else next_position
+                copy_urgency = bool(plan["options"]["copy_urgency"])
+                keep_urgency = copy_urgency and target_project.opt_prioritization
+                if copy_urgency and item["urgency"] and not target_project.opt_prioritization:
+                    note = _join_note(note, URGENCY_OPTION_OFF_NOTE)
                 row = TMPlanEntry(
                     plan_id=new_plan.id, case_id=target_case.id,
                     pinned_version_id=target_version.id, position=position,
-                    urgency=(item["urgency"] if plan["options"]["copy_urgency"] else ""))
+                    urgency=(item["urgency"] if keep_urgency else ""))
                 db.session.add(row)
                 db.session.flush()
                 entry_map[item["source_id"]] = row

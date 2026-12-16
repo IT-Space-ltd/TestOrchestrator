@@ -63,7 +63,7 @@ def _raw_options_from_form(form) -> dict:
         "version_mode", "status_mode", "keep_original_author",
         "copy_attachments", "keyword_missing", "enable_custom_fields",
         "already_copied", "name_conflict", "invalid_policy",
-        "match_links_by_title",
+        "match_links_by_title", "copy_automation_links",
     )
     return {key: (form.get(key) or "") for key in keys}
 
@@ -79,6 +79,7 @@ def _default_options(target_project_id="", target_suite_id="") -> dict:
         "already_copied": "reuse",
         "name_conflict": normalize_options({}, True).name_conflict,
         "invalid_policy": "atomic", "match_links_by_title": "0",
+        "copy_automation_links": "0",
     }
 
 
@@ -308,6 +309,7 @@ def _raw_req_options_from_form(form) -> dict:
         "version_mode", "status_mode", "keep_original_author",
         "copy_attachments", "keyword_missing", "enable_custom_fields", "already_copied",
         "name_conflict", "invalid_policy", "match_links_by_title",
+        "copy_automation_links",
     )
     return {key: (form.get(key) or "") for key in keys}
 
@@ -322,6 +324,7 @@ def _default_req_options(target_project_id="") -> dict:
         "keyword_missing": "create", "enable_custom_fields": "0", "already_copied": "reuse",
         "name_conflict": normalize_options({}, True).name_conflict,
         "invalid_policy": "atomic", "match_links_by_title": "0",
+        "copy_automation_links": "0",
     }
 
 
@@ -583,8 +586,8 @@ def _raw_plan_options_from_form(form) -> dict:
         "case_placement", "keep_origin", "version_mode", "status_mode",
         "keep_original_author", "copy_attachments", "keyword_missing",
         "enable_custom_fields", "already_copied", "name_conflict",
-        "invalid_policy", "match_links_by_title", "copy_execution_order",
-        "copy_urgency", "copy_assignments", "copy_builds",
+        "invalid_policy", "match_links_by_title", "copy_automation_links",
+        "copy_execution_order", "copy_urgency", "copy_assignments", "copy_builds",
         "copy_platforms", "platform_missing", "copy_milestones",
         "milestone_date_shift", "exclude_obsolete", "match_cases_by_title",
     )

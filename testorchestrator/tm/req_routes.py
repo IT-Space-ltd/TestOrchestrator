@@ -119,7 +119,31 @@ def _tree(project):
     spec_rows = []
     for spec in _specs_for_form(project):
         tree, ungrouped = _tree_for_specification(spec)
-        spec_rows.append({"spec": spec, "tree": tree,
+        # The flat depth list remains the interchange/document/copy shape;
+        # the two-pane UI additionally needs real parent/child nesting for
+        # ARIA tree expansion. Build that view without changing the flat rows.
+        by_group = {item["group"].id: item for item in tree}
+        for item in tree:
+            item["children"] = []
+        roots = []
+        for item in tree:
+            parent = by_group.get(item["group"].parent_id)
+            if parent is None:
+                roots.append(item)
+            else:
+                parent["children"].append(item)
+
+        def annotate(item):
+            direct = len(item["reqs"])
+            subtree = direct + sum(annotate(child)
+                                   for child in item["children"])
+            item["direct_count"] = direct
+            item["subtree_count"] = subtree
+            return subtree
+
+        for item in roots:
+            annotate(item)
+        spec_rows.append({"spec": spec, "tree": tree, "roots": roots,
                           "ungrouped": ungrouped})
     return spec_rows
 
@@ -143,6 +167,41 @@ def req_tree(project_id):
     group_origins = {
         item["group"].id: origin_reference_text(item["group"])
         for spec_row in spec_rows for item in spec_row["tree"]}
+
+    selected_req = None
+    selected_group = None
+    selected_spec = None
+    if request.args.get("req"):
+        selected_req = _get_req_or_404(project, request.args.get("req"))
+        selected_spec = db.session.get(
+            TMRequirementSpecification, selected_req.specification_id)
+        selected_group = db.session.get(
+            TMRequirementGroup, selected_req.group_id) if selected_req.group_id else None
+    elif request.args.get("group"):
+        selected_group = db.session.get(
+            TMRequirementGroup, request.args.get("group"))
+        if selected_group is None or selected_group.project_id != project.id:
+            abort(404)
+        selected_spec = db.session.get(
+            TMRequirementSpecification, selected_group.specification_id)
+    elif request.args.get("spec"):
+        selected_spec = _get_spec_or_404(project, request.args.get("spec"))
+    if selected_spec is None and spec_rows:
+        selected_spec = spec_rows[0]["spec"]
+    selected_relations = (_relation_rows(selected_req)
+                          if selected_req is not None else [])
+    selected_group_item = None
+    selected_group_reqs = []
+    if selected_group is not None:
+        selected_group_reqs = [req for req in requirements
+                               if req.group_id == selected_group.id]
+        for spec_row in spec_rows:
+            for item in spec_row["tree"]:
+                if item["group"].id == selected_group.id:
+                    selected_group_item = item
+                    break
+            if selected_group_item is not None:
+                break
     return render_template(
         "tm/req_tree.html", project=project, spec_rows=spec_rows,
         versions=versions, links=links, editable=_editable(project),
@@ -150,6 +209,10 @@ def req_tree(project_id):
             current_user, "requirements.manage"),
         copy_history_available=can(current_user, project, "copy.history"),
         stats=stats, group_origins=group_origins,
+        selected_spec=selected_spec, selected_group=selected_group,
+        selected_group_item=selected_group_item,
+        selected_group_reqs=selected_group_reqs,
+        selected_req=selected_req, selected_relations=selected_relations,
         relation_types=list(TMRequirementRelationType))
 
 

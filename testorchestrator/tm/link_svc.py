@@ -656,7 +656,7 @@ def project_panel_tm(user, project: TMProject) -> dict | None:
             else:
                 active += 1
     to_project = db.session.get(Project, link.to_project_id) if link else None
-    to_access = bool(to_project and user_can_access_project(user, to_project))
+    to_access = bool(to_project and user_can_access_to_project(user, to_project.id))
     latest_execution = None
     linked_releases = []
     if link and to_access:

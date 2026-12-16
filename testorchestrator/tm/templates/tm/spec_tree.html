@@ -6,6 +6,8 @@
 {% macro case_leaf(case, level) -%}
 <li role="treeitem" aria-level="{{ level }}" data-spec-node
     data-search="{{ case.identifier }} {{ case.version_row().title if case.version_row() else '' }}">
+  {% if editable %}<input class="spec-case-check" type="checkbox" form="spec-bulk-form"
+         name="case_ids" value="{{ case.id }}" aria-label="select {{ case.identifier }}">{% endif %}
   <a class="tree-leaf spec-case-link" tabindex="-1"
      href="{{ selection_url(case_id=case.id) }}"
      {% if selected_case and selected_case.id == case.id %}aria-current="true"{% endif %}>
@@ -106,6 +108,52 @@
   <div class="form-actions"><button type="submit" class="button secondary">Filter</button>
     <a class="button secondary" href="{{ url_for('tm.spec_tree', project_id=project.id) }}">Reset</a></div>
 </form>
+
+{% if editable %}
+<section class="selection-action-bar no-print" data-spec-selection-bar hidden
+         aria-label="Specification bulk selection">
+  <form method="post" action="{{ url_for('tm.spec_bulk', project_id=project.id) }}"
+        id="spec-bulk-form" class="filter-bar" data-spec-bulk-form
+        data-confirm="Apply the selected bulk operation to 0 selected test cases?">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <strong data-spec-selection-count>0 selected</strong>
+    <div class="field"><label for="spec-bulk-operation">Operation</label>
+      <select id="spec-bulk-operation" name="operation" data-bulk-operation>
+        <option value="importance">Change importance</option>
+        <option value="status">Change status</option>
+        <option value="execution_type">Change execution type</option>
+        <option value="owner">Change owner</option>
+        <option value="add_keyword">Add keyword</option>
+        <option value="remove_keyword">Remove keyword</option>
+        <option value="move">Move to suite</option>
+        <option value="delete">Delete</option>
+      </select></div>
+    <div class="field" data-bulk-field="importance"><label for="spec-bulk-importance">Importance</label>
+      <select id="spec-bulk-importance" name="importance">
+        {% for im in importances %}<option value="{{ im.value }}">{{ im.label }}</option>{% endfor %}
+      </select></div>
+    <div class="field" data-bulk-field="status" hidden><label for="spec-bulk-status">Status</label>
+      <select id="spec-bulk-status" name="status">
+        {% for st in statuses %}<option value="{{ st.value }}">{{ st.label }}</option>{% endfor %}
+      </select></div>
+    <div class="field" data-bulk-field="execution_type" hidden><label for="spec-bulk-type">Execution type</label>
+      <select id="spec-bulk-type" name="execution_type">
+        {% for tp in types %}<option value="{{ tp.value }}">{{ tp.label }}</option>{% endfor %}
+      </select></div>
+    <div class="field" data-bulk-field="owner" hidden><label for="spec-bulk-owner">Owner</label>
+      <input type="text" id="spec-bulk-owner" name="owner" maxlength="64"></div>
+    <div class="field" data-bulk-field="keyword" hidden><label for="spec-bulk-keyword">Keyword</label>
+      <select id="spec-bulk-keyword" name="keyword_id">
+        {% for kw in keywords %}<option value="{{ kw.id }}">{{ kw.name }}</option>{% endfor %}
+      </select></div>
+    <div class="field" data-bulk-field="suite" hidden><label for="spec-bulk-suite">Suite</label>
+      <select id="spec-bulk-suite" name="suite_id"><option value="">— root —</option>
+        {% for row in tree %}<option value="{{ row.suite.id }}">{{ row.suite.name }}</option>{% endfor %}
+      </select></div>
+    <div class="form-actions"><button type="submit" class="button primary">Apply to selected cases</button></div>
+  </form>
+</section>
+{% endif %}
 
 <div class="specification-layout">
   <details class="spec-tree-collapsible" open>

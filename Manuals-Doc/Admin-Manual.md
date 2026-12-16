@@ -1,7 +1,7 @@
-# TestOrchestrator 2.8.0 — Administrator Manual
+# TestOrchestrator 2.9.0 — Administrator Manual
 
-Applies to **TestOrchestrator 2.8.0**. Earlier 2.7.0 upgrade examples are
-retained only where they describe a historical upgrade path.
+Applies to **TestOrchestrator 2.9.0**. Earlier 2.7.0/2.8.0 upgrade examples
+are retained only where they describe a historical upgrade path.
 
 **How to read the validation markers** — every procedure carries one:
 
@@ -51,6 +51,7 @@ is unchanged; the index lists frame provenance.
 - [30. PostgreSQL database operations](#30-postgresql-database-operations)
 - [31. Object-storage artifact stores](#31-object-storage-artifact-stores)
 - [32. CI result-ingestion operations](#32-ci-result-ingestion-operations)
+- [33. Test Management administration](#33-test-management-administration-290)
 - [Reports operations (2.8.0)](#reports-operations-280)
 
 ## 1. Architecture and components
@@ -3259,6 +3260,229 @@ pushes, idempotent re-push, cross-project and cross-system rejection,
 old-token revocation at rotation, new-token acceptance, status-only
 reporting, and the audit trail — all with the token value never present
 in the database.
+
+
+---
+
+## 33. Test Management administration (2.9.0)
+
+Test Management is an integrated module in the same application process
+and database. It adds browser pages under `/tm`, its own project and role
+model, attachments/documents storage use, optional REST API tokens,
+background copy/export jobs, and links to Orchestrator automation
+projects. It does not introduce a second service or a second database.
+
+### 33.1 Rollout checklist
+
+Use this order when enabling the module on an existing installation:
+
+1. **Back up first.** The upgrade applies additive Alembic migrations;
+   take the normal database and data-directory backup before starting.
+2. **Upgrade and start the application.** Migrations run automatically
+   on first start. Verify the migration chain in the application log.
+3. **Enable the module** in Administration → Modules / module settings.
+4. **Grant access.** Give users Test Management access and assign their
+   default TM role. Create project memberships for private projects.
+5. **Review module defaults**: project options, review workflow,
+   attachment policy, copy sizes, generated-document markings, home
+   widgets, API policy, and issue tracker connections.
+6. **Choose storage destinations** only after the destination has passed
+   its connection test. Existing files remain readable from the original
+   destination because every file row records where it was written.
+7. **Create or migrate a pilot project**, then verify one complete
+   workflow: specification → requirement coverage → plan → execution →
+   report/export → copy preview.
+
+Do not disable the module as a cleanup mechanism. Disabling hides the
+workspace and API surface; it does not delete project data or uploaded
+files.
+
+### 33.2 Roles, project membership, and permission boundaries
+
+TM roles are Admin, Test manager, Test designer, Tester, and Viewer.
+The fixed matrix is enforced in `testorchestrator/tm/permissions.py` —
+do not patch it locally. Project lifecycle state is also permission:
+completed and archived projects are read-only, and administrative delete
+requires an archived project plus exact-code confirmation.
+
+Private-project membership is enforced before object-level permission.
+A non-member receives 404 rather than a permission page so private
+project existence is not disclosed. Sharing reports, generated files, or
+copy operations cannot widen that boundary. Review-workflow settings can
+narrow which roles perform transitions, and plan-level overrides can
+narrow plan participation, but neither bypasses membership or lifecycle.
+
+Operational rule: when a user loses access, revoke active API tokens as
+well as removing browser access. Token validation rejects deactivated
+owners, but revocation makes the operator intent explicit and auditable.
+
+### 33.3 Module settings reference
+
+| Settings page | What it controls | Operational note |
+|---|---|---|
+| **Project options and priority** | Result precedence for manual vs automated evidence, defaults for new-project feature switches, and priority-class thresholds. | Changing priority thresholds recalculates displayed classes without rewriting stored importance/urgency. |
+| **Review workflow** | Whether only Approved cases can enter plans and which roles perform each review transition. | This is a narrowing control. Test the intended state machine with a pilot user before rollout. |
+| **Attachment settings** | Allowed MIME types, maximum upload size, execution-evidence retention days, and the explicit evidence pruning sweep. | Type matching uses content sniffing. The sweep deletes bytes irreversibly after confirmation; metadata remains. |
+| **Storage settings** | Destination selection for new attachments and generated documents, tested-destination health, and checksum-verified migration jobs. | Select only tested destinations. Migration is resumable; do not delete source copies outside the verified job. |
+| **Copy settings** | Background threshold, maximum objects per operation, default conflict rule, and cross-project status reset default. | Both immediate and background copies use the same atomic transaction. A low threshold gives users visible progress for large jobs. |
+| **Document settings** | Company name, copyright, confidentiality statement, background export threshold, and retained generated documents. | Markings appear in document-oriented exports; raw CSV remains machine-oriented. Retained files consume the selected destination. |
+| **Home page widgets** | Global optional tester/plan metric widgets. | Widgets aggregate only data the signed-in viewer can already access. |
+| **API settings** | REST API enable/disable, default token expiry, and per-token rate limit. | Disabling returns a consistent API-disabled error while retaining tokens for later re-enable or revocation. |
+| **Issue tracker connections** | Reusable link-only or generic REST/webhook tracker definitions and credential references. | Credential fields store only the name of a credential managed under System → Credentials, never the secret value. |
+
+Project-level settings then adapt these global defaults: lifecycle,
+feature switches, keywords, platforms, custom fields, inventory,
+membership, automation-link mapping, and issue-tracker selection. A
+project selects at most one issue tracker connection.
+
+### 33.4 Attachment and generated-document storage operations
+
+The default destination is the product data directory. Object-storage
+artifact stores configured in the existing Orchestrator storage screens
+can also serve TM attachments and generated documents after a successful
+connection test.
+
+Important semantics:
+
+- Destination selection affects **new writes**. Existing rows carry the
+  destination identifier and remain readable after the selection changes.
+- The storage settings page shows configured-destination health and the
+  last storage error. System health performs the live probe; the settings
+  page deliberately avoids blocking ordinary rendering on a slow object
+  store.
+- A migration job copies every selected file, reads it back, verifies the
+  checksum, and only then updates the database row. Interrupted jobs can
+  resume because old rows remain readable until verification succeeds.
+- **Remove old copies after verification** deletes the old object only
+  after checksum verification. The migration report lists verified,
+  skipped and failed objects; investigate failures before retrying.
+- Backup procedures must include both the database and every configured
+  file destination. A database-only backup is not sufficient once object
+  storage is used.
+
+Outage behavior is deliberately fail-closed for writes. If the selected
+destination is unavailable, uploads/generation fail with a visible error;
+old downloads continue only when their recorded destination is still
+available. Do not point the application at a different bucket/container
+as a quick recovery unless it contains the same verified objects.
+
+### 33.5 Copy jobs and background operation
+
+Copy operations are transactional. The wizard always produces a dry-run
+preview before confirmation, and history retains the resulting report.
+When object count exceeds the configured threshold the operation uses the
+existing worker queue. Administrators and authorized users can observe
+queued/running/completed state and cancel queued/running jobs.
+
+For cross-project copies, inspect dependency matches before approving
+the operation. Keywords, platforms, custom fields, users, statuses, and
+automation links are resolved explicitly. Automation links are copied
+only when the target project is linked to the same Orchestrator
+automation project; otherwise they are dropped with a warning. This is
+intentional and prevents a copied case from silently referencing foreign
+automation evidence.
+
+Copying is not a backup mechanism. It creates new current objects in a
+target project and stores provenance references; it does not reproduce
+the complete immutable execution history of the source project.
+
+### 33.6 Test Management REST API
+
+The REST API is disabled until enabled in API settings. Tokens are
+personal bearer tokens with the `tmapi_` prefix. Store only user-provided
+hashes — the application does the same — and never put tokens in command
+lines or logs. Prefer short expiry for automation service accounts and a
+rate limit appropriate to expected synchronization traffic.
+
+The API enforces the browser permission model, project state, and
+read-only plan state. Validation errors are structured JSON; conflict
+responses mean the client must correct the request rather than retry
+blindly. Token authentication failures, disabled API access, expiry, and
+deactivated owners produce distinct API errors. Endpoint reference and
+examples are in `docs/tm/TestManagement_REST_API.md`.
+
+Operational controls:
+
+- revoke tokens when ownership or responsibilities change;
+- use the audit log to correlate token creation/revocation and sensitive
+  writes;
+- treat rate limiting as protection, not as a guarantee that a client is
+  well-behaved — clients still need backoff;
+- disabling the API does not delete tokens, so re-enabling restores them
+  unless they were revoked or expired.
+
+### 33.7 Issue tracker integration
+
+Create reusable tracker connections first, then let projects select at
+most one. Link-only connections build issue URLs from a validated
+`{issue_id}` pattern. Generic REST/webhook connections use bounded lookup
+and create URL templates plus field-mapping JSON.
+
+Credential reference fields contain only names of credentials stored in
+the central credential store. For the generic adapter, a `user:password`
+credential is sent as Basic authentication; any other credential value is
+sent as a bearer token. Rotate the underlying credential centrally; do
+not edit secrets into TM settings.
+
+Tracker outages do not delete local links. The object keeps stored issue
+metadata, sync warnings identify stale lookup state, and retry can be
+performed after the tracker recovers. Failed/blocked execution results
+can link existing issues or create new ones when the user's role permits
+it; local links keep execution provenance and are audited.
+
+### 33.8 Automation links and result precedence
+
+A TM project can link to an Orchestrator automation project. Review the
+mapping after linking: unmapped inventory items cannot supply evidence
+for manual cases, and stale mappings produce warnings rather than silent
+success. The precedence setting determines which evidence becomes the
+effective result when manual and automated results exist in the same
+build. A linked project may override the module default.
+
+Automation remains owned by Orchestrator. Test Management imports and
+displays evidence; it does not license KRE, execute automation itself, or
+stop remote automation processes. In particular, resolving an automated
+`UNKNOWN` result is only a record correction.
+
+### 33.9 Backup, restore, upgrade, and monitoring additions
+
+For backup/restore, add TM objects and destinations to the normal
+runbook rather than creating a separate procedure:
+
+- the database contains TM metadata, immutable versions, execution rows,
+  copy jobs/reports, token hashes, audit rows, and file metadata;
+- configured local/object destinations contain attachment and generated
+  document bytes;
+- restore both together. Restoring only metadata produces broken-file
+  errors; restoring only files leaves no permission-checked index.
+
+Monitor copy/export worker jobs, storage migration state, generated
+document disk use, evidence pruning, and storage health. Copy/export
+jobs are visible in the module; storage migration reports show counts
+and per-object errors. A worker outage does not lose queued job intent,
+but users will see jobs remain queued until processing resumes.
+
+During upgrades, never hand-edit additive migration state. If a database
+was created with an unreleased development migration chain, treat it as a
+development database: rebuild it or repair its Alembic stamps explicitly
+before upgrade. Production upgrades should start from a released schema
+and a current backup.
+
+### 33.10 Security notes for module administration
+
+- Never weaken the fixed permission matrix to satisfy a test or support
+  request. Use membership and role assignment instead.
+- Keep executable and active browser attachment types blocked even if a
+  user asks for convenience. Downloads are permission-checked, but file
+  content is still user-supplied input.
+- Use a dedicated least-privilege object-storage identity where the
+  storage backend supports one.
+- CSV exports escape spreadsheet-formula control characters. Do not strip
+  that escaping in downstream automation.
+- Audit events are part of the compliance record. Retention or log
+  shipping changes must account for TM project, copy, attachment, token,
+  issue-link, and storage-migration events as well as core Orchestrator
+  events.
 
 ---
 

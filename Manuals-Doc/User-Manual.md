@@ -1,8 +1,9 @@
-# TestOrchestrator 2.8.0 — User Manual
+# TestOrchestrator 2.9.0 — User Manual
 
-Applies to **TestOrchestrator 2.8.0** — collections and the unified Test tab,
-expanded reporting/export, SSO sign-in support, and the framework/discovery
-workflows introduced in earlier releases.
+Applies to **TestOrchestrator 2.9.0** — the Test Management workspace,
+cross-project copy, rich execution/reporting workflows, plus collections,
+SSO sign-in support, and the framework/discovery workflows introduced in
+earlier releases.
 
 > Screenshots for new 2.8.0 workflows were captured on the verified final
 > 2.8.0 Linux installation. Older frames are retained only where the visible
@@ -41,6 +42,7 @@ software, that is stated on the screenshot caption and in the text.
 - [16. Reports, sharing, schedules, and exports](#16-reports-sharing-schedules-and-exports-280)
 - [17. Signing in with SSO](#17-signing-in-with-sso-when-configured)
 - [18. Pushing test results from CI systems](#18-pushing-test-results-from-ci-systems-280)
+- [19. Test Management workspace](#19-test-management-workspace-290)
 
 ## 1. Introduction
 
@@ -2307,6 +2309,292 @@ The server answers with a clear error and audits every rejection:
 | `403 credential is bound to a different system` | a Jenkins token pushed as another CI | create a connection per CI system |
 | `429 rate limit exceeded` | too many pushes in one minute | serialize the upload step; contact your administrator |
 | `400 shape` errors | missing metadata or oversized/malformed files | push the JUnit XML, not the full build log |
+
+---
+
+
+## 19. Test Management workspace (2.9.0)
+
+Test Management is a second, manually focused workspace in the same
+TestOrchestrator installation. It manages test cases, requirements,
+plans, manual executions, attachments, reports, and cross-project
+copying. It does not replace the automated-execution workspace: the two
+workspaces can be linked so automation results become evidence for
+manual test-management cases.
+
+Your administrator controls whether the module is enabled, who may
+enter it, and which project options are visible. This section describes
+the full interface; your role or project settings may hide individual
+actions.
+
+### 19.1 Entering the workspace and choosing a project
+
+The sidebar brand identifies the active workspace. Use the workspace
+switcher to move between **Test Orchestrator** and **Test Management**.
+Inside Test Management the sidebar contains the module navigation and a
+collapsible **Current project** section. Opening a project stores it as
+your current project for the workspace, so the project tabs remain in
+context as you move between specification, requirements, plans,
+execution, reports, and project settings.
+
+The current project is per user and per workspace. It is not a global
+selection and does not grant access by itself. Private projects are
+visible only to members; non-members receive the same not-found response
+as for a project that does not exist.
+
+### 19.2 Test Management roles
+
+Test Management permissions use a fixed role matrix. Administrators may
+configure plan-level overrides, but they cannot use the module to bypass
+project visibility.
+
+| Role | Typical use |
+|---|---|
+| **Admin** | Module settings, all projects, project deletion, storage/API/issue-tracker configuration. |
+| **Test manager** | Project setup, specification and requirement management, plans, assignment, reports, copy operations. |
+| **Test designer** | Authoring and reviewing test cases and requirements. |
+| **Tester** | Executing assigned cases, recording results, evidence and notes. |
+| **Viewer** | Read-only access to visible projects and reports. |
+
+These roles are separate from the broader Orchestrator user roles. A
+person can therefore be an ordinary Orchestrator user while holding a
+Test Management role for one or more TM projects.
+
+### 19.3 Projects
+
+**Projects** lists the TM projects visible to you. Project state is
+part of the permission model: active projects are editable according to
+role, on-hold projects remain visible but restricted, and closed or
+archived projects are read-only. Project deletion is administrative,
+requires the project to be archived, and is protected by an exact-code
+confirmation.
+
+Open a project to use its header and tab bar. Project settings include:
+
+- general metadata and lifecycle state;
+- feature options such as requirements, platforms, inventory,
+  prioritization, issue tracking, and automation linking;
+- keywords, platforms, custom fields, test-environment inventory, and
+  requirement/import defaults;
+- project membership and per-project role assignments.
+
+Feature switches hide or show areas only. They never delete existing
+data. Turning an option back on reveals the previously stored records.
+
+### 19.4 Specification tree and test cases
+
+**Specification** is the test-case repository. It uses a wide two-pane
+layout: the suite tree stays on the left while the selected suite or
+case opens in the detail pane on the right. The tree shows direct and
+subtree case counts and keeps your filter in deep-linkable URLs, so a
+filtered selection can be bookmarked or sent to a colleague.
+
+![Test Management specification tree and detail pane](shots/um29-tm-specification.png)
+
+Typical specification work:
+
+1. Create suites and nest them to model the product structure.
+2. Create cases at the root or in a suite. A case has an identifier,
+   title, summary, preconditions, steps, expected results, priority,
+   owner, keywords, custom fields, and attachments where enabled.
+3. Use the filter field to reduce the tree by text or supported search
+   criteria. Counts remain visible while filtering.
+4. Select a case or suite to inspect and edit it in the detail pane.
+5. Use bulk selection for importance, status, execution-type, owner,
+   keyword, move, or delete operations offered by your role. Every bulk
+   operation confirms the affected count before it is applied.
+
+Case content fields use Markdown with a safe server-rendered preview.
+Raw HTML is escaped rather than executed. Attachment panels provide a
+copyable image reference that the Markdown renderer resolves through
+the permission-checked attachment download route.
+
+Test cases are versioned. Editing an approved or otherwise frozen case
+creates a new immutable version instead of rewriting history. Review
+transitions and the actors allowed for them are configurable within the
+fixed role model. Obsolete cases stay in history but cannot be added to
+new plans.
+
+### 19.5 Requirements and coverage
+
+When requirements are enabled for a project, **Requirements** uses the
+same two-pane tree/detail composition as the specification area.
+Requirement specifications contain groups and requirements. A group can
+contain further groups, while requirements carry status, importance,
+text, attachments, and typed relations to other requirements.
+
+Coverage links connect requirements to test cases and store the
+requirement revision that was linked. Later edits therefore do not
+silently change what an old coverage statement meant. Coverage views
+show covered and uncovered requirements and can generate or suggest
+cases where the project workflow allows it. Requirements are versioned
+under the same immutable-history rules as cases.
+
+Requirement CSV import/export is available for interchange. Import
+reports the exact rows and conflicts instead of silently dropping data.
+
+### 19.6 Plans, builds, milestones, and assignment
+
+A **test plan** selects the cases to execute for a testing round. Plan
+entries can be added individually, by suite, or from filtered search
+results. Entries keep their ordering, assignment, urgency and optional
+pinned case version. Completed and archived plans are read-only.
+
+Plans contain **builds**. A build represents the product iteration being
+tested. New executions normally belong to the current build; empty-shell
+builds can be copied forward when a plan is reused.
+
+**Milestones** attach dated completion goals to a plan. Depending on
+the project's prioritization option, a milestone can have one overall
+goal or separate goals per priority class. The plan page computes
+Reached, On track, At risk, and Missed states from the selected build's
+effective results and displays the counts behind the state.
+
+Assignment is explicit. A tester can be assigned individual entries or
+bulk-selected ranges. The **My assignments**/home widgets surface open,
+completed and overdue work without exposing projects the user cannot
+see.
+
+### 19.7 Manual execution
+
+The execution screen is a two-pane workspace: cases and filters on the
+left, the selected run on the right. Header counters show the effective
+latest-result distribution using both colour and text. Filters include
+identifier, assignee (including unassigned), keyword, priority,
+platform, and inventory item. Filter state is preserved in the URL.
+
+![Manual execution workspace](shots/um29-tm-execution.png)
+
+For the selected case you can:
+
+- mark the overall result as passed, failed, blocked, skipped, or not
+  run according to the workflow;
+- record per-step results, actual results and notes;
+- attach evidence files and inspect previous evidence;
+- open the immutable execution history;
+- create or link an issue for failed or blocked results when a tracker
+  connection is configured;
+- continue to the next not-run case after saving.
+
+The run panel is keyboard-operable. Outside editable fields, use the
+arrow keys to move through the tree, `p`, `f`, `b`, and `s` for common
+result states, `n` for next-not-run, and `?` for the in-page help. Notes
+are kept as a local draft until the server confirms the save.
+
+Execution records are immutable. Correcting a result creates a new
+record or an explicit audited correction rather than erasing the first
+observation. Latest-effective-result logic combines manual and linked
+automation evidence according to the project precedence setting.
+Resolving an `UNKNOWN` automated outcome corrects the record only; it
+never stops or alters the external automation process.
+
+### 19.8 Attachments and evidence
+
+Attachments are supported on suites, cases, individual steps,
+requirements, plans, builds, executions, and execution steps. Uploads
+are checked by content type and size, not by file extension alone.
+Executable and active browser content is blocked even when its
+extension looks benign.
+
+Downloads always pass the same project and object permissions as the
+page that showed the attachment. Deleting object bytes is separate from
+deleting metadata: evidence needed by execution history can be retained
+after the owning object is deleted. Administrator-configured retention
+can prune old execution evidence bytes while keeping metadata rows that
+say the bytes were removed by policy.
+
+### 19.9 Reports, charts, and documents
+
+The **Reports** area provides fixed and configurable reports over cases,
+requirements, coverage, plans, executions, testers, platforms, keywords,
+and issue links. Report output follows the viewer's project scope and
+role; sharing a report cannot widen access.
+
+Chart pages use the same permission-scoped data as the tables. Where a
+chart is unavailable, the table remains authoritative. Exports include
+CSV and document-oriented formats according to the installation. CSV is
+the machine-readable interchange format; document formats carry the
+configured company, copyright and confidentiality markings. Text cells
+that begin with spreadsheet-formula control characters are escaped in
+CSV output.
+
+Printable execution and report pages are optimized for browser printing.
+Generated document retention is controlled by the administrator; a
+download can remain available after generation only when that retention
+option is enabled.
+
+### 19.10 Copying test-management content
+
+Copy wizards are available for suites/cases, requirement structures, and
+plans. A wizard follows the same six steps: choose source, choose target,
+select content, choose dependency/conflict options, inspect the dry-run
+preview, then confirm. No copy happens before the final confirmation.
+
+The preview lists creates, skips, conflicts, warnings, and dependency
+matches. Cross-project copies map keywords, platforms, custom fields,
+users, and statuses explicitly instead of assuming identical names mean
+identical configuration. Origin references are stored on copied objects
+so provenance remains visible.
+
+Case-copy options include whether attachments, requirement coverage,
+and **automation links** are copied. Automation links are copied only
+when the target project is linked to the same Orchestrator automation
+project; otherwise they are dropped with a warning rather than pointing
+at automation evidence that is not valid for the target project.
+
+Plan copies support content modes ranging from an empty shell to the
+selected entries and builds. Milestones can be copied with or without a
+date shift. Large operations run as visible background jobs when they
+exceed the configured threshold; the copy history shows progress,
+completion, cancellation, and the resulting report. Both immediate and
+background copies use the same atomic transaction rules.
+
+### 19.11 Linking automation results
+
+A TM project can be linked to an Orchestrator automation project. The
+link configuration maps automation inventory items to manual cases and
+selects the result-precedence rule. Imported or pushed automation
+results then appear as automated evidence beside manual executions.
+
+The link is directional evidence, not a merge of the two object models.
+Manual cases remain editable in Test Management and automation items
+remain owned by Orchestrator. If the automation project or item is
+unavailable, existing records remain readable and warnings identify the
+broken mapping.
+
+### 19.12 Search, saved filters, CSV, and REST API
+
+Case search combines identifier, exact current version, content text,
+keywords, requirement, status, importance, execution type, owner,
+custom-field values, and origin provenance. Independent criteria are
+combined conjunctively. Saved filters can be personal or shared in the
+project; loading a shared filter re-evaluates your current permissions.
+
+CSV import/export is available for case and requirement interchange.
+Exports preserve portable Markdown source rather than rendered HTML so
+the files can move between installations.
+
+When the administrator enables the REST API, users with the appropriate
+permission can create personal API tokens. Tokens use the documented
+`tmapi_` bearer format, expire by default after the configured lifetime,
+and are rate limited per token. Write endpoints enforce the same role,
+project-state, and plan-state rules as the browser interface. Endpoint
+shapes and error payloads are documented in
+`docs/tm/TestManagement_REST_API.md`; keep the raw token secret because
+only its hash is stored.
+
+### 19.13 Accessibility, themes, and browser support
+
+Test Management pages are server-rendered and follow the shared design
+system. They support light and dark themes, visible focus states,
+text-plus-colour status encoding, semantic progress bars, keyboard
+operation for tree navigation and the execution run panel, and deep
+links that preserve selection and filters. Dialogs trap focus while open
+and return focus when closed.
+
+The interface uses no client-side SPA framework and does not require a
+browser extension. Very large trees are rendered server-side and remain
+usable with browser find-in-page and keyboard navigation.
 
 ---
 

@@ -1,0 +1,755 @@
+{
+  "captured_at": "2026-12-16T11:03:37Z",
+  "base": "disposable local Flask instance",
+  "provenance": {
+    "head": "eb45fb9f70229939707c53eeee5a59a30c98cddd",
+    "dirty": true
+  },
+  "viewport": "1366x850",
+  "roles": [
+    "admin",
+    "test_manager",
+    "test_designer",
+    "tester",
+    "viewer"
+  ],
+  "themes": [
+    "light",
+    "dark"
+  ],
+  "screens": [
+    "home",
+    "projects",
+    "project-overview",
+    "specification",
+    "requirements",
+    "plan-detail",
+    "execution",
+    "reports"
+  ],
+  "expected_frames": 80,
+  "frame_count": 80,
+  "frames": [
+    {
+      "file": "tm-admin-light-home.png",
+      "role": "admin",
+      "theme": "light",
+      "screen": "home",
+      "url": "/tm/home",
+      "status": 200,
+      "sha256": "252e4f39f8209167c00602e266f3a84e3033ab6c21837d18ac1812073ca7f4b4"
+    },
+    {
+      "file": "tm-admin-light-projects.png",
+      "role": "admin",
+      "theme": "light",
+      "screen": "projects",
+      "url": "/tm/projects",
+      "status": 200,
+      "sha256": "0da90698e9496e85f9af6e51ea0a6bf04bb2b59e15ce2318228a2a9b44113bcf"
+    },
+    {
+      "file": "tm-admin-light-project-overview.png",
+      "role": "admin",
+      "theme": "light",
+      "screen": "project-overview",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932",
+      "status": 200,
+      "sha256": "2a8ea48ada93b0d9fa3cf1799ea32941d7e940ea579b098ca6bc42c1a4db6689"
+    },
+    {
+      "file": "tm-admin-light-specification.png",
+      "role": "admin",
+      "theme": "light",
+      "screen": "specification",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/spec",
+      "status": 200,
+      "sha256": "b8158bfbc57b69e4cdd4ff85cc4bdf8e576db5151d8c527ea1c00427e393d274"
+    },
+    {
+      "file": "tm-admin-light-requirements.png",
+      "role": "admin",
+      "theme": "light",
+      "screen": "requirements",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/requirements",
+      "status": 200,
+      "sha256": "f5a184a41888f3c53abe49befd42dda45448e2d4db4dad301e5590fc9b418962"
+    },
+    {
+      "file": "tm-admin-light-plan-detail.png",
+      "role": "admin",
+      "theme": "light",
+      "screen": "plan-detail",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61",
+      "status": 200,
+      "sha256": "5c23d6d89598154a76e43fadac0b0f905a4ea3d224da9b772638e11e01e10cd0"
+    },
+    {
+      "file": "tm-admin-light-execution.png",
+      "role": "admin",
+      "theme": "light",
+      "screen": "execution",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61/execute",
+      "status": 200,
+      "sha256": "d6d768e77e64104e4acf54bc1c1428c572b834b7b19d7587d14f6896b410aaa2"
+    },
+    {
+      "file": "tm-admin-light-reports.png",
+      "role": "admin",
+      "theme": "light",
+      "screen": "reports",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/reports",
+      "status": 200,
+      "sha256": "9c1a0179c7073dd08e4d77e1c6fa830e644db9b19fb318c61ffd99b7a9c2bdf7"
+    },
+    {
+      "file": "tm-admin-dark-home.png",
+      "role": "admin",
+      "theme": "dark",
+      "screen": "home",
+      "url": "/tm/home",
+      "status": 200,
+      "sha256": "26ed301ce11cedbcf2e96bcab18a17138b80aa50dcaafa2a08eb2336f5f2cafe"
+    },
+    {
+      "file": "tm-admin-dark-projects.png",
+      "role": "admin",
+      "theme": "dark",
+      "screen": "projects",
+      "url": "/tm/projects",
+      "status": 200,
+      "sha256": "b67a438a74cf75161f5e4cc2b417a17ea3c19ed1f38bb123bb57feb8fd529806"
+    },
+    {
+      "file": "tm-admin-dark-project-overview.png",
+      "role": "admin",
+      "theme": "dark",
+      "screen": "project-overview",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932",
+      "status": 200,
+      "sha256": "fce820597777590d61165f35afd49cea3764173385eeb81cc2abf70201c7dcd3"
+    },
+    {
+      "file": "tm-admin-dark-specification.png",
+      "role": "admin",
+      "theme": "dark",
+      "screen": "specification",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/spec",
+      "status": 200,
+      "sha256": "72508e3f2c216149a888308fde34db09bfdd73f61b7c70d418059e8997e2c774"
+    },
+    {
+      "file": "tm-admin-dark-requirements.png",
+      "role": "admin",
+      "theme": "dark",
+      "screen": "requirements",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/requirements",
+      "status": 200,
+      "sha256": "5fd50fc176f4b5a1db06e9d6227a7117d9690948f1c46a84b70d718c581dfefb"
+    },
+    {
+      "file": "tm-admin-dark-plan-detail.png",
+      "role": "admin",
+      "theme": "dark",
+      "screen": "plan-detail",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61",
+      "status": 200,
+      "sha256": "1b12c4c41989ccb54faf821551d8cc61561bc061d5967580aaf979d8c4740a8d"
+    },
+    {
+      "file": "tm-admin-dark-execution.png",
+      "role": "admin",
+      "theme": "dark",
+      "screen": "execution",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61/execute",
+      "status": 200,
+      "sha256": "6de80f9ac0e7234fd7b33d48908ea79af04cc8e1cdee668bf5757eaac9bc2ca6"
+    },
+    {
+      "file": "tm-admin-dark-reports.png",
+      "role": "admin",
+      "theme": "dark",
+      "screen": "reports",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/reports",
+      "status": 200,
+      "sha256": "2cdf60381245ab4a30a9d509cbf708c272eda9fb0e005d0774814b41db96ddb4"
+    },
+    {
+      "file": "tm-test_manager-light-home.png",
+      "role": "test_manager",
+      "theme": "light",
+      "screen": "home",
+      "url": "/tm/home",
+      "status": 200,
+      "sha256": "6a32f8d5d930b6b93791172226adaf8d88a46082437824b8aee9caab1dab4369"
+    },
+    {
+      "file": "tm-test_manager-light-projects.png",
+      "role": "test_manager",
+      "theme": "light",
+      "screen": "projects",
+      "url": "/tm/projects",
+      "status": 200,
+      "sha256": "1f1023899766238512a76b0292644040b6e1f4e2f8f222bb87308caaef016455"
+    },
+    {
+      "file": "tm-test_manager-light-project-overview.png",
+      "role": "test_manager",
+      "theme": "light",
+      "screen": "project-overview",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932",
+      "status": 200,
+      "sha256": "c220613eaf4236fa1194b0e2549bc57af9169276294081299bf05a6496fab14c"
+    },
+    {
+      "file": "tm-test_manager-light-specification.png",
+      "role": "test_manager",
+      "theme": "light",
+      "screen": "specification",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/spec",
+      "status": 200,
+      "sha256": "ea78c8175376211aac73f2078b01f95085a0fcd04d9dd2bf7b4cfd537953c481"
+    },
+    {
+      "file": "tm-test_manager-light-requirements.png",
+      "role": "test_manager",
+      "theme": "light",
+      "screen": "requirements",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/requirements",
+      "status": 200,
+      "sha256": "538da7a3da5b5d295611a4068219b08e9b504ed51a7444181f0076aa28f37ef6"
+    },
+    {
+      "file": "tm-test_manager-light-plan-detail.png",
+      "role": "test_manager",
+      "theme": "light",
+      "screen": "plan-detail",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61",
+      "status": 200,
+      "sha256": "2932bac4e04bd19fdb6aacec327d5406446811c592d024b9ed7bce96442fefe0"
+    },
+    {
+      "file": "tm-test_manager-light-execution.png",
+      "role": "test_manager",
+      "theme": "light",
+      "screen": "execution",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61/execute",
+      "status": 200,
+      "sha256": "1371555fc9052a46d7b21f0da66471c1e692eb421b68dd07208d5fd5f727d059"
+    },
+    {
+      "file": "tm-test_manager-light-reports.png",
+      "role": "test_manager",
+      "theme": "light",
+      "screen": "reports",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/reports",
+      "status": 200,
+      "sha256": "ac46e0201d7b25c053029283e7027a969aeda7857d1bc168b22bad2a16ff34ca"
+    },
+    {
+      "file": "tm-test_manager-dark-home.png",
+      "role": "test_manager",
+      "theme": "dark",
+      "screen": "home",
+      "url": "/tm/home",
+      "status": 200,
+      "sha256": "cdd219c5846e4454383b77e5ffdab82ca8ed38bbe23a3629cc8af4a8635f1dfc"
+    },
+    {
+      "file": "tm-test_manager-dark-projects.png",
+      "role": "test_manager",
+      "theme": "dark",
+      "screen": "projects",
+      "url": "/tm/projects",
+      "status": 200,
+      "sha256": "754f773c589df5ae225ffd67f127b0ab55c8cb1cc615ac3d434ea32b0af8fa04"
+    },
+    {
+      "file": "tm-test_manager-dark-project-overview.png",
+      "role": "test_manager",
+      "theme": "dark",
+      "screen": "project-overview",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932",
+      "status": 200,
+      "sha256": "dffda8b1009b72e9b05af33d95971a6a0767b279dce28dfc09d0c95e19a77277"
+    },
+    {
+      "file": "tm-test_manager-dark-specification.png",
+      "role": "test_manager",
+      "theme": "dark",
+      "screen": "specification",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/spec",
+      "status": 200,
+      "sha256": "09a5a5644cb82b3fe566cc8919da812834cec73e5aa07462eb133e028041fbab"
+    },
+    {
+      "file": "tm-test_manager-dark-requirements.png",
+      "role": "test_manager",
+      "theme": "dark",
+      "screen": "requirements",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/requirements",
+      "status": 200,
+      "sha256": "1a9f4e4c4d6372d77998e36648016f048ff2c3a2df591433c17a2bc02302d952"
+    },
+    {
+      "file": "tm-test_manager-dark-plan-detail.png",
+      "role": "test_manager",
+      "theme": "dark",
+      "screen": "plan-detail",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61",
+      "status": 200,
+      "sha256": "597787ed971170479f2203478fabddac79e7129b8e3543d3e6dc795af3bb2c50"
+    },
+    {
+      "file": "tm-test_manager-dark-execution.png",
+      "role": "test_manager",
+      "theme": "dark",
+      "screen": "execution",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61/execute",
+      "status": 200,
+      "sha256": "3357d7bdc486a4076e88bc4a85ae2b04dcb2b28f76d359b433bfc79167571024"
+    },
+    {
+      "file": "tm-test_manager-dark-reports.png",
+      "role": "test_manager",
+      "theme": "dark",
+      "screen": "reports",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/reports",
+      "status": 200,
+      "sha256": "af6b2385913ce2ff0ef40688a19ba4c917d03b800b7440789f98489c06bb1987"
+    },
+    {
+      "file": "tm-test_designer-light-home.png",
+      "role": "test_designer",
+      "theme": "light",
+      "screen": "home",
+      "url": "/tm/home",
+      "status": 200,
+      "sha256": "7e543927099fb90101c716100152fcabff8aa85abb144f38a3ff1264cfacf746"
+    },
+    {
+      "file": "tm-test_designer-light-projects.png",
+      "role": "test_designer",
+      "theme": "light",
+      "screen": "projects",
+      "url": "/tm/projects",
+      "status": 200,
+      "sha256": "4a63d9b87d0373b90df74a6295330abd53ac3a6050bf7e4c1e4d930a8d4179cc"
+    },
+    {
+      "file": "tm-test_designer-light-project-overview.png",
+      "role": "test_designer",
+      "theme": "light",
+      "screen": "project-overview",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932",
+      "status": 200,
+      "sha256": "63540f9508528ea16cb58e3ef67f786a50249c64581e0739d07165bafb5fa831"
+    },
+    {
+      "file": "tm-test_designer-light-specification.png",
+      "role": "test_designer",
+      "theme": "light",
+      "screen": "specification",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/spec",
+      "status": 200,
+      "sha256": "7e3c2497ea1f5d6eea15b79b2a414d72c46cbd883f279d23e795e29bb5bacd35"
+    },
+    {
+      "file": "tm-test_designer-light-requirements.png",
+      "role": "test_designer",
+      "theme": "light",
+      "screen": "requirements",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/requirements",
+      "status": 200,
+      "sha256": "718b8fd111902f5407568645b55822ad1e57412d22bb9e8c22bd205022bc8738"
+    },
+    {
+      "file": "tm-test_designer-light-plan-detail.png",
+      "role": "test_designer",
+      "theme": "light",
+      "screen": "plan-detail",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61",
+      "status": 200,
+      "sha256": "8fa8a604d66d7c8f585ca46e198fe9afc0533b31638b3ab2d26458b7e6282a39"
+    },
+    {
+      "file": "tm-test_designer-light-execution.png",
+      "role": "test_designer",
+      "theme": "light",
+      "screen": "execution",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61/execute",
+      "status": 200,
+      "sha256": "02e0b6f30542370c4b48d681c4c462d532804e6bc6618190a35c6179afca91a2"
+    },
+    {
+      "file": "tm-test_designer-light-reports.png",
+      "role": "test_designer",
+      "theme": "light",
+      "screen": "reports",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/reports",
+      "status": 200,
+      "sha256": "12c687e26405e87471bb5c84665697783b10b303a8824e2ffd08d14ca19b5f83"
+    },
+    {
+      "file": "tm-test_designer-dark-home.png",
+      "role": "test_designer",
+      "theme": "dark",
+      "screen": "home",
+      "url": "/tm/home",
+      "status": 200,
+      "sha256": "78e17b28d2dfcc04e076ac52ab8474e6da2c1644791c8e01f616479c24bcdc66"
+    },
+    {
+      "file": "tm-test_designer-dark-projects.png",
+      "role": "test_designer",
+      "theme": "dark",
+      "screen": "projects",
+      "url": "/tm/projects",
+      "status": 200,
+      "sha256": "d6b0fce4a4ecae99546ebff318e872d9aed77392968f83b159f4b3cf38e5da7a"
+    },
+    {
+      "file": "tm-test_designer-dark-project-overview.png",
+      "role": "test_designer",
+      "theme": "dark",
+      "screen": "project-overview",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932",
+      "status": 200,
+      "sha256": "365856f2166c82c541b8593bc8cb27af557465e5dc450fdce2829cb29c4c47d9"
+    },
+    {
+      "file": "tm-test_designer-dark-specification.png",
+      "role": "test_designer",
+      "theme": "dark",
+      "screen": "specification",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/spec",
+      "status": 200,
+      "sha256": "50348ef9994ef4dc3231d04016b0f009b92b9d1f63d52ae4c14ead0dbd5d077f"
+    },
+    {
+      "file": "tm-test_designer-dark-requirements.png",
+      "role": "test_designer",
+      "theme": "dark",
+      "screen": "requirements",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/requirements",
+      "status": 200,
+      "sha256": "36539f640c6752ec87ddb65b099497464ea4612382b5f8dac181a360a80f8702"
+    },
+    {
+      "file": "tm-test_designer-dark-plan-detail.png",
+      "role": "test_designer",
+      "theme": "dark",
+      "screen": "plan-detail",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61",
+      "status": 200,
+      "sha256": "a510314a49e0dba332ec018cc3b8967575e262d057dfb83854e772821c708ab1"
+    },
+    {
+      "file": "tm-test_designer-dark-execution.png",
+      "role": "test_designer",
+      "theme": "dark",
+      "screen": "execution",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61/execute",
+      "status": 200,
+      "sha256": "26f4689703391b0ba73bbd01c99869c4357960e9585376b0d2b6d875d5c4f823"
+    },
+    {
+      "file": "tm-test_designer-dark-reports.png",
+      "role": "test_designer",
+      "theme": "dark",
+      "screen": "reports",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/reports",
+      "status": 200,
+      "sha256": "c2ce4b562383bdd74058d421364b5559bce8947317abf746c439d9b6677dec20"
+    },
+    {
+      "file": "tm-tester-light-home.png",
+      "role": "tester",
+      "theme": "light",
+      "screen": "home",
+      "url": "/tm/home",
+      "status": 200,
+      "sha256": "9401aebf67ebc9449e205f307f6a2c818abe11d19976cb4d1ae81299d10a9d54"
+    },
+    {
+      "file": "tm-tester-light-projects.png",
+      "role": "tester",
+      "theme": "light",
+      "screen": "projects",
+      "url": "/tm/projects",
+      "status": 200,
+      "sha256": "c6dfb756f77383335f2c2e69e90632a6de58461bcf7c37124876054fdfbc3d21"
+    },
+    {
+      "file": "tm-tester-light-project-overview.png",
+      "role": "tester",
+      "theme": "light",
+      "screen": "project-overview",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932",
+      "status": 200,
+      "sha256": "a064cbceaff202e332c8fee885e72d5b3a2434b12d876420a65f89c04c12b1f1"
+    },
+    {
+      "file": "tm-tester-light-specification.png",
+      "role": "tester",
+      "theme": "light",
+      "screen": "specification",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/spec",
+      "status": 200,
+      "sha256": "af4565a6e02aabfa7fc9887a3e66e2fe62511eac957344c37e0488371ba7f767"
+    },
+    {
+      "file": "tm-tester-light-requirements.png",
+      "role": "tester",
+      "theme": "light",
+      "screen": "requirements",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/requirements",
+      "status": 200,
+      "sha256": "aa6fa74ba035af81cd0261f413cddf2cdfbf86b1031578ff6dffec654a8abc8f"
+    },
+    {
+      "file": "tm-tester-light-plan-detail.png",
+      "role": "tester",
+      "theme": "light",
+      "screen": "plan-detail",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61",
+      "status": 200,
+      "sha256": "d4c9bc3d4508d210ab093ed49349d167941929943eb08050933859273f04ff9c"
+    },
+    {
+      "file": "tm-tester-light-execution.png",
+      "role": "tester",
+      "theme": "light",
+      "screen": "execution",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61/execute",
+      "status": 200,
+      "sha256": "b3e6c70ca3a5e7c06cbf089b271e58a28ba8f4de17832b6830aefd1bd997756d"
+    },
+    {
+      "file": "tm-tester-light-reports.png",
+      "role": "tester",
+      "theme": "light",
+      "screen": "reports",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/reports",
+      "status": 200,
+      "sha256": "2856e61a4f09d45671da9ef0bc82f205194641a86b727e9dc429b901db5ede64"
+    },
+    {
+      "file": "tm-tester-dark-home.png",
+      "role": "tester",
+      "theme": "dark",
+      "screen": "home",
+      "url": "/tm/home",
+      "status": 200,
+      "sha256": "84072eff594b4b9fbc31d54b56c7d8b5947901050e1313c77d1ad80acd828f43"
+    },
+    {
+      "file": "tm-tester-dark-projects.png",
+      "role": "tester",
+      "theme": "dark",
+      "screen": "projects",
+      "url": "/tm/projects",
+      "status": 200,
+      "sha256": "3027d7b11972fbc0bf4e47d35cdd177500171f537719d46591ba4012f8da1e9e"
+    },
+    {
+      "file": "tm-tester-dark-project-overview.png",
+      "role": "tester",
+      "theme": "dark",
+      "screen": "project-overview",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932",
+      "status": 200,
+      "sha256": "4035698a8882aac8fa7bf33c80dbf1d9efb80af8514d292d24974f6c8ee0726d"
+    },
+    {
+      "file": "tm-tester-dark-specification.png",
+      "role": "tester",
+      "theme": "dark",
+      "screen": "specification",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/spec",
+      "status": 200,
+      "sha256": "c5c69e0c3db16adf4d1ede7f921115f0886c0cd53756e0a3b3563394a8f8678c"
+    },
+    {
+      "file": "tm-tester-dark-requirements.png",
+      "role": "tester",
+      "theme": "dark",
+      "screen": "requirements",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/requirements",
+      "status": 200,
+      "sha256": "5d139d8c99fc61d6e8b9c682de87547f1578b89cc1a888eb4fb5072ee3f43923"
+    },
+    {
+      "file": "tm-tester-dark-plan-detail.png",
+      "role": "tester",
+      "theme": "dark",
+      "screen": "plan-detail",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61",
+      "status": 200,
+      "sha256": "e865ef485c01bbc4cfe05978c8eb2f3429a591ba33ef26ea05b8d76175ba176b"
+    },
+    {
+      "file": "tm-tester-dark-execution.png",
+      "role": "tester",
+      "theme": "dark",
+      "screen": "execution",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61/execute",
+      "status": 200,
+      "sha256": "2b510cc8848756a8cdfc95dd51148a145a31ee5b1439aa1261dbb9ed86f7826f"
+    },
+    {
+      "file": "tm-tester-dark-reports.png",
+      "role": "tester",
+      "theme": "dark",
+      "screen": "reports",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/reports",
+      "status": 200,
+      "sha256": "8be300cde4c4d78e274ba291c4b3a2f1a0e5bc58b57f916a87fc9ab71afa093c"
+    },
+    {
+      "file": "tm-viewer-light-home.png",
+      "role": "viewer",
+      "theme": "light",
+      "screen": "home",
+      "url": "/tm/home",
+      "status": 200,
+      "sha256": "d75a7d705734dde859e2d159cb5ceedc949306b6426a94bb5e46fbeb2ea10e95"
+    },
+    {
+      "file": "tm-viewer-light-projects.png",
+      "role": "viewer",
+      "theme": "light",
+      "screen": "projects",
+      "url": "/tm/projects",
+      "status": 200,
+      "sha256": "042da1402614ba9a66a08b7276bcc0a2676694f5c0d47578f574827f9bc6a70a"
+    },
+    {
+      "file": "tm-viewer-light-project-overview.png",
+      "role": "viewer",
+      "theme": "light",
+      "screen": "project-overview",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932",
+      "status": 200,
+      "sha256": "2fde2c01128c6369b678428f9683b1bf3e7c538e0458a88b01525c64bf1a6538"
+    },
+    {
+      "file": "tm-viewer-light-specification.png",
+      "role": "viewer",
+      "theme": "light",
+      "screen": "specification",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/spec",
+      "status": 200,
+      "sha256": "f25745468218e0f62b51dcce2bb5fdf4d353c07e4ccb2726c64c4a2b19e4ac6c"
+    },
+    {
+      "file": "tm-viewer-light-requirements.png",
+      "role": "viewer",
+      "theme": "light",
+      "screen": "requirements",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/requirements",
+      "status": 200,
+      "sha256": "9f592f847bac25cc580694aabf9f439157052cae442656da0c5bedf0e61f31b6"
+    },
+    {
+      "file": "tm-viewer-light-plan-detail.png",
+      "role": "viewer",
+      "theme": "light",
+      "screen": "plan-detail",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61",
+      "status": 200,
+      "sha256": "ea77b152883fd8e1e40679826c558b4332e27e359627bb11a2b79a4e9c875315"
+    },
+    {
+      "file": "tm-viewer-light-execution.png",
+      "role": "viewer",
+      "theme": "light",
+      "screen": "execution",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61/execute",
+      "status": 200,
+      "sha256": "39ed779499e0a7694b6b8c13e22e78fa68299c11b3719b057af47fc0825a62d2"
+    },
+    {
+      "file": "tm-viewer-light-reports.png",
+      "role": "viewer",
+      "theme": "light",
+      "screen": "reports",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/reports",
+      "status": 200,
+      "sha256": "71554edb17a939348da6c01039d43f3afaf905694906bbaccdc3a53f5015757a"
+    },
+    {
+      "file": "tm-viewer-dark-home.png",
+      "role": "viewer",
+      "theme": "dark",
+      "screen": "home",
+      "url": "/tm/home",
+      "status": 200,
+      "sha256": "2ec7e97652cf71a9350cb4b21b52e0bec6e64c136d8dec31b51eee74726400d3"
+    },
+    {
+      "file": "tm-viewer-dark-projects.png",
+      "role": "viewer",
+      "theme": "dark",
+      "screen": "projects",
+      "url": "/tm/projects",
+      "status": 200,
+      "sha256": "4a24f76271d4e72cce00bce816004f36691029f11b92c99df767fc31bba78d5f"
+    },
+    {
+      "file": "tm-viewer-dark-project-overview.png",
+      "role": "viewer",
+      "theme": "dark",
+      "screen": "project-overview",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932",
+      "status": 200,
+      "sha256": "a74a25abc63e0860286fb741b48a5c7edd5080984a0bd6c65452772f2e0592bd"
+    },
+    {
+      "file": "tm-viewer-dark-specification.png",
+      "role": "viewer",
+      "theme": "dark",
+      "screen": "specification",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/spec",
+      "status": 200,
+      "sha256": "37b59e16001405a50cb52471b649b16c0b5a8cd5e255742bcfb1c3621408f884"
+    },
+    {
+      "file": "tm-viewer-dark-requirements.png",
+      "role": "viewer",
+      "theme": "dark",
+      "screen": "requirements",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/requirements",
+      "status": 200,
+      "sha256": "a53b7888fd5d111e83d7a332166aa5a24b8691ba047df7bf725fdc7bb69c724e"
+    },
+    {
+      "file": "tm-viewer-dark-plan-detail.png",
+      "role": "viewer",
+      "theme": "dark",
+      "screen": "plan-detail",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61",
+      "status": 200,
+      "sha256": "e00c452933ac1278cf11261104b94c0bd491a635a1a69bdda23993bab3dd28ac"
+    },
+    {
+      "file": "tm-viewer-dark-execution.png",
+      "role": "viewer",
+      "theme": "dark",
+      "screen": "execution",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/plans/4d420222926547da956aaa465f0c3c61/execute",
+      "status": 200,
+      "sha256": "29ad0deb7494d3973bb75d007d52361cd7425cbdb67b475889e5f444c07fcb4f"
+    },
+    {
+      "file": "tm-viewer-dark-reports.png",
+      "role": "viewer",
+      "theme": "dark",
+      "screen": "reports",
+      "url": "/tm/projects/b1aabbdc4c5f47eeb33c717de63d6932/reports",
+      "status": 200,
+      "sha256": "aa45c1b430d6cd99ee602214c1ca61e3a80c58096bcbac313ac66e85469d7a9c"
+    }
+  ],
+  "failures": []
+}

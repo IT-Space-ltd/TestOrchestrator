@@ -183,6 +183,11 @@
           <option value="0"{% if form_options.get('match_links_by_title') == '0' %} selected{% endif %}>drop outside links and report — default</option>
           <option value="1"{% if form_options.get('match_links_by_title') == '1' %} selected{% endif %}>match by exact title in target</option>
         </select></div>
+      <div class="field"><label for="copy_automation_links">Automation links on copied cases</label>
+        <select id="copy_automation_links" name="copy_automation_links">
+          <option value="0"{% if form_options.get('copy_automation_links') == '0' %} selected{% endif %}>drop and report — default</option>
+          <option value="1"{% if form_options.get('copy_automation_links') == '1' %} selected{% endif %}>copy when both projects share the same Orchestrator project</option>
+        </select></div>
     </div>
     <div class="form-actions"><button type="submit" class="button primary">Run mandatory preview</button></div>
   </form>

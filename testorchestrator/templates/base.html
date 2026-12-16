@@ -21,9 +21,6 @@
        href="{{ url_for('main.dashboard') }}"
        {% if current_workspace != 'tm' %}aria-current="true"{% endif %}>Test Orchestrator</a>
   </div>
-  {% if current_workspace == 'tm' %}
-  <span class="workspace-identity">Test Management workspace</span>
-  {% endif %}
 </div>
 {% endif %}
 <div class="layout{% if workspace_switch_visible %} layout-with-workspace-bar{% endif %}">
@@ -32,22 +29,37 @@
     <a class="sidebar-brand" href="{{ url_for('tm.home') if current_workspace == 'tm' else url_for('main.dashboard') }}">
       <img src="{{ url_for('static', filename='branding/iT-space-logo.png') }}"
            alt="IT-Space Kft. logo" class="brand-logo">
-      <span>TestOrchestrator</span></a>
+      <span class="sidebar-brand-text"><span>TestOrchestrator</span>{% if current_workspace == 'tm' %}<span class="sidebar-brand-subtitle">Test Management</span>{% endif %}</span></a>
     {% if current_workspace == 'tm' %}
     <div class="workspace-badge" aria-label="Current workspace">Test Management</div>
     {% endif %}
     <nav aria-label="Main navigation">
       <ul class="nav-list">
         {% if current_workspace == 'tm' %}
-        <li><a href="{{ url_for('tm.home') }}">Home</a></li>
-        <li><a href="{{ url_for('tm.projects') }}">Projects</a></li>
-        <li><a href="{{ url_for('tm.search') }}">Search</a></li>
-        <li><a href="{{ url_for('tm.my_executions') }}">My executions</a></li>
+        <li><a class="{% if request.endpoint == 'tm.home' %}active{% endif %}" href="{{ url_for('tm.home') }}"{% if request.endpoint == 'tm.home' %} aria-current="page"{% endif %}>Home</a></li>
+        <li><a class="{% if request.endpoint == 'tm.projects' %}active{% endif %}" href="{{ url_for('tm.projects') }}"{% if request.endpoint == 'tm.projects' %} aria-current="page"{% endif %}>Projects</a></li>
+        <li><a class="{% if request.endpoint == 'tm.search' %}active{% endif %}" href="{{ url_for('tm.search') }}"{% if request.endpoint == 'tm.search' %} aria-current="page"{% endif %}>Search</a></li>
+        <li><a class="{% if request.endpoint == 'tm.my_executions' %}active{% endif %}" href="{{ url_for('tm.my_executions') }}"{% if request.endpoint == 'tm.my_executions' %} aria-current="page"{% endif %}>My executions</a></li>
+        {% if tm_project_nav is defined and tm_project_nav %}
+        <li>
+          <details class="nav-sub nav-current-project" open>
+            <summary>Current project</summary>
+            <ul class="nav-sub-list">
+              {% for tab in tm_project_nav.tabs %}
+              <li><a class="{% if tab.active %}active{% endif %}" href="{{ tab.url }}"{% if tab.active %} aria-current="page"{% endif %}>{{ tab.label }}</a></li>
+              {% endfor %}
+            </ul>
+          </details>
+        </li>
+        {% endif %}
         {% elif module_states.to %}
-        <li><a href="{{ url_for('main.dashboard') }}">Dashboard</a></li>
-        <li><a href="{{ url_for('portal.projects') }}">Projects</a></li>
-        <li><a href="{{ url_for('portal.executions') }}">Executions</a></li>
-        <li><a href="{{ url_for('portal.reports') }}">Reports</a></li>
+        {% set to_projects_active = request.path == url_for('portal.projects') or request.path.startswith(url_for('portal.projects') + '/') %}
+        {% set to_executions_active = request.path == url_for('portal.executions') or request.path.startswith(url_for('portal.executions') + '/') %}
+        {% set to_reports_active = request.path == url_for('portal.reports') or request.path.startswith(url_for('portal.reports') + '/') %}
+        <li><a class="{% if request.endpoint == 'main.dashboard' %}active{% endif %}" href="{{ url_for('main.dashboard') }}"{% if request.endpoint == 'main.dashboard' %} aria-current="page"{% endif %}>Dashboard</a></li>
+        <li><a class="{% if to_projects_active %}active{% endif %}" href="{{ url_for('portal.projects') }}"{% if to_projects_active %} aria-current="page"{% endif %}>Projects</a></li>
+        <li><a class="{% if to_executions_active %}active{% endif %}" href="{{ url_for('portal.executions') }}"{% if to_executions_active %} aria-current="page"{% endif %}>Executions</a></li>
+        <li><a class="{% if to_reports_active %}active{% endif %}" href="{{ url_for('portal.reports') }}"{% if to_reports_active %} aria-current="page"{% endif %}>Reports</a></li>
         {% endif %}
         {% if current_user.is_admin %}
         <li>

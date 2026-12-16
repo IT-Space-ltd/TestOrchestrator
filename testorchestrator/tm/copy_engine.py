@@ -27,6 +27,8 @@ from .storage_svc import (PURPOSE_ATTACHMENT, TMStorageError,
 from .cf_routes import validate_value
 from .copy_models import TMCopyItem, TMCopyRun
 from .copy_progress import clear_copy_progress, write_copy_progress
+from .link_models import (LINK_ACTIVE, LINK_DETACHED, TMLinkEvent,
+                          TMObjectLink, TMProjectLink)
 from .permissions import can
 from .models import (TMCaseKeyword, TMCustomField, TMCustomFieldProject,
                      TMCustomFieldValue, TMKeyword, TMMainStatus,
@@ -70,6 +72,7 @@ class NormalizedCopyOptions:
     name_conflict: str
     invalid_policy: str
     match_links_by_title: bool
+    copy_automation_links: bool
 
     def as_dict(self) -> dict:
         return {
@@ -94,6 +97,7 @@ class NormalizedCopyOptions:
             "name_conflict": self.name_conflict,
             "invalid_policy": self.invalid_policy,
             "match_links_by_title": self.match_links_by_title,
+            "copy_automation_links": self.copy_automation_links,
         }
 
 
@@ -147,6 +151,7 @@ def normalize_options(raw: dict | None, same_project: bool) -> NormalizedCopyOpt
         invalid_policy=choice(
             "invalid_policy", "atomic", ("atomic", "skip_invalid")),
         match_links_by_title=truth("match_links_by_title", False),
+        copy_automation_links=truth("copy_automation_links", False),
     )
 
 
@@ -431,6 +436,78 @@ def _coverage_dependencies(case, target_project, match_by_title: bool) -> list[d
     return deps
 
 
+def _shared_automation_project_link(source_project, target_project):
+    """Return the target project bridge when CPY-47 permits link copying.
+
+    Project links are one-to-one in version 1, so in practice the only
+    currently creatable shared bridge is a copy within the same linked TM
+    project. The predicate is nevertheless written generically: if a future
+    link model permits two TM projects to share one Orchestrator project,
+    copies between them follow the same rule without weakening LNK-14.
+    """
+    if not source_project.opt_automation or not target_project.opt_automation:
+        return None, "automation support is disabled in the source or target project"
+    from ..modules import both_enabled
+    if not both_enabled():
+        return None, "automation links are unavailable while either module is off"
+    source_link = TMProjectLink.query.filter_by(
+        tm_project_id=source_project.id, state=LINK_ACTIVE).first()
+    target_link = TMProjectLink.query.filter_by(
+        tm_project_id=target_project.id, state=LINK_ACTIVE).first()
+    if source_link is None or target_link is None:
+        return None, "source and target projects are not both linked to Test Orchestrator"
+    if source_link.to_project_id != target_link.to_project_id:
+        return None, "source and target projects are not linked to the same Test Orchestrator project"
+    return target_link, ""
+
+
+def _automation_dependencies(case, source_project, target_project,
+                             copy_links: bool) -> list[dict]:
+    """Plan CPY-47 automation-link outcomes for one copied case.
+
+    Active and broken non-detached links are listed so a forbidden or
+    unhealthy link is explicitly reported rather than silently disappearing.
+    Only active links inside a shared project bridge can be recreated.
+    """
+    rows = TMObjectLink.query.join(
+        TMProjectLink, TMObjectLink.project_link_id == TMProjectLink.id).filter(
+        TMProjectLink.tm_project_id == source_project.id,
+        TMObjectLink.kind == "case",
+        TMObjectLink.tm_object_type == "case",
+        TMObjectLink.tm_object_id == case.id,
+        TMObjectLink.state != LINK_DETACHED).order_by(
+        TMObjectLink.created_at).all()
+    if not rows:
+        return []
+    target_link, bridge_reason = _shared_automation_project_link(
+        source_project, target_project)
+    deps = []
+    for row in rows:
+        # resolve_to_object is the documented Link Bridge read interface;
+        # labels make the dry-run/report row understandable without copying
+        # Orchestrator data into TM.
+        from .link_svc import resolve_to_object
+        counterpart = resolve_to_object(
+            row.kind, row.to_object_type, row.to_object_id)
+        label = counterpart.label or row.to_object_id
+        outcome, note = "copied", "automation link will be copied inside the shared project bridge"
+        if not copy_links:
+            outcome, note = "dropped", "automation links are not copied by default"
+        elif target_link is None:
+            outcome, note = "dropped", bridge_reason
+        elif row.state != LINK_ACTIVE:
+            outcome, note = "dropped", "source automation link is broken"
+        deps.append({
+            "type": "automation_link", "source_id": row.id,
+            "source_identifier": label,
+            "target_project_link_id": target_link.id if target_link else "",
+            "to_object_type": row.to_object_type,
+            "to_object_id": row.to_object_id,
+            "outcome": outcome, "note": note,
+        })
+    return deps
+
+
 def _copied_versions(case, version_mode: str, pinned_version_number=None):
     versions = sorted(case.versions, key=lambda row: row.version)
     if version_mode == "full":
@@ -446,7 +523,8 @@ def _copied_versions(case, version_mode: str, pinned_version_number=None):
     return versions[-1:] if versions else []
 
 
-def _case_dependencies(case, target_project, options: NormalizedCopyOptions,
+def _case_dependencies(case, source_project, target_project,
+                       options: NormalizedCopyOptions,
                        keyword_state: dict, pinned_version_number=None) -> list[dict]:
     deps = []
     deps.extend(_attachment_dependencies(
@@ -457,6 +535,8 @@ def _case_dependencies(case, target_project, options: NormalizedCopyOptions,
         case, target_project, options.keyword_missing, keyword_state))
     deps.extend(_coverage_dependencies(
         case, target_project, options.match_links_by_title))
+    deps.extend(_automation_dependencies(
+        case, source_project, target_project, options.copy_automation_links))
     for version in _copied_versions(case, options.version_mode,
                                     pinned_version_number):
         for step in version.steps:
@@ -768,7 +848,7 @@ def build_spec_copy_plan(user, source_project, target_project,
         }
         if outcome == "copied":
             item["dependencies"] = _case_dependencies(
-                case, target_project, options, keyword_state,
+                case, source_project, target_project, options, keyword_state,
                 pinned_version_number=pinned_version_number)
         plan["case_items"].append(item)
 
@@ -934,6 +1014,43 @@ def _process_dependencies(deps, target_project, object_type, object_id, user,
                 new_identifier, new_object_id = req.identifier, req.id
             else:
                 outcome, note = "dropped", "matched requirement no longer exists in target"
+        elif dep["type"] == "automation_link" and outcome == "copied":
+            project_link = db.session.get(
+                TMProjectLink, dep.get("target_project_link_id", ""))
+            valid_bridge = project_link is not None and \
+                project_link.state == LINK_ACTIVE and \
+                project_link.tm_project_id == target_project.id
+            if valid_bridge:
+                duplicate = TMObjectLink.query.filter_by(
+                    project_link_id=project_link.id, kind="case",
+                    tm_object_type="case", tm_object_id=object_id,
+                    to_object_type=dep.get("to_object_type", ""),
+                    to_object_id=dep.get("to_object_id", "")).filter(
+                    TMObjectLink.state != LINK_DETACHED).first()
+                if duplicate is not None:
+                    outcome, note = "reused", "target case already has this automation link"
+                    new_identifier = dep.get("source_identifier", "")
+                    new_object_id = duplicate.id
+                else:
+                    copied_link = TMObjectLink(
+                        id=new_id(), project_link_id=project_link.id,
+                        kind="case", tm_object_type="case",
+                        tm_object_id=object_id,
+                        to_object_type=dep.get("to_object_type", ""),
+                        to_object_id=dep.get("to_object_id", ""),
+                        state=LINK_ACTIVE, last_verified_at=utcnow(),
+                        created_by=user.username)
+                    db.session.add(copied_link)
+                    db.session.flush()
+                    db.session.add(TMLinkEvent(
+                        id=new_id(), project_link_id=project_link.id,
+                        object_link_id=copied_link.id,
+                        event="object.created", actor=user.username,
+                        detail=f"case automation link copied from {dep.get('source_identifier', '')}"[:512]))
+                    new_identifier = dep.get("source_identifier", "")
+                    new_object_id = copied_link.id
+            else:
+                outcome, note = "dropped", "shared Test Orchestrator project bridge is no longer active"
         elif dep["type"] == "user" and outcome == "copied":
             # User dependencies are mapping decisions made while planning;
             # object ownership is applied by the object copier itself.

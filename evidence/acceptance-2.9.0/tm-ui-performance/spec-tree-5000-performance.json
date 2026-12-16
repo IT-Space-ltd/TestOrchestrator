@@ -1,0 +1,14 @@
+{
+  "captured_at": "2026-12-16T11:08:23Z",
+  "case_count": 5000,
+  "viewport": "1366x850",
+  "html_bytes": 5394784,
+  "dom_ready_ms": 1465.83,
+  "tree_ready_ms": 1539.75,
+  "collapse_ms": 27.3,
+  "expand_ms": 153.7,
+  "collapsed_state": "false",
+  "expanded_state": "true",
+  "keyboard_tree_contract_present": true,
+  "method": "Chromium performance.now across click plus two animation frames; evidence measurement, not a flaky pass/fail wall-clock assertion"
+}

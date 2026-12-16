@@ -209,6 +209,44 @@
     }
   }
 
+  // --- SPEC-13 specification bulk selection bar ---
+  var specBulkForm = document.querySelector("[data-spec-bulk-form]");
+  if (specBulkForm) {
+    var specBulkBar = document.querySelector("[data-spec-selection-bar]");
+    var specBulkCount = document.querySelector("[data-spec-selection-count]");
+    var specBulkBoxes = Array.prototype.slice.call(document.querySelectorAll(
+      'input[type="checkbox"][form="spec-bulk-form"]'));
+    var operationSelect = specBulkForm.querySelector("[data-bulk-operation]");
+    function bulkFieldKey(operation) {
+      if (operation === "add_keyword" || operation === "remove_keyword") { return "keyword"; }
+      if (operation === "move") { return "suite"; }
+      return operation;
+    }
+    function updateBulkFields() {
+      var wanted = bulkFieldKey(operationSelect ? operationSelect.value : "");
+      specBulkForm.querySelectorAll("[data-bulk-field]").forEach(function (field) {
+        field.hidden = field.getAttribute("data-bulk-field") !== wanted;
+      });
+    }
+    function updateSpecBulkSelection() {
+      var count = specBulkBoxes.filter(function (box) { return box.checked; }).length;
+      if (specBulkBar) { specBulkBar.hidden = count === 0; }
+      if (specBulkCount) { specBulkCount.textContent = count + " selected"; }
+      specBulkForm.setAttribute(
+        "data-confirm",
+        "Apply the selected bulk operation to " + count +
+        " selected test case" + (count === 1 ? "" : "s") + "?");
+    }
+    specBulkBoxes.forEach(function (box) {
+      box.addEventListener("change", updateSpecBulkSelection);
+    });
+    if (operationSelect) {
+      operationSelect.addEventListener("change", updateBulkFields);
+    }
+    updateBulkFields();
+    updateSpecBulkSelection();
+  }
+
   // --- SSH fields reveal on the add-target form ---
   var sshBox = document.getElementById("ssh-fields");
   if (sshBox) {

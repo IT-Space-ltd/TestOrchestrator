@@ -235,3 +235,159 @@ def test_case_identifier_is_immutable_and_searches(client, app, project):
     resp = client.get(f"/tm/projects/{project}/spec?q=SPEC-TC-0002")
     assert b'data-search="SPEC-TC-0002' in resp.data
     assert b'data-search="SPEC-TC-0001' not in resp.data
+
+
+def test_spec_bulk_operations_update_selection_and_are_audited(client, app, project):
+    """SPEC-13: selected cases support field, keyword and move bulk actions."""
+    from testorchestrator.models import AuditEvent
+    from testorchestrator.tm.models import (TMCaseKeyword, TMImportance,
+                                            TMKeyword)
+
+    login(client, "admin")
+    client.post(f"/tm/projects/{project}/suites/new", data={"name": "Bulk target"})
+    client.post(f"/tm/projects/{project}/cases/new", data={"title": "Bulk one"})
+    client.post(f"/tm/projects/{project}/cases/new", data={"title": "Bulk two"})
+    with app.app_context():
+        suite = TMSuite.query.filter_by(name="Bulk target").one()
+        project_id = project
+        cases = TMTestCase.query.filter_by(project_id=project_id).order_by(
+            TMTestCase.identifier).all()
+        keyword = TMKeyword(project_id=project_id, name="regression")
+        db.session.add(keyword)
+        db.session.commit()
+        case_ids = [case.id for case in cases]
+        keyword_id = keyword.id
+        suite_id = suite.id
+
+    page = client.get(f"/tm/projects/{project}/spec")
+    assert page.status_code == 200
+    text = page.get_data(as_text=True)
+    assert 'id="spec-bulk-form"' in text
+    assert "Apply the selected bulk operation to 0 selected test cases?" in text
+    assert text.count('name="case_ids"') == 2
+    assert "Change importance" in text
+    assert "Add keyword" in text
+
+    response = client.post(f"/tm/projects/{project}/spec/bulk", data={
+        "operation": "importance", "importance": "high",
+        "case_ids": case_ids,
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert b"2 selected test cases (2 changed)" in response.data
+    with app.app_context():
+        assert all(case.importance == TMImportance.HIGH
+                   for case in TMTestCase.query.filter(
+                       TMTestCase.id.in_(case_ids)))
+        assert AuditEvent.query.filter_by(event="tm.spec.bulk").count() == 1
+
+    client.post(f"/tm/projects/{project}/spec/bulk", data={
+        "operation": "add_keyword", "keyword_id": keyword_id,
+        "case_ids": case_ids,
+    }, follow_redirects=True)
+    client.post(f"/tm/projects/{project}/spec/bulk", data={
+        "operation": "move", "suite_id": suite_id,
+        "case_ids": case_ids,
+    }, follow_redirects=True)
+    with app.app_context():
+        assert TMCaseKeyword.query.filter_by(keyword_id=keyword_id).count() == 2
+        assert all(case.suite_id == suite_id
+                   for case in TMTestCase.query.filter(
+                       TMTestCase.id.in_(case_ids)))
+
+
+def test_spec_bulk_delete_refused_atomically_for_planned_cases(client, app, project):
+    """SPEC-13/30 + REL-01: a protected case refuses the whole bulk delete."""
+    from testorchestrator.tm.models import (TMPlan, TMPlanEntry,
+                                            TMProjectMember)
+
+    login(client, "admin")
+    client.post(f"/tm/projects/{project}/cases/new", data={"title": "Planned case"})
+    client.post(f"/tm/projects/{project}/cases/new", data={"title": "Unplanned case"})
+    with app.app_context():
+        cases = TMTestCase.query.filter_by(project_id=project).order_by(
+            TMTestCase.identifier).all()
+        planned, unplanned = cases
+        plan = TMPlan(project_id=project,
+                      identifier=db.session.get(TMProject, project).next_identifier("PLAN"),
+                      name="Protecting plan", created_by="admin")
+        db.session.add(plan)
+        db.session.flush()
+        db.session.add(TMPlanEntry(plan_id=plan.id, case_id=planned.id,
+                                   pinned_version_id=planned.version_row().id,
+                                   position=1))
+        tester = User.query.filter_by(username="tester").one()
+        tester.tm_access = True
+        tester.tm_role = "test_designer"
+        db.session.add(TMProjectMember(project_id=project, user_id=tester.id,
+                                       project_role="", added_by="admin"))
+        db.session.commit()
+        case_ids = [planned.id, unplanned.id]
+
+    login(client, "tester")
+    response = client.post(f"/tm/projects/{project}/spec/bulk", data={
+        "operation": "delete", "case_ids": case_ids,
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert b"left 2 cases unchanged" in response.data
+    with app.app_context():
+        assert TMTestCase.query.filter_by(project_id=project).count() == 2
+
+    response = client.post(f"/tm/projects/{project}/spec/bulk", data={
+        "operation": "owner", "owner": "not allowed",
+        "case_ids": case_ids[:1],
+    }, follow_redirects=False)
+    # Designers may edit the specification, including bulk metadata.
+    assert response.status_code == 302
+    with app.app_context():
+        assert db.session.get(TMTestCase, case_ids[0]).owner == "not allowed"
+
+
+def test_spec_bulk_delete_removes_case_owned_association_rows(client, app, project):
+    """SPEC-13 hard deletion does not leave keyword/coverage/review/custom-field orphans."""
+    from testorchestrator.tm.models import (
+        TMCaseKeyword, TMCustomField, TMCustomFieldValue, TMKeyword,
+        TMReqCaseLink, TMRequirement, TMRequirementSpecification,
+        TMReviewComment)
+
+    login(client, "admin")
+    client.post(f"/tm/projects/{project}/cases/new", data={"title": "Delete cleanly"})
+    with app.app_context():
+        case = TMTestCase.query.filter_by(project_id=project).one()
+        keyword = TMKeyword(project_id=project, name="cleanup")
+        spec = TMRequirementSpecification(
+            project_id=project, title="Delete cleanup requirements",
+            created_by="admin")
+        db.session.add_all([keyword, spec])
+        db.session.flush()
+        requirement = TMRequirement(project_id=project, specification_id=spec.id,
+                                    created_by="admin")
+        requirement.identifier = db.session.get(TMProject, project).next_identifier("REQ")
+        field = TMCustomField(name="cleanup-field", label="Cleanup field",
+                              type="text", applies_to="case")
+        db.session.add_all([requirement, field])
+        db.session.flush()
+        db.session.add_all([
+            TMCaseKeyword(case_id=case.id, keyword_id=keyword.id),
+            TMReqCaseLink(requirement_id=requirement.id, case_id=case.id,
+                          requirement_version=1),
+            TMReviewComment(case_id=case.id, version_id=case.version_row().id,
+                            author="admin", text="cleanup comment"),
+            TMCustomFieldValue(field_id=field.id, object_type="case",
+                               object_id=case.id, value="cleanup"),
+        ])
+        db.session.commit()
+        case_id = case.id
+        field_id = field.id
+
+    response = client.post(f"/tm/projects/{project}/spec/bulk", data={
+        "operation": "delete", "case_ids": [case_id],
+    }, follow_redirects=True)
+    assert response.status_code == 200
+    assert b"deleted 1 test cases" in response.data
+    with app.app_context():
+        assert db.session.get(TMTestCase, case_id) is None
+        assert TMCaseKeyword.query.filter_by(case_id=case_id).count() == 0
+        assert TMReqCaseLink.query.filter_by(case_id=case_id).count() == 0
+        assert TMReviewComment.query.filter_by(case_id=case_id).count() == 0
+        assert TMCustomFieldValue.query.filter_by(
+            field_id=field_id, object_type="case", object_id=case_id).count() == 0

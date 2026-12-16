@@ -1,92 +1,269 @@
 {% extends "base.html" %}
 {% block title %}Requirements · {{ project.name }}{% endblock %}
-{% block content %}
-<h1>Requirements — {{ project.name }}</h1>
-{% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
-{% endwith %}
-<p>
-  <a class="button secondary sm" href="{{ url_for('tm.coverage', project_id=project.id) }}">Coverage</a>
-  {% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id) }}">Copy to…</a>
-  <a class="button secondary sm" href="{{ url_for('tm.copy_pull', project_id=project.id, kind='requirements') }}">Copy from another project…</a>{% endif %}
-  {% if copy_history_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_runs', project_id=project.id) }}">Copy reports</a>{% endif %}
-  {% if editable %}
-  <a class="button primary sm" href="{{ url_for('tm.req_new', project_id=project.id) }}">New requirement</a>
-  <a class="button secondary sm" href="{{ url_for('tm.req_spec_new', project_id=project.id) }}">New specification</a>
-  {% endif %}
-</p>
-{% if spec_rows %}
-{% for spec_row in spec_rows %}
-<section class="card">
-  <h2>{{ spec_row.spec.title }} <span class="badge">{{ spec_row.spec.status.label }}</span> {% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, specification_id=spec_row.spec.id) }}">Copy to…</a>{% endif %}</h2>
-  {% if spec_row.spec.scope %}<div class="rich-text muted">{{ spec_row.spec.scope | rich_text }}</div>{% endif %}
-  {% set st = stats[spec_row.spec.id] %}
-  <p>
-    <span class="badge">{{ st.counts.covered }} covered</span>
-    <span class="badge">{{ st.counts.uncovered }} uncovered</span>
-    <span class="badge">{{ st.counts.not_testable }} not testable</span>
-    <span class="muted">{{ st.coverage_percent }}% coverage of testable requirements</span>
-    · <a href="{{ url_for('tm.req_spec_detail', project_id=project.id, spec_id=spec_row.spec.id) }}">Specification statistics</a>
-    · <a href="{{ url_for('tm.req_spec_document', project_id=project.id, spec_id=spec_row.spec.id) }}">Printable document</a>
-  </p>
-  {% if spec_row.tree or spec_row.ungrouped %}
-    {% for item in spec_row.tree %}
-    <h3 class="indent" data-depth="{{ item.depth }}">▸ {{ item.group.name }}{% if copy_available %} <a class="button secondary sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, group_id=item.group.id) }}">Copy to…</a>{% endif %}</h3>
-    {% if group_origins.get(item.group.id) %}<p class="muted">{{ group_origins.get(item.group.id) }} (read-only; no live synchronisation)</p>{% endif %}
-    {% for r in item.reqs %}
-    <p class="indent" data-depth="{{ item.depth + 1 }}">
-      <span class="mono">{{ r.identifier }}</span>
-      <a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}">{{ versions[r.id].title if versions[r.id] else '—' }}</a> {% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, requirement_id=r.id) }}">Copy to…</a>{% endif %}
-      <span class="badge">{{ r.status.label }}</span>
-      <span class="muted">{{ links.get(r.id, 0) }} cases</span></p>
-    {% endfor %}
-    {% endfor %}
-    {% for r in spec_row.ungrouped %}
-    <p><span class="mono">{{ r.identifier }}</span>
-      <a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}">{{ versions[r.id].title if versions[r.id] else '—' }}</a> {% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, requirement_id=r.id) }}">Copy to…</a>{% endif %}
-      <span class="badge">{{ r.status.label }}</span>
-      <span class="muted">{{ links.get(r.id, 0) }} cases</span></p>
-    {% endfor %}
+{% block content_class %}content-wide{% endblock %}
+
+{% macro requirement_leaf(req, level) -%}
+<li role="treeitem" aria-level="{{ level }}" data-spec-node
+    data-search="{{ req.identifier }} {{ versions[req.id].title if versions[req.id] else '' }}">
+  <a class="tree-leaf spec-case-link" tabindex="-1"
+     href="{{ url_for('tm.req_tree', project_id=project.id, req=req.id) }}"
+     {% if selected_req and selected_req.id == req.id %}aria-current="true"{% endif %}>
+    <span class="mono">{{ req.identifier }}</span>
+    <span class="spec-tree-case-title">{{ versions[req.id].title if versions[req.id] else '—' }}</span>
+    <span class="badge">{{ req.status.label }}</span>
+    <span class="spec-count">{{ links.get(req.id, 0) }} case{{ 's' if links.get(req.id, 0) != 1 else '' }}</span>
+  </a>
+</li>
+{%- endmacro %}
+
+{% macro group_tree_node(item, level) -%}
+<li role="treeitem" aria-level="{{ level }}" class="tree-node spec-tree-node"
+    {% if item.children or item.reqs %}aria-expanded="true"{% endif %}
+    data-spec-node data-search="{{ item.group.name }}">
+  {% if item.children or item.reqs %}
+  <button type="button" class="tree-toggle" tabindex="-1"
+          aria-label="Toggle requirement group {{ item.group.name }}">▾</button>
   {% else %}
-  <p class="muted">No requirements in this specification yet.</p>
+  <button type="button" class="tree-toggle" tabindex="-1" disabled aria-hidden="true">▸</button>
   {% endif %}
-  {% if editable %}
-  <details><summary class="button secondary sm">New group in {{ spec_row.spec.title }}</summary>
-    <form method="post" action="{{ url_for('tm.group_new', project_id=project.id) }}" class="filter-bar">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="specification_id" value="{{ spec_row.spec.id }}">
-      <div class="field"><label for="gname-{{ spec_row.spec.id }}">Name</label><input type="text" id="gname-{{ spec_row.spec.id }}" name="name" required></div>
-      <div class="field"><label for="gparent-{{ spec_row.spec.id }}">Parent group</label>
-        <select id="gparent-{{ spec_row.spec.id }}" name="parent_id"><option value="">— root —</option>
-          {% for item in spec_row.tree %}<option value="{{ item.group.id }}">{{ item.group.name }}</option>{% endfor %}
-        </select></div>
-      <div class="form-actions"><button type="submit" class="button secondary">Create group</button></div>
-    </form>
+  <div class="spec-tree-row">
+    <a class="tree-name spec-suite-link" href="{{ url_for('tm.req_tree', project_id=project.id, group=item.group.id) }}"
+       {% if selected_group and selected_group.id == item.group.id %}aria-current="true"{% endif %}>{{ item.group.name }}</a>
+    <span class="spec-count">{{ item.direct_count }} direct</span>
+    {% if item.subtree_count != item.direct_count %}
+    <span class="spec-count spec-aggregate">{{ item.subtree_count }} incl. children</span>
+    {% endif %}
+  </div>
+  {% if group_origins.get(item.group.id) %}
+  <small class="muted">{{ group_origins.get(item.group.id) }} (read-only; no live synchronisation)</small>
+  {% endif %}
+  {% if item.children or item.reqs %}
+  <ul role="group">
+    {% for child in item.children %}{{ group_tree_node(child, level + 1) }}{% endfor %}
+    {% for req in item.reqs %}{{ requirement_leaf(req, level + 1) }}{% endfor %}
+  </ul>
+  {% endif %}
+</li>
+{%- endmacro %}
+
+{% macro specification_tree_node(spec_row) -%}
+{% set spec = spec_row.spec %}
+{% set has_children = spec_row.roots or spec_row.ungrouped %}
+<li role="treeitem" aria-level="1" class="tree-node spec-tree-node"
+    {% if has_children %}aria-expanded="true"{% endif %}
+    data-spec-node data-search="{{ spec.title }}">
+  {% if has_children %}
+  <button type="button" class="tree-toggle" tabindex="-1"
+          aria-label="Toggle requirement specification {{ spec.title }}">▾</button>
+  {% else %}
+  <button type="button" class="tree-toggle" tabindex="-1" disabled aria-hidden="true">▸</button>
+  {% endif %}
+  <div class="spec-tree-row">
+    <a class="tree-name spec-suite-link" href="{{ url_for('tm.req_tree', project_id=project.id, spec=spec.id) }}"
+       {% if selected_spec and selected_spec.id == spec.id and not selected_group and not selected_req %}aria-current="true"{% endif %}>{{ spec.title }}</a>
+    <span class="badge">{{ spec.status.label }}</span>
+    {% set st = stats[spec.id] %}
+    <span class="spec-count">{{ st.counts.covered + st.counts.uncovered + st.counts.not_testable }} requirement{{ 's' if (st.counts.covered + st.counts.uncovered + st.counts.not_testable) != 1 else '' }}</span>
+  </div>
+  {% if has_children %}
+  <ul role="group">
+    {% for item in spec_row.roots %}{{ group_tree_node(item, 2) }}{% endfor %}
+    {% for req in spec_row.ungrouped %}{{ requirement_leaf(req, 2) }}{% endfor %}
+  </ul>
+  {% endif %}
+</li>
+{%- endmacro %}
+
+{% block content %}
+<div class="page-head no-print">
+  <h1>Requirements</h1>
+  <div class="form-actions">
+    {% if editable %}
+    <a class="button primary" href="{{ url_for('tm.req_new', project_id=project.id) }}">Create requirement</a>
+    <a class="button secondary" href="{{ url_for('tm.req_spec_new', project_id=project.id) }}">Create specification</a>
+    {% endif %}
+  </div>
+</div>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+
+<section class="card spec-toolbar-card" aria-label="Requirement actions">
+  <div class="spec-toolbar">
+    <a class="button secondary sm" href="{{ url_for('tm.coverage', project_id=project.id) }}">Coverage</a>
+    {% if copy_available %}
+    <a class="button secondary sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id) }}">Copy to project…</a>
+    <a class="button secondary sm" href="{{ url_for('tm.copy_pull', project_id=project.id, kind='requirements') }}">Copy from another project…</a>
+    {% endif %}
+    {% if copy_history_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_runs', project_id=project.id) }}">Copy reports</a>{% endif %}
+  </div>
+</section>
+
+<div class="specification-layout">
+  <details class="spec-tree-collapsible" open>
+    <summary>Requirements tree</summary>
+    <aside class="spec-tree-panel" aria-label="Requirements navigation">
+      <div class="spec-tree-panel-header">
+        <div class="field">
+          <label for="req-tree-filter">Filter visible tree</label>
+          <input type="search" id="req-tree-filter" data-spec-tree-filter
+                 placeholder="Specification, group or requirement">
+        </div>
+        <p class="muted">Arrow keys move through the tree; left and right collapse or expand groups.</p>
+      </div>
+      <div class="spec-tree-scroll">
+        {% if spec_rows %}
+        <div class="test-tree spec-tree" role="tree" aria-label="Requirements tree" data-test-tree>
+          <ul role="presentation" class="tree-root">
+            {% for spec_row in spec_rows %}{{ specification_tree_node(spec_row) }}{% endfor %}
+          </ul>
+        </div>
+        {% else %}
+        <div class="empty-state">
+          <p class="muted">No requirement specifications yet. Create a specification or requirement to build the tree.</p>
+        </div>
+        {% endif %}
+      </div>
+    </aside>
   </details>
-  {% endif %}
-</section>
-{% endfor %}
-{% if editable %}
-<section class="card">
-<details><summary class="button secondary sm">Generate placeholder cases</summary>
-  <form method="post" action="{{ url_for('tm.req_generate', project_id=project.id) }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <p class="muted">Creates one Draft placeholder case per ticked requirement, pre-linked at the current requirement revision.</p>
-    {% for spec_row in spec_rows %}
-      <h3>{{ spec_row.spec.title }}</h3>
-      {% for item in spec_row.tree %}{% for r in item.reqs %}
-      <label class="check choice-inline"><input type="checkbox" name="requirement_ids" value="{{ r.id }}"> {{ r.identifier }}</label>
-      {% endfor %}{% endfor %}
-      {% for r in spec_row.ungrouped %}
-      <label class="check choice-inline"><input type="checkbox" name="requirement_ids" value="{{ r.id }}"> {{ r.identifier }}</label>
-      {% endfor %}
-    {% endfor %}
-    <div class="form-actions"><button type="submit" class="button primary sm">Generate</button></div>
-  </form>
-</details>
-</section>
-{% endif %}
-{% else %}
-<p class="muted">No requirement specifications yet.</p>
-{% endif %}
+
+  <section class="spec-detail-panel" aria-label="Selected requirement object">
+    {% if selected_req %}
+    {% set version = versions[selected_req.id] %}
+    <div class="spec-case-detail">
+      <div class="page-head">
+        <div>
+          <p class="spec-selection-summary">Requirement</p>
+          <h2><span class="mono">{{ selected_req.identifier }}</span> — {{ version.title if version else '—' }}</h2>
+        </div>
+        <span class="badge">{{ selected_req.status.label }}</span>
+      </div>
+      <div class="spec-detail-actions">
+        <a class="button secondary sm" href="{{ url_for('tm.req_detail', project_id=project.id, req_id=selected_req.id) }}">Open full detail</a>
+        {% if editable %}<a class="button secondary sm" href="{{ url_for('tm.req_edit', project_id=project.id, req_id=selected_req.id) }}">Edit requirement</a>{% endif %}
+        {% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, requirement_id=selected_req.id) }}">Copy to project…</a>{% endif %}
+      </div>
+      <dl class="about-facts">
+        <dt>Status</dt><dd>{{ selected_req.status.label }}</dd>
+        <dt>Type</dt><dd>{{ selected_req.type.label }}</dd>
+        <dt>Priority</dt><dd>{{ selected_req.priority }}</dd>
+        <dt>Version</dt><dd>v{{ selected_req.current_version }}</dd>
+        <dt>Coverage</dt><dd>{{ links.get(selected_req.id, 0) }} linked case{{ 's' if links.get(selected_req.id, 0) != 1 else '' }}</dd>
+        {% if selected_req.owner %}<dt>Owner</dt><dd>{{ selected_req.owner }}</dd>{% endif %}
+        {% if selected_req.external_ref %}<dt>External reference</dt><dd>{{ selected_req.external_ref }}</dd>{% endif %}
+      </dl>
+      {% if version and version.description %}
+      <section class="card"><h3>Description</h3><div class="rich-text">{{ version.description | rich_text('requirement', selected_req.id) }}</div></section>
+      {% endif %}
+      <section class="card">
+        <h3>Requirement relations</h3>
+        {% if selected_relations %}
+        <table class="data-table"><thead><tr><th>Relation</th><th>Other requirement</th><th>Type</th></tr></thead>
+        <tbody>{% for row in selected_relations %}<tr>
+          <td>{{ row.label }}</td>
+          <td><a href="{{ url_for('tm.req_tree', project_id=project.id, req=row.other.id) }}"><span class="mono">{{ row.other.identifier }}</span></a></td>
+          <td>{{ row.relation.relation_type.label }}</td>
+        </tr>{% endfor %}</tbody></table>
+        {% else %}<p class="muted">No relations.</p>{% endif %}
+      </section>
+    </div>
+    {% elif selected_group %}
+    <div class="spec-suite-detail">
+      <div class="page-head">
+        <div>
+          <p class="spec-selection-summary">Requirement group</p>
+          <h2>{{ selected_group.name }}</h2>
+        </div>
+        <div class="form-actions">
+          {% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, group_id=selected_group.id) }}">Copy to project…</a>{% endif %}
+        </div>
+      </div>
+      <dl class="about-facts">
+        <dt>Direct requirements</dt><dd>{{ selected_group_item.direct_count if selected_group_item else 0 }}</dd>
+        <dt>Requirements in subtree</dt><dd>{{ selected_group_item.subtree_count if selected_group_item else 0 }}</dd>
+        {% if group_origins.get(selected_group.id) %}<dt>Origin</dt><dd>{{ group_origins.get(selected_group.id) }} (read-only; no live synchronisation)</dd>{% endif %}
+      </dl>
+      <section class="card">
+        <h3>Direct requirements</h3>
+        {% if selected_group_reqs %}
+        <table class="data-table"><thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Coverage</th><th>Actions</th></tr></thead>
+        <tbody>{% for req in selected_group_reqs %}<tr>
+          <td class="mono">{{ req.identifier }}</td>
+          <td><a href="{{ url_for('tm.req_tree', project_id=project.id, req=req.id) }}">{{ versions[req.id].title if versions[req.id] else '—' }}</a></td>
+          <td>{{ req.status.label }}</td>
+          <td>{{ links.get(req.id, 0) }} cases</td>
+          <td><a class="button ghost sm" href="{{ url_for('tm.req_detail', project_id=project.id, req_id=req.id) }}">Open</a></td>
+        </tr>{% endfor %}</tbody></table>
+        {% else %}<p class="muted">No direct requirements in this group.</p>{% endif %}
+      </section>
+    </div>
+    {% elif selected_spec %}
+    {% set st = stats[selected_spec.id] %}
+    <div class="spec-suite-detail">
+      <div class="page-head">
+        <div>
+          <p class="spec-selection-summary">Requirement specification</p>
+          <h2>{{ selected_spec.title }}</h2>
+        </div>
+        <span class="badge">{{ selected_spec.status.label }}</span>
+      </div>
+      <div class="spec-detail-actions">
+        <a class="button secondary sm" href="{{ url_for('tm.req_spec_detail', project_id=project.id, spec_id=selected_spec.id) }}">Specification statistics</a>
+        <a class="button secondary sm" href="{{ url_for('tm.req_spec_document', project_id=project.id, spec_id=selected_spec.id) }}">Printable document</a>
+        {% if editable %}<a class="button secondary sm" href="{{ url_for('tm.req_spec_edit', project_id=project.id, spec_id=selected_spec.id) }}">Edit specification</a>{% endif %}
+        {% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, specification_id=selected_spec.id) }}">Copy to project…</a>{% endif %}
+      </div>
+      <dl class="about-facts">
+        <dt>Type</dt><dd>{{ selected_spec.type.label }}</dd>
+        <dt>Coverage</dt><dd>{{ st.coverage_percent }}% of testable requirements covered</dd>
+        <dt>Covered</dt><dd>{{ st.counts.covered }}</dd>
+        <dt>Uncovered</dt><dd>{{ st.counts.uncovered }}</dd>
+        <dt>Not testable</dt><dd>{{ st.counts.not_testable }}</dd>
+      </dl>
+      {% if selected_spec.scope %}<section class="card"><h3>Scope</h3><div class="rich-text">{{ selected_spec.scope | rich_text }}</div></section>{% endif %}
+      {% if editable %}
+      <section class="card">
+        <details><summary class="button secondary sm">Create group in {{ selected_spec.title }}</summary>
+          <form method="post" action="{{ url_for('tm.group_new', project_id=project.id) }}" class="filter-bar">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="specification_id" value="{{ selected_spec.id }}">
+            <div class="field"><label for="gname-{{ selected_spec.id }}">Name</label><input type="text" id="gname-{{ selected_spec.id }}" name="name" required></div>
+            <div class="field"><label for="gparent-{{ selected_spec.id }}">Parent group</label>
+              <select id="gparent-{{ selected_spec.id }}" name="parent_id"><option value="">— root —</option>
+                {% for spec_row in spec_rows %}{% if spec_row.spec.id == selected_spec.id %}{% for item in spec_row.tree %}<option value="{{ item.group.id }}">{{ item.group.name }}</option>{% endfor %}{% endif %}{% endfor %}
+              </select></div>
+            <div class="form-actions"><button type="submit" class="button secondary">Create group</button></div>
+          </form>
+        </details>
+      </section>
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="empty-state"><p class="muted">Select a specification, group or requirement in the tree.</p></div>
+    {% endif %}
+
+    {% if editable and spec_rows %}
+    <section class="card">
+      <details><summary class="button secondary sm">Generate placeholder cases</summary>
+        <form method="post" action="{{ url_for('tm.req_generate', project_id=project.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <p class="muted">Creates one Draft placeholder case per ticked requirement, pre-linked at the current requirement revision.</p>
+          {% for spec_row in spec_rows %}
+            <h3>{{ spec_row.spec.title }}</h3>
+            {% for item in spec_row.tree %}{% for req in item.reqs %}
+            <label class="check choice-inline"><input type="checkbox" name="requirement_ids" value="{{ req.id }}"> {{ req.identifier }}</label>
+            {% endfor %}{% endfor %}
+            {% for req in spec_row.ungrouped %}
+            <label class="check choice-inline"><input type="checkbox" name="requirement_ids" value="{{ req.id }}"> {{ req.identifier }}</label>
+            {% endfor %}
+          {% endfor %}
+          <div class="form-actions"><button type="submit" class="button primary sm">Generate</button></div>
+        </form>
+      </details>
+    </section>
+    {% endif %}
+  </section>
+</div>
 {% endblock %}

@@ -3,6 +3,121 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Test Management Delta-1 final acceptance hardening (§6.2 criteria
+  1-31, CPY-47, OPT-04, SPEC-13, UIX-07..11/23).** The final acceptance
+  pass closes the remaining copy and UI release-gate gaps and adds a
+  traceability matrix in `docs/tm/DELTA1-ACCEPTANCE-MATRIX.md` plus the
+  more detailed evidence map in `docs/tm/DELTA1-ACCEPTANCE-COVERAGE.md`.
+  The matrix maps every Delta acceptance criterion to focused regression
+  coverage or generated review evidence and records the limits of that
+  evidence explicitly instead of treating visual or browser measurements
+  as ordinary unit-test assertions.
+
+  Automation-link copying now follows CPY-47 end to end. Specification,
+  requirement-covering-case and plan copy wizards expose an explicit
+  automation-link choice defaulting to **drop and report**. Even when the
+  choice is enabled, links are recreated only inside an active shared
+  Test Orchestrator project bridge; different or missing bridges, broken
+  source links, disabled automation support and inactive bridges are
+  dropped with explanatory preview/report rows. Successfully copied case
+  links are independent `TMObjectLink` rows on the target-side bridge,
+  reuse an existing equivalent target link instead of duplicating it, and
+  write Link Bridge history. A focused `tests/test_tm_copy_automation_links.py`
+  module covers the default drop, explicit shared-bridge copy and
+  different-Orchestrator-project refusal. The Link Bridge project panel
+  also now uses the actual orchestrator-project access helper rather than
+  an incompatible project-object predicate.
+
+  OPT-04 copy semantics are completed for prioritization data. When a
+  plan is copied into a target project whose prioritization option is off,
+  entry urgency is not carried even if the copy-urgency option is on, and
+  priority-class milestone goals are removed while the milestone shell and
+  overall goal remain. Both effects are visible in the dry-run preview and
+  final copy report. Execution re-evaluates the target option so a queued
+  plan copy cannot smuggle hidden priority data after the target option is
+  changed. Existing custom-field, coverage-link, platform, assignment and
+  automation-link drop/report behavior is indexed with this coverage in
+  the acceptance matrix.
+
+  The specification screen now implements SPEC-13 bulk operations on
+  ticked cases: change importance, status, execution type or owner,
+  add/remove a keyword, move to another suite/root, or delete. The shared
+  CSP-safe script keeps a count-aware selection bar and confirmation text
+  in sync without inline handlers. The server revalidates every selected
+  case, keyword and target suite in the current project, applies the
+  operation in one transaction and audits the operation and count. Bulk
+  delete refuses the whole operation atomically when a non-administrator
+  selects a planned or executed case; allowed hard deletion tombstones
+  attachment bytes through the storage-deletion queue and now also removes
+  case-owned keyword, coverage, review-comment and custom-field rows
+  rather than leaving orphaned associations. Automation-link rows are
+  intentionally left to Link Bridge health/history because they are
+  resolution-checked references rather than hard object foreign keys.
+
+  Requirements now use the same wide two-pane tree/detail composition as
+  the specification tree: specifications, nested groups and requirements
+  render as a keyboard-navigable ARIA tree with direct/subtree counts,
+  client-side filtering and filter-safe object selection. The detail pane
+  shows specification statistics, group counts/direct requirements, or a
+  requirement summary with immutable version data, coverage count and
+  typed relations, with links to the full detail/edit/copy workflows.
+  Specification tree loading eager-loads versions for the large-tree path;
+  the 5,000-case evidence capture records DOM ready about 1.47 seconds,
+  tree ready about 1.54 seconds, collapse about 27 ms and expand about
+  154 ms in the seeded Chromium environment. This is stored as release
+  evidence rather than a flaky wall-clock test assertion.
+
+  The shared workspace shell now distinguishes the Test Management
+  workspace in the sidebar brand without redundant identity text, marks
+  the active top-level navigation entry with `aria-current`, and exposes
+  the visible project tabs in a collapsible **Current project** sidebar
+  group on project-scoped pages. Equivalent active-state coverage was
+  added to the Orchestrator workspace navigation. Result-status chips now
+  combine text and symbols in both workspaces: TM passed/failed/blocked/
+  skipped/not-run chips and Orchestrator outcome badges share token-based
+  pill styling and symbolic prefixes so color is not the sole status
+  encoder. Theme support remains explicit light/dark plus system
+  resolution through `prefers-color-scheme`.
+
+  Release-review evidence generation is reproducible through
+  `Manuals-Doc/capture/capture_tm_acceptance.py` and
+  `Manuals-Doc/capture/measure_tm_spec_tree_performance.py`. The committed
+  evidence set contains 80 chromium frames (5 roles × light/dark × 8
+  principal screens), a hash manifest/README and the 5,000-case tree
+  measurement under `evidence/acceptance-2.9.0/`. The User and
+  Administrator Manuals are now 2.9.0 manuals: the user manual documents
+  the Test Management workspace, project/role model, specification and
+  requirement trees, bulk operations, planning/milestones/assignment,
+  keyboard-driven execution, attachments/evidence, reports/charts,
+  copying, automation links, search/API and accessibility; the
+  administrator manual documents rollout order, fixed permission
+  boundaries, module settings, storage migration/outage behavior, copy
+  jobs, REST API tokens, tracker/automation integration, backup/restore,
+  monitoring and security notes. No schema migration is required.
+
+  Implementation-phase focused checks passed under the memory cap:
+  `tests/test_tm_copy_automation_links.py` 3 passed,
+  `tests/test_tm_final_acceptance.py` 6 passed,
+  `tests/test_tm_specification.py` 13 passed,
+  `tests/test_tm_plan_copy.py` 16 passed,
+  `tests/test_tm_template_lint.py` 3 passed,
+  `tests/test_tm_ui_spec_dashboard.py` 6 passed,
+  `tests/test_tm_ui_execution.py` 5 passed, and
+  `tests/test_tm_link_bridge.py` 11 passed. Changed Python files and both
+  evidence-capture scripts compile. External heavyweight verification on
+  2026-12-16 passed all gates: Python compilation, Jinja template parsing,
+  fresh-database Alembic migration chain, and the memory-capped TM/module/
+  workspace regression core with 331 passed in 258.66 seconds (391 warnings
+  only; deprecation and test-collection notices).
+
+  Caveats: screenshots are seeded disposable-instance evidence for human
+  release review, not pixel-perfect regression baselines; system-theme
+  evidence is the shared resolution
+  mechanism plus explicit light/dark captures; browser interaction timing
+  is recorded evidence rather than a pass/fail performance assertion; and
+  criterion 27's final visual sameness judgment remains a human release
+  review decision backed by the shared design system and screenshot set.
+
 - **Test Management REP-36 report charts and REP-41 optional Home-page
   widgets.** The plan report menu now includes a Charts report with six
   permission-scoped views: an overall-status pie chart, stacked status bars

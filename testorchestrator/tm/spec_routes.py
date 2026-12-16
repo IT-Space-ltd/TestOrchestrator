@@ -11,12 +11,13 @@ from urllib.parse import urlencode
 
 from flask import abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
+from sqlalchemy.orm import selectinload
 
 from ..extensions import db
 from ..models import record_audit
 from ..settings import get as get_setting
 from . import tm_bp
-from .models import (TMCaseKeyword, TMExecutionType, TMImportance, TMKeyword, TMMainStatus, TMReqCaseLink, TMRequirement, TMReviewComment, TMStep,
+from .models import (TMCaseKeyword, TMCustomFieldValue, TMExecutionType, TMImportance, TMKeyword, TMMainStatus, TMReqCaseLink, TMRequirement, TMReviewComment, TMStep,
                      TMSuite, TMTestCase, TMTestCaseVersion,
                      origin_reference_text)
 from .permissions import can, can_any_active_project
@@ -31,7 +32,8 @@ def _suite_tree(project_id):
     ordered for display."""
     suites = TMSuite.query.filter_by(project_id=project_id).order_by(
         TMSuite.order, TMSuite.name).all()
-    cases = TMTestCase.query.filter_by(project_id=project_id).all()
+    cases = TMTestCase.query.filter_by(project_id=project_id).options(
+        selectinload(TMTestCase.versions)).all()
     count_by_suite = {}
     for c in cases:
         count_by_suite[c.suite_id] = count_by_suite.get(c.suite_id, 0) + 1
@@ -61,7 +63,8 @@ def _display_specification_nodes(project_id, visible_cases, filtering=False,
     """
     suites = TMSuite.query.filter_by(project_id=project_id).order_by(
         TMSuite.order, TMSuite.name).all()
-    all_cases = TMTestCase.query.filter_by(project_id=project_id).all()
+    all_cases = TMTestCase.query.filter_by(project_id=project_id).options(
+        selectinload(TMTestCase.versions)).all()
     direct_totals = {}
     for case in all_cases:
         direct_totals[case.suite_id] = direct_totals.get(case.suite_id, 0) + 1
@@ -657,6 +660,7 @@ def case_delete(project_id, case_id):
         return redirect(url_for("tm.case_detail", project_id=project.id,
                                 case_id=case.id))
     _retire_specification_attachment_files(project.id, cases=[case])
+    _delete_case_dependent_rows(case)
     for v in case.versions:
         db.session.delete(v)
     identifier = case.identifier
@@ -668,14 +672,164 @@ def case_delete(project_id, case_id):
 
 
 def _case_in_use(case) -> str:
-    """SPEC-30 protection hook. Plans/executions land in later phases;
-    when their tables exist they are consulted here so executed or
-    planned cases become undeletable automatically."""
-    try:
-        from .exec_models import TMPlanEntry, TMExecution  # noqa
-    except Exception:
-        return ""
+    """SPEC-30 protection hook: executed or planned cases cannot be
+    hard-deleted except by an administrator through the explicit delete path."""
+    from .exec_models import TMExecution
+    from .models import TMPlanEntry
+    if TMPlanEntry.query.filter_by(case_id=case.id, detached=False).count():
+        return "plan membership"
+    if TMExecution.query.filter_by(case_id=case.id).count():
+        return "execution history"
     return ""
+
+
+def _delete_case_dependent_rows(case) -> None:
+    """Remove rows whose lifecycle is owned by a hard-deleted case.
+
+    Attachment metadata is deliberately not included: STO-09 tombstones it
+    through ``_retire_specification_attachment_files`` so execution and audit
+    history remain explainable. Automation object links intentionally remain
+    for Link Bridge health/history because they have no hard object foreign
+    key and are resolution-checked rather than database-cascaded.
+    """
+    TMCaseKeyword.query.filter_by(case_id=case.id).delete(
+        synchronize_session=False)
+    TMReqCaseLink.query.filter_by(case_id=case.id).delete(
+        synchronize_session=False)
+    TMReviewComment.query.filter_by(case_id=case.id).delete(
+        synchronize_session=False)
+    TMCustomFieldValue.query.filter_by(
+        object_type="case", object_id=case.id).delete(
+        synchronize_session=False)
+
+
+@tm_bp.route("/projects/<project_id>/spec/bulk", methods=["POST"])
+@login_required
+def spec_bulk(project_id):
+    """SPEC-13: atomic bulk operations on ticked specification cases.
+
+    The visible selection bar carries the count-aware browser confirmation;
+    this route repeats validation server-side and either applies the whole
+    operation or leaves every selected case unchanged (REL-01).
+    """
+    project = _get_project_or_404(project_id)
+    if not _editable(project):
+        abort(403)
+    operation = (request.form.get("operation") or "").strip()
+    valid_operations = {
+        "importance", "status", "execution_type", "owner",
+        "add_keyword", "remove_keyword", "move", "delete",
+    }
+    if operation not in valid_operations:
+        abort(400)
+    case_ids = list(dict.fromkeys(request.form.getlist("case_ids")))
+    if not case_ids:
+        flash("Select at least one test case first.", "error")
+        return redirect(url_for("tm.spec_tree", project_id=project.id))
+    cases = []
+    for case_id in case_ids:
+        case = db.session.get(TMTestCase, case_id)
+        if case is None or case.project_id != project.id:
+            abort(400)
+        cases.append(case)
+
+    keyword = None
+    if operation in {"add_keyword", "remove_keyword"}:
+        keyword = db.session.get(TMKeyword,
+                                 request.form.get("keyword_id") or "")
+        if keyword is None or keyword.project_id != project.id:
+            flash("Choose a project keyword for the bulk operation.", "error")
+            return redirect(url_for("tm.spec_tree", project_id=project.id))
+    target_suite = None
+    if operation == "move":
+        suite_id = (request.form.get("suite_id") or "").strip()
+        if suite_id:
+            target_suite = db.session.get(TMSuite, suite_id)
+            if target_suite is None or target_suite.project_id != project.id:
+                abort(400)
+
+    if operation == "delete":
+        protected = [(case, _case_in_use(case)) for case in cases]
+        protected = [(case, used) for case, used in protected
+                     if used and not current_user.is_admin]
+        if protected:
+            names = ", ".join(case.identifier for case, _used in protected[:5])
+            flash(f"Bulk delete left {len(cases)} cases unchanged: "
+                  f"{len(protected)} selected cases have plan or execution "
+                  f"history ({names}). Set them Obsolete instead.", "error")
+            return redirect(url_for("tm.spec_tree", project_id=project.id))
+
+    changed = 0
+    if operation == "importance":
+        try:
+            value = TMImportance(request.form.get("importance") or "")
+        except ValueError:
+            abort(400)
+        for case in cases:
+            if case.importance != value:
+                case.importance = value
+                changed += 1
+    elif operation == "status":
+        try:
+            value = TMMainStatus(request.form.get("status") or "")
+        except ValueError:
+            abort(400)
+        for case in cases:
+            if case.status != value:
+                case.status = value
+                changed += 1
+    elif operation == "execution_type":
+        try:
+            value = TMExecutionType(request.form.get("execution_type") or "")
+        except ValueError:
+            abort(400)
+        for case in cases:
+            if case.execution_type != value:
+                case.execution_type = value
+                changed += 1
+    elif operation == "owner":
+        value = (request.form.get("owner") or "").strip()[:64]
+        for case in cases:
+            if case.owner != value:
+                case.owner = value
+                changed += 1
+    elif operation in {"add_keyword", "remove_keyword"}:
+        for case in cases:
+            row = TMCaseKeyword.query.filter_by(
+                case_id=case.id, keyword_id=keyword.id).first()
+            if operation == "add_keyword" and row is None:
+                db.session.add(TMCaseKeyword(case_id=case.id,
+                                             keyword_id=keyword.id))
+                changed += 1
+            elif operation == "remove_keyword" and row is not None:
+                db.session.delete(row)
+                changed += 1
+    elif operation == "move":
+        target_id = target_suite.id if target_suite is not None else None
+        for case in cases:
+            if case.suite_id != target_id:
+                case.suite_id = target_id
+                changed += 1
+    elif operation == "delete":
+        _retire_specification_attachment_files(project.id, cases=cases)
+        for case in cases:
+            _delete_case_dependent_rows(case)
+            for version in case.versions:
+                db.session.delete(version)
+            db.session.delete(case)
+            changed += 1
+
+    db.session.commit()
+    identifiers = ", ".join(case.identifier for case in cases[:10])
+    record_audit(current_user.username, "tm.spec.bulk",
+                 f"{project.code}: {operation} on {len(cases)} cases "
+                 f"({identifiers})")
+    if operation == "delete":
+        flash(f"Bulk operation applied: deleted {changed} test cases.", "info")
+    else:
+        flash(f"Bulk operation {operation.replace('_', ' ')} applied to "
+              f"{len(cases)} selected test cases ({changed} changed).", "info")
+    return redirect(url_for("tm.spec_tree", project_id=project.id))
 
 
 def _transitions_ctx(user, project, case):
