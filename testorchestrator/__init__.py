@@ -284,6 +284,7 @@ def create_app(config_object=Config) -> Flask:
     from .tm import rte_routes as _tm_rte  # noqa: F401
     from .tm import copy_routes as _tm_copy  # noqa: F401
     from .tm import document_routes as _tm_documents  # noqa: F401
+    from .tm import link_routes as _tm_links  # noqa: F401
     app.register_blueprint(tm_bp)
 
     # Module registry gate (OFF-02): any endpoint owned by a switched-off

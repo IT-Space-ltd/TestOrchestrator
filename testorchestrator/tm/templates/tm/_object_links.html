@@ -1,0 +1,28 @@
+{% macro object_link_panel(project, panel, title='Automation links') -%}
+{% if panel %}
+<section class="card">
+  <h2>{{ title }}</h2>
+  {% if not panel.link %}
+    <p class="muted">This project is not linked to a Test Orchestrator project.</p>
+  {% elif panel.rows %}
+    <table class="table"><thead><tr><th>Kind</th><th>Orchestrator counterpart</th><th>State</th><th>Last verified</th>{% if panel.can_manage %}<th></th>{% endif %}</tr></thead><tbody>
+      {% for row in panel.rows %}<tr>
+        <td>{{ row.link.kind }}</td>
+        <td>{% if row.to_url %}<a href="{{ row.to_url }}">{{ row.to_label }}</a>{% else %}{{ row.to_label }}{% endif %}
+          {% if row.to_meta %}<br><small class="muted">{% if row.to_meta.path %}path {{ row.to_meta.path }} · {% endif %}last result {{ row.to_meta.get('last_result', '—') }} · last run {{ row.to_meta.get('last_run_at')|localtime_short if row.to_meta.get('last_run_at') else '—' }}</small>{% endif %}</td>
+        <td><span class="badge{% if row.link.state == 'active' %} badge-pass{% endif %}">{{ row.link.state }}</span>{% if row.link.reason %}<br><small class="muted">{{ row.link.reason }}</small>{% endif %}</td>
+        <td>{{ row.link.last_verified_at|localtime_short if row.link.last_verified_at else '—' }}</td>
+        {% if panel.can_manage %}<td>{% if row.link.state != 'detached' %}
+          <form method="post" action="{{ url_for('tm.object_link_detach', project_id=project.id, object_link_id=row.link.id) }}" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-danger btn-sm">Unlink</button>
+          </form>{% endif %}</td>{% endif %}
+      </tr>{% endfor %}
+    </tbody></table>
+  {% else %}
+    <p class="muted">No orchestrator counterpart linked to this object.</p>
+  {% endif %}
+  {% if panel.link %}<p><a class="btn btn-secondary btn-sm" href="{{ url_for('tm.project_links', project_id=project.id) }}">Manage links</a></p>{% endif %}
+</section>
+{% endif %}
+{%- endmacro %}

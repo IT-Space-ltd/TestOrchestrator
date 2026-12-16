@@ -10,6 +10,8 @@
   {% endfor %}
 {% endwith %}
 
+{% include "portal/_tm_link_panel.html" %}
+
 <div class="tabs">
   <input type="radio" name="ptabs" id="tab-dash" class="tab-input" {% if not request.args.get("tab") or request.args.get("tab")=="dash" %}checked{% endif %}>
   <input type="radio" name="ptabs" id="tab-releases" class="tab-input" {% if request.args.get("tab")=="releases" %}checked{% endif %}>

@@ -25,6 +25,15 @@ Every item Must for the first release. Status legend: ☐ open ◐ partial ☑ d
 | D19 | Attachment storage on existing destinations incl. S3, migration job, checksums, resumable (STO-*) | XL | ☐ | local §7.12 attachments baseline now exists; existing-destination selection/S3/migration job/retention integration still open |
 | D20 | UI alignment with TO look & feel: two-pane spec tree, execution run panel, project headers/tabs, no missing classes, no inline handlers, keyboard flows, acceptance tests UIX-23/24 | XL | ☐ | includes automated template-lint acceptance |
 
+## Main-spec cross-cutting implementation notes
+
+These rows are not Delta-1 items, but they are tracked here because the
+2.9.0 queue uses this file as the implementation-status reference.
+
+| Slice | Status | Notes |
+|---|---|---|
+| Main spec §8 Link Bridge | ◐ | phase 1 implemented: reversible one-to-one project links in both directions with nullable active-key database backstops, typed build-release/plan/case-automation/suite-structure object links with LNK-14 project-pair validation and one-to-one structure-link enforcement, durable link settings with dual-side access checks, permission-aware TM/TO panels, live automation result display, unlinked-object inventories, detached history, manual health checks with broken/ignore/re-verify/unlink handling, audit/history/operational logging, additive migration `l3m4n5o6p7q8`. External verification 2026-12-16 passed before two finalize-only template corrections: py_compile, TM Jinja parse, fresh-database migration chain and 243 TM regression tests in 169.97s (256 warnings only); after the corrections TM+portal Jinja parse passed and tests/test_tm_link_bridge.py passed 11 tests in 7.31s. Result-projection links/intake, precedence application, REP-12/13 coverage/readiness and the scheduled/event-driven synchronization job remain phase 2 or later acceptance hardening; advanced automation creation/search/auto-match workflows are still outside this vertical slice |
+
 ## Sequencing rationale (proposed)
 
 1. **Small, independent**: D13 build flag → D9 case postconditions/suite details → D14 time summaries → D7 CF enhancements.

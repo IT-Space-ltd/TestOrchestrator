@@ -27,8 +27,26 @@
   {% if project.opt_inventory %}<a class="tab" href="{{ url_for('tm.inventory', project_id=project.id) }}">Inventory</a>{% endif %}
   {% if project.opt_custom_fields %}<a class="tab" href="{{ url_for('tm.cf_project', project_id=project.id) }}">Custom fields</a>{% endif %}
   <a class="tab" href="{{ url_for('tm.generated_documents', project_id=project.id) }}">Generated documents</a>
+  {% if link_panel %}<a class="tab" href="{{ url_for('tm.project_links', project_id=project.id) }}">Links</a>{% endif %}
   <a class="tab" href="{{ url_for('tm.project_members', project_id=project.id) }}">Members</a>
 </nav>
+{% if link_panel %}
+<section class="card">
+  <h2>Automation link</h2>
+  {% if link_panel.link %}
+  <p><span class="badge badge-pass">Linked</span>
+    {% if link_panel.to_project %}to <strong>{{ link_panel.to_project.name }}</strong>{% elif not link_panel.to_access %}<span class="muted">to an Orchestrator project you cannot access</span>{% endif %} ·
+    {{ link_panel.active }} active object links ·
+    {% if link_panel.broken %}<span class="badge badge-danger">{{ link_panel.broken }} broken</span>{% else %}no broken links{% endif %}
+    · {{ link_panel.detached }} detached</p>
+  <p><a class="btn btn-secondary btn-sm" href="{{ url_for('tm.project_links', project_id=project.id) }}">Manage links</a>
+     <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.link_health', project_id=project.id) }}">Link health</a></p>
+  {% else %}
+  <p class="muted">Not linked to a Test Orchestrator project. Linking is optional and reversible; it enables explicit object links without copying data.</p>
+  {% if link_panel.can_manage %}<p><a class="btn btn-primary btn-sm" href="{{ url_for('tm.project_links', project_id=project.id) }}">Link to Test Orchestrator…</a></p>{% endif %}
+  {% endif %}
+</section>
+{% endif %}
 <section class="card">
   <h2>Project dashboard</h2>
   {% if milestone_chips %}

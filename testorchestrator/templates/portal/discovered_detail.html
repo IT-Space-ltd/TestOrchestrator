@@ -17,6 +17,8 @@
 </p>
 {% if item.warnings %}<p class="warn">{{ item.warnings }}</p>{% endif %}
 
+{% include "portal/_tm_link_panel.html" %}
+
 {% if coll_detail %}
 <details open><summary><strong>Collection definition</strong>
   (source XML @ {{ (item.sha or "—")[:12] }})</summary>

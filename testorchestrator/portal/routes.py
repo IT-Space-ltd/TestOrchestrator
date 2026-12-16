@@ -23,6 +23,7 @@ from flask import (abort, current_app, flash,
                    send_file, session, url_for)
 from flask_login import current_user, login_required
 from flask_wtf.csrf import generate_csrf
+from sqlalchemy.exc import IntegrityError
 
 from .. import dispatch, gitsync
 from ..capture import CAPTURE_CATEGORIES
@@ -1720,8 +1721,10 @@ def project_detail(project_id):
     progress, rel_summary = _release_progress_context(project)
     active, dated_active, undated_active, overdue_active, tlo, thi = \
         _release_overview_context(project)
+    from ..tm.link_svc import project_panel_to
     return render_template(
         "portal/project_detail.html", project=project,
+        tm_link_panel=project_panel_to(current_user, project.id),
         rel_progress=progress, rel_summary=rel_summary,
         repo_targets=_repo_target_options(repo_defs, bind_names),
         sched_targets=[], active_releases=active,
@@ -1757,6 +1760,129 @@ def project_detail(project_id):
         **(_project_dashboard_ctx(project)
            if request.args.get("tab") == "analytics" else {}),
     )
+
+
+# ---------- Test Management link bridge ----------
+
+
+def _generated_tm_code(name: str) -> str:
+    base = re.sub(r"[^A-Z0-9]", "", (name or "").upper())[:8] or "TM"
+    if len(base) < 2:
+        base = (base + "TM")[:2]
+    from ..tm.models import TMProject
+    candidate = base
+    counter = 1
+    while TMProject.query.filter_by(code=candidate).first() is not None:
+        suffix = str(counter)
+        candidate = f"{base[:10 - len(suffix)]}{suffix}"
+        counter += 1
+    return candidate
+
+
+def _generated_tm_name(name: str) -> str:
+    """Pre-fill from TO while preserving PRJ-02 active-name uniqueness."""
+    from ..tm.models import TMProject, TMProjectStatus
+    base = (name or "Management project").strip()[:235] or "Management project"
+    candidate = base
+    counter = 2
+    while TMProject.query.filter(
+            TMProject.name == candidate,
+            TMProject.status.in_([TMProjectStatus.ACTIVE,
+                                  TMProjectStatus.ON_HOLD])).first() is not None:
+        candidate = f"{base} ({counter})"
+        counter += 1
+    return candidate
+
+
+@portal_bp.route("/projects/<project_id>/tm-link", methods=["POST"])
+@role_required(Role.ADMIN, Role.TEST_MANAGER)
+def project_tm_link(project_id):
+    """TO-side project bridge creation (LNK-11b/c). Validation and the
+    one-to-one rule stay in the TM link service; this route only adapts
+    the Orchestrator form and permissions."""
+    from ..modules import both_enabled, effective_tm_access
+    if not both_enabled():
+        abort(404)
+    project = _project_or_404(project_id)
+    from ..tm.link_svc import LinkError, create_project_link
+    from ..tm.models import (PROJECT_OPTIONS, TMProject, TMProjectMember,
+                             TMRequirementSpecification,
+                             TMRequirementSpecificationStatus,
+                             TMRequirementSpecificationType, option_defaults)
+    from ..tm.permissions import can as tm_can
+    action = request.form.get("action") or "link_existing"
+    try:
+        if action == "create_new":
+            if not effective_tm_access(current_user) or not tm_can(
+                    current_user, None, "project.create"):
+                abort(403)
+            tm_project = TMProject(
+                code=_generated_tm_code(project.name),
+                name=_generated_tm_name(project.name),
+                description=(project.description or ""),
+                owner=current_user.username, created_by=current_user.username)
+            defaults = option_defaults()
+            for key, _label in PROJECT_OPTIONS:
+                setattr(tm_project, key, defaults.get(key, True))
+            # Creating the project specifically as a linked automation
+            # project implies the automation area; all other switches keep
+            # the administrator-configured defaults.
+            tm_project.opt_automation = True
+            db.session.add(tm_project)
+            db.session.flush()
+            db.session.add(TMRequirementSpecification(
+                project_id=tm_project.id, title="Requirements",
+                scope="Default requirement specification.",
+                type=TMRequirementSpecificationType.FUNCTIONAL,
+                status=TMRequirementSpecificationStatus.VALID,
+                created_by=current_user.username))
+            db.session.add(TMProjectMember(
+                project_id=tm_project.id, user_id=current_user.id,
+                project_role="test_manager", added_by=current_user.username))
+            link, _restored, _count = create_project_link(
+                current_user, tm_project, project.id)
+            db.session.commit()
+            record_audit(current_user.username, "tm.project.created",
+                         f"{tm_project.code} {tm_project.name} (from Orchestrator link)")
+            record_audit(current_user.username, "tm.link.project.created",
+                         f"TO {project.name}: created TM {tm_project.code}")
+            from ..logs import emit
+            emit("tm-links",
+                 f"Project link created for {tm_project.code} from Orchestrator",
+                 category="system", project_id=project.id)
+            flash(f"Linked management project {tm_project.name} created.", "info")
+            return redirect(url_for("tm.project_links", project_id=tm_project.id))
+        if action != "link_existing":
+            abort(400)
+        tm_project = db.session.get(TMProject,
+                                    request.form.get("tm_project_id") or "")
+        if tm_project is None or not tm_can(current_user, tm_project,
+                                            "links.manage"):
+            abort(404)
+        link, restored, restored_count = create_project_link(
+            current_user, tm_project, project.id,
+            restore_detached=request.form.get("restore_detached") == "1")
+        db.session.commit()
+        record_audit(current_user.username, "tm.link.project.created",
+                     f"TO {project.name} -> TM {tm_project.code}")
+        from ..logs import emit
+        emit("tm-links",
+             f"Project link created for {tm_project.code} from Orchestrator",
+             category="system", project_id=project.id)
+        if restored:
+            flash(f"Project link restored; {restored_count} object links resumed.",
+                  "info")
+        else:
+            flash("Management project linked.", "info")
+        return redirect(url_for("tm.project_links", project_id=tm_project.id))
+    except LinkError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for(PORTAL_PROJECT_DETAIL, project_id=project.id))
+    except IntegrityError:
+        db.session.rollback()
+        flash("One of these projects is already linked.", "error")
+        return redirect(url_for(PORTAL_PROJECT_DETAIL, project_id=project.id))
 
 
 # ---------- git bindings ----------
@@ -2987,8 +3113,10 @@ def suite_detail(suite_id):
                 if (not json.loads(x.allowed_projects or "[]")
                     or suite.project_id in json.loads(
                         x.allowed_projects or "[]"))]
+    from ..tm.link_svc import object_panel_to
     return render_template(
         "portal/suite_detail.html", suite=suite,
+        tm_link_panel=object_panel_to(current_user, "suite", suite),
         can_author=GitBinding.query.filter_by(
             project_id=suite.project_id,
             authoring_writable=True).count() > 0, can_run=can_run,
@@ -3102,8 +3230,10 @@ def discovered_detail(item_id):
     releases = [r for r in Release.query.filter_by(
         project_id=item.project_id).all()
         if r.status in ("draft", "in_progress")]
+    from ..tm.link_svc import object_panel_to
     return render_template(
         "portal/discovered_detail.html", item=item, workers=runners,
+        tm_link_panel=object_panel_to(current_user, "discovered_item", item),
         releases=releases,
         coll_detail=coll_detail,
         runtimes=runtimes, profiles=profiles,
@@ -3179,8 +3309,11 @@ def collection_detail(coll_id):
     recent = (Execution.query
               .filter_by(collection_id=coll.id)
               .order_by(Execution.created_at.desc()).limit(20).all())
+    from ..tm.link_svc import object_panel_to
     return render_template("portal/collection_detail.html", coll=coll,
                            rows=rows, suites=suites, can_edit=can_edit,
+                           tm_link_panel=object_panel_to(
+                               current_user, "collection", coll),
                            recent_executions=recent,
                            plain_form=PlainForm(), project=coll.project)
 
@@ -4191,8 +4324,10 @@ def release_detail(release_id):
         GitBinding.query.filter_by(project_id=release.project_id).first()
         else "").filter(
         DiscoveredItem.kind.in_(("suite", "collection"))).all()
+    from ..tm.link_svc import object_panel_to
     return render_template(
         "portal/release_detail.html", release=release, items=items,
+        tm_link_panel=object_panel_to(current_user, "release", release),
         runs=runs, scope_rows=scope_rows,
         unexecuted=unexecuted, unavailable=unavailable,
         avail=avail, plain_form=PlainForm())

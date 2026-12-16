@@ -219,8 +219,10 @@ def project_detail(project_id):
              if plan_visible_to(current_user, p)]
     milestone_chips = [c for c in milestone_chip_rows(project, plans)
                        if c["current"] is not None]
+    from .link_svc import project_panel_tm
     return render_template("tm/project_detail.html", project=project,
-                           milestone_chips=milestone_chips)
+                           milestone_chips=milestone_chips,
+                           link_panel=project_panel_tm(current_user, project))
 
 
 @tm_bp.route("/projects/<project_id>/edit", methods=["GET", "POST"])

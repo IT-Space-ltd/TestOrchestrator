@@ -5,6 +5,8 @@
 {% if coll.description %}<p class="muted">{{ coll.description }}</p>{% endif %}
 <p class="muted"><small>Run mode: {{ coll.run_mode }} · created {{ coll.created_at|localdate }} by {{ coll.created_by or '—' }}</small></p>
 
+{% include "portal/_tm_link_panel.html" %}
+
 <section class="card">
   <h3>Members (execution order)</h3>
   <table class="data-table">

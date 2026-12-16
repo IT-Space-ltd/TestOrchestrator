@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "tm/_attachments.html" as att %}
+{% import "tm/_object_links.html" as object_links %}
 {% block title %}{{ plan.identifier }} · {{ project.name }}{% endblock %}
 {% block content %}
 {% macro milestone_inputs(m=None) %}
@@ -62,6 +63,8 @@
   {% endif %}
 </p>
 {% endif %}
+
+{{ object_links.object_link_panel(project, link_panel, 'Orchestrator plan link') }}
 
 <section class="card">
   <h2>Progress</h2>

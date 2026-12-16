@@ -3,6 +3,100 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Test Management ↔ Test Orchestrator Link Bridge phase 1: reversible
+  project links, typed object links, permission-aware panels and link health
+  (main spec §8, LNK-01..07, LNK-10..15, parts of LNK-20/60..64, SYN-01/03/06,
+  STA-01..05).** The additive `l3m4n5o6p7q8` migration introduces
+  `tm_project_links`, `tm_object_links` and append-only `tm_link_events`.
+  Project links are optional one-to-one bridges, carry their state, actor,
+  timestamps, detach metadata and JSON link settings, and remain stored when
+  either module is switched off. Object links are typed references with
+  Active/Broken/Detached state, reason, ignore marker, verification time and
+  history. There are deliberately no hard foreign keys from these rows into
+  Orchestrator object tables; the TM-side service resolves typed IDs through
+  the existing models at display and verification time, so deletion,
+  retention and module state on either side can never cascade into the other
+  workspace or silently drop link history.
+
+  Project bridging is available in both directions required for this slice:
+  an unlinked automation-enabled TM project can select an accessible
+  Orchestrator project, while an Orchestrator project can link an existing
+  management project or create a pre-filled management project with the default requirement
+  specification and the creator as Test Manager. The service validates
+  current Orchestrator project access, rejects read-only projects and keeps
+  creation inside an explicit user action. Nullable unique active-key columns
+  also enforce one active claim per management or Orchestrator project at the
+  database level without relying on non-portable partial indexes; project
+  pickers hide already-linked counterparts and route-level integrity handling
+  reports concurrent duplicate attempts as an already-linked validation error.
+  Unlinking requires typing the
+  exact number of object links that will become detached; no management or
+  Orchestrator object is deleted. Re-linking the same project pair can either
+  start fresh or restore detached object links after re-verifying that both
+  endpoints still exist and still belong to that pair. Link settings cover
+  the release/plan/case/execution type switches, manual/automatic modes,
+  result precedence, automated-result user mapping, release verdict rule,
+  error-status mapping and key-artifact copying option so phase-2 intake can
+  consume durable configuration without another schema migration.
+
+  The first object-link vertical slice covers TM Build ↔ TO Release, TM Plan
+  ↔ TO Plan, TM Test Case ↔ discovered automated test, and TM Suite ↔ TO
+  suite/collection/repository structure. Every create operation validates
+  the object types and the exact linked project pair (LNK-14), rejects
+  duplicates and disabled object types, and leaves a per-link history event.
+  Suite/structure links enforce the specification's one-to-one cardinality on
+  either side, while release, plan and automation mappings remain
+  many-capable. Linking a manual management case does not silently change its execution
+  type; the decision required by LNK-23 remains with the user and a visible
+  history hint is recorded instead. Automation link rows read live
+  Orchestrator display data rather than copying it: the TM case panel shows
+  the discovered path plus the latest direct execution outcome and finish
+  time where available, with Open-in-Orchestrator navigation. Detached links
+  are retained and visible as history rather than removed.
+
+  Link panels are now present on the project dashboards and the linkable
+  detail pages included in this slice: TM project, case and plan pages, and
+  TO project, release, suite, collection and discovered-test pages. Panels
+  appear only while both modules are enabled and the TM project opted into
+  automation support. Users without access to the counterpart workspace or
+  project see explicit permission placeholders instead of counterpart names
+  or errors; object pickers likewise disappear when the user's Orchestrator
+  project access is revoked. The central TM Links page exposes object-link
+  creation, settings, detached history, link events, and the LNK-63
+  unlinked-object inventories for management cases without automation links
+  and Orchestrator tests without management cases. The fixed TM permission
+  matrix is unchanged: visibility remains project-scoped and link mutation
+  requires Admin/Test Manager plus an editable project; changing mirrored
+  link settings additionally requires current access to the linked
+  Orchestrator counterpart.
+
+  Link health is an explicit state-repair surface rather than a silent
+  cleanup job. A per-project Check now action verifies every non-detached
+  object link for missing counterparts, obsolete management cases and
+  objects outside the project pair; broken links carry the reason and can
+  become active again when a later verification succeeds. Ignoring a known
+  break acknowledges it without deleting it: the row remains inspectable and
+  can be unignored, while dashboard broken counts show only unignored breaks.
+  The health page lists broken rows with their visible reason, shows verification time and
+  detached history, and provides bulk re-verify, ignore/unignore and unlink
+  actions under the existing permission checks. Project/object creation,
+  settings changes, breaks, restores, unlinks and health checks write TM
+  link history, audit events and operational-log entries. External
+  verification passed on 2026-12-16 before two finalize-only
+  template corrections: Python compilation of the changed link,
+  portal-route, migration and test files; parsing of all TM Jinja templates;
+  a fresh-database alembic migration chain; and the TM regression core with
+  243 tests passed in 169.97 seconds (256 warnings only, deprecations). The
+  finalize corrections fixed the detached-link timestamp display and removed
+  an overclaim that a scheduled health-check job already exists; after them,
+  TM and portal Jinja parsing passed and `tests/test_tm_link_bridge.py`
+  passed 11 tests in 7.31 seconds (14 warnings only). Result-projection
+  links, automated result intake, precedence application, automation
+  coverage metrics, release-readiness rollups and scheduled/event-driven
+  synchronisation remain the explicitly sequenced phase-2/T13 or later work;
+  advanced automation creation, searchable/multi-select picker and
+  auto-match assistant workflows are likewise outside this vertical slice.
+
 - **Document generation and REP-20 output formats: specification documents,
   branded report exports, Office/PDF/mailable output and worker-backed large
   artifacts (delta 1 — D12, DOC-01..03, REP-20).** Test specification

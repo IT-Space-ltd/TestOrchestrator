@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "tm/_attachments.html" as att %}
+{% import "tm/_object_links.html" as object_links %}
 {% block title %}{{ case.identifier }} · {{ project.name }}{% endblock %}
 {% block content %}
 <p><a class="button ghost sm" href="{{ url_for('tm.spec_tree', project_id=project.id) }}">← Specification</a></p>
@@ -51,6 +52,7 @@
 {% endif %}
 {{ att.attachment_panel(project, 'case', case.id, case_attachments, editable,
                         'Case attachments', request.path) }}
+{{ object_links.object_link_panel(project, link_panel, 'Automation') }}
 {% if cf_rows %}
 <section class="card">
   <h2>Custom fields</h2>

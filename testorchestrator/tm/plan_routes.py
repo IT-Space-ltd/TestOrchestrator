@@ -213,9 +213,11 @@ def plan_detail(project_id, plan_id):
     if milestone_build is not None and milestone_build.id not in active_ids:
         milestone_builds.append(milestone_build)
     from .attachment_routes import attachment_map, attachment_rows
+    from .link_svc import object_panel_tm
     from .models import origin_reference_text
     return render_template(
         "tm/plan_detail.html", project=project, plan=plan,
+        link_panel=object_panel_tm(current_user, project, "plan", plan.id),
         entries=entries, progress=plan_progress(plan),
         builds=build_rows, plan_origin=origin_reference_text(plan),
         copy_available=can_any_active_project(current_user, "plans.edit"),

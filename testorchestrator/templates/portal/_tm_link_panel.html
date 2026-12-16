@@ -1,0 +1,56 @@
+{% if tm_link_panel %}
+<section class="card">
+  <h2>Management link</h2>
+  {% if tm_link_panel.link %}
+    {% if tm_link_panel.tm_visible and tm_link_panel.tm_project %}
+      <p><span class="badge pass">Linked</span>
+        to <a href="{{ url_for('tm.project_detail', project_id=tm_link_panel.tm_project.id) }}">{{ tm_link_panel.tm_project.name }}</a>
+        <span class="muted mono">{{ tm_link_panel.tm_project.code }}</span>
+        {% if tm_link_panel.tm_project.status.value != 'active' %}<span class="badge warn">counterpart {{ tm_link_panel.tm_project.status.value }}</span>{% endif %}</p>
+      <p class="muted">{{ tm_link_panel.counts.active }} active object links ·
+        {{ tm_link_panel.counts.broken }} broken · {{ tm_link_panel.counts.detached }} detached</p>
+      <p><a class="button secondary sm" href="{{ url_for('tm.project_links', project_id=tm_link_panel.tm_project.id) }}">Open link settings</a>
+         <a class="button secondary sm" href="{{ url_for('tm.link_health', project_id=tm_link_panel.tm_project.id) }}">Link health</a></p>
+    {% else %}
+      <p><span class="badge pass">Linked</span> <span class="muted">Management counterpart unavailable with your permissions.</span></p>
+    {% endif %}
+    {% if tm_link_panel.rows is defined %}
+      {% if tm_link_panel.rows %}
+      <table class="data-table"><thead><tr><th>Kind</th><th>Management counterpart</th><th>State</th></tr></thead><tbody>
+        {% for row in tm_link_panel.rows %}<tr>
+          <td>{{ row.link.kind }}</td>
+          <td>{% if row.tm_url %}<a href="{{ row.tm_url }}">{{ row.tm_label }}</a>{% else %}{{ row.tm_label }}{% endif %}</td>
+          <td><span class="badge {{ 'pass' if row.link.state == 'active' else 'warn' }}">{{ row.link.state }}</span>{% if row.link.reason %}<br><small class="muted">{{ row.link.reason }}</small>{% endif %}</td>
+        </tr>{% endfor %}
+      </tbody></table>
+      {% else %}<p class="muted">This object has no linked management counterpart.</p>{% endif %}
+    {% endif %}
+  {% else %}
+    <p><span class="badge muted">Not linked</span> <span class="muted">No Test Management project is linked to this Orchestrator project.</span></p>
+    {% if current_user.role.value in ('admin','test_manager') and (tm_link_panel.tm_candidates or tm_link_panel.can_create_tm) %}
+    <div class="inline">
+      {% if tm_link_panel.tm_candidates %}
+      <form method="post" action="{{ url_for('portal.project_tm_link', project_id=tm_link_panel.to_project_id) }}" class="inline">
+        {{ plain_form.csrf_token }}
+        <input type="hidden" name="action" value="link_existing">
+        <label>Link existing
+          <select name="tm_project_id" required>
+            <option value="">Choose…</option>
+            {% for candidate in tm_link_panel.tm_candidates %}<option value="{{ candidate.id }}">{{ candidate.name }} ({{ candidate.code }})</option>{% endfor %}
+          </select></label>
+        <label class="muted"><input type="checkbox" name="restore_detached" value="1" checked> restore detached object links</label>
+        <button type="submit" class="button secondary sm">Link…</button>
+      </form>
+      {% endif %}
+      {% if tm_link_panel.can_create_tm %}
+      <form method="post" action="{{ url_for('portal.project_tm_link', project_id=tm_link_panel.to_project_id) }}" class="inline">
+        {{ plain_form.csrf_token }}
+        <input type="hidden" name="action" value="create_new">
+        <button type="submit" class="button sm">Create linked management project</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+  {% endif %}
+</section>
+{% endif %}

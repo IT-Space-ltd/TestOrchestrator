@@ -17,6 +17,7 @@
     {% else %}no git binding — workspace copy only{% endif %}
   </dd>
 </dl>
+{% include "portal/_tm_link_panel.html" %}
 {% if can_author %}
 <form method="post" action="{{ url_for('portal.sync_suite_to_repo', suite_id=suite.id) }}" class="inline">
   {{ plain_form.csrf_token }}

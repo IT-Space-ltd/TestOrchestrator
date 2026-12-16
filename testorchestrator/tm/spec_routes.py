@@ -371,11 +371,14 @@ def case_detail(project_id, case_id):
                     "outdated": link.requirement_version
                     != req.current_version})
     from .attachment_routes import attachment_map, attachment_rows
+    from .link_svc import object_panel_tm
     step_rows = attachment_map(
         current_user, project, "step",
         [step.id for step in version.steps] if version else [])
     return render_template("tm/case_detail.html", project=project,
                            case=case, version=version,
+                           link_panel=object_panel_tm(
+                               current_user, project, "case", case.id),
                            case_attachments=attachment_rows(
                                current_user, project, "case", case.id),
                            step_attachment_map=step_rows,
