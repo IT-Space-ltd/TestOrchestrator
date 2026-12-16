@@ -4,7 +4,7 @@
 <h1>Test Management attachment settings</h1>
 <p><a href="{{ url_for('tm.storage_settings') }}">Storage destinations and migration</a></p>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 <section class="card">
   <h2>Upload policy</h2>
@@ -25,7 +25,7 @@
       <input type="number" id="evidence_retention_days" name="evidence_retention_days" min="0" max="36500" required value="{{ evidence_retention_days }}">
       <span class="muted">0 keeps evidence forever. Pruning removes file bytes but keeps metadata rows.</span>
     </div>
-    <div class="form-actions"><button type="submit" class="btn btn-primary">Save settings</button></div>
+    <div class="form-actions"><button type="submit" class="button primary">Save settings</button></div>
   </form>
 </section>
 <section class="card">
@@ -35,7 +35,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="prune">
     <label><input type="checkbox" name="confirm" value="1" required> I understand that file bytes will be removed permanently and metadata will show “evidence removed by retention policy”.</label>
-    <div class="form-actions"><button type="submit" class="btn btn-danger">Prune expired evidence</button></div>
+    <div class="form-actions"><button type="submit" class="button danger">Prune expired evidence</button></div>
   </form>
 </section>
 {% endblock %}

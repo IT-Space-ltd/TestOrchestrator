@@ -25,7 +25,7 @@
 <p><a class="button ghost sm" href="{{ url_for('tm.plans', project_id=project.id) }}">← Test plans</a></p>
 <h1>{{ plan.identifier }} — {{ plan.name }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 <p><span class="badge">{{ plan.status.label }}</span>
   {% if plan.is_readonly %}<span class="badge">read-only</span>{% endif %}
@@ -39,27 +39,27 @@
 {% if editable or manager %}
 <p>
   {% if editable %}
-  <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.plan_edit', project_id=project.id, plan_id=plan.id) }}">Edit</a>
-  <a class="btn btn-primary btn-sm" href="{{ url_for('tm.plan_entries_add', project_id=project.id, plan_id=plan.id) }}">Add cases</a>
+  <a class="button secondary sm" href="{{ url_for('tm.plan_edit', project_id=project.id, plan_id=plan.id) }}">Edit</a>
+  <a class="button primary sm" href="{{ url_for('tm.plan_entries_add', project_id=project.id, plan_id=plan.id) }}">Add cases</a>
   {% endif %}
   {% if not plan.is_readonly %}
-  <a class="btn btn-primary btn-sm" href="{{ url_for('tm.execute_view', project_id=project.id, plan_id=plan.id) }}">Execute</a>
-  <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.plan_reports', project_id=project.id, plan_id=plan.id) }}">Reports</a>
+  <a class="button primary sm" href="{{ url_for('tm.execute_view', project_id=project.id, plan_id=plan.id) }}">Execute</a>
+  <a class="button secondary sm" href="{{ url_for('tm.plan_reports', project_id=project.id, plan_id=plan.id) }}">Reports</a>
   {% endif %}
   {% if editable %}
   {% endif %}
   {% if manager %}
   {% if plan.status.value == 'draft' %}
-  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="activate"><button class="btn btn-primary btn-sm">Activate</button></form>
+  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="activate"><button class="button primary sm">Activate</button></form>
   {% elif plan.status.value == 'active' %}
-  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline-form" onsubmit="return confirm('Close the plan? It becomes read-only.');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="complete"><button class="btn btn-secondary btn-sm">Complete</button></form>
+  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline" data-confirm="Close the plan? It becomes read-only."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="complete"><button class="button secondary sm">Complete</button></form>
   {% elif plan.status.value == 'completed' %}
-  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="archive"><button class="btn btn-secondary btn-sm">Archive</button></form>
-  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline-form" onsubmit="return confirm('Reopen this plan? This is audited.');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reopen"><button class="btn btn-secondary btn-sm">Reopen</button></form>
+  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="archive"><button class="button secondary sm">Archive</button></form>
+  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline" data-confirm="Reopen this plan? This is audited."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reopen"><button class="button secondary sm">Reopen</button></form>
   {% elif plan.status.value == 'archived' %}
-  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline-form" onsubmit="return confirm('Reopen this archived plan? This is audited.');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reopen"><button class="btn btn-secondary btn-sm">Reopen</button></form>
+  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline" data-confirm="Reopen this archived plan? This is audited."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reopen"><button class="button secondary sm">Reopen</button></form>
   {% endif %}
-  {% if copy_available %}<a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_plan_wizard', project_id=project.id, plan_id=plan.id) }}">Copy plan to…</a>{% endif %}
+  {% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_plan_wizard', project_id=project.id, plan_id=plan.id) }}">Copy plan to…</a>{% endif %}
   {% endif %}
 </p>
 {% endif %}
@@ -91,7 +91,7 @@
       <select id="milestone-build" name="build">
         {% for b in milestone_builds %}<option value="{{ b.id }}"{% if milestone_build and b.id == milestone_build.id %} selected{% endif %}>{{ b.name }}{% if not b.active %} (inactive){% endif %}</option>{% endfor %}
       </select></div>
-    <div class="form-actions"><button type="submit" class="btn btn-secondary btn-sm">Apply build</button></div>
+    <div class="form-actions"><button type="submit" class="button secondary sm">Apply build</button></div>
   </form>
   {% if milestone_build %}<p class="muted">Completion below uses the latest effective result per entry in build <strong>{{ milestone_build.name }}</strong>.</p>{% endif %}
   {% else %}
@@ -99,7 +99,7 @@
   {% endif %}
 
   {% if milestones %}
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th>Name</th><th>Target</th><th>Basis</th><th>State</th><th>Completion / goals</th>{% if milestones_editable %}<th>Actions</th>{% endif %}</tr></thead>
     <tbody>
       {% for row in milestones %}
@@ -116,16 +116,16 @@
         </td>
         {% if milestones_editable %}
         <td>
-          <details class="inline-details"><summary class="btn btn-secondary btn-sm">Edit</summary>
+          <details class="inline-details"><summary class="button secondary sm">Edit</summary>
             <form method="post" action="{{ url_for('tm.milestone_edit', project_id=project.id, plan_id=plan.id, milestone_id=m.id) }}" class="form-grid">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               {{ milestone_inputs(m) }}
-              <div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">Save milestone</button></div>
+              <div class="form-actions"><button type="submit" class="button primary sm">Save milestone</button></div>
             </form>
           </details>
-          <form method="post" action="{{ url_for('tm.milestone_delete', project_id=project.id, plan_id=plan.id, milestone_id=m.id) }}" class="inline-form" data-confirm="Delete this milestone?">
+          <form method="post" action="{{ url_for('tm.milestone_delete', project_id=project.id, plan_id=plan.id, milestone_id=m.id) }}" class="inline" data-confirm="Delete this milestone?">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+            <button type="submit" class="button danger sm">Delete</button>
           </form>
         </td>
         {% endif %}
@@ -138,11 +138,11 @@
   {% endif %}
 
   {% if milestones_editable %}
-  <details><summary class="btn btn-secondary btn-sm">New milestone</summary>
+  <details><summary class="button secondary sm">New milestone</summary>
     <form method="post" action="{{ url_for('tm.milestone_new', project_id=project.id, plan_id=plan.id) }}" class="form-grid">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       {{ milestone_inputs(none) }}
-      <div class="form-actions"><button type="submit" class="btn btn-primary">Create milestone</button></div>
+      <div class="form-actions"><button type="submit" class="button primary">Create milestone</button></div>
     </form>
   </details>
   {% endif %}
@@ -151,7 +151,7 @@
 <section class="card">
   <h2>Cases</h2>
   {% if entries %}
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th>#</th><th>Identifier</th><th>Title</th>{% if project.opt_prioritization %}<th>Urgency</th><th>Priority</th>{% endif %}{% if editable %}<th>Actions</th>{% endif %}</tr></thead>
     <tbody>
       {% for row in entries %}
@@ -162,9 +162,9 @@
           <span class="muted">pinned v{{ row.entry.pinned_version_id and row.version.version or '?' }}</span></td>
         {% if project.opt_prioritization %}
         <td>{% if editable %}
-          <form method="post" action="{{ url_for('tm.plan_entry_urgency', project_id=project.id, plan_id=plan.id, entry_id=row.entry.id) }}" class="inline-form">
+          <form method="post" action="{{ url_for('tm.plan_entry_urgency', project_id=project.id, plan_id=plan.id, entry_id=row.entry.id) }}" class="inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <select name="urgency" onchange="this.form.submit()">
+            <select name="urgency" data-submit-on-change>
               {% for u in ['low', 'medium', 'high'] %}<option value="{{ u }}"{% if (row.entry.urgency or 'medium') == u %} selected{% endif %}>{{ u }}</option>{% endfor %}
             </select></form>
           {% else %}{{ row.entry.urgency or 'medium' }}{% endif %}</td>
@@ -172,9 +172,9 @@
         {% endif %}
         {% if editable %}
         <td>
-          <form method="post" action="{{ url_for('tm.plan_entry_move', project_id=project.id, plan_id=plan.id, entry_id=row.entry.id) }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="direction" value="up"><button class="btn btn-secondary btn-sm" {% if loop.first %}disabled{% endif %}>↑</button></form>
-          <form method="post" action="{{ url_for('tm.plan_entry_move', project_id=project.id, plan_id=plan.id, entry_id=row.entry.id) }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="direction" value="down"><button class="btn btn-secondary btn-sm" {% if loop.last %}disabled{% endif %}>↓</button></form>
-          <form method="post" action="{{ url_for('tm.plan_entry_remove', project_id=project.id, plan_id=plan.id, entry_id=row.entry.id) }}" class="inline-form" onsubmit="return confirm('Remove this case from the plan?');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-danger btn-sm">Remove</button></form>
+          <form method="post" action="{{ url_for('tm.plan_entry_move', project_id=project.id, plan_id=plan.id, entry_id=row.entry.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="direction" value="up"><button class="button secondary sm" {% if loop.first %}disabled{% endif %}>↑</button></form>
+          <form method="post" action="{{ url_for('tm.plan_entry_move', project_id=project.id, plan_id=plan.id, entry_id=row.entry.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="direction" value="down"><button class="button secondary sm" {% if loop.last %}disabled{% endif %}>↓</button></form>
+          <form method="post" action="{{ url_for('tm.plan_entry_remove', project_id=project.id, plan_id=plan.id, entry_id=row.entry.id) }}" class="inline" data-confirm="Remove this case from the plan?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button danger sm">Remove</button></form>
         </td>
         {% endif %}
       </tr>
@@ -188,7 +188,7 @@
 
 <section class="card">
   <h2>Builds</h2>
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th>Name</th><th>State</th><th>Product version</th><th>Release date</th><th>Attachments</th>{% if manager or editable %}<th>Actions</th>{% endif %}</tr></thead>
     <tbody>
       {% for b in builds %}
@@ -202,12 +202,12 @@
         {% if manager or editable %}
         <td>
           {% if b.state.value == 'open' and editable %}
-          <form method="post" action="{{ url_for('tm.build_state', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline-form" onsubmit="return confirm('Close this build? Results become locked.');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="close"><button class="btn btn-secondary btn-sm">Close</button></form>
+          <form method="post" action="{{ url_for('tm.build_state', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline" data-confirm="Close this build? Results become locked."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="close"><button class="button secondary sm">Close</button></form>
           {% elif b.state.value == 'closed' and manager %}
-          <form method="post" action="{{ url_for('tm.build_state', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline-form" onsubmit="return confirm('Reopen this closed build? This is audited.');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reopen"><button class="btn btn-secondary btn-sm">Reopen</button></form>
+          <form method="post" action="{{ url_for('tm.build_state', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline" data-confirm="Reopen this closed build? This is audited."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reopen"><button class="button secondary sm">Reopen</button></form>
           {% endif %}
           {% if editable %}
-          <form method="post" action="{{ url_for('tm.build_active', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-secondary btn-sm">{{ 'Deactivate' if b.active else 'Activate' }}</button></form>
+          <form method="post" action="{{ url_for('tm.build_active', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button secondary sm">{{ 'Deactivate' if b.active else 'Activate' }}</button></form>
           {% endif %}
         </td>
         {% endif %}
@@ -217,15 +217,15 @@
     </tbody>
   </table>
   {% if editable %}
-  <details><summary class="btn btn-secondary btn-sm">New build</summary>
-    <form method="post" action="{{ url_for('tm.build_new', project_id=project.id, plan_id=plan.id) }}" class="form-grid" style="max-width: 36rem">
+  <details><summary class="button secondary sm">New build</summary>
+    <form method="post" action="{{ url_for('tm.build_new', project_id=project.id, plan_id=plan.id) }}" class="form-grid form-medium">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="field"><label>Name</label><input type="text" name="name" required maxlength="255"></div>
       <div class="field"><label>Description</label><textarea name="description" rows="2" data-markdown-editor></textarea></div>
       <div class="field"><label>Release date</label><input type="date" name="release_date"></div>
       <div class="field"><label>Product version label</label><input type="text" name="product_version" maxlength="128"></div>
       {% if builds %}<label><input type="checkbox" name="carry_forward" value="1"> carry forward the last result per case as the informational “previous result”</label>{% endif %}
-      <div class="form-actions"><button type="submit" class="btn btn-primary">Create build</button></div>
+      <div class="form-actions"><button type="submit" class="button primary">Create build</button></div>
     </form>
   </details>
   {% endif %}

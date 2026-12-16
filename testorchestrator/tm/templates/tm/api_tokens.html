@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Test Management API tokens</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 {% if new_token %}
 <section class="card">
@@ -32,7 +32,7 @@
 <section class="card">
   <h2>Your tokens</h2>
   {% if tokens %}
-  <table class="table"><thead><tr><th>Name</th><th>Mode</th><th>Created</th><th>Expires</th><th>Last used</th><th>State</th><th></th></tr></thead><tbody>
+  <table class="data-table"><thead><tr><th>Name</th><th>Mode</th><th>Created</th><th>Expires</th><th>Last used</th><th>State</th><th></th></tr></thead><tbody>
     {% for token in tokens %}
     <tr>
       <td>{{ token.name }}</td>

@@ -4,17 +4,17 @@
 <p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
 <h1>Test plans — {{ project.name }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 <p>
-  {% if editable %}<a class="btn btn-primary" href="{{ url_for('tm.plan_new', project_id=project.id) }}">New test plan</a>{% endif %}
+  {% if editable %}<a class="button primary" href="{{ url_for('tm.plan_new', project_id=project.id) }}">New test plan</a>{% endif %}
   {% if copy_available %}
-  <a class="btn btn-secondary" href="{{ url_for('tm.copy_plan_wizard', project_id=project.id) }}">Copy plan to…</a>
-  <a class="btn btn-secondary" href="{{ url_for('tm.copy_pull', project_id=project.id, kind='plans') }}">Copy plan from another project…</a>
+  <a class="button secondary" href="{{ url_for('tm.copy_plan_wizard', project_id=project.id) }}">Copy plan to…</a>
+  <a class="button secondary" href="{{ url_for('tm.copy_pull', project_id=project.id, kind='plans') }}">Copy plan from another project…</a>
   {% endif %}
-  {% if copy_history_available %}<a class="btn btn-secondary" href="{{ url_for('tm.copy_runs', project_id=project.id) }}">Copy reports</a>{% endif %}
+  {% if copy_history_available %}<a class="button secondary" href="{{ url_for('tm.copy_runs', project_id=project.id) }}">Copy reports</a>{% endif %}
 </p>
-<table class="table">
+<table class="data-table">
   <thead><tr><th>Identifier</th><th>Name</th><th>Status</th><th>Cases</th><th>Milestones</th><th>Owner</th><th>Planned</th></tr></thead>
   <tbody>
     {% for s in summaries %}

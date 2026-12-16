@@ -4,12 +4,12 @@
 <div class="page-head">
   <h1>Projects</h1>
   {% if can_create %}
-  <a class="btn btn-primary" href="{{ url_for('tm.project_new') }}">New project</a>
+  <a class="button primary" href="{{ url_for('tm.project_new') }}">New project</a>
   {% endif %}
 </div>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}
-  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  <p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>
   {% endfor %}
 {% endwith %}
 {% if not projects %}
@@ -19,7 +19,7 @@
     no automation connection is needed.</p>
 </div>
 {% else %}
-<table class="table">
+<table class="data-table">
   <thead><tr><th>Code</th><th>Name</th><th>Status</th><th>Visibility</th><th>Owner</th></tr></thead>
   <tbody>
     {% for p in projects %}

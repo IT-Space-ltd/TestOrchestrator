@@ -1,15 +1,15 @@
 {% extends "base.html" %}
 {% import "tm/_attachments.html" as att %}
 {% import "tm/_issues.html" as issue_ui %}
-{% macro result_chip(status, extra_class="") -%}
-<span class="result-chip result-{{ status.replace(' ', '-') }}{% if extra_class %} {{ extra_class }}{% endif %}"><span class="result-icon" aria-hidden="true">{{ status_icons[status] }}</span> {{ status }}</span>
+{% macro result_chip(status, earlier=false) -%}
+<span class="result-chip result-{{ status.replace(' ', '-') }}{% if earlier %} result-earlier{% endif %}"><span class="result-icon" aria-hidden="true">{{ status_icons[status] }}</span> {{ status }}</span>
 {%- endmacro %}
 {% block title %}Execute · {{ plan.identifier }}{% endblock %}
 {% block content %}
 <p class="no-print"><a class="button ghost sm" href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=plan.id) }}">← {{ plan.identifier }}</a></p>
 <h1>Execute — {{ plan.identifier }} {{ plan.name }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 {% if not builds %}
 <p class="muted">Create a build first — results are always recorded against a build.</p>
@@ -71,18 +71,18 @@
     </select></div>
   {% endif %}
   <div class="field checkbox-field"><label for="show_latest"><input type="checkbox" id="show_latest" name="show_latest" value="1"{% if args.get('show_latest') == '1' %} checked{% endif %}> show latest result from earlier builds</label></div>
-  <div class="form-actions"><button type="submit" class="btn btn-secondary">Filter</button></div>
+  <div class="form-actions"><button type="submit" class="button secondary">Filter</button></div>
 </form>
 <div class="btn-row no-print execution-export-actions">
-  <form method="get" action="{{ url_for('tm.execute_view', project_id=project.id, plan_id=plan.id) }}" class="inline-form">
+  <form method="get" action="{{ url_for('tm.execute_view', project_id=project.id, plan_id=plan.id) }}" class="inline">
     {% for key, value in filter_args.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
     <input type="hidden" name="print" value="1">
-    <button type="submit" class="btn btn-secondary btn-sm">Printable HTML</button>
+    <button type="submit" class="button secondary sm">Printable HTML</button>
   </form>
-  <form method="get" action="{{ url_for('tm.execute_view', project_id=project.id, plan_id=plan.id) }}" class="inline-form">
+  <form method="get" action="{{ url_for('tm.execute_view', project_id=project.id, plan_id=plan.id) }}" class="inline">
     {% for key, value in filter_args.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
     <input type="hidden" name="format" value="csv">
-    <button type="submit" class="btn btn-secondary btn-sm">Export CSV</button>
+    <button type="submit" class="button secondary sm">Export CSV</button>
   </form>
 </div>
 
@@ -97,7 +97,7 @@
 {% if build and build.state.value == 'closed' %}<p class="flash flash-error">This build is closed — results are locked.</p>{% endif %}
 
 {% if can_execute and entries %}
-<details class="card no-print"><summary class="btn btn-secondary btn-sm">Bulk execution</summary>
+<details class="card no-print"><summary class="button secondary sm">Bulk execution</summary>
   <form method="post" action="{{ url_for('tm.bulk_record', project_id=project.id, plan_id=plan.id) }}" id="bulk-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="build_id" value="{{ build.id }}">
@@ -111,13 +111,13 @@
     </select></div>
     {% endif %}
     <div class="field"><label>Note (mandatory)</label><input type="text" name="notes" required></div>
-    <div class="form-actions"><button type="submit" class="btn btn-primary">Apply to ticked cases</button></div>
+    <div class="form-actions"><button type="submit" class="button primary">Apply to ticked cases</button></div>
   </form>
 </details>
 {% endif %}
 
 {% if entries %}
-<table class="table execution-table">
+<table class="data-table execution-table">
   <thead><tr><th></th><th>Identifier</th><th>Title</th><th>Effective result</th><th>Earlier builds</th><th>History</th>{% if can_execute %}<th>Run</th>{% endif %}</tr></thead>
   <tbody>
     {% for group in suite_groups %}
@@ -147,10 +147,10 @@
         {% if row.effective %}<span class="muted">{{ row.effective.origin.label }} · {{ row.effective.executor }}</span>{% endif %}
         {% if project.opt_assignments and row.assignment %}<br><span class="badge">→ {{ row.assignee_user.username if row.assignee_user else 'assigned' }}</span>
         {% if can_assign %}
-        <form method="post" action="{{ url_for('tm.unassign', project_id=project.id, plan_id=plan.id) }}" class="inline-form no-print"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="assignment_id" value="{{ row.assignment.id }}"><input type="hidden" name="build_id" value="{{ build.id if build else '' }}"><button class="btn btn-secondary btn-sm">unassign</button></form>
+        <form method="post" action="{{ url_for('tm.unassign', project_id=project.id, plan_id=plan.id) }}" class="inline no-print"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="assignment_id" value="{{ row.assignment.id }}"><input type="hidden" name="build_id" value="{{ build.id if build else '' }}"><button class="button secondary sm">unassign</button></form>
         {% endif %}{% endif %}
         {% if project.opt_assignments and can_assign %}
-        <details class="inline-details no-print"><summary class="btn btn-secondary btn-sm">assign</summary>
+        <details class="inline-details no-print"><summary class="button secondary sm">assign</summary>
           <form method="post" action="{{ url_for('tm.assign', project_id=project.id, plan_id=plan.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="build_id" value="{{ build.id if build else '' }}">
@@ -158,7 +158,7 @@
             <input type="hidden" name="case_ids" value="{{ row.case.id }}">
             <select name="user_id">{% for u in assignable %}<option value="{{ u.id }}">{{ u.username }}</option>{% endfor %}</select>
             <input type="date" name="due_date">
-            <button class="btn btn-secondary btn-sm">Assign</button>
+            <button class="button secondary sm">Assign</button>
           </form>
         </details>
         {% endif %}
@@ -167,7 +167,7 @@
       </td>
       <td>
         {% if args.get('show_latest') == '1' and row.latest_previous %}
-          {{ result_chip(row.latest_previous.status.value, 'result-earlier') }}
+          {{ result_chip(row.latest_previous.status.value, true) }}
           <br><span class="muted">Earlier build · not counted</span>
         {% else %}
           <span class="muted">{{ prev.get((row.case.id, platform_id), '—') if build else '—' }}</span>
@@ -201,7 +201,7 @@
       </td>
       {% if can_execute %}
       <td class="no-print">
-        <details class="inline-details"><summary class="btn btn-primary btn-sm">Record result</summary>
+        <details class="inline-details"><summary class="button primary sm">Record result</summary>
           <form method="post" action="{{ url_for('tm.record_result', project_id=project.id, plan_id=plan.id, case_id=row.case.id) }}" class="form-grid">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="build_id" value="{{ build.id }}">
@@ -251,7 +251,7 @@
               {% endfor %}
             </fieldset>
             {% endif %}
-            <div class="form-actions"><button type="submit" class="btn btn-primary">Save result</button></div>
+            <div class="form-actions"><button type="submit" class="button primary">Save result</button></div>
           </form>
         </details>
       </td>

@@ -7,7 +7,7 @@
   <p class="muted">Wizard: selection → target and options → mandatory preview → confirmation. Results, executions, execution attachments and issue links are never copied.</p>
 </div>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 
 {% if mode == 'select' %}
@@ -17,7 +17,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="step" value="options">
     {% if preselect_target_project_id %}<input type="hidden" name="target_project_id" value="{{ preselect_target_project_id }}">{% endif %}
-    <table class="table">
+    <table class="data-table">
       <thead><tr><th>Copy</th><th>Identifier</th><th>Name</th><th>Status</th><th>Cases</th><th>Planned</th></tr></thead>
       <tbody>
       {% for plan in plans %}

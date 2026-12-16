@@ -5,10 +5,10 @@
 <h1>Members — {{ project.name }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}
-  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  <p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>
   {% endfor %}
 {% endwith %}
-<table class="table">
+<table class="data-table">
   <thead><tr><th>User</th><th>Project role</th><th></th></tr></thead>
   <tbody>
     {% for row in rows %}
@@ -16,11 +16,11 @@
       <td>{{ row.user.display_name or row.user.username if row.user else '—' }}
           <span class="muted">({{ row.user.username if row.user else row.member.user_id }})</span></td>
       <td>
-        <form method="post" class="inline-form">
+        <form method="post" class="inline">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="role">
           <input type="hidden" name="member_id" value="{{ row.member.id }}">
-          <select name="project_role" onchange="this.form.submit()">
+          <select name="project_role" data-submit-on-change>
             <option value=""{% if not row.member.project_role %} selected{% endif %}>Default role</option>
             {% for value, label in role_choices %}
             <option value="{{ value }}"{% if row.member.project_role == value %} selected{% endif %}>{{ label }}</option>
@@ -29,7 +29,7 @@
         </form>
       </td>
       <td>
-        <details class="inline-details"><summary class="btn btn-secondary btn-sm">Plan access{{ "" if row.member.plan_access == "selected" else " (all)" }}</summary>
+        <details class="inline-details"><summary class="button secondary sm">Plan access{{ "" if row.member.plan_access == "selected" else " (all)" }}</summary>
           <form method="post" class="form-grid">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="plan_access">
@@ -37,7 +37,7 @@
             <label><input type="radio" name="plan_access" value="all"{% if row.member.plan_access != "selected" %} checked{% endif %}> all plans</label>
             <label><input type="radio" name="plan_access" value="selected"{% if row.member.plan_access == "selected" %} checked{% endif %}> selected plans only</label>
             {% if plans %}
-            <table class="table"><thead><tr><th>Plan</th><th>Role override</th></tr></thead><tbody>
+            <table class="data-table"><thead><tr><th>Plan</th><th>Role override</th></tr></thead><tbody>
               {% for plan in plans %}
               <tr><td><label><input type="checkbox" name="plan_ids" value="{{ plan.id }}"{% if plan.id in row.selected_plans %} checked{% endif %}> {{ plan.identifier }} {{ plan.name }}</label></td>
                 <td><select name="override_{{ plan.id }}">
@@ -49,14 +49,14 @@
               {% endfor %}
             </tbody></table>
             {% else %}<p class="muted">No plans in this project yet.</p>{% endif %}
-            <div class="form-actions"><button type="submit" class="btn btn-secondary btn-sm">Save plan access</button></div>
+            <div class="form-actions"><button type="submit" class="button secondary sm">Save plan access</button></div>
           </form>
         </details>
-        <form method="post" class="inline-form">
+        <form method="post" class="inline">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="remove">
           <input type="hidden" name="member_id" value="{{ row.member.id }}">
-          <button type="submit" class="btn btn-secondary btn-sm">Remove</button>
+          <button type="submit" class="button secondary sm">Remove</button>
         </form>
       </td>
     </tr>
@@ -81,7 +81,7 @@
         {% endfor %}
       </select>
     </div>
-    <div class="form-actions"><button type="submit" class="btn btn-primary">Add</button></div>
+    <div class="form-actions"><button type="submit" class="button primary">Add</button></div>
   </form>
 </section>
 {% endblock %}

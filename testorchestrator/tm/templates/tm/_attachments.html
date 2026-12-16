@@ -2,7 +2,7 @@
 <section class="card attachment-panel" id="attachments-{{ object_type }}-{{ object_id }}">
   <h2>{{ title }}</h2>
   {% if rows %}
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th>File</th><th>Type</th><th>Size</th><th>Uploaded</th><th>Description</th><th>Checksum</th>{% if rows | selectattr('can_delete') | list %}<th>Actions</th>{% endif %}</tr></thead>
     <tbody>
       {% for row in rows %}
@@ -29,10 +29,10 @@
         {% if rows | selectattr('can_delete') | list %}
         <td>
           {% if row.can_delete %}
-          <form method="post" action="{{ url_for('tm.attachment_delete', project_id=project.id, attachment_id=a.id) }}" class="inline-form">
+          <form method="post" action="{{ url_for('tm.attachment_delete', project_id=project.id, attachment_id=a.id) }}" class="inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="next" value="{{ redirect_to or request.path }}">
-            <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+            <button type="submit" class="button danger sm">Delete</button>
           </form>
           {% endif %}
         </td>
@@ -55,7 +55,7 @@
     <div class="field"><label for="desc-{{ object_type }}-{{ object_id }}">Description (optional)</label>
       <input type="text" id="desc-{{ object_type }}-{{ object_id }}" name="description" maxlength="2000">
     </div>
-    <div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">Upload attachment</button></div>
+    <div class="form-actions"><button type="submit" class="button primary sm">Upload attachment</button></div>
   </form>
   {% endif %}
 </section>

@@ -4,7 +4,7 @@
 <h1>{{ "Edit project" if project else "New project" }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}
-  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  <p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>
   {% endfor %}
 {% endwith %}
 <p class="muted">A Test Management project needs no connection to
@@ -20,7 +20,7 @@
   <div class="field">
     <label for="code">Short code * <span class="muted">(prefix for identifiers, e.g. SHOP-TC-0007)</span></label>
     <input type="text" id="code" name="code" required maxlength="16"
-           class="mono" style="text-transform: uppercase"
+           class="mono text-uppercase"
            value="{{ project.code if project else '' }}">
   </div>
   <div class="field">
@@ -67,8 +67,8 @@
         {% if project and project.opt_tester_assigned_only %} checked{% endif %}> Testers see only executions assigned to them</label></div>
   </fieldset>
   <div class="form-actions">
-    <button type="submit" class="btn btn-primary">{{ "Save" if project else "Create project" }}</button>
-    <a class="btn btn-secondary" href="{{ url_for('tm.projects') }}">Cancel</a>
+    <button type="submit" class="button primary">{{ "Save" if project else "Create project" }}</button>
+    <a class="button secondary" href="{{ url_for('tm.projects') }}">Cancel</a>
   </div>
 </form>
 {% endblock %}

@@ -4,22 +4,22 @@
 <p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
 <h1>Requirements — {{ project.name }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 <p>
-  <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.coverage', project_id=project.id) }}">Coverage</a>
-  {% if copy_available %}<a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id) }}">Copy to…</a>
-  <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_pull', project_id=project.id, kind='requirements') }}">Copy from another project…</a>{% endif %}
-  {% if copy_history_available %}<a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_runs', project_id=project.id) }}">Copy reports</a>{% endif %}
+  <a class="button secondary sm" href="{{ url_for('tm.coverage', project_id=project.id) }}">Coverage</a>
+  {% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id) }}">Copy to…</a>
+  <a class="button secondary sm" href="{{ url_for('tm.copy_pull', project_id=project.id, kind='requirements') }}">Copy from another project…</a>{% endif %}
+  {% if copy_history_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_runs', project_id=project.id) }}">Copy reports</a>{% endif %}
   {% if editable %}
-  <a class="btn btn-primary btn-sm" href="{{ url_for('tm.req_new', project_id=project.id) }}">New requirement</a>
-  <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_spec_new', project_id=project.id) }}">New specification</a>
+  <a class="button primary sm" href="{{ url_for('tm.req_new', project_id=project.id) }}">New requirement</a>
+  <a class="button secondary sm" href="{{ url_for('tm.req_spec_new', project_id=project.id) }}">New specification</a>
   {% endif %}
 </p>
 {% if spec_rows %}
 {% for spec_row in spec_rows %}
 <section class="card">
-  <h2>{{ spec_row.spec.title }} <span class="badge">{{ spec_row.spec.status.label }}</span> {% if copy_available %}<a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, specification_id=spec_row.spec.id) }}">Copy to…</a>{% endif %}</h2>
+  <h2>{{ spec_row.spec.title }} <span class="badge">{{ spec_row.spec.status.label }}</span> {% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, specification_id=spec_row.spec.id) }}">Copy to…</a>{% endif %}</h2>
   {% if spec_row.spec.scope %}<div class="rich-text muted">{{ spec_row.spec.scope | rich_text }}</div>{% endif %}
   {% set st = stats[spec_row.spec.id] %}
   <p>
@@ -32,19 +32,19 @@
   </p>
   {% if spec_row.tree or spec_row.ungrouped %}
     {% for item in spec_row.tree %}
-    <h3 style="margin-left: {{ item.depth * 1.5 }}rem">▸ {{ item.group.name }}{% if copy_available %} <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, group_id=item.group.id) }}">Copy to…</a>{% endif %}</h3>
+    <h3 class="indent" data-depth="{{ item.depth }}">▸ {{ item.group.name }}{% if copy_available %} <a class="button secondary sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, group_id=item.group.id) }}">Copy to…</a>{% endif %}</h3>
     {% if group_origins.get(item.group.id) %}<p class="muted">{{ group_origins.get(item.group.id) }} (read-only; no live synchronisation)</p>{% endif %}
     {% for r in item.reqs %}
-    <p style="margin-left: {{ (item.depth + 1) * 1.5 }}rem">
+    <p class="indent" data-depth="{{ item.depth + 1 }}">
       <span class="mono">{{ r.identifier }}</span>
-      <a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}">{{ versions[r.id].title if versions[r.id] else '—' }}</a> {% if copy_available %}<a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, requirement_id=r.id) }}">Copy to…</a>{% endif %}
+      <a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}">{{ versions[r.id].title if versions[r.id] else '—' }}</a> {% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, requirement_id=r.id) }}">Copy to…</a>{% endif %}
       <span class="badge">{{ r.status.label }}</span>
       <span class="muted">{{ links.get(r.id, 0) }} cases</span></p>
     {% endfor %}
     {% endfor %}
     {% for r in spec_row.ungrouped %}
     <p><span class="mono">{{ r.identifier }}</span>
-      <a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}">{{ versions[r.id].title if versions[r.id] else '—' }}</a> {% if copy_available %}<a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, requirement_id=r.id) }}">Copy to…</a>{% endif %}
+      <a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}">{{ versions[r.id].title if versions[r.id] else '—' }}</a> {% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, requirement_id=r.id) }}">Copy to…</a>{% endif %}
       <span class="badge">{{ r.status.label }}</span>
       <span class="muted">{{ links.get(r.id, 0) }} cases</span></p>
     {% endfor %}
@@ -52,7 +52,7 @@
   <p class="muted">No requirements in this specification yet.</p>
   {% endif %}
   {% if editable %}
-  <details><summary class="btn btn-secondary btn-sm">New group in {{ spec_row.spec.title }}</summary>
+  <details><summary class="button secondary sm">New group in {{ spec_row.spec.title }}</summary>
     <form method="post" action="{{ url_for('tm.group_new', project_id=project.id) }}" class="filter-bar">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="specification_id" value="{{ spec_row.spec.id }}">
@@ -61,7 +61,7 @@
         <select id="gparent-{{ spec_row.spec.id }}" name="parent_id"><option value="">— root —</option>
           {% for item in spec_row.tree %}<option value="{{ item.group.id }}">{{ item.group.name }}</option>{% endfor %}
         </select></div>
-      <div class="form-actions"><button type="submit" class="btn btn-secondary">Create group</button></div>
+      <div class="form-actions"><button type="submit" class="button secondary">Create group</button></div>
     </form>
   </details>
   {% endif %}
@@ -69,20 +69,20 @@
 {% endfor %}
 {% if editable %}
 <section class="card">
-<details><summary class="btn btn-secondary btn-sm">Generate placeholder cases</summary>
+<details><summary class="button secondary sm">Generate placeholder cases</summary>
   <form method="post" action="{{ url_for('tm.req_generate', project_id=project.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <p class="muted">Creates one Draft placeholder case per ticked requirement, pre-linked at the current requirement revision.</p>
     {% for spec_row in spec_rows %}
       <h3>{{ spec_row.spec.title }}</h3>
       {% for item in spec_row.tree %}{% for r in item.reqs %}
-      <label style="margin-right: 0.8rem"><input type="checkbox" name="requirement_ids" value="{{ r.id }}"> {{ r.identifier }}</label>
+      <label class="check choice-inline"><input type="checkbox" name="requirement_ids" value="{{ r.id }}"> {{ r.identifier }}</label>
       {% endfor %}{% endfor %}
       {% for r in spec_row.ungrouped %}
-      <label style="margin-right: 0.8rem"><input type="checkbox" name="requirement_ids" value="{{ r.id }}"> {{ r.identifier }}</label>
+      <label class="check choice-inline"><input type="checkbox" name="requirement_ids" value="{{ r.id }}"> {{ r.identifier }}</label>
       {% endfor %}
     {% endfor %}
-    <div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">Generate</button></div>
+    <div class="form-actions"><button type="submit" class="button primary sm">Generate</button></div>
   </form>
 </details>
 </section>

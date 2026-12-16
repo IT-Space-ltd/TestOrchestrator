@@ -12,21 +12,21 @@
       <option value="not run"{% if args.get('status') == 'not run' %} selected{% endif %}>not run</option>
       {% for st in ['passed', 'failed', 'blocked', 'skipped'] %}<option value="{{ st }}"{% if args.get('status') == st %} selected{% endif %}>{{ st }}</option>{% endfor %}
     </select></div>
-  <div class="form-actions"><button type="submit" class="btn btn-secondary">Filter</button></div>
+  <div class="form-actions"><button type="submit" class="button secondary">Filter</button></div>
 </form>
 {% if rows %}
-<table class="table">
+<table class="data-table">
   <thead><tr><th>Plan</th><th>Case</th><th>Build</th><th>Due</th><th>Result</th><th></th></tr></thead>
   <tbody>
     {% for r in rows %}
-    <tr{% if r.overdue %} style="outline: 2px solid var(--danger, #c33); outline-offset: -2px"{% endif %}>
+    <tr{% if r.overdue %} class="row-alert"{% endif %}>
       <td class="mono">{{ r.plan.identifier }}</td>
       <td class="mono">{{ r.case.identifier if r.case else '—' }}</td>
       <td>{{ r.version.title if r.version else '—' }}</td>
       <td>{{ r.build.name if r.build else '—' }}</td>
       <td>{% if r.assignment.due_date %}{{ r.assignment.due_date }}{% if r.overdue %} <strong>overdue</strong>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
       <td>{% if r.effective %}<span class="badge">{{ r.effective.status.value }}</span>{% else %}<span class="muted">not run</span>{% endif %}</td>
-      <td><a class="btn btn-primary btn-sm" href="{{ url_for('tm.execute_view', project_id=r.project.id, plan_id=r.plan.id, build=r.assignment.build_id, platform=r.assignment.platform_id or '') }}">Execute</a></td>
+      <td><a class="button primary sm" href="{{ url_for('tm.execute_view', project_id=r.project.id, plan_id=r.plan.id, build=r.assignment.build_id, platform=r.assignment.platform_id or '') }}">Execute</a></td>
     </tr>
     {% endfor %}
   </tbody>

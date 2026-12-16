@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Test Management storage destinations</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 <section class="card">
   <h2>Destination selection</h2>
@@ -29,7 +29,7 @@
       </select>
       <span class="muted">Default: same destination as attachments.</span>
     </div>
-    <div class="form-actions"><button type="submit" class="btn btn-primary">Save destination settings</button></div>
+    <div class="form-actions"><button type="submit" class="button primary">Save destination settings</button></div>
   </form>
 </section>
 <section class="card">
@@ -60,11 +60,11 @@
     <tbody>
       {% for row in health_rows %}
       <tr><td>{{ row.purpose }}</td><td>{{ row.label }}</td>
-        <td><span class="badge {{ 'success' if row.ok else 'danger' }}">{{ 'configured' if row.ok else 'problem' }}</span> {{ row.message }}</td></tr>
+        <td><span class="badge{% if row.ok %} success{% else %} danger{% endif %}">{{ 'configured' if row.ok else 'problem' }}</span> {{ row.message }}</td></tr>
       {% endfor %}
     </tbody>
   </table>
-  {% if last_storage_error %}<p class="error"><strong>Last storage error:</strong> {{ last_storage_error }}</p>{% endif %}
+  {% if last_storage_error %}<p class="form-error"><strong>Last storage error:</strong> {{ last_storage_error }}</p>{% endif %}
   <p class="muted">Live write/read/delete probing is shown in System → Health; this page uses the existing destination test evidence to avoid blocking ordinary settings rendering.</p>
 </section>
 <section class="card">
@@ -84,7 +84,7 @@
     <label><input type="checkbox" name="include_attachments" value="1" checked> Migrate attachments</label>
     <label><input type="checkbox" name="include_documents" value="1"> Migrate retained generated documents/reports</label>
     <label><input type="checkbox" name="remove_after_verification" value="1"> Remove old copies after checksum verification</label>
-    <div class="form-actions"><button type="submit" class="btn btn-primary">Queue migration job</button></div>
+    <div class="form-actions"><button type="submit" class="button primary">Queue migration job</button></div>
   </form>
 </section>
 <section class="card">
@@ -95,7 +95,7 @@
       {% for migration in migrations %}
       <tr>
         <td>{{ migration.created_at|localtime }}<br><span class="muted">{{ migration.started_by }}</span></td>
-        <td><span class="badge {{ 'success' if migration.status == 'completed' else ('danger' if migration.status == 'failed' else '') }}">{{ migration.status }}</span></td>
+        <td><span class="badge{% if migration.status == 'completed' %} success{% elif migration.status == 'failed' %} danger{% endif %}">{{ migration.status }}</span></td>
         <td>{{ migration.verified_count + migration.failed_count + migration.skipped_count }} / {{ migration.total_count }}</td>
         <td>{{ migration.to_destination }}</td>
         <td><a href="{{ url_for('tm.storage_migration_detail', migration_id=migration.id) }}">Open report</a></td>

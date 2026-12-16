@@ -10,7 +10,7 @@
   <div class="field"><label for="to">To</label><select id="to" name="to">
     {% for v in versions %}<option value="{{ v.version }}"{% if v.version == right.version %} selected{% endif %}>v{{ v.version }}</option>{% endfor %}
   </select></div>
-  <div class="form-actions"><button type="submit" class="btn btn-secondary">Compare</button></div>
+  <div class="form-actions"><button type="submit" class="button secondary">Compare</button></div>
 </form>
 {% for section in sections %}
 <section class="card">

@@ -1,5 +1,5 @@
-{% macro result_chip(status, extra_class="") -%}
-<span class="result-chip result-{{ status.replace(' ', '-') }}{% if extra_class %} {{ extra_class }}{% endif %}"><span class="result-icon" aria-hidden="true">{{ status_icons[status] }}</span> {{ status }}</span>
+{% macro result_chip(status, earlier=false) -%}
+<span class="result-chip result-{{ status.replace(' ', '-') }}{% if earlier %} result-earlier{% endif %}"><span class="result-icon" aria-hidden="true">{{ status_icons[status] }}</span> {{ status }}</span>
 {%- endmacro %}
 <!doctype html>
 <html lang="en">
@@ -29,7 +29,7 @@
     <p class="suite-counter-list">
       {% for st in result_count_order %}<span class="result-chip result-{{ st.replace(' ', '-') }} sm"><span class="result-icon" aria-hidden="true">{{ status_icons[st] }}</span> {{ st }} {{ group.counts[st] }}</span>{% endfor %}
     </p>
-    <table class="table execution-print-table">
+    <table class="data-table execution-print-table">
       <thead><tr><th>Identifier</th><th>Title</th><th>Current result</th><th>Executor</th><th>Assignee</th><th>Priority</th><th>Earlier build</th><th>Notes</th></tr></thead>
       <tbody>
       {% for row in group.rows %}
@@ -41,7 +41,7 @@
           <td>{{ row.effective.executor if row.effective else '—' }}</td>
           <td>{{ row.assignee_user.username if row.assignee_user else '—' }}</td>
           <td>{% if row.priority %}{{ row.priority[1] }} ({{ row.priority[0] }}){% else %}—{% endif %}</td>
-          <td>{% if args.get('show_latest') == '1' and row.latest_previous %}{{ result_chip(row.latest_previous.status.value, 'result-earlier') }} <span class="muted">not counted</span>{% else %}—{% endif %}</td>
+          <td>{% if args.get('show_latest') == '1' and row.latest_previous %}{{ result_chip(row.latest_previous.status.value, true) }} <span class="muted">not counted</span>{% else %}—{% endif %}</td>
           <td>{{ row.effective.notes if row.effective else '' }}</td>
         </tr>
       {% endfor %}

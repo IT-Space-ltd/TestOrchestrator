@@ -11,7 +11,7 @@
 </section>
 {% endif %}
 {% if plan %}
-<table class="table"><thead><tr><th>Action</th><th>Identifier</th><th>Title</th><th>Steps</th></tr></thead>
+<table class="data-table"><thead><tr><th>Action</th><th>Identifier</th><th>Title</th><th>Steps</th></tr></thead>
 <tbody>{% for item in plan %}<tr>
   <td><span class="badge">{{ item.action }}</span></td>
   <td class="mono">{{ item.row.identifier or '(new)' }}</td>
@@ -22,12 +22,12 @@
   <input type="hidden" name="stage" value="confirm">
   <input type="hidden" name="payload" value="{{ payload | e }}">
   <div class="form-actions">
-    <button type="submit" class="btn btn-primary"{% if counts["create"] + counts["update"] == 0 %} disabled{% endif %}>Confirm import</button>
-    <a class="btn btn-secondary" href="{{ url_for('tm.import_cases', project_id=project.id) }}">Cancel</a>
+    <button type="submit" class="button primary"{% if counts["create"] + counts["update"] == 0 %} disabled{% endif %}>Confirm import</button>
+    <a class="button secondary" href="{{ url_for('tm.import_cases', project_id=project.id) }}">Cancel</a>
   </div>
 </form>
 {% else %}
 <p class="muted">Nothing to import.</p>
-<p><a class="btn btn-secondary" href="{{ url_for('tm.import_cases', project_id=project.id) }}">Back</a></p>
+<p><a class="button secondary" href="{{ url_for('tm.import_cases', project_id=project.id) }}">Back</a></p>
 {% endif %}
 {% endblock %}

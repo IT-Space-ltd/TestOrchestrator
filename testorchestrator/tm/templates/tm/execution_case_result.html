@@ -1,5 +1,5 @@
-{% macro result_chip(status, extra_class="") -%}
-<span class="result-chip result-{{ status.replace(' ', '-') }}{% if extra_class %} {{ extra_class }}{% endif %}"><span class="result-icon" aria-hidden="true">{{ status_icons[status] }}</span> {{ status }}</span>
+{% macro result_chip(status, earlier=false) -%}
+<span class="result-chip result-{{ status.replace(' ', '-') }}{% if earlier %} result-earlier{% endif %}"><span class="result-icon" aria-hidden="true">{{ status_icons[status] }}</span> {{ status }}</span>
 {%- endmacro %}
 <!doctype html>
 <html lang="en">
@@ -40,7 +40,7 @@
   {% if version.preconditions %}<section><h2>Preconditions</h2><div class="rich-text">{{ version.preconditions | rich_text('case', case.id) }}</div></section>{% endif %}
   {% if version.steps %}
   <section><h2>Steps</h2>
-    <table class="table">
+    <table class="data-table">
       <thead><tr><th>#</th><th>Action</th><th>Expected</th><th>Step result</th><th>Actual</th></tr></thead>
       <tbody>
       {% for step in version.steps %}

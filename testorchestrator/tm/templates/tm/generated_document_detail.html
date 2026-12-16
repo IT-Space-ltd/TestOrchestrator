@@ -5,7 +5,7 @@
 <h1>{{ document.title }}</h1>
 <section class="card">
   <p><span class="badge">{{ document.status }}</span> {{ formats[document.format][0] if document.format in formats else document.format }}</p>
-  <dl class="detail-list">
+  <dl class="about-facts">
     <dt>Kind</dt><dd>{{ document.kind.replace('_', ' ') }}</dd>
     <dt>Created</dt><dd>{{ document.created_at }} by {{ document.created_by }}</dd>
     {% if document.started_at %}<dt>Started</dt><dd>{{ document.started_at }}</dd>{% endif %}
@@ -19,7 +19,7 @@
   {% if document.status == 'failed' %}<p class="flash flash-error" role="alert">Generation failed: {{ document.error }}</p>{% endif %}
   {% if document.status == 'downloaded' and document.file_deleted %}<p class="muted">The temporary file was removed after its first download. Regenerate the document if it is needed again.</p>{% elif document.status == 'downloaded' %}<p class="muted">The document was downloaded. Removing its temporary file failed and is being retried by storage cleanup; the document cannot be downloaded again.</p>{% endif %}
   {% if document.status == 'completed' %}
-  <p><a class="btn btn-primary" href="{{ url_for('tm.generated_document_download', project_id=project.id, document_id=document.id) }}">Download {{ document.filename }}</a></p>
+  <p><a class="button primary" href="{{ url_for('tm.generated_document_download', project_id=project.id, document_id=document.id) }}">Download {{ document.filename }}</a></p>
   {% endif %}
 </section>
 {% endblock %}

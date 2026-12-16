@@ -20,7 +20,7 @@
     <dt>Objects in operation</dt><dd>{{ plan.object_count }}</dd>
     <dt>Results/executions</dt><dd>never copied; copied entries start as Not run</dd>
   </dl>
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th>Object type</th><th>Copied</th><th>Reused</th><th>Skipped</th><th>Dropped</th><th>Total</th></tr></thead>
     <tbody>
     {% for object_type, row in plan.counts|dictsort %}
@@ -33,7 +33,7 @@
 
 <section class="card">
   <h2>Plan shell</h2>
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th>Source identifier</th><th>Target name</th><th>Outcome</th><th>Owner</th><th>Note</th></tr></thead>
     <tbody><tr>
       <td class="mono">{{ plan.plan_item.source_identifier }}</td>
@@ -45,7 +45,7 @@
   </table>
   {% if plan.plan_item.dependencies %}
   <h3>Plan dependencies</h3>
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th>Type</th><th>Source</th><th>Outcome</th><th>Note</th></tr></thead>
     <tbody>{% for dep in plan.plan_item.dependencies %}<tr><td>{{ dep.type }}</td><td>{{ dep.source_identifier }}</td><td><span class="badge">{{ dep.outcome }}</span></td><td>{{ dep.note }}</td></tr>{% endfor %}</tbody>
   </table>
@@ -57,19 +57,19 @@
   <div class="dash-2col">
     <div>
       <h3>Platforms</h3>
-      <table class="table"><thead><tr><th>Name</th><th>Outcome</th><th>Note</th></tr></thead><tbody>
+      <table class="data-table"><thead><tr><th>Name</th><th>Outcome</th><th>Note</th></tr></thead><tbody>
       {% for item in plan.platform_items %}<tr><td>{{ item.source_identifier }}</td><td><span class="badge">{{ item.outcome }}</span></td><td>{{ item.note or '—' }}</td></tr>{% else %}<tr><td colspan="3" class="muted">No platforms linked.</td></tr>{% endfor %}
       </tbody></table>
     </div>
     <div>
       <h3>Milestones</h3>
-      <table class="table"><thead><tr><th>Name</th><th>Target date</th><th>Outcome</th><th>Note</th></tr></thead><tbody>
+      <table class="data-table"><thead><tr><th>Name</th><th>Target date</th><th>Outcome</th><th>Note</th></tr></thead><tbody>
       {% for item in plan.milestone_items %}<tr><td>{{ item.source_identifier }}</td><td>{{ item.target_date or '—' }}</td><td><span class="badge">{{ item.outcome }}</span></td><td>{{ item.note or '—' }}</td></tr>{% else %}<tr><td colspan="4" class="muted">No milestones.</td></tr>{% endfor %}
       </tbody></table>
     </div>
   </div>
   <h3>Build shells</h3>
-  <table class="table"><thead><tr><th>Name</th><th>Outcome</th><th>Note</th></tr></thead><tbody>
+  <table class="data-table"><thead><tr><th>Name</th><th>Outcome</th><th>Note</th></tr></thead><tbody>
   {% for item in plan.build_items %}<tr><td>{{ item.source_identifier }}</td><td><span class="badge">{{ item.outcome }}</span></td><td>{{ item.note or '—' }}</td></tr>{% else %}<tr><td colspan="3" class="muted">No builds.</td></tr>{% endfor %}
   </tbody></table>
 </section>
@@ -78,7 +78,7 @@
 <section class="card">
   <h2>Copied specification objects</h2>
   <p class="muted">Only cases pinned in the source plan are copied. Hierarchy recreation is limited to the ancestor suites needed for those cases.</p>
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th>Type</th><th>Source identifier</th><th>Outcome</th><th>Note</th></tr></thead>
     <tbody>
     {% for item in plan.case_plan.suite_items %}
@@ -94,7 +94,7 @@
 
 <section class="card">
   <h2>Plan entries and pinned versions</h2>
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th>Position</th><th>Source case</th><th>Pinned version</th><th>Urgency</th><th>Outcome</th><th>Mapping/note</th></tr></thead>
     <tbody>
     {% for item in plan.entry_items %}
@@ -117,7 +117,7 @@
 {% if plan.assignment_items %}
 <section class="card">
   <h2>Assignments</h2>
-  <table class="table"><thead><tr><th>Assignee</th><th>Outcome</th><th>Note</th></tr></thead><tbody>
+  <table class="data-table"><thead><tr><th>Assignee</th><th>Outcome</th><th>Note</th></tr></thead><tbody>
   {% for item in plan.assignment_items %}<tr><td>{{ item.source_identifier }}</td><td><span class="badge">{{ item.outcome }}</span></td><td>{{ item.note or '—' }}</td></tr>{% endfor %}
   </tbody></table>
 </section>

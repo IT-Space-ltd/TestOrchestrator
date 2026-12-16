@@ -6,7 +6,7 @@
   <div class="field"><span class="muted">Export this document</span></div>
   <div class="form-actions">
     {% for fmt, meta in export_formats.items() %}
-    <button type="submit" name="format" value="{{ fmt }}" class="btn btn-secondary">Export {{ meta[0] }}</button>
+    <button type="submit" name="format" value="{{ fmt }}" class="button secondary">Export {{ meta[0] }}</button>
     {% endfor %}
   </div>
 </form>
@@ -35,8 +35,8 @@
     {% endif %}
   {%- endmacro %}
   {% for item in tree %}
-    <h2 style="margin-left: {{ item.depth * 1.5 }}rem">{{ item.group.name }}</h2>
-    {% for r in item.reqs %}<section style="margin-left: {{ (item.depth + 1) * 1.5 }}rem">{{ requirement_row(r) }}</section>{% endfor %}
+    <h2 class="indent" data-depth="{{ item.depth }}">{{ item.group.name }}</h2>
+    {% for r in item.reqs %}<section class="indent" data-depth="{{ item.depth + 1 }}">{{ requirement_row(r) }}</section>{% endfor %}
   {% endfor %}
   {% if ungrouped %}<h2>Ungrouped requirements</h2>{% for r in ungrouped %}{{ requirement_row(r) }}{% endfor %}{% endif %}
   {% if not tree and not ungrouped %}<p class="muted">No requirements in this specification.</p>{% endif %}
@@ -44,5 +44,5 @@
 {% if branding.copyright_text or branding.confidentiality %}
 <div class="print-document-footer">{{ branding.copyright_text }}{% if branding.copyright_text and branding.confidentiality %} · {% endif %}{{ branding.confidentiality }}</div>
 {% endif %}
-<p><a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_spec_detail', project_id=project.id, spec_id=spec.id) }}">Back to statistics</a></p>
+<p><a class="button secondary sm" href="{{ url_for('tm.req_spec_detail', project_id=project.id, spec_id=spec.id) }}">Back to statistics</a></p>
 {% endblock %}

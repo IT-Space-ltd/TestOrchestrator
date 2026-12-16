@@ -7,22 +7,22 @@
 <p><a class="button ghost sm" href="{{ url_for('tm.spec_tree', project_id=project.id) }}">← Specification</a></p>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}
-  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  <p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>
   {% endfor %}
 {% endwith %}
 <div class="page-head">
   <h1><span class="mono">{{ case.identifier }}</span> — {{ version.title if version else '—' }}</h1>
   {% if editable %}
   <span>
-    <a class="btn btn-primary" href="{{ url_for('tm.case_edit', project_id=project.id, case_id=case.id) }}">Edit</a>
-    <form method="post" action="{{ url_for('tm.case_delete', project_id=project.id, case_id=case.id) }}" class="inline-form"
-          onsubmit="return confirm('Delete this test case?');">
+    <a class="button primary" href="{{ url_for('tm.case_edit', project_id=project.id, case_id=case.id) }}">Edit</a>
+    <form method="post" action="{{ url_for('tm.case_delete', project_id=project.id, case_id=case.id) }}" class="inline"
+          data-confirm="Delete this test case?">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="btn btn-danger">Delete</button>
+      <button type="submit" class="button danger">Delete</button>
     </form>
   </span>
   {% endif %}
-  {% if copy_available %}<a class="btn btn-secondary" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, case_id=case.id) }}">Copy to…</a>{% endif %}
+  {% if copy_available %}<a class="button secondary" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, case_id=case.id) }}">Copy to…</a>{% endif %}
 </div>
 <dl class="about-facts">
   <dt>Status</dt><dd>{{ case.status.label }}</dd>
@@ -40,7 +40,7 @@
 {% if version.postconditions %}<h2>Postconditions / cleanup</h2><div class="rich-text">{{ version.postconditions | rich_text('case', case.id) }}</div>{% endif %}
 {% if version.steps %}
 <h2>Steps</h2>
-<table class="table">
+<table class="data-table">
   <thead><tr><th>#</th><th>Action</th><th>Expected result</th><th>Attachments</th></tr></thead>
   <tbody>
     {% for step in version.steps %}
@@ -82,7 +82,7 @@
       {% endif %}
     </div>
     {% endfor %}
-    {% if editable %}<div class="form-actions"><button type="submit" class="btn btn-secondary btn-sm">Save custom fields</button></div>{% endif %}
+    {% if editable %}<div class="form-actions"><button type="submit" class="button secondary sm">Save custom fields</button></div>{% endif %}
   </form>
 </section>
 {% endif %}
@@ -91,10 +91,10 @@
   <h2>Workflow</h2>
   <p>Current status: <span class="badge">{{ case.status.label }}</span></p>
   {% for action, label in transitions %}
-  <form method="post" action="{{ url_for('tm.transition', project_id=project.id, case_id=case.id) }}" class="inline-form">
+  <form method="post" action="{{ url_for('tm.transition', project_id=project.id, case_id=case.id) }}" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="{{ action }}">
-    <button type="submit" class="btn btn-secondary btn-sm">{{ label }}</button>
+    <button type="submit" class="button secondary sm">{{ label }}</button>
   </form>
   {% endfor %}
 </section>
@@ -102,7 +102,7 @@
 <section class="card">
   <h2>Review comments</h2>
   {% if review_comments %}
-  <table class="table"><thead><tr><th>When</th><th>Author</th><th>Comment</th></tr></thead>
+  <table class="data-table"><thead><tr><th>When</th><th>Author</th><th>Comment</th></tr></thead>
   <tbody>{% for cm in review_comments %}<tr>
     <td class="muted">{{ cm.created_at }}</td><td>{{ cm.author }}</td><td>{{ cm.text }}</td></tr>{% endfor %}
   </tbody></table>
@@ -111,7 +111,7 @@
   <form method="post" action="{{ url_for('tm.review_comment', project_id=project.id, case_id=case.id) }}" class="filter-bar">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="field"><label for="rc-text">Add comment</label><input type="text" id="rc-text" name="text" required></div>
-    <div class="form-actions"><button type="submit" class="btn btn-secondary btn-sm">Comment</button></div>
+    <div class="form-actions"><button type="submit" class="button secondary sm">Comment</button></div>
   </form>
   {% endif %}
 </section>
@@ -126,9 +126,9 @@
   <form method="post" action="{{ url_for('tm.case_reqs', project_id=project.id, case_id=case.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {% for r in requirements %}
-    <label style="margin-right: 0.8rem"><input type="checkbox" name="requirement_ids" value="{{ r.id }}"{% if r in req_linked %} checked{% endif %}> {{ r.identifier }}</label>
+    <label class="check choice-inline"><input type="checkbox" name="requirement_ids" value="{{ r.id }}"{% if r in req_linked %} checked{% endif %}> {{ r.identifier }}</label>
     {% endfor %}
-    <button type="submit" class="btn btn-secondary btn-sm">Save requirements</button>
+    <button type="submit" class="button secondary sm">Save requirements</button>
   </form>
   {% endif %}
 </section>
@@ -142,16 +142,16 @@
   <form method="post" action="{{ url_for('tm.case_keywords', project_id=project.id, case_id=case.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {% for kw in all_keywords %}
-    <label style="margin-right: 0.8rem"><input type="checkbox" name="keyword_ids" value="{{ kw.id }}"
+    <label class="check choice-inline"><input type="checkbox" name="keyword_ids" value="{{ kw.id }}"
            {% if kw in keywords %} checked{% endif %}> {{ kw.name }}</label>
     {% endfor %}
-    <button type="submit" class="btn btn-secondary btn-sm">Save keywords</button>
+    <button type="submit" class="button secondary sm">Save keywords</button>
   </form>
   {% endif %}
 </section>
 <section class="card">
   <h2>Version history</h2>
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th>Version</th><th>Author</th><th>When</th><th>Change note</th></tr></thead>
     <tbody>
       {% for v in case.versions | reverse %}

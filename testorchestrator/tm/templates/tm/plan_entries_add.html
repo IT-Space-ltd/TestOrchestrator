@@ -4,7 +4,7 @@
 <p><a class="button ghost sm" href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=plan.id) }}">← {{ plan.identifier }}</a></p>
 <h1>Add cases — {{ plan.identifier }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 <form method="get" class="filter-bar">
   <div class="field"><label for="q">Text or identifier</label><input type="search" id="q" name="q" value="{{ args.get('q', '') }}"></div>
@@ -20,22 +20,22 @@
     <select id="keyword" name="keyword"><option value="">any</option>
       {% for kw in keywords %}<option value="{{ kw.id }}"{% if args.get('keyword') == kw.id %} selected{% endif %}>{{ kw.name }}</option>{% endfor %}
     </select></div>
-  <div class="form-actions"><button type="submit" class="btn btn-secondary">Filter</button></div>
+  <div class="form-actions"><button type="submit" class="button secondary">Filter</button></div>
 </form>
 <form method="post">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="field"><label for="urgency">Urgency for all added cases (optional)</label>
-    <input type="text" id="urgency" name="urgency" maxlength="16" style="max-width: 12rem"></div>
+    <input type="text" id="urgency" name="urgency" maxlength="16" class="input-compact"></div>
   {% if suites %}
   <h2>Suites</h2>
   <p class="muted">Selecting a suite adds all its filtered cases, including nested suites.</p>
   {% for s in suites %}
-  <label style="margin-right: 0.8rem"><input type="checkbox" name="suite_ids" value="{{ s.id }}"> {{ s.name }}</label>
+  <label class="check choice-inline"><input type="checkbox" name="suite_ids" value="{{ s.id }}"> {{ s.name }}</label>
   {% endfor %}
   {% endif %}
   <h2>Cases</h2>
   {% if rows %}
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th></th><th>Identifier</th><th>Title</th><th>Status</th><th>Importance</th></tr></thead>
     <tbody>
       {% for row in rows %}
@@ -49,7 +49,7 @@
       {% endfor %}
     </tbody>
   </table>
-  <div class="form-actions"><button type="submit" class="btn btn-primary">Add selected to plan</button></div>
+  <div class="form-actions"><button type="submit" class="button primary">Add selected to plan</button></div>
   {% else %}
   <p class="muted">No matching cases available — everything matching the filter is already in the plan, or the specification is empty.</p>
   {% endif %}

@@ -3,12 +3,12 @@
 {% block content %}
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}
-  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  <p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>
   {% endfor %}
 {% endwith %}
 <div class="page-head">
   <h1>{{ project.name }} <span class="muted mono">{{ project.code }}</span></h1>
-  <span class="badge{% if project.status.value == 'active' %} badge-pass{% endif %}">{{ project.status.label }}</span>
+  <span class="badge{% if project.status.value == 'active' %} success{% endif %}">{{ project.status.label }}</span>
 </div>
 {% if project.description %}<div class="rich-text">{{ project.description | rich_text }}</div>{% endif %}
 <dl class="about-facts">
@@ -34,16 +34,16 @@
 <section class="card">
   <h2>Automation link</h2>
   {% if link_panel.link %}
-  <p><span class="badge badge-pass">Linked</span>
+  <p><span class="badge success">Linked</span>
     {% if link_panel.to_project %}to <strong>{{ link_panel.to_project.name }}</strong>{% elif not link_panel.to_access %}<span class="muted">to an Orchestrator project you cannot access</span>{% endif %} ·
     {{ link_panel.active }} active object links ·
-    {% if link_panel.broken %}<span class="badge badge-danger">{{ link_panel.broken }} broken</span>{% else %}no broken links{% endif %}
+    {% if link_panel.broken %}<span class="badge danger">{{ link_panel.broken }} broken</span>{% else %}no broken links{% endif %}
     · {{ link_panel.detached }} detached</p>
-  <p><a class="btn btn-secondary btn-sm" href="{{ url_for('tm.project_links', project_id=project.id) }}">Manage links</a>
-     <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.link_health', project_id=project.id) }}">Link health</a></p>
+  <p><a class="button secondary sm" href="{{ url_for('tm.project_links', project_id=project.id) }}">Manage links</a>
+     <a class="button secondary sm" href="{{ url_for('tm.link_health', project_id=project.id) }}">Link health</a></p>
   {% else %}
   <p class="muted">Not linked to a Test Orchestrator project. Linking is optional and reversible; it enables explicit object links without copying data.</p>
-  {% if link_panel.can_manage %}<p><a class="btn btn-primary btn-sm" href="{{ url_for('tm.project_links', project_id=project.id) }}">Link to Test Orchestrator…</a></p>{% endif %}
+  {% if link_panel.can_manage %}<p><a class="button primary sm" href="{{ url_for('tm.project_links', project_id=project.id) }}">Link to Test Orchestrator…</a></p>{% endif %}
   {% endif %}
 </section>
 {% endif %}
@@ -51,7 +51,7 @@
   <h2>Project dashboard</h2>
   {% if milestone_chips %}
   <h3>Milestones</h3>
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th>Plan</th><th>Nearest milestone</th><th>State</th><th>Target</th><th>Reached</th></tr></thead>
     <tbody>
       {% for chip in milestone_chips %}
@@ -75,45 +75,45 @@
 <section class="card">
   <h2>Administration</h2>
   <div class="form-actions">
-    <a class="btn btn-secondary" href="{{ url_for('tm.project_edit', project_id=project.id) }}">Edit project</a>
+    <a class="button secondary" href="{{ url_for('tm.project_edit', project_id=project.id) }}">Edit project</a>
     {% if project.status.value == "active" %}
-    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline-form">
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="status" value="on_hold">
-      <button type="submit" class="btn btn-secondary">Put on hold</button>
+      <button type="submit" class="button secondary">Put on hold</button>
     </form>
-    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline-form">
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="status" value="closed">
-      <button type="submit" class="btn btn-secondary">Close (read-only)</button>
+      <button type="submit" class="button secondary">Close (read-only)</button>
     </form>
     {% endif %}
     {% if project.status.value == "on_hold" %}
-    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline-form">
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="status" value="active">
-      <button type="submit" class="btn btn-secondary">Reactivate</button>
+      <button type="submit" class="button secondary">Reactivate</button>
     </form>
     {% endif %}
     {% if project.status.value in ("active", "on_hold", "closed") %}
-    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline-form">
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="status" value="archived">
-      <button type="submit" class="btn btn-secondary">Archive</button>
+      <button type="submit" class="button secondary">Archive</button>
     </form>
     {% endif %}
     {% if project.status.value == "archived" %}
-    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline-form">
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="status" value="active">
-      <button type="submit" class="btn btn-secondary">Restore</button>
+      <button type="submit" class="button secondary">Restore</button>
     </form>
-    <form method="post" action="{{ url_for('tm.project_delete', project_id=project.id) }}" class="inline-form"
-          onsubmit="return confirm('Deletion is permanent and cannot be undone.');">
+    <form method="post" action="{{ url_for('tm.project_delete', project_id=project.id) }}" class="inline"
+          data-confirm="Deletion is permanent and cannot be undone.">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label class="muted" for="confirm_code">Type <span class="mono">{{ project.code }}</span> to delete permanently:
         <input type="text" id="confirm_code" name="confirm_code" class="mono" autocomplete="off"></label>
-      <button type="submit" class="btn btn-danger">Delete</button>
+      <button type="submit" class="button danger">Delete</button>
     </form>
     {% endif %}
   </div>

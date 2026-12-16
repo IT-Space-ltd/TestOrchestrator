@@ -3,20 +3,20 @@
 {% block content %}
 <p><a class="button ghost sm" href="{{ url_for('tm.project_links', project_id=project.id) }}">← Orchestrator links</a></p>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 <div class="page-head">
   <h1>Link health <span class="muted mono">{{ project.code }}</span></h1>
   <span class="badge">{{ active_count }} active</span>
-  <span class="badge{% if broken_rows %} badge-danger{% endif %}">{{ unignored_broken_count }} broken</span>
+  <span class="badge{% if broken_rows %} danger{% endif %}">{{ unignored_broken_count }} broken</span>
   <span class="badge">{{ detached_rows|length }} detached</span>
 </div>
 <p class="muted">Broken links are explicit failure states. They are never silently removed; re-verify after repairing the counterpart, ignore a known break, or unlink it.</p>
 {% if editable %}
-<form method="post" action="{{ url_for('tm.project_link_check', project_id=project.id) }}" class="inline-form">
+<form method="post" action="{{ url_for('tm.project_link_check', project_id=project.id) }}" class="inline">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="next" value="{{ url_for('tm.link_health', project_id=project.id) }}">
-  <button type="submit" class="btn btn-secondary">Check now</button>
+  <button type="submit" class="button secondary">Check now</button>
 </form>
 {% endif %}
 
@@ -25,7 +25,7 @@
   {% if broken_rows %}
   <form method="post" action="{{ url_for('tm.link_health', project_id=project.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <table class="table">
+    <table class="data-table">
       <thead><tr>{% if editable %}<th></th>{% endif %}<th>Kind</th><th>Test Management</th><th>Test Orchestrator</th><th>Reason</th><th>Last verified</th><th>Ignored</th></tr></thead>
       <tbody>
       {% for row in broken_rows %}
@@ -43,10 +43,10 @@
     </table>
     {% if editable %}
     <div class="form-actions">
-      <button type="submit" name="bulk_action" value="reverify" class="btn btn-primary btn-sm">Re-verify selected</button>
-      <button type="submit" name="bulk_action" value="ignore" class="btn btn-secondary btn-sm">Ignore selected</button>
-      <button type="submit" name="bulk_action" value="unignore" class="btn btn-secondary btn-sm">Unignore selected</button>
-      <button type="submit" name="bulk_action" value="unlink" class="btn btn-danger btn-sm">Unlink selected</button>
+      <button type="submit" name="bulk_action" value="reverify" class="button primary sm">Re-verify selected</button>
+      <button type="submit" name="bulk_action" value="ignore" class="button secondary sm">Ignore selected</button>
+      <button type="submit" name="bulk_action" value="unignore" class="button secondary sm">Unignore selected</button>
+      <button type="submit" name="bulk_action" value="unlink" class="button danger sm">Unlink selected</button>
     </div>
     {% endif %}
   </form>
@@ -58,7 +58,7 @@
 <section class="card">
   <h2>Detached link history</h2>
   {% if detached_rows %}
-  <table class="table"><thead><tr><th>Kind</th><th>Test Management</th><th>Test Orchestrator</th><th>Reason</th><th>Detached</th></tr></thead><tbody>
+  <table class="data-table"><thead><tr><th>Kind</th><th>Test Management</th><th>Test Orchestrator</th><th>Reason</th><th>Detached</th></tr></thead><tbody>
     {% for row in detached_rows %}<tr>
       <td>{{ row.link.kind }}</td><td>{{ row.tm_label }}</td><td>{{ row.to_label }}</td>
       <td>{{ row.link.reason }}</td><td>{{ row.link.detached_at|localtime_short if row.link.detached_at else '—' }} by {{ row.link.detached_by or '—' }}</td>

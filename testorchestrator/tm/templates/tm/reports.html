@@ -4,7 +4,7 @@
 {% block content %}
 {% macro metric_table(title, rows, first_header) %}
 <section class="card"><h2>{{ title }}</h2>
-<table class="table"><thead><tr><th>{{ first_header }}</th><th>Total</th>{% for st in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}<th>{{ st }}</th><th>{{ st }} %</th>{% endfor %}</tr></thead>
+<table class="data-table"><thead><tr><th>{{ first_header }}</th><th>Total</th>{% for st in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}<th>{{ st }}</th><th>{{ st }} %</th>{% endfor %}</tr></thead>
 <tbody>{% for r in rows %}<tr>
   <td>{{ r.label }}</td><td>{{ r.total }}</td>
   {% for st in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}<td>{{ r.counts[st] }}</td><td>{{ r.pcts[st] }}%</td>{% endfor %}
@@ -20,7 +20,7 @@
 <p class="muted">Result metrics count the latest result per case, build and platform. Execution history lists every immutable record. In plans with platforms, grouped metrics count one execution unit per required platform.</p>
 <form method="get" class="filter-bar">
   <div class="field"><label for="report">Report</label>
-    <select id="report" name="report" onchange="this.form.submit()">
+    <select id="report" name="report" data-submit-on-change>
       {% for key, label in reports.items() %}<option value="{{ key }}"{% if kind == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select></div>
   {% if builds %}
@@ -100,8 +100,8 @@
   {% endif %}
   {% endif %}
   <div class="form-actions">
-    <button type="submit" class="btn btn-secondary">Apply</button>
-    <button type="button" class="btn btn-secondary" onclick="window.print()">Print</button>
+    <button type="submit" class="button secondary">Apply</button>
+    <button type="button" class="button secondary" data-print>Print</button>
   </div>
 </form>
 <form method="post" class="filter-bar export-bar">
@@ -113,7 +113,7 @@
   <div class="field"><span class="muted">Export current report</span></div>
   <div class="form-actions">
     {% for fmt, meta in export_formats.items() %}
-    <button type="submit" name="format" value="{{ fmt }}" class="btn btn-secondary">Export {{ meta[0] }}</button>
+    <button type="submit" name="format" value="{{ fmt }}" class="button secondary">Export {{ meta[0] }}</button>
     {% endfor %}
   </div>
 </form>
@@ -128,12 +128,12 @@
       <a href="{{ url_for('tm.plan_reports', project_id=project.id, plan_id=plan.id, report='query_metrics', preset=preset.id) }}">{{ preset.name }}</a>
       <span class="muted">saved by {{ preset.created_by }}</span>
       {% if can_manage_filters %}
-      <form method="post" class="inline-form">
+      <form method="post" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="report" value="query_metrics">
         <input type="hidden" name="action" value="delete_filter">
         <input type="hidden" name="preset_id" value="{{ preset.id }}">
-        <button type="submit" class="btn btn-secondary">Delete</button>
+        <button type="submit" class="button secondary">Delete</button>
       </form>
       {% endif %}
     </li>{% endfor %}
@@ -149,7 +149,7 @@
     {% endfor %}
     <div class="field"><label for="filter_name">Save current filters as</label>
       <input id="filter_name" name="name" type="text" maxlength="128" required></div>
-    <div class="form-actions"><button type="submit" class="btn btn-secondary">Save filter set</button></div>
+    <div class="form-actions"><button type="submit" class="button secondary">Save filter set</button></div>
   </form>
   {% endif %}
 </section>
@@ -161,20 +161,20 @@
     <span class="badge">{{ data.counts[key] }} {{ key }} ({{ data.pct[key] }}%)</span>{% endfor %}
     — of {{ data.total }} cases</p></section>
 <section class="card"><h2>By suite</h2>
-  <table class="table"><thead><tr><th>Suite</th><th>not run</th><th>passed</th><th>failed</th><th>blocked</th><th>skipped</th></tr></thead>
+  <table class="data-table"><thead><tr><th>Suite</th><th>not run</th><th>passed</th><th>failed</th><th>blocked</th><th>skipped</th></tr></thead>
   <tbody>{% for suite, c in data.per_suite.items() %}<tr><td>{{ suite }}</td>
     {% for st in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}<td>{{ c.get(st, 0) }}</td>{% endfor %}</tr>{% endfor %}
   </tbody></table></section>
 {% if data.per_tester %}
 <section class="card"><h2>By tester</h2>
-  <table class="table"><thead><tr><th>Tester</th><th>passed</th><th>failed</th><th>blocked</th><th>skipped</th></tr></thead>
+  <table class="data-table"><thead><tr><th>Tester</th><th>passed</th><th>failed</th><th>blocked</th><th>skipped</th></tr></thead>
   <tbody>{% for who, c in data.per_tester.items() %}<tr><td>{{ who }}</td>
     {% for st in ['passed', 'failed', 'blocked', 'skipped'] %}<td>{{ c.get(st, 0) }}</td>{% endfor %}</tr>{% endfor %}
   </tbody></table></section>
 {% endif %}
 
 {% elif kind in ('case_overview', 'failed_blocked', 'not_run') %}
-<table class="table"><thead><tr><th>Identifier</th><th>Title</th><th>Result</th><th>Executor</th><th>Notes</th>{% if data.issues_enabled %}<th>Linked issues</th>{% endif %}</tr></thead>
+<table class="data-table"><thead><tr><th>Identifier</th><th>Title</th><th>Result</th><th>Executor</th><th>Notes</th>{% if data.issues_enabled %}<th>Linked issues</th>{% endif %}</tr></thead>
 <tbody>{% for r in data.entries %}<tr>
   <td class="mono">{{ r.case.identifier }}</td><td>{{ r.version.title if r.version else '—' }}</td>
   <td><span class="badge">{{ r.status }}</span></td><td>{{ r.executor }}</td><td class="muted">{{ r.notes }}</td>
@@ -187,8 +187,8 @@
 {% if data.build_a and data.build_b %}
 <p>Comparing <strong>{{ data.build_a.name }}</strong> (A) with <strong>{{ data.build_b.name }}</strong> (B) —
   {{ data.rows_in | length }} changed, <strong>{{ data.regressions }} regression{{ 's' if data.regressions != 1 }}</strong>.</p>
-<table class="table"><thead><tr><th>Identifier</th><th>Title</th><th>A</th><th>B</th><th></th></tr></thead>
-<tbody>{% for r in data.rows_in %}<tr{% if r.regression %} style="outline: 2px solid var(--danger, #c33); outline-offset: -2px"{% endif %}>
+<table class="data-table"><thead><tr><th>Identifier</th><th>Title</th><th>A</th><th>B</th><th></th></tr></thead>
+<tbody>{% for r in data.rows_in %}<tr{% if r.regression %} class="row-alert"{% endif %}>
   <td class="mono">{{ r.case.identifier }}</td><td>{{ r.version.title if r.version else '—' }}</td>
   <td>{{ r.a }}</td><td>{{ r.b }}</td><td>{% if r.regression %}<strong>regression</strong>{% endif %}</td></tr>{% endfor %}
   {% if not data.rows_in %}<tr><td colspan="5" class="muted">No differences.</td></tr>{% endif %}
@@ -199,7 +199,7 @@
 <p><span class="badge">{{ data.counts.covered }} covered</span>
   <span class="badge">{{ data.counts.uncovered }} uncovered</span>
   <span class="badge">{{ data.counts.not_testable }} not testable</span></p>
-<table class="table"><thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Coverage</th><th>Cases</th><th>Latest result</th><th>Revision flag</th></tr></thead>
+<table class="data-table"><thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Coverage</th><th>Cases</th><th>Latest result</th><th>Revision flag</th></tr></thead>
 <tbody>{% for r in data.cov_rows %}<tr>
   <td class="mono">{{ r.req.identifier }}</td>
   <td><a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.req.id) }}">{{ r.version.title if r.version else '—' }}</a></td>
@@ -213,7 +213,7 @@
 </tbody></table>
 
 {% elif kind == 'traceability' %}
-<table class="table"><thead><tr><th>Requirement</th><th>Linked case</th><th>Result</th></tr></thead>
+<table class="data-table"><thead><tr><th>Requirement</th><th>Linked case</th><th>Result</th></tr></thead>
 <tbody>{% for m in data.matrix %}{% for cell in m.cells %}<tr>
   <td class="mono">{{ m.req.identifier }}</td>
   <td class="mono">{{ cell.case.identifier }}</td>
@@ -225,7 +225,7 @@
 
 {% elif kind == 'platform_matrix' %}
 {% if data.platforms %}
-<table class="table"><thead><tr><th>Identifier</th><th>Title</th>{% for p in data.platforms %}<th>{{ p.name }}</th>{% endfor %}</tr></thead>
+<table class="data-table"><thead><tr><th>Identifier</th><th>Title</th>{% for p in data.platforms %}<th>{{ p.name }}</th>{% endfor %}</tr></thead>
 <tbody>{% for m in data.matrix %}<tr>
   <td class="mono">{{ m.case.identifier }}</td><td>{{ m.version.title if m.version else '—' }}</td>
   {% for cell in m.cells %}<td><span class="badge">{{ cell }}</span></td>{% endfor %}</tr>{% endfor %}
@@ -241,7 +241,7 @@
 {{ metric_table('Case owner', data.owner_rows, 'Case owner') }}
 
 {% elif kind == 'metrics_build' %}
-<table class="table"><thead><tr><th>Result</th>{% for column in data.build_columns %}<th>{{ column.build.name }}{% if not column.build.active %} (inactive){% endif %}</th>{% endfor %}</tr></thead>
+<table class="data-table"><thead><tr><th>Result</th>{% for column in data.build_columns %}<th>{{ column.build.name }}{% if not column.build.active %} (inactive){% endif %}</th>{% endfor %}</tr></thead>
 <tbody>{% for row in data.build_status_rows %}<tr>
   <th>{{ row.status }}</th>
   {% for cell in row.cells %}<td>{{ cell.label }}</td>{% endfor %}
@@ -254,7 +254,7 @@
 <p>{% for st in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}
   <span class="badge">{{ data.counts[st] }} {{ st }} ({{ data.pct[st] }}%)</span>{% endfor %}
   — of {{ data.total }} result{{ 's' if data.total != 1 }}</p></section>
-<table class="table"><thead><tr><th>Identifier</th><th>Title</th><th>Suite</th><th>Owner</th><th>Priority</th><th>Result</th><th>Tester</th><th>Keywords</th><th>Notes</th></tr></thead>
+<table class="data-table"><thead><tr><th>Identifier</th><th>Title</th><th>Suite</th><th>Owner</th><th>Priority</th><th>Result</th><th>Tester</th><th>Keywords</th><th>Notes</th></tr></thead>
 <tbody>{% for r in data.query_rows %}<tr>
   <td class="mono">{{ r.case.identifier }}</td>
   <td>{{ r.version.title if r.version else '—' }}{% if r.platform %}<br><span class="muted">{{ r.platform.name }}</span>{% endif %}</td>
@@ -268,7 +268,7 @@
 
 {% elif kind == 'full_test' %}
 <p class="muted">Latest result in every build. Linked issues are shown here when issue-tracker integration is available; notes come from the effective latest execution only.</p>
-<table class="table"><thead><tr><th>Identifier</th><th>Title</th>{% for build in data.full_builds %}<th>{{ build.name }}{% if not build.active %} (inactive){% endif %}</th>{% endfor %}<th>Notes</th>{% if data.issues_enabled %}<th>Linked issues</th>{% endif %}</tr></thead>
+<table class="data-table"><thead><tr><th>Identifier</th><th>Title</th>{% for build in data.full_builds %}<th>{{ build.name }}{% if not build.active %} (inactive){% endif %}</th>{% endfor %}<th>Notes</th>{% if data.issues_enabled %}<th>Linked issues</th>{% endif %}</tr></thead>
 <tbody>{% for r in data.full_rows %}<tr>
   <td class="mono">{{ r.case.identifier }}</td>
   <td>{{ r.version.title if r.version else '—' }}</td>
@@ -289,7 +289,7 @@
 
 {% elif kind == 'issues_per_case' %}
 <p class="muted">All linked issues provenanced to executions of this plan, grouped by case. Re-links of the same external issue are counted once.</p>
-<table class="table"><thead><tr><th>Identifier</th><th>Title</th><th>Issue count</th><th>Linked issues</th></tr></thead>
+<table class="data-table"><thead><tr><th>Identifier</th><th>Title</th><th>Issue count</th><th>Linked issues</th></tr></thead>
 <tbody>{% for r in data.issue_rows %}<tr>
   <td class="mono"><a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=r.case.id) }}">{{ r.case.identifier }}</a></td>
   <td>{{ r.version.title if r.version else '—' }}</td>
@@ -301,7 +301,7 @@
 
 {% elif kind == 'milestones' %}
 {% if data.milestone_build %}<p class="muted">Milestone completion uses build <strong>{{ data.milestone_build.name }}</strong>.</p>{% else %}<p class="muted">No active build is selected for milestone completion.</p>{% endif %}
-<table class="table"><thead><tr><th>Milestone</th><th>Target</th><th>Basis</th><th>State</th><th>Completion / goals</th></tr></thead>
+<table class="data-table"><thead><tr><th>Milestone</th><th>Target</th><th>Basis</th><th>State</th><th>Completion / goals</th></tr></thead>
 <tbody>{% for r in data.milestone_rows %}<tr>
   <td><strong>{{ r.milestone.name }}</strong>{% if r.milestone.description %}<br><span class="muted">{{ r.milestone.description | rich_text_inline }}</span>{% endif %}</td>
   <td>{{ r.milestone.target_date }}</td>
@@ -315,7 +315,7 @@
 {% elif kind == 'time_summary' %}
 {% for label, rows in [('Per suite', data.per_suite_t), ('Per tester', data.per_tester_t), ('Per build', data.per_build_t)] %}
 <section class="card"><h2>{{ label }}</h2>
-<table class="table"><thead><tr><th>Scope</th><th>Estimated (min)</th><th>Actual (min)</th><th>Remaining est. (min)</th></tr></thead>
+<table class="data-table"><thead><tr><th>Scope</th><th>Estimated (min)</th><th>Actual (min)</th><th>Remaining est. (min)</th></tr></thead>
 <tbody>{% for r in rows %}<tr><td>{{ r[0] }}</td><td>{{ r[1] }}</td><td>{{ r[2] }}</td><td>{{ r[3] }}</td></tr>{% endfor %}
   {% if not rows %}<tr><td colspan="4" class="muted">No data.</td></tr>{% endif %}
 </tbody></table></section>
@@ -324,18 +324,18 @@
 {% elif kind == 'automation_coverage' %}
 <section class="card">
   <h2>Automation coverage</h2>
-  <p><span class="badge badge-pass">{{ data.covered }} covered</span>
+  <p><span class="badge success">{{ data.covered }} covered</span>
      <span class="badge">{{ data.eligible - data.covered }} without active automation link</span>
      <span class="badge">{{ data.excluded }} not automatable</span>
      <strong>{{ data.coverage_percent }}%</strong> of {{ data.eligible }} automation-eligible cases</p>
   <p>{% for st in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}
     <span class="badge">{{ data.status_counts[st] }} {{ st }}</span>{% endfor %}</p>
 </section>
-<table class="table"><thead><tr><th>Identifier</th><th>Title</th><th>Covered</th><th>Automation</th><th>Latest automated result</th></tr></thead>
+<table class="data-table"><thead><tr><th>Identifier</th><th>Title</th><th>Covered</th><th>Automation</th><th>Latest automated result</th></tr></thead>
 <tbody>{% for row in data.coverage_rows %}<tr>
   <td class="mono"><a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=row.case.id) }}">{{ row.case.identifier }}</a></td>
   <td>{{ row.case.version_row().title if row.case.version_row() else '—' }}</td>
-  <td>{% if row.linked %}<span class="badge badge-pass">yes</span>{% else %}<span class="badge">no</span>{% endif %}</td>
+  <td>{% if row.linked %}<span class="badge success">yes</span>{% else %}<span class="badge">no</span>{% endif %}</td>
   <td>{% if row.automation_hidden %}<span class="muted">Counterpart details hidden — no Orchestrator access</span>{% else %}{% for path in row.automation_paths %}<span class="mono">{{ path }}</span>{% if not loop.last %}<br>{% endif %}{% else %}<span class="muted">—</span>{% endfor %}{% endif %}</td>
   <td><span class="badge">{{ row.latest_status }}</span>{% if row.latest_execution %}<br><small class="muted">{{ row.latest_execution.executed_at }}</small>{% endif %}</td>
 </tr>{% endfor %}
@@ -347,7 +347,7 @@
 {% for row in data.readiness_rows %}
 <section class="card">
   <h2>{% if data.to_access %}{{ row.release.name }} <span class="badge">{{ row.release.status }}</span>{% else %}<span class="muted">Counterpart release details hidden — no Orchestrator access</span>{% endif %}
-    <span class="badge{% if row.verdict.ready %} badge-pass{% endif %}">{{ row.verdict.label }}</span></h2>
+    <span class="badge{% if row.verdict.ready %} success{% endif %}">{{ row.verdict.label }}</span></h2>
   <p class="muted">{{ row.verdict.reason }}. The verdict is advisory and does not change either side's lifecycle state.</p>
   <div class="card-grid">
     <div><h3>Manual results</h3>
@@ -382,13 +382,13 @@
 {% elif kind == 'execution_history' %}
 {% if data.group_inventory %}
 <section class="card"><h2>Grouped by inventory item</h2>
-<table class="table"><thead><tr><th>Inventory item</th><th>Total</th><th>passed</th><th>failed</th><th>blocked</th><th>skipped</th></tr></thead>
+<table class="data-table"><thead><tr><th>Inventory item</th><th>Total</th><th>passed</th><th>failed</th><th>blocked</th><th>skipped</th></tr></thead>
 <tbody>{% for g in data.grouped_inventory %}<tr>
   <td>{{ g.label }}</td><td>{{ g.total }}</td><td>{{ g.passed }}</td><td>{{ g.failed }}</td><td>{{ g.blocked }}</td><td>{{ g.skipped }}</td></tr>{% endfor %}
   {% if not data.grouped_inventory %}<tr><td colspan="6" class="muted">No executions match.</td></tr>{% endif %}
 </tbody></table></section>
 {% endif %}
-<table class="table"><thead><tr><th>When (UTC)</th><th>Case</th><th>Build</th><th>Result</th><th>Origin</th><th>Executor</th>{% if data.inventory_enabled %}<th>Run on</th>{% endif %}<th>Notes</th>{% if data.issues_enabled %}<th>Linked issues</th>{% endif %}</tr></thead>
+<table class="data-table"><thead><tr><th>When (UTC)</th><th>Case</th><th>Build</th><th>Result</th><th>Origin</th><th>Executor</th>{% if data.inventory_enabled %}<th>Run on</th>{% endif %}<th>Notes</th>{% if data.issues_enabled %}<th>Linked issues</th>{% endif %}</tr></thead>
 <tbody>{% for r in data.history %}<tr>
   <td>{{ r.ex.executed_at }}</td><td class="mono">{{ r.case.identifier if r.case else '—' }}</td>
   <td>{{ r.build.name if r.build else '—' }}</td><td><span class="badge">{{ r.ex.status.value }}</span></td>

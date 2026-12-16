@@ -4,8 +4,8 @@
 <p><a class="button ghost sm" href="{{ url_for('tm.req_tree', project_id=project.id) }}">← Requirements</a></p>
 <h1>{{ spec.title }}</h1>
 <p><span class="badge">{{ spec.status.label }}</span> <span class="badge">{{ spec.type.label }}</span>
-  {% if editable %} · <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_spec_edit', project_id=project.id, spec_id=spec.id) }}">Edit specification</a>{% endif %}
-  · <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_spec_document', project_id=project.id, spec_id=spec.id) }}">Printable document</a>{% if copy_available %} · <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, specification_id=spec.id) }}">Copy to…</a>{% endif %}</p>
+  {% if editable %} · <a class="button secondary sm" href="{{ url_for('tm.req_spec_edit', project_id=project.id, spec_id=spec.id) }}">Edit specification</a>{% endif %}
+  · <a class="button secondary sm" href="{{ url_for('tm.req_spec_document', project_id=project.id, spec_id=spec.id) }}">Printable document</a>{% if copy_available %} · <a class="button secondary sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, specification_id=spec.id) }}">Copy to…</a>{% endif %}</p>
 {% if origin_text %}<p class="muted">{{ origin_text }} (read-only; no live synchronisation)</p>{% endif %}
 {% if spec.scope %}<div class="rich-text">{{ spec.scope | rich_text }}</div>{% endif %}
 <section class="card">
@@ -25,9 +25,9 @@
 <section class="card">
   <h2>Contents</h2>
   {% for item in tree %}
-  <h3 style="margin-left: {{ item.depth * 1.5 }}rem">▸ {{ item.group.name }}</h3>
+  <h3 class="indent" data-depth="{{ item.depth }}">▸ {{ item.group.name }}</h3>
   {% for r in item.reqs %}
-  <p style="margin-left: {{ (item.depth + 1) * 1.5 }}rem"><span class="mono">{{ r.identifier }}</span>
+  <p class="indent" data-depth="{{ item.depth + 1 }}"><span class="mono">{{ r.identifier }}</span>
     <a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=r.id) }}">{{ versions[r.id].title if versions[r.id] else '—' }}</a>
     <span class="badge">{{ r.status.label }}</span></p>
   {% endfor %}

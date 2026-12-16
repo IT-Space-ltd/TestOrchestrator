@@ -15,21 +15,21 @@
 {% block content %}
 <h1>Custom fields</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 <p class="muted">System-level definitions (CF-01). Enable fields per project under the project's settings. Type changes are blocked once values exist — retire and recreate instead (CF-05).</p>
-<table class="table">
+<table class="data-table">
   <thead><tr><th>Name</th><th>Label</th><th>Type</th><th>Applies to</th><th>Required</th><th>Values</th><th>Projects</th><th>Actions</th></tr></thead>
   <tbody>
     {% for row in rows %}
-    <tr{% if row.field.retired %} style="opacity: 0.55"{% endif %}>
+    <tr{% if row.field.retired %} class="row-muted"{% endif %}>
       <td class="mono">{{ row.field.name }}</td><td>{{ row.field.label }}</td>
       <td>{{ row.field.type }}</td><td>{{ row.field.applies_to }}</td>
       <td>{{ "yes" if row.field.required else "no" }}</td>
       <td>{{ row.uses }}</td><td>{{ row.projects }}</td>
       <td>
         {% if not row.field.retired %}
-        <details class="inline-details"><summary class="btn btn-secondary btn-sm">Edit</summary>
+        <details class="inline-details"><summary class="button secondary sm">Edit</summary>
           <form method="post" class="form-grid">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="edit">
@@ -39,20 +39,20 @@
               <select name="type">{% for t in cf_types %}<option value="{{ t }}"{% if row.field.type == t %} selected{% endif %}>{{ t }}</option>{% endfor %}</select>
               {% if row.uses %}<small class="muted">locked — values exist</small>{% endif %}</div>
             <div class="field"><label>Applies to</label>
-              {% for o in cf_objects %}<label style="margin-right: 0.5rem"><input type="checkbox" name="applies_to" value="{{ o }}"{% if o in row.field.applies_to.split(',') %} checked{% endif %}> {{ o }}</label>{% endfor %}</div>
+              {% for o in cf_objects %}<label class="check choice-inline"><input type="checkbox" name="applies_to" value="{{ o }}"{% if o in row.field.applies_to.split(',') %} checked{% endif %}> {{ o }}</label>{% endfor %}</div>
             <div class="field"><label>Options (JSON list or one per line, for select types)</label>
               <input type="text" name="options" value="{{ row.field.options }}"></div>
             <label><input type="checkbox" name="required" value="1"{% if row.field.required %} checked{% endif %}> required</label>
             <div class="field"><label>Position</label><input type="number" name="position" value="{{ row.field.position }}"></div>
             <div class="field"><label>Default</label><input type="text" name="default_value" value="{{ row.field.default_value }}"></div>
             {{ delta_inputs(row.field) }}
-            <div class="form-actions"><button type="submit" class="btn btn-secondary btn-sm">Save</button></div>
+            <div class="form-actions"><button type="submit" class="button secondary sm">Save</button></div>
           </form>
-          <form method="post" class="inline-form" onsubmit="return confirm('Retire this field? Values stay visible in history.');">
+          <form method="post" class="inline" data-confirm="Retire this field? Values stay visible in history.">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="retire">
             <input type="hidden" name="field_id" value="{{ row.field.id }}">
-            <button type="submit" class="btn btn-danger btn-sm">Retire</button>
+            <button type="submit" class="button danger sm">Retire</button>
           </form>
         </details>
         {% else %}<span class="muted">retired</span>{% endif %}
@@ -64,7 +64,7 @@
 </table>
 <section class="card">
   <h2>New custom field</h2>
-  <form method="post" class="form-grid" style="max-width: 44rem">
+  <form method="post" class="form-grid form-medium">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="create">
     <div class="field"><label>Name (system key, unique)</label><input type="text" name="name" required maxlength="64" pattern="[a-z0-9_]+"></div>
@@ -72,13 +72,13 @@
     <div class="field"><label>Type</label>
       <select name="type">{% for t in cf_types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select></div>
     <div class="field"><label>Applies to</label>
-      {% for o in cf_objects %}<label style="margin-right: 0.5rem"><input type="checkbox" name="applies_to" value="{{ o }}"{% if o == 'case' %} checked{% endif %}> {{ o }}</label>{% endfor %}</div>
+      {% for o in cf_objects %}<label class="check choice-inline"><input type="checkbox" name="applies_to" value="{{ o }}"{% if o == 'case' %} checked{% endif %}> {{ o }}</label>{% endfor %}</div>
     <div class="field"><label>Options (for select/multi-select; JSON list or one per line)</label><input type="text" name="options"></div>
     <label><input type="checkbox" name="required" value="1"> required</label>
     <div class="field"><label>Display order</label><input type="number" name="position" value="0"></div>
     <div class="field"><label>Default value</label><input type="text" name="default_value"></div>
     {{ delta_inputs(None) }}
-    <div class="form-actions"><button type="submit" class="btn btn-primary">Create field</button></div>
+    <div class="form-actions"><button type="submit" class="button primary">Create field</button></div>
   </form>
 </section>
 {% endblock %}

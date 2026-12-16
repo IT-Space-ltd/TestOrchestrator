@@ -3,6 +3,62 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Test Management template conformance lint and the first Delta D20 UI
+  correction pass (UIX-23, UIX-15, finding F1/F6).** The new focused
+  `tests/test_tm_template_lint.py` acceptance suite statically inspects every
+  Test Management template against the bundled stylesheet: literal and
+  conditional class tokens must exist in `app.css`; the finite dynamic class
+  families used for milestone states, priority classes and
+  execution result chips/rows are reviewed explicitly and every expansion must
+  exist; unbounded Jinja class expressions fail rather than silently bypassing
+  the lint. A second acceptance check rejects inline event handlers, inline
+  styles and inline scripts across TM templates, including attributes split
+  across lines, and a behaviour-contract check verifies that the shared
+  CSP-safe script implements the replacement data-attribute mechanisms. The
+  inspected set also covers the TM-specific management-link partial embedded
+  in Orchestrator project pages; its legacy link-state badges now use the
+  same finite success/warning vocabulary.
+
+  The template vocabulary now follows the existing design system instead of
+  accumulating undefined compatibility names: `btn-primary`, `btn-secondary`,
+  `btn-danger` and `btn-sm` became the existing `button primary/secondary/
+  danger sm` modifiers, TM tables use `data-table`, inline action forms use
+  the standard `inline` class, and the old `badge-pass`/`badge-danger` names
+  became the existing `badge success`/`badge danger` semantics. The small
+  component vocabulary that TM legitimately needed is now defined once in the
+  stylesheet with design tokens — monospace identifiers, page header rows,
+  card and form grids with width variants, project link tabs, warning/default
+  flash variants, attachment panels, choice rows, compact/uppercase inputs,
+  muted and alert rows, depth indentation, export bars, printable documents,
+  diff blocks and execution rich/step input layout. Print table rules cover
+  the standard `data-table` as well as the legacy Orchestrator table class.
+  No schema migration or runtime dependency was needed.
+
+  All sixteen inline event handlers were replaced with CSP-safe declarative
+  behaviour: destructive/audited forms use the existing `data-confirm`
+  helper, automatic report/report-member/plan-urgency submission uses the new
+  delegated `data-submit-on-change` handler with `requestSubmit` fallback,
+  and browser printing uses delegated `data-print`. All thirty-four inline
+  style attributes were replaced with the reusable classes or `data-depth`
+  indentation selectors above. Result-chip macros no longer accept arbitrary
+  caller-supplied class expressions; the one earlier-build modifier is an
+  explicit finite conditional class. Implementation-phase focused checks
+  passed: `py_compile` of the new test module; a direct Jinja parse check
+  accepted all 66 linted templates; `tests/test_tm_template_lint.py` 3
+  passed in 0.14 seconds; representative regressions passed sequentially
+  under the memory cap — `tests/test_tm_projects.py` 11 passed,
+  `tests/test_tm_specification.py` 10 passed, `tests/test_tm_execution.py` 8
+  passed, `tests/test_tm_reports.py` 5 passed,
+  `tests/test_tm_delta_execution_view.py` 8 passed,
+  `tests/test_tm_storage_destinations.py` 11 passed and
+  `tests/test_tm_link_bridge.py` 11 passed. Final external verification on
+  2026-12-16 passed Python compilation, TM Jinja parsing, the fresh-database
+  alembic migration chain and the memory-capped TM/module/workspace
+  regression core: 287 passed in 205.90 seconds. The 324 warnings were the
+  pre-existing SQLAlchemy/OpenSSL deprecations and test-collection notices.
+  Role/theme rendering and the screenshot acceptance portions of UIX-23
+  remain part of the later D20/final acceptance work.
+
 - **Test Management issue tracker integration with administrator-managed
   reusable connections, execution issue linking/creation, outage-tolerant
   synchronisation and linked-issue reports (main spec §7.13 ISS-01..07,

@@ -14,7 +14,7 @@
 {% endif %}
 <section class="card">
   <h2>Predicted outcome counts</h2>
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th>Object type</th><th>Create/copy</th><th>Reuse</th><th>Skip</th><th>Drop</th><th>Total</th></tr></thead>
     <tbody>
     {% for object_type, row in plan.counts|dictsort %}
@@ -26,7 +26,7 @@
 </section>
 <section class="card">
   <h2>Requirements and structure</h2>
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th>Type</th><th>Source</th><th>Planned target</th><th>Outcome</th><th>Preview notes / dependencies</th></tr></thead>
     <tbody>
     {% for item in plan.specification_items + plan.group_items + plan.requirement_items %}
@@ -48,7 +48,7 @@
 {% if plan.relation_items or plan.coverage_items %}
 <section class="card">
   <h2>Relations and coverage links</h2>
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th>Type</th><th>Source</th><th>Outcome</th><th>Note</th></tr></thead>
     <tbody>
     {% for item in plan.relation_items + plan.coverage_items %}
@@ -61,7 +61,7 @@
 {% if plan.case_plan %}
 <section class="card">
   <h2>Covering test cases</h2>
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th>Type</th><th>Source</th><th>Planned target</th><th>Outcome</th><th>Notes / dependencies</th></tr></thead>
     <tbody>
     {% for item in plan.case_plan.suite_items + plan.case_plan.case_items %}
@@ -89,7 +89,7 @@
     {% for rid in selected_requirement_ids %}<input type="hidden" name="requirement_ids" value="{{ rid }}">{% endfor %}
     {% for key, value in form_options.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
     <p>The operation is transactional in atomic mode. Source objects are never modified.</p>
-    <div class="form-actions"><button type="submit" class="btn btn-primary">Confirm and copy</button></div>
+    <div class="form-actions"><button type="submit" class="button primary">Confirm and copy</button></div>
   </form>
   {% else %}
   <p class="muted">Return to the wizard and adjust the selection or options.</p>

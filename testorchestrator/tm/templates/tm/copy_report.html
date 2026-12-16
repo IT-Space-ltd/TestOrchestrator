@@ -7,7 +7,7 @@
   <a class="button secondary sm" href="{{ url_for('tm.copy_report_csv', project_id=project.id, run_id=run.id) }}">Download CSV</a>
 </div>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 <dl class="about-facts">
   <dt>Status</dt><dd><span class="badge">{{ run.status }}</span>{% if run.cancel_requested %} <span class="muted">cancel requested</span>{% endif %}</dd>
@@ -33,12 +33,12 @@
 {% if run.error %}<p class="flash flash-error">{{ run.error }}</p>{% endif %}
 <section class="card">
   <h2>Counts</h2>
-  <table class="table"><thead><tr><th>Object type</th><th>Copied</th><th>Reused</th><th>Skipped</th><th>Dropped</th><th>Total</th></tr></thead>
+  <table class="data-table"><thead><tr><th>Object type</th><th>Copied</th><th>Reused</th><th>Skipped</th><th>Dropped</th><th>Total</th></tr></thead>
   <tbody>{% for object_type, row in counts|dictsort %}<tr><td>{{ object_type }}</td><td>{{ row.copied }}</td><td>{{ row.reused }}</td><td>{{ row.skipped }}</td><td>{{ row.dropped }}</td><td>{{ row.total }}</td></tr>{% else %}<tr><td colspan="6" class="muted">No item rows stored.</td></tr>{% endfor %}</tbody></table>
 </section>
 <section class="card">
   <h2>Mapping table and item notes</h2>
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th>#</th><th>Type</th><th>Source identifier</th><th>New identifier</th><th>Outcome</th><th>Note</th></tr></thead>
     <tbody>
     {% for item in run.items %}
@@ -50,6 +50,6 @@
 </section>
 <section class="card">
   <h2>Options chosen</h2>
-  <table class="table"><tbody>{% for key, value in options|dictsort %}<tr><th>{{ key }}</th><td>{{ value }}</td></tr>{% endfor %}</tbody></table>
+  <table class="data-table"><tbody>{% for key, value in options|dictsort %}<tr><th>{{ key }}</th><td>{{ value }}</td></tr>{% endfor %}</tbody></table>
 </section>
 {% endblock %}

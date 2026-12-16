@@ -50,7 +50,23 @@
       e.stopPropagation();
     }
   }, true);
+  document.addEventListener("change", function (e) {
+    var control = e.target.closest && e.target.closest("[data-submit-on-change]");
+    if (!control || !control.form) { return; }
+    if (control.form.requestSubmit) {
+      control.form.requestSubmit();
+    } else {
+      control.form.submit();
+    }
+  });
+
   document.addEventListener("click", function (e) {
+    var printButton = e.target.closest && e.target.closest("[data-print]");
+    if (printButton) {
+      e.preventDefault();
+      window.print();
+      return;
+    }
     // data-confirm on a BUTTON/LINK (replaces onclick="return confirm")
     // — forms are handled by the submit listener above; skipping
     // FORM here is essential since a confirm-form may wrap links

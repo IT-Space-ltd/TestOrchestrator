@@ -14,7 +14,7 @@
       <select id="source_project_id" name="source_project_id">
         {% for source in sources %}<option value="{{ source.id }}">{{ source.name }} ({{ source.code }})</option>{% endfor %}
       </select></div>
-    <div class="form-actions"><button type="submit" class="btn btn-primary">Browse source</button></div>
+    <div class="form-actions"><button type="submit" class="button primary">Browse source</button></div>
   </form>
   {% else %}
   <p class="muted">No other readable projects are available.</p>

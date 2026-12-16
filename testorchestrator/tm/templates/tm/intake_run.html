@@ -4,7 +4,7 @@
 <p><a class="button ghost sm" href="{{ url_for('tm.intake_log', project_id=project.id) }}">← Result intake</a></p>
 <h1>Intake run <span class="mono muted">{{ run.id[:8] }}</span></h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 
 <section class="card">
@@ -13,14 +13,14 @@
     <dt>Execution</dt><dd>{% if not to_access %}<span class="muted">Counterpart details hidden — no Orchestrator access</span>{% elif execution %}<a href="{{ url_for('portal.execution_detail', execution_id=execution.id) }}" class="mono">{{ execution.id[:8] }}</a>{% else %}<span class="mono">{{ run.to_execution_id[:8] }}</span> (missing){% endif %}</dd>
     <dt>Target</dt><dd>{{ run.plan.identifier if run.plan else '—' }} / {{ run.build.name if run.build else '—' }}</dd>
     <dt>Mode / actor</dt><dd>{{ run.mode }} / {{ run.actor }}</dd>
-    <dt>Status</dt><dd><span class="badge{% if run.status == 'completed' %} badge-pass{% endif %}">{{ run.status }}</span></dd>
+    <dt>Status</dt><dd><span class="badge{% if run.status == 'completed' %} success{% endif %}">{{ run.status }}</span></dd>
     <dt>Counts</dt><dd>{{ run.projected_count }} projected · {{ run.updated_count }} updated · {{ run.skipped_count }} skipped · {{ run.unmapped_count }} not mapped · {{ run.error_count }} errors</dd>
     {% if run.error %}<dt>Error</dt><dd>{{ run.error }}</dd>{% endif %}
   </dl>
   {% if can_publish %}
-  <form method="post" action="{{ url_for('tm.intake_run_retry', project_id=project.id, run_id=run.id) }}" class="inline-form">
+  <form method="post" action="{{ url_for('tm.intake_run_retry', project_id=project.id, run_id=run.id) }}" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button type="submit" class="btn btn-secondary">Retry / republish idempotently</button>
+    <button type="submit" class="button secondary">Retry / republish idempotently</button>
   </form>
   {% endif %}
 </section>
@@ -30,7 +30,7 @@
 {% else %}
 <section class="card">
   <h2>Result projection items</h2>
-  <table class="table"><thead><tr><th>Result</th><th>Discovered test</th><th>Management case</th><th>Action</th><th>Message</th><th>Links</th></tr></thead><tbody>
+  <table class="data-table"><thead><tr><th>Result</th><th>Discovered test</th><th>Management case</th><th>Action</th><th>Message</th><th>Links</th></tr></thead><tbody>
     {% for row in rows %}
     {% set item = row.item %}
     {% set payload = row.payload %}
@@ -38,28 +38,28 @@
       <td>{% if row.result %}<span class="mono">{{ row.result.case_name or row.result.case_ref }}</span><br><small class="muted">{{ row.result.status.value }} · attempt {{ row.result.attempt }}</small>{% else %}<span class="mono">{{ item.to_result_id[:8] }}</span> (missing){% endif %}</td>
       <td>{% if payload.discovered_path %}<span class="mono">{{ payload.discovered_path }}</span>{% else %}<span class="muted">unidentified</span>{% endif %}</td>
       <td>{% if row.case %}<a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=row.case.id) }}" class="mono">{{ row.case.identifier }}</a>{% else %}<span class="badge">Not mapped</span>{% endif %}</td>
-      <td><span class="badge{% if item.action == 'projected' %} badge-pass{% endif %}">{{ item.action }}</span></td>
+      <td><span class="badge{% if item.action == 'projected' %} success{% endif %}">{{ item.action }}</span></td>
       <td>{{ item.message }}</td>
       <td>{% if payload.execution_url %}<a href="{{ payload.execution_url }}">TO result</a> · <a href="{{ payload.report_url }}">report</a> · <a href="{{ payload.artifacts_url }}">artifacts</a>{% else %}—{% endif %}</td>
     </tr>
     {% if item.action == 'unmapped' and can_publish and item.discovered_item_id %}
     <tr><td colspan="6" class="muted">
       <strong>Remediate unmapped result:</strong>
-      <form method="post" action="{{ url_for('tm.intake_unmapped_remediate', project_id=project.id, run_id=run.id, item_id=item.id) }}" class="inline-form">
+      <form method="post" action="{{ url_for('tm.intake_unmapped_remediate', project_id=project.id, run_id=run.id, item_id=item.id) }}" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="link_existing">
         <select name="case_id" required><option value="">Link existing case…</option>
           {% for case in cases %}<option value="{{ case.id }}">{{ case.identifier }}</option>{% endfor %}
         </select>
-        <button type="submit" class="btn btn-secondary btn-sm">Link case & republish</button>
+        <button type="submit" class="button secondary sm">Link case & republish</button>
       </form>
-      <form method="post" action="{{ url_for('tm.intake_unmapped_remediate', project_id=project.id, run_id=run.id, item_id=item.id) }}" class="inline-form">
+      <form method="post" action="{{ url_for('tm.intake_unmapped_remediate', project_id=project.id, run_id=run.id, item_id=item.id) }}" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="create_case">
         <select name="suite_id"><option value="">No suite</option>
           {% for suite in suites %}<option value="{{ suite.id }}">{{ suite.name }}</option>{% endfor %}
         </select>
-        <button type="submit" class="btn btn-secondary btn-sm">Create management case & republish</button>
+        <button type="submit" class="button secondary sm">Create management case & republish</button>
       </form>
     </td></tr>
     {% endif %}

@@ -30,12 +30,12 @@
     </select></div>
   <div class="field"><label for="requirement">Requirement identifier</label>
     <input type="text" id="requirement" name="requirement" value="{{ crit.requirement }}"></div>
-  <div class="form-actions"><button type="submit" class="btn btn-primary">Search</button></div>
+  <div class="form-actions"><button type="submit" class="button primary">Search</button></div>
 </form>
 {% if q or crit.status or crit.importance or crit.execution_type or crit.owner or crit.keyword or crit.requirement %}
 <p class="muted">{{ results | length }} result{{ "s" if results | length != 1 }} in projects you can see.</p>
 {% if results %}
-<table class="table">
+<table class="data-table">
   <thead><tr><th>Identifier</th><th>Title</th><th>Project</th><th>Status</th></tr></thead>
   <tbody>
     {% for r in results %}

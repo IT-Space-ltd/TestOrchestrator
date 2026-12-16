@@ -1,0 +1,141 @@
+"""Delta 1 — D20/UIX-23: static template conformance lint."""
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TM_TEMPLATE_DIR = ROOT / "testorchestrator" / "tm" / "templates" / "tm"
+STYLESHEET = ROOT / "testorchestrator" / "static" / "css" / "app.css"
+
+CLASS_ATTR_RE = re.compile(r"\bclass\s*=\s*([\"'])(.*?)\1", re.IGNORECASE | re.DOTALL)
+JINJA_EXPR_RE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
+JINJA_STMT_RE = re.compile(r"\{%.*?%\}", re.DOTALL)
+CLASS_TOKEN_RE = re.compile(r"[A-Za-z_-][A-Za-z0-9_-]*\Z")
+DYNAMIC_PREFIX_RE = re.compile(r"([A-Za-z_-][A-Za-z0-9_-]*-)\s*\{\{.*?\}\}", re.DOTALL)
+
+DYNAMIC_CLASS_PREFIXES = {
+    "milestone-": {
+        "milestone-reached", "milestone-on_track", "milestone-at_risk",
+        "milestone-missed",
+    },
+    "priority-": {"priority-high", "priority-medium", "priority-low"},
+    "result-": {
+        "result-passed", "result-failed", "result-blocked", "result-skipped",
+        "result-not-run",
+    },
+    "result-row-": {
+        "result-row-passed", "result-row-failed", "result-row-blocked",
+        "result-row-skipped", "result-row-not-run",
+    },
+}
+
+
+def _stylesheet_classes():
+    css = STYLESHEET.read_text(encoding="utf-8")
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
+    css = re.sub(r"url\([^)]*\)", "url()", css)
+    return set(re.findall(r"\.([A-Za-z_-][A-Za-z0-9_-]*)", css))
+
+
+def _template_files():
+    files = sorted(TM_TEMPLATE_DIR.glob("*.html"))
+    link_panel = ROOT / "testorchestrator" / "templates" / "portal" / "_tm_link_panel.html"
+    if link_panel.exists():
+        files.append(link_panel)
+    return files
+
+
+def _class_usage(path):
+    text = path.read_text(encoding="utf-8")
+    static_tokens = set()
+    dynamic_prefixes = set()
+    unresolved_expressions = []
+    unknown_prefixes = set()
+
+    for match in CLASS_ATTR_RE.finditer(text):
+        raw = match.group(2)
+        for prefix_match in DYNAMIC_PREFIX_RE.finditer(raw):
+            prefix = prefix_match.group(1)
+            if prefix in DYNAMIC_CLASS_PREFIXES:
+                dynamic_prefixes.add(prefix)
+            else:
+                unknown_prefixes.add(prefix)
+
+        expressions = list(JINJA_EXPR_RE.finditer(raw))
+        for expression in expressions:
+            if not any(
+                prefix_match.end() >= expression.start() and
+                prefix_match.start() <= expression.end()
+                for prefix_match in DYNAMIC_PREFIX_RE.finditer(raw)
+            ):
+                unresolved_expressions.append(" ".join(expression.group(1).split()))
+
+        literal_text = JINJA_EXPR_RE.sub(" ", raw)
+        literal_text = JINJA_STMT_RE.sub(" ", literal_text)
+        for token in literal_text.split():
+            if not CLASS_TOKEN_RE.fullmatch(token):
+                continue
+            if token in DYNAMIC_CLASS_PREFIXES:
+                continue
+            static_tokens.add(token)
+
+    return static_tokens, dynamic_prefixes, unresolved_expressions, unknown_prefixes
+
+
+def test_tm_template_classes_exist_in_stylesheet():
+    css_classes = _stylesheet_classes()
+    missing = []
+    unresolved = []
+    unknown_prefixes = []
+    for path in _template_files():
+        static, prefixes, unresolved_exprs, unknown = _class_usage(path)
+        for token in sorted(static - css_classes):
+            missing.append(f"{path.name}: {token}")
+        for expression in unresolved_exprs:
+            unresolved.append(f"{path.name}: {{{{ {expression} }}}}")
+        for prefix in sorted(unknown):
+            unknown_prefixes.append(f"{path.name}: {prefix}…")
+        for prefix in sorted(prefixes):
+            for expanded in sorted(DYNAMIC_CLASS_PREFIXES[prefix] - css_classes):
+                missing.append(f"{path.name}: {expanded} (required for {prefix}…)")
+
+    assert not missing, "TM template classes missing from app.css:\n" + "\n".join(missing)
+    assert not unresolved, "Unbounded dynamic TM template class expressions:\n" + "\n".join(unresolved)
+    assert not unknown_prefixes, "Unreviewed dynamic TM template class prefixes:\n" + "\n".join(unknown_prefixes)
+
+
+def test_tm_templates_have_no_inline_handlers_styles_or_scripts():
+    violations = []
+    patterns = (
+        (re.compile(r"\son[a-z0-9]+\s*=", re.IGNORECASE), "inline event handler"),
+        (re.compile(r"\sstyle\s*=", re.IGNORECASE), "inline style"),
+        (re.compile(r"<style\b", re.IGNORECASE), "inline style element"),
+        (re.compile(r"<script\b", re.IGNORECASE), "inline script"),
+    )
+    for path in _template_files():
+        text = path.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        for pattern, label in patterns:
+            for match in pattern.finditer(text):
+                line_number = text.count("\n", 0, match.start()) + 1
+                line = lines[line_number - 1] if line_number <= len(lines) else ""
+                violations.append(f"{path.name}:{line_number}: {label}: {line.strip()}")
+    assert not violations, "Inline TM template behaviour/styling violates UIX-15/UIX-23:\n" + "\n".join(violations)
+
+
+def test_tm_data_driven_behaviour_is_implemented_in_shared_script():
+    script = (ROOT / "testorchestrator" / "static" / "js" / "ui-inline.js").read_text(encoding="utf-8")
+    assert 'addEventListener("change"' in script
+    assert 'data-submit-on-change' in script
+    assert "requestSubmit" in script
+    assert 'data-print' in script
+    assert "window.print" in script
+    assert 'data-confirm' in script
+
+    reports = (TM_TEMPLATE_DIR / "reports.html").read_text(encoding="utf-8")
+    assert 'id="report" name="report" data-submit-on-change' in reports
+    assert 'type="button" class="button secondary" data-print' in reports
+    case_detail = (TM_TEMPLATE_DIR / "case_detail.html").read_text(encoding="utf-8")
+    assert 'data-confirm="Delete this test case?"' in case_detail
+    plan_detail = (TM_TEMPLATE_DIR / "plan_detail.html").read_text(encoding="utf-8")
+    assert 'name="urgency" data-submit-on-change' in plan_detail

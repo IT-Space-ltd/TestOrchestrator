@@ -3,7 +3,7 @@
 {% block content %}
 <p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
 <h1>Generated documents</h1>
-<table class="table">
+<table class="data-table">
   <thead><tr><th>Title</th><th>Kind</th><th>Format</th><th>Status</th><th>Created</th><th>Size</th><th></th></tr></thead>
   <tbody>
   {% for document in documents %}
@@ -14,7 +14,7 @@
       <td><span class="badge">{{ document.status }}</span></td>
       <td>{{ document.created_at }}</td>
       <td>{{ document.size_bytes if document.size_bytes is not none else '—' }}</td>
-      <td>{% if document.status == 'completed' %}<a class="btn btn-secondary btn-sm" href="{{ url_for('tm.generated_document_download', project_id=project.id, document_id=document.id) }}">Download</a>{% endif %}</td>
+      <td>{% if document.status == 'completed' %}<a class="button secondary sm" href="{{ url_for('tm.generated_document_download', project_id=project.id, document_id=document.id) }}">Download</a>{% endif %}</td>
     </tr>
   {% endfor %}
   {% if not documents %}<tr><td colspan="7" class="muted">No generated documents yet.</td></tr>{% endif %}

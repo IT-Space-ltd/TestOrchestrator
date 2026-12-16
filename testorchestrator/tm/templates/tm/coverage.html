@@ -20,9 +20,9 @@
     <select id="coverage" name="coverage"><option value="">any</option>
       {% for c in ['covered', 'uncovered', 'not_testable'] %}<option value="{{ c }}"{% if args.get('coverage') == c %} selected{% endif %}>{{ c.replace('_', ' ') }}</option>{% endfor %}
     </select></div>
-  <div class="form-actions"><button type="submit" class="btn btn-secondary">Filter</button></div>
+  <div class="form-actions"><button type="submit" class="button secondary">Filter</button></div>
 </form>
-<table class="table">
+<table class="data-table">
   <thead><tr><th>Identifier</th><th>Title</th><th>Specification</th><th>Status</th><th>Coverage</th><th>Cases</th>{% if plan %}<th>Latest results{% if build %} ({{ build.name }}){% endif %}</th>{% endif %}</tr></thead>
   <tbody>
     {% for row in rows %}

@@ -3,9 +3,9 @@
 {% block content %}
 <h1>{% if spec %}Edit requirement specification{% else %}New requirement specification{% endif %} — {{ project.name }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
-<form method="post" class="form-grid" style="max-width: 46rem">
+<form method="post" class="form-grid form-wide">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="field"><label for="title">Title</label>
     <input type="text" id="title" name="title" required maxlength="255" value="{{ spec.title if spec else '' }}"></div>
@@ -21,8 +21,8 @@
       {% for s in statuses %}<option value="{{ s.value }}"{% if spec and spec.status == s %} selected{% endif %}>{{ s.label }}</option>{% endfor %}
     </select></div>
   <div class="form-actions">
-    <button type="submit" class="btn btn-primary">{% if spec %}Save{% else %}Create specification{% endif %}</button>
-    <a class="btn btn-secondary" href="{{ url_for('tm.req_tree', project_id=project.id) }}">Cancel</a>
+    <button type="submit" class="button primary">{% if spec %}Save{% else %}Create specification{% endif %}</button>
+    <a class="button secondary" href="{{ url_for('tm.req_tree', project_id=project.id) }}">Cancel</a>
   </div>
 </form>
 {% endblock %}

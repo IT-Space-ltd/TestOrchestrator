@@ -4,7 +4,7 @@
 <p><a class="button ghost sm" href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=plan.id) }}">← {{ plan.identifier }}</a></p>
 <h1>Workload — {{ plan.identifier }}</h1>
 {% if rows %}
-<table class="table">
+<table class="data-table">
   <thead><tr><th>User</th><th>Assigned</th><th>Completed</th><th>Remaining</th><th>Estimated remaining</th></tr></thead>
   <tbody>
     {% for r in rows %}

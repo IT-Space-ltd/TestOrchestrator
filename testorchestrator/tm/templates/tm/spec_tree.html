@@ -7,12 +7,12 @@
   <h1>Test Specification</h1>
 <p class="muted"><a href="{{ url_for('tm.import_cases', project_id=project.id) }}">Import CSV</a> · <a href="{{ url_for('tm.export_cases', project_id=project.id) }}">Export CSV</a> · <a href="{{ url_for('tm.test_specification_document', project_id=project.id) }}">Generate document</a> · <a href="{{ url_for('tm.generated_documents', project_id=project.id) }}">Generated documents</a>{% if copy_available %} · <a href="{{ url_for('tm.copy_spec_wizard', project_id=project.id) }}">Copy to…</a> · <a href="{{ url_for('tm.copy_pull', project_id=project.id, kind='specification') }}">Copy from another project…</a>{% endif %}{% if copy_history_available %} · <a href="{{ url_for('tm.copy_runs', project_id=project.id) }}">Copy reports</a>{% endif %}</p>
   {% if editable %}
-  <a class="btn btn-primary" href="{{ url_for('tm.case_new', project_id=project.id) }}">New test case</a>
+  <a class="button primary" href="{{ url_for('tm.case_new', project_id=project.id) }}">New test case</a>
   {% endif %}
 </div>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}
-  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  <p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>
   {% endfor %}
 {% endwith %}
 <form method="get" class="filter-bar">
@@ -34,8 +34,8 @@
     <select id="keyword" name="keyword"><option value="">any</option>
       {% for kw in keywords %}<option value="{{ kw.id }}"{% if args.get('keyword') == kw.id %} selected{% endif %}>{{ kw.name }}</option>{% endfor %}
     </select></div>
-  <div class="form-actions"><button type="submit" class="btn btn-secondary">Filter</button>
-    <a class="btn btn-secondary" href="{{ url_for('tm.spec_tree', project_id=project.id) }}">Reset</a></div>
+  <div class="form-actions"><button type="submit" class="button secondary">Filter</button>
+    <a class="button secondary" href="{{ url_for('tm.spec_tree', project_id=project.id) }}">Reset</a></div>
 </form>
 {% if editable %}
 <section class="card">
@@ -49,7 +49,7 @@
         <option value="">— root —</option>
         {% for row in tree %}<option value="{{ row.suite.id }}">{{ "—" * row.depth }} {{ row.suite.name }}</option>{% endfor %}
       </select></div>
-    <div class="form-actions"><button type="submit" class="btn btn-secondary">Create suite</button></div>
+    <div class="form-actions"><button type="submit" class="button secondary">Create suite</button></div>
   </form>
 </section>
 {% endif %}
@@ -57,12 +57,12 @@
 {% for row in tree %}
   {% set shown_cases = by_suite.get(row.suite.id, []) %}
   {% if not filtering or shown_cases or row.case_count == 0 %}
-  <section class="card" style="margin-left: {{ row.depth * 1.2 }}rem">
+  <section class="card indent" data-depth="{{ row.depth }}">
     <div class="page-head">
       <h2>{{ row.suite.name }} <span class="muted">({{ row.case_count }} cases)</span></h2>
-      {% if copy_available %}<p><a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, suite_id=row.suite.id) }}">Copy to…</a></p>{% endif %}
+      {% if copy_available %}<p><a class="button secondary sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, suite_id=row.suite.id) }}">Copy to…</a></p>{% endif %}
       {% if editable %}
-      <details class="inline-details"><summary class="btn btn-secondary btn-sm">Suite actions</summary>
+      <details class="inline-details"><summary class="button secondary sm">Suite actions</summary>
         <form method="post" action="{{ url_for('tm.suite_edit', project_id=project.id, suite_id=row.suite.id) }}" class="form-grid">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="field"><label>Name</label><input type="text" name="name" value="{{ row.suite.name }}" required></div>
@@ -75,13 +75,13 @@
             </select></div>
           <div class="field"><label>Description</label><textarea name="description" rows="2" data-markdown-editor data-markdown-object-type="suite" data-markdown-object-id="{{ row.suite.id }}">{{ row.suite.description }}</textarea></div>
           <div class="field"><label>Details</label><textarea name="details" rows="3" data-markdown-editor data-markdown-object-type="suite" data-markdown-object-id="{{ row.suite.id }}">{{ row.suite.details }}</textarea></div>
-          <div class="form-actions"><button type="submit" class="btn btn-secondary btn-sm">Save suite</button></div>
+          <div class="form-actions"><button type="submit" class="button secondary sm">Save suite</button></div>
         </form>
         <form method="post" action="{{ url_for('tm.suite_delete', project_id=project.id, suite_id=row.suite.id) }}"
-              onsubmit="return confirm('Delete this suite?');">
+              data-confirm="Delete this suite?">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <label class="muted"><input type="checkbox" name="with_contents" value="1"> delete with contents</label>
-          <button type="submit" class="btn btn-danger btn-sm">Delete suite</button>
+          <button type="submit" class="button danger sm">Delete suite</button>
         </form>
       </details>
       {% endif %}
@@ -93,7 +93,7 @@
       {{ att.attachment_links(project, suite_attachment_map.get(row.suite.id, []), 'suite', row.suite.id) }}
     </p>
     {% if shown_cases %}
-    <table class="table">
+    <table class="data-table">
       <thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Type</th><th>Importance</th><th>v</th><th>Actions</th></tr></thead>
       <tbody>
         {% for c in shown_cases %}
@@ -104,7 +104,7 @@
           <td>{{ c.execution_type.label }}</td>
           <td>{{ c.importance.label }}</td>
           <td class="muted">{{ c.current_version }}</td>
-          <td>{% if copy_available %}<a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, case_id=c.id) }}">Copy to…</a>{% endif %}{% if case_origin_map.get(c.id) %}<br><small class="muted">{{ case_origin_map.get(c.id) }}</small>{% endif %}</td>
+          <td>{% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, case_id=c.id) }}">Copy to…</a>{% endif %}{% if case_origin_map.get(c.id) %}<br><small class="muted">{{ case_origin_map.get(c.id) }}</small>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -117,13 +117,13 @@
 {% if root_shown %}
 <section class="card">
   <h2>Cases without suite</h2>
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Type</th><th>Actions</th></tr></thead>
     <tbody>
       {% for c in root_shown %}
       <tr><td class="mono">{{ c.identifier }}</td>
         <td><a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=c.id) }}">{{ c.version_row().title if c.version_row() else '—' }}</a></td>
-        <td>{{ c.status.label }}</td><td>{{ c.execution_type.label }}</td><td>{% if copy_available %}<a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, case_id=c.id) }}">Copy to…</a>{% endif %}</td></tr>
+        <td>{{ c.status.label }}</td><td>{{ c.execution_type.label }}</td><td>{% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, case_id=c.id) }}">Copy to…</a>{% endif %}</td></tr>
       {% endfor %}
     </tbody>
   </table>

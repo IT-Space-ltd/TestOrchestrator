@@ -5,14 +5,14 @@
 <p><a class="button ghost sm" href="{{ url_for('tm.req_tree', project_id=project.id) }}">← Requirements</a></p>
 <h1>{{ req.identifier }} — {{ version.title if version else '—' }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 <p><span class="badge">{{ req.status.label }}</span> <span class="badge">{{ req.type.label }}</span>
   <span class="badge">{{ req.priority }}</span> · v{{ req.current_version }}
   {% if req.specification %} · <a href="{{ url_for('tm.req_spec_detail', project_id=project.id, spec_id=req.specification.id) }}">{{ req.specification.title }}</a>{% endif %}
   {% if req.owner %} · owner {{ req.owner }}{% endif %}
   {% if req.external_ref %} · <span class="muted">{{ req.external_ref }}</span>{% endif %}
-  {% if copy_available %} · <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, requirement_id=req.id) }}">Copy to…</a>{% endif %}{% if editable %} · <a class="btn btn-secondary btn-sm" href="{{ url_for('tm.req_edit', project_id=project.id, req_id=req.id) }}">Edit</a>{% endif %}
+  {% if copy_available %} · <a class="button secondary sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, requirement_id=req.id) }}">Copy to…</a>{% endif %}{% if editable %} · <a class="button secondary sm" href="{{ url_for('tm.req_edit', project_id=project.id, req_id=req.id) }}">Edit</a>{% endif %}
 </p>
 {% if origin_text %}<p class="muted">{{ origin_text }} (read-only; no live synchronisation)</p>{% endif %}
 {% if version and version.description %}<div class="rich-text">{{ version.description | rich_text('requirement', req.id) }}</div>{% endif %}
@@ -26,10 +26,10 @@
   <form method="post" action="{{ url_for('tm.requirement_keywords', project_id=project.id, req_id=req.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {% for kw in all_keywords %}
-    <label style="margin-right: 0.8rem"><input type="checkbox" name="keyword_ids" value="{{ kw.id }}"
+    <label class="check choice-inline"><input type="checkbox" name="keyword_ids" value="{{ kw.id }}"
            {% if kw in keywords %} checked{% endif %}> {{ kw.name }}</label>
     {% endfor %}
-    <button type="submit" class="btn btn-secondary btn-sm">Save keywords</button>
+    <button type="submit" class="button secondary sm">Save keywords</button>
   </form>
   {% endif %}
 </section>
@@ -40,7 +40,7 @@
 <section class="card">
   <h2>Linked test cases ({{ linked | length }})</h2>
   {% if linked %}
-  <table class="table"><thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Covered revision</th></tr></thead>
+  <table class="data-table"><thead><tr><th>Identifier</th><th>Title</th><th>Status</th><th>Covered revision</th></tr></thead>
   <tbody>{% for row in linked %}<tr>
     <td class="mono">{{ row.case.identifier }}</td>
     <td><a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=row.case.id) }}">{{ row.version.title if row.version else '—' }}</a></td>
@@ -49,18 +49,18 @@
   </tbody></table>
   {% endif %}
   {% if editable %}
-  <details><summary class="btn btn-secondary btn-sm">Edit linked cases</summary>
+  <details><summary class="button secondary sm">Edit linked cases</summary>
     <form method="post" action="{{ url_for('tm.req_links', project_id=project.id, req_id=req.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       {% if suites %}
       <p class="muted">Bulk: tick a suite to link all its cases.</p>
-      {% for s in suites %}<label style="margin-right: 0.8rem"><input type="checkbox" name="suite_ids" value="{{ s.id }}"> {{ s.name }}</label>{% endfor %}
+      {% for s in suites %}<label class="check choice-inline"><input type="checkbox" name="suite_ids" value="{{ s.id }}"> {{ s.name }}</label>{% endfor %}
       {% endif %}
       <hr>
       {% for row in all_cases %}
-      <label style="margin-right: 0.8rem"><input type="checkbox" name="case_ids" value="{{ row.case.id }}"{% if row.case.id in linked_ids %} checked{% endif %}> {{ row.case.identifier }} {{ row.version.title if row.version else '' }}</label>
+      <label class="check choice-inline"><input type="checkbox" name="case_ids" value="{{ row.case.id }}"{% if row.case.id in linked_ids %} checked{% endif %}> {{ row.case.identifier }} {{ row.version.title if row.version else '' }}</label>
       {% endfor %}
-      <div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">Save links</button></div>
+      <div class="form-actions"><button type="submit" class="button primary sm">Save links</button></div>
     </form>
   </details>
   {% endif %}
@@ -69,19 +69,19 @@
 <section class="card">
   <h2>Requirement relations</h2>
   {% if relations %}
-  <table class="table"><thead><tr><th>Relation</th><th>Other requirement</th><th>Type</th>{% if editable %}<th></th>{% endif %}</tr></thead>
+  <table class="data-table"><thead><tr><th>Relation</th><th>Other requirement</th><th>Type</th>{% if editable %}<th></th>{% endif %}</tr></thead>
   <tbody>{% for row in relations %}<tr>
     <td>{{ row.label }}</td>
     <td><a href="{{ url_for('tm.req_detail', project_id=project.id, req_id=row.other.id) }}"><span class="mono">{{ row.other.identifier }}</span></a></td>
     <td>{{ row.relation.relation_type.label }}</td>
     {% if editable %}<td><form method="post" action="{{ url_for('tm.req_relation_delete', project_id=project.id, relation_id=row.relation.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="btn btn-secondary btn-sm">Remove</button></form></td>{% endif %}
+      <button type="submit" class="button secondary sm">Remove</button></form></td>{% endif %}
   </tr>{% endfor %}
   </tbody></table>
   {% else %}<p class="muted">No relations.</p>{% endif %}
   {% if editable and relation_candidates %}
-  <details><summary class="btn btn-secondary btn-sm">Add relation</summary>
+  <details><summary class="button secondary sm">Add relation</summary>
     <form method="post" action="{{ url_for('tm.req_relation_new', project_id=project.id, req_id=req.id) }}" class="filter-bar">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="field"><label for="relation_type">Type</label><select id="relation_type" name="relation_type">
@@ -90,7 +90,7 @@
       <div class="field"><label for="related_requirement_id">Requirement</label><select id="related_requirement_id" name="related_requirement_id">
         {% for candidate in relation_candidates %}<option value="{{ candidate.id }}">{{ candidate.identifier }}</option>{% endfor %}
       </select></div>
-      <div class="form-actions"><button type="submit" class="btn btn-primary btn-sm">Add relation</button></div>
+      <div class="form-actions"><button type="submit" class="button primary sm">Add relation</button></div>
     </form>
   </details>
   {% endif %}
@@ -106,10 +106,10 @@
     <div class="field"><label for="compare_to">To</label><select id="compare_to" name="to">
       {% for v in versions | sort(attribute='version') %}<option value="{{ v.version }}"{% if loop.last %} selected{% endif %}>v{{ v.version }}</option>{% endfor %}
     </select></div>
-    <div class="form-actions"><button type="submit" class="btn btn-secondary btn-sm">Compare versions</button></div>
+    <div class="form-actions"><button type="submit" class="button secondary sm">Compare versions</button></div>
   </form>
   {% endif %}
-  <table class="table"><thead><tr><th>Version</th><th>Title</th><th>Author</th><th>Note</th><th>When</th></tr></thead>
+  <table class="data-table"><thead><tr><th>Version</th><th>Title</th><th>Author</th><th>Note</th><th>When</th></tr></thead>
   <tbody>{% for v in versions %}<tr>
     <td>v{{ v.version }}</td><td>{{ v.title }}</td><td>{{ v.author }}</td>
     <td class="muted">{{ v.change_note }}</td><td class="muted">{{ v.created_at }}</td></tr>{% endfor %}

@@ -3,11 +3,11 @@
 {% block content %}
 <p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 <div class="page-head">
   <h1>Orchestrator links <span class="muted mono">{{ project.code }}</span></h1>
-  {% if link %}<span class="badge badge-pass">Active</span>{% else %}<span class="badge">Not linked</span>{% endif %}
+  {% if link %}<span class="badge success">Active</span>{% else %}<span class="badge">Not linked</span>{% endif %}
 </div>
 
 <section class="card">
@@ -19,12 +19,12 @@
     <dt>Object links</dt><dd>{{ rows|length }} total · {{ broken_count }} broken</dd>
   </dl>
   <div class="form-actions">
-    <a class="btn btn-secondary" href="{{ url_for('tm.link_health', project_id=project.id) }}">Link health{% if broken_count %} ({{ broken_count }} broken){% endif %}</a>
-    <a class="btn btn-secondary" href="{{ url_for('tm.intake_log', project_id=project.id) }}">Result intake</a>
+    <a class="button secondary" href="{{ url_for('tm.link_health', project_id=project.id) }}">Link health{% if broken_count %} ({{ broken_count }} broken){% endif %}</a>
+    <a class="button secondary" href="{{ url_for('tm.intake_log', project_id=project.id) }}">Result intake</a>
     {% if can_manage %}
-    <form method="post" action="{{ url_for('tm.project_link_check', project_id=project.id) }}" class="inline-form">
+    <form method="post" action="{{ url_for('tm.project_link_check', project_id=project.id) }}" class="inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="btn btn-secondary">Check now</button>
+      <button type="submit" class="button secondary">Check now</button>
     </form>
     {% endif %}
   </div>
@@ -38,7 +38,7 @@
       <input type="hidden" name="action" value="unlink">
       <div class="field"><label>Type {{ active_object_count }} to confirm the number of detached object links</label>
         <input type="text" name="confirm_count" class="mono" autocomplete="off" required></div>
-      <button type="submit" class="btn btn-danger">Unlink projects</button>
+      <button type="submit" class="button danger">Unlink projects</button>
     </form>
   </details>
   {% endif %}
@@ -57,7 +57,7 @@
         </select>
       </div>
       <label><input type="checkbox" name="restore_detached" value="1" checked> Restore detached object links when re-linking the same pair</label>
-      <div class="form-actions"><button type="submit" class="btn btn-primary">Link projects</button></div>
+      <div class="form-actions"><button type="submit" class="button primary">Link projects</button></div>
     </form>
     {% if not to_projects %}<p class="muted">No accessible Test Orchestrator projects are available. Access is evaluated with your Orchestrator project permissions.</p>{% endif %}
     {% else %}<p class="muted">Only project Test Managers and administrators can manage links.</p>{% endif %}
@@ -106,7 +106,7 @@
     </div>
     <label><input type="checkbox" name="copy_key_artifacts" value="1"{% if settings.copy_key_artifacts %} checked{% endif %}> Copy key artifacts into Test Management storage during result intake</label>
     <label><input type="checkbox" name="project_every_attempt" value="1"{% if settings.project_every_attempt %} checked{% endif %}> Project every attempt instead of only the final attempt</label>
-    <div class="form-actions"><button type="submit" class="btn btn-secondary">Save link settings</button></div>
+    <div class="form-actions"><button type="submit" class="button secondary">Save link settings</button></div>
   </form>
   {% else %}
   <dl class="about-facts">
@@ -120,7 +120,7 @@
 <section class="card">
   <h2>Object links</h2>
   {% if rows %}
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th>Kind</th><th>Test Management</th><th>Test Orchestrator</th><th>State</th><th>Last verified</th>{% if editable %}<th></th>{% endif %}</tr></thead>
     <tbody>
       {% for row in rows %}
@@ -128,12 +128,12 @@
         <td>{{ kind_labels.get(row.link.kind, row.link.kind) }}</td>
         <td>{% if row.tm_url %}<a href="{{ row.tm_url }}">{{ row.tm_label }}</a>{% else %}{{ row.tm_label }}{% endif %}</td>
         <td>{% if row.to_url %}<a href="{{ row.to_url }}">{{ row.to_label }}</a>{% else %}{{ row.to_label }}{% endif %}</td>
-        <td><span class="badge{% if row.link.state == 'active' %} badge-pass{% endif %}">{{ row.link.state }}</span>{% if row.link.reason %}<br><small class="muted">{{ row.link.reason }}</small>{% endif %}</td>
+        <td><span class="badge{% if row.link.state == 'active' %} success{% endif %}">{{ row.link.state }}</span>{% if row.link.reason %}<br><small class="muted">{{ row.link.reason }}</small>{% endif %}</td>
         <td>{{ row.link.last_verified_at|localtime_short if row.link.last_verified_at else '—' }}</td>
         {% if editable %}<td>{% if row.link.state != 'detached' %}
-          <form method="post" action="{{ url_for('tm.object_link_detach', project_id=project.id, object_link_id=row.link.id) }}" class="inline-form">
+          <form method="post" action="{{ url_for('tm.object_link_detach', project_id=project.id, object_link_id=row.link.id) }}" class="inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" class="btn btn-danger btn-sm">Unlink</button>
+            <button type="submit" class="button danger sm">Unlink</button>
           </form>{% endif %}</td>{% endif %}
       </tr>
       {% endfor %}
@@ -170,7 +170,7 @@
 <section class="card">
   <h2>Detached object-link history</h2>
   <p class="muted">Detached links are retained as history; the underlying Test Management and Test Orchestrator objects are unchanged (LNK-12).</p>
-  <table class="table"><thead><tr><th>Kind</th><th>Test Management object</th><th>Test Orchestrator object</th><th>Created</th><th>Detached</th></tr></thead><tbody>
+  <table class="data-table"><thead><tr><th>Kind</th><th>Test Management object</th><th>Test Orchestrator object</th><th>Created</th><th>Detached</th></tr></thead><tbody>
     {% for row in history_rows %}
     <tr>
       <td>{{ kind_labels[row.link.kind] }}</td>
@@ -205,7 +205,7 @@
         <select name="to_ref" required><option value="">Choose…</option>
           {% for choice in choices[kind].to %}<option value="{{ choice.value }}">{{ choice.label }}</option>{% endfor %}
         </select></div>
-      <button type="submit" class="btn btn-primary btn-sm">Link {{ kind }}</button>
+      <button type="submit" class="button primary sm">Link {{ kind }}</button>
     </form>
   {% endfor %}
   </div>
@@ -217,7 +217,7 @@
 {% if events %}
 <section class="card">
   <h2>Link history</h2>
-  <table class="table"><thead><tr><th>When</th><th>Event</th><th>Actor</th><th>Detail</th></tr></thead><tbody>
+  <table class="data-table"><thead><tr><th>When</th><th>Event</th><th>Actor</th><th>Detail</th></tr></thead><tbody>
     {% for event in events %}<tr><td>{{ event.created_at|localtime_short }}</td><td>{{ event.event }}</td><td>{{ event.actor }}</td><td>{{ event.detail }}</td></tr>{% endfor %}
   </tbody></table>
 </section>

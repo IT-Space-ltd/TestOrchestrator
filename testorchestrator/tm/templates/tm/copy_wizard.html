@@ -7,7 +7,7 @@
   <p class="muted">Wizard: selection → target and options → mandatory preview → confirmation. Source objects are never changed.</p>
 </div>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 
 {% if mode == 'select' %}
@@ -25,7 +25,7 @@
       <select id="filter_keyword" name="filter_keyword"><option value="">all keywords</option>
         {% for kw in keywords %}<option value="{{ kw.id }}"{% if filter_keyword == kw.id %} selected{% endif %}>{{ kw.name }}</option>{% endfor %}
       </select></div>
-    <div class="field"><label>&nbsp;</label><button type="submit" class="btn btn-secondary btn-sm">Filter source tree</button></div>
+    <div class="field"><label>&nbsp;</label><button type="submit" class="button secondary sm">Filter source tree</button></div>
   </form>
   <form method="post" action="{{ url_for('tm.copy_spec_wizard', project_id=project.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -33,7 +33,7 @@
     {% if preselect_target_project_id %}<input type="hidden" name="target_project_id" value="{{ preselect_target_project_id }}">{% endif %}
     <h3>Suites</h3>
     <p class="muted">Selecting a suite includes its child suites and, by default, its contained test cases.</p>
-    <table class="table">
+    <table class="data-table">
       <thead><tr><th>Copy</th><th>Suite</th><th>Cases</th></tr></thead>
       <tbody>
       {% for row in tree %}
@@ -47,7 +47,7 @@
       </tbody>
     </table>
     <h3>Individual test cases</h3>
-    <table class="table">
+    <table class="data-table">
       <thead><tr><th>Copy</th><th>Identifier</th><th>Title</th><th>Status</th></tr></thead>
       <tbody>
       {% for case in cases %}
@@ -61,7 +61,7 @@
       {% endfor %}
       </tbody>
     </table>
-    <div class="form-actions"><button type="submit" class="btn btn-primary">Continue to target and options</button></div>
+    <div class="form-actions"><button type="submit" class="button primary">Continue to target and options</button></div>
   </form>
 </section>
 {% else %}
@@ -77,7 +77,7 @@
         {% for target in target_projects %}<option value="{{ target.id }}"{% if form_options.get('target_project_id') == target.id %} selected{% endif %}>{{ target.name }} <span class="mono">({{ target.code }})</span></option>{% endfor %}
       </select>
       <p class="muted">The source is only read. Choose another project, load its locations, then pick the target suite.</p>
-      <button type="submit" name="load_target" value="1" class="btn btn-secondary btn-sm">Load target locations</button>
+      <button type="submit" name="load_target" value="1" class="button secondary sm">Load target locations</button>
     </div>
     <p>Current target: <strong>{{ target_project.name }}</strong> <span class="mono">({{ target_project.code }})</span></p>
     <div class="field"><label for="target_suite_id">Target suite</label>
@@ -169,7 +169,7 @@
           <option value="1"{% if form_options.get('match_links_by_title') == '1' %} selected{% endif %}>match by exact title in target</option>
         </select></div>
     </div>
-    <div class="form-actions"><button type="submit" class="btn btn-primary">Run mandatory preview</button></div>
+    <div class="form-actions"><button type="submit" class="button primary">Run mandatory preview</button></div>
   </form>
 </section>
 {% endif %}

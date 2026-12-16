@@ -3,14 +3,14 @@
 {% block content %}
 <h1>Issue tracker connections</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 <p class="muted">Administrators configure reusable tracker connections here and projects select at most one connection. Credential fields contain only the <strong>name</strong> of a credential stored under System → Credentials; secret values are never shown or stored in these settings.</p>
 
 <section class="card">
   <h2>Configured connections</h2>
   {% if connections %}
-  <table class="table">
+  <table class="data-table">
     <thead><tr><th>Name</th><th>Type</th><th>Base URL</th><th>Credential reference</th><th>Projects</th><th>State</th><th></th></tr></thead>
     <tbody>
     {% for connection in connections %}
@@ -20,18 +20,18 @@
         <td class="mono">{{ connection.base_url }}</td>
         <td>{% if connection.credential_ref %}<code>{{ connection.credential_ref }}</code>{% else %}<span class="muted">none</span>{% endif %}</td>
         <td>{{ assignment_counts.get(connection.id, 0) }}</td>
-        <td><span class="badge{% if connection.active %} badge-pass{% endif %}">{{ 'active' if connection.active else 'inactive' }}</span></td>
+        <td><span class="badge{% if connection.active %} success{% endif %}">{{ 'active' if connection.active else 'inactive' }}</span></td>
         <td>
-          <form method="post" class="inline-form">
+          <form method="post" class="inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="toggle">
             <input type="hidden" name="connection_id" value="{{ connection.id }}">
-            <button type="submit" class="btn btn-secondary btn-sm">{{ 'Deactivate' if connection.active else 'Activate' }}</button>
+            <button type="submit" class="button secondary sm">{{ 'Deactivate' if connection.active else 'Activate' }}</button>
           </form>
         </td>
       </tr>
       <tr><td colspan="7">
-        <details><summary class="btn btn-secondary btn-sm">Edit {{ connection.name }}</summary>
+        <details><summary class="button secondary sm">Edit {{ connection.name }}</summary>
           <form method="post" class="form-grid">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="update">
@@ -50,7 +50,7 @@
             <div class="field"><label>Lookup URL pattern (REST)</label><input type="text" name="lookup_url_template" maxlength="1024" value="{{ connection.lookup_url_template }}" placeholder="/rest/api/2/issue/{issue_id}"></div>
             <div class="field"><label>Create URL pattern (REST)</label><input type="text" name="create_url_template" maxlength="1024" value="{{ connection.create_url_template }}" placeholder="/rest/api/2/issue"></div>
             <div class="field"><label>Field mapping JSON</label><textarea name="field_mapping_json" rows="5" class="mono">{{ connection.field_mapping_json }}</textarea></div>
-            <div class="form-actions"><button type="submit" class="btn btn-primary">Save connection</button></div>
+            <div class="form-actions"><button type="submit" class="button primary">Save connection</button></div>
           </form>
         </details>
       </td></tr>
@@ -63,7 +63,7 @@
 <section class="card">
   <h2>Create connection</h2>
   <details{% if not connections %} open{% endif %}>
-    <summary class="btn btn-primary btn-sm">New issue tracker connection</summary>
+    <summary class="button primary sm">New issue tracker connection</summary>
     <form method="post" class="form-grid">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="create">
@@ -92,7 +92,7 @@
   }
 }</textarea>
       <small class="muted">Create values are templates using <code>{summary}</code>, <code>{description}</code>, <code>{case_title}</code>, <code>{steps_text}</code>, <code>{actual_result}</code>, <code>{build_name}</code>, <code>{platform_name}</code> and <code>{back_link}</code>. Response values are dotted JSON paths.</small></div>
-      <div class="form-actions"><button type="submit" class="btn btn-primary">Create connection</button></div>
+      <div class="form-actions"><button type="submit" class="button primary">Create connection</button></div>
     </form>
   </details>
 </section>

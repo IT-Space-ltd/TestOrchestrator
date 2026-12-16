@@ -4,10 +4,10 @@
 <p><a class="button ghost sm" href="{{ url_for('tm.project_detail', project_id=project.id) }}">← {{ project.name }}</a></p>
 <h1>Platforms — {{ project.name }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 <p class="muted">Platforms are execution targets (operating systems, browsers, devices). When a plan has platforms, every case is executed once per platform.</p>
-<table class="table">
+<table class="data-table">
   <thead><tr><th>Name</th><th>Description</th><th>State</th><th>Used in</th>{% if editable %}<th>Actions</th>{% endif %}</tr></thead>
   <tbody>
     {% for row in rows %}
@@ -18,27 +18,27 @@
       <td>{{ row.uses }} plan{{ "s" if row.uses != 1 }}</td>
       {% if editable %}
       <td>
-        <details class="inline-details"><summary class="btn btn-secondary btn-sm">Edit</summary>
+        <details class="inline-details"><summary class="button secondary sm">Edit</summary>
           <form method="post" class="form-grid">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="rename">
             <input type="hidden" name="platform_id" value="{{ row.plat.id }}">
             <div class="field"><label>Name</label><input type="text" name="name" value="{{ row.plat.name }}" required></div>
             <div class="field"><label>Description</label><input type="text" name="description" value="{{ row.plat.description }}"></div>
-            <div class="form-actions"><button type="submit" class="btn btn-secondary btn-sm">Save</button></div>
+            <div class="form-actions"><button type="submit" class="button secondary sm">Save</button></div>
           </form>
-          <form method="post" class="inline-form">
+          <form method="post" class="inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="toggle">
             <input type="hidden" name="platform_id" value="{{ row.plat.id }}">
-            <button type="submit" class="btn btn-secondary btn-sm">{% if row.plat.active %}Deactivate{% else %}Reactivate{% endif %}</button>
+            <button type="submit" class="button secondary sm">{% if row.plat.active %}Deactivate{% else %}Reactivate{% endif %}</button>
           </form>
           {% if row.uses == 0 %}
-          <form method="post" class="inline-form" onsubmit="return confirm('Delete this platform?');">
+          <form method="post" class="inline" data-confirm="Delete this platform?">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="delete">
             <input type="hidden" name="platform_id" value="{{ row.plat.id }}">
-            <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+            <button type="submit" class="button danger sm">Delete</button>
           </form>
           {% endif %}
         </details>
@@ -57,7 +57,7 @@
     <input type="hidden" name="action" value="create">
     <div class="field"><label for="pf-name">Name</label><input type="text" id="pf-name" name="name" required maxlength="128"></div>
     <div class="field"><label for="pf-desc">Description</label><input type="text" id="pf-desc" name="description" maxlength="512"></div>
-    <div class="form-actions"><button type="submit" class="btn btn-primary">Create</button></div>
+    <div class="form-actions"><button type="submit" class="button primary">Create</button></div>
   </form>
 </section>
 {% endif %}
