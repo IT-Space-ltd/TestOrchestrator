@@ -26,11 +26,15 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T15 | Main spec §7.17 REST API (API-02 tokens, CRUD for core objects, dry-run copy per CPY-13) | done | 2 | Done: main spec §7.17 REST API implemented — self-service hashed expiring/revocable API-02 tokens with read-only ceiling and last-use metadata; administrator API enablement/default-expiry/rate-limit settings; bearer-authenticated CSRF-exempt /tm/api/v1 JSON CRUD for projects, specification suites/versioned cases, requirement specifications/groups/versioned requirements, plans/entries, builds, immutable executions, server-computed reports and copy-run history, re-evaluating visibility, membership roles, ACC-31 per-plan overrides and ACC-32 assigned-only tester visibility per request; consistent error shape, pagination/filtering, per-token rate limiting; stable documented execution-intake contract preserving immutable latest-wins/correction semantics; generated downloadable OpenAPI 3; CPY-13 stateless mandatory-dry-run copy for specification/requirement/plan kinds with HMAC confirm token, shared atomic engine and worker queue; additive migration o7p8q9r0s1t2; JSON module-disabled responses (API-06/OFF-02); docs/tm/TM_REST_API.md integration guide. Finalize review corrected one platform-honesty gap: the TM home-page API-token link now renders only for users whose fixed-matrix role permits token ownership while the API is enabled (previously visible to viewers leading to 403). External heavyweight verification 2026-12-16 passed: py_compile of changed Python files, Jinja parse, fresh-database alembic migration chain, memory-capped TM regression core 274 passed in 196.44s (warnings pre-existing deprecations only). Post-correction focused re-verification: py_compile and Jinja parse ok, tests/test_workspaces.py 16 passed in 10.02s, tests/test_tm_api.py 7 passed in 5.32s. Caveats: rate limiting is per-token in-memory per process (consistent with the single-process deployment model); OpenAPI schema is generated from registered routes rather than hand-complete request/response models for every endpoint; advanced issue-tracker/link automation API conveniences remain their own rows. No known functional gap in the row scope. |
 | T16 | Main spec §7.13 issue tracker integration (link/create on failed/blocked results, REP-37) | done | 2 | Done: main spec §7.13 issue tracker integration implemented — additive migration t2u3v4w5x6y7; administrator-managed reusable link-only and generic REST/webhook connections with credential-reference-only secret handling; at-most-one project assignment behind the existing issue-tracker option; audited connection/project/link changes; failed/blocked link/create flows with editable pre-filled case title, steps, actual result, build, platform and back-link; duplicate-safe execution-provenanced local links; fixed-matrix issues.link enforcement with ACC-30/31/32 visibility/capability handling; bounded REST lookup/create adapter and plugin registration; outage-tolerant stored links with sync warnings, redacted operational logs and explicit retry; execution/case/REP-03/REP-10/REP-35 display plus REP-37 browser/export/API report; execution/project cleanup hooks. External verification 2026-12-16 passed: py_compile of changed Python files, Jinja parse, fresh-database alembic migration chain, memory-capped TM regression core 284 passed in 211.96s (warnings were pre-existing deprecations/test-collection notices). Finalize review confined case-detail issue management controls to the execution surface because aggregate case rows cannot represent one exact ACC-31/32 plan permission; focused re-verification passed with py_compile, Jinja parse and tests/test_tm_issue_tracker.py 10 passed in 9.18s (30 warnings). Caveats: v1 intentionally provides generic REST/webhook and link-only adapters rather than vendor-specific tracker plugins; adapter behavior was verified with monkeypatched in-process responses rather than a live external tracker; TO automated executions use the same TM execution surface after Link Bridge projection rather than an independent TO-side tracker configuration. No known functional gap in the row scope. |
 | T17 | Delta D20 phase 1: UIX-23 template lint acceptance tests (no missing CSS classes, no inline handlers) + fix violations | done | 2 | Done: UIX-23 phase-1 template conformance implemented — static lint covers all 65 TM templates plus the TM-specific Orchestrator link panel; literal/conditional class tokens are checked against app.css, finite milestone/priority/result dynamic families are expanded, unbounded or unreviewed Jinja class expressions fail, and inline event handlers, scripts and styles are rejected; shared data-confirm, data-submit-on-change and data-print behavior is contract-tested. Legacy btn/table/inline-form/badge vocabulary was mapped to button/data-table/inline/badge design-system semantics; token-based TM components were added in a marked app.css block; all inline handlers/styles were removed and result-chip class input made finite. No migration. External verification 2026-12-16 passed: py_compile of the changed test module, TM Jinja parse, fresh-database alembic migration chain, memory-capped TM/module/workspace regression core 287 passed in 205.90s (324 warnings, pre-existing deprecations/test-collection notices; includes 3 lint tests). Implementation-phase focused regressions also passed sequentially: projects 11, specification 10, execution 8, reports 5, delta execution view 8, storage destinations 11, link bridge 11. Caveats: this is the static and behavior-contract portion only — role/theme render coverage and screenshot sets remain final UIX-23 acceptance work, while unified project headers/tabs, keyboard execution, two-pane tree, copy-wizard composition and dashboard remain T18/T19; lint is static and does not execute browser JavaScript. No known functional gap in the row scope. |
-| T18 | Delta D20 phase 2: unified project header/tab bar across all project pages, keyboard-operable execution screen (UIX-10, EXE-10) | pending | 0 | |
+| T18 | Delta D20 phase 2: unified project header/tab bar across all project pages, keyboard-operable execution screen (UIX-10, EXE-10) | in_progress | 1 |  |
 | T19 | Delta D20 phase 3: two-pane specification tree with counts, copy wizard UI, project dashboard with milestone chips (MIL-06) | pending | 0 | |
 | T20 | SRC-03 completion: custom-field-value and origin-reference search criteria, saved filters storing all criteria, CF-07 filters in tree/plans/reports | pending | 0 | |
 | T21 | REP-41 home page widgets + REP-36 charts using existing chart assets | pending | 0 | |
 | T22 | Final delta acceptance pass: verify §6.2 acceptance criteria 1-31, fix gaps, update manuals + changelog for 2.9.0 | pending | 0 | Release gate |
+| T23 | Product rename tier 1: display names to Arktos Cryosphere/Drumlin/Firn incl. the seven affected test files | pending | 0 |  |
+| T24 | Product rename: separate displayed product name from licence-checked PRODUCT string (licences keep working) | pending | 0 |  |
+| T25 | Product rename tier 2: Windows/Linux service names, install paths, backup file names with upgrade migration path | pending | 0 |  |
+| T26 | Product rename tier 3: installers, release file names, packaging, docs and manuals | pending | 0 |  |
 
 ## Task details
 
@@ -115,3 +119,98 @@ cancel. Tests per acceptance criteria 1-11 of the delta section 6.2.
 Implement per the referenced delta/main-spec sections. Read the spec text
 before implementation; do not improvise beyond it. Each row: focused
 tests, additive migrations, changelog entry, tracker update.
+
+### T23 — rename tier 1: display names
+
+Final names, decided by the product owner:
+
+- **Arktos Cryosphere** — the suite and application (today "TestOrchestrator" as displayed)
+- **Arktos Drumlin** — the Test Management module
+- **Arktos Firn** — the Test Orchestrator module
+
+Scope (displayed text only, low risk):
+
+1. `modules.py` registry: the two module display-name strings become
+   "Arktos Drumlin" / "Arktos Firn". Keep the internal keys `to` and `tm`
+   unchanged.
+2. `main/routes.py` `APP_NAME` becomes the suite name "Arktos Cryosphere"
+   (it feeds the About page).
+3. `templates/base.html`: page title, header brand, workspace switch
+   labels, workspace identity text, workspace badge.
+4. Login and change-password templates: `<title>` suffixes.
+5. About, Notices, Dashboard, error pages, system/* admin pages
+   (~49 templates, visible text only).
+6. TM templates: tm/home, projects, project_form, search, my_executions,
+   project_detail.
+7. Flash messages and user-facing strings, e.g. "no Test Management
+   access" in tm/routes.py and system/routes.py — they become "no Arktos
+   Drumlin access" style.
+8. Report exports: PDF header and Excel cover sheet in
+   reporting/exports.py ("TestOrchestrator report export" → suite name).
+9. static/css/app.css: check the one reference.
+10. Update the seven test files that assert on these strings together
+    with the rename so the suite passes.
+
+Hard constraints:
+- Do NOT touch `Role.TEST_MANAGER` or any role label/permission set —
+  "Test Manager" the user role is NOT the module name. Only product-name
+  uses change.
+- Do NOT touch `licensing.py`'s `PRODUCT` constant or any licence check
+  in this row (that is T24).
+- Do NOT rename the Python package, paths, services, installers or file
+  names in this row.
+
+### T24 — licence/display separation
+
+`licensing.py` sets `PRODUCT = "TestOrchestrator"` and rejects licences
+whose signed payload names a different product. Renaming blindly breaks
+every issued licence. Implement the separation:
+
+1. Keep the licence-CHECKED product string accepting the existing signed
+   product name so all issued licences keep working. If the licensing
+   scheme moves to the new name in future, the check must accept BOTH old
+   and new names — decide from how licences are actually signed today and
+   document the choice in the commit body.
+2. The DISPLAYED product name everywhere is the suite name from T23 and
+   must derive from a separate display constant.
+3. The TO1 licence code format stays unchanged.
+4. Tests: issued-format licence payloads still validate; wrong-product
+   payloads are still rejected.
+
+### T25 — rename tier 2: services and paths with migration
+
+Own release item. Requires an upgrade path, not just renames:
+
+1. Windows services TestOrchestratorWeb/Worker/BuildbotMaster/
+   BuildbotLocal/BuildbotSSH → new Arktos-based names; the upgrade path
+   must stop and unregister old services and register the new ones.
+   Update tests asserting on the names.
+2. Linux services testorchestrator-web/worker.service and the paths
+   /opt/testorchestrator, /var/lib/testorchestrator, /etc/testorchestrator
+   plus the system user: rename with an upgrade migration that moves or
+   links existing data. CLI --payload/--data/--config defaults follow.
+3. Backup file names testorchestrator-settings-*.tobackup may change;
+   restore MUST keep accepting the old file names. The internal magic
+   header is independent — keep it stable.
+4. Database file testorchestrator.db: either keep the name (preferred,
+   document why) or implement a rename step in the upgrade covering
+   downgrade_guard.py and seed_preview.py.
+5. Do NOT rename TO_* environment variables — customers already use
+   them, they are not the product name.
+
+### T26 — rename tier 3: installers, packaging, docs
+
+1. Installer and release file names
+   (TestOrchestrator-Buildbot-Worker-Setup-*.exe,
+   testorchestrator-<ver>-linux-x86_64.tar.gz etc.), the NSI installer's
+   folders, shortcuts and registry key, build-scripts/_common.py,
+   scripts/, and the .github/workflows globs that match on file names —
+   rename together, consistent with T25's service names.
+2. Docs and manuals: README, CHANGELOG references going forward,
+   docs/ (~25 files), Manuals-Doc — visible product name updates.
+3. The Python package `testorchestrator` stays as-is (invisible to
+   users); if a rename is ever wanted it is a separate mechanical change
+   outside this queue.
+4. Rebuild installers only if the build pipeline is runnable in this
+   environment; otherwise document exactly what must be rebuilt at release
+   time in the commit body and the changelog.
