@@ -18,8 +18,12 @@ from .charts import (burnup_figure, milestone_figure, status_pie_figure,
 from .document_builders import build_report_content
 from .document_exports import OUTPUT_FORMATS, document_branding
 from .document_jobs import deliver_document, validate_format
-from .exec_models import (TMExecution, TMResultOrigin, _execution_time_key,
-                          effective_execution)
+from .exec_models import (RESULT_DEFINITION_CURRENT,
+                          RESULT_DEFINITION_HISTORY,
+                          RESULT_DEFINITION_LATEST,
+                          TMExecution, TMResultOrigin, effective_execution,
+                          execution_order_clause, execution_order_key,
+                          result_units_for_build)
 from .models import (TMBuild, TMCaseKeyword,
                      TMInventoryItem, TMKeyword, TMPlan, TMPlanEntry,
                      TMProject, TMReportFilter, TMSuite, TMTestCase,
@@ -195,28 +199,9 @@ def _keyword_map(case_ids):
 
 
 def _platform_units(plan, case_id, build_id, requested_platform=None):
-    """Latest-result units for one case/build.
-
-    A plan without platforms has one implicit unit. A plan with platforms
-    has one unit per platform; an explicit platform filter narrows that set.
-    Every unit uses the latest execution for its exact case/build/platform
-    combination (EXE-07/EXE-33)."""
-    valid = {platform.id: platform for platform in plan.platforms}
-    if requested_platform:
-        ids = [requested_platform] if requested_platform in valid else []
-    else:
-        ids = [platform.id for platform in plan.platforms] or [None]
-    units = []
-    for platform_id in ids:
-        execution = effective_execution(plan.id, case_id, build_id,
-                                        platform_id) if build_id else None
-        units.append({
-            "platform_id": platform_id,
-            "platform": valid.get(platform_id),
-            "execution": execution,
-            "status": execution.status.value if execution else NOT_RUN_STATUS,
-        })
-    return units
+    """Compatibility wrapper for the shared RES-02 result-unit definition."""
+    return result_units_for_build(
+        plan, case_id, build_id, requested_platform=requested_platform)
 
 
 def _plan_issue_links(plan, build_ids=None, user=None):
@@ -648,8 +633,7 @@ def _first_burnup_executions(plan, build_id, valid_cases, platforms):
     first_by_unit = {}
     executions = TMExecution.query.filter_by(
         plan_id=plan.id, build_id=build_id).all()
-    executions.sort(key=lambda row: (_execution_time_key(row.executed_at),
-                                     row.id))
+    executions.sort(key=execution_order_key)
     for execution in executions:
         platform_id = execution.platform_id if platforms != [None] else None
         if execution.case_id not in valid_cases \
@@ -665,9 +649,7 @@ def _burnup_cumulative_rows(first_by_unit, total):
     rows = []
     cumulative = 0
     current_day = None
-    for execution in sorted(first_by_unit.values(),
-                            key=lambda row: (_execution_time_key(row.executed_at),
-                                             row.id)):
+    for execution in sorted(first_by_unit.values(), key=execution_order_key):
         day = execution.executed_at.date().isoformat() \
             if execution.executed_at else "unknown"
         if current_day is not None and day != current_day:
@@ -1072,34 +1054,34 @@ class ReportComputation:
 
     def plan_status(self):
         entries = self.entries
-        pids = self.pids
-        eff = self.eff
         counts = {NOT_RUN_STATUS: 0, "passed": 0, "failed": 0, "blocked": 0,
                   "skipped": 0}
         per_suite, per_tester = {}, {}
         for r in entries:
-            st = NOT_RUN_STATUS
-            for pid in pids:
-                e = eff(r["case"].id, pid=pid)
-                if e is not None:
-                    st = e.status.value
-                    who = e.executor
-                    per_tester[who] = per_tester.get(who, {})
-                    per_tester[who][st] = per_tester[who].get(st, 0) + 1
-                    break
-            counts[st] = counts.get(st, 0) + 1
+            if r["case"] is None:
+                continue
             suite = db.session.get(TMSuite, r["case"].suite_id) \
                 if r["case"].suite_id else None
             key = suite.name if suite else NO_SUITE_LABEL
             per_suite.setdefault(key, {NOT_RUN_STATUS: 0, "passed": 0,
                                        "failed": 0, "blocked": 0,
                                        "skipped": 0})
-            per_suite[key][st] = per_suite[key].get(st, 0) + 1
-        total = len(entries) or 1
+            for unit in _platform_units(self.plan, r["case"].id,
+                                        self.build_id):
+                st = unit["status"]
+                execution = unit["execution"]
+                counts[st] = counts.get(st, 0) + 1
+                per_suite[key][st] = per_suite[key].get(st, 0) + 1
+                if execution is not None:
+                    who = execution.executor
+                    per_tester[who] = per_tester.get(who, {})
+                    per_tester[who][st] = per_tester[who].get(st, 0) + 1
+        total_units = sum(counts.values())
+        total = total_units or 1
         return {"counts": counts,
                 "pct": {k: round(100 * v / total) for k, v in
                         counts.items()},
-                "total": len(entries), "per_suite": per_suite,
+                "total": total_units, "per_suite": per_suite,
                 "per_tester": per_tester,
                 "headers": ["suite", NOT_RUN_STATUS, "passed", "failed",
                             "blocked", "skipped"],
@@ -1305,7 +1287,7 @@ class ReportComputation:
         from .issue_svc import issue_display_rows
         rows = []
         for ex in TMExecution.query.filter_by(plan_id=self.plan.id).order_by(
-                TMExecution.executed_at.desc()).all():
+                *execution_order_clause(descending=True)).all():
             case = db.session.get(TMTestCase, ex.case_id)
             build = db.session.get(TMBuild, ex.build_id)
             if not self._execution_history_included(
@@ -1531,12 +1513,46 @@ class ReportComputation:
         return handler()
 
 
+def result_definition_for_report(kind) -> str:
+    """Human-readable RES-03 label for one report computation."""
+    if kind == "execution_history":
+        return RESULT_DEFINITION_HISTORY
+    if kind == "automation_coverage":
+        return (RESULT_DEFINITION_LATEST + " This report restricts the "
+                "shared definition to automated records; coverage itself "
+                "counts active automation links.")
+    if kind == "release_readiness":
+        return (RESULT_DEFINITION_CURRENT + " Manual and automated release "
+                "readiness figures are counted separately.")
+    if kind == "build_comparison":
+        return ("Current result in each compared build: newest record for "
+                "the case, build and platform, ordered by recorded time "
+                "then sequence.")
+    if kind in {"req_coverage", "traceability"}:
+        return (RESULT_DEFINITION_CURRENT + " Requirement rollups then use "
+                "the worst linked-case result and are not execution-unit counts.")
+    if kind == "time_summary":
+        return (RESULT_DEFINITION_CURRENT + " Actual time additionally sums "
+                "every execution record with a duration in the selected build.")
+    if kind == "issues_per_case":
+        return ("No result count: this report lists issue links attached to "
+                "execution records; issue rows are not aggregated into result "
+                "status figures.")
+    if kind == "milestones":
+        return (RESULT_DEFINITION_CURRENT + " Milestone completion is the "
+                "done/total ratio of the configured milestone scopes.")
+    return RESULT_DEFINITION_CURRENT
+
+
 def compute_report(project, plan, kind, args, user=None):
     """REP-23: aggregation computed on the server in Python."""
     if kind in {"automation_coverage", "release_readiness"}:
-        return _compute_link_report(project, kind, user)
-    computation = ReportComputation(project, plan, args, user)
-    return computation.compute(kind)
+        data = _compute_link_report(project, kind, user)
+    else:
+        computation = ReportComputation(project, plan, args, user)
+        data = computation.compute(kind)
+    data["result_definition"] = result_definition_for_report(kind)
+    return data
 
 
 def _query_filter_payload(form):

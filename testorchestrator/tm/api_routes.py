@@ -29,8 +29,8 @@ from ..settings import get as get_setting
 from .api_models import TMAPIToken, TOKEN_PREFIX
 from .api_token_routes import api_enabled, api_rate_limit_per_minute
 from .exec_models import (TMExecution, TMExecutionStep, TMResultOrigin,
-                          TMResultStatus, executions_for, utcnow_naive,
-                          within_grace)
+                          TMResultStatus, execution_order_clause,
+                          executions_for, utcnow_naive, within_grace)
 from .issue_models import TMIssueLink
 from .copy_models import TMCopyRun
 from .copy_engine import (CopyExecutionError, build_spec_copy_plan,
@@ -77,6 +77,9 @@ PLANS_EDIT_PERMISSION = "plans.edit"
 BUILD_NOT_FOUND_MESSAGE = "build not found"
 EXECUTION_NOT_FOUND_MESSAGE = "execution not found"
 ERROR_RESPONSE_REF = "#/components/responses/Error"
+PLAN_READ_ONLY_MESSAGE = "completed and archived plans are read-only"
+JSON_MEDIA_TYPE = "application/json"
+EXECUTION_SCHEMA_REF = "#/components/schemas/Execution"
 
 tm_api_bp = Blueprint("tm_api", __name__, url_prefix=API_V1_PREFIX)
 
@@ -545,6 +548,7 @@ def execution_json(row, detail=False):
             "case_version_id": row.case_version_id,
             "status": row.status.value, "origin": row.origin.value,
             "executor": row.executor, "executed_at": iso(row.executed_at),
+            "recorded_at": iso(row.recorded_at), "sequence": row.sequence,
             "duration_seconds": row.duration_seconds, "notes": row.notes,
             "corrections": row.corrections,
             "automation_key": row.automation_key}
@@ -1895,7 +1899,7 @@ def api_plan_entry_create(plan_id):
         raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     require_plan_write(project, plan, PLANS_EDIT_PERMISSION)
     if plan.is_readonly:
-        raise APIError(409, "read_only_plan", "completed and archived plans are read-only")
+        raise APIError(409, "read_only_plan", PLAN_READ_ONLY_MESSAGE)
     data = json_body()
     case = case_or_404(data.get("case_id"), project)
     if case.status == TMMainStatus.OBSOLETE:
@@ -2158,7 +2162,7 @@ def _api_execution_query(project):
             query = query.filter(TMExecution.origin == TMResultOrigin(request.args["origin"]))
         except ValueError:
             raise APIError(400, "validation", "bad origin filter")
-    return query.order_by(TMExecution.executed_at.desc(), TMExecution.id.desc())
+    return query.order_by(*execution_order_clause(descending=True))
 
 
 def _visible_api_executions(project, candidates):
@@ -2228,7 +2232,7 @@ def _execution_create_context(plan_id):
     if not plan_visible_to(current_api_user(), plan):
         raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     if plan.is_readonly:
-        raise APIError(409, "read_only_plan", "completed and archived plans are read-only")
+        raise APIError(409, "read_only_plan", PLAN_READ_ONLY_MESSAGE)
     require_plan_write(project, plan, "execute")
     return plan, project
 
@@ -2352,8 +2356,13 @@ def api_execution_delete(execution_id):
     if project.is_readonly:
         raise APIError(409, "read_only_project",
                        CLOSED_ARCHIVED_READ_ONLY_MESSAGE)
+    if plan.is_readonly:
+        raise APIError(409, "read_only_plan",
+                       PLAN_READ_ONLY_MESSAGE)
     if not can_in_plan(current_api_user(), project, plan, "results.delete"):
         raise APIError(403, "permission", "only administrators can delete results")
+    before = (f"{row.status.value} case {row.case_id[:8]}, "
+              f"build {row.build_id[:8]}, sequence {row.sequence}")
     TMIssueLink.query.filter_by(execution_id=row.id).delete(
         synchronize_session=False)
     for step in row.step_results[:]:
@@ -2361,7 +2370,7 @@ def api_execution_delete(execution_id):
     db.session.delete(row)
     db.session.commit()
     record_audit(current_api_user().username, "tm.api.execution.deleted",
-                 f"{plan.identifier}: {execution_id[:8]}")
+                 f"{plan.identifier}: {before} -> deleted")
     return jsonify(deleted=True, id=execution_id)
 
 
@@ -2815,7 +2824,10 @@ def openapi_document():
                 "use {error:{kind,message,details}}. The stable external result "
                 "intake contract is POST /plans/{plan_id}/executions with case_id, "
                 "build_id, status and optional platform, inventory item, origin, "
-                "timestamp, duration, notes and step results."
+                "timestamp, duration, notes and step results. Execution responses "
+                "include the immutable ingestion time (recorded_at) and strictly "
+                "increasing sequence; result ordering is recorded time then "
+                "sequence, while executed_at remains the source timestamp."
             ),
         },
         "servers": [{"url": API_V1_PREFIX}],
@@ -2841,16 +2853,35 @@ def openapi_document():
                         },
                     },
                 },
+                "Execution": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"},
+                        "case_id": {"type": "string"},
+                        "build_id": {"type": "string"},
+                        "platform_id": {"type": "string", "nullable": True},
+                        "status": {"type": "string", "enum": [
+                            "passed", "failed", "blocked", "skipped"]},
+                        "origin": {"type": "string", "enum": [
+                            "manual", "automated"]},
+                        "executed_at": {"type": "string", "format": "date-time"},
+                        "recorded_at": {"type": "string", "format": "date-time"},
+                        "sequence": {"type": "integer", "minimum": 1},
+                        "corrections": {"type": "integer", "minimum": 0},
+                    },
+                },
                 "ExecutionIntake": {
                     "type": "object",
                     "required": ["case_id", "build_id", "status"],
                     "properties": {
                         "case_id": {"type": "string"},
                         "build_id": {"type": "string"},
-                        "status": {"type": "string", "enum": ["passed", "failed", "blocked", "skipped"]},
+                        "status": {"type": "string", "enum": [
+                            "passed", "failed", "blocked", "skipped"]},
                         "platform_id": {"type": "string"},
                         "inventory_item_id": {"type": "string"},
-                        "origin": {"type": "string", "enum": ["manual", "automated"]},
+                        "origin": {"type": "string", "enum": [
+                            "manual", "automated"]},
                         "executed_at": {"type": "string", "format": "date-time"},
                         "duration_seconds": {"type": "integer", "minimum": 0},
                         "notes": {"type": "string"},
@@ -2861,7 +2892,7 @@ def openapi_document():
             "responses": {
                 "Error": {
                     "description": "Consistent API error object",
-                    "content": {"application/json": {
+                    "content": {JSON_MEDIA_TYPE: {
                         "schema": {"$ref": "#/components/schemas/Error"}}},
                 },
             },
@@ -2909,12 +2940,38 @@ def _openapi_operation(rule, method, path, path_params):
         },
     }
     if method in ("POST", "PATCH"):
+        schema = {"type": "object"}
+        if method == "POST" and path == "/plans/{plan_id}/executions":
+            schema = {"$ref": "#/components/schemas/ExecutionIntake"}
         operation["requestBody"] = {
             "required": True,
-            "content": {"application/json": {"schema": {"type": "object"}}},
+            "content": {JSON_MEDIA_TYPE: {"schema": schema}},
         }
         operation["responses"]["201"] = {"description": "Created"}
         operation["responses"]["202"] = {"description": "Accepted for background processing"}
+    if method == "POST" and path == "/plans/{plan_id}/executions":
+        operation["responses"]["201"] = {
+            "description": "Created execution",
+            "content": {JSON_MEDIA_TYPE: {
+                "schema": {"$ref": EXECUTION_SCHEMA_REF}}},
+        }
+    if method == "GET" and path == "/executions/{execution_id}":
+        operation["responses"]["200"] = {
+            "description": "Execution detail",
+            "content": {JSON_MEDIA_TYPE: {
+                "schema": {"$ref": EXECUTION_SCHEMA_REF}}},
+        }
+    if method == "GET" and path == "/projects/{project_id}/executions":
+        operation["responses"]["200"] = {
+            "description": "Recorded-time ordered execution page",
+            "content": {JSON_MEDIA_TYPE: {"schema": {
+                "type": "object",
+                "properties": {
+                    "items": {"type": "array", "items": {
+                        "$ref": EXECUTION_SCHEMA_REF}},
+                    "pagination": {"type": "object"},
+                }}}},
+        }
     if path_params:
         operation["parameters"] = path_params
     if method == "GET" and any(part in path for part in

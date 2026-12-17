@@ -159,11 +159,18 @@ plan and enabled feature switches.
 
 Every successful call appends one immutable execution record. Re-execution
 does not overwrite history; the product's latest-result and precedence rules
-calculate the effective result. `PATCH /executions/{id}` is not general
-editing: it is the audited EXE-08 correction path and is limited to the
-latest execution, the owning executor inside the correction grace period or
-users with correction rights for others. Administrator-only deletion is
-audited.
+calculate the effective result. Execution responses expose the source
+`executed_at` timestamp, the immutable system ingestion time `recorded_at`
+and a strictly increasing `sequence`. Result ordering is recorded time then
+sequence everywhere; corrections increment the correction counter without
+moving the record. Imported or intake results keep their source
+`executed_at` value but never jump ahead of records ingested later.
+`PATCH /executions/{id}` is not general editing: it is the audited EXE-08
+correction path and is limited to the latest execution, the owning executor
+inside the correction grace period or users with correction rights for
+others. Administrator-only deletion is audited with the deleted row's
+before-state. Report responses carry a `result_definition` label naming the
+shared counting definition used by that report.
 
 ## Copying with mandatory dry run
 

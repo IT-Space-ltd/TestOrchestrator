@@ -11,6 +11,8 @@ import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import event
+
 from ..extensions import db
 from .models import new_id  # noqa: F401  (re-exported for callers)
 
@@ -39,6 +41,9 @@ class TMResultOrigin(str, enum.Enum):
     @property
     def label(self):
         return self.value.capitalize()
+
+
+NOT_RUN_STATUS = "not run"
 
 
 class TMExecution(db.Model):
@@ -71,6 +76,13 @@ class TMExecution(db.Model):
     executor = db.Column(db.String(64), nullable=False)
     executed_at = db.Column(db.DateTime, nullable=False,
                             default=utcnow_naive)
+    # RES-01/04: recorded_at is the immutable system ingestion time used
+    # for result ordering. executed_at remains the source/execution time
+    # and may be older for imported or projected results.
+    recorded_at = db.Column(db.DateTime, nullable=False,
+                            default=utcnow_naive, index=True)
+    sequence = db.Column(db.Integer, nullable=False, unique=True,
+                         server_default="0")
     duration_seconds = db.Column(db.Integer, nullable=True)
     notes = db.Column(db.Text, nullable=False, default="")
     corrections = db.Column(db.Integer, nullable=False, default=0)
@@ -92,6 +104,36 @@ class TMExecution(db.Model):
             return json.loads(self.automation_json or "{}")
         except ValueError:
             return {}
+
+
+class TMExecutionSequence(db.Model):
+    """Portable strictly increasing execution-record sequence counter."""
+
+    __tablename__ = "tm_execution_sequence"
+
+    id = db.Column(db.Integer, primary_key=True)
+    value = db.Column(db.Integer, nullable=False, default=0)
+
+
+def _allocate_execution_sequence(connection) -> int:
+    """Atomically allocate the next global execution sequence number.
+
+    SQLite and PostgreSQL — the two supported backends — implement this
+    single-row upsert as one atomic statement, so concurrent creators
+    cannot receive the same value.
+    """
+    result = connection.exec_driver_sql(
+        "INSERT INTO tm_execution_sequence (id, value) VALUES (1, 1) "
+        "ON CONFLICT(id) DO UPDATE SET value = "
+        "tm_execution_sequence.value + 1 RETURNING value")
+    return int(result.scalar_one())
+
+
+@event.listens_for(TMExecution, "before_insert")
+def _assign_execution_sequence(_mapper, connection, target):
+    if target.recorded_at is None:
+        target.recorded_at = utcnow_naive()
+    target.sequence = _allocate_execution_sequence(connection)
 
 
 class TMExecutionStep(db.Model):
@@ -119,13 +161,37 @@ def _execution_time_key(value) -> float:
     return value.timestamp()
 
 
-def _automation_attempt_number(row) -> int:
-    if not row.automation_key:
-        return 0
-    try:
-        return int(row.automation().get("attempt") or 0)
-    except (TypeError, ValueError):
-        return 0
+def execution_order_key(row):
+    """RES-01 ordering key: recorded time first, then sequence.
+
+    The source execution timestamp is deliberately absent here. Imported
+    and intake results retain it in ``executed_at`` while their position in
+    result ordering is fixed at ingestion time and never moves afterwards.
+    """
+    return (_execution_time_key(getattr(row, "recorded_at", None)),
+            getattr(row, "sequence", None) or 0)
+
+
+def execution_order_clause(descending=True):
+    """SQL ORDER BY clauses implementing the shared RES-01 ordering."""
+    if descending:
+        return (TMExecution.recorded_at.desc(), TMExecution.sequence.desc())
+    return (TMExecution.recorded_at.asc(), TMExecution.sequence.asc())
+
+
+RESULT_DEFINITION_CURRENT = (
+    "Current result in a build: the latest result per case, build and "
+    "platform, resolved as the effective record under the plan's configured "
+    "result precedence; latest-wins ordering is recorded time then sequence.")
+RESULT_DEFINITION_LATEST = (
+    "Latest overall result: newest record for the case and platform across "
+    "all builds of the plan, ordered by recorded time then sequence.")
+RESULT_DEFINITION_EARLIER = (
+    "Earlier-build result: informational only; never counted in the "
+    "selected build's metrics.")
+RESULT_DEFINITION_HISTORY = (
+    "Execution history: every immutable record ordered by recorded time "
+    "then sequence.")
 
 
 def executions_for(plan_id, case_id, build_id, platform_id):
@@ -135,15 +201,7 @@ def executions_for(plan_id, case_id, build_id, platform_id):
         q = q.filter_by(platform_id=platform_id)
     else:
         q = q.filter(TMExecution.platform_id.is_(None))
-    rows = q.order_by(TMExecution.executed_at.desc(),
-                      TMExecution.id.desc()).all()
-    # Attempt-projected automated retries share the same TO finish time.
-    # The final attempt must still be the effective record when the
-    # optional every-attempt mode is enabled (LNK-44).
-    rows.sort(key=lambda row: (_execution_time_key(row.executed_at),
-                               _automation_attempt_number(row), row.id),
-              reverse=True)
-    return rows
+    return q.order_by(*execution_order_clause(descending=True)).all()
 
 
 def result_precedence_for_plan(plan_id) -> str:
@@ -224,10 +282,7 @@ def effective_results_for_build(plan, build_id):
     for row in rows:
         grouped.setdefault((row.case_id, row.platform_id), []).append(row)
     for group_rows in grouped.values():
-        group_rows.sort(
-            key=lambda row: (_execution_time_key(row.executed_at),
-                             _automation_attempt_number(row), row.id),
-            reverse=True)
+        group_rows.sort(key=execution_order_key, reverse=True)
     precedence = result_precedence_for_plan(plan.id)
     out = {}
     platforms = [p.id for p in plan.platforms] or [None]
@@ -255,6 +310,61 @@ def effective_results_for_plan(plan, build_id=None):
     return effective_results_for_build(plan, build_id)
 
 
+def current_result_in_build(plan_id, case_id, build_id, platform_id):
+    """Shared RES-02 current-in-build definition."""
+    return effective_execution(plan_id, case_id, build_id, platform_id)
+
+
+def result_units_for_build(plan, case_id, build_id, requested_platform=None):
+    """Canonical current-result units for one case in one build.
+
+    A plan without platforms has one implicit unit. A plan with platforms
+    has one unit per platform; an explicit valid platform filter narrows
+    that set. Every unit resolves through the shared current-in-build
+    definition, with no per-feature ordering or aggregation variant.
+    """
+    valid = {platform.id: platform for platform in plan.platforms}
+    if requested_platform:
+        ids = [requested_platform] if requested_platform in valid else []
+    else:
+        ids = [platform.id for platform in plan.platforms] or [None]
+    units = []
+    for platform_id in ids:
+        execution = current_result_in_build(
+            plan.id, case_id, build_id, platform_id) if build_id else None
+        units.append({
+            "platform_id": platform_id,
+            "platform": valid.get(platform_id),
+            "execution": execution,
+            "status": execution.status.value if execution else NOT_RUN_STATUS,
+        })
+    return units
+
+
+def result_counts_for_build(plan, build_id, entries=None):
+    """Canonical current-in-build status counts per case/platform unit.
+
+    This bulk path is intentionally the counting counterpart of
+    ``result_units_for_build``: same platform units, same effective-row
+    selection, no screen-specific status rollup.
+    """
+    counts = {NOT_RUN_STATUS: 0, "passed": 0, "failed": 0,
+              "blocked": 0, "skipped": 0}
+    entries = plan.entries if entries is None else entries
+    results = effective_results_for_build(plan, build_id) if build_id else {}
+    platforms = [platform.id for platform in plan.platforms] or [None]
+    total = 0
+    for entry in entries:
+        if getattr(entry, "detached", False):
+            continue
+        for platform_id in platforms:
+            status = results.get((entry.case_id, platform_id), NOT_RUN_STATUS)
+            counts[status if status in counts else NOT_RUN_STATUS] += 1
+            total += 1
+    counts["total"] = total
+    return counts
+
+
 def entry_has_executions(entry) -> bool:
     return TMExecution.query.filter_by(
         plan_id=entry.plan_id, case_id=entry.case_id).count() > 0
@@ -278,7 +388,7 @@ def grace_seconds() -> int:
 
 
 def within_grace(execution) -> bool:
-    return utcnow_naive() - execution.executed_at <= \
+    return utcnow_naive() - execution.recorded_at <= \
         timedelta(seconds=grace_seconds())
 
 
@@ -325,14 +435,11 @@ def latest_results_before_build(plan, build, platform_id):
         q = q.filter(TMExecution.platform_id == platform_id)
     else:
         q = q.filter(TMExecution.platform_id.is_(None))
-    rows = q.order_by(TMExecution.executed_at.asc(),
-                      TMExecution.id.asc()).yield_per(500)
-    rank = {bid: index for index, bid in enumerate(earlier_ids)}
+    rows = q.order_by(*execution_order_clause(descending=False)).yield_per(500)
     best = {}
     markers = {}
     for row in rows:
-        marker = (rank.get(row.build_id, -1),
-                  row.executed_at or datetime.min, row.id)
+        marker = execution_order_key(row)
         if row.case_id not in markers or marker > markers[row.case_id]:
             markers[row.case_id] = marker
             best[row.case_id] = row
@@ -349,8 +456,7 @@ def latest_results_across_builds(plan, platform_id):
         q = q.filter(TMExecution.platform_id == platform_id)
     else:
         q = q.filter(TMExecution.platform_id.is_(None))
-    rows = q.order_by(TMExecution.executed_at.desc(),
-                      TMExecution.id.desc()).yield_per(500)
+    rows = q.order_by(*execution_order_clause(descending=True)).yield_per(500)
     out = {}
     for row in rows:
         if row.case_id not in out:
@@ -365,5 +471,9 @@ def latest_execution_across_builds(plan_id, case_id, platform_id):
         q = q.filter(TMExecution.platform_id == platform_id)
     else:
         q = q.filter(TMExecution.platform_id.is_(None))
-    return q.order_by(TMExecution.executed_at.desc(),
-                      TMExecution.id.desc()).first()
+    return q.order_by(*execution_order_clause(descending=True)).first()
+
+
+def latest_overall_result(plan_id, case_id, platform_id):
+    """Shared RES-02 latest-overall definition."""
+    return latest_execution_across_builds(plan_id, case_id, platform_id)

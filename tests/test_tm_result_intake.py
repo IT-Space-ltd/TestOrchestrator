@@ -188,7 +188,7 @@ def test_result_precedence_latest_manual_automated_and_worst(client, app):
             case_version_id=ids["version"], status=TMResultStatus.FAILED,
             origin=TMResultOrigin.AUTOMATED, executor="Orchestrator",
             executed_at=now - timedelta(minutes=10))
-        db.session.add_all([manual, automated])
+        db.session.add_all([automated, manual])
         db.session.commit()
 
         def effective_with(rule):

@@ -13,7 +13,7 @@ from ..models import User, record_audit
 from . import tm_bp
 from .exec_models import (TMExecution, TMExecutionStep, TMResultOrigin,
                           TMResultStatus, effective_execution,
-                          executions_for, latest_execution_across_builds,
+                          executions_for, latest_overall_result,
                           latest_results_across_builds,
                           latest_results_before_build, previous_results,
                           within_grace)
@@ -679,6 +679,9 @@ def execute_view(project_id, plan_id):
         can_execute=can(current_user, project, "execute")
         and not plan.is_readonly
         and build is not None and build.state == TMBuildState.OPEN,
+        can_delete_results=can_in_plan(
+            current_user, project, plan, "results.delete")
+        and not project.is_readonly and not plan.is_readonly,
         args=request.args,
         **data)
 
@@ -754,8 +757,7 @@ def case_last_result(project_id, plan_id, case_id):
     if output_format not in ("html", "csv"):
         abort(400)
     _validate_last_result_access(project, entry, build, platform_id)
-    execution = latest_execution_across_builds(
-        plan.id, case_id, platform_id)
+    execution = latest_overall_result(plan.id, case_id, platform_id)
     result_build = db.session.get(TMBuild, execution.build_id) \
         if execution else None
     version = _last_result_version(entry, execution)
@@ -950,6 +952,48 @@ def record_result(project_id, plan_id, case_id):
             project, plan, build, platform_id, case_id)
     return _execute_redirect(project, plan, build, platform_id,
                              case=selected_case_id, recorded=case_id)
+
+
+@tm_bp.route(
+    "/projects/<project_id>/plans/<plan_id>/executions/<execution_id>/delete",
+    methods=["POST"])
+@login_required
+def delete_result(project_id, plan_id, execution_id):
+    """RES-05: administrator-only result deletion with audited before state.
+
+    Figures are computed from the immutable execution table on every read,
+    so deleting the row recalculates every plan, dashboard, report, export
+    and API figure without a separate denormalised cache invalidation step.
+    """
+    project = _get_project_or_404(project_id)
+    plan = _get_plan_or_404(project, plan_id)
+    row = db.session.get(TMExecution, execution_id)
+    if row is None or row.plan_id != plan.id:
+        abort(404)
+    if project.is_readonly or plan.is_readonly:
+        flash("Closed or archived objects are read-only.", "error")
+        return redirect(url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,
+                                plan_id=plan.id, build=row.build_id,
+                                platform=row.platform_id or ""))
+    if not can_in_plan(current_user, project, plan, "results.delete"):
+        abort(403)
+    before = (f"{row.status.value} case {row.case_id[:8]}, "
+              f"build {row.build_id[:8]}, sequence {row.sequence}")
+    build_id = row.build_id
+    platform_id = row.platform_id or ""
+    from .issue_models import TMIssueLink
+    TMIssueLink.query.filter_by(execution_id=row.id).delete(
+        synchronize_session=False)
+    for step in row.step_results[:]:
+        db.session.delete(step)
+    db.session.delete(row)
+    db.session.commit()
+    record_audit(current_user.username, "tm.execution.deleted",
+                 f"{plan.identifier}: {before} -> deleted")
+    flash("Result deleted. All result figures now exclude it.", "info")
+    return redirect(url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,
+                            plan_id=plan.id, build=build_id,
+                            platform=platform_id))
 
 
 @tm_bp.route("/projects/<project_id>/plans/<plan_id>/execute/bulk",

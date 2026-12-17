@@ -16,7 +16,7 @@
 {% if branding.company_name or branding.confidentiality %}
 <div class="print-document-header"><strong>{{ branding.company_name }}</strong>{% if branding.confidentiality %} <span class="confidential">{{ branding.confidentiality }}</span>{% endif %}</div>
 {% endif %}
-<p class="muted">Result metrics count the latest result per case, build and platform. Execution history lists every immutable record. In plans with platforms, grouped metrics count one execution unit per required platform.</p>
+<p class="muted"><strong>Result definition:</strong> {{ data.result_definition }} In plans with platforms, grouped metrics count one execution unit per required platform.</p>
 <form method="get" class="filter-bar">
   <div class="field"><label for="report">Report</label>
     <select id="report" name="report" data-submit-on-change>
@@ -158,7 +158,7 @@
 <section class="card"><h2>Overall</h2>
   <p>{% for key in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}
     <span class="badge">{{ data.counts[key] }} {{ key }} ({{ data.pct[key] }}%)</span>{% endfor %}
-    — of {{ data.total }} cases</p></section>
+    — of {{ data.total }} execution units</p></section>
 <section class="card"><h2>By suite</h2>
   <table class="data-table"><thead><tr><th>Suite</th><th>not run</th><th>passed</th><th>failed</th><th>blocked</th><th>skipped</th></tr></thead>
   <tbody>{% for suite, c in data.per_suite.items() %}<tr><td>{{ suite }}</td>

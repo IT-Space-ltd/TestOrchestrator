@@ -72,7 +72,7 @@
     {% for key in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}
     <span class="badge">{{ progress.counts[key] }} {{ key }}</span>
     {% endfor %}
-    — of {{ progress.total }} cases
+    — of {{ progress.total }} execution units
   </p>
   {% else %}
   <p class="muted">No cases in this plan yet.</p>

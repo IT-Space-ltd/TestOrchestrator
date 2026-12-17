@@ -13,7 +13,8 @@ from . import tm_bp
 from .document_builders import build_requirement_specification_content
 from .document_exports import OUTPUT_FORMATS, document_branding
 from .document_jobs import deliver_document, validate_format
-from .exec_models import TMExecution, TMResultStatus, effective_execution
+from .exec_models import (TMExecution, TMResultStatus, effective_execution,
+                          execution_order_clause)
 from .models import (TMKeyword, TMPlan, TMReqCaseLink, TMRequirement,
                      TMRequirementGroup, TMRequirementRelation,
                      TMRequirementRelationType, TMRequirementSpecification,
@@ -34,6 +35,7 @@ REQUIREMENTS_MANAGE_PERMISSION = "requirements.manage"
 TITLE_REQUIRED_MESSAGE = "Title is required."
 TM_REQ_TREE_ENDPOINT = "tm.req_tree"
 TM_REQ_DETAIL_ENDPOINT = "tm.req_detail"
+TM_REQ_EDIT_ENDPOINT = "tm.req_edit"
 
 
 def _editable(project):
@@ -365,7 +367,7 @@ def _specification_coverage_counts(rows):
         latest = []
         for case_id in case_ids:
             execution = TMExecution.query.filter_by(case_id=case_id).order_by(
-                TMExecution.executed_at.desc(), TMExecution.id.desc()).first()
+                *execution_order_clause(descending=True)).first()
             if execution is not None:
                 latest.append(execution.status)
         if len(latest) == len(case_ids):
@@ -665,7 +667,7 @@ def _update_requirement_from_form(project, req, version):
     title = (request.form.get("title") or "").strip()
     if not title:
         flash(TITLE_REQUIRED_MESSAGE, "error")
-        return redirect(url_for("tm.req_edit", project_id=project.id,
+        return redirect(url_for(TM_REQ_EDIT_ENDPOINT, project_id=project.id,
                                 req_id=req.id))
     values = _requirement_form_values(req, title)
     previous_status = req.status
@@ -680,7 +682,7 @@ def _update_requirement_from_form(project, req, version):
         if response is not None:
             return response
     if needs_new_version:
-        return redirect(url_for("tm.req_edit", project_id=project.id,
+        return redirect(url_for(TM_REQ_EDIT_ENDPOINT, project_id=project.id,
                                 req_id=req.id))
     return redirect(url_for(TM_REQ_DETAIL_ENDPOINT, project_id=project.id,
                             req_id=req.id))
@@ -692,7 +694,7 @@ def _version_requirement_from_form(project, req, values):
         db.session.rollback()
         flash("A change note is required once the requirement "
               "leaves Draft or is used by coverage.", "error")
-        return redirect(url_for("tm.req_edit",
+        return redirect(url_for(TM_REQ_EDIT_ENDPOINT,
                                 project_id=project.id,
                                 req_id=req.id))
     source_number = req.current_version

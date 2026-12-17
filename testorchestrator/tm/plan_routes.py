@@ -191,24 +191,21 @@ def _get_plan_or_404(project, plan_id) -> TMPlan:
 
 
 def plan_progress(plan) -> dict:
-    """PLAN-07: per-plan progress counts. Execution results do not exist
-    until the execution commit lands; counts derive from executions when
-    the table is present, otherwise everything is 'not run'."""
+    """PLAN-07/RES-03 per-plan current-build progress counts."""
     entries = [e for e in plan.entries if not e.detached]
-    counts = {NOT_RUN_STATUS: len(entries), "passed": 0, "failed": 0,
-              "blocked": 0, "skipped": 0}
     try:
-        from .exec_models import effective_results_for_plan
+        from .exec_models import result_counts_for_build
     except ImportError:
+        counts = {NOT_RUN_STATUS: len(entries), "passed": 0, "failed": 0,
+                  "blocked": 0, "skipped": 0}
         return {"counts": counts, "total": len(entries)}
-    eff = effective_results_for_plan(plan)
-    counts = {NOT_RUN_STATUS: 0, "passed": 0, "failed": 0,
-              "blocked": 0, "skipped": 0}
-    for e in entries:
-        key = (e.case_id, None)
-        status = eff.get(key) or NOT_RUN_STATUS
-        counts[status if status in counts else NOT_RUN_STATUS] += 1
-    return {"counts": counts, "total": len(entries)}
+    build = TMBuild.query.filter_by(plan_id=plan.id).order_by(
+        TMBuild.created_at.desc(), TMBuild.id.desc()).first()
+    result_counts = result_counts_for_build(
+        plan, build.id if build else None, entries=entries)
+    counts = {key: result_counts[key] for key in
+              (NOT_RUN_STATUS, "passed", "failed", "blocked", "skipped")}
+    return {"counts": counts, "total": result_counts["total"]}
 
 
 @tm_bp.route("/projects/<project_id>/plans/<plan_id>")

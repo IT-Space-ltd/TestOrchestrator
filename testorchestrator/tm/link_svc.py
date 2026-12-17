@@ -23,7 +23,7 @@ from .link_models import (LINK_ACTIVE, LINK_BROKEN, LINK_DETACHED,
 from .models import (TMBuild, TMExecutionType, TMMainStatus, TMPlan,
                      TMProject, TMProjectStatus, TMSuite, TMTestCase,
                      new_id, utcnow)
-from .exec_models import TMExecution
+from .exec_models import TMExecution, execution_order_clause
 from .permissions import can, can_view_project
 
 LINKS_MANAGE_PERMISSION = "links.manage"
@@ -555,7 +555,7 @@ def tm_object_choices(project: TMProject, kind: str) -> list[dict]:
     elif kind == "execution":
         rows = [{"value": f"execution:{e.id}", "label": f"{e.id[:8]} — {e.status.value}"}
                 for e in TMExecution.query.join(TMPlan, TMExecution.plan_id == TMPlan.id).filter(
-                    TMPlan.project_id == project.id).order_by(TMExecution.executed_at.desc()).limit(200)]
+                    TMPlan.project_id == project.id).order_by(*execution_order_clause(descending=True)).limit(200)]
     return rows
 
 

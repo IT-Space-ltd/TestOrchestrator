@@ -4,15 +4,11 @@ from collections import Counter
 from datetime import datetime
 
 from ..extensions import db
-from .exec_models import (TMExecution, TMResultStatus,
-                          effective_results_for_plan)
+from .exec_models import (TMExecution, TMResultStatus, execution_order_clause,
+                          result_counts_for_build)
 from .models import (TMBuild, TMBuildState, TMMainStatus, TMPlanStatus,
                      TMReqCaseLink, TMRequirement, TMRequirementStatus,
                      TMTestCase, TMTestCaseVersion)
-
-
-def _plan_platform_factor(plan):
-    return max(len(plan.platforms), 1)
 
 
 def _build_metrics(plan, build):
@@ -21,21 +17,19 @@ def _build_metrics(plan, build):
         return {"total": 0, "executed": 0, "passed": 0, "blocked": 0,
                 "failed": 0, "skipped": 0, "progress": 0,
                 "pass_rate": None}
-    results = effective_results_for_plan(plan, build.id)
-    total = sum(1 for entry in plan.entries if not entry.detached) * \
-        _plan_platform_factor(plan)
-    counts = Counter(results.values())
-    executed = len(results)
-    scored = sum(counts[status.value] for status in TMResultStatus
+    result_counts = result_counts_for_build(plan, build.id)
+    total = result_counts["total"]
+    executed = total - result_counts["not run"]
+    scored = sum(result_counts[status.value] for status in TMResultStatus
                  if status != TMResultStatus.SKIPPED)
-    pass_rate = round(100 * counts[TMResultStatus.PASSED.value] / scored) \
+    pass_rate = round(100 * result_counts[TMResultStatus.PASSED.value] / scored) \
         if scored else None
     progress = round(100 * executed / total) if total else 0
     return {"total": total, "executed": executed,
-            "passed": counts[TMResultStatus.PASSED.value],
-            "blocked": counts[TMResultStatus.BLOCKED.value],
-            "failed": counts[TMResultStatus.FAILED.value],
-            "skipped": counts[TMResultStatus.SKIPPED.value],
+            "passed": result_counts[TMResultStatus.PASSED.value],
+            "blocked": result_counts[TMResultStatus.BLOCKED.value],
+            "failed": result_counts[TMResultStatus.FAILED.value],
+            "skipped": result_counts[TMResultStatus.SKIPPED.value],
             "progress": progress, "pass_rate": pass_rate}
 
 
@@ -115,7 +109,7 @@ def _latest_execution_rows(plans, cases):
     if plan_ids:
         execution_rows = TMExecution.query.filter(
             TMExecution.plan_id.in_(plan_ids)).order_by(
-            TMExecution.executed_at.desc(), TMExecution.id.desc()).limit(6).all()
+            *execution_order_clause(descending=True)).limit(6).all()
     case_map = {case.id: case for case in cases}
     version_ids = [row.case_version_id for row in execution_rows]
     version_map = {row.id: row for row in TMTestCaseVersion.query.filter(

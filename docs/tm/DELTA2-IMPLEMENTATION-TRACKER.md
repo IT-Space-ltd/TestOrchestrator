@@ -7,8 +7,8 @@ acceptance, rename and static-analysis rows.
 
 | Item | Scope | Task row | Status |
 |---|---|---|---|
-| VER-01..06 | Version integrity core: locking, copy-on-edit, change notes, deletion rules, requirement locking | T28 | pending |
-| RES-01..06 | One result definition: sequence numbers, shared semantics, labelling, recount acceptance | T29 | pending |
+| VER-01..06 | Version integrity core: locking, copy-on-edit, change notes, deletion rules, requirement locking | T28 | done |
+| RES-01..06 | One result definition: sequence numbers, shared semantics, labelling, recount acceptance | T29 | done |
 | BLD-01..05 | Build semantics refinements (flags, latest-build definition, explanations) | T30 | pending |
 | WFL-01..06 | Review workflow completion (transition table, author-approval option, obsolete-revive as new version) | T30 | pending |
 | VER-10..14 | Version comparison (word-level diffs, step matching, requirements, plan-entry reach) | T31 | pending |
@@ -50,4 +50,17 @@ acceptance, rename and static-analysis rows.
 - Existing behaviour must be preserved until a rule is deliberately used:
   version locking only affects edits after upgrade; KWV migration copies
   case-level keywords onto every version so no report changes; RES sequence
-  numbers backfill in recorded-time order.
+  numbers backfill in the closest recoverable recorded-time order, with
+  historical `executed_at` values used as the ingestion-time proxy because
+  true pre-upgrade ingestion times were never stored. This preserves the
+  pre-upgrade latest-result tie order for existing rows; it cannot reconstruct
+  the real ingestion order where it differed from source execution time.
+  New imported/intake rows keep their source execution timestamp but are
+  ordered by their actual ingestion time and sequence.
+- RES convergence is deliberately not a promise that every legacy aggregate
+  was already correct: screens that previously counted cases rather than the
+  required per-platform execution units can show different totals after
+  upgrade. The migration itself does not reorder existing rows beyond the
+  documented proxy tie-breaks, and current-in-build selection still honours
+  the existing manual/automated/worst precedence configuration before the
+  recorded-time-plus-sequence ordering rule.

@@ -128,6 +128,15 @@
   deleted in the browser UI or REST API. Keywords, attachments, custom-field
   values, review comments and workflow status remain independently editable
   and audited.
+- **One shared execution-result definition:** execution records carry an
+  immutable ingestion timestamp and strictly increasing sequence number.
+  Current, latest-overall and history semantics now use the same recorded-
+  time-then-sequence ordering across execution screens, plans, dashboards,
+  reports, exports, the REST API and Link Bridge figures. Reports label the
+  counting definition they use, imported results retain their source
+  execution timestamp without jumping ahead of later-ingested records, and
+  administrator-only result deletion is audited and immediately recalculates
+  all figures.
 
 ### Changed
 - Users gain Test Management access and role fields; existing

@@ -593,7 +593,7 @@ def build_report_content(project, plan, kind, report_label, data, args) -> dict:
         "metadata": [
             ("Project", f"{project.code} — {project.name}"),
             ("Plan", f"{plan.identifier} — {plan.name}"),
-            ("Counting rule", "latest result per case, build and platform unless the report states otherwise"),
+            ("Counting rule", data.get("result_definition") or "latest result per case, build and platform unless the report states otherwise"),
             ("Rows", str(len(rows))),
             ("Filters", json.dumps(filters, sort_keys=True, ensure_ascii=False) if filters else "none"),
         ],

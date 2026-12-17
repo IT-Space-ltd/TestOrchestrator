@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..execution import Execution, TestResult
 from ..extensions import db
 from .exec_models import (TMExecution, TMResultOrigin, TMResultStatus,
-                          effective_execution)
+                          effective_execution, execution_order_clause)
 from .intake_svc import (_active_case_links, _discovered_for_result,
                          _map_status)
 from .link_models import LINK_ACTIVE, TMObjectLink
@@ -27,7 +27,7 @@ def _pct(part: int, total: int) -> int:
 def _coverage_case_row(case, case_links, to_access):
     latest = TMExecution.query.filter_by(
         case_id=case.id, origin=TMResultOrigin.AUTOMATED).order_by(
-        TMExecution.executed_at.desc(), TMExecution.id.desc()).first()
+        *execution_order_clause(descending=True)).first()
     latest_status = latest.status.value if latest else NOT_RUN_STATUS
     automation_paths = []
     for link in case_links:
@@ -141,7 +141,7 @@ def _manual_platform_statuses(plan, case, build, platforms, counts):
     for platform_id in platforms:
         effective = _manual_execution_query(
             plan, case, build, platform_id).order_by(
-            TMExecution.executed_at.desc(), TMExecution.id.desc()).first()
+            *execution_order_clause(descending=True)).first()
         status = effective.status.value if effective else NOT_RUN_STATUS
         counts[status] += 1
         total += 1

@@ -308,8 +308,14 @@
       {% for h in row.history %}
       <div class="execution-history-item">
         {{ result_chip(h.status.value) }}
-        <span class="muted">{{ h.origin.label }} · {{ h.executor }} · {{ h.executed_at | localtime }}</span>
+        <span class="muted">{{ h.origin.label }} · {{ h.executor }} · {{ h.executed_at | localtime }}{% if h.sequence %} · #{{ h.sequence }}{% endif %}</span>
         {% if project.opt_inventory and h.inventory_item %}<span class="muted">on {{ h.inventory_item.name }}</span>{% endif %}
+        {% if can_delete_results %}
+        <form method="post" class="inline" action="{{ url_for('tm.delete_result', project_id=project.id, plan_id=plan.id, execution_id=h.id) }}" data-confirm="Delete this result? All result figures will be recalculated.">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="button danger sm">Delete result</button>
+        </form>
+        {% endif %}
         {% if h.notes %}<p>{{ h.notes }}</p>{% endif %}
         <br>{{ att.attachment_links(project, execution_attachment_map.get(h.id, []), 'execution', h.id, 'Evidence') }}
         {% if project.opt_issue_tracker %}
