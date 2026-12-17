@@ -22,6 +22,8 @@ from .models import (TMCaseKeyword, TMCustomFieldValue, TMExecutionType, TMImpor
                      origin_reference_text)
 from .permissions import can, can_any_active_project
 from .routes import _get_project_or_404
+from .version_compare import (compare_case_versions,
+                              requested_version_numbers, requested_view_mode)
 from .versioning import (case_content_signature,
                          case_version_delete_blocker, case_version_locked,
                          copy_case_version, delete_case_version,
@@ -682,6 +684,40 @@ def case_detail(project_id, case_id):
                            current_return_to=request.path,
                            copy_available=can_any_active_project(
                                current_user, SPEC_EDIT_PERMISSION))
+
+
+@tm_bp.route("/projects/<project_id>/cases/<case_id>/compare")
+@login_required
+def case_compare(project_id, case_id):
+    """VER-10/11/13/14: read-only word- and step-level case comparison."""
+    project = _get_project_or_404(project_id)
+    case = db.session.get(TMTestCase, case_id)
+    if case is None or case.project_id != project.id:
+        abort(404)
+    try:
+        left_no, right_no = requested_version_numbers(
+            request.args, case.current_version)
+        view_mode = requested_view_mode(request.args)
+    except ValueError:
+        abort(400)
+    versions = TMTestCaseVersion.query.filter_by(case_id=case.id).order_by(
+        TMTestCaseVersion.version).all()
+    available = {row.version for row in versions}
+    if left_no not in available or right_no not in available:
+        abort(404)
+    compared = TMTestCaseVersion.query.filter(
+        TMTestCaseVersion.case_id == case.id,
+        TMTestCaseVersion.version.in_((left_no, right_no))).options(
+        selectinload(TMTestCaseVersion.steps)).all()
+    by_number = {row.version: row for row in compared}
+    left = by_number.get(left_no)
+    right = by_number.get(right_no)
+    if left is None or right is None:
+        abort(404)
+    comparison = compare_case_versions(project, case, left, right)
+    return render_template("tm/version_compare.html", project=project,
+                           comparison=comparison, versions=versions,
+                           view_mode=view_mode)
 
 
 def _case_edit_validation(case, version, form):

@@ -151,6 +151,17 @@
 </section>
 <section class="card">
   <h2>Version history</h2>
+  {% if case.versions | length > 1 %}
+  <form method="get" action="{{ url_for('tm.case_compare', project_id=project.id, case_id=case.id) }}" class="filter-bar">
+    <div class="field"><label for="case_compare_from">From</label><select id="case_compare_from" name="from">
+      {% for v in case.versions %}<option value="{{ v.version }}"{% if loop.revindex0 == 1 %} selected{% endif %}>v{{ v.version }}</option>{% endfor %}
+    </select></div>
+    <div class="field"><label for="case_compare_to">To</label><select id="case_compare_to" name="to">
+      {% for v in case.versions %}<option value="{{ v.version }}"{% if loop.last %} selected{% endif %}>v{{ v.version }}</option>{% endfor %}
+    </select></div>
+    <div class="form-actions"><button type="submit" class="button secondary sm">Compare versions</button></div>
+  </form>
+  {% endif %}
   <table class="data-table">
     <thead><tr><th>Version</th><th>Author</th><th>When</th><th>Change note</th><th>Actions</th></tr></thead>
     <tbody>

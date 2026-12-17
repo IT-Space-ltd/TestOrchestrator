@@ -1,5 +1,7 @@
 """Requirements tests (spec §7.4)."""
 
+import re
+
 import pytest
 
 from testorchestrator import modules
@@ -304,9 +306,10 @@ def test_version_comparison_page_shows_field_differences(client, app, project):
     page = client.get(
         f"/tm/projects/{project}/requirements/{req.id}/compare?from=1&to=2")
     assert page.status_code == 200
-    assert b"Original title" in page.data
-    assert b"Revised title" in page.data
-    assert b"new description" in page.data
+    text = re.sub(rb"<[^>]+>", b"", page.data)
+    assert b"Original title" in text
+    assert b"Revised title" in text
+    assert b"new description" in text
 
 
 def test_relation_permission_follows_test_designer_matrix(client, app, project):

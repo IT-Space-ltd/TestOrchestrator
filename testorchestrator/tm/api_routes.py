@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from enum import Enum
 
 from flask import Blueprint, current_app, g, jsonify, request
+from sqlalchemy.orm import selectinload
 from werkzeug.exceptions import HTTPException
 
 from ..extensions import db
@@ -51,6 +52,9 @@ from .models import (PROJECT_OPTIONS, TMBuild, TMBuildState, TMExecutionType,
                      TMSuite, TMTestCase, TMTestCaseVersion, TMVisibility,
                      plan_visible_to, role_in_plan, utcnow)
 from .permissions import MATRIX, can, can_view_project, role_in_project
+from .version_compare import (compare_case_versions,
+                              compare_requirement_versions,
+                              requested_version_numbers)
 from .versioning import (allocate_next_requirement_version,
                          case_content_signature, case_version_delete_blocker,
                          case_version_locked, copy_case_version,
@@ -968,6 +972,27 @@ def case_or_404(case_id, project=None):
     return row
 
 
+def _compare_numbers_or_error(current_version):
+    try:
+        return requested_version_numbers(request.args, current_version)
+    except ValueError as exc:
+        raise APIError(400, "validation", str(exc)) from exc
+
+
+def _case_compare_versions(case):
+    left_no, right_no = _compare_numbers_or_error(case.current_version)
+    versions = TMTestCaseVersion.query.filter(
+        TMTestCaseVersion.case_id == case.id,
+        TMTestCaseVersion.version.in_((left_no, right_no))).options(
+        selectinload(TMTestCaseVersion.steps)).all()
+    by_number = {row.version: row for row in versions}
+    left = by_number.get(left_no)
+    right = by_number.get(right_no)
+    if left is None or right is None:
+        raise APIError(404, "not_found", "test case version not found")
+    return left, right
+
+
 @tm_api_bp.get("/projects/<project_id>/cases")
 @tm_api_required
 def api_cases_list(project_id):
@@ -1207,6 +1232,21 @@ def api_case_delete(case_id):
     return jsonify(deleted=True, id=case_id, identifier=identifier)
 
 
+@tm_api_bp.get("/cases/<case_id>/versions/compare")
+@tm_api_required
+def api_case_version_compare(case_id):
+    """Compare two test-case versions (VER-10/11).
+
+    Query parameters ``from`` and ``to`` select version numbers. The JSON
+    response contains per-field word-diff token lists, step matching states
+    (added/removed/changed/moved), and safe server-rendered highlight HTML.
+    """
+    row = case_or_404(case_id)
+    project = project_or_404(row.project_id)
+    left, right = _case_compare_versions(row)
+    return jsonify(compare_case_versions(project, row, left, right))
+
+
 @tm_api_bp.delete("/cases/<case_id>/versions/<int:version_number>")
 @tm_api_required
 def api_case_version_delete(case_id, version_number):
@@ -1258,6 +1298,20 @@ def requirement_or_404(req_id, project=None):
 def _requirements_enabled(project):
     if not project.opt_requirements:
         raise APIError(404, "not_found", "requirements are disabled for this project")
+
+
+def _requirement_compare_versions(requirement):
+    left_no, right_no = _compare_numbers_or_error(requirement.current_version)
+    versions = TMRequirementVersion.query.filter(
+        TMRequirementVersion.requirement_id == requirement.id,
+        TMRequirementVersion.version.in_((left_no, right_no))).order_by(
+        TMRequirementVersion.version).all()
+    by_number = {row.version: row for row in versions}
+    left = by_number.get(left_no)
+    right = by_number.get(right_no)
+    if left is None or right is None:
+        raise APIError(404, "not_found", "requirement version not found")
+    return left, right
 
 
 @tm_api_bp.get("/projects/<project_id>/requirement-specifications")
@@ -1570,6 +1624,22 @@ def api_requirement_get(req_id):
     project = project_or_404(row.project_id)
     _requirements_enabled(project)
     return jsonify(requirement_json(row, detail=True))
+
+
+@tm_api_bp.get("/requirements/<req_id>/versions/compare")
+@tm_api_required
+def api_requirement_version_compare(req_id):
+    """Compare two requirement versions (VER-12).
+
+    Query parameters ``from`` and ``to`` select version numbers. The JSON
+    response uses the same word-diff token and safe-highlight representation
+    as the test-case version comparison endpoint.
+    """
+    row = requirement_or_404(req_id)
+    project = project_or_404(row.project_id)
+    _requirements_enabled(project)
+    left, right = _requirement_compare_versions(row)
+    return jsonify(compare_requirement_versions(project, row, left, right))
 
 
 def _current_requirement_version(row):
@@ -2969,12 +3039,17 @@ def _collect_openapi_paths():
     return paths
 
 
-def _openapi_operation(rule, method, path, path_params):
-    view = current_app.view_functions.get(rule.endpoint)
+def _openapi_summary(endpoint):
+    view = current_app.view_functions.get(endpoint)
     doc = (getattr(view, "__doc__", "") or "").strip().splitlines()
-    summary = doc[0] if doc else rule.endpoint.rsplit(".", 1)[-1].replace("_", " ")
-    operation = {
-        "summary": summary,
+    if doc:
+        return doc[0]
+    return endpoint.rsplit(".", 1)[-1].replace("_", " ")
+
+
+def _base_openapi_operation(rule):
+    return {
+        "summary": _openapi_summary(rule.endpoint),
         "operationId": rule.endpoint.split(".", 1)[1],
         "security": [{"bearerAuth": []}],
         "responses": {
@@ -2987,49 +3062,104 @@ def _openapi_operation(rule, method, path, path_params):
             "429": {"$ref": ERROR_RESPONSE_REF},
         },
     }
-    if method in ("POST", "PATCH"):
-        schema = {"type": "object"}
-        if method == "POST" and path == "/plans/{plan_id}/executions":
-            schema = {"$ref": "#/components/schemas/ExecutionIntake"}
-        operation["requestBody"] = {
-            "required": True,
-            "content": {JSON_MEDIA_TYPE: {"schema": schema}},
-        }
-        operation["responses"]["201"] = {"description": "Created"}
-        operation["responses"]["202"] = {"description": "Accepted for background processing"}
+
+
+def _apply_openapi_write_shape(operation, method, path):
+    if method not in ("POST", "PATCH"):
+        return
+    schema = {"type": "object"}
     if method == "POST" and path == "/plans/{plan_id}/executions":
-        operation["responses"]["201"] = {
-            "description": "Created execution",
-            "content": {JSON_MEDIA_TYPE: {
-                "schema": {"$ref": EXECUTION_SCHEMA_REF}}},
-        }
+        schema = {"$ref": "#/components/schemas/ExecutionIntake"}
+    operation["requestBody"] = {
+        "required": True,
+        "content": {JSON_MEDIA_TYPE: {"schema": schema}},
+    }
+    operation["responses"]["201"] = {"description": "Created"}
+    operation["responses"]["202"] = {"description": "Accepted for background processing"}
+
+
+def _execution_schema_response(description):
+    return {
+        "description": description,
+        "content": {JSON_MEDIA_TYPE: {
+            "schema": {"$ref": EXECUTION_SCHEMA_REF}}},
+    }
+
+
+def _execution_page_response():
+    return {
+        "description": "Recorded-time ordered execution page",
+        "content": {JSON_MEDIA_TYPE: {"schema": {
+            "type": "object",
+            "properties": {
+                "items": {"type": "array", "items": {
+                    "$ref": EXECUTION_SCHEMA_REF}},
+                "pagination": {"type": "object"},
+            }}}},
+    }
+
+
+def _apply_openapi_success_schemas(operation, method, path):
+    if method == "POST" and path == "/plans/{plan_id}/executions":
+        operation["responses"]["201"] = _execution_schema_response(
+            "Created execution")
     if method == "GET" and path == "/executions/{execution_id}":
-        operation["responses"]["200"] = {
-            "description": "Execution detail",
-            "content": {JSON_MEDIA_TYPE: {
-                "schema": {"$ref": EXECUTION_SCHEMA_REF}}},
-        }
+        operation["responses"]["200"] = _execution_schema_response(
+            "Execution detail")
     if method == "GET" and path == "/projects/{project_id}/executions":
-        operation["responses"]["200"] = {
-            "description": "Recorded-time ordered execution page",
-            "content": {JSON_MEDIA_TYPE: {"schema": {
-                "type": "object",
-                "properties": {
-                    "items": {"type": "array", "items": {
-                        "$ref": EXECUTION_SCHEMA_REF}},
-                    "pagination": {"type": "object"},
-                }}}},
-        }
+        operation["responses"]["200"] = _execution_page_response()
+
+
+def _is_version_compare_operation(method, path):
+    return method == "GET" and path.endswith("/versions/compare")
+
+
+def _version_compare_parameters():
+    return [
+        {"name": "from", "in": "query", "required": False,
+         "description": "Left/base version number",
+         "schema": {"type": "integer", "minimum": 1}},
+        {"name": "to", "in": "query", "required": False,
+         "description": "Right/target version number",
+         "schema": {"type": "integer", "minimum": 1}},
+    ]
+
+
+def _pagination_parameters():
+    return [
+        {"name": "page", "in": "query",
+         "schema": {"type": "integer", "default": 1}},
+        {"name": "per_page", "in": "query",
+         "schema": {"type": "integer", "default": 50, "maximum": 100}},
+    ]
+
+
+def _openapi_paginated_path(path):
+    return any(part in path for part in
+               ("projects", "suites", "cases", "requirements", "plans",
+                "builds", "executions", "copy-runs"))
+
+
+def _extend_query_parameters(operation, parameters):
+    operation.setdefault("parameters", []).extend(parameters)
+
+
+def _apply_openapi_parameter_shape(operation, method, path, path_params):
     if path_params:
-        operation["parameters"] = path_params
-    if method == "GET" and any(part in path for part in
-                               ("projects", "suites", "cases",
-                                "requirements", "plans", "builds",
-                                "executions", "copy-runs")):
-        operation.setdefault("parameters", []).extend([
-            {"name": "page", "in": "query", "schema": {"type": "integer", "default": 1}},
-            {"name": "per_page", "in": "query", "schema": {"type": "integer", "default": 50, "maximum": 100}},
-        ])
+        operation["parameters"] = list(path_params)
+    version_compare = _is_version_compare_operation(method, path)
+    if version_compare:
+        _extend_query_parameters(operation, _version_compare_parameters())
+        return
+    if method == "GET" and _openapi_paginated_path(path):
+        _extend_query_parameters(operation, _pagination_parameters())
+
+
+def _openapi_operation(rule, method, path, path_params):
+    operation = _base_openapi_operation(rule)
+    _apply_openapi_write_shape(operation, method, path)
+    _apply_openapi_success_schemas(operation, method, path)
+    _apply_openapi_parameter_shape(operation, method, path, path_params)
     return operation
 
 

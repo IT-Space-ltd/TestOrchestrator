@@ -157,8 +157,12 @@
       <tr>
         <td>{{ loop.index }}</td>
         <td class="mono">{{ row.case.identifier if row.case else '—' }}</td>
-        <td><a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=row.case.id) }}">{{ row.version.title if row.version else '—' }}</a>
-          <span class="muted">pinned v{{ row.entry.pinned_version_id and row.version.version or '?' }}</span></td>
+        <td><a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=row.case.id) }}">{{ row.version.title if row.version else '—' }}</a><br>
+          <span class="muted">pinned v{{ row.pinned_version.version if row.pinned_version else '?' }}{% if row.newest_version %} · newest v{{ row.newest_version.version }}{% endif %}</span>
+          {% if row.case and row.pinned_version and row.newest_version and row.pinned_version.id != row.newest_version.id %}
+          <a class="button secondary sm" href="{{ url_for('tm.case_compare', project_id=project.id, case_id=row.case.id) }}?from={{ row.pinned_version.version }}&to={{ row.newest_version.version }}">Compare pinned/newest</a>
+          {% endif %}
+        </td>
         {% if project.opt_prioritization %}
         <td>{% if editable %}
           <form method="post" action="{{ url_for('tm.plan_entry_urgency', project_id=project.id, plan_id=plan.id, entry_id=row.entry.id) }}" class="inline">

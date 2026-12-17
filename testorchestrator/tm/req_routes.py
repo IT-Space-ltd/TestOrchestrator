@@ -1,7 +1,6 @@
 """Requirements (main spec §7.4 + delta D8): specifications, tree,
 versioning, typed relations, traceability and revisioned coverage."""
 
-import difflib
 from collections import Counter
 
 from flask import abort, flash, redirect, render_template, request, url_for
@@ -25,6 +24,8 @@ from .models import (TMKeyword, TMPlan, TMReqCaseLink, TMRequirement,
 from .kw_routes import keywords_of_requirement
 from .permissions import can, can_any_active_project
 from .routes import _get_project_or_404
+from .version_compare import (compare_requirement_versions,
+                              requested_version_numbers, requested_view_mode)
 from .versioning import (allocate_next_requirement_version,
                          delete_requirement_version,
                          requirement_content_copy_required,
@@ -741,34 +742,26 @@ def req_version_delete(project_id, req_id, version_number):
 @tm_bp.route("/projects/<project_id>/requirements/<req_id>/compare")
 @login_required
 def req_compare(project_id, req_id):
-    """REQ-12/VER-03 analogue: field-level text comparison of two
-    immutable requirement revisions."""
+    """VER-12/13: read-only word-level comparison of requirement versions."""
     project = _get_req_project_or_404(project_id)
     req = _get_req_or_404(project, req_id)
     try:
-        left_no = int(request.args.get("from", req.current_version - 1))
-        right_no = int(request.args.get("to", req.current_version))
-    except (TypeError, ValueError):
+        left_no, right_no = requested_version_numbers(
+            request.args, req.current_version)
+        view_mode = requested_view_mode(request.args)
+    except ValueError:
         abort(400)
-    left = req.version_row(left_no)
-    right = req.version_row(right_no)
-    if left is None or right is None:
-        abort(404)
-    sections = []
-    for label, a, b in (
-            ("Title", left.title, right.title),
-            ("Description", left.description, right.description),
-            ("Change note", left.change_note, right.change_note)):
-        diff = list(difflib.unified_diff(
-            a.splitlines(), b.splitlines(), fromfile=f"v{left.version}",
-            tofile=f"v{right.version}", lineterm=""))
-        sections.append({"label": label, "lines": diff,
-                         "changed": a != b})
     versions = TMRequirementVersion.query.filter_by(
         requirement_id=req.id).order_by(TMRequirementVersion.version).all()
-    return render_template("tm/req_compare.html", project=project, req=req,
-                           left=left, right=right, sections=sections,
-                           versions=versions)
+    by_number = {row.version: row for row in versions}
+    left = by_number.get(left_no)
+    right = by_number.get(right_no)
+    if left is None or right is None:
+        abort(404)
+    comparison = compare_requirement_versions(project, req, left, right)
+    return render_template("tm/req_compare.html", project=project,
+                           comparison=comparison, versions=versions,
+                           view_mode=view_mode)
 
 
 # ---------- requirement relations (REQ-11) ----------

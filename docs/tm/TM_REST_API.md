@@ -86,10 +86,11 @@ The API exposes versioned JSON representations of the core TM objects:
 - projects: list/create/get/update/delete, including project option flags;
 - specification suites: list/create/get/update/delete;
 - test cases: list/create/get/update/delete with versioned content and steps,
-  controlled workflow transitions, plus eligible newest-version deletion;
+  controlled workflow transitions, eligible newest-version deletion, and
+  word/step-level version comparison;
 - requirement specifications, groups and requirements: list/create/read/
-  update/delete with requirement versioning rules and eligible
-  newest-version deletion;
+  update/delete with requirement versioning rules, eligible newest-version
+  deletion, and word-level version comparison;
 - plans and plan entries: list/create/get/update/delete and pinned-version
   entry add/remove;
 - builds: list/create/get/update/delete;
@@ -114,6 +115,17 @@ workflow status, keywords, attachments, custom-field values and review
 comments are outside that content lock. Version delete endpoints return 409
 when the version has results, is linked or pinned in a plan,
 or is not the newest version.
+
+Version comparison is read-only and available to the same viewers as the
+browser pages, including read-only tokens:
+`GET /cases/{case_id}/versions/compare` and
+`GET /requirements/{req_id}/versions/compare`. Optional integer `from` and
+`to` query parameters select version numbers and default to the previous and
+current versions. Responses contain per-field added/removed/changed/unchanged
+state, raw text, word-level diff token lists and safe escaped highlight HTML;
+case comparisons additionally contain step rows matched by position and text
+similarity as added, removed, changed or moved. The generated OpenAPI document
+describes both operations and their query parameters.
 
 Workflow status changes are explicit transitions rather than case fields:
 `POST /cases/{case_id}/transition` accepts an `action` and optional

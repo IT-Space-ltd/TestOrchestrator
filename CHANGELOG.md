@@ -152,6 +152,14 @@
   new Draft even without results. Transitions carry optional version-attached
   comments and audit entries, Obsolete cases revive as new Draft versions,
   and plan addition/API result intake enforce the same state eligibility.
+- **Delta-2 version comparison:** case and requirement history pages provide
+  read-only comparisons for any two versions with word-level inline
+  highlights. Case comparisons cover the versioned fields, keywords,
+  visible custom-field values and change notes, and match steps as added,
+  removed, changed or moved; requirement comparisons cover their versioned
+  fields. The two-column view switches to a unified view in one click, plan
+  entries link pinned versions to the newest version, and the same comparison
+  is exposed through the REST API and OpenAPI document.
 
 ### Changed
 - Users gain Test Management access and role fields; existing

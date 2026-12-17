@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Compare {{ comparison.identifier }} · {{ project.name }}{% endblock %}
+{% block content %}
+{% macro side_value(field, side) -%}
+  {% set text = field[side + '_text'] %}
+  {% set html = field[side + '_html'] %}
+  <div class="diff-text">{% if text %}{{ html }}{% else %}<span class="diff-empty">(empty)</span>{% endif %}</div>
+{%- endmacro %}
+{% macro unified_value(field) -%}
+  <div class="diff-text">{% if field.left_text or field.right_text %}{{ field.unified_html }}{% else %}<span class="diff-empty">(empty)</span>{% endif %}</div>
+{%- endmacro %}
+<div class="page-head">
+  <h1>Compare <span class="mono">{{ comparison.identifier }}</span> v{{ comparison.left.version }} with v{{ comparison.right.version }}</h1>
+</div>
+<p class="muted">Read-only version comparison. Additions are highlighted as inserted text and removals as deleted text.</p>
+<form method="get" class="filter-bar">
+  <input type="hidden" name="view" value="{{ view_mode }}">
+  <div class="field"><label for="compare_from">From</label><select id="compare_from" name="from">
+    {% for v in versions %}<option value="{{ v.version }}"{% if v.version == comparison.left.version %} selected{% endif %}>v{{ v.version }} — {{ v.author }} — {{ v.created_at | localtime }}</option>{% endfor %}
+  </select></div>
+  <div class="field"><label for="compare_to">To</label><select id="compare_to" name="to">
+    {% for v in versions %}<option value="{{ v.version }}"{% if v.version == comparison.right.version %} selected{% endif %}>v{{ v.version }} — {{ v.author }} — {{ v.created_at | localtime }}</option>{% endfor %}
+  </select></div>
+  <div class="form-actions"><button type="submit" class="button secondary">Compare</button></div>
+</form>
+<div class="version-compare-switch" role="group" aria-label="Comparison layout">
+  {% if view_mode == 'side' %}
+  <a class="button primary sm" href="{{ request.path }}?from={{ comparison.left.version }}&to={{ comparison.right.version }}&view=side" aria-current="true">Side-by-side</a>
+  <a class="button secondary sm" href="{{ request.path }}?from={{ comparison.left.version }}&to={{ comparison.right.version }}&view=unified">Unified</a>
+  {% else %}
+  <a class="button secondary sm" href="{{ request.path }}?from={{ comparison.left.version }}&to={{ comparison.right.version }}&view=side">Side-by-side</a>
+  <a class="button primary sm" href="{{ request.path }}?from={{ comparison.left.version }}&to={{ comparison.right.version }}&view=unified" aria-current="true">Unified</a>
+  {% endif %}
+</div>
+<p class="version-compare-meta">
+  <span class="badge">{{ comparison.summary.fields_changed }}/{{ comparison.summary.fields_total }} fields differ</span>
+  {% if comparison.steps %}<span class="badge">{{ comparison.steps.counts.changed }} changed steps</span>
+  <span class="badge">{{ comparison.steps.counts.moved }} moved steps</span>
+  <span class="badge">{{ comparison.steps.counts.added }} added steps</span>
+  <span class="badge">{{ comparison.steps.counts.removed }} removed steps</span>{% endif %}
+</p>
+{% if view_mode == 'unified' %}<p class="muted">Unified comparison</p>{% endif %}
+
+<section class="card version-compare-fields">
+  <h2>Fields</h2>
+  {% for field in comparison.fields %}
+  <section class="version-compare-field">
+    <div class="version-compare-field-head">
+      <h3>{{ field.label }}</h3><span class="badge">{{ field.state }}</span>
+    </div>
+    {% if view_mode == 'side' %}
+    <div class="version-compare-grid">
+      <div class="version-compare-pane"><h4>v{{ comparison.left.version }}</h4>{{ side_value(field, 'left') }}</div>
+      <div class="version-compare-pane"><h4>v{{ comparison.right.version }}</h4>{{ side_value(field, 'right') }}</div>
+    </div>
+    {% else %}
+    {{ unified_value(field) }}
+    {% endif %}
+  </section>
+  {% endfor %}
+</section>
+
+{% if comparison.steps %}
+<section class="card version-compare-steps">
+  <h2>Steps</h2>
+  {% if comparison.steps.rows %}
+  {% for row in comparison.steps.rows %}
+  <section class="version-compare-step">
+    <div class="version-compare-field-head">
+      <h3>Step {% if row.left_position %}{{ row.left_position }}{% else %}—{% endif %} → {% if row.right_position %}{{ row.right_position }}{% else %}—{% endif %}</h3>
+      <span><span class="badge">{{ row.state }}</span>{% if row.moved and row.state != 'moved' %} <span class="badge">position changed</span>{% endif %}</span>
+    </div>
+    {% if view_mode == 'side' %}
+    <div class="version-compare-grid">
+      <div class="version-compare-pane">
+        <h4>v{{ comparison.left.version }} action</h4>{{ side_value(row.action, 'left') }}
+        <h4>v{{ comparison.left.version }} expected result</h4>{{ side_value(row.expected, 'left') }}
+      </div>
+      <div class="version-compare-pane">
+        <h4>v{{ comparison.right.version }} action</h4>{{ side_value(row.action, 'right') }}
+        <h4>v{{ comparison.right.version }} expected result</h4>{{ side_value(row.expected, 'right') }}
+      </div>
+    </div>
+    {% else %}
+    <h4>Action</h4>{{ unified_value(row.action) }}
+    <h4>Expected result</h4>{{ unified_value(row.expected) }}
+    {% endif %}
+  </section>
+  {% endfor %}
+  {% else %}<p class="muted">Both versions have no steps.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

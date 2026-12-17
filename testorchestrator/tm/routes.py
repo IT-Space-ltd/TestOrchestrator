@@ -65,6 +65,7 @@ _PAGE_LABELS = {
     "cf_project": "Custom fields",
     "case_new": "Create test case",
     "case_edit": "Edit test case",
+    "case_compare": "Compare versions",
     "req_spec_new": "Create requirement specification",
     "req_spec_edit": "Edit requirement specification",
     "req_spec_document": "Printable specification",
@@ -100,11 +101,12 @@ _TM_NAV_ENDPOINT_AREAS = (
     ("overview", {"project_detail"}),
     ("specification", {
         "spec_tree", "suite_new", "suite_edit", "suite_delete", "case_new",
-        "case_detail", "case_edit", "case_delete", "export_cases",
+        "case_detail", "case_edit", "case_compare", "case_delete", "export_cases",
         "import_cases", "test_specification_document", "copy_spec_wizard",
     }),
     ("requirements", {
         "coverage", "group_new", "case_reqs", "copy_req_wizard",
+        "req_detail", "req_compare",
     }),
     ("plans", {
         "plans", "plan_new", "plan_detail", "plan_edit", "plan_state",

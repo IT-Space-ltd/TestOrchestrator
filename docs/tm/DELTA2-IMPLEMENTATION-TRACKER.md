@@ -11,7 +11,7 @@ acceptance, rename and static-analysis rows.
 | RES-01..06 | One result definition: sequence numbers, shared semantics, labelling, recount acceptance | T29 | done |
 | BLD-01..05 | Build semantics refinements (flags, latest-build definition, explanations) | T30 | done |
 | WFL-01..06 | Review workflow completion (transition table, author-approval option, obsolete-revive as new version) | T30 | done |
-| VER-10..14 | Version comparison (word-level diffs, step matching, requirements, plan-entry reach) | T31 | pending |
+| VER-10..14 | Version comparison (word-level diffs, step matching, requirements, plan-entry reach) | T31 | done |
 | VER-20..27 | Plan version adoption (indicators, preview-confirm, closed-build freeze, re-test flags, auto-adopt) | T32 | pending |
 | KWV-01..05 | Keywords per version incl. no-change migration | T33 | pending |
 | REL-01..10 | Test case relations (types, cycle rejection, enforcement, plan-add offers) | T34 | pending |

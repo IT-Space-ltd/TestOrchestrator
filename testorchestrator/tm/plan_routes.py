@@ -10,7 +10,8 @@ from .milestones import (milestone_chip_rows, milestone_rows,
                          ordered_builds, selected_build)
 from .models import (TMBuild, TMBuildState, TMCaseKeyword, TMKeyword,
                      TMMilestone, TMPlan, TMPlanEntry, TMPlanPlatform,
-                     TMPlanStatus, TMPlatform, TMSuite, TMTestCase)
+                     TMPlanStatus, TMPlatform, TMSuite, TMTestCase,
+                     TMTestCaseVersion)
 from .permissions import (MATRIX, can, can_any_active_project,
                          role_in_project)
 from .routes import _get_project_or_404
@@ -224,8 +225,13 @@ def plan_detail(project_id, plan_id):
         if project.opt_prioritization and case is not None:
             from .models import priority_of
             prio = priority_of(case, e)
+        pinned_version = db.session.get(TMTestCaseVersion,
+                                        e.pinned_version_id)
+        newest_version = case.version_row() if case else None
         entries.append({"entry": e, "case": case, "priority": prio,
-                        "version": case.version_row() if case else None})
+                        "version": pinned_version,
+                        "pinned_version": pinned_version,
+                        "newest_version": newest_version})
     build_id = request.args.get("build") or None
     milestone_build = selected_build(plan, build_id)
     build_rows = ordered_builds(plan)
