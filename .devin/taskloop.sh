@@ -202,6 +202,13 @@ run_agent() {
             fi
             echo "taskloop: $id $phase remains memory-limited after $memory_restart_limit automatic restarts" >&2
         fi
+        # transient agent errors (model ended turn, network resets) must
+        # not kill the whole loop: bounded retry before giving up
+        if [ "$rc" -ne 0 ] && [ "$launch" -le 3 ]; then
+            echo "taskloop: $id $phase launch $launch failed rc=$rc; retrying transiently in 30s" >&2
+            sleep 30
+            continue
+        fi
         return "$rc"
     done
 }
@@ -330,8 +337,26 @@ MSG
     done
 }
 
+bounced=0
 while :; do
-    run_one || exit $?
+    run_one
+    rc=$?
+    if [ "$rc" -eq 0 ]; then
+        bounced=0
+    elif [ "$rc" -eq 3 ]; then
+        # The agent exited cleanly but deliberately returned the row to a
+        # runnable phase (for example a finalize review that found a gap
+        # needing implementation). The row is still runnable, so continue;
+        # bound consecutive bounces so a stuck row cannot spin forever.
+        bounced=$((bounced+1))
+        if [ "$bounced" -ge 3 ]; then
+            echo "taskloop: row bounced back 3 times in a row; stopping" >&2
+            exit 3
+        fi
+        echo "taskloop: row returned to a runnable phase; continuing (bounce $bounced/3)" >&2
+    else
+        exit "$rc"
+    fi
     [ "$MODE" = all ] || exit 0
     # The loop naturally stops when next returns no runnable row. It remains
     # strictly sequential: the next phase/task starts only after the previous one exits.
