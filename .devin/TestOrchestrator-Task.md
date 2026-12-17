@@ -791,6 +791,18 @@ widgets (REP-41) where they fit, respect every visibility rule
 layout+composition row over existing data sources — no new metrics
 invention.
 
+Concrete evidence from the demo with widgets enabled: the existing REP-41
+widgets are visually unacceptable — the assignments widget renders four
+bare oversized number tiles with a detached status-chip row, the plan
+progress widget crams a full table into a narrow card so identifiers wrap
+(SHOP-PLAN-0001 over three lines), progress bars shrink to slivers and
+result chips stack in a clipped narrow column; the page itself renders in
+the narrow content width with acres of unused space at full HD. The
+dashboard redesign must include the visual redesign of these widgets
+themselves (proper card proportions, table columns sized so identifiers
+never wrap, readable progress visuals) on the wide layout — matching or
+exceeding the Firn dashboard's density and polish.
+
 ### T54 — UI: settings restructure with module sections
 
 Two problems merged into one redesign:
