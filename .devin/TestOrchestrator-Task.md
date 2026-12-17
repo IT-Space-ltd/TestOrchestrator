@@ -68,6 +68,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T57 | UI: audit trail details in plain English instead of raw route/event names | pending | 0 |  |
 | T58 | UI: issue tracker connection form redesign — broken floating layout, align to design-system form grid | pending | 0 |  |
 | T59 | UI: storage destinations + Drumlin admin form sweep — redesign broken floating layouts AND narrow width to wide full-HD design-system grids | pending | 0 |  |
+| T60 | UI: remove internal spec-requirement IDs (CF-01, VER-01…) from user-visible text, replace with plain-English explanations | pending | 0 |  |
 
 ## Task details
 
@@ -907,3 +908,28 @@ select controls are so narrow their option text clips mid-word
 ("rename with suffix \"(cc", "reset copied cases and") — controls must
 be sized to their content or wide enough that option text never
 truncates; check every select/input in the swept pages for clipping.
+
+
+### T60 — UI: remove spec-requirement IDs from user-visible text
+
+User-visible pages leak internal specification requirement identifiers.
+Example on the custom fields page: "System-level definitions (CF-01).
+Enable fields per project under the project's settings. Type changes are
+blocked once values exist — retire and recreate instead (CF-05)." — the
+(CF-01)/(CF-05) references are meaningless to users. A scan finds these
+across at least 7 TM template files: CF-01, CF-04, CF-05, EXE-21, VER-01
+and likely more (grep for the full ID family: CF/ATT/EXE/REP/BLD/PLAN/
+SPEC/REQ/ACC/KW/PLAT/ASG/IMP/SRC/OPT/PRI/MIL/INV/CPY/STO/LNK/ISS/API/
+VER/RES/WFL/KWV/REL/MON/TPL/ITG/CTR/ERS/BSL/PLG/XCH/UIX/TIM followed by
+digits, in both templates and flash/error messages).
+
+Per user decision: remove the IDs entirely — do NOT keep them in
+parentheses or tooltips — and where the reference carried meaning, write
+plain-English explanation instead ("System-level definitions. Enable
+fields per project under the project's settings. Type changes are blocked
+once values exist — retire and recreate instead."). The scan must cover
+both rendered template text and user-facing strings in route modules
+(flash messages, error text, button labels). Requirement IDs stay welcome
+in docs/, commit bodies and internal comments — never in the UI. Add a
+template-lint rule to tests/test_tm_template_lint.py rejecting these ID
+patterns in templates so they cannot regress.
