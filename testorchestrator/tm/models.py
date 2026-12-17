@@ -26,6 +26,8 @@ TM_TEST_CASES_ID_FK = "tm_test_cases.id"
 TM_TEST_CASE_VERSIONS_ID_FK = "tm_test_case_versions.id"
 TM_REQUIREMENTS_ID_FK = "tm_requirements.id"
 TM_PLANS_ID_FK = "tm_plans.id"
+RELATED_TO_LABEL = "related to"
+DEPENDS_ON_LABEL = "depends on"
 
 
 def new_id() -> str:
@@ -117,6 +119,11 @@ class TMProject(db.Model):
     # WFL-02 (Delta 2): when on, the author of the current version may not
     # approve that version; another Manager or Admin must perform approval.
     opt_author_approval_disallowed = db.Column(
+        db.Boolean, nullable=False, default=False)
+    # REL-06 (Delta 2): when on, a case result is blocked while any direct
+    # depends-on case is not Passed in the same build and platform. The
+    # default remains warning-only for upgraded installations.
+    opt_enforce_dependencies = db.Column(
         db.Boolean, nullable=False, default=False)
 
     members = db.relationship("TMProjectMember", backref="project",
@@ -310,6 +317,74 @@ class TMTestCase(db.Model):
         if value and (self.version_seq or 0) < value:
             self.version_seq = value
         return value
+
+
+class TMCaseRelationType(str, enum.Enum):
+    """REL-01 typed test-case relations. Rows are stored once in the
+    forward direction and rendered with their inverse at the other end."""
+
+    RELATED_TO = "related_to"
+    DEPENDS_ON = "depends_on"
+    BLOCKS = "blocks"
+    DUPLICATE_OF = "duplicate_of"
+
+    @property
+    def label(self):
+        return self.forward_label
+
+    @property
+    def forward_label(self):
+        return {"related_to": RELATED_TO_LABEL,
+                "depends_on": DEPENDS_ON_LABEL,
+                "blocks": "blocks",
+                "duplicate_of": "duplicate of"}[self.value]
+
+    @property
+    def inverse_label(self):
+        return {"related_to": RELATED_TO_LABEL,
+                "depends_on": "required by",
+                "blocks": "blocked by",
+                "duplicate_of": "has duplicate"}[self.value]
+
+
+class TMTestCaseRelation(db.Model):
+    """REL-02/04: a typed relation between two cases in one project.
+
+    Relations belong to cases rather than versions. One row represents both
+    directions; ``case`` sees the forward label and ``related_case`` sees
+    the inverse label.
+    """
+
+    __tablename__ = "tm_test_case_relations"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    project_id = db.Column(db.String(32), db.ForeignKey(TM_PROJECTS_ID_FK),
+                           nullable=False, index=True)
+    case_id = db.Column(db.String(32), db.ForeignKey(TM_TEST_CASES_ID_FK),
+                        nullable=False, index=True)
+    related_case_id = db.Column(
+        db.String(32), db.ForeignKey(TM_TEST_CASES_ID_FK),
+        nullable=False, index=True)
+    relation_type = db.Column(
+        db.Enum(TMCaseRelationType,
+                values_callable=lambda enum_cls: [
+                    member.value for member in enum_cls]),
+        nullable=False)
+    created_by = db.Column(db.String(64), nullable=False, default="")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=utcnow)
+
+    case = db.relationship(
+        "TMTestCase", foreign_keys=[case_id], lazy="joined")
+    related_case = db.relationship(
+        "TMTestCase", foreign_keys=[related_case_id], lazy="joined")
+
+    __table_args__ = (
+        db.UniqueConstraint("case_id", "related_case_id", "relation_type",
+                            name="uq_tm_case_relation_typed_pair"),
+        db.CheckConstraint("case_id <> related_case_id",
+                           name="ck_tm_case_relation_not_self"),
+    )
 
 
 class TMTestCaseVersion(db.Model):
@@ -837,20 +912,20 @@ class TMRequirementRelationType(str, enum.Enum):
     @property
     def label(self):
         return {"parent_child": "parent/child",
-                "depends_on": "depends on", "blocks": "blocks",
+                "depends_on": DEPENDS_ON_LABEL, "blocks": "blocks",
                 "related": "related", "duplicate": "duplicate"}[self.value]
 
     @property
     def forward_label(self):
         return {"parent_child": "parent of",
-                "depends_on": "depends on", "blocks": "blocks",
-                "related": "related to", "duplicate": "duplicates"}[self.value]
+                "depends_on": DEPENDS_ON_LABEL, "blocks": "blocks",
+                "related": RELATED_TO_LABEL, "duplicate": "duplicates"}[self.value]
 
     @property
     def inverse_label(self):
         return {"parent_child": "child of",
                 "depends_on": "depended on by", "blocks": "blocked by",
-                "related": "related to", "duplicate": "duplicates"}[self.value]
+                "related": RELATED_TO_LABEL, "duplicate": "duplicates"}[self.value]
 
 
 class TMRequirementRelation(db.Model):
@@ -1096,6 +1171,7 @@ PROJECT_OPTIONS = [
     ("opt_review_required", "Review required before planning"),
     ("opt_author_approval_disallowed",
      "Authors may not approve their own version"),
+    ("opt_enforce_dependencies", "Enforce test case dependencies"),
 ]
 
 # OPT-02: administrator defaults for newly created projects
@@ -1106,6 +1182,7 @@ OPTION_DEFAULTS = {
     "opt_issue_tracker": False, "opt_inventory": False,
     "opt_review_required": False,
     "opt_author_approval_disallowed": False,
+    "opt_enforce_dependencies": False,
 }
 
 

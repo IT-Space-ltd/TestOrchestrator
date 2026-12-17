@@ -8,9 +8,10 @@ from ..extensions import db
 from ..models import record_audit
 from . import tm_bp
 from .keyword_svc import keywords_of_version, replace_version_keywords
-from .models import (TMCaseKeyword, TMCaseVersionKeyword, TMCustomField,
-                     TMKeyword, TMRequirement, TMRequirementKeyword,
-                     TMSearchFilter, TMTestCase, TMProject, TMProjectStatus)
+from .models import (TMCaseKeyword, TMCaseRelationType, TMCaseVersionKeyword,
+                     TMCustomField, TMKeyword, TMRequirement,
+                     TMRequirementKeyword, TMSearchFilter, TMTestCase,
+                     TMTestCaseRelation, TMProject, TMProjectStatus)
 from .permissions import can, can_view_project, role_in_project
 from .routes import _get_project_or_404
 
@@ -258,14 +259,14 @@ def keywords_of_requirement(req_id) -> list:
 SEARCH_CRITERIA_KEYS = (
     "q", "identifier", "version", "text", "status", "importance",
     "execution_type", "owner", "keyword", "keyword_mode", "requirement",
-    "cf_field", "cf_value", "origin",
+    "cf_field", "cf_value", "origin", "relation_type",
 )
 SEARCH_CRITERIA_LIMITS = {
     "q": 512, "identifier": 64, "version": 16, "text": 512,
     "status": 32, "importance": 32, "execution_type": 32,
     "owner": 64, "keyword": 512, "keyword_mode": 8,
     "requirement": 64, "cf_field": 64, "cf_value": 512,
-    "origin": 255,
+    "origin": 255, "relation_type": 32,
 }
 
 
@@ -527,6 +528,23 @@ def _requirement_case_ids(criteria):
     return case_ids
 
 
+def _relation_case_ids(criteria):
+    """Case ids having any endpoint in a relation of the requested type."""
+    if not criteria.get("relation_type"):
+        return None
+    try:
+        relation_type = TMCaseRelationType(criteria["relation_type"])
+    except ValueError:
+        return set()
+    rows = TMTestCaseRelation.query.filter_by(
+        relation_type=relation_type).all()
+    matches = set()
+    for row in rows:
+        matches.add(row.case_id)
+        matches.add(row.related_case_id)
+    return matches
+
+
 def _case_matches_scalar_criteria(case, criteria, identifier_needle):
     if (criteria.get("status")
             and case.status.value != criteria["status"]):
@@ -587,6 +605,9 @@ def _case_matches_search(case, version, criteria, match_state):
     if (match_state["cf_match_ids"] is not None
             and case.id not in match_state["cf_match_ids"]):
         return False
+    if (match_state["relation_case_ids"] is not None
+            and case.id not in match_state["relation_case_ids"]):
+        return False
     return _case_matches_text(
         case, version, criteria, match_state["needle"],
         match_state["text_needle"], match_state["origin_needle"])
@@ -596,6 +617,7 @@ def _search_results(projects, visible, cases, criteria, query):
     match_state = {
         "cf_match_ids": _custom_field_match_ids(projects, cases, criteria),
         "requirement_case_ids": _requirement_case_ids(criteria),
+        "relation_case_ids": _relation_case_ids(criteria),
         "needle": query.lower(),
         "text_needle": criteria.get("text", "").lower(),
         "identifier_needle": criteria.get("identifier", "").lower(),

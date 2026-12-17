@@ -133,6 +133,45 @@
   {% endif %}
 </section>
 {% endif %}
+<section class="card" id="relations">
+  <h2>Relations</h2>
+  {% if relation_rows %}
+  <table class="data-table">
+    <thead><tr><th>Relation</th><th>Test case</th><th>Status</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for row in relation_rows %}
+      <tr>
+        <td>{{ row.label }}</td>
+        <td><a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=row.other.id) }}"><span class="mono">{{ row.other.identifier }}</span></a>
+          {{ row.other.version_row().title if row.other.version_row() else '' }}</td>
+        <td>{{ row.other.status.label }}{% if row.other.status.value == 'obsolete' %} <span class="badge warning">obsolete</span>{% endif %}</td>
+        <td>{% if can_manage_relations %}
+          <form method="post" action="{{ url_for('tm.case_relation_delete', project_id=project.id, case_id=case.id, relation_id=row.relation.id) }}" class="inline"
+                data-confirm="Remove this relation?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="button danger sm">Remove</button>
+          </form>
+        {% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No relations.</p>{% endif %}
+  {% if can_manage_relations %}
+  <form method="post" action="{{ url_for('tm.case_relation_new', project_id=project.id, case_id=case.id) }}" class="filter-bar">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label for="relation_type">Type</label>
+      <select id="relation_type" name="relation_type">
+        {% for relation_type in relation_types %}<option value="{{ relation_type.value }}">{{ relation_type.forward_label }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label for="related_case_id">Other test case</label>
+      <select id="related_case_id" name="related_case_id" required>
+        {% for candidate in relation_candidates %}<option value="{{ candidate.id }}">{{ candidate.identifier }} — {{ candidate.version_row().title if candidate.version_row() else '' }}</option>{% endfor %}
+      </select></div>
+    <div class="form-actions"><button type="submit" class="button secondary sm">Add relation</button></div>
+  </form>
+  {% endif %}
+</section>
 <section class="card">
   <h2>Keywords{% if keyword_version %} <span class="muted">for v{{ keyword_version.version }}</span>{% endif %}</h2>
   {% if case.versions | length > 1 %}

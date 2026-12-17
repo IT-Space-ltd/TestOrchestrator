@@ -42,7 +42,7 @@ from .plan_copy import build_plan_copy_plan, execute_plan_copy
 from .requirement_copy import (build_requirement_copy_plan,
                                execute_requirement_copy)
 from .models import (PROJECT_OPTIONS, TMBuild, TMBuildState, TMCaseKeyword,
-                     TMCaseVersionKeyword, TMExecutionType,
+                     TMCaseRelationType, TMCaseVersionKeyword, TMExecutionType,
                      TMImportance, TMInventoryItem, TMKeyword, TMMainStatus,
                      TMPlan, TMPlanEntry,
                      TMPlanPlatform, TMPlanStatus, TMPlatform, TMProject, TMProjectMember,
@@ -52,9 +52,14 @@ from .models import (PROJECT_OPTIONS, TMBuild, TMBuildState, TMCaseKeyword,
                      TMRequirementSpecificationStatus,
                      TMRequirementSpecificationType, TMRequirementStatus,
                      TMRequirementType, TMRequirementVersion, TMStep,
-                     TMSuite, TMTestCase, TMTestCaseVersion, TMVisibility,
+                     TMSuite, TMTestCase, TMTestCaseRelation,
+                     TMTestCaseVersion, TMVisibility,
                      plan_visible_to, role_in_plan, utcnow)
 from .permissions import MATRIX, can, can_view_project, role_in_project
+from .relation_svc import (RelationError, create_relation,
+                           delete_relations_for_case, dependency_blocker_text,
+                           relation_rows_for_case, relation_type_value,
+                           unpassed_dependencies)
 from .version_compare import (compare_case_versions,
                               compare_requirement_versions,
                               requested_version_numbers)
@@ -435,6 +440,44 @@ def case_version_json(row, include_steps=True):
     return data
 
 
+def _relation_case_identifier(case):
+    return case.identifier if case else ""
+
+
+def _case_relation_perspective_json(row, perspective_case_id):
+    outgoing = row.case_id == perspective_case_id
+    other = row.related_case if outgoing else row.case
+    version = other.version_row() if other is not None else None
+    return {
+        "direction": "outgoing" if outgoing else "incoming",
+        "label": (row.relation_type.forward_label if outgoing
+                  else row.relation_type.inverse_label),
+        "other_case_id": other.id if other else "",
+        "other_case_identifier": other.identifier if other else "",
+        "other_case_title": version.title if version else "",
+        "other_case_status": other.status.value if other else "",
+        "other_case_obsolete": bool(
+            other and other.status.value == "obsolete"),
+    }
+
+
+def case_relation_json(row, perspective_case_id=None):
+    """Machine-readable typed relation, optionally from one case's side."""
+    data = {
+        "id": row.id, "project_id": row.project_id,
+        "case_id": row.case_id, "related_case_id": row.related_case_id,
+        "case_identifier": _relation_case_identifier(row.case),
+        "related_case_identifier": _relation_case_identifier(row.related_case),
+        "relation_type": row.relation_type.value,
+        "forward_label": row.relation_type.forward_label,
+        "inverse_label": row.relation_type.inverse_label,
+        "created_by": row.created_by, "created_at": iso(row.created_at),
+    }
+    if perspective_case_id:
+        data.update(_case_relation_perspective_json(row, perspective_case_id))
+    return data
+
+
 def case_json(row, detail=False):
     current = row.version_row()
     data = {"id": row.id, "project_id": row.project_id,
@@ -458,6 +501,9 @@ def case_json(row, detail=False):
                           "version": row.origin_version,
                           "copied_at": iso(row.origin_copied_at),
                           "copied_by": row.origin_copied_by}
+        data["relations"] = [
+            case_relation_json(item["relation"], row.id)
+            for item in relation_rows_for_case(row)]
     return data
 
 
@@ -1127,6 +1173,16 @@ def api_cases_list(project_id):
         query = query.filter(TMTestCase.suite_id == request.args["suite_id"])
     if request.args.get("identifier"):
         query = query.filter(TMTestCase.identifier == request.args["identifier"])
+    if request.args.get("relation_type"):
+        relation_type = _enum(TMCaseRelationType,
+                              request.args["relation_type"], "relation_type")
+        related_ids = {row.case_id for row in TMTestCaseRelation.query.filter_by(
+            project_id=project.id, relation_type=relation_type).all()}
+        related_ids.update(row.related_case_id for row in
+                           TMTestCaseRelation.query.filter_by(
+                               project_id=project.id,
+                               relation_type=relation_type).all())
+        query = query.filter(TMTestCase.id.in_(related_ids or [""]))
     q = (request.args.get("q") or "").strip()
     if q:
         query = query.join(TMTestCaseVersion,
@@ -1180,6 +1236,72 @@ def api_case_get(case_id):
     row = case_or_404(case_id)
     project_or_404(row.project_id)
     return jsonify(case_json(row, detail=True))
+
+
+@tm_api_bp.get("/cases/<case_id>/relations")
+@tm_api_required
+def api_case_relations_list(case_id):
+    """List both directions of a test case's typed relations."""
+    case = case_or_404(case_id)
+    project_or_404(case.project_id)
+    return jsonify(items=[
+        case_relation_json(item["relation"], case.id)
+        for item in relation_rows_for_case(case)])
+
+
+@tm_api_bp.post("/cases/<case_id>/relations")
+@tm_api_required
+def api_case_relation_create(case_id):
+    """Create a same-project typed test-case relation (REL-01..03)."""
+    case = case_or_404(case_id)
+    project = project_or_404(case.project_id)
+    require_project_write(project, "relations.manage")
+    data = json_body()
+    other_id = _text(data, "related_case_id", "", 64)
+    other = case_or_404(other_id, project) if other_id else None
+    if other is None and data.get("related_case_identifier"):
+        other = TMTestCase.query.filter_by(
+            project_id=project.id,
+            identifier=_text(data, "related_case_identifier", "", 64)).first()
+    if other is None:
+        raise APIError(404, "not_found", "related test case not found")
+    try:
+        relation_type = relation_type_value(data.get("relation_type"))
+    except RelationError as exc:
+        raise APIError(400, "validation", exc.message)
+    try:
+        row = create_relation(project, case, other, relation_type,
+                              current_api_user().username)
+        db.session.commit()
+    except RelationError as exc:
+        db.session.rollback()
+        raise APIError(409, "relation_invalid", exc.message,
+                       {"chain": exc.chain})
+    record_audit(current_api_user().username,
+                 "tm.api.case_relation.created",
+                 f"{case.identifier} {relation_type.value} {other.identifier}")
+    return jsonify(case_relation_json(row, case.id)), 201
+
+
+@tm_api_bp.delete("/cases/<case_id>/relations/<relation_id>")
+@tm_api_required
+def api_case_relation_delete(case_id, relation_id):
+    """Remove one typed test-case relation from either endpoint."""
+    case = case_or_404(case_id)
+    project = project_or_404(case.project_id)
+    require_project_write(project, "relations.manage")
+    row = db.session.get(TMTestCaseRelation, relation_id or "")
+    if row is None or row.project_id != project.id or \
+            case.id not in {row.case_id, row.related_case_id}:
+        raise APIError(404, "not_found", "test case relation not found")
+    detail = (f"{row.case.identifier if row.case else row.case_id[:8]} "
+              f"{row.relation_type.value} "
+              f"{row.related_case.identifier if row.related_case else row.related_case_id[:8]}")
+    db.session.delete(row)
+    db.session.commit()
+    record_audit(current_api_user().username,
+                 "tm.api.case_relation.deleted", detail)
+    return jsonify(deleted=True, id=relation_id)
 
 
 @tm_api_bp.post("/cases/<case_id>/transition")
@@ -1345,6 +1467,7 @@ def api_case_delete(case_id):
         raise APIError(409, "conflict",
                        "executed or planned cases cannot be hard-deleted; set status obsolete")
     identifier = case.identifier
+    relations_removed = delete_relations_for_case(case)
     version_ids = [version.id for version in case.versions]
     if version_ids:
         TMCaseVersionKeyword.query.filter(
@@ -1356,7 +1479,10 @@ def api_case_delete(case_id):
         db.session.delete(version)
     db.session.delete(case)
     db.session.commit()
-    record_audit(current_api_user().username, "tm.api.case.deleted", identifier)
+    detail = identifier
+    if relations_removed:
+        detail += f"; {relations_removed} relations removed"
+    record_audit(current_api_user().username, "tm.api.case.deleted", detail)
     return jsonify(deleted=True, id=case_id, identifier=identifier)
 
 
@@ -2532,6 +2658,33 @@ def api_execution_get(execution_id):
     return jsonify(execution_json(row, detail=True))
 
 
+def _api_dependency_override(project, plan, case, build, platform_id, data):
+    """Enforce REL-06 for API-recorded results; return an audit comment."""
+    if not project.opt_enforce_dependencies:
+        return ""
+    blockers = unpassed_dependencies(plan, case, build.id, platform_id)
+    if not blockers:
+        return ""
+    comment = _text(data, "dependency_override_comment", "", 512).strip()
+    allowed = _bool(data, "dependency_override") and comment and \
+        can_in_plan(current_api_user(), project, plan,
+                    "dependencies.override")
+    if not allowed:
+        raise APIError(
+            409, "dependency_blocked",
+            "result recording is blocked because " +
+            dependency_blocker_text(blockers),
+            {"dependencies": [{
+                "case_id": row["case"].id if row["case"] else "",
+                "identifier": row["case"].identifier if row["case"] else "",
+                "result": row["result"],
+            } for row in blockers],
+             "override": "dependency_override=true requires a mandatory "
+                         "dependency_override_comment and the override "
+                         "dependency block permission"})
+    return comment
+
+
 @tm_api_bp.post("/plans/<plan_id>/executions")
 @tm_api_required
 def api_execution_create(plan_id):
@@ -2550,6 +2703,8 @@ def api_execution_create(plan_id):
     status = _enum(TMResultStatus, data.get("status"), "status")
     origin = _enum(TMResultOrigin, data.get("origin", "manual"), "origin")
     platform_id = _execution_platform_id(project, plan, entry, build, data)
+    dependency_comment = _api_dependency_override(
+        project, plan, case, build, platform_id, data)
     inventory_id = _execution_inventory_id(project, data)
     duration = _execution_duration(data)
     row = TMExecution(
@@ -2565,6 +2720,11 @@ def api_execution_create(plan_id):
     db.session.commit()
     record_audit(current_api_user().username, "tm.api.execution.recorded",
                  f"{plan.identifier}: {status.value} ({origin.value})")
+    if dependency_comment:
+        record_audit(current_api_user().username,
+                     "tm.api.execution.dependency_override",
+                     f"{plan.identifier}: {case.identifier}; "
+                     f"{dependency_comment}")
     return jsonify(execution_json(row, detail=True)), 201
 
 
@@ -2651,6 +2811,50 @@ def _write_api_execution_steps(row, steps) -> None:
             actual=str(item.get("actual") or "")[:2000]))
 
 
+def _require_latest_api_execution(row, plan):
+    rows = executions_for(plan.id, row.case_id, row.build_id, row.platform_id)
+    if not rows or rows[0].id != row.id:
+        raise APIError(409, "conflict", "only the latest execution record can be corrected")
+
+
+def _api_execution_correction_allowed(user, project, plan, row):
+    own_grace = row.executor == user.username and within_grace(row) and \
+        can_in_plan(user, project, plan, "results.correct_own")
+    manager = can_in_plan(user, project, plan, "results.correct_others")
+    return own_grace or manager
+
+
+def _apply_api_execution_correction(project, plan, row, data):
+    dependency_comment = ""
+    if "status" in data:
+        case = db.session.get(TMTestCase, row.case_id)
+        build = db.session.get(TMBuild, row.build_id)
+        if case is not None and build is not None:
+            dependency_comment = _api_dependency_override(
+                project, plan, case, build, row.platform_id, data)
+        row.status = _enum(TMResultStatus, data["status"], "status")
+    if "notes" in data:
+        row.notes = _text(data, "notes")
+    if "duration_seconds" in data:
+        value = data.get("duration_seconds")
+        try:
+            row.duration_seconds = int(value) if value is not None else None
+        except (TypeError, ValueError):
+            raise APIError(400, "validation", "duration_seconds must be an integer")
+    return dependency_comment
+
+
+def _audit_api_execution_correction(user, plan, row, old, dependency_comment):
+    record_audit(user.username, "tm.api.execution.corrected",
+                 f"{plan.identifier}/{row.case_id[:8]}: {old} -> {row.status.value}")
+    if not dependency_comment:
+        return
+    case = db.session.get(TMTestCase, row.case_id)
+    identifier = case.identifier if case else row.case_id[:8]
+    record_audit(user.username, "tm.api.execution.dependency_override",
+                 f"{plan.identifier}: {identifier}; {dependency_comment}")
+
+
 @tm_api_bp.patch("/executions/<execution_id>")
 @tm_api_required
 def api_execution_correct(execution_id):
@@ -2665,30 +2869,17 @@ def api_execution_correct(execution_id):
         raise APIError(409, "read_only_project",
                        CLOSED_ARCHIVED_READ_ONLY_MESSAGE)
     data = json_body()
-    rows = executions_for(plan.id, row.case_id, row.build_id, row.platform_id)
-    if not rows or rows[0].id != row.id:
-        raise APIError(409, "conflict", "only the latest execution record can be corrected")
+    _require_latest_api_execution(row, plan)
     user = current_api_user()
-    own_grace = row.executor == user.username and within_grace(row) and \
-        can_in_plan(user, project, plan, "results.correct_own")
-    manager = can_in_plan(user, project, plan, "results.correct_others")
-    if not (own_grace or manager):
+    if not _api_execution_correction_allowed(user, project, plan, row):
         raise APIError(403, "permission", "the token owner cannot correct this result")
     old = row.status.value
-    if "status" in data:
-        row.status = _enum(TMResultStatus, data["status"], "status")
-    if "notes" in data:
-        row.notes = _text(data, "notes")
-    if "duration_seconds" in data:
-        value = data.get("duration_seconds")
-        try:
-            row.duration_seconds = int(value) if value is not None else None
-        except (TypeError, ValueError):
-            raise APIError(400, "validation", "duration_seconds must be an integer")
+    dependency_comment = _apply_api_execution_correction(
+        project, plan, row, data)
     row.corrections += 1
     db.session.commit()
-    record_audit(user.username, "tm.api.execution.corrected",
-                 f"{plan.identifier}/{row.case_id[:8]}: {old} -> {row.status.value}")
+    _audit_api_execution_correction(
+        user, plan, row, old, dependency_comment)
     return jsonify(execution_json(row, detail=True))
 
 
@@ -2856,7 +3047,8 @@ def _copy_item_json(item):
     for key in ("type", "key", "source_id", "source_identifier",
                 "parent_key", "outcome", "note", "existing_target_id",
                 "existing_target_identifier", "name", "title", "wrapper",
-                "pinned_version_number", "description", "order"):
+                "pinned_version_number", "description", "order",
+                "relation_type", "case_source_id", "related_case_source_id"):
         if key in item:
             out[key] = json_safe(item[key])
     out["dependencies"] = [_copy_dependency_json(dep)
@@ -3197,6 +3389,17 @@ def openapi_document():
                         },
                     },
                 },
+                "CaseRelationInput": {
+                    "type": "object",
+                    "required": ["relation_type"],
+                    "properties": {
+                        "relation_type": {"type": "string", "enum": [
+                            "related_to", "depends_on", "blocks",
+                            "duplicate_of"]},
+                        "related_case_id": {"type": "string"},
+                        "related_case_identifier": {"type": "string"},
+                    },
+                },
                 "Execution": {
                     "type": "object",
                     "properties": {
@@ -3229,6 +3432,8 @@ def openapi_document():
                         "executed_at": {"type": "string", "format": "date-time"},
                         "duration_seconds": {"type": "integer", "minimum": 0},
                         "notes": {"type": "string"},
+                        "dependency_override": {"type": "boolean", "default": False},
+                        "dependency_override_comment": {"type": "string"},
                         "steps": {"type": "array", "items": {"type": "object"}},
                     },
                 },
@@ -3296,6 +3501,8 @@ def _apply_openapi_write_shape(operation, method, path):
     schema = {"type": "object"}
     if method == "POST" and path == "/plans/{plan_id}/executions":
         schema = {"$ref": "#/components/schemas/ExecutionIntake"}
+    if method == "POST" and path == "/cases/{case_id}/relations":
+        schema = {"$ref": "#/components/schemas/CaseRelationInput"}
     if method == "POST" and path == "/plans/{plan_id}/adopt-versions":
         schema = {"type": "object", "properties": {
             "dry_run": {"type": "boolean", "default": True},
@@ -3391,7 +3598,15 @@ def _apply_openapi_parameter_shape(operation, method, path, path_params):
     if version_compare:
         _extend_query_parameters(operation, _version_compare_parameters())
         return
-    if method == "GET" and _openapi_paginated_path(path):
+    if method == "GET" and path == "/projects/{project_id}/cases":
+        _extend_query_parameters(operation, [{
+            "name": "relation_type", "in": "query", "required": False,
+            "description": "Include cases at either endpoint of this relation type",
+            "schema": {"type": "string", "enum": [
+                "related_to", "depends_on", "blocks", "duplicate_of"]},
+        }])
+    if (method == "GET" and _openapi_paginated_path(path)
+            and path != "/cases/{case_id}/relations"):
         _extend_query_parameters(operation, _pagination_parameters())
 
 

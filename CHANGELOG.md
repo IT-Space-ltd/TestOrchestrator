@@ -183,6 +183,15 @@
   version appropriate to the surface. Keyword retagging remains allowed on
   content-locked versions and is audited; the REST API also exposes exact
   version keyword replacement.
+- **Delta-2 test case relations:** cases can be linked in either direction
+  as related-to, depends-on/required-by, blocks/blocked-by or
+  duplicate-of/has-duplicate, with same-project, duplicate and dependency
+  cycle validation. Case pages show both directions with obsolete markers,
+  execution screens show dependency results by build and platform, and a
+  project option can enforce Passed dependencies with an audited manager
+  override comment. Plan addition offers dependencies for individual
+  selection; copying, CSV import/export, search and the REST API carry or
+  filter the relation graph, and deleting a case removes its relations.
 
 ### Changed
 - Users gain Test Management access and role fields; existing

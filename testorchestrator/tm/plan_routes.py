@@ -617,6 +617,61 @@ def _chosen_plan_entry_cases(project, filtered_ids):
     return chosen
 
 
+def _dependency_offer_row(project, dependency, chosen_ids, planned_ids,
+                          required_by):
+    if dependency.id in chosen_ids or dependency.id in planned_ids:
+        return None
+    if not can_add_case_to_plan(dependency, project=project):
+        return None
+    version = newest_eligible_version(dependency, project)
+    if version is None:
+        return None
+    return {"case": dependency, "version": version,
+            "required_by": sorted(required_by)}
+
+
+def _dependency_add_offers(project, plan, chosen):
+    """REL-07 direct depends-on cases offered once during plan addition.
+
+    Already selected or already planned cases are not offered. Ineligible or
+    obsolete dependencies are not force-added through the back door; the user
+    can inspect them on the case relation list instead.
+    """
+    from .relation_svc import outgoing_dependencies
+    chosen_ids = {case.id for case in chosen}
+    planned_ids = {entry.case_id for entry in plan.entries if not entry.detached}
+    dependencies = {}
+    required_by = {}
+    for case in chosen:
+        for relation in outgoing_dependencies(case.id):
+            dependency = relation.related_case
+            if dependency is None:
+                continue
+            dependencies[dependency.id] = dependency
+            required_by.setdefault(dependency.id, set()).add(case.identifier)
+    offers = []
+    for dependency_id, dependency in dependencies.items():
+        row = _dependency_offer_row(
+            project, dependency, chosen_ids, planned_ids,
+            required_by.get(dependency_id, set()))
+        if row is not None:
+            offers.append(row)
+    return sorted(offers, key=lambda row: row["case"].identifier)
+
+
+def _confirmed_dependency_cases(project, offered_ids):
+    """Resolve individually selected dependency offers from the confirm step."""
+    allowed = set(offered_ids)
+    rows = []
+    for case_id in request.form.getlist("dependency_case_ids"):
+        if case_id not in allowed:
+            continue
+        case = db.session.get(TMTestCase, case_id)
+        if case is not None and case.project_id == project.id:
+            rows.append(case)
+    return rows
+
+
 def _add_selected_plan_entries(project, plan, chosen, urgency) -> int:
     """Append unique eligible cases with pinned versions; return count."""
     seen, added = set(), 0
@@ -640,6 +695,58 @@ def _add_selected_plan_entries(project, plan, chosen, urgency) -> int:
     return added
 
 
+def _plan_entry_picker_context(project):
+    suites = TMSuite.query.filter_by(project_id=project.id).all()
+    keywords = TMKeyword.query.filter_by(project_id=project.id) \
+        .order_by(TMKeyword.name).all()
+    from .cf_routes import fields_for
+    case_fields = fields_for(project.id, "case") \
+        if project.opt_custom_fields else []
+    return {"suites": suites, "keywords": keywords,
+            "case_fields": case_fields}
+
+
+def _render_plan_entry_picker(project, plan, rows, args,
+                              dependency_offers=None, confirm_case_ids=None):
+    return render_template(
+        "tm/plan_entries_add.html", project=project, plan=plan, rows=rows,
+        args=args, dependency_offers=dependency_offers,
+        confirm_case_ids=confirm_case_ids or [],
+        **_plan_entry_picker_context(project))
+
+
+def _plan_entries_add_post(project, plan):
+    filters = _plan_entry_filters(request.form)
+    filtered_rows = _filtered_plan_entry_cases(project, plan, filters)
+    filtered_ids = {row["case"].id for row in filtered_rows}
+    chosen = _chosen_plan_entry_cases(project, filtered_ids)
+    urgency = (request.form.get("urgency") or "").strip()[:16]
+    dependency_offers = _dependency_add_offers(project, plan, chosen)
+    confirmed = request.form.get("dependencies_confirmed") == "1"
+    if dependency_offers and not confirmed:
+        return _render_plan_entry_picker(
+            project, plan, filtered_rows, request.form,
+            dependency_offers=dependency_offers,
+            confirm_case_ids=[case.id for case in chosen])
+    if confirmed:
+        chosen.extend(_confirmed_dependency_cases(
+            project, request.form.getlist("offered_dependency_case_ids")))
+    added = _add_selected_plan_entries(project, plan, chosen, urgency)
+    record_audit(current_user.username, "tm.plan.entries_added",
+                 f"{plan.identifier}: +{added}")
+    flash(f"{added} case{'s' if added != 1 else ''} added to the plan.",
+          "info" if added else "error")
+    return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
+                            plan_id=plan.id))
+
+
+def _plan_entries_add_selection(project, plan):
+    filters = _plan_entry_filters(request.args)
+    rows = _filtered_plan_entry_cases(project, plan, filters)
+    return _render_plan_entry_picker(
+        project, plan, rows, request.args, dependency_offers=None)
+
+
 @tm_bp.route("/projects/<project_id>/plans/<plan_id>/entries/add",
              methods=["GET", "POST"])
 @login_required
@@ -652,31 +759,8 @@ def plan_entries_add(project_id, plan_id):
     if not _editable(project, PLANS_EDIT_PERMISSION):
         abort(403)
     if request.method == "POST":
-        filters = _plan_entry_filters(request.form)
-        filtered_ids = {row["case"].id for row in
-                        _filtered_plan_entry_cases(project, plan, filters)}
-        chosen = _chosen_plan_entry_cases(project, filtered_ids)
-        urgency = (request.form.get("urgency") or "").strip()[:16]
-        added = _add_selected_plan_entries(project, plan, chosen, urgency)
-        record_audit(current_user.username, "tm.plan.entries_added",
-                     f"{plan.identifier}: +{added}")
-        flash(f"{added} case{'s' if added != 1 else ''} added to the plan.",
-              "info" if added else "error")
-        return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
-                                plan_id=plan.id))
-    # selection view with filters
-    filters = _plan_entry_filters(request.args)
-    rows = _filtered_plan_entry_cases(project, plan, filters)
-    suites = TMSuite.query.filter_by(project_id=project.id).all()
-    keywords = TMKeyword.query.filter_by(project_id=project.id) \
-        .order_by(TMKeyword.name).all()
-    from .cf_routes import fields_for
-    case_fields = fields_for(project.id, "case") \
-        if project.opt_custom_fields else []
-    return render_template("tm/plan_entries_add.html", project=project,
-                           plan=plan, rows=rows, suites=suites,
-                           keywords=keywords, case_fields=case_fields,
-                           args=request.args)
+        return _plan_entries_add_post(project, plan)
+    return _plan_entries_add_selection(project, plan)
 
 
 @tm_bp.route("/projects/<project_id>/plans/<plan_id>/entries/<entry_id>/urgency",

@@ -101,7 +101,8 @@ _TM_NAV_ENDPOINT_AREAS = (
     ("overview", {"project_detail"}),
     ("specification", {
         "spec_tree", "suite_new", "suite_edit", "suite_delete", "case_new",
-        "case_detail", "case_edit", "case_compare", "case_delete", "export_cases",
+        "case_detail", "case_edit", "case_compare", "case_delete",
+        "case_relation_new", "case_relation_delete", "export_cases",
         "import_cases", "test_specification_document", "copy_spec_wizard",
     }),
     ("requirements", {

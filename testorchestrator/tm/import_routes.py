@@ -16,7 +16,9 @@ from . import tm_bp
 from .keyword_svc import (copy_case_version_keywords,
                           keyword_names_of_version, replace_version_keywords)
 from .models import (TMExecutionType, TMImportance, TMKeyword, TMStep, TMSuite,
-                     TMTestCase, TMTestCaseVersion)
+                     TMTestCase, TMTestCaseRelation, TMTestCaseVersion)
+from .relation_svc import (RelationError, create_relation,
+                           find_duplicate_relation, relation_type_value)
 from .permissions import can
 from .routes import _get_project_or_404
 from .spec_routes import _editable  # noqa: F401
@@ -25,12 +27,15 @@ from .versioning import allocate_next_case_version
 COLUMNS = ["identifier", "suite", "title", "summary", "preconditions",
            "postconditions",
            "steps", "importance", "execution_type", "owner",
-           "estimated_minutes", "keywords"]
+           "estimated_minutes", "keywords", "relations"]
 TEMPLATE_NOTE = ("steps: one per line as 'action | expected'. "
                  "importance: low/medium/high. execution_type: "
                  "manual/automated/both. keywords: comma-separated names "
                  "for the exported/imported case version; escape a literal "
-                 "comma or backslash in a name with a backslash.")
+                 "comma or backslash in a name with a backslash. relations: "
+                 "semicolon-separated type:identifier entries using forward "
+                 "types such as depends_on:PROJ-TC-0002.")
+TM_IMPORT_CASES_ENDPOINT = "tm.import_cases"
 
 
 def _escape_keyword_name(name):
@@ -56,6 +61,18 @@ def _split_keyword_names(text):
     return names
 
 
+def _case_relations_export(case):
+    """Serialize forward-stored outgoing relations for the CSV row."""
+    rows = TMTestCaseRelation.query.filter_by(case_id=case.id).order_by(
+        TMTestCaseRelation.created_at, TMTestCaseRelation.id).all()
+    values = []
+    for relation in rows:
+        other = relation.related_case
+        if other is not None:
+            values.append(f"{relation.relation_type.value}:{other.identifier}")
+    return ";".join(values)
+
+
 def _case_export_row(case):
     """Serialize one case's current version using the CSV exchange columns."""
     version = case.version_row()
@@ -71,7 +88,7 @@ def _case_export_row(case):
             case.estimated_minutes or "",
             ", ".join(_escape_keyword_name(name)
                       for name in keyword_names_of_version(version))
-            if version else ""]
+            if version else "", _case_relations_export(case)]
 
 
 @tm_bp.route("/projects/<project_id>/spec/export")
@@ -131,6 +148,10 @@ def _parse_case_row(raw):
                      for name in _split_keyword_names(raw.get("keywords"))
                      if name.strip()],
         "keywords_present": "keywords" in raw,
+        "relations": [part.strip() for part in
+                      (raw.get("relations") or "").split(";")
+                      if part.strip()],
+        "relations_present": "relations" in raw,
     }
 
 
@@ -268,29 +289,118 @@ def _create_import_case(project, row, user):
     db.session.flush()
     _apply_import_keywords(project, version, row)
     _add_import_steps(version.id, row["steps"])
+    return case
 
 
-def apply_import(project, plan, user):
-    """IMP-04: atomic — caller wraps in one transaction."""
+def _parse_import_relation_spec(spec):
+    relation_type, sep, identifier = spec.partition(":")
+    if not sep or not relation_type.strip() or not identifier.strip():
+        raise RelationError(
+            f"invalid relation '{spec}'; use type:identifier")
+    return relation_type_value(relation_type), identifier.strip()
+
+
+def _import_relation_targets(project, rows, case_by_row):
+    """Resolve CSV/source identifiers after all rows have been created."""
+    by_identifier = {case.identifier: case for case in
+                     TMTestCase.query.filter_by(project_id=project.id).all()}
+    # Source identifiers are the exchange-format keys. Newly created cases get
+    # fresh target identifiers, so this mapping intentionally uses the CSV
+    # identifier rather than the regenerated database identifier.
+    for row in rows:
+        case = case_by_row.get(id(row))
+        if case is None:
+            continue
+        source_identifier = row.get("identifier")
+        if source_identifier:
+            # A create-policy duplicate or an update row both refer to the row
+            # being imported; the in-run object is the most precise target.
+            by_identifier[source_identifier] = case
+    return by_identifier
+
+
+def _create_import_relation(project, targets, seen, case, spec, user):
+    relation_type, target_identifier = _parse_import_relation_spec(spec)
+    target = targets.get(target_identifier)
+    if target is None:
+        raise RelationError(
+            f"relation target {target_identifier} was not found")
+    key = (case.id, target.id, relation_type)
+    if key in seen or find_duplicate_relation(
+            project.id, case.id, target.id, relation_type):
+        return False
+    seen.add(key)
+    create_relation(project, case, target, relation_type, user)
+    return True
+
+
+def _apply_import_row_relations(project, targets, seen, row, case, user):
+    created = 0
+    for spec in row.get("relations") or []:
+        try:
+            if _create_import_relation(
+                    project, targets, seen, case, spec, user):
+                created += 1
+        except RelationError as exc:
+            label = row.get("identifier") or row.get("title")
+            raise RelationError(f"{label}: {exc.message}",
+                                chain=exc.chain) from exc
+    return created
+
+
+def _apply_import_relations(project, rows, case_by_row, user):
+    """Create REL-09 relations in a second pass after endpoint creation.
+
+    Relation problems are validation failures of the atomic import run, not
+    optional partial outcomes: raising here makes the caller roll back every
+    case/version row as IMP-04 requires. Already-satisfied exact relations
+    are the one idempotent no-op.
+    """
+    created = 0
+    targets = _import_relation_targets(project, rows, case_by_row)
+    seen = set()
+    for row in rows:
+        case = case_by_row.get(id(row))
+        if case is None or not row.get("relations_present"):
+            continue
+        created += _apply_import_row_relations(
+            project, targets, seen, row, case, user)
+    return created, []
+
+
+def apply_import_report(project, plan, user):
+    """IMP-04/REL-09: atomic case import with a second-pass relation map."""
     created = updated = skipped = 0
+    rows, case_by_row = [], {}
     for item in plan:
         row, action = item["row"], item["action"]
+        rows.append(row)
         if action == "skip":
             skipped += 1
         elif action == "update":
             _apply_import_update(project, item, row, user)
+            case_by_row[id(row)] = item["case"]
             updated += 1
         else:
-            _create_import_case(project, row, user)
+            case_by_row[id(row)] = _create_import_case(project, row, user)
             created += 1
-    return created, updated, skipped
+    relations, relation_errors = _apply_import_relations(
+        project, rows, case_by_row, user)
+    return {"created": created, "updated": updated, "skipped": skipped,
+            "relations": relations, "relation_errors": relation_errors}
+
+
+def apply_import(project, plan, user):
+    """Backward-compatible IMP-04 triple used by existing callers/tests."""
+    report = apply_import_report(project, plan, user)
+    return report["created"], report["updated"], report["skipped"]
 
 
 def _import_preview_response(project):
     upload = request.files.get("csvfile")
     if upload is None or not upload.filename:
         flash("Choose a CSV file.", "error")
-        return redirect(url_for("tm.import_cases", project_id=project.id))
+        return redirect(url_for(TM_IMPORT_CASES_ENDPOINT, project_id=project.id))
     text = upload.read().decode("utf-8-sig", errors="replace")
     rows, errors = parse_cases_csv(text)
     policy = request.form.get("policy") or "create"
@@ -317,17 +427,34 @@ def _confirmed_import_plan(project):
 def _import_confirm_response(project):
     plan = _confirmed_import_plan(project)
     try:
-        created, updated, skipped = apply_import(
+        report = apply_import_report(
             project, plan, current_user.username)
+        created = report["created"]
+        updated = report["updated"]
+        skipped = report["skipped"]
         db.session.commit()
+    except RelationError as exc:
+        db.session.rollback()
+        flash("Import failed — nothing was imported (atomic): "
+              f"{exc.message}", "error")
+        return redirect(url_for(TM_IMPORT_CASES_ENDPOINT, project_id=project.id))
     except Exception:
         db.session.rollback()
         flash("Import failed — nothing was imported (atomic).", "error")
-        return redirect(url_for("tm.import_cases", project_id=project.id))
+        return redirect(url_for(TM_IMPORT_CASES_ENDPOINT, project_id=project.id))
     record_audit(current_user.username, "tm.spec.imported",
-                 f"{project.code}: +{created} ~{updated} ={skipped}")
-    flash(f"Import complete: {created} created, {updated} "
-          f"updated, {skipped} skipped.", "info")
+                 f"{project.code}: +{created} ~{updated} ={skipped}; "
+                 f"{report['relations']} relations")
+    message = (f"Import complete: {created} created, {updated} "
+               f"updated, {skipped} skipped")
+    if report["relations"]:
+        message += f", {report['relations']} relations created"
+    if report["relation_errors"]:
+        message += ("; relation problems: "
+                    + "; ".join(report["relation_errors"][:4]))
+        flash(message + ".", "warning")
+    else:
+        flash(message + ".", "info")
     return redirect(url_for("tm.spec_tree", project_id=project.id))
 
 

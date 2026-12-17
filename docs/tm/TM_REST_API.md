@@ -86,8 +86,9 @@ The API exposes versioned JSON representations of the core TM objects:
 - projects: list/create/get/update/delete, including project option flags;
 - specification suites: list/create/get/update/delete;
 - test cases: list/create/get/update/delete with versioned content, steps and
-  version-scoped keyword sets, controlled workflow transitions, eligible
-  newest-version deletion, and word/step-level version comparison;
+  version-scoped keyword sets, controlled workflow transitions, typed case
+  relations, eligible newest-version deletion, and word/step-level version
+  comparison;
 - requirement specifications, groups and requirements: list/create/read/
   update/delete with requirement versioning rules, eligible newest-version
   deletion, and word-level version comparison;
@@ -137,6 +138,19 @@ state, raw text, word-level diff token lists and safe escaped highlight HTML;
 case comparisons additionally contain step rows matched by position and text
 similarity as added, removed, changed or moved. The generated OpenAPI document
 describes both operations and their query parameters.
+
+Case relations are case-level, not version-level. Detailed case JSON contains
+`relations` in both directions with inverse labels (`depends on`/`required by`,
+`blocks`/`blocked by`, `duplicate of`/`has duplicate`, and symmetric
+`related to`), the other case identifier/title/status and an obsolete marker.
+`GET /cases/{case_id}/relations` lists the same rows. Create one with
+`POST /cases/{case_id}/relations` using `relation_type` plus either
+`related_case_id` or `related_case_identifier`; delete one with
+`DELETE /cases/{case_id}/relations/{relation_id}` from either endpoint.
+Writes require the Manage relations permission, reject self/cross-project/
+duplicate relations and reject depends-on/blocks cycles with the chain in the
+error details. `GET /projects/{project_id}/cases?relation_type=depends_on`
+filters cases having either endpoint in that relation type.
 
 Workflow status changes are explicit transitions rather than case fields:
 `POST /cases/{case_id}/transition` accepts an `action` and optional
@@ -213,6 +227,14 @@ Optional fields:
 The case must be an active pinned entry in the plan and the build must be
 open. Inventory and platform references are validated against the project,
 plan and enabled feature switches.
+
+When the project option `opt_enforce_dependencies` is enabled, result intake
+is blocked with `dependency_blocked` while any direct depends-on case is not
+Passed in the same build and platform. The error details name the blocking
+cases and current results. Admin/Test Manager token owners may set
+`dependency_override` to `true` with a mandatory
+`dependency_override_comment`; the override is audited. Project create/read/
+update payloads expose the enforcement option with the other project flags.
 
 Every successful call appends one immutable execution record. Re-execution
 does not overwrite history; the product's latest-result and precedence rules

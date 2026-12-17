@@ -22,6 +22,8 @@ from .models import (TMBuild, TMBuildState, TMCaseVersionKeyword,
                      TMTestCase, TMTestCaseVersion)
 from .permissions import can, can_in_plan, role_in_project
 from .plan_routes import _get_plan_or_404, plan_progress  # noqa: F401
+from .relation_svc import (dependency_blocker_text, dependency_execution_rows,
+                           unpassed_dependencies)
 from .routes import _get_project_or_404
 from .version_adoption import (entry_adoption_state,
                                entry_result_needs_retest)
@@ -29,6 +31,9 @@ from .version_adoption import (entry_adoption_state,
 NOT_RUN_STATUS = "not run"
 NO_SUITE_LABEL = "No suite"
 TM_EXECUTE_VIEW_ENDPOINT = "tm.execute_view"
+BULK_OUTCOME_SKIPPED = TMResultStatus.SKIPPED.value
+BULK_OUTCOME_BLOCKED = TMResultStatus.BLOCKED.value
+BULK_OUTCOME_RECORDED = "recorded"
 
 STATUSES = [s.value for s in TMResultStatus]
 RESULT_COUNT_ORDER = ["passed", "failed", "blocked", "skipped", NOT_RUN_STATUS]
@@ -54,12 +59,17 @@ def _exec_ctx(project, plan, build, platform_id):
             from .models import priority_of
             prio = priority_of(case, e)  # PRI-03: shown in execution
         pinned = db.session.get(TMTestCaseVersion, e.pinned_version_id)
+        dependency_rows = dependency_execution_rows(
+            plan, case, build.id, platform_id) if case is not None else []
         entries.append({
             "entry": e, "case": case, "priority": prio,
             "version": pinned,
             "effective": eff,
             "adoption": entry_adoption_state(e, project),
             "needs_retest": entry_result_needs_retest(e, eff, build),
+            "dependencies": dependency_rows,
+            "dependency_blockers": [row for row in dependency_rows
+                                    if not row["passed"]],
             "history": executions_for(plan.id, e.case_id, build.id,
                                       platform_id)[:5],
         })
@@ -686,6 +696,9 @@ def execute_view(project_id, plan_id):
         can_delete_results=can_in_plan(
             current_user, project, plan, "results.delete")
         and not project.is_readonly and not plan.is_readonly,
+        can_override_dependencies=can_in_plan(
+            current_user, project, plan, "dependencies.override")
+        and not project.is_readonly and not plan.is_readonly,
         args=request.args,
         **data)
 
@@ -838,7 +851,8 @@ def _correctable_execution(latest, correct):
 
 
 def _correct_latest_execution(project, plan, entry, build, platform_id,
-                              case_id, latest, status, notes, duration):
+                              case_id, latest, status, notes, duration,
+                              dependency_comment=""):
     # EXE-08: in-place correction, audited with old and new value
     old = latest.status.value
     latest.status = TMResultStatus(status)
@@ -849,6 +863,10 @@ def _correct_latest_execution(project, plan, entry, build, platform_id,
     record_audit(current_user.username, "tm.execution.corrected",
                  f"{plan.identifier}/{entry.case_id[:8]}: "
                  f"{old} -> {status}")
+    if dependency_comment:
+        case = db.session.get(TMTestCase, case_id)
+        if case is not None:
+            _dependency_override_audit(plan, case, dependency_comment)
     flash(f"Result corrected ({old} → {status}).", "info")
     return _execute_redirect(project, plan, build, platform_id,
                              case=case_id, recorded=case_id)
@@ -908,6 +926,55 @@ def _new_manual_execution(project, plan, build, entry, case_id, platform_id,
     return execution
 
 
+def _dependency_enforcement_state(project, plan, build, entry, platform_id):
+    """Return direct unpassed REL-06 blockers for one execution unit."""
+    if not project.opt_enforce_dependencies or entry is None:
+        return []
+    case = db.session.get(TMTestCase, entry.case_id)
+    if case is None:
+        return []
+    return unpassed_dependencies(plan, case, build.id, platform_id)
+
+
+def _dependency_override_request(project, plan, form):
+    """Validate the audited REL-06 override control.
+
+    Returns ``(approved, comment)``. An unchecked or uncommented control is
+    never an approval, even for an Admin/Test Manager.
+    """
+    if form.get("dependency_override") != "1":
+        return False, ""
+    comment = (form.get("dependency_override_comment") or "").strip()
+    if not comment:
+        return False, ""
+    return can_in_plan(
+        current_user, project, plan, "dependencies.override"), comment
+
+
+def _dependency_override_audit(plan, case, comment):
+    record_audit(current_user.username, "tm.execution.dependency_override",
+                 f"{plan.identifier}: {case.identifier}; {comment}")
+
+
+def _finish_result_recording(project, plan, build, platform_id, case_id,
+                             execution, status, dependency_comment):
+    if execution is None:
+        return _execute_redirect(project, plan, build, platform_id)
+    record_audit(current_user.username, "tm.execution.recorded",
+                 f"{plan.identifier}: {status}")
+    if dependency_comment:
+        case = db.session.get(TMTestCase, case_id)
+        if case is not None:
+            _dependency_override_audit(plan, case, dependency_comment)
+    flash(f"Result recorded: {status}.", "info")
+    selected_case_id = case_id
+    if request.form.get("next_not_run") == "1":
+        selected_case_id = _next_not_run_case_id(
+            project, plan, build, platform_id, case_id)
+    return _execute_redirect(project, plan, build, platform_id,
+                             case=selected_case_id, recorded=case_id)
+
+
 @tm_bp.route(
     "/projects/<project_id>/plans/<plan_id>/execute/<case_id>/record",
     methods=["POST"])
@@ -937,25 +1004,29 @@ def record_result(project_id, plan_id, case_id):
     duration = _execution_duration_from_form()
     correct = request.form.get("correct") == "1"
     latest = effective_execution(plan.id, case_id, build.id, platform_id)
+    blockers = _dependency_enforcement_state(
+        project, plan, build, entry, platform_id)
+    override_approved, override_comment = _dependency_override_request(
+        project, plan, request.form)
+    if blockers and not override_approved:
+        flash("Dependencies are enforced for this project; result recording "
+              "is blocked because " + dependency_blocker_text(blockers) +
+              ". An Admin or Test Manager may override with a mandatory comment.",
+              "error")
+        return _execute_redirect(project, plan, build, platform_id,
+                                 case=case_id)
+    dependency_comment = override_comment if blockers and override_approved else ""
     if _correctable_execution(latest, correct):
         return _correct_latest_execution(
             project, plan, entry, build, platform_id, case_id, latest,
-            status, notes, duration)
+            status, notes, duration, dependency_comment)
     _warn_correction_window_if_needed(project, correct, latest)
     execution = _new_manual_execution(
         project, plan, build, entry, case_id, platform_id,
         inventory_item, status, duration, notes)
-    if execution is None:
-        return _execute_redirect(project, plan, build, platform_id)
-    record_audit(current_user.username, "tm.execution.recorded",
-                 f"{plan.identifier}: {status}")
-    flash(f"Result recorded: {status}.", "info")
-    selected_case_id = case_id
-    if request.form.get("next_not_run") == "1":
-        selected_case_id = _next_not_run_case_id(
-            project, plan, build, platform_id, case_id)
-    return _execute_redirect(project, plan, build, platform_id,
-                             case=selected_case_id, recorded=case_id)
+    return _finish_result_recording(
+        project, plan, build, platform_id, case_id, execution, status,
+        dependency_comment)
 
 
 @tm_bp.route(
@@ -1000,6 +1071,79 @@ def delete_result(project_id, plan_id, execution_id):
                             platform=platform_id))
 
 
+def _bulk_case_execution_outcome(project, plan, build, case_id, platform_id,
+                                 inventory_item, status, notes,
+                                 override_approved):
+    entry = TMPlanEntry.query.filter_by(plan_id=plan.id,
+                                        case_id=case_id).first()
+    if entry is None or entry.detached:
+        return BULK_OUTCOME_SKIPPED, None
+    blockers = _dependency_enforcement_state(
+        project, plan, build, entry, platform_id)
+    if blockers and not override_approved:
+        detail = None
+        blocked_case = db.session.get(TMTestCase, case_id)
+        if blocked_case is not None:
+            detail = (f"{blocked_case.identifier}: "
+                      f"{dependency_blocker_text(blockers)}")
+        return BULK_OUTCOME_BLOCKED, detail
+    override_identifier = ""
+    if blockers:
+        override_case = db.session.get(TMTestCase, case_id)
+        if override_case is not None:
+            override_identifier = override_case.identifier
+    db.session.add(TMExecution(
+        plan_id=plan.id, case_id=case_id, build_id=build.id,
+        platform_id=platform_id,
+        case_version_id=entry.pinned_version_id,
+        inventory_item_id=inventory_item.id if inventory_item else None,
+        status=TMResultStatus(status), origin=TMResultOrigin.MANUAL,
+        executor=current_user.username, notes=notes))
+    return BULK_OUTCOME_RECORDED, override_identifier
+
+
+def _record_bulk_executions(project, plan, build, case_ids, platform_id,
+                            inventory_item, status, notes,
+                            override_approved):
+    count = blocked_count = 0
+    blocked_details = []
+    override_cases = []
+    for case_id in case_ids:
+        outcome, detail = _bulk_case_execution_outcome(
+            project, plan, build, case_id, platform_id, inventory_item,
+            status, notes, override_approved)
+        if outcome == BULK_OUTCOME_BLOCKED:
+            blocked_count += 1
+            if detail is not None:
+                blocked_details.append(detail)
+        elif outcome == BULK_OUTCOME_RECORDED:
+            if detail:
+                override_cases.append(detail)
+            count += 1
+    return count, blocked_count, blocked_details, override_cases
+
+
+def _audit_bulk_result(plan, status, count, override_cases, override_comment):
+    record_audit(current_user.username, "tm.execution.bulk",
+                 f"{plan.identifier}: {count}x {status}")
+    for identifier in override_cases:
+        record_audit(current_user.username,
+                     "tm.execution.dependency_override",
+                     f"{plan.identifier}: {identifier}; {override_comment}")
+
+
+def _flash_bulk_result(count, blocked_count, blocked_details):
+    if not blocked_count:
+        flash(f"Bulk result recorded for {count} cases.", "info")
+        return
+    detail = ""
+    if blocked_details:
+        detail = " (" + "; ".join(blocked_details[:4]) + ")"
+    flash(f"Bulk result recorded for {count} cases; "
+          f"{blocked_count} cases were blocked by enforced "
+          "dependencies" + detail + ".", "warning")
+
+
 @tm_bp.route("/projects/<project_id>/plans/<plan_id>/execute/bulk",
              methods=["POST"])
 @login_required
@@ -1027,24 +1171,15 @@ def bulk_record(project_id, plan_id):
         return redirect(url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,
                                 plan_id=plan.id, build=build.id,
                                 platform=platform_id or ""))
-    count = 0
-    for case_id in request.form.getlist("case_ids"):
-        entry = TMPlanEntry.query.filter_by(plan_id=plan.id,
-                                            case_id=case_id).first()
-        if entry is None or entry.detached:
-            continue
-        db.session.add(TMExecution(
-            plan_id=plan.id, case_id=case_id, build_id=build.id,
-            platform_id=platform_id,
-            case_version_id=entry.pinned_version_id,
-            inventory_item_id=inventory_item.id if inventory_item else None,
-            status=TMResultStatus(status), origin=TMResultOrigin.MANUAL,
-            executor=current_user.username, notes=notes))
-        count += 1
+    override_approved, override_comment = _dependency_override_request(
+        project, plan, request.form)
+    count, blocked_count, blocked_details, override_cases = (
+        _record_bulk_executions(
+            project, plan, build, request.form.getlist("case_ids"),
+            platform_id, inventory_item, status, notes, override_approved))
     db.session.commit()
-    record_audit(current_user.username, "tm.execution.bulk",
-                 f"{plan.identifier}: {count}x {status}")
-    flash(f"Bulk result recorded for {count} cases.", "info")
+    _audit_bulk_result(plan, status, count, override_cases, override_comment)
+    _flash_bulk_result(count, blocked_count, blocked_details)
     return redirect(url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,
                             plan_id=plan.id, build=build.id,
                             platform=platform_id or ""))

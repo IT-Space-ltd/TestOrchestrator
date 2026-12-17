@@ -35,7 +35,8 @@ from .models import (TMCaseVersionKeyword, TMCustomField, TMCustomFieldProject,
                      TMCustomFieldValue, TMKeyword, TMMainStatus,
                      TMProjectStatus, TMReqCaseLink, TMRequirement,
                      TMRequirementKeyword, TMStep, TMSuite, TMTestCase,
-                     TMTestCaseVersion, new_id, tm_setting, utcnow)
+                     TMTestCaseRelation, TMTestCaseVersion, new_id,
+                     tm_setting, utcnow)
 from .versioning import sync_case_classification_from_version
 
 EXISTING_PREFIX = "existing:"
@@ -614,6 +615,69 @@ def _case_dependencies(case, source_project, target_project,
     return deps
 
 
+def _planned_case_relation_outcome(target_project, relation, both_selected,
+                                   left, right):
+    """Resolve the dry-run outcome for one endpoint-aware relation item."""
+    if not both_selected:
+        return "dropped", "one relation endpoint is outside the copy set"
+    copyable_outcomes = {"copied", "reused"}
+    if (left.get("outcome") not in copyable_outcomes
+            or right.get("outcome") not in copyable_outcomes):
+        return "dropped", "one relation endpoint was not copied or reused"
+    if left.get("outcome") == right.get("outcome") == "reused":
+        from .relation_svc import find_duplicate_relation
+        existing = find_duplicate_relation(
+            target_project.id, left.get("existing_target_id"),
+            right.get("existing_target_id"), relation.relation_type)
+        if existing is not None:
+            return "reused", "relation already exists in target"
+    return "copied", "both relation endpoints are in the copy set"
+
+
+def _case_relation_copy_items(source_project, target_project,
+                              ordered_case_ids, case_items):
+    """Plan REL-09 case-relation outcomes after endpoint outcomes are known.
+
+    A relation is recreated only when both endpoint cases are part of the
+    copy selection and both endpoints have a target representation (copied
+    or reused). Every partial/uncopyable relation is still a dry-run/report
+    item with outcome ``dropped`` rather than silently disappearing.
+    """
+    selected = set(ordered_case_ids)
+    if not selected:
+        return []
+    rows = TMTestCaseRelation.query.filter(
+        TMTestCaseRelation.project_id == source_project.id,
+        (TMTestCaseRelation.case_id.in_(selected)) |
+        (TMTestCaseRelation.related_case_id.in_(selected))).order_by(
+        TMTestCaseRelation.created_at, TMTestCaseRelation.id).all()
+    items = []
+    item_by_source = {item.get("source_id"): item for item in case_items}
+    for relation in rows:
+        source = relation.case
+        other = relation.related_case
+        source_identifier = (
+            f"{source.identifier if source else relation.case_id[:8]} "
+            f"{relation.relation_type.forward_label} "
+            f"{other.identifier if other else relation.related_case_id[:8]}")
+        both_selected = (relation.case_id in selected
+                         and relation.related_case_id in selected)
+        left = item_by_source.get(relation.case_id, {})
+        right = item_by_source.get(relation.related_case_id, {})
+        outcome, note = _planned_case_relation_outcome(
+            target_project, relation, both_selected, left, right)
+        items.append({
+            "type": "case_relation", "key": f"case_relation:{relation.id}",
+            "source": relation, "source_id": relation.id,
+            "source_identifier": source_identifier,
+            "relation_type": relation.relation_type.value,
+            "case_source_id": relation.case_id,
+            "related_case_source_id": relation.related_case_id,
+            "outcome": outcome, "note": note, "dependencies": [],
+        })
+    return items
+
+
 def _summarize_plan(plan) -> dict:
     counts: dict[str, dict[str, int]] = {}
 
@@ -623,7 +687,8 @@ def _summarize_plan(plan) -> dict:
         row[outcome] = row.get(outcome, 0) + 1
         row["total"] += 1
 
-    for item in plan["suite_items"] + plan["case_items"]:
+    for item in (plan["suite_items"] + plan["case_items"]
+                 + plan.get("relation_items", [])):
         if item.get("source_id") or item.get("wrapper"):
             add(item["type"], item["outcome"])
         for dep in item.get("dependencies", []):
@@ -662,7 +727,8 @@ class SpecCopyPlanner:
             "source_project": source_project, "target_project": target_project,
             "user": user, "options": self.options.as_dict(),
             "normalized_options": self.options,
-            "suite_items": [], "case_items": [], "errors": [], "counts": {},
+            "suite_items": [], "case_items": [], "relation_items": [],
+            "errors": [], "counts": {},
         }
         self.target_suite = self._target_suite()
         self.initial_parent_key = (
@@ -1015,6 +1081,9 @@ class SpecCopyPlanner:
 
         for cid in self.ordered_case_ids:
             self._plan_case_copy_item(cid)
+        self.plan["relation_items"] = _case_relation_copy_items(
+            self.source_project, self.target_project, self.ordered_case_ids,
+            self.plan["case_items"])
         self._validate_atomic_policy()
         self.plan["counts"] = _summarize_plan(self.plan)
         self.plan["object_count"] = selected_object_count
@@ -1523,6 +1592,55 @@ def _execute_case_item(item, ctx, case_map):
         "", "", "skipped", item["note"])
 
 
+def _case_relation_target_text(left, relation_type, right):
+    return f"{left.identifier} {relation_type.forward_label} {right.identifier}"
+
+
+def _recreate_case_relation(plan, relation, case_map):
+    """Create or reuse one target relation; return outcome/note/label/id."""
+    from .relation_svc import (RelationError, create_relation,
+                               find_duplicate_relation)
+    target_project = plan["target_project"]
+    left = case_map.get(relation.case_id)
+    right = case_map.get(relation.related_case_id)
+    if left is None or right is None:
+        return "dropped", "one relation endpoint has no target copy", "", ""
+    existing = find_duplicate_relation(
+        target_project.id, left.id, right.id, relation.relation_type)
+    if existing is not None:
+        return ("reused", "relation already exists in target",
+                _case_relation_target_text(left, existing.relation_type, right),
+                existing.id)
+    try:
+        created = create_relation(target_project, left, right,
+                                  relation.relation_type,
+                                  plan["user"].username)
+        db.session.flush()
+    except RelationError as exc:
+        return "dropped", exc.message, "", ""
+    return ("copied", "both relation endpoints are in the copy set",
+            _case_relation_target_text(left, created.relation_type, right),
+            created.id)
+
+
+def _execute_case_relation_items(plan, run, case_map):
+    """Recreate/report REL-09 relations after every endpoint case exists."""
+    for item in plan.get("relation_items") or []:
+        relation = db.session.get(
+            TMTestCaseRelation, item.get("source_id") or "")
+        outcome, note = item.get("outcome", "dropped"), item.get("note", "")
+        new_identifier, new_object_id = "", ""
+        if relation is None:
+            outcome, note = "dropped", "source relation no longer exists"
+        elif outcome in {"copied", "reused"}:
+            outcome, note, new_identifier, new_object_id = (
+                _recreate_case_relation(plan, relation, case_map))
+        _append_copy_item(
+            run, "case_relation", item.get("source_identifier", ""),
+            item.get("source_id", ""), new_identifier, new_object_id,
+            outcome, note)
+
+
 def _execute_spec_copy_items(plan, run, written_files):
     """Create/reuse the suite and case rows of a specification plan inside
     an already-open copy-run transaction. Returns source-object → target-object
@@ -1534,6 +1652,7 @@ def _execute_spec_copy_items(plan, run, written_files):
         _execute_suite_item(item, ctx, suite_map)
     for item in plan["case_items"]:
         _execute_case_item(item, ctx, case_map)
+    _execute_case_relation_items(plan, run, case_map)
     return {"suites": suite_map, "cases": case_map}
 
 

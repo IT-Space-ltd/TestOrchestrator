@@ -19,12 +19,14 @@ from ..extensions import db
 from ..models import record_audit
 from ..settings import get as get_setting
 from . import tm_bp
-from .models import (TMCaseKeyword, TMCaseVersionKeyword, TMCustomFieldValue,
+from .models import (TMCaseKeyword, TMCaseRelationType,
+                     TMCaseVersionKeyword, TMCustomFieldValue,
                      TMExecutionType, TMImportance, TMKeyword, TMMainStatus,
                      TMReqCaseLink, TMRequirement, TMReviewComment, TMStep,
                      TMSuite, TMTestCase, TMTestCaseVersion,
                      origin_reference_text)
 from .permissions import can, can_any_active_project
+from .relation_svc import delete_relations_for_case, relation_rows_for_case
 from .routes import _get_project_or_404
 from .version_compare import (compare_case_versions,
                               requested_version_numbers, requested_view_mode)
@@ -568,7 +570,9 @@ def suite_delete(project_id, suite_id):
         return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
     _retire_specification_attachment_files(project.id, suite_ids=ids,
                                            cases=cases)
+    relations_removed = 0
     for c in cases:
+        relations_removed += _delete_case_dependent_rows(c)
         for v in c.versions:
             db.session.delete(v)
         db.session.delete(c)
@@ -577,9 +581,11 @@ def suite_delete(project_id, suite_id):
         if row:
             db.session.delete(row)
     db.session.commit()
-    record_audit(current_user.username, "tm.suite.deleted",
-                 f"{project.code}: {suite.name} "
-                 f"({len(cases)} cases, {child_suites} child suites)")
+    audit_detail = (f"{project.code}: {suite.name} "
+                    f"({len(cases)} cases, {child_suites} child suites)")
+    if relations_removed:
+        audit_detail += f"; {relations_removed} relations removed"
+    record_audit(current_user.username, "tm.suite.deleted", audit_detail)
     flash("Suite deleted.", "info")
     return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
 
@@ -706,6 +712,15 @@ def case_detail(project_id, case_id):
                                    "delete_blocker": case_version_delete_blocker(row),
                                } for row in case.versions},
                            issue_links=issue_links,
+                           relation_rows=relation_rows_for_case(case),
+                           relation_candidates=TMTestCase.query.filter(
+                               TMTestCase.project_id == project.id,
+                               TMTestCase.id != case.id).order_by(
+                               TMTestCase.identifier).all(),
+                           relation_types=list(TMCaseRelationType),
+                           can_manage_relations=can(
+                               current_user, project, "relations.manage")
+                           and not project.is_readonly,
                            can_manage_issues=False,
                            current_return_to=request.path,
                            copy_available=can_any_active_project(
@@ -911,13 +926,16 @@ def case_delete(project_id, case_id):
         return redirect(url_for(TM_CASE_DETAIL_ENDPOINT, project_id=project.id,
                                 case_id=case.id))
     _retire_specification_attachment_files(project.id, cases=[case])
-    _delete_case_dependent_rows(case)
+    relations_removed = _delete_case_dependent_rows(case)
     for v in case.versions:
         db.session.delete(v)
     identifier = case.identifier
     db.session.delete(case)
     db.session.commit()
-    record_audit(current_user.username, "tm.case.deleted", identifier)
+    detail = identifier
+    if relations_removed:
+        detail += f"; {relations_removed} relations removed"
+    record_audit(current_user.username, "tm.case.deleted", detail)
     flash(f"Test case {identifier} deleted.", "info")
     return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
 
@@ -934,7 +952,7 @@ def _case_in_use(case) -> str:
     return ""
 
 
-def _delete_case_dependent_rows(case) -> None:
+def _delete_case_dependent_rows(case) -> int:
     """Remove rows whose lifecycle is owned by a hard-deleted case.
 
     Attachment metadata is deliberately not included: STO-09 tombstones it
@@ -943,6 +961,7 @@ def _delete_case_dependent_rows(case) -> None:
     for Link Bridge health/history because they have no hard object foreign
     key and are resolution-checked rather than database-cascaded.
     """
+    relations_removed = delete_relations_for_case(case)
     version_ids = [version.id for version in case.versions]
     if version_ids:
         TMCaseVersionKeyword.query.filter(
@@ -957,6 +976,7 @@ def _delete_case_dependent_rows(case) -> None:
     TMCustomFieldValue.query.filter_by(
         object_type="case", object_id=case.id).delete(
         synchronize_session=False)
+    return relations_removed
 
 
 def _bulk_selected_cases(project, case_ids):
@@ -1104,13 +1124,14 @@ def _apply_move_bulk(cases, target_suite):
 def _apply_delete_bulk(project, cases):
     _retire_specification_attachment_files(project.id, cases=cases)
     changed = 0
+    relations_removed = 0
     for case in cases:
-        _delete_case_dependent_rows(case)
+        relations_removed += _delete_case_dependent_rows(case)
         for version in case.versions:
             db.session.delete(version)
         db.session.delete(case)
         changed += 1
-    return changed
+    return changed, 0, [], relations_removed
 
 
 def _apply_spec_bulk_operation(project, cases, operation, form, keyword,
@@ -1128,11 +1149,14 @@ def _apply_spec_bulk_operation(project, cases, operation, form, keyword,
         result = _apply_delete_bulk(project, cases)
     else:
         result = 0
-    if isinstance(result, tuple) and len(result) == 3:
+    relation_count = 0
+    if isinstance(result, tuple) and len(result) == 4:
+        changed, copied, outcomes, relation_count = result
+    elif isinstance(result, tuple) and len(result) == 3:
         changed, copied, outcomes = result
     else:
         changed, copied = result if isinstance(result, tuple) else (result, 0)
-    return changed, copied, outcomes
+    return changed, copied, outcomes, relation_count
 
 
 def _record_bulk_transition_audits(transition_outcomes):
@@ -1200,7 +1224,7 @@ def spec_bulk(project_id):
             return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
 
     try:
-        changed, copied_versions, transition_outcomes = \
+        changed, copied_versions, transition_outcomes, relation_count = \
             _apply_spec_bulk_operation(
                 project, cases, operation, request.form, keyword, target_suite)
     except WorkflowError as exc:
@@ -1210,9 +1234,11 @@ def spec_bulk(project_id):
         return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
 
     db.session.commit()
-    record_audit(current_user.username, "tm.spec.bulk",
-                 _bulk_audit_detail(project, operation, cases, keyword,
-                                    copied_versions))
+    audit_detail = _bulk_audit_detail(
+        project, operation, cases, keyword, copied_versions)
+    if operation == "delete" and relation_count:
+        audit_detail += f"; {relation_count} relations removed"
+    record_audit(current_user.username, "tm.spec.bulk", audit_detail)
     _record_bulk_transition_audits(transition_outcomes)
     if operation == "delete":
         flash(f"Bulk operation applied: deleted {changed} test cases.", "info")

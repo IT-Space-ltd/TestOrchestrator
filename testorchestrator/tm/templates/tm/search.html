@@ -38,6 +38,11 @@
     </select></div>
   <div class="field"><label for="requirement">Requirement identifier</label>
     <input type="text" id="requirement" name="requirement" value="{{ crit.get('requirement', '') }}" maxlength="64"></div>
+  <div class="field"><label for="relation_type">Has relation of type</label>
+    <select id="relation_type" name="relation_type"><option value="">— any —</option>
+      {% for rel_type, label in [('related_to', 'related to'), ('depends_on', 'depends on / required by'), ('blocks', 'blocks / blocked by'), ('duplicate_of', 'duplicate of / has duplicate')] %}
+      <option value="{{ rel_type }}"{% if crit.get('relation_type') == rel_type %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></div>
   {% if case_fields %}
   <div class="field"><label for="cf_field">Custom field</label>
     <select id="cf_field" name="cf_field">

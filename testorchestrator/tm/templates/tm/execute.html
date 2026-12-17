@@ -115,6 +115,10 @@
     </select></div>
     {% endif %}
     <div class="field"><label for="bulk-notes">Note (mandatory)</label><input type="text" id="bulk-notes" name="notes" required></div>
+    {% if project.opt_enforce_dependencies and can_override_dependencies %}
+    <div class="field checkbox-field"><label><input type="checkbox" name="dependency_override" value="1"> override enforced dependency blocks</label></div>
+    <div class="field"><label for="bulk-dependency-override-comment">Override comment</label><input type="text" id="bulk-dependency-override-comment" name="dependency_override_comment" maxlength="512"></div>
+    {% endif %}
     <div class="form-actions"><button type="submit" class="button primary">Apply to ticked cases</button></div>
   </form>
 </section>
@@ -177,6 +181,17 @@
             {% if row.adoption.pinned_obsolete %}<span class="badge danger">pinned version obsolete</span>{% endif %}
           </dd>{% endif %}
           {% if project.opt_assignments %}<dt>Assignment</dt><dd>{% if row.assignment %}{{ row.assignee_user.username if row.assignee_user else 'assigned' }}{% else %}Unassigned{% endif %}</dd>{% endif %}
+          {% if row.dependencies %}<dt>Dependencies</dt><dd>
+            {% for dependency in row.dependencies %}
+            <div class="execution-dependency{% if not dependency.passed %} warning{% endif %}">
+              <span class="mono">{{ dependency.case.identifier if dependency.case else 'missing' }}</span>
+              {{ dependency.case.version_row().title if dependency.case and dependency.case.version_row() else '' }}
+              — <span class="badge{% if not dependency.passed %} warning{% endif %}">{{ dependency.result }}</span>
+              {% if dependency.case and dependency.case.status.value == 'obsolete' %}<span class="badge warning">obsolete</span>{% endif %}
+            </div>
+            {% endfor %}
+            {% if project.opt_enforce_dependencies and row.dependency_blockers %}<p class="muted">Dependencies are enforced: recording is blocked until every dependency is Passed in this build and platform, unless an authorized override comment is supplied.</p>{% endif %}
+          </dd>{% endif %}
         </dl>
         {% if project.opt_assignments and can_assign %}
         <div class="form-actions no-print">
@@ -247,6 +262,10 @@
           <div class="field"><label for="run-notes">Notes</label><textarea id="run-notes" name="notes" rows="3" data-autosave-notes data-autosave-key="tm-exec-notes-{{ project.id }}-{{ plan.id }}-{{ build.id }}-{{ platform_id or 'none' }}-{{ row.case.id }}"></textarea><span class="autosave-state" data-autosave-status aria-live="polite"></span></div>
           {% if row.effective and row.effective.executor == current_user.username %}
           <div class="field checkbox-field"><label><input type="checkbox" name="correct" value="1"> correct my latest result (within the grace window)</label></div>
+          {% endif %}
+          {% if project.opt_enforce_dependencies and row.dependency_blockers and can_override_dependencies %}
+          <div class="field checkbox-field"><label><input type="checkbox" name="dependency_override" value="1"> override enforced dependency block</label></div>
+          <div class="field"><label for="dependency-override-comment-{{ row.entry.id }}">Override comment (mandatory)</label><input type="text" id="dependency-override-comment-{{ row.entry.id }}" name="dependency_override_comment" maxlength="512"></div>
           {% endif %}
         </div>
         {% if cf_exec %}

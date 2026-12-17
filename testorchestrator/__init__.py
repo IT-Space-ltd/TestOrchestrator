@@ -248,6 +248,7 @@ def _register_blueprints(app):
     from .tm import import_routes as _tm_import  # noqa: F401
     from .tm import req_routes as _tm_req  # noqa: F401
     from .tm import review_routes as _tm_review  # noqa: F401
+    from .tm import rel_routes as _tm_relations  # noqa: F401
     from .tm import cf_routes as _tm_cf  # noqa: F401
     from .tm import inventory_routes as _tm_inventory  # noqa: F401
     from .tm import attachment_routes as _tm_attachments  # noqa: F401

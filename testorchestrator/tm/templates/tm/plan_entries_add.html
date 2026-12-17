@@ -35,7 +35,30 @@
     {% if args.get(key) %}<input type="hidden" name="{{ key }}" value="{{ args.get(key) }}">{% endif %}
   {% endfor %}
   <div class="field"><label for="urgency">Urgency for all added cases (optional)</label>
-    <input type="text" id="urgency" name="urgency" maxlength="16" class="input-compact"></div>
+    <input type="text" id="urgency" name="urgency" value="{{ args.get('urgency', '') }}" maxlength="16" class="input-compact"></div>
+  {% if dependency_offers %}
+  <input type="hidden" name="dependencies_confirmed" value="1">
+  {% for case_id in confirm_case_ids %}<input type="hidden" name="case_ids" value="{{ case_id }}">{% endfor %}
+  <section class="card">
+    <h2>Dependencies</h2>
+    <p>Some selected cases depend on cases that are not yet in this plan. Choose which dependencies to add; each dependency can be deselected individually.</p>
+    <table class="data-table">
+      <thead><tr><th>Add</th><th>Identifier</th><th>Title</th><th>Status</th><th>Needed by</th></tr></thead>
+      <tbody>
+      {% for row in dependency_offers %}
+        <tr>
+          <td><input type="checkbox" name="dependency_case_ids" value="{{ row.case.id }}" checked aria-label="add dependency {{ row.case.identifier }}">
+            <input type="hidden" name="offered_dependency_case_ids" value="{{ row.case.id }}"></td>
+          <td class="mono">{{ row.case.identifier }}</td>
+          <td>{{ row.version.title if row.version else '—' }}</td>
+          <td>{{ row.case.status.label }}</td>
+          <td>{{ row.required_by | join(', ') }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endif %}
   {% if suites %}
   <h2>Suites</h2>
   <p class="muted">Selecting a suite adds all its filtered cases, including nested suites.</p>
@@ -59,7 +82,7 @@
       {% endfor %}
     </tbody>
   </table>
-  <div class="form-actions"><button type="submit" class="button primary">Add selected to plan</button></div>
+  <div class="form-actions"><button type="submit" class="button primary">{% if dependency_offers %}Confirm addition{% else %}Add selected to plan{% endif %}</button></div>
   {% else %}
   <p class="muted">No matching cases available — everything matching the filter is already in the plan, or the specification is empty.</p>
   {% endif %}
