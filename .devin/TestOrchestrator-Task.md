@@ -67,6 +67,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T56 | UI: user access page — dual-module section mislabeled Arktos Drumlin, rename to Arktos Cryosphere | pending | 0 |  |
 | T57 | UI: audit trail details in plain English instead of raw route/event names | pending | 0 |  |
 | T58 | UI: issue tracker connection form redesign — broken floating layout, align to design-system form grid | pending | 0 |  |
+| T59 | UI: storage destinations form redesign + sweep of remaining Drumlin admin settings forms for the same broken layout | pending | 0 |  |
 
 ## Task details
 
@@ -861,3 +862,23 @@ with aligned labels, full-width JSON textarea with its template-help text
 beneath, and the create action in a proper form-actions row. Apply the
 same pass to the edit form of an existing connection, which shares the
 layout, and check the project-level mapping screen for the same disease.
+
+
+### T59 — UI: storage destinations form redesign + Drumlin admin form sweep
+
+The Arktos Drumlin storage destinations page has the same broken floating
+form layout as the issue tracker connection form (T58) and the new-plan
+form (T51): fields scattered across an accidental grid, detached columns,
+arbitrary wrapping. Redesign to the design-system form grid.
+
+Because T51/T58/T59 are the same disease in different places, this row
+additionally sweeps every remaining Drumlin administration settings form
+for the pattern — attachment settings, review workflow settings, project
+option defaults, copy settings, document settings, home page widget
+settings, custom field definitions, REST API settings — and aligns them
+all to the same form grid in one pass rather than fixing them one report
+at a time. The sweep list is explicit: enumerate every template under
+tm/templates rendering a settings/administration form, convert or
+document each one. If a shared form-grid macro emerges during this row,
+T51/T58 should reuse it (note the dependency in their rows when done
+first).
