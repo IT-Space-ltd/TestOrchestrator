@@ -15,6 +15,7 @@ from .models import (TMBuild, TMBuildState, TMCaseVersionKeyword, TMKeyword,
 from .permissions import (MATRIX, can, can_any_active_project,
                          can_in_plan, role_in_project)
 from .routes import _get_project_or_404
+from .template_svc import default_content
 from .version_adoption import (entry_adoption_state, newest_eligible_version,
                                outdated_count, plan_health_rows)
 from .workflow import can_add_case_to_plan
@@ -182,7 +183,10 @@ def plan_new(project_id):
     all_platforms = TMPlatform.query.filter_by(
         project_id=project.id, active=True).order_by(TMPlatform.name).all()
     return render_template("tm/plan_form.html", project=project, plan=None,
-                           all_platforms=all_platforms)
+                           all_platforms=all_platforms,
+                           template_defaults={
+                               "plan_description": default_content(
+                                   current_user, project, "plan_description")})
 
 
 def _get_plan_or_404(project, plan_id) -> TMPlan:
@@ -270,7 +274,10 @@ def plan_detail(project_id, plan_id):
         and not project.is_readonly and not plan.is_readonly,
         milestones_editable=_milestone_editable(project, plan),
         manager=role_in_project(current_user, project.id)
-        in ("admin", "test_manager"))
+        in ("admin", "test_manager"),
+        template_defaults={
+            "build_description": default_content(
+                current_user, project, "build_description")})
 
 
 def _milestone_editable(project, plan):
@@ -487,7 +494,7 @@ def plan_edit(project_id, plan_id):
     all_platforms = TMPlatform.query.filter_by(
         project_id=project.id).order_by(TMPlatform.name).all()
     return render_template("tm/plan_form.html", project=project, plan=plan,
-                           all_platforms=all_platforms)
+                           all_platforms=all_platforms, template_defaults={})
 
 
 def _platform_has_executions(platform_id, plan_id) -> bool:

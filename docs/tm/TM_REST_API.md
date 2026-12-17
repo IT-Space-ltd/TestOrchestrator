@@ -100,6 +100,7 @@ The API exposes versioned JSON representations of the core TM objects:
   administrator deletion;
 - reports: available report list and server-computed report JSON;
 - copy operations and copy-run history/cancellation;
+- scoped reusable text templates and placeholder resolution;
 - in-app object watching, watched-change feed state, automatic-watching
   preference and administrator watching retention settings.
 
@@ -187,6 +188,35 @@ confirm adoption.
 Report queries include inactive builds by default. Pass
 `exclude_inactive=1` to filter them out; when no build is selected,
 build-scoped reports use the most recently created active build.
+
+## Text templates
+
+`GET /templates` lists the templates visible to the token owner: global
+templates, project templates in currently visible projects and the owner's
+personal templates. Optional `scope` and `target_field` query parameters
+narrow the list. A `project_id` query parameter selects that project as the
+insertion context: project templates are limited to it while global and own
+personal templates remain available. Responses use the standard pagination
+shape.
+
+`POST /templates` creates a template with `name`, `target_field`, `content`,
+`scope`, `project_id` for project scope and optional `is_default`. Target
+fields are the nine documented case, step, requirement, plan, build and
+execution-note fields. Content is sanitised with the same rich-text source
+rules as the browser UI. Global templates are administrator-managed, project
+templates require the fixed project-template permission, and personal
+templates are owned by their creator. At most one default exists per target
+field within each global/project/personal ownership scope; setting a new
+default clears the previous one without merging or overwriting another scope.
+
+`GET /templates/{id}` reads one visible template; `PATCH` and `DELETE` mutate
+only templates the token owner may manage. Scope and ownership are immutable.
+Deleting or editing a template never rewrites text already inserted from it.
+`GET /templates/{id}/resolve?project_id=...` returns the insertion text with
+`{project_code}`, `{today}`, `{current_user}` and, when supplied for an
+existing object, `{identifier}` resolved; unknown placeholders remain
+unchanged. Template mutations are audited. Read-only tokens may list, read
+and resolve templates but cannot create, update or delete them.
 
 ## Watching changes
 
@@ -323,7 +353,9 @@ Request shape:
 Copy options are the engine options documented in the generated OpenAPI and
 copy UI, including target containers, origin retention, version/status mode,
 attachment and keyword handling, custom-field enablement, already-copied and
-name-conflict policy, invalid-object policy and plan-copy content options.
+name-conflict policy, invalid-object policy, optional project-template copying
+(`copy_templates`) and plan-copy content options. Copied project templates reuse
+same-named target templates and never overwrite an existing target default.
 
 A dry run never changes source or target data. It returns the calculated
 copy tree, per-object `copied`/`reused`/`skipped`/`dropped` outcomes,

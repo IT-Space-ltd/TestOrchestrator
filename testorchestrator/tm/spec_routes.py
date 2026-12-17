@@ -28,6 +28,7 @@ from .models import (TMCaseKeyword, TMCaseRelationType,
 from .permissions import can, can_any_active_project
 from .relation_svc import delete_relations_for_case, relation_rows_for_case
 from .routes import _get_project_or_404
+from .template_svc import default_contents
 from .version_compare import (compare_case_versions,
                               requested_version_numbers, requested_view_mode)
 from .versioning import (case_content_signature,
@@ -630,10 +631,15 @@ def case_new(project_id):
             flash(e, "error")
     suites = TMSuite.query.filter_by(project_id=project.id).order_by(
         TMSuite.name).all()
+    template_defaults = default_contents(
+        current_user, project,
+        ("case_summary", "case_preconditions", "case_postconditions",
+         "step_action", "step_expected"))
     return render_template("tm/case_form.html", project=project, case=None,
                            suites=suites, statuses=list(TMMainStatus),
                            types=list(TMExecutionType),
-                           importances=list(TMImportance), steps=[])
+                           importances=list(TMImportance), steps=[],
+                           template_defaults=template_defaults)
 
 
 def _requested_keyword_version(case):
@@ -870,6 +876,7 @@ def case_edit(project_id, case_id):
                            statuses=list(TMMainStatus),
                            types=list(TMExecutionType),
                            importances=list(TMImportance), steps=steps,
+                           template_defaults={},
                            content_locked=case_version_locked(version),
                            content_copy_required=content_copy_required(
                                case, version, bool(get_setting(

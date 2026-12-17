@@ -263,6 +263,145 @@
     syncSsh();
   }
 
+  // --- Test Management text-template insertion (TPL-03/04) ---
+  // Controls are generated only for server-rendered textareas carrying a
+  // project and target-field marker. Template content itself is resolved and
+  // sanitised by the server at insertion time; the client only performs the
+  // cursor-position edit and notifies the ordinary input listeners.
+  function templateInsertControl(area) {
+    var projectId = area.getAttribute("data-template-project");
+    var targetField = area.getAttribute("data-template-target");
+    if (!projectId || !targetField) { return null; }
+    var identifier = area.getAttribute("data-template-identifier") || "";
+    var wrap = document.createElement("span");
+    wrap.className = "template-insert-control";
+    var toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "button secondary sm";
+    toggle.textContent = "Insert template";
+    toggle.setAttribute("aria-expanded", "false");
+    var panel = document.createElement("span");
+    panel.className = "template-insert-panel";
+    panel.hidden = true;
+    var select = document.createElement("select");
+    select.setAttribute("aria-label", "Text template");
+    var atCursor = document.createElement("button");
+    atCursor.type = "button";
+    atCursor.className = "button secondary sm";
+    atCursor.textContent = "At cursor";
+    var replaceAll = document.createElement("button");
+    replaceAll.type = "button";
+    replaceAll.className = "button secondary sm";
+    replaceAll.textContent = "Replace";
+    var status = document.createElement("span");
+    status.className = "muted template-insert-status";
+    status.setAttribute("aria-live", "polite");
+    panel.appendChild(select);
+    panel.appendChild(atCursor);
+    panel.appendChild(replaceAll);
+    panel.appendChild(status);
+    wrap.appendChild(toggle);
+    wrap.appendChild(panel);
+
+    var loaded = false;
+    function setStatus(text) { status.textContent = text; }
+    function loadOptions() {
+      if (loaded) { return; }
+      loaded = true;
+      select.disabled = true;
+      atCursor.disabled = true;
+      replaceAll.disabled = true;
+      setStatus("Loading…");
+      fetch("/tm/projects/" + encodeURIComponent(projectId) +
+            "/template-options/" + encodeURIComponent(targetField), {
+        credentials: "same-origin"
+      }).then(function (response) {
+        if (!response.ok) { throw new Error("template list failed"); }
+        return response.json();
+      }).then(function (payload) {
+        select.textContent = "";
+        var placeholder = document.createElement("option");
+        placeholder.value = "";
+        placeholder.textContent = "Choose a template…";
+        select.appendChild(placeholder);
+        (payload.items || []).forEach(function (row) {
+          var option = document.createElement("option");
+          option.value = row.id;
+          option.textContent = row.name +
+            (row.is_default ? " (default)" : "") +
+            " — " + row.scope;
+          select.appendChild(option);
+        });
+        select.disabled = false;
+        atCursor.disabled = false;
+        replaceAll.disabled = false;
+        setStatus((payload.items || []).length ? "" : "No templates for this field.");
+      }).catch(function () {
+        setStatus("Templates could not be loaded.");
+      });
+    }
+    toggle.addEventListener("click", function () {
+      panel.hidden = !panel.hidden;
+      toggle.setAttribute("aria-expanded", panel.hidden ? "false" : "true");
+      if (!panel.hidden) {
+        loadOptions();
+        select.focus();
+      }
+    });
+
+    function insertText(text) {
+      var start = typeof area.selectionStart === "number" ?
+        area.selectionStart : area.value.length;
+      var end = typeof area.selectionEnd === "number" ?
+        area.selectionEnd : start;
+      area.value = area.value.slice(0, start) + text + area.value.slice(end);
+      var caret = start + text.length;
+      area.focus();
+      if (area.setSelectionRange) { area.setSelectionRange(caret, caret); }
+    }
+    function useTemplate(mode) {
+      var templateId = select.value;
+      if (!templateId) {
+        setStatus("Choose a template first.");
+        return;
+      }
+      if (mode === "replace" && area.value.trim() &&
+          !window.confirm("Replace the entire field content with the selected template?")) {
+        return;
+      }
+      atCursor.disabled = true;
+      replaceAll.disabled = true;
+      var params = new URLSearchParams();
+      params.set("target_field", targetField);
+      if (identifier) { params.set("identifier", identifier); }
+      fetch("/tm/projects/" + encodeURIComponent(projectId) +
+            "/templates/" + encodeURIComponent(templateId) +
+            "/insert-text?" + params.toString(), {
+        credentials: "same-origin"
+      }).then(function (response) {
+        if (!response.ok) { throw new Error("template resolution failed"); }
+        return response.json();
+      }).then(function (payload) {
+        if (mode === "replace") {
+          area.value = payload.content || "";
+          area.focus();
+        } else {
+          insertText(payload.content || "");
+        }
+        area.dispatchEvent(new Event("input", {bubbles: true}));
+        setStatus("Inserted " + (payload.name || "template") + ".");
+      }).catch(function () {
+        setStatus("Template could not be inserted.");
+      }).finally(function () {
+        atCursor.disabled = false;
+        replaceAll.disabled = false;
+      });
+    }
+    atCursor.addEventListener("click", function () { useTemplate("cursor"); });
+    replaceAll.addEventListener("click", function () { useTemplate("replace"); });
+    return wrap;
+  }
+
   // --- Test Management Markdown live preview (delta D15) ---
   // The preview HTML is produced by the server-side renderer, not by a
   // second client-side Markdown implementation. This keeps sanitisation in
@@ -281,7 +420,14 @@
     body.setAttribute("aria-live", "polite");
     wrap.appendChild(label);
     wrap.appendChild(body);
-    area.insertAdjacentElement("afterend", wrap);
+    var templateControl = templateInsertControl(area);
+    if (templateControl) {
+      area.dataset.templateControlAttached = "1";
+      area.insertAdjacentElement("afterend", templateControl);
+      templateControl.insertAdjacentElement("afterend", wrap);
+    } else {
+      area.insertAdjacentElement("afterend", wrap);
+    }
 
     var timer = null;
     var sequence = 0;
@@ -329,6 +475,17 @@
     }
     area.addEventListener("input", schedule);
     update();
+  });
+
+  // Template insertion is independent of Markdown preview: plain-text target
+  // fields (notably execution notes) receive the same control without gaining
+  // a preview or changing how existing content is rendered.
+  document.querySelectorAll("textarea[data-template-target]").forEach(function (area) {
+    if (area.dataset.templateControlAttached === "1") { return; }
+    var control = templateInsertControl(area);
+    if (!control) { return; }
+    area.dataset.templateControlAttached = "1";
+    area.insertAdjacentElement("afterend", control);
   });
 
   // --- account page: detected time zone suggestion ---
@@ -454,12 +611,10 @@
         try { window.localStorage.setItem(key, value); return true; }
         catch (e) { return false; }
       }
-      if (!area.value) {
-        var draft = storageGet();
-        if (draft) {
-          area.value = draft;
-          if (statusNode) { statusNode.textContent = "Notes draft restored."; }
-        }
+      var draft = storageGet();
+      if (draft) {
+        area.value = draft;
+        if (statusNode) { statusNode.textContent = "Notes draft restored."; }
       }
       area.addEventListener("input", function () {
         if (storageSet(area.value) && statusNode) {

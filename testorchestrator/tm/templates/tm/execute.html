@@ -259,7 +259,7 @@
           </select></div>
           {% endif %}
           <div class="field"><label for="run-duration">Duration (seconds, optional)</label><input type="number" id="run-duration" name="duration" min="0"></div>
-          <div class="field"><label for="run-notes">Notes</label><textarea id="run-notes" name="notes" rows="3" data-autosave-notes data-autosave-key="tm-exec-notes-{{ project.id }}-{{ plan.id }}-{{ build.id }}-{{ platform_id or 'none' }}-{{ row.case.id }}"></textarea><span class="autosave-state" data-autosave-status aria-live="polite"></span></div>
+          <div class="field"><label for="run-notes">Notes</label><textarea id="run-notes" name="notes" rows="3" data-autosave-notes data-autosave-key="tm-exec-notes-{{ project.id }}-{{ plan.id }}-{{ build.id }}-{{ platform_id or 'none' }}-{{ row.case.id }}" data-template-project="{{ project.id }}" data-template-target="execution_notes">{{ template_defaults.execution_notes }}</textarea><span class="autosave-state" data-autosave-status aria-live="polite"></span></div>
           {% if row.effective and row.effective.executor == current_user.username %}
           <div class="field checkbox-field"><label><input type="checkbox" name="correct" value="1"> correct my latest result (within the grace window)</label></div>
           {% endif %}

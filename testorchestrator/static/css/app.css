@@ -2106,6 +2106,24 @@ h2[data-depth="10"] { margin-left: 10rem; }
 .markdown-preview-body { padding: 0.5rem; min-height: 2rem; }
 td .markdown-live-preview { min-width: 14rem; }
 
+.template-insert-control {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2, 0.5rem);
+  align-items: center;
+  margin-top: 0.35rem;
+  font-size: var(--fs-sm, 0.875rem);
+}
+.template-insert-panel {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2, 0.5rem);
+  align-items: center;
+}
+.template-insert-panel[hidden] { display: none; }
+.template-insert-control select { max-width: 22rem; }
+td .template-insert-control { min-width: 14rem; }
+
 /* Arktos Drumlin components (delta D20/UIX-03): token-based primitives
    introduced by the template-conformance correction pass. */
 .mono {

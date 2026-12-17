@@ -250,6 +250,7 @@ def _register_blueprints(app):
     from .tm import review_routes as _tm_review  # noqa: F401
     from .tm import rel_routes as _tm_relations  # noqa: F401
     from .tm import watch_routes as _tm_watch  # noqa: F401
+    from .tm import template_routes as _tm_templates  # noqa: F401
     from .tm import cf_routes as _tm_cf  # noqa: F401
     from .tm import inventory_routes as _tm_inventory  # noqa: F401
     from .tm import attachment_routes as _tm_attachments  # noqa: F401

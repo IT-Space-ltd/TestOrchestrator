@@ -437,6 +437,7 @@ def project_settings(project_id):
         can_delete=can(current_user, project, "project.delete"),
         can_manage_custom_fields=can(current_user, project, "spec.edit"),
         can_manage_inventory=can(current_user, project, "inventory.manage"),
+        can_manage_templates=can(current_user, project, "templates.project"),
         can_manage_links=can(current_user, project, "links.manage"),
         can_view_copy_history=can(current_user, project, "copy.history"),
         link_panel=project_panel_tm(current_user, project))

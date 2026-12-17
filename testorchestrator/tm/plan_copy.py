@@ -16,6 +16,7 @@ from ..models import User
 from .assign_models import TMAssignment
 from .copy_engine import (CopyValidationError, _append_copy_item,
                           _attachment_dependencies,
+                          include_project_templates_in_plan,
                           _copy_max_objects, _custom_field_dependencies,
                           _execute_atomic_copy, _execute_spec_copy_items,
                           _existing_copy, _process_dependencies,
@@ -91,7 +92,7 @@ def default_plan_options(target_project_id="", target_suite_id="") -> dict:
         "keyword_missing": "create", "enable_custom_fields": "0",
         "already_copied": "reuse", "name_conflict": "suffix",
         "invalid_policy": "atomic", "match_links_by_title": "0",
-        "copy_automation_links": "0",
+        "copy_automation_links": "0", "copy_templates": "0",
         "copy_execution_order": "1", "copy_urgency": "1",
         "copy_assignments": "0", "copy_builds": "0",
         "copy_platforms": "1", "platform_missing": "create",
@@ -483,7 +484,8 @@ class PlanCopyPlanner:
             spec_raw,
             preserve_case_hierarchy=(
                 self.option_data["case_placement"] == "recreate"),
-            pinned_versions=self.pinned_versions)
+            pinned_versions=self.pinned_versions,
+            include_project_templates=False)
 
     def _reused_entry_version(self, item, case_item):
         reused_case = db.session.get(
@@ -655,7 +657,7 @@ def build_plan_copy_plan(user, source_project, target_project, source_plan,
     """Build the mandatory dry-run plan-copy preview (CPY-20/21/80..87)."""
     planner = PlanCopyPlanner(
         user, source_project, target_project, source_plan, raw_options)
-    return planner.build()
+    return include_project_templates_in_plan(planner.build())
 
 def _execute_platforms(plan, run, new_plan):
     target_project = plan["target_project"]

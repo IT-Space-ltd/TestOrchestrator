@@ -25,6 +25,7 @@ from .plan_routes import _get_plan_or_404, plan_progress  # noqa: F401
 from .relation_svc import (dependency_blocker_text, dependency_execution_rows,
                            unpassed_dependencies)
 from .routes import _get_project_or_404
+from .template_svc import default_content
 from .version_adoption import (entry_adoption_state,
                                entry_result_needs_retest)
 
@@ -699,6 +700,9 @@ def execute_view(project_id, plan_id):
         can_override_dependencies=can_in_plan(
             current_user, project, plan, "dependencies.override")
         and not project.is_readonly and not plan.is_readonly,
+        template_defaults={
+            "execution_notes": default_content(
+                current_user, project, "execution_notes")},
         args=request.args,
         **data)
 

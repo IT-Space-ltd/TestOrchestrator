@@ -41,6 +41,7 @@
         <li><a class="{% if request.endpoint == 'tm.search' %}active{% endif %}" href="{{ url_for('tm.search') }}"{% if request.endpoint == 'tm.search' %} aria-current="page"{% endif %}>Search</a></li>
         <li><a class="{% if request.endpoint == 'tm.my_executions' %}active{% endif %}" href="{{ url_for('tm.my_executions') }}"{% if request.endpoint == 'tm.my_executions' %} aria-current="page"{% endif %}>My executions</a></li>
         <li><a class="{% if request.endpoint == 'tm.watched_changes' %}active{% endif %}" href="{{ url_for('tm.watched_changes') }}"{% if request.endpoint == 'tm.watched_changes' %} aria-current="page"{% endif %}>Watched changes{% if tm_watch_unread_count is defined and tm_watch_unread_count %} <span class="badge warning">{{ tm_watch_unread_count }}</span>{% endif %}</a></li>
+        <li><a class="{% if request.endpoint == 'tm.personal_text_templates' %}active{% endif %}" href="{{ url_for('tm.personal_text_templates') }}"{% if request.endpoint == 'tm.personal_text_templates' %} aria-current="page"{% endif %}>My templates</a></li>
         {% if tm_project_nav is defined and tm_project_nav %}
         <li>
           <details class="nav-sub nav-current-project" open>
@@ -83,6 +84,7 @@
                     <li><a href="{{ url_for('portal.reconciliation') }}">Reconciliation</a></li>
                     <li><a href="{{ url_for('system.backup_page') }}">Backup &amp; restore</a></li>
                     <li><a href="{{ url_for('system.modules_page') }}">Modules</a></li>
+                    {% if module_states.tm %}<li><a href="{{ url_for('tm.global_text_templates') }}">Text templates</a></li>{% endif %}
                   </ul>
                 </details>
               </li>

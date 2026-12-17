@@ -30,6 +30,9 @@ from .copy_progress import clear_copy_progress, write_copy_progress
 from .link_models import (LINK_ACTIVE, LINK_DETACHED, TMLinkEvent,
                           TMObjectLink, TMProjectLink)
 from .permissions import can
+from .template_models import TMTextTemplate
+from .template_svc import (TEMPLATE_COPY_DEFAULT_CONFLICT_NOTE,
+                           copy_project_template)
 from .keyword_svc import keyword_ids_of_version
 from .models import (TMCaseVersionKeyword, TMCustomField, TMCustomFieldProject,
                      TMCustomFieldValue, TMKeyword, TMMainStatus,
@@ -80,6 +83,7 @@ class NormalizedCopyOptions:
     invalid_policy: str
     match_links_by_title: bool
     copy_automation_links: bool
+    copy_templates: bool
 
     def as_dict(self) -> dict:
         return {
@@ -105,6 +109,7 @@ class NormalizedCopyOptions:
             "invalid_policy": self.invalid_policy,
             "match_links_by_title": self.match_links_by_title,
             "copy_automation_links": self.copy_automation_links,
+            "copy_templates": self.copy_templates,
         }
 
 
@@ -175,6 +180,7 @@ def normalize_options(raw: dict | None, same_project: bool) -> NormalizedCopyOpt
             "invalid_policy", "atomic", ("atomic", "skip_invalid")),
         match_links_by_title=truth("match_links_by_title", False),
         copy_automation_links=truth("copy_automation_links", False),
+        copy_templates=truth("copy_templates", False),
     )
 
 
@@ -1090,17 +1096,100 @@ class SpecCopyPlanner:
         return self.plan
 
 
+def _increment_plan_count(plan, object_type, outcome):
+    counts = plan.setdefault("counts", {})
+    bucket = counts.setdefault(object_type, {
+        "copied": 0, "reused": 0, "skipped": 0, "dropped": 0, "total": 0})
+    bucket[outcome] = bucket.get(outcome, 0) + 1
+    bucket["total"] = bucket.get("total", 0) + 1
+
+
+def _template_copy_plan_state(row, target_project):
+    existing = TMTextTemplate.query.filter_by(
+        scope="project", project_id=target_project.id,
+        target_field=row.target_field, name=row.name).first()
+    if existing is not None:
+        return existing, "reused", "template already exists in target project"
+
+    note = "project template copied"
+    target_default = None
+    if row.is_default:
+        target_default = TMTextTemplate.query.filter_by(
+            scope="project", project_id=target_project.id,
+            target_field=row.target_field, is_default=True).first()
+    if target_default is not None:
+        note = TEMPLATE_COPY_DEFAULT_CONFLICT_NOTE
+    return None, "copied", note
+
+
+def include_project_templates_in_plan(plan) -> dict:
+    """Plan the optional TPL-06 project-template asset copy.
+
+    Templates are project-level support data rather than selected content, so
+    they do not count towards the copy object's selection-size limit. Reuse is
+    keyed by the same target-field/name uniqueness rule used by template
+    administration and never overwrites a target project's existing template.
+    """
+    plan["template_items"] = []
+    options = plan.get("normalized_options")
+    enabled = bool(getattr(options, "copy_templates", False)) if options \
+        is not None else bool((plan.get("options") or {}).get("copy_templates"))
+    if not enabled:
+        return plan
+    source_project = plan["source_project"]
+    target_project = plan["target_project"]
+    rows = TMTextTemplate.query.filter_by(
+        scope="project", project_id=source_project.id).order_by(
+        TMTextTemplate.target_field, TMTextTemplate.name).all()
+    for row in rows:
+        existing, outcome, note = _template_copy_plan_state(
+            row, target_project)
+        item = {
+            "type": "text_template", "source_id": row.id,
+            "source_identifier": row.name,
+            "target_field": row.target_field,
+            "existing_target_id": existing.id if existing else "",
+            "outcome": outcome, "note": note,
+        }
+        plan["template_items"].append(item)
+        _increment_plan_count(plan, "text_template", outcome)
+    return plan
+
+
+def _execute_project_template_items(plan, run):
+    target_project = plan["target_project"]
+    user = plan["user"]
+    for item in plan.get("template_items") or []:
+        outcome, note = item.get("outcome", "dropped"), item.get("note", "")
+        new_identifier, new_object_id = "", ""
+        source = db.session.get(TMTextTemplate, item.get("source_id") or "")
+        if source is None:
+            outcome, note = "dropped", "source template no longer exists"
+        elif outcome in {"copied", "reused"}:
+            copied, outcome, note = copy_project_template(
+                source, target_project, user.username)
+            new_identifier, new_object_id = copied.name, copied.id
+        _append_copy_item(
+            run, "text_template", item.get("source_identifier", ""),
+            item.get("source_id", ""), new_identifier, new_object_id,
+            outcome, note)
+
+
 def build_spec_copy_plan(user, source_project, target_project,
                          suite_ids: Iterable[str], case_ids: Iterable[str],
                          raw_options: dict | None,
                          preserve_case_hierarchy: bool = False,
-                         pinned_versions: dict | None = None) -> dict:
+                         pinned_versions: dict | None = None,
+                         include_project_templates: bool = True) -> dict:
     """Build the mandatory dry-run plan without changing any source/target
     object. The same plan object shape is consumed by execution."""
     planner = SpecCopyPlanner(
         user, source_project, target_project, suite_ids, case_ids,
         raw_options, pinned_versions)
-    return planner.build(preserve_case_hierarchy)
+    plan = planner.build(preserve_case_hierarchy)
+    if include_project_templates:
+        include_project_templates_in_plan(plan)
+    return plan
 
 
 def _append_copy_item(run, object_type, source_identifier, source_object_id,
@@ -1715,9 +1804,10 @@ def _copy_run_for_execution(plan, content_mode, existing_run, now):
     return run
 
 
-def _complete_atomic_copy_run(run, worker, written_files, cancel_checker):
+def _complete_atomic_copy_run(plan, run, worker, written_files, cancel_checker):
     db.session.flush()
     worker(run, written_files)
+    _execute_project_template_items(plan, run)
     if cancel_checker is not None and cancel_checker():
         raise CopyCancelled("copy cancellation requested")
     _store_run_counts(run)
@@ -1839,7 +1929,7 @@ def _execute_atomic_copy(plan, content_mode: str, worker,
     db.session.add(run)
     written_files: list[str] = []
     try:
-        _complete_atomic_copy_run(run, worker, written_files, cancel_checker)
+        _complete_atomic_copy_run(plan, run, worker, written_files, cancel_checker)
     except CopyCancelled as exc:
         return _handle_copy_cancelled(
             exc, run, plan, existing_run, written_files)

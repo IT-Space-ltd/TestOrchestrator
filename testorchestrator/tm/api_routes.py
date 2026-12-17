@@ -73,6 +73,12 @@ from .watch_svc import (WatchError, feed_entry_json,
                         feed_query, mark_all_read, mark_entry_read,
                         unread_count, unwatch_row, visible_project_ids, watch_json,
                         watch_object, watch_retention_days)
+from .template_models import TEMPLATE_TARGET_FIELDS, TMTextTemplate
+from .template_svc import (TEMPLATE_NOT_FOUND_MESSAGE, TemplateError,
+                           can_manage_template, can_use_template,
+                           create_template, resolve_placeholders,
+                           template_json, update_template, validate_scope,
+                           validate_target_field)
 from .versioning import (allocate_next_requirement_version,
                          case_content_signature, case_version_delete_blocker,
                          case_version_locked, copy_case_version,
@@ -108,6 +114,7 @@ ERROR_RESPONSE_REF = "#/components/responses/Error"
 PLAN_READ_ONLY_MESSAGE = "completed and archived plans are read-only"
 JSON_MEDIA_TYPE = "application/json"
 EXECUTION_SCHEMA_REF = "#/components/schemas/Execution"
+TEMPLATES_PATH = "/templates"
 
 tm_api_bp = Blueprint("tm_api", __name__, url_prefix=API_V1_PREFIX)
 
@@ -3055,7 +3062,8 @@ def _copy_item_json(item):
                 "parent_key", "outcome", "note", "existing_target_id",
                 "existing_target_identifier", "name", "title", "wrapper",
                 "pinned_version_number", "description", "order",
-                "relation_type", "case_source_id", "related_case_source_id"):
+                "relation_type", "case_source_id", "related_case_source_id",
+                "target_field"):
         if key in item:
             out[key] = json_safe(item[key])
     out["dependencies"] = [_copy_dependency_json(dep)
@@ -3096,7 +3104,7 @@ def _copy_plan_item_lists(plan, out) -> None:
                  "group_items", "requirement_items", "relation_items",
                  "coverage_items", "platform_items", "milestone_items",
                  "build_items", "entry_items", "assignment_items",
-                 "obsolete_items")
+                 "obsolete_items", "template_items")
     for key in item_keys:
         if key in plan:
             out[key] = [_copy_item_json(item) if isinstance(item, dict)
@@ -3168,6 +3176,188 @@ def _execute_api_copy(kind, plan):
     if kind == "requirements":
         return execute_requirement_copy(plan)
     return execute_plan_copy(plan)
+
+
+# ---------- text templates (TPL-01..06) ----------
+
+
+def _template_error(exc: TemplateError):
+    kind = "validation"
+    if exc.status_code == 404:
+        kind = "not_found"
+    elif exc.status_code == 403:
+        kind = "permission"
+    elif exc.status_code == 409:
+        kind = "conflict"
+    return APIError(exc.status_code, kind, exc.message)
+
+
+def _api_template_detail(row):
+    owner = row.scope
+    if row.scope == "project" and row.project is not None:
+        owner = f"project {row.project.code}"
+    return (f"{owner}: {row.name} [{row.target_field}]"
+            f"{' default' if row.is_default else ''}")
+
+
+def _template_visible_or_404(template_id):
+    row = db.session.get(TMTextTemplate, template_id or "")
+    if row is None or not can_use_template(current_api_user(), row):
+        raise APIError(404, "not_found", TEMPLATE_NOT_FOUND_MESSAGE)
+    return row
+
+
+def _template_manage_or_error(row):
+    if not can_manage_template(current_api_user(), row):
+        raise APIError(403, "permission",
+                       "the token owner cannot manage this template")
+
+
+def _template_matches_filters(row, scope, target_field, context_project):
+    if scope and row.scope != scope:
+        return False
+    if target_field and row.target_field != target_field:
+        return False
+    if context_project is None or row.scope != "project":
+        return True
+    return row.project_id == context_project.id
+
+
+@tm_api_bp.get(TEMPLATES_PATH)
+@tm_api_required
+def api_templates_list():
+    """List global, visible project and own personal text templates."""
+    scope = (request.args.get("scope") or "").strip()
+    target_field = (request.args.get("target_field") or "").strip()
+    project_id = (request.args.get("project_id") or "").strip()
+    try:
+        if scope:
+            scope = validate_scope(scope)
+        if target_field:
+            target_field = validate_target_field(target_field)
+    except TemplateError as exc:
+        raise _template_error(exc)
+    context_project = project_or_404(project_id) if project_id else None
+    candidates = TMTextTemplate.query.order_by(
+        TMTextTemplate.scope, TMTextTemplate.target_field,
+        TMTextTemplate.name, TMTextTemplate.id).all()
+    user = current_api_user()
+    rows = [row for row in candidates
+            if _template_matches_filters(
+                row, scope, target_field, context_project)
+            and can_use_template(user, row)]
+    page, per_page = pagination_args()
+    total = len(rows)
+    start = (page - 1) * per_page
+    return jsonify(items=[template_json(row)
+                          for row in rows[start:start + per_page]],
+                   pagination={"page": page, "per_page": per_page,
+                               "total": total,
+                               "pages": (total + per_page - 1) // per_page
+                               if total else 0})
+
+
+@tm_api_bp.post(TEMPLATES_PATH)
+@tm_api_required
+def api_template_create():
+    """Create a global, project or personal text template."""
+    data = json_body()
+    try:
+        scope = validate_scope(_text(data, "scope"))
+    except TemplateError as exc:
+        raise _template_error(exc)
+    project = None
+    if scope == "project":
+        project_id = _text(data, "project_id")
+        if not project_id:
+            raise APIError(400, "validation",
+                           "project_id is required for project templates")
+        project = project_or_404(project_id)
+    elif _text(data, "project_id"):
+        raise APIError(400, "validation",
+                       "project_id is only valid for project templates")
+    try:
+        row = create_template(
+            current_api_user(), scope, project,
+            _text(data, "name", maximum=128),
+            _text(data, "target_field"),
+            _text(data, "content"),
+            _bool(data, "is_default", False))
+        db.session.commit()
+    except TemplateError as exc:
+        db.session.rollback()
+        raise _template_error(exc)
+    record_audit(current_api_user().username, "tm.api.template.created",
+                 _api_template_detail(row))
+    return jsonify(template_json(row)), 201
+
+
+@tm_api_bp.get("/templates/<template_id>")
+@tm_api_required
+def api_template_detail(template_id):
+    """Return one visible text template."""
+    return jsonify(template_json(_template_visible_or_404(template_id)))
+
+
+@tm_api_bp.patch("/templates/<template_id>")
+@tm_api_required
+def api_template_update(template_id):
+    """Update mutable fields of one manageable text template."""
+    row = _template_visible_or_404(template_id)
+    _template_manage_or_error(row)
+    data = json_body()
+    values = {}
+    if "scope" in data:
+        values["scope"] = _text(data, "scope")
+    if "name" in data:
+        values["name"] = _text(data, "name", maximum=128)
+    if "target_field" in data:
+        values["target_field"] = _text(data, "target_field")
+    if "content" in data:
+        values["content"] = _text(data, "content")
+    if "is_default" in data:
+        values["is_default"] = _bool(data, "is_default")
+    before = _api_template_detail(row)
+    try:
+        update_template(current_api_user(), row, values)
+        db.session.commit()
+    except TemplateError as exc:
+        db.session.rollback()
+        raise _template_error(exc)
+    record_audit(current_api_user().username, "tm.api.template.updated",
+                 f"{before} -> {_api_template_detail(row)}")
+    return jsonify(template_json(row))
+
+
+@tm_api_bp.delete("/templates/<template_id>")
+@tm_api_required
+def api_template_delete(template_id):
+    """Delete one manageable template without altering inserted content."""
+    row = _template_visible_or_404(template_id)
+    _template_manage_or_error(row)
+    detail = _api_template_detail(row)
+    db.session.delete(row)
+    db.session.commit()
+    record_audit(current_api_user().username, "tm.api.template.deleted", detail)
+    return jsonify(deleted=True, id=template_id)
+
+
+@tm_api_bp.get("/templates/<template_id>/resolve")
+@tm_api_required
+def api_template_resolve(template_id):
+    """Resolve one template's documented placeholders for insertion."""
+    row = _template_visible_or_404(template_id)
+    project_id = (request.args.get("project_id") or "").strip()
+    if not project_id:
+        raise APIError(400, "validation", "project_id is required")
+    project = project_or_404(project_id)
+    if row.scope == "project" and row.project_id != project.id:
+        raise APIError(404, "not_found", TEMPLATE_NOT_FOUND_MESSAGE)
+    identifier = (request.args.get("identifier") or "").strip()[:64]
+    return jsonify(
+        template_id=row.id, target_field=row.target_field,
+        content=resolve_placeholders(
+            row.content, project, current_api_user(), identifier))
 
 
 # ---------- watching (MON-01..06) ----------
@@ -3575,7 +3765,9 @@ def openapi_document():
                 "content edits create audited copy versions, and eligible "
                 "newest versions have DELETE version endpoints. List endpoints "
                 "use page/per_page "
-                "pagination and endpoint-specific equality/text filters. Watching "
+                "pagination and endpoint-specific equality/text filters. Text-template "
+                "endpoints expose scoped reusable rich-text content, default ownership "
+                "and placeholder resolution without ever rewriting inserted text. Watching "
                 "endpoints expose personal in-app object watches, feed read state, "
                 "the automatic-watching preference and administrator retention. Errors "
                 "use {error:{kind,message,details}}. The stable external result "
@@ -3619,6 +3811,21 @@ def openapi_document():
                             "duplicate_of"]},
                         "related_case_id": {"type": "string"},
                         "related_case_identifier": {"type": "string"},
+                    },
+                },
+                "TextTemplate": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"},
+                        "name": {"type": "string"},
+                        "target_field": {"type": "string", "enum": sorted(
+                            TEMPLATE_TARGET_FIELDS)},
+                        "content": {"type": "string"},
+                        "scope": {"type": "string", "enum": [
+                            "global", "project", "personal"]},
+                        "project_id": {"type": "string", "nullable": True},
+                        "user_id": {"type": "integer", "nullable": True},
+                        "is_default": {"type": "boolean"},
                     },
                 },
                 "Execution": {
@@ -3737,6 +3944,28 @@ def _openapi_write_schemas():
                 "keyword_ids": string_array,
                 "keywords": string_array,
             }},
+        ("POST", TEMPLATES_PATH): {
+            "type": "object",
+            "required": ["name", "target_field", "content", "scope"],
+            "properties": {
+                "name": {"type": "string", "maxLength": 128},
+                "target_field": {"type": "string", "enum": sorted(
+                    TEMPLATE_TARGET_FIELDS)},
+                "content": {"type": "string"},
+                "scope": {"type": "string", "enum": [
+                    "global", "project", "personal"]},
+                "project_id": {"type": "string"},
+                "is_default": {"type": "boolean", "default": False},
+            }},
+        ("PATCH", "/templates/{template_id}"): {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "maxLength": 128},
+                "target_field": {"type": "string", "enum": sorted(
+                    TEMPLATE_TARGET_FIELDS)},
+                "content": {"type": "string"},
+                "is_default": {"type": "boolean"},
+            }},
         ("POST", "/watches"): {
             "type": "object", "required": ["object_type", "object_id"],
             "properties": {
@@ -3853,6 +4082,24 @@ def _apply_openapi_parameter_shape(operation, method, path, path_params):
             "schema": {"type": "string", "enum": [
                 "related_to", "depends_on", "blocks", "duplicate_of"]},
         }])
+    if method == "GET" and path == TEMPLATES_PATH:
+        _extend_query_parameters(operation, [
+            {"name": "scope", "in": "query", "required": False,
+             "schema": {"type": "string", "enum": [
+                 "global", "project", "personal"]}},
+            {"name": "target_field", "in": "query", "required": False,
+             "schema": {"type": "string", "enum": sorted(
+                 TEMPLATE_TARGET_FIELDS)}},
+            {"name": "project_id", "in": "query", "required": False,
+             "schema": {"type": "string"}},
+        ])
+    if method == "GET" and path == "/templates/{template_id}/resolve":
+        _extend_query_parameters(operation, [
+            {"name": "project_id", "in": "query", "required": True,
+             "schema": {"type": "string"}},
+            {"name": "identifier", "in": "query", "required": False,
+             "schema": {"type": "string"}},
+        ])
     if method == "GET" and path == "/watches":
         _extend_query_parameters(operation, [{
             "name": "object_type", "in": "query", "required": False,
@@ -3870,7 +4117,8 @@ def _apply_openapi_parameter_shape(operation, method, path, path_params):
             {"name": "unread", "in": "query", "required": False,
              "schema": {"type": "boolean"}},
         ])
-    if (method == "GET" and _openapi_paginated_path(path)
+    paginated = _openapi_paginated_path(path) or path == TEMPLATES_PATH
+    if (method == "GET" and paginated
             and path != "/cases/{case_id}/relations"):
         _extend_query_parameters(operation, _pagination_parameters())
 

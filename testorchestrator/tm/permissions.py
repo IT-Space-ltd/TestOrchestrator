@@ -39,6 +39,12 @@ MATRIX = {
     "view": {"admin", "test_manager", "test_designer", "tester", "viewer"},
     # MON-01: every role with view rights may watch objects in-app.
     "watching": {"admin", "test_manager", "test_designer", "tester", "viewer"},
+    # TPL-02 (Delta 2): template management is scope-dependent. Personal
+    # templates are user-owned; the scope service additionally requires TM
+    # access because personal rows have no project context for can().
+    "templates.global": {"admin"},
+    "templates.project": {"admin", "test_manager", "test_designer"},
+    "templates.personal": {"admin", "test_manager", "test_designer", "tester", "viewer"},
     "import_export": {"admin", "test_manager"},
     "links.manage": {"admin", "test_manager"},
     "api.tokens": {"admin", "test_manager", "test_designer", "tester"},

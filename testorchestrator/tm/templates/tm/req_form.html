@@ -10,7 +10,7 @@
   <div class="field"><label for="title">Title</label>
     <input type="text" id="title" name="title" required maxlength="255" value="{{ version.title if version else '' }}"></div>
   <div class="field"><label for="description">Description</label>
-    <textarea id="description" name="description" rows="4" data-markdown-editor data-markdown-object-type="{% if req %}requirement{% endif %}" data-markdown-object-id="{% if req %}{{ req.id }}{% endif %}">{{ version.description if version else '' }}</textarea>
+    <textarea id="description" name="description" rows="4" data-markdown-editor data-markdown-object-type="{% if req %}requirement{% endif %}" data-markdown-object-id="{% if req %}{{ req.id }}{% endif %}" data-template-project="{{ project.id }}" data-template-target="requirement_description" data-template-identifier="{{ req.identifier if req else '' }}">{{ version.description if version else template_defaults.requirement_description }}</textarea>
     <small class="muted">Markdown supported; the preview is rendered and sanitised on the server.</small></div>
   {% if not req %}
   <div class="field"><label for="specification_id">Requirement specification</label>

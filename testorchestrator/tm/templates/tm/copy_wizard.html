@@ -132,6 +132,11 @@
           <option value="1"{% if form_options.get('copy_attachments') == '1' %} selected{% endif %}>copy as independent files — default</option>
           <option value="0"{% if form_options.get('copy_attachments') == '0' %} selected{% endif %}>do not copy attachments</option>
         </select></div>
+      <div class="field"><label for="copy_templates">Project text templates</label>
+        <select id="copy_templates" name="copy_templates">
+          <option value="0"{% if form_options.get('copy_templates') == '0' %} selected{% endif %}>do not copy project templates — default</option>
+          <option value="1"{% if form_options.get('copy_templates') == '1' %} selected{% endif %}>copy project templates; existing target templates are reused</option>
+        </select></div>
       <div class="field"><label for="keyword_missing">Missing keywords</label>
         <select id="keyword_missing" name="keyword_missing">
           <option value="create"{% if form_options.get('keyword_missing') == 'create' %} selected{% endif %}>create in target — default</option>

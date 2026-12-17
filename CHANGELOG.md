@@ -203,6 +203,18 @@
   have configurable 90-day default retention cleaned by the worker, each
   user is capped at 1,000 watches, and the watch/feed/preference/retention
   surface is available through the REST API and OpenAPI document.
+- **Delta-2 text templates:** reusable rich-text templates cover the nine
+  case, step, requirement, plan, build and execution-note target fields in
+  global, project and personal scopes. One default per field and scope owner
+  is enforced, personal defaults override project defaults and project
+  defaults override global defaults; new-object fields are pre-filled and
+  editors gain a keyboard-operable insert-at-cursor or confirmed-replace
+  control. Project code, date, user and existing-object identifier
+  placeholders resolve server-side on insertion, content is sanitised like
+  other rich text, later template edits never rewrite inserted text, project
+  templates can be copied with copy preview/report reuse semantics, and the
+  scoped template surface is available through the REST API and OpenAPI
+  document.
 
 ### Changed
 - Users gain Test Management access and role fields; existing

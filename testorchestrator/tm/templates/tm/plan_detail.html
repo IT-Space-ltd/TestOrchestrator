@@ -246,7 +246,7 @@
     <form method="post" action="{{ url_for('tm.build_new', project_id=project.id, plan_id=plan.id) }}" class="form-grid form-medium">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="field"><label>Name</label><input type="text" name="name" required maxlength="255"></div>
-      <div class="field"><label>Description</label><textarea name="description" rows="2" data-markdown-editor></textarea></div>
+      <div class="field"><label>Description</label><textarea name="description" rows="2" data-markdown-editor data-template-project="{{ project.id }}" data-template-target="build_description">{{ template_defaults.build_description }}</textarea></div>
       <div class="field"><label>Release date</label><input type="date" name="release_date"></div>
       <div class="field"><label>Product version label</label><input type="text" name="product_version" maxlength="128"></div>
       {% if builds %}<label><input type="checkbox" name="carry_forward" value="1"> carry forward the last result per case as the informational “previous result”</label>{% endif %}

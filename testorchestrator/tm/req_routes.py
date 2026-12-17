@@ -24,6 +24,7 @@ from .models import (TMKeyword, TMPlan, TMReqCaseLink, TMRequirement,
 from .kw_routes import keywords_of_requirement
 from .permissions import can, can_any_active_project
 from .routes import _get_project_or_404
+from .template_svc import default_content
 from .version_compare import (compare_requirement_versions,
                               requested_version_numbers, requested_view_mode)
 from .versioning import (allocate_next_requirement_version,
@@ -487,7 +488,11 @@ def req_new(project_id):
     return render_template("tm/req_form.html", project=project, req=None,
                            version=None, groups=groups, specs=specs,
                            types=list(TMRequirementType),
-                           statuses=list(TMRequirementStatus))
+                           statuses=list(TMRequirementStatus),
+                           template_defaults={
+                               "requirement_description": default_content(
+                                   current_user, project,
+                                   "requirement_description")})
 
 
 def _create_requirement_from_form(project):
@@ -617,6 +622,7 @@ def req_edit(project_id, req_id):
                            version=version, groups=groups, specs=specs,
                            types=list(TMRequirementType),
                            statuses=list(TMRequirementStatus),
+                           template_defaults={},
                            content_locked=requirement_version_locked(version))
 
 

@@ -14,6 +14,7 @@ from ..extensions import db
 from ..models import User
 from .copy_engine import (CopyValidationError, NormalizedCopyOptions,
                           _append_copy_item, _copy_max_objects,
+                          include_project_templates_in_plan,
                           _custom_field_dependencies, _attachment_dependencies,
                           _execute_atomic_copy, _execute_spec_copy_items,
                           _existing_copy, _process_dependencies,
@@ -666,7 +667,7 @@ class RequirementCopyPlanner:
         case_raw["wrapper_suite"] = "0"
         return build_spec_copy_plan(
             self.user, self.source_project, self.target_project, [],
-            case_ids, case_raw)
+            case_ids, case_raw, include_project_templates=False)
 
     def _deduplicate_covering_dependencies(self, case_plan):
         # Requirement coverage is recreated below. Remove the generic
@@ -867,7 +868,7 @@ def build_requirement_copy_plan(user, source_project, target_project,
     planner = RequirementCopyPlanner(
         user, source_project, target_project, specification_ids,
         group_ids, requirement_ids, raw_options)
-    return planner.build()
+    return include_project_templates_in_plan(planner.build())
 
 def _resolve_requirement_parent(parent_key, created_spec_keys, created_group_keys):
     container, existence, value = _group_parent_parts(parent_key)

@@ -26,6 +26,15 @@
     </tbody>
   </table>
 </section>
+{% if plan.template_items %}
+<section class="card">
+  <h2>Project text templates</h2>
+  <table class="data-table">
+    <thead><tr><th>Name</th><th>Target field</th><th>Outcome</th><th>Note</th></tr></thead>
+    <tbody>{% for item in plan.template_items %}<tr><td>{{ item.source_identifier }}</td><td>{{ item.target_field }}</td><td>{{ copy_ui.copy_outcome_chip(item.outcome) }}</td><td>{{ item.note }}</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+{% endif %}
 <section class="card">
   <h2>Requirements and structure</h2>
   <table class="data-table">

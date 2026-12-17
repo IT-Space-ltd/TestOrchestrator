@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% if project %} · {{ project.name }}{% endif %}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ title }}</h1>
+</div>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<p class="muted">{{ scope_description }} Placeholders resolved when inserted: <code>{project_code}</code>, <code>{today}</code>, <code>{current_user}</code> and <code>{identifier}</code>. Unknown placeholders remain unchanged. Changing or deleting a template never changes text already inserted from it.</p>
+<table class="data-table">
+  <thead><tr><th>Name</th><th>Target field</th><th>Default</th><th>Updated</th><th>Actions</th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+    <tr>
+      <td><strong>{{ row.name }}</strong></td>
+      <td>{{ row.target_label }}</td>
+      <td>{% if row.is_default %}<span class="badge">default</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{{ row.updated_at | localtime }}<br><span class="muted">{{ row.updated_by }}</span></td>
+      <td>
+        <details class="inline-details"><summary class="button secondary sm">Edit</summary>
+          <form method="post" class="form-grid">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="update">
+            <input type="hidden" name="template_id" value="{{ row.id }}">
+            <div class="field"><label>Name</label><input type="text" name="name" required maxlength="128" value="{{ row.name }}"></div>
+            <div class="field"><label>Target field</label>
+              <select name="target_field">
+                {% for value, label in target_fields %}<option value="{{ value }}"{% if row.target_field == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+              </select></div>
+            <div class="field"><label>Rich-text content</label>
+              <textarea name="content" rows="5" data-markdown-editor>{{ row.content }}</textarea>
+              <small class="muted">Markdown is stored and sanitised like other rich text. Placeholders: {{ placeholder_help }}.</small></div>
+            <label class="check choice-inline"><input type="checkbox" name="is_default" value="1"{% if row.is_default %} checked{% endif %}> default for this target field and scope</label>
+            <div class="form-actions"><button type="submit" class="button secondary sm">Save template</button></div>
+          </form>
+          <form method="post" class="inline" data-confirm="Delete this template? Text already inserted from it is unchanged.">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="delete">
+            <input type="hidden" name="template_id" value="{{ row.id }}">
+            <button type="submit" class="button danger sm">Delete</button>
+          </form>
+        </details>
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="5" class="muted">No templates in this scope yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<section class="card">
+  <h2>New template</h2>
+  <form method="post" class="form-grid form-wide">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="create">
+    <div class="field"><label for="new-template-name">Name</label><input id="new-template-name" type="text" name="name" required maxlength="128"></div>
+    <div class="field"><label for="new-template-target">Target field</label>
+      <select id="new-template-target" name="target_field">
+        {% for value, label in target_fields %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label for="new-template-content">Rich-text content</label>
+      <textarea id="new-template-content" name="content" rows="6" data-markdown-editor></textarea>
+      <small class="muted">Markdown supported. Placeholders resolved only on insertion: {{ placeholder_help }}.</small></div>
+    <label class="check choice-inline"><input type="checkbox" name="is_default" value="1"> default for this target field and scope</label>
+    <div class="form-actions"><button type="submit" class="button primary">Create template</button></div>
+  </form>
+</section>
+{% endblock %}

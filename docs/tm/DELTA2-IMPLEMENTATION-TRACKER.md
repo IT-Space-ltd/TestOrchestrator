@@ -16,7 +16,7 @@ acceptance, rename and static-analysis rows.
 | KWV-01..05 | Keywords per version incl. no-change migration | T33 | done |
 | REL-01..10 | Test case relations (types, cycle rejection, enforcement, plan-add offers) | T34 | done |
 | MON-01..06 | In-app watching of changes | T35 | done |
-| TPL-01..06 | Text templates | T36 | pending |
+| TPL-01..06 | Text templates | T36 | done |
 | ITG-01..07 | Native issue tracker adapters (Jira, GitHub, GitLab, Redmine, Mantis, Bugzilla, YouTrack) | T37 | pending |
 | CTR-01..06 | Code repository links | T38 | pending |
 | ERS-01..06 | External requirement sources | T39 | pending |
