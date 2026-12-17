@@ -70,6 +70,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T59 | UI: storage destinations + Drumlin admin form sweep — redesign broken floating layouts AND narrow width to wide full-HD design-system grids | pending | 0 |  |
 | T60 | UI: remove internal spec-requirement IDs (CF-01, VER-01…) from user-visible text, replace with plain-English explanations | pending | 0 |  |
 | T61 | UI: latest-executions tables — case titles link to the execution | pending | 0 |  |
+| T62 | UI: sidebar module label unreadable blue-on-dark + show selected project under the module section | pending | 0 |  |
 
 ## Task details
 
@@ -950,3 +951,22 @@ on the entry, or the execution detail/history view, whichever target the
 existing navigation model offers; use the deepest useful existing target
 rather than inventing a new page). Apply consistently to every rendering
 of the table, keyboard-focusable, design-system link styling.
+
+
+### T62 — UI: sidebar module label contrast + selected project display
+
+Two sidebar defects in the Drumlin workspace:
+
+1. The "ARKTOS DRUMLIN" section label renders in blue text on the dark
+   sidebar background — effectively unreadable (fails any reasonable
+   contrast measure). Fix through the theme tokens in both light and dark
+   themes; check the same label style in the Firn workspace and anywhere
+   else sidebar section labels render.
+2. Per user decision: when a project is selected, the project must be
+   written under this module section in the sidebar. T22 supposedly added
+   a collapsible "Current project" sidebar group on project-scoped pages —
+   verify what exists: if present but broken/missing in the reported
+   state, fix it; if absent, implement it. The project entry shows the
+   project name (and code), links to the project overview, and the
+   project-scoped navigation reflects the selection. Behavior on pages
+   with no project context stays clean (no empty artifacts).
