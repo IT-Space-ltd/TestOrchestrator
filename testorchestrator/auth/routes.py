@@ -162,26 +162,65 @@ def change_password():
     )
 
 
+def _account_timezone_update(form):
+    new = form.timezone.data.strip()
+    old = current_user.timezone or "UTC"
+    if new == old:
+        return False, None
+    current_user.timezone = new
+    return True, ("user.timezone", f"self: {old} -> {new}")
+
+
+def _account_watch_update(form):
+    if request.form.get("tm_auto_watch_present") != "1":
+        return False, False, False
+    old = bool(getattr(current_user, "tm_auto_watch", False))
+    new = bool(form.tm_auto_watch.data)
+    if new == old:
+        return False, old, new
+    current_user.tm_auto_watch = new
+    return True, old, new
+
+
+def _preference_on_off(value) -> str:
+    return "on" if value else "off"
+
+
+def _audit_account_updates(timezone_audit, watch_changed, old_watch, new_watch):
+    if timezone_audit:
+        event, detail = timezone_audit
+        record_audit(current_user.username, event, detail)
+    if watch_changed:
+        record_audit(
+            current_user.username, "user.tm_auto_watch",
+            f"self: {_preference_on_off(old_watch)} -> {_preference_on_off(new_watch)}")
+
+
+def _save_account_preferences(form) -> bool:
+    from ..extensions import db
+    timezone_changed, timezone_audit = _account_timezone_update(form)
+    watch_changed, old_watch, new_watch = _account_watch_update(form)
+    if not timezone_changed and not watch_changed:
+        return False
+    db.session.commit()
+    _audit_account_updates(timezone_audit, watch_changed, old_watch, new_watch)
+    return True
+
+
 @auth_bp.route("/account", methods=["GET", "POST"])
 @login_required
 def account():
     """My Account — self-service display preferences. The browser's
     detected zone is offered as a suggestion only; it never overrides
     the saved preference. Role and project membership are untouched."""
-    from ..extensions import db
     from ..usertz import tz_choice_groups
     form = AccountForm()
     if form.validate_on_submit():
-        new = form.timezone.data.strip()
-        old = current_user.timezone or "UTC"
-        if new != old:
-            current_user.timezone = new
-            db.session.commit()
-            record_audit(current_user.username, "user.timezone",
-                         f"self: {old} -> {new}")
-            flash(f"Display time zone set to {new}.", "info")
+        if _save_account_preferences(form):
+            flash("Preferences saved.", "info")
             return redirect(url_for("auth.account"))
     elif request.method == "GET":
         form.timezone.data = current_user.timezone or "UTC"
+        form.tm_auto_watch.data = bool(getattr(current_user, "tm_auto_watch", False))
     return render_template(
         "auth/account.html", form=form, tz_groups=tz_choice_groups())

@@ -99,7 +99,9 @@ The API exposes versioned JSON representations of the core TM objects:
 - executions: filtered project list, detail, intake, correction and
   administrator deletion;
 - reports: available report list and server-computed report JSON;
-- copy operations and copy-run history/cancellation.
+- copy operations and copy-run history/cancellation;
+- in-app object watching, watched-change feed state, automatic-watching
+  preference and administrator watching retention settings.
 
 Hard deletes enforce the same product invariants as the browser UI. For
 example, projects must be archived and confirmed by code, executed or
@@ -185,6 +187,42 @@ confirm adoption.
 Report queries include inactive builds by default. Pass
 `exclude_inactive=1` to filter them out; when no build is selected,
 build-scoped reports use the most recently created active build.
+
+## Watching changes
+
+Watching is personal and strictly in-app: the API never sends email or any
+other outbound notification. `POST /watches` accepts `object_type` (`case`,
+`requirement` or `requirement_specification`) and `object_id`, creates or
+reactivates at most one watch per user/object, and returns 201 for a new or
+reactivated watch and 200 when the watch already existed. `GET /watches`
+lists the token owner's currently visible active watches with pagination and
+an optional `object_type` filter; `GET`/`DELETE /watches/{watch_id}` read or
+stop one owned watch. Objects in private projects invisible to the token
+owner are indistinguishable from missing objects, and each user may watch at
+most 1,000 objects.
+
+`GET /watched-changes` returns the newest-first personal feed with pagination
+and optional `object_type`, `object` (identifier/title/id text), `object_id`,
+`event_type` and boolean `unread` filters. Feed event types are
+`new_version`, `status_change`, `link`, `unlink`, `coverage_change`,
+`review_comment`, `relation_change` and `removal`; object metadata is copied
+onto entries so removals remain explainable. The feed is rechecked against
+the owner's current project view rights on every request, includes entries
+only while the corresponding watch is active, and never widens private-project
+visibility. `GET /watched-changes/unread-count` returns the same visible
+unread count shown in browser navigation. Unread entries can be marked read
+with `POST /watched-changes/{entry_id}/read`, or in bulk with
+`POST /watched-changes/read-all`; the bulk endpoint accepts an optional JSON
+object using the same filter fields.
+
+`GET`/`PUT /watching/preferences` read and set the token owner's off-by-default
+`auto_watch` preference. When enabled, the user automatically watches objects
+they create or become owner of, without reactivating a watch the user
+deliberately removed. Administrator tokens can read and update the feed
+retention through `GET`/`PUT /watching/settings` (`retention_days`, 1-3650,
+default 90); expired rows are removed by the existing worker scheduler.
+Watch, unwatch, read-state, preference and settings mutations are audited.
+Read-only tokens may list watches and feed entries but cannot mutate them.
 
 ## Stable external result-intake contract
 

@@ -5733,6 +5733,12 @@ def worker_once() -> int:
         # TM result intake must not starve execution dispatch; the next
         # worker tick retries from the durable intake/project-link state.
     try:
+        from .tm.watch_svc import prune_expired_watch_entries
+        prune_expired_watch_entries()
+    except Exception:
+        db.session.rollback()
+        # MON retention is best-effort each tick and must not starve dispatch.
+    try:
         from .reporting.scheduled import fire_due_report_schedules
         n += fire_due_report_schedules()
     except Exception:

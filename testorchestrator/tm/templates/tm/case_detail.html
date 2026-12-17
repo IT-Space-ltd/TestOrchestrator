@@ -2,6 +2,7 @@
 {% import "tm/_attachments.html" as att %}
 {% import "tm/_object_links.html" as object_links %}
 {% import "tm/_issues.html" as issue_ui %}
+{% import "tm/_watch_button.html" as watch_ui with context %}
 {% block title %}{{ case.identifier }} · {{ project.name }}{% endblock %}
 {% block content %}
 {% with messages = get_flashed_messages(with_categories=true) %}
@@ -22,6 +23,7 @@
   </span>
   {% endif %}
   {% if copy_available %}<a class="button secondary" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, case_id=case.id) }}">Copy to…</a>{% endif %}
+  {{ watch_ui.watch_button(project, 'case', case.id) }}
 </div>
 <dl class="about-facts">
   <dt>Status</dt><dd>{{ case.status.label }}</dd>

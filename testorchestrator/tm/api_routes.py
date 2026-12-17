@@ -67,6 +67,12 @@ from .version_adoption import (adoption_audit_detail, adoption_candidates,
                                adoption_comparison_url, apply_adoption,
                                entry_adoption_state, newest_eligible_version,
                                persist_adoption_run, select_adoption_candidates)
+from .watch_models import (MAX_WATCHES_PER_USER, TMWatch, TMWatchFeedEntry,
+                           WATCH_EVENT_TYPES, WATCH_OBJECT_TYPES)
+from .watch_svc import (WatchError, feed_entry_json,
+                        feed_query, mark_all_read, mark_entry_read,
+                        unread_count, unwatch_row, visible_project_ids, watch_json,
+                        watch_object, watch_retention_days)
 from .versioning import (allocate_next_requirement_version,
                          case_content_signature, case_version_delete_blocker,
                          case_version_locked, copy_case_version,
@@ -92,6 +98,7 @@ TEST_CASE_VERSION_NOT_FOUND_MESSAGE = "test case version not found"
 REQUIREMENT_SPECIFICATION_NOT_FOUND_MESSAGE = "requirement specification not found"
 REQUIREMENT_GROUP_NOT_FOUND_MESSAGE = "requirement group not found"
 BAD_STATUS_FILTER_MESSAGE = "bad status filter"
+BAD_WATCH_OBJECT_TYPE_MESSAGE = "bad watch object type"
 REQUIREMENTS_MANAGE_PERMISSION = "requirements.manage"
 PLANS_EDIT_PERMISSION = "plans.edit"
 PLANS_ADOPT_PERMISSION = "plans.adopt_versions"
@@ -3163,6 +3170,218 @@ def _execute_api_copy(kind, plan):
     return execute_plan_copy(plan)
 
 
+# ---------- watching (MON-01..06) ----------
+
+
+def _watch_error(exc: WatchError):
+    kind = "validation"
+    if exc.status_code == 404:
+        kind = "not_found"
+    elif exc.status_code == 403:
+        kind = "permission"
+    elif exc.status_code == 409:
+        kind = "conflict"
+    return APIError(exc.status_code, kind, exc.message)
+
+
+def _watch_row_or_404(watch_id):
+    row = db.session.get(TMWatch, watch_id or "")
+    if row is None or row.user_id != current_api_user().id or not row.active:
+        raise APIError(404, "not_found", "watch not found")
+    if row.project_id not in visible_project_ids(current_api_user()):
+        raise APIError(404, "not_found", "watch not found")
+    return row
+
+
+def _feed_entry_or_404(entry_id):
+    row = db.session.get(TMWatchFeedEntry, entry_id or "")
+    if row is None:
+        raise APIError(404, "not_found", "watched change not found")
+    return row
+
+
+@tm_api_bp.get("/watches")
+@tm_api_required
+def api_watches_list():
+    """List the token owner's active object watches."""
+    project_ids = visible_project_ids(current_api_user())
+    query = TMWatch.query.filter(
+        TMWatch.user_id == current_api_user().id,
+        TMWatch.active.is_(True),
+        TMWatch.project_id.in_(project_ids or {""})).order_by(
+        TMWatch.created_at.desc(), TMWatch.id.desc())
+    object_type = (request.args.get("object_type") or "").strip()
+    if object_type:
+        if object_type not in WATCH_OBJECT_TYPES:
+            raise APIError(400, "validation", BAD_WATCH_OBJECT_TYPE_MESSAGE)
+        query = query.filter_by(object_type=object_type)
+    return paginated(query, watch_json)
+
+
+@tm_api_bp.post("/watches")
+@tm_api_required
+def api_watch_create():
+    """Watch a test case, requirement or requirement specification."""
+    data = json_body()
+    object_type = _text(data, "object_type")
+    object_id = _text(data, "object_id")
+    if not object_type or not object_id:
+        raise APIError(400, "validation", "object_type and object_id are required")
+    try:
+        row, changed = watch_object(
+            current_api_user(), object_type, object_id)
+        db.session.commit()
+    except WatchError as exc:
+        db.session.rollback()
+        raise _watch_error(exc)
+    if changed:
+        record_audit(current_api_user().username, "tm.api.watch.created",
+                     f"{object_type}:{object_id}")
+    return jsonify(watch_json(row)), 201 if changed else 200
+
+
+@tm_api_bp.get("/watches/<watch_id>")
+@tm_api_required
+def api_watch_detail(watch_id):
+    """Return one active watch owned by the token owner."""
+    return jsonify(watch_json(_watch_row_or_404(watch_id)))
+
+
+@tm_api_bp.delete("/watches/<watch_id>")
+@tm_api_required
+def api_watch_delete(watch_id):
+    """Stop watching one object."""
+    row = _watch_row_or_404(watch_id)
+    unwatch_row(current_api_user(), row)
+    db.session.commit()
+    record_audit(current_api_user().username, "tm.api.watch.removed",
+                 f"{row.object_type}:{row.object_id}")
+    return jsonify(deleted=True, id=row.id, active=False)
+
+
+@tm_api_bp.get("/watched-changes")
+@tm_api_required
+def api_watched_changes_list():
+    """List visible watched-change feed entries newest first."""
+    object_type = (request.args.get("object_type") or "").strip()
+    event_type = (request.args.get("event_type") or "").strip()
+    if object_type and object_type not in WATCH_OBJECT_TYPES:
+        raise APIError(400, "validation", BAD_WATCH_OBJECT_TYPE_MESSAGE)
+    if event_type and event_type not in WATCH_EVENT_TYPES:
+        raise APIError(400, "validation", "bad watch event type")
+    unread = (request.args.get("unread") or "").strip().lower()
+    if unread in {"true", "yes"}:
+        unread = "1"
+    if unread not in {"", "0", "1", "false", "no"}:
+        raise APIError(400, "validation", "unread must be a boolean")
+    filters = {"object_type": object_type, "event_type": event_type,
+               "unread": "1" if unread == "1" else "",
+               "object": request.args.get("object") or "",
+               "object_id": request.args.get("object_id") or ""}
+    return paginated(feed_query(current_api_user(), filters), feed_entry_json)
+
+
+@tm_api_bp.get("/watched-changes/unread-count")
+@tm_api_required
+def api_watched_changes_unread_count():
+    """Return the current visible unread watched-change count."""
+    return jsonify(unread_count=unread_count(current_api_user()),
+                   maximum_watches=MAX_WATCHES_PER_USER)
+
+
+@tm_api_bp.post("/watched-changes/<entry_id>/read")
+@tm_api_required
+def api_watched_change_read(entry_id):
+    """Mark one visible watched-change entry as read."""
+    row = _feed_entry_or_404(entry_id)
+    if not mark_entry_read(current_api_user(), row):
+        raise APIError(404, "not_found", "watched change not found")
+    db.session.commit()
+    record_audit(current_api_user().username, "tm.api.watch.feed_read",
+                 f"{row.object_type}:{row.object_identifier}")
+    return jsonify(feed_entry_json(row))
+
+
+@tm_api_bp.post("/watched-changes/read-all")
+@tm_api_required
+def api_watched_changes_read_all():
+    """Mark all visible entries matching optional filters as read."""
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        raise APIError(400, "validation", "request body must be a JSON object")
+    filters = {
+        key: str(data.get(key) or "")
+        for key in ("object_type", "object", "object_id", "event_type")
+    }
+    if filters["object_type"] and filters["object_type"] not in WATCH_OBJECT_TYPES:
+        raise APIError(400, "validation", BAD_WATCH_OBJECT_TYPE_MESSAGE)
+    if filters["event_type"] and filters["event_type"] not in WATCH_EVENT_TYPES:
+        raise APIError(400, "validation", "bad watch event type")
+    unread_value = data.get("unread", True)
+    if not isinstance(unread_value, bool):
+        raise APIError(400, "validation", "unread must be a boolean")
+    filters["unread"] = "1" if unread_value else ""
+    count = mark_all_read(current_api_user(), filters)
+    db.session.commit()
+    record_audit(current_api_user().username, "tm.api.watch.feed_read_all",
+                 f"{count} entries")
+    return jsonify(marked_read=count)
+
+
+@tm_api_bp.get("/watching/preferences")
+@tm_api_required
+def api_watch_preferences_get():
+    """Return the token owner's automatic-watching preference."""
+    return jsonify(auto_watch=bool(current_api_user().tm_auto_watch),
+                   maximum_watches=MAX_WATCHES_PER_USER)
+
+
+@tm_api_bp.put("/watching/preferences")
+@tm_api_required
+def api_watch_preferences_put():
+    """Set opt-in automatic watching for created/owned objects."""
+    data = json_body()
+    enabled = _bool(data, "auto_watch", False)
+    user = current_api_user()
+    before = bool(user.tm_auto_watch)
+    user.tm_auto_watch = enabled
+    db.session.commit()
+    if before != enabled:
+        record_audit(user.username, "tm.api.watch.preference",
+                     f"auto-watch {'on' if before else 'off'} -> {'on' if enabled else 'off'}")
+    return jsonify(auto_watch=enabled,
+                   maximum_watches=MAX_WATCHES_PER_USER)
+
+
+@tm_api_bp.get("/watching/settings")
+@tm_api_required
+def api_watch_settings_get():
+    """Return administrator watched-change retention settings."""
+    if not getattr(current_api_user(), "is_admin", False):
+        raise APIError(403, "permission", "administrator permission required")
+    return jsonify(retention_days=watch_retention_days())
+
+
+@tm_api_bp.put("/watching/settings")
+@tm_api_required
+def api_watch_settings_put():
+    """Set watched-change feed retention in days."""
+    if not getattr(current_api_user(), "is_admin", False):
+        raise APIError(403, "permission", "administrator permission required")
+    data = json_body()
+    days = _int(data, "retention_days", 0)
+    if not 1 <= days <= 3650:
+        raise APIError(400, "validation",
+                       "retention_days must be between 1 and 3650")
+    before = watch_retention_days()
+    from .models import tm_set_setting
+    tm_set_setting("watch.retention_days", str(days))
+    db.session.commit()
+    record_audit(current_api_user().username, "tm.api.settings.watching",
+                 f"retention {before} -> {days} days")
+    return jsonify(retention_days=days)
+
+
 @tm_api_bp.post("/projects/<project_id>/copy")
 @tm_api_required(write_optional=True)
 def api_copy(project_id):
@@ -3356,7 +3575,9 @@ def openapi_document():
                 "content edits create audited copy versions, and eligible "
                 "newest versions have DELETE version endpoints. List endpoints "
                 "use page/per_page "
-                "pagination and endpoint-specific equality/text filters. Errors "
+                "pagination and endpoint-specific equality/text filters. Watching "
+                "endpoints expose personal in-app object watches, feed read state, "
+                "the automatic-watching preference and administrator retention. Errors "
                 "use {error:{kind,message,details}}. The stable external result "
                 "intake contract is POST /plans/{plan_id}/executions with case_id, "
                 "build_id, status and optional platform, inventory item, origin, "
@@ -3495,30 +3716,56 @@ def _base_openapi_operation(rule):
     }
 
 
+def _openapi_write_schemas():
+    string_array = {"type": "array", "items": {"type": "string"}}
+    watch_object_type = {"type": "string", "enum": list(WATCH_OBJECT_TYPES)}
+    return {
+        ("POST", "/plans/{plan_id}/executions"):
+            {"$ref": "#/components/schemas/ExecutionIntake"},
+        ("POST", "/cases/{case_id}/relations"):
+            {"$ref": "#/components/schemas/CaseRelationInput"},
+        ("POST", "/plans/{plan_id}/adopt-versions"): {
+            "type": "object", "properties": {
+                "dry_run": {"type": "boolean", "default": True},
+                "scope": {"type": "string",
+                          "enum": ["entry", "selection", "suite", "all"]},
+                "entry_ids": string_array,
+                "suite_id": {"type": "string"},
+            }},
+        ("PUT", "/cases/{case_id}/versions/{version_number}/keywords"): {
+            "type": "object", "properties": {
+                "keyword_ids": string_array,
+                "keywords": string_array,
+            }},
+        ("POST", "/watches"): {
+            "type": "object", "required": ["object_type", "object_id"],
+            "properties": {
+                "object_type": watch_object_type,
+                "object_id": {"type": "string"}}},
+        ("POST", "/watched-changes/read-all"): {
+            "type": "object", "properties": {
+                "object_type": watch_object_type,
+                "object": {"type": "string"},
+                "object_id": {"type": "string"},
+                "event_type": {"type": "string", "enum": list(WATCH_EVENT_TYPES)},
+                "unread": {"type": "boolean", "default": True}}},
+        ("PUT", "/watching/preferences"): {
+            "type": "object", "required": ["auto_watch"], "properties": {
+                "auto_watch": {"type": "boolean"}}},
+        ("PUT", "/watching/settings"): {
+            "type": "object", "required": ["retention_days"], "properties": {
+                "retention_days": {"type": "integer", "minimum": 1, "maximum": 3650}}},
+    }
+
+
 def _apply_openapi_write_shape(operation, method, path):
     if method not in ("POST", "PATCH", "PUT"):
         return
-    schema = {"type": "object"}
-    if method == "POST" and path == "/plans/{plan_id}/executions":
-        schema = {"$ref": "#/components/schemas/ExecutionIntake"}
-    if method == "POST" and path == "/cases/{case_id}/relations":
-        schema = {"$ref": "#/components/schemas/CaseRelationInput"}
-    if method == "POST" and path == "/plans/{plan_id}/adopt-versions":
-        schema = {"type": "object", "properties": {
-            "dry_run": {"type": "boolean", "default": True},
-            "scope": {"type": "string",
-                      "enum": ["entry", "selection", "suite", "all"]},
-            "entry_ids": {"type": "array", "items": {"type": "string"}},
-            "suite_id": {"type": "string"},
-        }}
-    if (method == "PUT"
-            and path == "/cases/{case_id}/versions/{version_number}/keywords"):
-        schema = {"type": "object", "properties": {
-            "keyword_ids": {"type": "array", "items": {"type": "string"}},
-            "keywords": {"type": "array", "items": {"type": "string"}},
-        }}
+    if (method, path) == ("POST", "/watched-changes/{entry_id}/read"):
+        return  # marking one entry read has no request body
+    schema = _openapi_write_schemas().get((method, path), {"type": "object"})
     operation["requestBody"] = {
-        "required": True,
+        "required": path != "/watched-changes/read-all",
         "content": {JSON_MEDIA_TYPE: {"schema": schema}},
     }
     operation["responses"]["201"] = {"description": "Created"}
@@ -3584,7 +3831,8 @@ def _pagination_parameters():
 def _openapi_paginated_path(path):
     return any(part in path for part in
                ("projects", "suites", "cases", "requirements", "plans",
-                "builds", "executions", "copy-runs"))
+                "builds", "executions", "copy-runs", "watches",
+                "watched-changes"))
 
 
 def _extend_query_parameters(operation, parameters):
@@ -3605,6 +3853,23 @@ def _apply_openapi_parameter_shape(operation, method, path, path_params):
             "schema": {"type": "string", "enum": [
                 "related_to", "depends_on", "blocks", "duplicate_of"]},
         }])
+    if method == "GET" and path == "/watches":
+        _extend_query_parameters(operation, [{
+            "name": "object_type", "in": "query", "required": False,
+            "schema": {"type": "string", "enum": list(WATCH_OBJECT_TYPES)}}])
+    if method == "GET" and path == "/watched-changes":
+        _extend_query_parameters(operation, [
+            {"name": "object_type", "in": "query", "required": False,
+             "schema": {"type": "string", "enum": list(WATCH_OBJECT_TYPES)}},
+            {"name": "object", "in": "query", "required": False,
+             "schema": {"type": "string"}},
+            {"name": "object_id", "in": "query", "required": False,
+             "schema": {"type": "string"}},
+            {"name": "event_type", "in": "query", "required": False,
+             "schema": {"type": "string", "enum": list(WATCH_EVENT_TYPES)}},
+            {"name": "unread", "in": "query", "required": False,
+             "schema": {"type": "boolean"}},
+        ])
     if (method == "GET" and _openapi_paginated_path(path)
             and path != "/cases/{case_id}/relations"):
         _extend_query_parameters(operation, _pagination_parameters())

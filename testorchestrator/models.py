@@ -77,6 +77,10 @@ class User(UserMixin, db.Model):
                                server_default="")
     notify_assignments = db.Column(db.String(16), nullable=False,
                                    default="in-app", server_default="in-app")
+    # MON-04: opt-in automatic watching of TM objects this user creates
+    # or owns. Off by default; the in-app feed never produces outbound mail.
+    tm_auto_watch = db.Column(db.Boolean, nullable=False, default=False,
+                              server_default="0")
     created_at = db.Column(
         db.DateTime(timezone=True),
         nullable=False,

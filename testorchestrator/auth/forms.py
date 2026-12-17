@@ -1,5 +1,5 @@
 from flask_wtf import FlaskForm
-from wtforms import PasswordField, StringField, ValidationError
+from wtforms import BooleanField, PasswordField, StringField, ValidationError
 from wtforms.validators import DataRequired, EqualTo, Length
 
 
@@ -49,6 +49,8 @@ class AccountForm(FlaskForm):
         "Display time zone",
         validators=[DataRequired(), Length(max=64)],
         description="IANA zone name — the shown offset varies by date.")
+    tm_auto_watch = BooleanField(
+        "Automatically watch Arktos Drumlin objects I create or own")
 
     def validate_timezone(self, field):
         from ..usertz import valid_zone

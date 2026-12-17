@@ -969,6 +969,10 @@ def _delete_case_dependent_rows(case) -> int:
             synchronize_session=False)
     TMCaseKeyword.query.filter_by(case_id=case.id).delete(
         synchronize_session=False)
+    coverage_links = TMReqCaseLink.query.filter_by(case_id=case.id).all()
+    if coverage_links:
+        from .watch_svc import publish_bulk_req_case_link_removal
+        publish_bulk_req_case_link_removal(coverage_links)
     TMReqCaseLink.query.filter_by(case_id=case.id).delete(
         synchronize_session=False)
     TMReviewComment.query.filter_by(case_id=case.id).delete(

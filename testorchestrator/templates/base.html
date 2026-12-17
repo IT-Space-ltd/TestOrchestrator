@@ -40,6 +40,7 @@
         <li><a class="{% if request.endpoint == 'tm.projects' %}active{% endif %}" href="{{ url_for('tm.projects') }}"{% if request.endpoint == 'tm.projects' %} aria-current="page"{% endif %}>Projects</a></li>
         <li><a class="{% if request.endpoint == 'tm.search' %}active{% endif %}" href="{{ url_for('tm.search') }}"{% if request.endpoint == 'tm.search' %} aria-current="page"{% endif %}>Search</a></li>
         <li><a class="{% if request.endpoint == 'tm.my_executions' %}active{% endif %}" href="{{ url_for('tm.my_executions') }}"{% if request.endpoint == 'tm.my_executions' %} aria-current="page"{% endif %}>My executions</a></li>
+        <li><a class="{% if request.endpoint == 'tm.watched_changes' %}active{% endif %}" href="{{ url_for('tm.watched_changes') }}"{% if request.endpoint == 'tm.watched_changes' %} aria-current="page"{% endif %}>Watched changes{% if tm_watch_unread_count is defined and tm_watch_unread_count %} <span class="badge warning">{{ tm_watch_unread_count }}</span>{% endif %}</a></li>
         {% if tm_project_nav is defined and tm_project_nav %}
         <li>
           <details class="nav-sub nav-current-project" open>

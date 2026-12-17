@@ -37,6 +37,8 @@ MATRIX = {
     "results.delete": {"admin"},
     "issues.link": {"admin", "test_manager", "tester"},
     "view": {"admin", "test_manager", "test_designer", "tester", "viewer"},
+    # MON-01: every role with view rights may watch objects in-app.
+    "watching": {"admin", "test_manager", "test_designer", "tester", "viewer"},
     "import_export": {"admin", "test_manager"},
     "links.manage": {"admin", "test_manager"},
     "api.tokens": {"admin", "test_manager", "test_designer", "tester"},

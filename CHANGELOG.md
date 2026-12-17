@@ -192,6 +192,17 @@
   override comment. Plan addition offers dependencies for individual
   selection; copying, CSV import/export, search and the REST API carry or
   filter the relation graph, and deleting a case removes its relations.
+- **Delta-2 in-app watching:** users with view rights can watch test cases,
+  requirements and requirement specifications from their detail pages.
+  New versions, workflow/status changes, traceability link and coverage
+  changes, review comments, case relations and removals produce a personal
+  in-app feed — never outbound mail — with newest-first filtering, unread
+  counts in navigation and on the TM home page, and individual/bulk read
+  marks. An off-by-default account preference automatically watches created
+  or owned objects; feed visibility follows current project rights, entries
+  have configurable 90-day default retention cleaned by the worker, each
+  user is capped at 1,000 watches, and the watch/feed/preference/retention
+  surface is available through the REST API and OpenAPI document.
 
 ### Changed
 - Users gain Test Management access and role fields; existing

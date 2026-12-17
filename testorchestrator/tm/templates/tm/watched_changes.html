@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Watched changes · Arktos Drumlin{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Watched changes</h1>
+  <span class="badge{% if unread_total %} warning{% endif %}">{{ unread_total }} unread</span>
+</div>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+<section class="card">
+  <form method="get" action="{{ url_for('tm.watched_changes') }}" class="filter-bar">
+    <div class="field">
+      <label for="watch-object-type">Object type</label>
+      <select id="watch-object-type" name="object_type">
+        <option value="">All object types</option>
+        {% for object_type in object_types %}
+        <option value="{{ object_type }}"{% if filters.object_type == object_type %} selected{% endif %}>{{ object_labels[object_type] }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="watch-object-filter">Object</label>
+      <input id="watch-object-filter" type="search" name="object" value="{{ filters.object }}" placeholder="Identifier, title or id">
+    </div>
+    <div class="field">
+      <label for="watch-event-type">Change type</label>
+      <select id="watch-event-type" name="event_type">
+        <option value="">All change types</option>
+        {% for event_type in event_types %}
+        <option value="{{ event_type }}"{% if filters.event_type == event_type %} selected{% endif %}>{{ event_labels[event_type] }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="watch-unread">Read state</label>
+      <select id="watch-unread" name="unread">
+        <option value=""{% if filters.unread != '1' %} selected{% endif %}>Read and unread</option>
+        <option value="1"{% if filters.unread == '1' %} selected{% endif %}>Unread only</option>
+      </select>
+    </div>
+    <div class="form-actions">
+      <button type="submit" class="button primary sm">Apply filters</button>
+      <a class="button secondary sm" href="{{ url_for('tm.watched_changes') }}">Clear</a>
+    </div>
+  </form>
+  {% if unread_total %}
+  <form method="post" action="{{ url_for('tm.watched_changes_read_all') }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="return_to" value="{{ request.full_path }}">
+    {% for key in ('object_type', 'object', 'event_type', 'unread') %}
+    <input type="hidden" name="{{ key }}" value="{{ filters[key] }}">
+    {% endfor %}
+    <button type="submit" class="button secondary sm">Mark all as read</button>
+  </form>
+  {% endif %}
+</section>
+{% if items %}
+<table class="data-table">
+  <thead>
+    <tr><th>When</th><th>Object</th><th>Change</th><th>Summary</th><th>Actor</th><th>State</th><th>Actions</th></tr>
+  </thead>
+  <tbody>
+    {% for item in items %}
+    {% set entry = item.entry %}
+    <tr>
+      <td class="muted">{{ entry.created_at | localtime_short }}</td>
+      <td>
+        {% if item.url %}<a href="{{ item.url }}">{% endif %}
+        <span class="mono">{{ entry.object_identifier or entry.object_id[:8] }}</span>
+        {% if item.url %}</a>{% endif %}
+        <br><span class="muted">{{ object_labels[entry.object_type] }}{% if entry.object_title %} — {{ entry.object_title }}{% endif %}</span>
+      </td>
+      <td><span class="badge">{{ event_labels[entry.event_type] }}</span></td>
+      <td>{{ entry.summary }}</td>
+      <td>{{ entry.actor }}</td>
+      <td>{% if entry.unread %}<span class="badge warning">Unread</span>{% else %}<span class="muted">Read</span>{% endif %}</td>
+      <td>
+        {% if entry.unread %}
+        <form method="post" action="{{ url_for('tm.watched_change_read', entry_id=entry.id) }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="return_to" value="{{ request.full_path }}">
+          <button type="submit" class="button secondary sm">Mark read</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p class="muted">Showing the newest {{ items | length }} entries that match the current filters and your current view rights.</p>
+{% else %}
+<div class="empty-state">
+  <h2>No watched changes</h2>
+  <p class="muted">Watch a test case, requirement or requirement specification from its detail page. New versions, status changes, links, coverage, review comments, relation changes and removals appear here in-app only.</p>
+</div>
+{% endif %}
+{% endblock %}

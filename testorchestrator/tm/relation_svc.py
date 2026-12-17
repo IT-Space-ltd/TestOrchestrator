@@ -194,8 +194,12 @@ def dependency_blocker_text(rows) -> str:
 
 def delete_relations_for_case(case) -> int:
     """Remove both endpoint directions for REL-10; return removed count."""
-    count = TMTestCaseRelation.query.filter(
+    query = TMTestCaseRelation.query.filter(
         (TMTestCaseRelation.case_id == case.id) |
-        (TMTestCaseRelation.related_case_id == case.id)).delete(
-        synchronize_session=False)
+        (TMTestCaseRelation.related_case_id == case.id))
+    rows = query.all()
+    if rows:
+        from .watch_svc import publish_bulk_case_relation_removal
+        publish_bulk_case_relation_removal(rows)
+    count = query.delete(synchronize_session=False)
     return int(count or 0)

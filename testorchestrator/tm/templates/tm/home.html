@@ -7,6 +7,13 @@
 {% endif %}
 <p class="muted">Manual and hybrid test management: specification trees,
   test plans, builds, executions and coverage.</p>
+<section class="card dashboard-card">
+  <h2>Watched changes</h2>
+  <div class="metric-grid">
+    <div class="metric"><span class="metric-num">{{ tm_watch_unread_count or 0 }}</span><span class="metric-label">unread</span></div>
+  </div>
+  <p><a href="{{ url_for('tm.watched_changes') }}">Open watched changes</a></p>
+</section>
 {% if tester_widget is not none or plan_widget is not none %}
 <div class="dash-2col tm-home-widgets">
   {% if tester_widget %}
@@ -92,6 +99,7 @@
     <a href="{{ url_for('tm.copy_settings') }}">Copy settings</a> ·
     <a href="{{ url_for('tm.document_settings') }}">Document settings</a> ·
     <a href="{{ url_for('tm.home_settings') }}">Home page widgets</a> ·
+    <a href="{{ url_for('tm.watch_settings') }}">Watching</a> ·
     <a href="{{ url_for('tm.cf_admin') }}">Custom fields</a> ·
     <a href="{{ url_for('tm.issue_tracker_settings') }}">Issue trackers</a> ·
     <a href="{{ url_for('tm.api_settings') }}">REST API settings</a>

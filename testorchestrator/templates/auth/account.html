@@ -33,6 +33,13 @@
       <button type="button" class="button secondary sm"
               id="tz-use-detected">Use detected</button>
     </p>
+    {% if module_states.tm %}
+    <input type="hidden" name="tm_auto_watch_present" value="1">
+    <div class="field">
+      <label class="check">{{ form.tm_auto_watch() }} Automatically watch Arktos Drumlin objects I create or own</label>
+      <p class="muted">Off by default. Watching is in-app only and never sends email or another outbound message.</p>
+    </div>
+    {% endif %}
     <button type="submit" class="button">Save preferences</button>
   </form>
 </section>
