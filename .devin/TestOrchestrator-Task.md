@@ -889,3 +889,9 @@ tm/templates rendering a settings/administration form, convert or
 document each one. If a shared form-grid macro emerges during this row,
 T51/T58 should reuse it (note the dependency in their rows when done
 first).
+
+Concrete evidence from the copy settings page (in scope of the sweep):
+select controls are so narrow their option text clips mid-word
+("rename with suffix \"(cc", "reset copied cases and") — controls must
+be sized to their content or wide enough that option text never
+truncates; check every select/input in the swept pages for clipping.
