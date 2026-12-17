@@ -66,6 +66,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T55 | UI: modules settings page — buttons to design system, add brand-hero IT-Space header like licence page | pending | 0 |  |
 | T56 | UI: user access page — dual-module section mislabeled Arktos Drumlin, rename to Arktos Cryosphere | pending | 0 |  |
 | T57 | UI: audit trail details in plain English instead of raw route/event names | pending | 0 |  |
+| T58 | UI: issue tracker connection form redesign — broken floating layout, align to design-system form grid | pending | 0 |  |
 
 ## Task details
 
@@ -845,3 +846,18 @@ record time (record_audit call sites) with a small helper for the common
 page-view events; do not rewrite historical rows, but the migration notes
 must say so. Keep the raw event type column for filtering. CSV export
 carries the same plain-English details.
+
+
+### T58 — UI: issue tracker connection form redesign
+
+The issue tracker settings create-connection form has the same broken
+floating layout as the new-plan form: Name/Type/Base URL scatter across a
+loose grid, Credential reference and the Field mapping JSON textarea float
+in a detached right column, the URL-pattern row wraps arbitrarily and the
+form reads as accidental rather than designed. Redesign to the
+design-system form grid (same pattern as T51): logical vertical groups —
+identity (name/type/base URL), credentials, URL patterns, field mapping —
+with aligned labels, full-width JSON textarea with its template-help text
+beneath, and the create action in a proper form-actions row. Apply the
+same pass to the edit form of an existing connection, which shares the
+layout, and check the project-level mapping screen for the same disease.
