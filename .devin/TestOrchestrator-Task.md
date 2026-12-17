@@ -69,6 +69,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T58 | UI: issue tracker connection form redesign — broken floating layout, align to design-system form grid | pending | 0 |  |
 | T59 | UI: storage destinations + Drumlin admin form sweep — redesign broken floating layouts AND narrow width to wide full-HD design-system grids | pending | 0 |  |
 | T60 | UI: remove internal spec-requirement IDs (CF-01, VER-01…) from user-visible text, replace with plain-English explanations | pending | 0 |  |
+| T61 | UI: latest-executions tables — case titles link to the execution | pending | 0 |  |
 
 ## Task details
 
@@ -680,7 +681,11 @@ display patch:
 2. Ship a data migration normalizing stored legacy values to the current
    enum members. G-05: document the normalization in the migration notes.
 3. Add a regression test that seeds lowercase-typed legacy rows and loads
-   the requirements tree page — must render 200.
+   the requirements tree page — must render 200. The same root cause also
+   500s the coverage view (confirmed on the demo: the enum values live on
+   the requirement-specification type, LookupError 'functional' is not
+   among the defined enum values); cover the coverage page in the
+   regression test as well.
 4. While there: the ensure_default_requirement_specification path runs on
    every tree load; make sure it does not write on mere reads for projects
    that already have specifications.
@@ -933,3 +938,15 @@ both rendered template text and user-facing strings in route modules
 in docs/, commit bodies and internal comments — never in the UI. Add a
 template-lint rule to tests/test_tm_template_lint.py rejecting these ID
 patterns in templates so they cannot regress.
+
+
+### T61 — UI: latest-executions case titles link to the execution
+
+In the Latest executions tables (project dashboard, module home, wherever
+they render) the case identifier+title text is dead text. Per user
+decision the title must be a link navigating to that execution — the
+execution in its plan/build/platform context (the execution view focused
+on the entry, or the execution detail/history view, whichever target the
+existing navigation model offers; use the deepest useful existing target
+rather than inventing a new page). Apply consistently to every rendering
+of the table, keyboard-focusable, design-system link styling.
