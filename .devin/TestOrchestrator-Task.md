@@ -41,7 +41,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T30 | Delta2 BLD+WFL: build semantics BLD-01..05 refinements + review workflow completion WFL-01..06 (author-approval option, obsolete-revive) | done | 3 | Done: BLD-01..05 and WFL-01..06 implemented and finalized. Reports include inactive builds by default with an explicit exclude-inactive control; execution pickers hide inactive builds and automated-intake targets require active open builds; latest build is centralized as the most recently created active build across plans, dashboards, widgets, milestones, requirement coverage and reports; Open/Closed and Active/Inactive are separately explained and browser/REST flag changes audited with before/after detail. Additive migration c0d1e2f3a4b5 adds project review-required and author-approval-disallowed options. Browser, bulk and REST case status changes share the exact WFL transition/actor table with narrowing-only role customization, optional version-attached comments, audit detail, Future-to-Draft restoration, Obsolete revival as a never-reused Draft copy, shared plan/intake eligibility enforcement, API rejection of direct status PATCHes, and WFL-03 approved-edit copying under project-required review even without results. External verification 2026-12-17 passed after the repair cycle: py_compile of changed Python files, TM Jinja parse, fresh-SQLite alembic migration chain, memory-capped TM/module/workspace regression core 424 passed in 286.30s (353 warnings only), then SonarLint scanned 395 files with 0 diagnostics and 0 file errors in 24 changed Python files gate scope. Finalize additionally corrected browser project creation so checked workflow-option overrides win over their hidden zero fields; that narrow post-gate correction passed py_compile, the full focused Delta2 workflow file at 43 tests in 24.70s (1 warning), and 18 project/project-option/workflow-create tests in 11.11s (2 warnings), without rerunning the heavyweight suite. Caveats: role configuration can only narrow fixed actors; Future has no incoming transition in the exact Delta2 table and remains an initial/imported state; existing Obsolete plan entries are preserved while the fuller VER-27 health/adoption flag surface is T32 scope; legacy include_inactive report URLs remain accepted but redundant; the legacy installation-wide review-required setting remains an override; no live PostgreSQL migration verification was run. No known functional gap in the agreed row scope. |
 | T31 | Delta2 VER comparison VER-10..14: word-level field diffs, step list matching, requirement comparison, reachable from plan entries | done | 3 | Done: VER-10..14 implemented: shared server-side escaped word-token diff engine, deterministic step added/removed/changed/moved matching, read-only side-by-side/unified case and requirement comparison UI, case-history and pinned-vs-newest plan-entry links, REST compare endpoints plus OpenAPI and REST documentation; no schema migration. External verification 2026-12-17 passed: py_compile of 8 changed Python files, Jinja parse, fresh-SQLite alembic migration chain, memory-capped TM/module/workspace regression core 433 passed in 307.79s (354 warnings only), SonarLint scanned 397 files with 0 diagnostics and 0 file errors (gate scope 8 changed Python files). Focused VER-14 evidence from implementation: 200-step engine comparison 0.0187s and comparison page 0.0477s. Caveats: keyword and custom-field values are object-level metadata under VER-03 until per-version keywords arrive in T33, so comparisons display them but cannot reconstruct historical metadata states never stored; no live PostgreSQL verification was run. |
 | T32 | Delta2 VER adoption VER-20..27: newer-version indicators, preview-confirm adoption, closed-build freeze, needs-retest flags, auto-adopt option | done | 6 | Done: VER-20..27 implemented and finalized. Shared newest-eligible predicates centralize review/state eligibility; plan detail, plan list and execution screens expose newer-version indicators/counts plus obsolete-pin health rows. Browser and REST adoption support entry/selection/suite/all scopes with explicit preview/dry-run then confirmation, comparison links, assignment preservation, immutable-result preservation, closed-build counting freeze, open-build earlier-version flags and separate manual needs-re-test release-readiness figures. Additive migration d1e2f3a4b5c6 adds the off-by-default auto-adopt option; additive migration e3f4a5b6c7d8 adds append-only adoption-run parent/child rows, and one audit event per browser/API/approval run references the complete durable entry list. Approval transitions including bulk/API auto-adopt into open opted-in Draft/Active plans only. External verification 2026-12-17 passed after the migration-revision repair: py_compile of 18 changed Python files, TM Jinja parse, fresh-SQLite alembic migration chain, memory-capped TM/module/workspace regression core 445 passed in 350.52s (381 warnings only), then SonarLint scanned 401 files with 0 diagnostics and 0 file errors (gate scope 18 changed Python files). Caveats: workflow state is case-level in the current model, so eligibility is evaluated from the case current workflow state rather than independently stored per-version workflow states; durable run rows are the complete audit/forensic list referenced by the audit event rather than a separate adoption-run detail screen; the explicit needs-re-test figure covers manual release-readiness execution units while automated rows remain in the existing separate automated readiness lane; no live PostgreSQL migration/application verification was run. |
-| T33 | Delta2 KWV: keywords per version KWV-01..05 incl. no-report-change migration | pending | 0 |  |
+| T33 | Delta2 KWV: keywords per version KWV-01..05 incl. no-report-change migration | in_progress | 1 |  |
 | T34 | Delta2 REL: test case relations REL-01..10 — typed inverse pairs, cycle rejection, dependency enforcement with override, plan-add offers | pending | 0 |  |
 | T35 | Delta2 MON: in-app watching of changes MON-01..06 — feed, unread counts, auto-watch preference, retention | pending | 0 |  |
 | T36 | Delta2 TPL: text templates TPL-01..06 — scopes/defaults, insert control, placeholders, sanitising | pending | 0 |  |
@@ -52,6 +52,20 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T41 | Delta2 XCH: XML exchange XCH-01..09 — hardened parsing, schemas, round-trip acceptance, mapping profiles | pending | 0 |  |
 | T42 | Delta2 PLG: extensions PLG-01..08 — discovery, enable/disable, extension points, fault isolation | pending | 0 |  |
 | T43 | Delta2 final acceptance pass: verify §17 criteria 1-10 + G-01..07 + UI-01..06, update manuals + changelog | pending | 0 |  |
+| T44 | FIX: requirements tree internal error on migrated legacy data (KeyError 'functional' lowercase enum) + regression test | pending | 0 |  |
+| T45 | FIX: workspace context lost navigating to Settings/administration — user in Drumlin workspace returns to Firn | pending | 0 |  |
+| T46 | UI: execution run panel step layout — action and expected result side by side instead of stacked | pending | 0 |  |
+| T47 | UI: execution actual-result rich text (markdown preview) + multi-file attachment upload in run panel | pending | 0 |  |
+| T48 | UI: result button semantic colors — Passed green legible, Failed red, Blocked light blue, Skipped yellow | pending | 0 |  |
+| T49 | UI: execution view filter bar — aligned, organized grid layout instead of loose wrapping controls | pending | 0 |  |
+| T50 | UI: consolidate secondary actions into Actions dropdown menus (specification page, plans page) next to primary create buttons | pending | 0 |  |
+| T51 | UI: new test plan form layout redesign — broken floating grid, fields overlapping/misaligned | pending | 0 |  |
+| T52 | UI: project header tab bar consistency — one row on every project page, no wrapped second row or clipped buttons | pending | 0 |  |
+| T53 | UI: Arktos Drumlin module home dashboard comparable to the Arktos Firn dashboard | pending | 0 |  |
+| T54 | UI: settings restructure — General/Drumlin/Firn sections, TM admin links absorbed into settings hub, full-HD width | pending | 0 |  |
+| T55 | UI: modules settings page — buttons to design system, add brand-hero IT-Space header like licence page | pending | 0 |  |
+| T56 | UI: user access page — dual-module section mislabeled Arktos Drumlin, rename to Arktos Cryosphere | pending | 0 |  |
+| T57 | UI: audit trail details in plain English instead of raw route/event names | pending | 0 |  |
 
 ## Task details
 
@@ -639,3 +653,195 @@ statuses. Verify the out-of-scope negative criteria: no user groups, no
 outbound notifications, no custom roles, no direct-database tracker
 adapters — grep-level proof, not just absence-of-evidence. Verify G-02
 module-off invisibility and keyboard/accessibility per UI-06.
+
+
+### T44 — FIX: requirements tree internal error on migrated legacy data
+
+The requirements page of a project answers 500 on databases upgraded from
+pre-D8 data. Traceback from the demo instance:
+
+    File "testorchestrator/tm/req_routes.py", line 168, in req_tree
+      _spec, created = ensure_default_requirement_specification(project)
+    ...
+    KeyError: 'functional'
+
+The demo database was seeded before the requirement-specification
+restructure with lowercase type values ('functional'); the current enum
+expects uppercase members. SQLAlchemy raises KeyError when hydrating rows
+whose stored value is not a valid enum member. Root-cause fix, not a
+display patch:
+
+1. Audit every enum-backed column for case/format drift between legacy
+   seeds/imports and current enums (requirement type/status/priority at
+   minimum; check case execution type/importance and result statuses too).
+2. Ship a data migration normalizing stored legacy values to the current
+   enum members. G-05: document the normalization in the migration notes.
+3. Add a regression test that seeds lowercase-typed legacy rows and loads
+   the requirements tree page — must render 200.
+4. While there: the ensure_default_requirement_specification path runs on
+   every tree load; make sure it does not write on mere reads for projects
+   that already have specifications.
+
+### T45 — FIX: workspace context lost navigating to Settings/administration
+
+Reproduced on the demo: working inside the Arktos Drumlin workspace,
+navigating to the administration/settings area returns the user to the
+Arktos Firn workspace afterwards. The workspace selection is persistent
+per user; administration pages are workspace-neutral and must not reset
+it. Investigate how the workspace switch state is read/written on system
+pages — likely a system-page navigation path that initializes the
+workspace to the default (Firn) instead of preserving the stored
+selection. Fix so workspace-neutral administration pages leave the stored
+workspace untouched, with a regression test covering: Drumlin active →
+visit settings → return to Drumlin.
+
+### T46 — UI: execution run panel step layout side by side
+
+In the execution run panel each step currently renders the action text
+with "Expected: ..." wrapped underneath it, consuming vertical space and
+breaking scanability. Render action and expected result as two columns
+next to each other (action left, expected right), with the step-result
+dropdown and actual-result input aligned below or beside per the design
+system. Keep keyboard operation (EXE-10) and narrow-width behavior sane —
+columns may stack below a defined width, but at full HD they must be side
+by side.
+
+### T47 — UI: actual-result rich text and attachments in run panel
+
+The actual-result field in the run panel is a plain one-line input.
+Upgrade it to the established rich-text pattern: multi-line markdown with
+the server-rendered preview used everywhere else (delta D15). Additionally
+the run panel must allow attaching one or multiple files directly to the
+execution/step result — reuse the existing attachments infrastructure
+(ATT-01..06 already supports execution and execution-step attachments;
+this row wires it into the run panel UI). CSP-safe, keyboard-operable,
+design system classes only.
+
+### T48 — UI: result button semantic colors
+
+The execution run-panel result buttons currently render Passed in blue,
+Failed in red, Blocked and Skipped both in yellow-ish tones. Per user
+decision: Passed = green with legible (contrast-checked) text, Failed =
+red, Blocked = light blue, Skipped = yellow. Implement as design-system
+tokens in app.css (the marked TM components block), not per-template
+overrides; check both light and dark themes for contrast; keep the
+text+symbol treatment so color is never the sole encoder (UIX chips
+rule). Update the existing template-lint/contrast expectations if a test
+pins the old colors.
+
+### T49 — UI: execution view filter bar organization
+
+The execution view filter bar (Build, Platform, Text, Identifier, Current
+result, Latest result, Assignee, Keyword, Priority, Importance, Suite,
+plus the earlier-builds checkbox and Filter/Printable HTML/Export CSV
+actions) is loosely wrapped and misaligned. Reorganize into an aligned
+grid: logical grouping (selectors, text filters, result filters),
+consistent control widths, labels aligned, actions in a defined actions
+row or aligned end group. Printable HTML and Export CSV stay visible but
+visually separated from the filter controls.
+
+### T50 — UI: Actions dropdown menus on specification and plans pages
+
+Secondary actions currently render as long horizontal rows of equal-weight
+buttons. Specification tree page: Import CSV, Export CSV, Generate
+document, Generated documents, Copy to project…, Copy from another
+project…, Copy reports. Plans page: Copy plan to…, Copy plan from another
+project…, Copy reports. Consolidate into a single "Actions" dropdown menu
+placed immediately right of the primary create button (Create suite /
+New test plan), with the former buttons as menu items. Requirements:
+keyboard-operable (arrow keys, Escape, focus return), ARIA menu semantics,
+CSP-safe (no inline handlers — extend the existing UI script module),
+closes on outside click, permission-gated items hidden as today. Reuse
+for both pages via one shared macro/script.
+
+### T51 — UI: new test plan form layout redesign
+
+The new-plan form is visually broken: the Description textarea and its
+markdown preview float in a center column while Name/Planned start/Planned
+end/Owner scatter around it, the auto-adopt checkbox explanation is
+cramped in a narrow column, and the Platforms box spans arbitrarily.
+Redesign to the design-system form grid: logical vertical grouping
+(identity, schedule, options, platforms), full-width description with the
+preview directly beneath it, aligned labels, sane full-HD proportions.
+Apply the same pass to the edit-plan form which shares the layout.
+
+### T52 — UI: project header tab bar consistency
+
+The project tab bar (Overview, Specification, Requirements, Plans,
+Executions, Reports, Keywords, Platforms, Inventory, Members, Settings)
+fits one row on the Overview page but wraps Members/Settings onto a
+second row on the Plans page, with a doubled border artifact and clipped
+action buttons below. Make the bar consistent on every project page: one
+row at full-HD width, uniform padding, single bottom border, defined
+behavior for narrow widths (horizontal scroll or compact labels — pick
+one and apply uniformly). The 2.8.2 fix for the Orchestrator project tab
+bar (padding tightened so all tabs fit one row) is the reference pattern.
+
+### T53 — UI: Arktos Drumlin home dashboard
+
+The Drumlin module home should offer a dashboard comparable to the Firn
+dashboard: meaningful glanceable content for the signed-in user — my open
+assignments, watched-changes unread count (once T35 lands; design the
+slot now), active plans progress across visible projects, recent
+executions, uncovered-requirements highlights. Reuse existing home
+widgets (REP-41) where they fit, respect every visibility rule
+(private projects, ACC-30/31/32), keep the design system. This is a
+layout+composition row over existing data sources — no new metrics
+invention.
+
+### T54 — UI: settings restructure with module sections
+
+Two problems merged into one redesign:
+1. The TM Administration card on the Drumlin settings page is a bare
+   middot-separated link list (Attachment settings, Storage destinations,
+   Review workflow, Project option defaults, Copy settings, Document
+   settings, Home page widgets, Custom fields, Issue trackers, REST API
+   settings) — inconsistent with the settings-hub card pattern.
+2. The settings overview page renders narrower than the other settings
+   pages (missing wide content class) and has no module organization.
+
+Redesign: the settings hub gains three sections — General (suite-wide:
+users, SSO, database, backup, licence, modules, network…), Arktos Drumlin
+(the TM administration settings as proper cards), Arktos Firn
+(orchestrator-specific settings). Settings listed under their section.
+Module-off states hide the corresponding section (G-02). Full-HD width
+consistent with the other settings pages. Permission-gated as today.
+
+### T55 — UI: modules settings page design conformance
+
+The System → Modules page violates the design system:
+1. Buttons use legacy classes (btn btn-secondary btn-sm / btn-primary)
+   that do not exist in app.css — they render as unstyled native buttons.
+   Convert to the design-system button vocabulary (button/secondary/small
+   as defined in app.css) including the confirm-dialog buttons.
+2. The page lacks the brand-hero IT-Space header other system pages use
+   (licence.html: <div class="brand-hero"><h1>System → Licence</h1></div>).
+   Add it consistently. Audit whether other system templates miss the
+   brand-hero (only 3 of 28 have it — check which pages the pattern
+   actually belongs to per the licence page precedent before mass-adding;
+   the row covers Modules plus a documented decision).
+3. The table uses class="table" — check against the design-system
+   data-table vocabulary.
+
+### T56 — UI: user access page dual-module section naming
+
+templates/system/user_access.html: the card titled "Arktos Drumlin"
+contains settings for BOTH modules — Arktos Drumlin access, Arktos Firn
+access, Drumlin role, default workspace, assignment notifications — and
+the submit button reads "Save Arktos Drumlin settings". Since the section
+is suite-wide, retitle it to the global product name "Arktos Cryosphere"
+and adjust the button text accordingly. Check for other user-visible
+strings in the same page with the same mistake.
+
+### T57 — UI: audit trail plain-English details
+
+The System → Audit list is cryptic: event names like page.audit /
+page.users and detail strings that are raw routes (/system/audit). Make
+the audit trail talkative in plain English: details must read as
+sentences — "admin viewed the audit page", "admin opened user
+administration" — including object names where meaningful ("tester2
+added to project SHOP as Tester"). Approach: prefer enriching detail at
+record time (record_audit call sites) with a small helper for the common
+page-view events; do not rewrite historical rows, but the migration notes
+must say so. Keep the raw event type column for filtering. CSV export
+carries the same plain-English details.
