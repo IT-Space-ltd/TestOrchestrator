@@ -7,9 +7,10 @@ from flask_login import current_user, login_required
 from ..extensions import db
 from ..models import record_audit
 from . import tm_bp
-from .models import (TMCaseKeyword, TMCustomField, TMKeyword,
-                     TMRequirement, TMRequirementKeyword, TMSearchFilter,
-                     TMTestCase, TMProject, TMProjectStatus)
+from .keyword_svc import keywords_of_version, replace_version_keywords
+from .models import (TMCaseKeyword, TMCaseVersionKeyword, TMCustomField,
+                     TMKeyword, TMRequirement, TMRequirementKeyword,
+                     TMSearchFilter, TMTestCase, TMProject, TMProjectStatus)
 from .permissions import can, can_view_project, role_in_project
 from .routes import _get_project_or_404
 
@@ -17,7 +18,7 @@ TM_SEARCH_ENDPOINT = "tm.search"
 
 
 def _usage(keyword_id) -> int:
-    return (TMCaseKeyword.query.filter_by(keyword_id=keyword_id).count()
+    return (TMCaseVersionKeyword.query.filter_by(keyword_id=keyword_id).count()
             + TMRequirementKeyword.query.filter_by(keyword_id=keyword_id).count())
 
 
@@ -64,12 +65,14 @@ def _rename_keyword(project):
 
 def _merge_case_keyword_links(source, target):
     moved = 0
-    for row in TMCaseKeyword.query.filter_by(keyword_id=source.id).all():
-        if not TMCaseKeyword.query.filter_by(
-                keyword_id=target.id, case_id=row.case_id).first():
-            db.session.add(TMCaseKeyword(
-                keyword_id=target.id, case_id=row.case_id))
+    for row in TMCaseVersionKeyword.query.filter_by(keyword_id=source.id).all():
+        if not TMCaseVersionKeyword.query.filter_by(
+                keyword_id=target.id, version_id=row.version_id).first():
+            db.session.add(TMCaseVersionKeyword(
+                keyword_id=target.id, version_id=row.version_id))
             moved += 1
+        db.session.delete(row)
+    for row in TMCaseKeyword.query.filter_by(keyword_id=source.id).all():
         db.session.delete(row)
     return moved
 
@@ -115,6 +118,8 @@ def _delete_keyword(project):
         flash(f"Keyword is used on {uses} objects — confirm removal "
               "from all of them.", "error")
         return
+    for row in TMCaseVersionKeyword.query.filter_by(keyword_id=keyword.id).all():
+        db.session.delete(row)
     for row in TMCaseKeyword.query.filter_by(keyword_id=keyword.id).all():
         db.session.delete(row)
     for row in TMRequirementKeyword.query.filter_by(keyword_id=keyword.id).all():
@@ -160,38 +165,58 @@ def keywords(project_id):
                            all_keywords=[row["kw"] for row in rows])
 
 
+def _posted_keyword_version(case):
+    try:
+        number = int(request.form.get("version_number")
+                 or case.current_version)
+    except (TypeError, ValueError):
+        abort(400)
+    version = case.version_row(number)
+    if version is None:
+        abort(404)
+    return version
+
+
+def _keyword_audit_detail(case, version, added, removed, remaining) -> str:
+    added_text = ",".join(keyword.name for keyword in added) or "-"
+    removed_text = ",".join(keyword.name for keyword in removed) or "-"
+    return (f"{case.identifier} v{version.version}: "
+            f"+{added_text} -{removed_text} "
+            f"({len(remaining)} keywords)")
+
+
 @tm_bp.route("/projects/<project_id>/cases/<case_id>/keywords",
              methods=["POST"])
 @login_required
 def case_keywords(project_id, case_id):
-    """KW-02: assign keywords to a case as a checked set."""
+    """KW-02/KWV-01/05: assign keywords to one case version.
+
+    Keyword metadata remains editable even when the version's content is
+    locked; the fixed spec-edit capability and project read-only rules still
+    apply. The selected version is explicit so historical pinned versions
+    can be corrected without creating a new content version.
+    """
     project = _get_project_or_404(project_id)
     case = db.session.get(TMTestCase, case_id)
     if case is None or case.project_id != project.id:
         abort(404)
     if not can(current_user, project, "spec.edit") or project.is_readonly:
         abort(403)
-    valid = {k.id for k in TMKeyword.query.filter_by(project_id=project.id)}
-    want = {kid for kid in request.form.getlist("keyword_ids")
-            if kid in valid}
-    for row in TMCaseKeyword.query.filter_by(case_id=case.id).all():
-        if row.keyword_id not in want:
-            db.session.delete(row)
-    have = {r.keyword_id for r in
-            TMCaseKeyword.query.filter_by(case_id=case.id).all()}
-    for kid in want - have:
-        db.session.add(TMCaseKeyword(keyword_id=kid, case_id=case.id))
+    version = _posted_keyword_version(case)
+    added, removed, remaining = replace_version_keywords(
+        project, version, request.form.getlist("keyword_ids"))
     db.session.commit()
     record_audit(current_user.username, "tm.case.keywords_updated",
-                 f"{case.identifier}: {len(want)} keywords")
-    flash("Keywords updated.", "info")
+                 _keyword_audit_detail(case, version, added, removed,
+                                       remaining))
+    flash(f"Keywords updated for version {version.version}.", "info")
     return redirect(url_for("tm.case_detail", project_id=project.id,
-                            case_id=case.id))
+                            case_id=case.id,
+                            keyword_version=version.version))
 
 
-def keywords_of(case_id) -> list:
-    rows = TMCaseKeyword.query.filter_by(case_id=case_id).all()
-    return [db.session.get(TMKeyword, r.keyword_id) for r in rows]
+def keywords_of(version) -> list:
+    return keywords_of_version(version)
 
 
 @tm_bp.route("/projects/<project_id>/requirements/<req_id>/keywords",
@@ -484,11 +509,8 @@ def _keyword_match_state(criteria):
         return None, False
     wanted = {word.strip() for word in criteria["keyword"].lower().split(",")
               if word.strip()}
-    known_names = {keyword.name.lower(): keyword.id for keyword in
-                   TMKeyword.query.all()}
-    keyword_ids = {known_names[name] for name in wanted
-                   if name in known_names}
-    return keyword_ids, bool(wanted - set(known_names))
+    known_names = {keyword.name.lower() for keyword in TMKeyword.query.all()}
+    return wanted, bool(wanted - set(known_names))
 
 
 def _requirement_case_ids(criteria):
@@ -525,16 +547,15 @@ def _case_matches_scalar_criteria(case, criteria, identifier_needle):
     return True
 
 
-def _case_matches_keywords(case, criteria, keyword_ids, keyword_missing):
+def _case_matches_keywords(version, criteria, keyword_names, keyword_missing):
     if not criteria.get("keyword"):
         return True
-    if not keyword_ids:
+    if not keyword_names or version is None:
         return False
-    own = {row.keyword_id for row in
-           TMCaseKeyword.query.filter_by(case_id=case.id)}
+    own = {keyword.name.lower() for keyword in keywords_of_version(version)}
     if criteria["keyword_mode"] == "all":
-        return not keyword_missing and keyword_ids <= own
-    return bool(keyword_ids & own)
+        return not keyword_missing and keyword_names <= own
+    return bool(keyword_names & own)
 
 
 def _case_matches_text(case, version, _criteria, needle, text_needle, origin_needle):
@@ -557,7 +578,7 @@ def _case_matches_search(case, version, criteria, match_state):
             case, criteria, match_state["identifier_needle"]):
         return False
     if not _case_matches_keywords(
-            case, criteria, match_state["keyword_ids"],
+            version, criteria, match_state["keyword_names"],
             match_state["keyword_missing"]):
         return False
     if (match_state["requirement_case_ids"] is not None
@@ -580,7 +601,7 @@ def _search_results(projects, visible, cases, criteria, query):
         "identifier_needle": criteria.get("identifier", "").lower(),
         "origin_needle": criteria.get("origin", "").lower(),
     }
-    (match_state["keyword_ids"], match_state["keyword_missing"]) = (
+    (match_state["keyword_names"], match_state["keyword_missing"]) = (
         _keyword_match_state(criteria))
     results = []
     for case in cases:

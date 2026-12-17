@@ -8,7 +8,7 @@ from ..models import record_audit
 from . import tm_bp
 from .milestones import (milestone_chip_rows, milestone_rows,
                          ordered_builds, selected_build)
-from .models import (TMBuild, TMBuildState, TMCaseKeyword, TMKeyword,
+from .models import (TMBuild, TMBuildState, TMCaseVersionKeyword, TMKeyword,
                      TMMilestone, TMPlan, TMPlanEntry, TMPlanPlatform,
                      TMPlanStatus, TMPlatform, TMSuite, TMTestCase,
                      TMTestCaseVersion)
@@ -569,8 +569,8 @@ def _case_matches_plan_entry_filters(case, version, filters):
     if importance_f and case.importance.value != importance_f:
         return False
     kw_f = filters.get("keyword", "")
-    if kw_f and not TMCaseKeyword.query.filter_by(
-            keyword_id=kw_f, case_id=case.id).first():
+    if kw_f and (version is None or not TMCaseVersionKeyword.query.filter_by(
+            keyword_id=kw_f, version_id=version.id).first()):
         return False
     return True
 
@@ -592,7 +592,7 @@ def _filtered_plan_entry_cases(project, plan, filters):
     for case in cases:
         if case.id in already or not can_add_case_to_plan(case, project=project):
             continue
-        version = case.version_row()
+        version = newest_eligible_version(case, project)
         if not _case_matches_plan_entry_filters(case, version, filters):
             continue
         rows.append({"case": case, "version": version})

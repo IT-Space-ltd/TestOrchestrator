@@ -4,8 +4,8 @@ from sqlalchemy import func
 
 from ..extensions import db
 from .exec_models import TMExecution
-from .models import (TMPlanEntry, TMReqCaseLink, TMRequirement,
-                     TMRequirementStatus, TMRequirementVersion,
+from .models import (TMCaseVersionKeyword, TMPlanEntry, TMReqCaseLink,
+                     TMRequirement, TMRequirementStatus, TMRequirementVersion,
                      TMReviewComment, TMStep, TMTestCase, TMTestCaseVersion,
                      TMMainStatus)
 
@@ -101,6 +101,8 @@ def copy_case_version(case, source, author, change_note, steps=None):
         author=author, change_note=(change_note or "")[:512])
     db.session.add(copied)
     db.session.flush()
+    from .keyword_svc import copy_case_version_keywords
+    copy_case_version_keywords(source, copied)
     if steps is None:
         rows = [{"action": step.action, "expected": step.expected,
                  "order": step.order} for step in source.steps]
@@ -188,6 +190,8 @@ def delete_case_version(version):
         raise ValueError(blocker)
     case = db.session.get(TMTestCase, version.case_id)
     number = version.version
+    TMCaseVersionKeyword.query.filter_by(version_id=version.id).delete(
+        synchronize_session=False)
     for comment in TMReviewComment.query.filter_by(version_id=version.id).all():
         db.session.delete(comment)
     db.session.delete(version)

@@ -11,7 +11,7 @@ from testorchestrator.tm.assign_models import TMAssignment
 from testorchestrator.tm.exec_models import (TMExecution, TMExecutionStep,
                                              TMResultStatus)
 from testorchestrator.tm.models import (
-    TMBuild, TMBuildState, TMCaseKeyword, TMImportance, TMInventoryItem,
+    TMBuild, TMBuildState, TMCaseVersionKeyword, TMImportance, TMInventoryItem,
     TMKeyword, TMMainStatus, TMPlan, TMPlanEntry, TMPlanStatus, TMPlatform,
     TMProject, TMProjectMember, TMSuite, TMStep, TMTestCase,
     TMTestCaseVersion)
@@ -69,8 +69,8 @@ def scenario(client, app):
         keyword = TMKeyword(project_id=project.id, name="smoke")
         db.session.add(keyword)
         db.session.flush()
-        db.session.add(TMCaseKeyword(keyword_id=keyword.id,
-                                     case_id=case_a.id))
+        db.session.add(TMCaseVersionKeyword(keyword_id=keyword.id,
+                                            version_id=version_a.id))
 
         chrome = TMPlatform(project_id=project.id, name="Chrome")
         firefox = TMPlatform(project_id=project.id, name="Firefox")

@@ -14,7 +14,7 @@ from testorchestrator.tm.attachment_models import TMAttachment
 from testorchestrator.tm.document_jobs import (generated_document_path,
                                                process_document_jobs)
 from testorchestrator.tm.document_models import TMGeneratedDocument
-from testorchestrator.tm.models import (TMBuild, TMCaseKeyword,
+from testorchestrator.tm.models import (TMBuild, TMCaseVersionKeyword,
                                         TMCustomField,
                                         TMCustomFieldProject,
                                         TMCustomFieldValue, TMKeyword, TMPlan,
@@ -82,7 +82,8 @@ def scenario(app):
         keyword = TMKeyword(project_id=project.id, name="documentation")
         db.session.add(keyword)
         db.session.flush()
-        db.session.add(TMCaseKeyword(case_id=case.id, keyword_id=keyword.id))
+        db.session.add(TMCaseVersionKeyword(
+            version_id=version.id, keyword_id=keyword.id))
 
         field = TMCustomField(name="component", label="Component", type="text",
                               applies_to="case")

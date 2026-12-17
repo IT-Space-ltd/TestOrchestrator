@@ -364,8 +364,9 @@ def _comparison_summary(fields, step_counts=None) -> dict:
 
 def compare_case_versions(project, case, left, right) -> dict:
     """VER-10/11 comparison data for two versions of one test case."""
-    from .kw_routes import keywords_of
-    keyword_text = _keywords_text(keywords_of(case.id))
+    from .keyword_svc import keywords_of_version
+    left_keyword_text = _keywords_text(keywords_of_version(left))
+    right_keyword_text = _keywords_text(keywords_of_version(right))
     specs = [
         ("title", "Title", left.title, right.title),
         ("summary", "Summary", left.summary, right.summary),
@@ -377,7 +378,7 @@ def compare_case_versions(project, case, left, right) -> dict:
          _enum_label(left.execution_type), _enum_label(right.execution_type)),
         ("importance", "Importance",
          _enum_label(left.importance), _enum_label(right.importance)),
-        ("keywords", "Keywords", keyword_text, keyword_text),
+        ("keywords", "Keywords", left_keyword_text, right_keyword_text),
         ("change_note", "Change note", left.change_note, right.change_note),
     ]
     specs.extend(_custom_field_diffs(project, "case", case.id))

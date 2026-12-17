@@ -174,6 +174,15 @@
   adoption of newly approved versions, off by default; the same indicators,
   preview/confirm adoption operation and plan option are exposed through the
   REST API and OpenAPI document.
+- **Delta-2 keywords per version:** test-case keywords now belong to the
+  exact case version. New versions inherit their source version's keywords,
+  upgrades copy every existing case-level assignment onto every existing
+  version so keyword reports do not change, and specification/search,
+  plan/execution filters, reports, document exports, version comparison,
+  CSV round-trips, copying and the REST API all use the pinned or newest
+  version appropriate to the surface. Keyword retagging remains allowed on
+  content-locked versions and is audited; the REST API also exposes exact
+  version keyword replacement.
 
 ### Changed
 - Users gain Test Management access and role fields; existing

@@ -134,13 +134,24 @@
 </section>
 {% endif %}
 <section class="card">
-  <h2>Keywords</h2>
+  <h2>Keywords{% if keyword_version %} <span class="muted">for v{{ keyword_version.version }}</span>{% endif %}</h2>
+  {% if case.versions | length > 1 %}
+  <form method="get" action="{{ url_for('tm.case_detail', project_id=project.id, case_id=case.id) }}" class="filter-bar">
+    <div class="field"><label for="keyword-version-select">Edit keywords for version</label>
+      <select id="keyword-version-select" name="keyword_version">
+        {% for v in case.versions %}<option value="{{ v.version }}"{% if keyword_version and v.version == keyword_version.version %} selected{% endif %}>v{{ v.version }}{% if v.version == case.current_version %} (current){% endif %}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="form-actions"><button type="submit" class="button secondary sm">Select version</button></div>
+  </form>
+  {% endif %}
   {% if keywords %}
   <p>{% for kw in keywords %}<span class="badge">{{ kw.name }}</span> {% endfor %}</p>
-  {% else %}<p class="muted">No keywords assigned.</p>{% endif %}
-  {% if editable and all_keywords %}
+  {% else %}<p class="muted">No keywords assigned to this version.</p>{% endif %}
+  {% if editable and all_keywords and keyword_version %}
   <form method="post" action="{{ url_for('tm.case_keywords', project_id=project.id, case_id=case.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="version_number" value="{{ keyword_version.version }}">
     {% for kw in all_keywords %}
     <label class="check choice-inline"><input type="checkbox" name="keyword_ids" value="{{ kw.id }}"
            {% if kw in keywords %} checked{% endif %}> {{ kw.name }}</label>
@@ -168,7 +179,9 @@
       {% for v in case.versions | reverse %}
       {% set state = version_states.get(v.version, {}) %}
       <tr><td>v{{ v.version }}{% if v.version == case.current_version %} (current){% endif %}
-        {% if state.locked %}<span class="badge">content locked</span>{% endif %}</td>
+        {% if state.locked %}<span class="badge">content locked</span>{% endif %}
+        {% set v_keywords = version_keyword_map.get(v.id, []) %}
+        {% if v_keywords %}<br><span class="muted">keywords:</span>{% for kw in v_keywords %} <span class="badge">{{ kw.name }}</span>{% endfor %}{% endif %}</td>
         <td>{{ v.author }}</td><td>{{ v.created_at | localtime }}</td><td class="muted">{{ v.change_note }}</td>
         <td>{% if editable and not state.delete_blocker %}
           <form method="post" action="{{ url_for('tm.case_version_delete', project_id=project.id, case_id=case.id, version_number=v.version) }}" class="inline"

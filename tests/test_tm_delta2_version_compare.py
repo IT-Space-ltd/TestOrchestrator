@@ -10,7 +10,7 @@ from testorchestrator import modules
 from testorchestrator.extensions import db
 from testorchestrator.models import User
 from testorchestrator.tm.api_models import TMAPIToken
-from testorchestrator.tm.models import (TMCaseKeyword, TMCustomField,
+from testorchestrator.tm.models import (TMCaseVersionKeyword, TMCustomField,
                                         TMCustomFieldProject,
                                         TMCustomFieldValue, TMExecutionType,
                                         TMImportance, TMKeyword, TMPlan,
@@ -101,7 +101,10 @@ def _case_versions(app, project_id):
         keyword = TMKeyword(project_id=project_id, name="smoke")
         db.session.add(keyword)
         db.session.flush()
-        db.session.add(TMCaseKeyword(case_id=case.id, keyword_id=keyword.id))
+        db.session.add_all([
+            TMCaseVersionKeyword(version_id=v1.id, keyword_id=keyword.id),
+            TMCaseVersionKeyword(version_id=v2.id, keyword_id=keyword.id),
+        ])
         _enable_compare_custom_field(project_id, case.id)
         db.session.commit()
         return {"case": case.id, "v1": v1.id, "v2": v2.id}

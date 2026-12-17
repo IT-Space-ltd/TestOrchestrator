@@ -85,9 +85,9 @@ The API exposes versioned JSON representations of the core TM objects:
 
 - projects: list/create/get/update/delete, including project option flags;
 - specification suites: list/create/get/update/delete;
-- test cases: list/create/get/update/delete with versioned content and steps,
-  controlled workflow transitions, eligible newest-version deletion, and
-  word/step-level version comparison;
+- test cases: list/create/get/update/delete with versioned content, steps and
+  version-scoped keyword sets, controlled workflow transitions, eligible
+  newest-version deletion, and word/step-level version comparison;
 - requirement specifications, groups and requirements: list/create/read/
   update/delete with requirement versioning rules, eligible newest-version
   deletion, and word-level version comparison;
@@ -116,6 +116,16 @@ workflow status, keywords, attachments, custom-field values and review
 comments are outside that content lock. Version delete endpoints return 409
 when the version has results, is linked or pinned in a plan,
 or is not the newest version.
+
+Case-version JSON carries `keyword_ids` and `keywords` for that exact version;
+plan-entry JSON carries the pinned version's keyword set as
+`pinned_keyword_ids` and `pinned_keywords`. Case create/update payloads accept
+optional `keyword_ids` (id strings) or `keywords` (names) for the current or
+newly copied version. Exact historical or locked versions can be retagged with
+`PUT /cases/{case_id}/versions/{version_number}/keywords`, whose body is a
+replacement set in either representation. Unknown keywords are validation
+errors; unlike CSV import the API does not create project keywords implicitly.
+Every replacement is audited with the version number.
 
 Version comparison is read-only and available to the same viewers as the
 browser pages, including read-only tokens:

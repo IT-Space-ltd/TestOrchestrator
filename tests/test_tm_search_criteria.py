@@ -8,7 +8,7 @@ from testorchestrator import modules
 from testorchestrator.extensions import db
 from testorchestrator.models import User
 from testorchestrator.tm.models import (
-    TMBuild, TMCaseKeyword, TMCustomField, TMCustomFieldProject,
+    TMBuild, TMCaseVersionKeyword, TMCustomField, TMCustomFieldProject,
     TMCustomFieldValue, TMKeyword, TMPlan, TMPlanEntry, TMProject,
     TMProjectMember, TMReqCaseLink, TMRequirement, TMSearchFilter,
     TMSuite, TMTestCase, TMTestCaseVersion)
@@ -77,7 +77,8 @@ def scenario(client, app):
         keyword = TMKeyword(project_id=project.id, name="regression")
         db.session.add(keyword)
         db.session.flush()
-        db.session.add(TMCaseKeyword(keyword_id=keyword.id, case_id=alpha.id))
+        db.session.add(TMCaseVersionKeyword(
+            keyword_id=keyword.id, version_id=alpha.version_row().id))
         requirement = TMRequirement(project_id=project.id,
                                     identifier="SFL-REQ-0001")
         db.session.add(requirement)

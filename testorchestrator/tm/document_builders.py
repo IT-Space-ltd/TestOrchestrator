@@ -7,8 +7,9 @@ import json
 from .attachment_models import TMAttachment
 from .cf_routes import fields_for
 from .document_exports import labels_for
-from .models import (TMCaseKeyword, TMCustomFieldValue, TMKeyword,
-                     TMReqCaseLink, TMRequirement, TMRequirementRelation,
+from .keyword_svc import keyword_map_for_versions
+from .models import (TMCustomFieldValue, TMReqCaseLink, TMRequirement,
+                     TMRequirementRelation,
                      TMRequirementSpecification, TMRequirementVersion, TMStep,
                      TMTestCase, TMTestCaseVersion,
                      origin_reference_text, utcnow)
@@ -45,20 +46,18 @@ def _attachment_lines(project_id, object_type, object_ids) -> dict:
     return out
 
 
-def _case_keywords(_project, case_ids) -> dict:
-    if not case_ids:
-        return {}
-    links = TMCaseKeyword.query.filter(TMCaseKeyword.case_id.in_(case_ids)).all()
-    keyword_ids = {link.keyword_id for link in links}
-    keywords = {kw.id: kw for kw in TMKeyword.query.filter(
-        TMKeyword.id.in_(keyword_ids)).all()} if keyword_ids else {}
+def _case_keywords(_project, versions) -> dict:
+    """case id -> keyword names on the document's selected version."""
+    version_ids = [version.id for version in versions.values()
+                   if version is not None]
+    by_version = keyword_map_for_versions(version_ids)
     out = {}
-    for link in links:
-        keyword = keywords.get(link.keyword_id)
-        if keyword is not None:
-            out.setdefault(link.case_id, []).append(keyword.name)
-    for names in out.values():
-        names.sort(key=str.lower)
+    for case_id, version in versions.items():
+        if version is None:
+            continue
+        names = [keyword.name for keyword in by_version.get(version.id, [])]
+        if names:
+            out[case_id] = sorted(names, key=str.lower)
     return out
 
 
@@ -162,7 +161,7 @@ def _spec_document_context(project, visible_cases, included_suite_ids, options):
         "labels": labels_for(options.get("language")),
         "versions": versions,
         "steps_by_version": steps_by_version,
-        "keyword_map": _case_keywords(project, case_ids),
+        "keyword_map": _case_keywords(project, versions),
         "requirement_map": _case_requirements(case_ids),
         "case_attachments": _attachment_lines(project.id, "case", case_ids)
             if options.get("attachments") else {},

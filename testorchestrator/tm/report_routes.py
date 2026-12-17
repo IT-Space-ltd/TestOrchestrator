@@ -24,10 +24,10 @@ from .exec_models import (RESULT_DEFINITION_CURRENT,
                           TMExecution, TMResultOrigin, effective_execution,
                           execution_order_clause, execution_order_key,
                           result_units_for_build)
-from .models import (TMBuild, TMCaseKeyword,
-                     TMInventoryItem, TMKeyword, TMPlan, TMPlanEntry,
+from .keyword_svc import keyword_map_for_versions
+from .models import (TMBuild, TMInventoryItem, TMKeyword, TMPlan, TMPlanEntry,
                      TMProject, TMReportFilter, TMSuite, TMTestCase,
-                     priority_of)
+                     TMTestCaseVersion, priority_of)
 from .permissions import can
 from .plan_routes import _get_plan_or_404
 from .routes import _get_project_or_404
@@ -179,23 +179,26 @@ def _top_suite(case, suites_by_id):
     return suite
 
 
-def _keyword_map(case_ids):
-    """case_id -> sorted keyword objects for report grouping/filtering."""
-    if not case_ids:
-        return {}
-    links = TMCaseKeyword.query.filter(
-        TMCaseKeyword.case_id.in_(case_ids)).all()
-    keyword_ids = {link.keyword_id for link in links}
-    keywords = {kw.id: kw for kw in TMKeyword.query.filter(
-        TMKeyword.id.in_(keyword_ids)).all()} if keyword_ids else {}
-    out = {}
-    for link in links:
-        kw = keywords.get(link.keyword_id)
-        if kw is not None:
-            out.setdefault(link.case_id, []).append(kw)
-    for rows in out.values():
-        rows.sort(key=lambda kw: kw.name.lower())
-    return out
+def _keyword_map(entries):
+    """case_id -> sorted keyword objects of that entry's pinned version."""
+    pinned_ids = {getattr(row.get("entry"), "pinned_version_id", None)
+                  for row in entries}
+    pinned_ids.discard(None)
+    pinned_versions = {row.id: row for row in TMTestCaseVersion.query.filter(
+        TMTestCaseVersion.id.in_(pinned_ids)).all()} if pinned_ids else {}
+    version_by_case = {}
+    for row in entries:
+        case = row.get("case")
+        entry = row.get("entry")
+        pinned_id = getattr(entry, "pinned_version_id", None)
+        version = pinned_versions.get(pinned_id) or row.get("version")
+        if case is not None and version is not None:
+            version_by_case[case.id] = version
+    by_version = keyword_map_for_versions(
+        [version.id for version in version_by_case.values()])
+    return {case_id: by_version.get(version.id, [])
+            for case_id, version in version_by_case.items()
+            if by_version.get(version.id)}
 
 
 def _platform_units(plan, case_id, build_id, requested_platform=None):
@@ -450,7 +453,7 @@ def _query_metrics_report(project, plan, entries, build_id, args):
     Filtering is deliberately server-side and uses the same latest-result
     rule as every other metrics report."""
     case_ids = [row["case"].id for row in entries if row["case"] is not None]
-    keyword_map = _keyword_map(case_ids)
+    keyword_map = _keyword_map(entries)
     suites_by_id = _suites_by_id(project.id)
     filters = _query_metric_filters(project, args, suites_by_id)
     case_fields, cf_fields, cf_invalid, cf_values = (
@@ -799,8 +802,7 @@ def _charts_report(project, plan, entries, build_id, include_inactive=False):
     top_rows, _headers, _csv_rows = _grouped_metric_report(
         plan, entries, build_id,
         _top_suite_chart_label_factory(suites_by_id), "top-level suite")
-    keyword_map = _keyword_map([row["case"].id for row in entries
-                                if row["case"] is not None])
+    keyword_map = _keyword_map(entries)
     keyword_rows, _headers, _csv_rows = _grouped_metric_report(
         plan, entries, build_id,
         _keyword_chart_label_factory(keyword_map), "keyword")
@@ -918,8 +920,7 @@ class ReportComputation:
         plan = self.plan
         entries = self.entries
         build_id = self.build_id
-        keyword_map = _keyword_map([row["case"].id for row in entries
-                                    if row["case"] is not None])
+        keyword_map = _keyword_map(entries)
 
         def keyword_labels(row):
             keywords = keyword_map.get(row["case"].id, [])

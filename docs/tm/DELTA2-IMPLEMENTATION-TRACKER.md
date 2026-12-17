@@ -13,7 +13,7 @@ acceptance, rename and static-analysis rows.
 | WFL-01..06 | Review workflow completion (transition table, author-approval option, obsolete-revive as new version) | T30 | done |
 | VER-10..14 | Version comparison (word-level diffs, step matching, requirements, plan-entry reach) | T31 | done |
 | VER-20..27 | Plan version adoption (indicators, preview-confirm, closed-build freeze, re-test flags, auto-adopt) | T32 | done |
-| KWV-01..05 | Keywords per version incl. no-change migration | T33 | pending |
+| KWV-01..05 | Keywords per version incl. no-change migration | T33 | done |
 | REL-01..10 | Test case relations (types, cycle rejection, enforcement, plan-add offers) | T34 | pending |
 | MON-01..06 | In-app watching of changes | T35 | pending |
 | TPL-01..06 | Text templates | T36 | pending |

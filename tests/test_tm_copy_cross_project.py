@@ -10,7 +10,7 @@ from testorchestrator.models import AuditEvent, User
 from testorchestrator.tm import requirement_copy
 from testorchestrator.tm.copy_models import TMCopyRun
 from testorchestrator.tm.models import (
-    TMCaseKeyword, TMCustomField, TMCustomFieldProject, TMCustomFieldValue,
+    TMCaseVersionKeyword, TMCustomField, TMCustomFieldProject, TMCustomFieldValue,
     TMKeyword, TMMainStatus, TMProject, TMProjectMember,
     TMProjectStatus, TMReqCaseLink, TMRequirement, TMRequirementGroup,
     TMRequirementRelation, TMRequirementRelationType,
@@ -68,7 +68,8 @@ def _case(app, project_id, title="Portable case", suite_id=None,
         db.session.add(TMStep(version_id=version.id, order=0,
                               action="act", expected="expected"))
         db.session.commit()
-        return {"id": case.id, "identifier": case.identifier}
+        return {"id": case.id, "identifier": case.identifier,
+                "version": version.id}
 
 
 def _spec_fixture(app, project_id):
@@ -172,7 +173,8 @@ def test_cross_project_case_copy_matches_keywords_by_name_resets_status_and_audi
         keyword = TMKeyword(project_id=source, name="smoke")
         db.session.add(keyword)
         db.session.flush()
-        db.session.add(TMCaseKeyword(keyword_id=keyword.id, case_id=made["id"]))
+        db.session.add(TMCaseVersionKeyword(
+            keyword_id=keyword.id, version_id=made["version"]))
         target_suite = TMSuite(project_id=target, name="Target area")
         db.session.add(target_suite)
         db.session.commit()
@@ -202,8 +204,9 @@ def test_cross_project_case_copy_matches_keywords_by_name_resets_status_and_audi
         assert copied.origin_identifier == before_identifier
         target_keyword = TMKeyword.query.filter_by(
             project_id=target, name="smoke").one()
-        assert TMCaseKeyword.query.filter_by(
-            keyword_id=target_keyword.id, case_id=copied.id).count() == 1
+        assert TMCaseVersionKeyword.query.filter_by(
+            keyword_id=target_keyword.id,
+            version_id=copied.version_row().id).count() == 1
         source_case = TMTestCase.query.filter_by(project_id=source).one()
         assert source_case.status == TMMainStatus.APPROVED
         run = TMCopyRun.query.filter_by(status="completed").one()
@@ -699,8 +702,8 @@ def test_pull_entry_opens_filterable_source_tree_with_target_preselected(
         keyword = TMKeyword(project_id=source, name="browser-filter")
         db.session.add(keyword)
         db.session.flush()
-        db.session.add(TMCaseKeyword(
-            keyword_id=keyword.id, case_id=wanted["id"]))
+        db.session.add(TMCaseVersionKeyword(
+            keyword_id=keyword.id, version_id=wanted["version"]))
         db.session.commit()
         keyword_id = keyword.id
 

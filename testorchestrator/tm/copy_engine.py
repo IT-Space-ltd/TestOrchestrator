@@ -30,7 +30,8 @@ from .copy_progress import clear_copy_progress, write_copy_progress
 from .link_models import (LINK_ACTIVE, LINK_DETACHED, TMLinkEvent,
                           TMObjectLink, TMProjectLink)
 from .permissions import can
-from .models import (TMCaseKeyword, TMCustomField, TMCustomFieldProject,
+from .keyword_svc import keyword_ids_of_version
+from .models import (TMCaseVersionKeyword, TMCustomField, TMCustomFieldProject,
                      TMCustomFieldValue, TMKeyword, TMMainStatus,
                      TMProjectStatus, TMReqCaseLink, TMRequirement,
                      TMRequirementKeyword, TMStep, TMSuite, TMTestCase,
@@ -409,10 +410,17 @@ def _keyword_dependencies_for_links(keyword_links, target_project,
 
 
 def _keyword_dependencies(case, target_project, missing_mode: str,
-                          keyword_state: dict) -> list[dict]:
-    return _keyword_dependencies_for_links(
-        TMCaseKeyword.query.filter_by(case_id=case.id).all(),
-        target_project, missing_mode, keyword_state)
+                          keyword_state: dict, version_mode: str,
+                          pinned_version_number=None) -> list[dict]:
+    deps = []
+    for version in _copied_versions(case, version_mode, pinned_version_number):
+        links = TMCaseVersionKeyword.query.filter_by(version_id=version.id).all()
+        version_deps = _keyword_dependencies_for_links(
+            links, target_project, missing_mode, keyword_state)
+        for dep in version_deps:
+            dep["source_version_number"] = version.version
+        deps.extend(version_deps)
+    return deps
 
 
 def _requirement_keyword_dependencies(req, target_project, missing_mode: str,
@@ -591,7 +599,8 @@ def _case_dependencies(case, source_project, target_project,
     deps.extend(_custom_field_dependencies(
         "case", case.id, target_project, options.enable_custom_fields))
     deps.extend(_keyword_dependencies(
-        case, target_project, options.keyword_missing, keyword_state))
+        case, target_project, options.keyword_missing, keyword_state,
+        options.version_mode, pinned_version_number))
     deps.extend(_coverage_dependencies(
         case, target_project, options.match_links_by_title))
     deps.extend(_automation_dependencies(
@@ -803,8 +812,8 @@ class SpecCopyPlanner:
                 case.status.value != self.options.status_filter:
             return False
         if self.options.keyword_filter:
-            linked = {row.keyword_id for row in TMCaseKeyword.query.filter_by(
-                case_id=case.id)}
+            version = case.version_row()
+            linked = keyword_ids_of_version(version) if version is not None else set()
             if self.options.keyword_filter not in linked:
                 return False
         return True
@@ -1147,11 +1156,11 @@ def _target_keyword(dep, target_project, outcome, keyword_map):
 
 
 def _assign_keyword_link(keyword, object_type, object_id):
-    if object_type == "case":
-        if TMCaseKeyword.query.filter_by(
-                keyword_id=keyword.id, case_id=object_id).first() is None:
-            db.session.add(TMCaseKeyword(
-                keyword_id=keyword.id, case_id=object_id))
+    if object_type == "case_version":
+        if TMCaseVersionKeyword.query.filter_by(
+                keyword_id=keyword.id, version_id=object_id).first() is None:
+            db.session.add(TMCaseVersionKeyword(
+                keyword_id=keyword.id, version_id=object_id))
         return True
     if object_type == "requirement":
         if TMRequirementKeyword.query.filter_by(
@@ -1302,13 +1311,19 @@ def _resolve_parent_suite_id(parent_key, created_suite_keys):
     return None
 
 
+def _version_keyword_dependencies(case_dependencies, source_version):
+    return [dep for dep in case_dependencies
+            if dep["type"] == "keyword"
+            and dep.get("source_version_number") == source_version.version]
+
+
 def _copy_versions(source_case, new_case, user, options, run, target_project,
                    written_files, keyword_map, case_attachment_map,
                    title_override="", pinned_version_number=None):
     versions = _copied_versions(source_case, options.version_mode,
                                 pinned_version_number)
     full = options.version_mode == "full"
-    for copied_index, source_version in enumerate(versions):
+    for source_version in versions:
         number = source_version.version if full else 1
         if full:
             change_note = source_version.change_note
@@ -1329,6 +1344,11 @@ def _copy_versions(source_case, new_case, user, options, run, target_project,
             author=author, change_note=change_note)
         db.session.add(new_version)
         db.session.flush()
+        version_keyword_deps = _version_keyword_dependencies(
+            new_case._copy_dependencies, source_version)
+        _process_dependencies(
+            version_keyword_deps, target_project, "case_version",
+            new_version.id, user, run, written_files, keyword_map, {})
         for step in source_version.steps:
             new_step = TMStep(
                 version_id=new_version.id, order=step.order,
@@ -1464,7 +1484,7 @@ def _process_copied_case_dependencies(item, source, case, ctx):
     sync_case_classification_from_version(case, case.version_row())
     non_attachment_deps = [
         dep for dep in item["dependencies"]
-        if dep["type"] != "attachment"]
+        if dep["type"] not in {"attachment", "keyword"}]
     empty_map: dict[str, str] = {}
     _process_dependencies(
         non_attachment_deps, ctx["target_project"], "case", case.id,

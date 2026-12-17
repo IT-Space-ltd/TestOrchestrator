@@ -5,6 +5,8 @@ status values already exist, and editing an approved case always
 creates a new immutable version (VER-01) so no history is ever lost.
 """
 
+from .keyword_svc import (keyword_map_for_versions,
+                          version_ids_with_keyword)  # noqa: E402
 from .kw_routes import keywords_of  # noqa: E402  (re-exported helper)
 
 from urllib.parse import urlencode
@@ -17,7 +19,9 @@ from ..extensions import db
 from ..models import record_audit
 from ..settings import get as get_setting
 from . import tm_bp
-from .models import (TMCaseKeyword, TMCustomFieldValue, TMExecutionType, TMImportance, TMKeyword, TMMainStatus, TMReqCaseLink, TMRequirement, TMReviewComment, TMStep,
+from .models import (TMCaseKeyword, TMCaseVersionKeyword, TMCustomFieldValue,
+                     TMExecutionType, TMImportance, TMKeyword, TMMainStatus,
+                     TMReqCaseLink, TMRequirement, TMReviewComment, TMStep,
                      TMSuite, TMTestCase, TMTestCaseVersion,
                      origin_reference_text)
 from .permissions import can, can_any_active_project
@@ -353,10 +357,14 @@ def _filtered_spec_cases(all_cases, project, filters):
         filtered = [case for case in filtered
                     if case.importance.value == filters["importance"]]
     if filters["keyword"]:
-        tagged = {row.case_id for row in
-                  TMCaseKeyword.query.filter_by(
-                      keyword_id=filters["keyword"]).all()}
-        filtered = [case for case in filtered if case.id in tagged]
+        versions_by_case = {case.id: case.version_row() for case in filtered}
+        tagged_versions = version_ids_with_keyword(
+            filters["keyword"],
+            [version.id for version in versions_by_case.values()
+             if version is not None])
+        filtered = [case for case in filtered
+                    if versions_by_case.get(case.id) is not None
+                    and versions_by_case[case.id].id in tagged_versions]
     if filters["cf_value"]:
         from .cf_routes import filter_cases_by_custom_field
         filtered = filter_cases_by_custom_field(
@@ -622,6 +630,20 @@ def case_new(project_id):
                            importances=list(TMImportance), steps=[])
 
 
+def _requested_keyword_version(case):
+    raw = (request.args.get("keyword_version") or "").strip()
+    if not raw:
+        return case.version_row()
+    try:
+        number = int(raw)
+    except ValueError:
+        abort(404)
+    version = case.version_row(number)
+    if version is None:
+        abort(404)
+    return version
+
+
 @tm_bp.route("/projects/<project_id>/cases/<case_id>")
 @login_required
 def case_detail(project_id, case_id):
@@ -630,6 +652,7 @@ def case_detail(project_id, case_id):
     if case is None or case.project_id != project.id:
         abort(404)
     version = case.version_row()
+    keyword_version = _requested_keyword_version(case)
     req_link_rows = []
     if project.opt_requirements:
         for link in TMReqCaseLink.query.filter_by(case_id=case.id).all():
@@ -660,7 +683,10 @@ def case_detail(project_id, case_id):
                            case_attachments=attachment_rows(
                                current_user, project, "case", case.id),
                            step_attachment_map=step_rows,
-                           keywords=keywords_of(case.id),
+                           keywords=keywords_of(keyword_version),
+                           keyword_version=keyword_version,
+                           version_keyword_map=keyword_map_for_versions(
+                               [row.id for row in case.versions]),
                            origin_text=origin_reference_text(case),
                            transitions=_transitions_ctx(current_user, project, case),
                            cf_rows=_cf_ctx(project, case),
@@ -917,6 +943,11 @@ def _delete_case_dependent_rows(case) -> None:
     for Link Bridge health/history because they have no hard object foreign
     key and are resolution-checked rather than database-cascaded.
     """
+    version_ids = [version.id for version in case.versions]
+    if version_ids:
+        TMCaseVersionKeyword.query.filter(
+            TMCaseVersionKeyword.version_id.in_(version_ids)).delete(
+            synchronize_session=False)
     TMCaseKeyword.query.filter_by(case_id=case.id).delete(
         synchronize_session=False)
     TMReqCaseLink.query.filter_by(case_id=case.id).delete(
@@ -1045,11 +1076,14 @@ def _set_owner_bulk_value(cases, form):
 def _apply_keyword_bulk(cases, operation, keyword):
     changed = 0
     for case in cases:
-        row = TMCaseKeyword.query.filter_by(
-            case_id=case.id, keyword_id=keyword.id).first()
+        version = case.version_row()
+        if version is None:
+            continue
+        row = TMCaseVersionKeyword.query.filter_by(
+            version_id=version.id, keyword_id=keyword.id).first()
         if operation == "add_keyword" and row is None:
-            db.session.add(TMCaseKeyword(case_id=case.id,
-                                         keyword_id=keyword.id))
+            db.session.add(TMCaseVersionKeyword(
+                version_id=version.id, keyword_id=keyword.id))
             changed += 1
         elif operation == "remove_keyword" and row is not None:
             db.session.delete(row)
@@ -1110,6 +1144,21 @@ def _record_bulk_transition_audits(transition_outcomes):
                          run["audit_detail"])
 
 
+def _bulk_audit_identifiers(cases, operation):
+    if operation in {"add_keyword", "remove_keyword"}:
+        return ", ".join(f"{case.identifier} v{case.current_version}"
+                         for case in cases[:10])
+    return ", ".join(case.identifier for case in cases[:10])
+
+
+def _bulk_audit_detail(project, operation, cases, keyword, copied_versions):
+    identifiers = _bulk_audit_identifiers(cases, operation)
+    keyword_text = f" {keyword.name}" if keyword is not None else ""
+    return (f"{project.code}: {operation}{keyword_text} "
+            f"on {len(cases)} cases "
+            f"({identifiers}); {copied_versions} copy versions")
+
+
 @tm_bp.route("/projects/<project_id>/spec/bulk", methods=["POST"])
 @login_required
 def spec_bulk(project_id):
@@ -1161,10 +1210,9 @@ def spec_bulk(project_id):
         return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
 
     db.session.commit()
-    identifiers = ", ".join(case.identifier for case in cases[:10])
     record_audit(current_user.username, "tm.spec.bulk",
-                 f"{project.code}: {operation} on {len(cases)} cases "
-                 f"({identifiers}); {copied_versions} copy versions")
+                 _bulk_audit_detail(project, operation, cases, keyword,
+                                    copied_versions))
     _record_bulk_transition_audits(transition_outcomes)
     if operation == "delete":
         flash(f"Bulk operation applied: deleted {changed} test cases.", "info")

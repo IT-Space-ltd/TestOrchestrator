@@ -21,6 +21,7 @@ ALL_DELETE_ORPHAN = "all, delete-orphan"
 TM_PROJECTS_ID_FK = "tm_projects.id"
 USERS_ID_FK = "users.id"
 TM_COPY_RUNS_ID_FK = "tm_copy_runs.id"
+TM_KEYWORDS_ID_FK = "tm_keywords.id"
 TM_TEST_CASES_ID_FK = "tm_test_cases.id"
 TM_TEST_CASE_VERSIONS_ID_FK = "tm_test_case_versions.id"
 TM_REQUIREMENTS_ID_FK = "tm_requirements.id"
@@ -338,6 +339,9 @@ class TMTestCaseVersion(db.Model):
     steps = db.relationship("TMStep", backref="version_row",
                             cascade=ALL_DELETE_ORPHAN, lazy="select",
                             order_by="TMStep.order")
+    keyword_links = db.relationship(
+        "TMCaseVersionKeyword", backref="version_row",
+        cascade=ALL_DELETE_ORPHAN, lazy="select")
 
     __table_args__ = (
         db.UniqueConstraint("case_id", "version",
@@ -386,14 +390,32 @@ class TMKeyword(db.Model):
 
 
 class TMCaseKeyword(db.Model):
-    """Many-to-many between keywords and test cases (KW-02)."""
+    """Legacy case-level keyword assignment table (pre-Delta-2 KW-02).
+
+    KWV-03 copies these rows onto every existing case version during the
+    additive upgrade migration. Runtime keyword behaviour is version-scoped
+    through :class:`TMCaseVersionKeyword`; this table remains so upgrades can
+    read the pre-upgrade assignment source and downgrade chains stay intact.
+    """
 
     __tablename__ = "tm_case_keywords"
 
-    keyword_id = db.Column(db.String(32), db.ForeignKey("tm_keywords.id"),
+    keyword_id = db.Column(db.String(32), db.ForeignKey(TM_KEYWORDS_ID_FK),
                            primary_key=True)
     case_id = db.Column(db.String(32), db.ForeignKey(TM_TEST_CASES_ID_FK),
                         primary_key=True, index=True)
+
+
+class TMCaseVersionKeyword(db.Model):
+    """Many-to-many between keywords and test case versions (KWV-01)."""
+
+    __tablename__ = "tm_case_version_keywords"
+
+    keyword_id = db.Column(db.String(32), db.ForeignKey(TM_KEYWORDS_ID_FK),
+                           primary_key=True)
+    version_id = db.Column(
+        db.String(32), db.ForeignKey(TM_TEST_CASE_VERSIONS_ID_FK),
+        primary_key=True, index=True)
 
 
 class TMRequirementKeyword(db.Model):
@@ -401,7 +423,7 @@ class TMRequirementKeyword(db.Model):
 
     __tablename__ = "tm_requirement_keywords"
 
-    keyword_id = db.Column(db.String(32), db.ForeignKey("tm_keywords.id"),
+    keyword_id = db.Column(db.String(32), db.ForeignKey(TM_KEYWORDS_ID_FK),
                            primary_key=True)
     requirement_id = db.Column(
         db.String(32), db.ForeignKey(TM_REQUIREMENTS_ID_FK),

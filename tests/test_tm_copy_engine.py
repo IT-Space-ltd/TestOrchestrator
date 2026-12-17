@@ -11,7 +11,7 @@ from testorchestrator.tm import copy_engine
 from testorchestrator.tm.attachment_models import TMAttachment
 from testorchestrator.tm.copy_models import TMCopyItem, TMCopyRun
 from testorchestrator.tm.models import (
-    TMCaseKeyword, TMCustomField, TMCustomFieldProject, TMCustomFieldValue,
+    TMCaseVersionKeyword, TMCustomField, TMCustomFieldProject, TMCustomFieldValue,
     TMKeyword, TMMainStatus, TMProject, TMProjectStatus, TMStep, TMSuite,
     TMTestCase, TMTestCaseVersion)
 from tests.conftest import login
@@ -130,7 +130,8 @@ def test_wizard_preview_then_confirm_copies_hierarchy_origin_versions_and_report
         keyword = TMKeyword(project_id=project, name="smoke")
         db.session.add(keyword)
         db.session.flush()
-        db.session.add(TMCaseKeyword(keyword_id=keyword.id, case_id=made["id"]))
+        db.session.add(TMCaseVersionKeyword(
+            keyword_id=keyword.id, version_id=made["versions"][-1]))
         db.session.commit()
         before_suites = TMSuite.query.count()
         before_cases = TMTestCase.query.count()
@@ -174,8 +175,8 @@ def test_wizard_preview_then_confirm_copies_hierarchy_origin_versions_and_report
         assert copied_case.version_row().steps[0].action == "open 2"
         assert copied_root.origin_project_code == "CPY"
         assert copied_child.parent_id == copied_root.id
-        copied_keyword_links = TMCaseKeyword.query.filter_by(
-            case_id=copied_case.id).count()
+        copied_keyword_links = TMCaseVersionKeyword.query.filter_by(
+            version_id=copied_case.version_row().id).count()
         assert copied_keyword_links == 1
         run = TMCopyRun.query.filter_by(status="completed").one()
         assert run.source_project_id == project

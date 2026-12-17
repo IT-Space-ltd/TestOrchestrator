@@ -9,7 +9,7 @@ from testorchestrator.extensions import db
 from testorchestrator.models import User
 from testorchestrator.tm.exec_models import (TMExecution, TMResultOrigin,
                                              TMResultStatus)
-from testorchestrator.tm.models import (TMBuild, TMCaseKeyword,
+from testorchestrator.tm.models import (TMBuild, TMCaseVersionKeyword,
                                         TMCustomField,
                                         TMCustomFieldProject,
                                         TMCustomFieldValue, TMImportance,
@@ -103,9 +103,10 @@ def scenario(client, app):
             cases.append(case)
             versions.append(version)
         db.session.add_all([
-            TMCaseKeyword(case_id=cases[0].id, keyword_id=kw_smoke.id),
-            TMCaseKeyword(case_id=cases[1].id, keyword_id=kw_smoke.id),
-            TMCaseKeyword(case_id=cases[1].id, keyword_id=kw_regression.id),
+            TMCaseVersionKeyword(version_id=versions[0].id, keyword_id=kw_smoke.id),
+            TMCaseVersionKeyword(version_id=versions[1].id, keyword_id=kw_smoke.id),
+            TMCaseVersionKeyword(version_id=versions[1].id,
+                                 keyword_id=kw_regression.id),
             TMCustomFieldValue(field_id=field.id, object_type="case",
                                object_id=cases[0].id, value="ui"),
         ])

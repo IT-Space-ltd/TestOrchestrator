@@ -17,9 +17,9 @@ from .exec_models import (TMExecution, TMExecutionStep, TMResultOrigin,
                           latest_results_across_builds,
                           latest_results_before_build, previous_results,
                           within_grace)
-from .models import (TMBuild, TMBuildState, TMCaseKeyword, TMInventoryItem,
-                     TMKeyword, TMPlanEntry, TMSuite, TMTestCase,
-                     TMTestCaseVersion)
+from .models import (TMBuild, TMBuildState, TMCaseVersionKeyword,
+                     TMInventoryItem, TMKeyword, TMPlanEntry, TMSuite,
+                     TMTestCase, TMTestCaseVersion)
 from .permissions import can, can_in_plan, role_in_project
 from .plan_routes import _get_plan_or_404, plan_progress  # noqa: F401
 from .routes import _get_project_or_404
@@ -201,13 +201,13 @@ def _suite_execution_groups(_project, rows, count_rows, suite_data):
     return out
 
 
-def _keyword_case_map(project_id):
-    rows = db.session.query(TMCaseKeyword).join(
-        TMKeyword, TMCaseKeyword.keyword_id == TMKeyword.id).filter(
+def _keyword_version_map(project_id):
+    rows = db.session.query(TMCaseVersionKeyword).join(
+        TMKeyword, TMCaseVersionKeyword.keyword_id == TMKeyword.id).filter(
         TMKeyword.project_id == project_id).all()
     out = {}
     for row in rows:
-        out.setdefault(row.case_id, set()).add(row.keyword_id)
+        out.setdefault(row.version_id, set()).add(row.keyword_id)
     return out
 
 
@@ -267,8 +267,8 @@ def _filter_execution_case_attributes(project, rows, filters, keyword_map):
     filtered = rows
     keyword_f = filters["keyword"]
     if keyword_f:
-        filtered = [row for row in filtered if row["case"] is not None
-                    and keyword_f in keyword_map.get(row["case"].id, set())]
+        filtered = [row for row in filtered if row["version"] is not None
+                    and keyword_f in keyword_map.get(row["version"].id, set())]
     priority_f = filters["priority"]
     if priority_f and project.opt_prioritization:
         filtered = [row for row in filtered if row.get("priority") is not None
@@ -482,7 +482,7 @@ def _execution_view_data(project, plan):
     suite_groups = []
     suite_data = _suite_data(project.id)
     suites, _children, suite_paths = suite_data
-    keyword_map = _keyword_case_map(project.id)
+    keyword_map = _keyword_version_map(project.id)
     if build is not None:
         entries, filtered_entries, prev, suite_groups = \
             _execution_rows_context(

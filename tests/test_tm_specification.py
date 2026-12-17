@@ -233,8 +233,8 @@ def test_case_identifier_is_immutable_and_searches(client, app, project):
 def test_spec_bulk_operations_update_selection_and_are_audited(client, app, project):
     """SPEC-13: selected cases support field, keyword and move bulk actions."""
     from testorchestrator.models import AuditEvent
-    from testorchestrator.tm.models import (TMCaseKeyword, TMImportance,
-                                            TMKeyword)
+    from testorchestrator.tm.models import (TMCaseVersionKeyword,
+                                            TMImportance, TMKeyword)
 
     login(client, "admin")
     client.post(f"/tm/projects/{project}/suites/new", data={"name": "Bulk target"})
@@ -282,10 +282,15 @@ def test_spec_bulk_operations_update_selection_and_are_audited(client, app, proj
         "case_ids": case_ids,
     }, follow_redirects=True)
     with app.app_context():
-        assert TMCaseKeyword.query.filter_by(keyword_id=keyword_id).count() == 2
+        assert TMCaseVersionKeyword.query.filter_by(
+            keyword_id=keyword_id).count() == 2
         assert all(case.suite_id == suite_id
                    for case in TMTestCase.query.filter(
                        TMTestCase.id.in_(case_ids)))
+        keyword_audit = next(row for row in AuditEvent.query.filter_by(
+            event="tm.spec.bulk").all() if "add_keyword" in row.detail)
+        assert "regression" in keyword_audit.detail
+        assert " v1" in keyword_audit.detail
 
 
 def test_spec_bulk_delete_refused_atomically_for_planned_cases(client, app, project):
@@ -338,7 +343,7 @@ def test_spec_bulk_delete_refused_atomically_for_planned_cases(client, app, proj
 def test_spec_bulk_delete_removes_case_owned_association_rows(client, app, project):
     """SPEC-13 hard deletion does not leave keyword/coverage/review/custom-field orphans."""
     from testorchestrator.tm.models import (
-        TMCaseKeyword, TMCustomField, TMCustomFieldValue, TMKeyword,
+        TMCaseVersionKeyword, TMCustomField, TMCustomFieldValue, TMKeyword,
         TMReqCaseLink, TMRequirement, TMRequirementSpecification,
         TMReviewComment)
 
@@ -360,7 +365,8 @@ def test_spec_bulk_delete_removes_case_owned_association_rows(client, app, proje
         db.session.add_all([requirement, field])
         db.session.flush()
         db.session.add_all([
-            TMCaseKeyword(case_id=case.id, keyword_id=keyword.id),
+            TMCaseVersionKeyword(version_id=case.version_row().id,
+                                 keyword_id=keyword.id),
             TMReqCaseLink(requirement_id=requirement.id, case_id=case.id,
                           requirement_version=1),
             TMReviewComment(case_id=case.id, version_id=case.version_row().id,
@@ -379,7 +385,7 @@ def test_spec_bulk_delete_removes_case_owned_association_rows(client, app, proje
     assert b"deleted 1 test cases" in response.data
     with app.app_context():
         assert db.session.get(TMTestCase, case_id) is None
-        assert TMCaseKeyword.query.filter_by(case_id=case_id).count() == 0
+        assert TMCaseVersionKeyword.query.count() == 0
         assert TMReqCaseLink.query.filter_by(case_id=case_id).count() == 0
         assert TMReviewComment.query.filter_by(case_id=case_id).count() == 0
         assert TMCustomFieldValue.query.filter_by(

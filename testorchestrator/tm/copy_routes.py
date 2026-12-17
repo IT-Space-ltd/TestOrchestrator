@@ -19,7 +19,8 @@ from .copy_engine import (CopyExecutionError, build_spec_copy_plan,
 from .copy_jobs import queue_copy_job, should_run_background, write_cancellation_marker
 from .copy_models import TMCopyRun
 from .copy_progress import read_copy_progress
-from .models import (TMCaseKeyword, TMKeyword, TMMainStatus, TMPlan, TMProject,
+from .keyword_svc import keyword_ids_of_version
+from .models import (TMKeyword, TMMainStatus, TMPlan, TMProject,
                      TMProjectStatus, TMRequirementGroup,
                      TMRequirementKeyword, TMRequirementSpecification,
                      TMRequirementStatus, TMSuite, TMTestCase,
@@ -112,13 +113,12 @@ def _fingerprint(project, user, suite_ids, case_ids, raw_options) -> str:
 def _copy_case_matches(case, filter_status, filter_keyword, filter_text):
     if filter_status and case.status.value != filter_status:
         return False
+    version = case.version_row()
     if filter_keyword:
-        linked = {row.keyword_id for row in TMCaseKeyword.query.filter_by(
-            case_id=case.id).all()}
+        linked = keyword_ids_of_version(version) if version is not None else set()
         if filter_keyword not in linked:
             return False
     if filter_text:
-        version = case.version_row()
         haystack = " ".join([
             case.identifier,
             version.title if version else "",

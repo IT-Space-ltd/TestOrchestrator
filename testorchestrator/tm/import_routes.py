@@ -13,7 +13,9 @@ from flask_login import current_user, login_required
 from ..extensions import db
 from ..models import record_audit
 from . import tm_bp
-from .models import (TMExecutionType, TMImportance, TMStep, TMSuite,
+from .keyword_svc import (copy_case_version_keywords,
+                          keyword_names_of_version, replace_version_keywords)
+from .models import (TMExecutionType, TMImportance, TMKeyword, TMStep, TMSuite,
                      TMTestCase, TMTestCaseVersion)
 from .permissions import can
 from .routes import _get_project_or_404
@@ -23,10 +25,35 @@ from .versioning import allocate_next_case_version
 COLUMNS = ["identifier", "suite", "title", "summary", "preconditions",
            "postconditions",
            "steps", "importance", "execution_type", "owner",
-           "estimated_minutes"]
+           "estimated_minutes", "keywords"]
 TEMPLATE_NOTE = ("steps: one per line as 'action | expected'. "
                  "importance: low/medium/high. execution_type: "
-                 "manual/automated/both.")
+                 "manual/automated/both. keywords: comma-separated names "
+                 "for the exported/imported case version; escape a literal "
+                 "comma or backslash in a name with a backslash.")
+
+
+def _escape_keyword_name(name):
+    return name.replace("\\", "\\\\").replace(",", "\\,")
+
+
+def _split_keyword_names(text):
+    names, current, escaped = [], [], False
+    for char in text or "":
+        if escaped:
+            current.append(char)
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif char == ",":
+            names.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+    if escaped:
+        current.append("\\")
+    names.append("".join(current))
+    return names
 
 
 def _case_export_row(case):
@@ -41,7 +68,10 @@ def _case_export_row(case):
             version.preconditions if version else "",
             version.postconditions if version else "", steps,
             case.importance.value, case.execution_type.value, case.owner,
-            case.estimated_minutes or ""]
+            case.estimated_minutes or "",
+            ", ".join(_escape_keyword_name(name)
+                      for name in keyword_names_of_version(version))
+            if version else ""]
 
 
 @tm_bp.route("/projects/<project_id>/spec/export")
@@ -96,7 +126,12 @@ def _parse_case_row(raw):
         ("manual", "automated", "both") else "manual",
         "owner": (raw.get("owner") or "").strip(),
         "estimated_minutes": (raw.get("estimated_minutes") or "")
-        .strip()}
+        .strip(),
+        "keywords": [name.strip()[:128]
+                     for name in _split_keyword_names(raw.get("keywords"))
+                     if name.strip()],
+        "keywords_present": "keywords" in raw,
+    }
 
 
 def parse_cases_csv(text):
@@ -158,8 +193,30 @@ def _version_from_import_row(case_id, version, row, user, change_note):
                              author=user, change_note=change_note)
 
 
-def _apply_import_update(item, row, user):
+def _import_keyword_ids(project, names):
+    ids = []
+    for name in dict.fromkeys(names):
+        keyword = TMKeyword.query.filter_by(
+            project_id=project.id, name=name).first()
+        if keyword is None:
+            keyword = TMKeyword(project_id=project.id, name=name,
+                                description="")
+            db.session.add(keyword)
+            db.session.flush()
+        ids.append(keyword.id)
+    return ids
+
+
+def _apply_import_keywords(project, version, row):
+    if not row.get("keywords_present"):
+        return
+    replace_version_keywords(
+        project, version, _import_keyword_ids(project, row.get("keywords", [])))
+
+
+def _apply_import_update(project, item, row, user):
     case = item["case"]
+    source_version = case.version_row()
     number = allocate_next_case_version(case)
     version = _version_from_import_row(
         case.id, number, row, user, "imported update")
@@ -173,6 +230,8 @@ def _apply_import_update(item, row, user):
         case.estimated_minutes = None
     db.session.add(version)
     db.session.flush()
+    copy_case_version_keywords(source_version, version)
+    _apply_import_keywords(project, version, row)
     _add_import_steps(version.id, row["steps"])
 
 
@@ -207,6 +266,7 @@ def _create_import_case(project, row, user):
         case.id, 1, row, user, "imported")
     db.session.add(version)
     db.session.flush()
+    _apply_import_keywords(project, version, row)
     _add_import_steps(version.id, row["steps"])
 
 
@@ -218,7 +278,7 @@ def apply_import(project, plan, user):
         if action == "skip":
             skipped += 1
         elif action == "update":
-            _apply_import_update(item, row, user)
+            _apply_import_update(project, item, row, user)
             updated += 1
         else:
             _create_import_case(project, row, user)

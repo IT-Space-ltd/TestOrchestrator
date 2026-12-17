@@ -13,7 +13,7 @@ from testorchestrator.models import AuditEvent, User
 from testorchestrator.tm.assign_models import TMAssignment
 from testorchestrator.tm.exec_models import (TMExecution, TMResultOrigin,
                                              TMResultStatus)
-from testorchestrator.tm.models import (TMBuild, TMCaseKeyword, TMKeyword,
+from testorchestrator.tm.models import (TMBuild, TMCaseVersionKeyword, TMKeyword,
                                         TMMilestone, TMPlan, TMPlanPlatform,
                                         TMPlatform,
                                         TMPlanEntry, TMPlanStatus, TMProject,
@@ -104,9 +104,9 @@ def scenario(app):
             versions.append(version)
             entries.append(entry)
         db.session.add_all([
-            TMCaseKeyword(case_id=cases[0].id, keyword_id=smoke.id),
-            TMCaseKeyword(case_id=cases[1].id, keyword_id=smoke.id),
-            TMCaseKeyword(case_id=cases[1].id, keyword_id=regression.id),
+            TMCaseVersionKeyword(version_id=versions[0].id, keyword_id=smoke.id),
+            TMCaseVersionKeyword(version_id=versions[1].id, keyword_id=smoke.id),
+            TMCaseVersionKeyword(version_id=versions[1].id, keyword_id=regression.id),
         ])
 
         def execute(case_index, status, executor, when):

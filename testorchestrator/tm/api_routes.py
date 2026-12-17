@@ -33,6 +33,7 @@ from .exec_models import (TMExecution, TMExecutionStep, TMResultOrigin,
                           TMResultStatus, execution_order_clause,
                           executions_for, utcnow_naive, within_grace)
 from .issue_models import TMIssueLink
+from .keyword_svc import keywords_of_version, replace_version_keywords
 from .copy_models import TMCopyRun
 from .copy_engine import (CopyExecutionError, build_spec_copy_plan,
                           execute_spec_copy)
@@ -40,8 +41,10 @@ from .copy_jobs import queue_copy_job, should_run_background, write_cancellation
 from .plan_copy import build_plan_copy_plan, execute_plan_copy
 from .requirement_copy import (build_requirement_copy_plan,
                                execute_requirement_copy)
-from .models import (PROJECT_OPTIONS, TMBuild, TMBuildState, TMExecutionType,
-                     TMImportance, TMInventoryItem, TMMainStatus, TMPlan, TMPlanEntry,
+from .models import (PROJECT_OPTIONS, TMBuild, TMBuildState, TMCaseKeyword,
+                     TMCaseVersionKeyword, TMExecutionType,
+                     TMImportance, TMInventoryItem, TMKeyword, TMMainStatus,
+                     TMPlan, TMPlanEntry,
                      TMPlanPlatform, TMPlanStatus, TMPlatform, TMProject, TMProjectMember,
                      TMProjectStatus, TMReportFilter, TMReqCaseLink,
                      TMRequirement, TMRequirementGroup,
@@ -79,6 +82,8 @@ NAME_REQUIRED_MESSAGE = "name is required"
 SUITE_NOT_FOUND_MESSAGE = "suite not found"
 SPEC_EDIT_PERMISSION = "spec.edit"
 TITLE_REQUIRED_MESSAGE = "title is required"
+INVALID_TEST_CASE_PAYLOAD_MESSAGE = "invalid test case payload"
+TEST_CASE_VERSION_NOT_FOUND_MESSAGE = "test case version not found"
 REQUIREMENT_SPECIFICATION_NOT_FOUND_MESSAGE = "requirement specification not found"
 REQUIREMENT_GROUP_NOT_FOUND_MESSAGE = "requirement group not found"
 BAD_STATUS_FILTER_MESSAGE = "bad status filter"
@@ -412,6 +417,7 @@ def step_json(row):
 
 
 def case_version_json(row, include_steps=True):
+    keywords = keywords_of_version(row)
     data = {"id": row.id, "version": row.version, "title": row.title,
             "summary": row.summary, "preconditions": row.preconditions,
             "postconditions": row.postconditions,
@@ -419,6 +425,9 @@ def case_version_json(row, include_steps=True):
             "importance": row.importance.value,
             "author": row.author,
             "change_note": row.change_note, "created_at": iso(row.created_at),
+            "keyword_ids": [keyword.id for keyword in keywords],
+            "keywords": [{"id": keyword.id, "name": keyword.name}
+                         for keyword in keywords],
             "content_locked": case_version_locked(row),
             "delete_blocker": case_version_delete_blocker(row)}
     if include_steps:
@@ -510,11 +519,15 @@ def plan_entry_json(row):
     project = db.session.get(TMProject, case.project_id) if case else None
     adoption = entry_adoption_state(row, project)
     newest = adoption["newest_version"]
+    pinned_keywords = keywords_of_version(version) if version else []
     return {"id": row.id, "case_id": row.case_id,
             "case_identifier": case.identifier if case else "",
             "case_title": version.title if version else "",
             "pinned_version_id": row.pinned_version_id,
             "pinned_version": version.version if version else None,
+            "pinned_keyword_ids": [keyword.id for keyword in pinned_keywords],
+            "pinned_keywords": [{"id": keyword.id, "name": keyword.name}
+                                for keyword in pinned_keywords],
             "newest_eligible_version_id": newest.id if newest else None,
             "newest_eligible_version": newest.version if newest else None,
             "newer_version_available": adoption["outdated"],
@@ -917,7 +930,91 @@ def _validate_case_payload(data, partial=False, existing_reason=""):
             data.get("not_automatable_reason") or existing_reason or "").strip():
         errors["not_automatable_reason"] = "required when not_automatable is true"
     if errors:
-        raise APIError(400, "validation", "invalid test case payload", errors)
+        raise APIError(400, "validation", INVALID_TEST_CASE_PAYLOAD_MESSAGE, errors)
+
+
+def _keyword_id_list_payload(raw):
+    if not isinstance(raw, list):
+        raise APIError(400, "validation", "keyword_ids must be a list")
+    ids = []
+    for value in raw:
+        if not isinstance(value, str) or not value.strip():
+            raise APIError(400, "validation",
+                           "keyword_ids must contain keyword id strings")
+        ids.append(value.strip())
+    return ids
+
+
+def _keyword_ids_from_ids(project, raw):
+    ids = _keyword_id_list_payload(raw)
+    valid = {row.id for row in
+             TMKeyword.query.filter(TMKeyword.project_id == project.id,
+                                    TMKeyword.id.in_(ids or [""])).all()}
+    missing = [str(kid) for kid in dict.fromkeys(ids) if kid not in valid]
+    if missing:
+        raise APIError(400, "validation", INVALID_TEST_CASE_PAYLOAD_MESSAGE,
+                       {"keyword_ids": [
+                           f"unknown keyword ids: {', '.join(missing)}"]})
+    return list(dict.fromkeys(ids))
+
+
+def _keyword_names_payload(raw):
+    if not isinstance(raw, list):
+        raise APIError(400, "validation", "keywords must be a list")
+    names = []
+    for value in raw:
+        if isinstance(value, dict):
+            value = value.get("name")
+        if not isinstance(value, str) or not value.strip():
+            raise APIError(400, "validation",
+                           "keywords must contain keyword names")
+        names.append(value.strip())
+    return names
+
+
+def _keyword_ids_from_names(project, raw):
+    names = _keyword_names_payload(raw)
+    rows = TMKeyword.query.filter(TMKeyword.project_id == project.id,
+                                  TMKeyword.name.in_(names or [""])).all()
+    by_name = {row.name: row.id for row in rows}
+    missing = [name for name in dict.fromkeys(names) if name not in by_name]
+    if missing:
+        raise APIError(400, "validation", INVALID_TEST_CASE_PAYLOAD_MESSAGE,
+                       {"keywords": [
+                           f"unknown keywords: {', '.join(missing)}"]})
+    return list(dict.fromkeys(by_name[name] for name in names))
+
+
+def _keyword_ids_payload(project, data):
+    """Parse optional version-scoped keyword payload.
+
+    ``keyword_ids`` carries id strings while ``keywords`` carries names. The
+    API validates that every reference names an existing keyword in the case
+    project; unlike CSV import it does not silently create project keywords.
+    """
+    if "keyword_ids" in data and "keywords" in data:
+        raise APIError(400, "validation",
+                       "use either keyword_ids or keywords, not both")
+    if "keyword_ids" in data:
+        return _keyword_ids_from_ids(project, data.get("keyword_ids"))
+    if "keywords" in data:
+        return _keyword_ids_from_names(project, data.get("keywords"))
+    return None
+
+
+def _api_keyword_change(project, version, data):
+    keyword_ids = _keyword_ids_payload(project, data)
+    if keyword_ids is None:
+        return None
+    return replace_version_keywords(project, version, keyword_ids)
+
+
+def _api_keyword_audit_detail(case, version, added, removed, remaining) -> str:
+    added_text = ",".join(keyword.name for keyword in added) or "-"
+    removed_text = ",".join(keyword.name for keyword in removed) or "-"
+    return (f"{case.identifier} v{version.version}: "
+            f"+{added_text} -{removed_text} "
+            f"({len(remaining)} keywords)")
 
 
 def _steps_payload(data, _current_version=None):
@@ -1005,7 +1102,7 @@ def _case_compare_versions(case):
     left = by_number.get(left_no)
     right = by_number.get(right_no)
     if left is None or right is None:
-        raise APIError(404, "not_found", "test case version not found")
+        raise APIError(404, "not_found", TEST_CASE_VERSION_NOT_FOUND_MESSAGE)
     return left, right
 
 
@@ -1069,6 +1166,7 @@ def api_case_create(project_id):
         change_note=_text(data, "change_note", "Initial version", 512) or "Initial version")
     db.session.add(version)
     db.session.flush()
+    _api_keyword_change(project, version, data)
     steps = _steps_payload(data) or []
     _write_case_steps(version, steps)
     db.session.commit()
@@ -1218,6 +1316,7 @@ def api_case_update(case_id):
     else:
         version = current
     _apply_case_metadata(case, data, version)
+    keyword_change = _api_keyword_change(project, version, data)
     if needs_new_version:
         case.status = initial_status_for_copied_case_version(project)
     db.session.commit()
@@ -1225,6 +1324,12 @@ def api_case_update(case_id):
     detail = (f"{case.identifier} v{source_number} -> v{version.version}"
               if needs_new_version else f"{case.identifier} v{version.version}")
     record_audit(current_api_user().username, event, detail)
+    if keyword_change is not None:
+        added, removed, remaining = keyword_change
+        record_audit(current_api_user().username,
+                     "tm.api.case.keywords_updated",
+                     _api_keyword_audit_detail(
+                         case, version, added, removed, remaining))
     return jsonify(case_json(case, detail=True))
 
 
@@ -1240,12 +1345,48 @@ def api_case_delete(case_id):
         raise APIError(409, "conflict",
                        "executed or planned cases cannot be hard-deleted; set status obsolete")
     identifier = case.identifier
+    version_ids = [version.id for version in case.versions]
+    if version_ids:
+        TMCaseVersionKeyword.query.filter(
+            TMCaseVersionKeyword.version_id.in_(version_ids)).delete(
+            synchronize_session=False)
+    TMCaseKeyword.query.filter_by(case_id=case.id).delete(
+        synchronize_session=False)
     for version in case.versions:
         db.session.delete(version)
     db.session.delete(case)
     db.session.commit()
     record_audit(current_api_user().username, "tm.api.case.deleted", identifier)
     return jsonify(deleted=True, id=case_id, identifier=identifier)
+
+
+@tm_api_bp.put("/cases/<case_id>/versions/<int:version_number>/keywords")
+@tm_api_required
+def api_case_version_keywords_put(case_id, version_number):
+    """Replace the keyword set of one case version (Delta2 KWV-01/05).
+
+    Keyword assignment is version-scoped metadata rather than content and is
+    therefore allowed on content-locked versions; every replacement is
+    audited with the exact version number.
+    """
+    case = case_or_404(case_id)
+    project = project_or_404(case.project_id)
+    require_project_write(project, SPEC_EDIT_PERMISSION)
+    version = case.version_row(version_number)
+    if version is None:
+        raise APIError(404, "not_found", TEST_CASE_VERSION_NOT_FOUND_MESSAGE)
+    data = json_body()
+    change = _api_keyword_change(project, version, data)
+    if change is None:
+        raise APIError(400, "validation",
+                       "keyword_ids or keywords is required")
+    db.session.commit()
+    added, removed, remaining = change
+    record_audit(current_api_user().username,
+                 "tm.api.case.keywords_updated",
+                 _api_keyword_audit_detail(
+                     case, version, added, removed, remaining))
+    return jsonify(case_version_json(version))
 
 
 @tm_api_bp.get("/cases/<case_id>/versions/compare")
@@ -1272,7 +1413,7 @@ def api_case_version_delete(case_id, version_number):
     require_project_write(project, SPEC_EDIT_PERMISSION)
     version = case.version_row(version_number)
     if version is None:
-        raise APIError(404, "not_found", "test case version not found")
+        raise APIError(404, "not_found", TEST_CASE_VERSION_NOT_FOUND_MESSAGE)
     blocker = case_version_delete_blocker(version)
     if blocker:
         raise APIError(409, "conflict",
@@ -3150,7 +3291,7 @@ def _base_openapi_operation(rule):
 
 
 def _apply_openapi_write_shape(operation, method, path):
-    if method not in ("POST", "PATCH"):
+    if method not in ("POST", "PATCH", "PUT"):
         return
     schema = {"type": "object"}
     if method == "POST" and path == "/plans/{plan_id}/executions":
@@ -3162,6 +3303,12 @@ def _apply_openapi_write_shape(operation, method, path):
                       "enum": ["entry", "selection", "suite", "all"]},
             "entry_ids": {"type": "array", "items": {"type": "string"}},
             "suite_id": {"type": "string"},
+        }}
+    if (method == "PUT"
+            and path == "/cases/{case_id}/versions/{version_number}/keywords"):
+        schema = {"type": "object", "properties": {
+            "keyword_ids": {"type": "array", "items": {"type": "string"}},
+            "keywords": {"type": "array", "items": {"type": "string"}},
         }}
     operation["requestBody"] = {
         "required": True,
