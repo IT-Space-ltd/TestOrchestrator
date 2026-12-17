@@ -67,7 +67,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T56 | UI: user access page — dual-module section mislabeled Arktos Drumlin, rename to Arktos Cryosphere | pending | 0 |  |
 | T57 | UI: audit trail details in plain English instead of raw route/event names | pending | 0 |  |
 | T58 | UI: issue tracker connection form redesign — broken floating layout, align to design-system form grid | pending | 0 |  |
-| T59 | UI: storage destinations form redesign + sweep of remaining Drumlin admin settings forms for the same broken layout | pending | 0 |  |
+| T59 | UI: storage destinations + Drumlin admin form sweep — redesign broken floating layouts AND narrow width to wide full-HD design-system grids | pending | 0 |  |
 
 ## Task details
 
@@ -870,6 +870,13 @@ The Arktos Drumlin storage destinations page has the same broken floating
 form layout as the issue tracker connection form (T58) and the new-plan
 form (T51): fields scattered across an accidental grid, detached columns,
 arbitrary wrapping. Redesign to the design-system form grid.
+
+Width is part of the defect, here and across the swept pages: these admin
+pages render in a narrow content column even at full HD while sibling
+system pages use the wide content class. The redesign must put every
+swept page on the wide layout and proportion its forms/tables for
+full-HD width — consistent with the settings-hub width fix in T54, not a
+one-off per page.
 
 Because T51/T58/T59 are the same disease in different places, this row
 additionally sweeps every remaining Drumlin administration settings form
