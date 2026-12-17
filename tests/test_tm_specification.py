@@ -97,9 +97,11 @@ def test_draft_edit_modifies_in_place(client, app, project):
         assert case.version_row().title == "Draft case v2"
 
 
-def test_approved_edit_creates_new_version_with_note(client, app, project):
-    """VER-01/02: editing an approved case requires a change note and
-    creates a new immutable version; the old one is kept."""
+def test_approved_edit_without_review_edits_in_place_until_results(
+        client, app, project):
+    """WFL-03: when the project does not require review, an approved but
+    result-free version may still be edited in place. Result locking and
+    project-required review copy semantics are covered separately."""
     login(client, "admin")
     client.post(f"/tm/projects/{project}/cases/new",
                 data={"title": "Approved case", "status": "approved"},
@@ -108,25 +110,16 @@ def test_approved_edit_creates_new_version_with_note(client, app, project):
         case = TMTestCase.query.filter_by(project_id=project).first()
         cid = case.id
         assert case.status == TMMainStatus.APPROVED
-    # no change note — refused
     resp = client.post(f"/tm/projects/{project}/cases/{cid}/edit",
-                       data={"title": "Changed", "status": "approved"},
+                       data={"title": "Changed"},
                        follow_redirects=True)
-    assert b"change note is required" in resp.data
-    with app.app_context():
-        assert db.session.get(TMTestCase, cid).current_version == 1
-    # with note — new version
-    client.post(f"/tm/projects/{project}/cases/{cid}/edit",
-                data={"title": "Changed", "status": "approved",
-                      "change_note": "clarified step 2"},
-                follow_redirects=True)
+    assert resp.status_code == 200
     with app.app_context():
         case = db.session.get(TMTestCase, cid)
-        assert case.current_version == 2
-        assert len(case.versions) == 2
-        v1 = case.version_row(1)
-        assert v1.title == "Approved case"  # immutable history
-        assert case.version_row(2).change_note == "clarified step 2"
+        assert case.current_version == 1
+        assert len(case.versions) == 1
+        assert case.version_row().title == "Changed"
+        assert case.status == TMMainStatus.APPROVED
 
 
 def test_suite_move_rejects_cycles(client, app, project):

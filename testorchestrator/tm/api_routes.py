@@ -61,6 +61,8 @@ from .versioning import (allocate_next_requirement_version,
                          requirement_version_delete_blocker,
                          requirement_version_locked,
                          retire_version_step_attachment_files)
+from .workflow import (WorkflowError, content_copy_required,
+                       perform_case_transition, plan_case_eligibility_error)
 
 API_V1_PREFIX = "/tm/api/v1"
 CLOSED_ARCHIVED_READ_ONLY_MESSAGE = "closed and archived projects are read-only"
@@ -1041,6 +1043,37 @@ def api_case_get(case_id):
     return jsonify(case_json(row, detail=True))
 
 
+@tm_api_bp.post("/cases/<case_id>/transition")
+@tm_api_required
+def api_case_transition(case_id):
+    """Perform one WFL workflow transition with an optional comment."""
+    case = case_or_404(case_id)
+    project = project_or_404(case.project_id)
+    data = json_body()
+    action = str(data.get("action") or "")
+    if not action:
+        raise APIError(400, "validation", "action is required")
+    try:
+        outcome = perform_case_transition(
+            current_api_user(), project, case, action,
+            str(data.get("comment") or ""))
+    except WorkflowError as exc:
+        if exc.status_code == 400:
+            kind = "validation"
+        elif exc.status_code == 409:
+            kind = "read_only_project"
+        else:
+            kind = "permission"
+        raise APIError(exc.status_code, kind, exc.message)
+    return jsonify(
+        case=case_json(case, detail=True),
+        transition={"action": outcome.action,
+                    "from": outcome.old_status.value,
+                    "to": outcome.new_status.value,
+                    "created_version_number": outcome.created_version_number,
+                    "comment": outcome.comment})
+
+
 def _apply_case_suite(project, case, data) -> None:
     if "suite_id" not in data:
         return
@@ -1074,17 +1107,17 @@ def _api_case_content_changed(current, data, steps) -> bool:
 
 
 def _case_copy_policy_applies(case, current) -> bool:
-    return case_version_locked(current) or \
-        case.status == TMMainStatus.APPROVED or \
-        bool(get_setting("tm_always_version", False))
+    return content_copy_required(
+        case, current, bool(get_setting("tm_always_version", False)),
+        project=db.session.get(TMProject, case.project_id))
 
 
-def _case_change_note(case, current, data, needs_new_version: bool) -> str:
+def _case_change_note(current, data, needs_new_version: bool) -> str:
     note = _text(data, "change_note", "", 512)
     locked = case_version_locked(current)
-    if needs_new_version and (locked or case.status == TMMainStatus.APPROVED) \
-            and not note:
-        reason = "a version with execution results" if locked else "an approved case"
+    if needs_new_version and not note:
+        reason = "a version with execution results" if locked else \
+            "a version covered by the project's versioning workflow"
         raise APIError(400, "validation",
                        f"change_note is required when editing {reason}")
     return note
@@ -1122,6 +1155,11 @@ def api_case_update(case_id):
     data = json_body()
     _validate_case_payload(data, partial=True,
                            existing_reason=case.not_automatable_reason)
+    if "status" in data:
+        desired_status = _enum(TMMainStatus, data["status"], "status")
+        if desired_status != case.status:
+            raise APIError(409, "conflict",
+                           "workflow status changes use POST /cases/{case_id}/transition")
     current = case.version_row()
     if current is None:
         raise APIError(409, "conflict", "test case has no current version")
@@ -1130,7 +1168,7 @@ def api_case_update(case_id):
     content_changed = _api_case_content_changed(current, data, steps)
     needs_new_version = content_changed and \
         _case_copy_policy_applies(case, current)
-    note = _case_change_note(case, current, data, needs_new_version)
+    note = _case_change_note(current, data, needs_new_version)
     source_number = current.version
     if needs_new_version:
         version = _create_api_case_version(case, current, data, note, steps)
@@ -1902,8 +1940,9 @@ def api_plan_entry_create(plan_id):
         raise APIError(409, "read_only_plan", PLAN_READ_ONLY_MESSAGE)
     data = json_body()
     case = case_or_404(data.get("case_id"), project)
-    if case.status == TMMainStatus.OBSOLETE:
-        raise APIError(409, "conflict", "obsolete cases cannot be added to new plans")
+    eligibility_error = plan_case_eligibility_error(case, project=project)
+    if eligibility_error:
+        raise APIError(409, "conflict", eligibility_error)
     if TMPlanEntry.query.filter_by(plan_id=plan.id, case_id=case.id).first():
         raise APIError(409, "conflict", "case is already in this plan")
     version_id = data.get("pinned_version_id") or ""
@@ -2057,6 +2096,8 @@ def api_build_update(build_id):
     project = project_or_404(plan.project_id)
     require_plan_write(project, plan, PLANS_EDIT_PERMISSION)
     data = json_body()
+    before_state = row.state
+    before_active = row.active
     _apply_build_name(plan, row, data)
     _apply_build_text_fields(row, data)
     if "state" in data:
@@ -2064,9 +2105,16 @@ def api_build_update(build_id):
     for key in ("carry_forward", "active"):
         if key in data:
             setattr(row, key, _bool(data, key))
+    flag_changes = []
+    if row.state != before_state:
+        flag_changes.append(f"state {before_state.value} -> {row.state.value}")
+    if row.active != before_active:
+        flag_changes.append(f"active {before_active} -> {row.active}")
     db.session.commit()
-    record_audit(current_api_user().username, "tm.api.build.updated",
-                 f"{plan.identifier}: {row.name}")
+    detail = f"{plan.identifier}: {row.name}"
+    if flag_changes:
+        detail += " (" + "; ".join(flag_changes) + ")"
+    record_audit(current_api_user().username, "tm.api.build.updated", detail)
     return jsonify(build_json(row))
 
 

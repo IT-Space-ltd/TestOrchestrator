@@ -137,6 +137,21 @@
   execution timestamp without jumping ahead of later-ingested records, and
   administrator-only result deletion is audited and immediately recalculates
   all figures.
+- **Delta-2 build semantics:** reports include inactive builds unless the
+  new filter-out control is selected, execution pickers hide inactive
+  builds, and automated-intake target pickers offer only active open builds.
+  “Latest build” consistently means the most recently created active build
+  across plans, dashboards, widgets, milestones, requirement coverage and
+  reports. Plan build tables explain Open/Closed separately from
+  Active/Inactive, and browser or REST flag changes are audited with
+  before/after values.
+- **Delta-2 review workflow completion:** test-case workflow transitions
+  now follow the exact WFL state/actor table in browser, bulk and REST API
+  paths. Projects can require review before planning and can prevent authors
+  from approving their own version; approved-version edits then copy to a
+  new Draft even without results. Transitions carry optional version-attached
+  comments and audit entries, Obsolete cases revive as new Draft versions,
+  and plan addition/API result intake enforce the same state eligibility.
 
 ### Changed
 - Users gain Test Management access and role fields; existing

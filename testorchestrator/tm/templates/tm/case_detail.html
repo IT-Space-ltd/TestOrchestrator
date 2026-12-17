@@ -93,6 +93,7 @@
   <form method="post" action="{{ url_for('tm.transition', project_id=project.id, case_id=case.id) }}" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="{{ action }}">
+    <input type="text" name="comment" maxlength="4000" placeholder="optional comment" aria-label="Optional transition comment">
     <button type="submit" class="button secondary sm">{{ label }}</button>
   </form>
   {% endfor %}

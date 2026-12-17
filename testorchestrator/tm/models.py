@@ -108,6 +108,15 @@ class TMProject(db.Model):
     # ACC-32: when on, Testers see only plan entries assigned to them
     opt_tester_assigned_only = db.Column(db.Boolean, nullable=False,
                                          default=False)
+    # WFL/VER (Delta 2): review policy is project-scoped. The legacy
+    # module-wide review.require_approved setting remains an installation
+    # override so upgraded installations keep their previous behaviour.
+    opt_review_required = db.Column(db.Boolean, nullable=False,
+                                    default=False)
+    # WFL-02 (Delta 2): when on, the author of the current version may not
+    # approve that version; another Manager or Admin must perform approval.
+    opt_author_approval_disallowed = db.Column(
+        db.Boolean, nullable=False, default=False)
 
     members = db.relationship("TMProjectMember", backref="project",
                               cascade=ALL_DELETE_ORPHAN, lazy="select")
@@ -562,8 +571,9 @@ class TMBuild(db.Model):
                       default=TMBuildState.OPEN)
     product_version = db.Column(db.String(128), nullable=False, default="")
     carry_forward = db.Column(db.Boolean, nullable=False, default=False)
-    # BLD-01 (delta): independent of state; inactive hides from selection
-    # lists and default reports but keeps all data.
+    # BLD-02 (Delta 2): independent of state; inactive hides from execution
+    # pickers and latest-build defaults but keeps all data. Reports include
+    # inactive builds unless explicitly filtered out.
     active = db.Column(db.Boolean, nullable=False, default=True)
     created_by = db.Column(db.String(64), nullable=False)
     created_at = db.Column(db.DateTime, nullable=False,
@@ -1058,6 +1068,9 @@ PROJECT_OPTIONS = [
     ("opt_assignments", "Assignments"),
     ("opt_issue_tracker", "Issue tracker"),
     ("opt_inventory", "Inventory"),
+    ("opt_review_required", "Review required before planning"),
+    ("opt_author_approval_disallowed",
+     "Authors may not approve their own version"),
 ]
 
 # OPT-02: administrator defaults for newly created projects
@@ -1066,6 +1079,8 @@ OPTION_DEFAULTS = {
     "opt_automation": False, "opt_platforms": False,
     "opt_custom_fields": False, "opt_assignments": True,
     "opt_issue_tracker": False, "opt_inventory": False,
+    "opt_review_required": False,
+    "opt_author_approval_disallowed": False,
 }
 
 

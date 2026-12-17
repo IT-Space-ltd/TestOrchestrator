@@ -125,9 +125,10 @@ def sync_case_classification_from_version(case, version) -> None:
 def initial_status_for_copied_case_version(_project):
     """Copied versions enter the workflow at its initial state.
 
-    The pre-WFL workflow has one project-independent initial/default state:
-    Draft. T30 can extend this central predicate when the project review
-    option arrives without changing edit callers.
+    Draft is both the mandatory start under project-required review
+    (WFL-03) and the only default state exposed by the current project
+    model. Keeping the predicate central preserves one VER-02 decision
+    point for browser, bulk, API and workflow-revival callers.
     """
     return TMMainStatus.DRAFT
 

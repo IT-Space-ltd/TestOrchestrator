@@ -393,9 +393,9 @@ def project_executions(project_id):
     """Project-level execution launchpad used by the unified UIX-06 tab."""
     project = _get_project_or_404(project_id)
     rows = []
+    from .milestones import latest_active_build
     for plan in _visible_plans_for_project(project):
-        active_builds = [build for build in plan.builds if build.active]
-        build = active_builds[-1] if active_builds else None
+        build = latest_active_build(plan)
         rows.append({
             "plan": plan,
             "build": build,
@@ -413,10 +413,10 @@ def project_reports(project_id):
     """Project-level report chooser behind the unified UIX-06 tab."""
     project = _get_project_or_404(project_id)
     rows = []
+    from .milestones import latest_active_build
     for plan in _visible_plans_for_project(project):
-        active_builds = [build for build in plan.builds if build.active]
         rows.append({"plan": plan,
-                     "build": active_builds[-1] if active_builds else None})
+                     "build": latest_active_build(plan)})
     return render_template("tm/project_reports.html", project=project,
                            rows=rows)
 
@@ -502,8 +502,9 @@ def _apply_new_project_options(project, form):
     from .models import PROJECT_OPTIONS, option_defaults
     defaults = option_defaults()
     for key, _label in PROJECT_OPTIONS:
-        if f"optform_{key}" in form:
-            setattr(project, key, form.get(f"optform_{key}") == "1")
+        posted = form.getlist(f"optform_{key}")
+        if posted:
+            setattr(project, key, posted[-1] == "1")
         else:
             setattr(project, key, defaults.get(key, True))
 

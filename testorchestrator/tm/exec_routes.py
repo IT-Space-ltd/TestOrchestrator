@@ -63,13 +63,13 @@ def _exec_ctx(project, plan, build, platform_id):
 
 
 def _selected_execution_build(plan):
-    builds = list(plan.builds)
-    # BLD-01 (delta): inactive builds are hidden from selection lists; a
-    # deep link to one still works (it is appended to the selector).
+    from .milestones import latest_active_build, ordered_builds
+    builds = ordered_builds(plan)
+    # BLD-02: inactive builds are hidden from execution pickers; a deep
+    # link to one still works (it is appended to the selector).
     active_builds = [build for build in builds if build.active]
-    # the default is the last active build — never an inactive one
-    build_id = request.args.get("build") or (
-        active_builds[-1].id if active_builds else "")
+    latest = latest_active_build(plan)
+    build_id = request.args.get("build") or (latest.id if latest else "")
     sel_builds = list(active_builds)
     if build_id and all(build.id != build_id for build in sel_builds):
         extra = db.session.get(TMBuild, build_id)

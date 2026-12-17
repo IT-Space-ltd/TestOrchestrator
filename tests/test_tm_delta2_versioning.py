@@ -317,8 +317,13 @@ def test_api_locked_copy_unlocked_metadata_and_version_delete_parity(
     assert locked_states[1] is True
     assert locked_states[2] is False
 
-    response = client.patch(f"/tm/api/v1/cases/{ids['case']}",
-                            headers=headers, json={"status": "approved"})
+    for action in ("submit", "start_review", "approve"):
+        response = client.post(
+            f"/tm/api/v1/cases/{ids['case']}/transition",
+            headers=headers, json={"action": action})
+        assert response.status_code == 200, response.get_json()
+    response = client.get(f"/tm/api/v1/cases/{ids['case']}",
+                          headers=headers)
     assert response.status_code == 200
     assert response.get_json()["current_version"] == 2
     assert response.get_json()["status"] == "approved"
@@ -434,6 +439,8 @@ def test_partial_approved_edit_preserves_unmentioned_copied_content(
         client, app, project):
     case_id, _version_id = _case(app, project, "Automated approved case")
     with app.app_context():
+        project_row = db.session.get(TMProject, project)
+        project_row.opt_review_required = True
         case = db.session.get(TMTestCase, case_id)
         case.status = TMMainStatus.APPROVED
         case.execution_type = TMExecutionType.AUTOMATED

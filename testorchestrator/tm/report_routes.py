@@ -101,11 +101,11 @@ def _entries_ctx(plan):
 STATUSES = (NOT_RUN_STATUS, "passed", "failed", "blocked", "skipped")
 QUERY_FILTER_KEYS = ("keyword", "owner", "tester", "suite", "build",
                      "platform", "priority", "cf_field", "cf_value",
-                     "include_inactive")
+                     "include_inactive", "exclude_inactive")
 QUERY_FILTER_LIMITS = {"keyword": 64, "owner": 64, "tester": 64,
                        "suite": 64, "build": 64, "platform": 64,
                        "priority": 16, "cf_field": 64, "cf_value": 512,
-                       "include_inactive": 1}
+                       "include_inactive": 1, "exclude_inactive": 1}
 
 
 def _clean_query_filters(values):
@@ -818,7 +818,7 @@ def _charts_report(project, plan, entries, build_id, include_inactive=False):
             "selected_build_id": build_id or "",
             "chart_query": urlencode({
                 "build": build_id or "",
-                "include_inactive": "1" if include_inactive else ""}),
+                "exclude_inactive": "" if include_inactive else "1"}),
             "headers": headers, "rows": rows}
 
 
@@ -853,20 +853,22 @@ class ReportComputation:
         self.user = current_user if user is None else user
         self.entries = _entries_ctx(plan)
         self.builds = {b.id: b for b in plan.builds}
-        self.include_inactive = args.get("include_inactive") == "1"
-        active = [b for b in plan.builds if b.active]
-        # BLD-06 (delta): inactive builds are excluded unless requested.
-        if not self.include_inactive:
+        # BLD-02 (Delta 2): reports include inactive builds by default;
+        # exclude_inactive=1 is the explicit filter-out control. The legacy
+        # include_inactive key remains accepted in saved filter URLs but is
+        # now redundant because inclusion is the default.
+        self.exclude_inactive = args.get("exclude_inactive") == "1"
+        self.include_inactive = not self.exclude_inactive
+        if self.exclude_inactive:
             self.builds = {bid: b for bid, b in self.builds.items() if b.active}
-        if active:
-            default_build_id = active[-1].id
-        elif plan.builds:
-            default_build_id = plan.builds[-1].id
-        else:
-            default_build_id = None
+        from .milestones import latest_active_build
+        latest_active = latest_active_build(plan)
+        default_build_id = latest_active.id if latest_active is not None else None
         requested_build_id = args.get("build")
-        # Report build filters are plan-scoped and honour BLD-06: an inactive
-        # or foreign build id is never a way to read otherwise excluded data.
+        # Report build filters are plan-scoped and honour the inactive-build
+        # visibility filter: a foreign or filtered-out id is never a way to
+        # read otherwise excluded data. An inactive build may still be chosen
+        # explicitly while inactive rows are included.
         self.build_id = requested_build_id if requested_build_id in self.builds \
             else default_build_id
         self.platforms = plan.platforms
@@ -1275,7 +1277,7 @@ class ReportComputation:
                                     inventory_filter):
         if build is not None and not build.active \
                 and not self.include_inactive:
-            return False  # BLD-06 (delta)
+            return False  # BLD-02 explicit inactive-build report filter
         if inventory_filter == "none" and execution.inventory_item_id:
             return False
         if inventory_filter and inventory_filter != "none" \
@@ -1379,7 +1381,10 @@ class ReportComputation:
         requested_build = args.get("build") or None
         build = next((b for b in candidates if b.id == requested_build), None)
         if requested_build is None:
-            build = candidates[-1] if candidates else None
+            from .milestones import latest_active_build
+            latest = latest_active_build(plan)
+            build = latest if latest is not None and \
+                (include_inactive or latest.active) else None
         milestone_data = milestone_rows(project, plan, build)
 
         def backing(row):
@@ -1692,9 +1697,14 @@ def plan_reports(project_id, plan_id):
     if export_format:
         return _deliver_report_export(
             project, plan, kind, args, data, export_format)
+    from .milestones import ordered_builds
+    selectable_builds = ordered_builds(plan)
+    if args.get("exclude_inactive") == "1":
+        selectable_builds = [build for build in selectable_builds
+                             if build.active]
     return render_template("tm/reports.html", project=project, plan=plan,
                            kind=kind, reports=visible_reports, data=data,
-                           builds=plan.builds, args=args,
+                           builds=selectable_builds, args=args,
                            export_formats=OUTPUT_FORMATS,
                            branding=document_branding(),
                            include_plotly=kind == "charts",

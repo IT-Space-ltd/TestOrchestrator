@@ -21,9 +21,10 @@ from testorchestrator.tm.intake_models import (TMResultIntakeItem,
 from testorchestrator.tm.intake_svc import process_automatic_result_intake
 from testorchestrator.tm.link_models import (LINK_ACTIVE, TMObjectLink,
                                              TMProjectLink)
-from testorchestrator.tm.models import (TMBuild, TMPlan, TMPlanEntry,
-                                        TMProject, TMProjectMember,
-                                        TMTestCase, TMTestCaseVersion)
+from testorchestrator.tm.models import (TMBuild, TMBuildState, TMPlan,
+                                        TMPlanEntry, TMProject,
+                                        TMProjectMember, TMTestCase,
+                                        TMTestCaseVersion)
 from tests.conftest import login
 
 
@@ -120,6 +121,25 @@ def _link_world(client, ids):
 
 def _target(ids):
     return f"{ids['plan']}:{ids['build']}"
+
+
+def test_manual_publish_target_picker_offers_only_open_active_builds(
+        client, app):
+    with app.app_context():
+        ids = _world()
+        inactive = TMBuild(plan_id=ids["plan"], name="Inactive build",
+                           active=False, created_by="admin")
+        closed = TMBuild(plan_id=ids["plan"], name="Closed build",
+                         state=TMBuildState.CLOSED, created_by="admin")
+        db.session.add_all([inactive, closed])
+        db.session.commit()
+    _link_world(client, ids)
+
+    body = client.get(f"/tm/projects/{ids['tm']}/links/intake") \
+        .get_data(as_text=True)
+    assert "Build 1" in body
+    assert "Inactive build" not in body
+    assert "Closed build" not in body
 
 
 def test_manual_publish_projects_final_attempt_idempotently(client, app):

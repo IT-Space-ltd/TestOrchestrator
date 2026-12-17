@@ -299,14 +299,17 @@ def effective_results_for_build(plan, build_id):
 
 def effective_results_for_plan(plan, build_id=None):
     """PLAN-07 support: {(case_id, platform_id): status-string} for the
-    plan's non-detached entries, latest build when not given."""
-    from .models import TMBuild
-    builds = TMBuild.query.filter_by(plan_id=plan.id).order_by(
-        TMBuild.created_at.desc()).all()
+    plan's non-detached entries, latest active build when not given.
+
+    BLD-04 defines that default; callers needing an inactive historical
+    build must pass its id explicitly.
+    """
     if build_id is None:
-        if not builds:
+        from .milestones import latest_active_build
+        latest = latest_active_build(plan)
+        if latest is None:
             return {}
-        build_id = builds[0].id
+        build_id = latest.id
     return effective_results_for_build(plan, build_id)
 
 

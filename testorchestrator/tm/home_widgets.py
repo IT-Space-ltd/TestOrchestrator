@@ -46,15 +46,8 @@ def tester_widget_context(user) -> dict:
 
 
 def _latest_plan_build(plan):
-    builds = sorted(plan.builds,
-                    key=lambda build: (build.created_at, build.name,
-                                       build.id))
-    active = [build for build in builds if build.active]
-    if active:
-        return active[-1]
-    if builds:
-        return builds[-1]
-    return None
+    from .milestones import latest_active_build
+    return latest_active_build(plan)
 
 
 def plan_widget_context(user, projects) -> list:

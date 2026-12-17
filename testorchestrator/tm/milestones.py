@@ -1,8 +1,10 @@
-"""Milestone completion and state helpers (delta 1 — D2).
+"""Milestone completion, build ordering and latest-active build helpers.
 
 The computation is deliberately shared by the plan detail page, the plan
 overview and the project dashboard so MIL-04/MIL-06 never diverge.
 """
+
+from datetime import datetime
 
 from ..extensions import db
 from .models import (TMBuild, TMMilestone, TMTestCase, milestone_state,
@@ -18,24 +20,30 @@ PRIORITY_SCOPES = ("high", "medium", "low")
 
 
 def ordered_builds(plan, active_only=False):
-    """Builds in creation order; active_only mirrors report defaults."""
-    rows = sorted(plan.builds, key=lambda b: (b.created_at, b.id))
+    """Builds in creation order, optionally limited to Active rows."""
+    rows = sorted(plan.builds,
+                  key=lambda b: (b.created_at or datetime.min, b.id))
     if active_only:
         rows = [b for b in rows if b.active]
     return rows
 
 
+def latest_active_build(plan):
+    """BLD-04: the most recently created Active build, or None."""
+    rows = ordered_builds(plan, active_only=True)
+    return rows[-1] if rows else None
+
+
 def selected_build(plan, build_id=None):
-    """Resolve the milestone build selection. The default is the last
-    active build (BLD-06); explicit deep links may select any build of
-    the plan, including an inactive one, mirroring the execution view."""
-    builds = ordered_builds(plan)
+    """Resolve the milestone build selection. The default is the most
+    recently created active build (BLD-04); explicit deep links may select
+    any build of the plan, including an inactive one, mirroring the
+    execution view."""
     if build_id:
         build = db.session.get(TMBuild, build_id)
         return build if build is not None and build.plan_id == plan.id \
             else None
-    active = [b for b in builds if b.active]
-    return active[-1] if active else None
+    return latest_active_build(plan)
 
 
 def _entry_complete(plan, entry, build, basis):

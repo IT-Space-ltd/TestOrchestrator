@@ -15,7 +15,7 @@ from .link_svc import (LinkError, active_project_link_for_tm,
                        create_object_link, link_area_enabled,
                        user_can_access_to_project)
 from .models import (TMBuild, TMBuildState, TMExecutionType, TMImportance,
-                     TMMainStatus, TMPlan, TMPlanEntry, TMTestCase,
+                     TMMainStatus, TMPlan, TMPlanEntry, TMProject, TMTestCase,
                      TMTestCaseVersion, TMSuite)
 from .permissions import can
 from .routes import _get_project_or_404
@@ -51,8 +51,9 @@ def _target_choices(project):
     plans = TMPlan.query.filter_by(project_id=project.id).order_by(
         TMPlan.identifier).all()
     for plan in plans:
-        for build in TMBuild.query.filter_by(plan_id=plan.id).order_by(
-                TMBuild.created_at.desc()).all():
+        for build in TMBuild.query.filter_by(
+                plan_id=plan.id, state=TMBuildState.OPEN,
+                active=True).order_by(TMBuild.created_at.desc()).all():
             rows.append({"value": f"{plan.id}:{build.id}", "plan": plan,
                          "build": build,
                          "label": f"{plan.identifier} / {build.name}"})
@@ -223,6 +224,11 @@ def _ensure_plan_entry(plan, case):
     entry = TMPlanEntry.query.filter_by(plan_id=plan.id, case_id=case.id).first()
     if entry is not None:
         return entry
+    from .workflow import plan_case_eligibility_error
+    project = db.session.get(TMProject, plan.project_id)
+    eligibility_error = plan_case_eligibility_error(case, project=project)
+    if eligibility_error:
+        raise IntakeError(eligibility_error)
     version = case.version_row()
     if version is None:
         raise IntakeError("The selected Arktos Drumlin case has no version row.")

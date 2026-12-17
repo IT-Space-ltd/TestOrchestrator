@@ -7,8 +7,8 @@
   <p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>
   {% endfor %}
 {% endwith %}
-{% if case and case.status.value == "approved" %}
-<p class="flash flash-info">This case is approved — changing versioned content
+{% if case and content_copy_required %}
+<p class="flash flash-info">This version is locked by results or review policy — changing versioned content
   creates a new immutable version (VER-01); the previous version stays
   read-only in history.</p>
 {% endif %}
@@ -37,10 +37,16 @@
     <select id="importance" name="importance">
       {% for im in importances %}<option value="{{ im.value }}"{% if version and version.importance == im %} selected{% endif %}>{{ im.label }}</option>{% endfor %}
     </select></div>
-  <div class="field"><label for="status">Status</label>
+  {% if case %}
+  <div class="field"><label>Status</label>
+    <p><span class="badge">{{ case.status.label }}</span></p>
+    <small class="muted">Workflow status changes use the controlled transition actions on the case page.</small></div>
+  {% else %}
+  <div class="field"><label for="status">Initial status</label>
     <select id="status" name="status">
-      {% for st in statuses %}<option value="{{ st.value }}"{% if case and case.status == st %} selected{% endif %}>{{ st.label }}</option>{% endfor %}
+      {% for st in statuses %}<option value="{{ st.value }}"{% if st.value == "draft" %} selected{% endif %}>{{ st.label }}</option>{% endfor %}
     </select></div>
+  {% endif %}
   <div class="field"><label for="owner">Owner</label>
     <input type="text" id="owner" name="owner" value="{{ case.owner if case else '' }}"></div>
   <div class="field"><label for="estimated_minutes">Estimated duration (minutes)</label>
@@ -67,7 +73,7 @@
   </table>
   <div class="field"><label for="steps_bulk">Bulk paste steps <span class="muted">(one per line, action TAB expected — or action | expected)</span></label>
     <textarea id="steps_bulk" name="steps_bulk" rows="3"></textarea></div>
-  {% if case and (case.status.value == "approved" or content_locked) %}
+  {% if case and content_copy_required %}
   <div class="field"><label for="change_note">Change note * <span class="muted">(required when content editing creates a new version)</span></label>
     <input type="text" id="change_note" name="change_note" maxlength="512"></div>
   {% if content_locked %}<p class="muted">This version has execution results. Changing locked content creates the next version as a copy; keywords, attachments, custom fields, review comments and workflow status remain editable without altering the executed version.</p>{% endif %}

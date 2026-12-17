@@ -14,6 +14,7 @@ from .models import (TMBuild, TMBuildState, TMCaseKeyword, TMKeyword,
 from .permissions import (MATRIX, can, can_any_active_project,
                          role_in_project)
 from .routes import _get_project_or_404
+from .workflow import can_add_case_to_plan
 
 PLANS_EDIT_PERMISSION = "plans.edit"
 TM_PLAN_DETAIL_ENDPOINT = "tm.plan_detail"
@@ -199,8 +200,8 @@ def plan_progress(plan) -> dict:
         counts = {NOT_RUN_STATUS: len(entries), "passed": 0, "failed": 0,
                   "blocked": 0, "skipped": 0}
         return {"counts": counts, "total": len(entries)}
-    build = TMBuild.query.filter_by(plan_id=plan.id).order_by(
-        TMBuild.created_at.desc(), TMBuild.id.desc()).first()
+    from .milestones import latest_active_build
+    build = latest_active_build(plan)
     result_counts = result_counts_for_build(
         plan, build.id if build else None, entries=entries)
     counts = {key: result_counts[key] for key in
@@ -570,7 +571,7 @@ def _filtered_plan_entry_cases(project, plan, filters):
     already = {e.case_id for e in plan.entries if not e.detached}
     rows = []
     for case in cases:
-        if case.id in already:
+        if case.id in already or not can_add_case_to_plan(case, project=project):
             continue
         version = case.version_row()
         if not _case_matches_plan_entry_filters(case, version, filters):
@@ -597,29 +598,17 @@ def _chosen_plan_entry_cases(project, filtered_ids):
     return chosen
 
 
-def _approved_only_for_plan() -> bool:
-    try:
-        from .review_routes import require_approved_for_plan
-        return require_approved_for_plan()
-    except ImportError:
-        return False
-
-
-def _add_selected_plan_entries(plan, chosen, urgency) -> int:
+def _add_selected_plan_entries(project, plan, chosen, urgency) -> int:
     """Append unique eligible cases with pinned versions; return count."""
     seen, added = set(), 0
     have = {entry.case_id for entry in plan.entries if not entry.detached}
     top = max([entry.position for entry in plan.entries] or [0])
-    approved_only = _approved_only_for_plan()
     for case in chosen:
         if case.id in seen or case.id in have:
             continue
         seen.add(case.id)
-        if approved_only and case.status.value != "approved":
-            continue  # REV-03: only approved cases may enter a plan
-        if case.status.value == "obsolete":
-            continue  # SPEC-42 (delta): obsolete cases stay in existing
-            # plans but cannot be added to new ones
+        if not can_add_case_to_plan(case, project=project):
+            continue  # WFL-04/05 state eligibility, checked again server-side
         version = case.version_row()
         if version is None:
             continue
@@ -649,7 +638,7 @@ def plan_entries_add(project_id, plan_id):
                         _filtered_plan_entry_cases(project, plan, filters)}
         chosen = _chosen_plan_entry_cases(project, filtered_ids)
         urgency = (request.form.get("urgency") or "").strip()[:16]
-        added = _add_selected_plan_entries(plan, chosen, urgency)
+        added = _add_selected_plan_entries(project, plan, chosen, urgency)
         record_audit(current_user.username, "tm.plan.entries_added",
                      f"{plan.identifier}: +{added}")
         flash(f"{added} case{'s' if added != 1 else ''} added to the plan.",
@@ -919,6 +908,7 @@ def build_state(project_id, plan_id, build_id):
     if not can(current_user, project, PLANS_EDIT_PERMISSION):
         abort(403)
     action = request.form.get("action")
+    before = build.state
     if action == "close" and build.state == TMBuildState.OPEN:
         build.state = TMBuildState.CLOSED
     elif action == "reopen" and build.state == TMBuildState.CLOSED:
@@ -931,9 +921,11 @@ def build_state(project_id, plan_id, build_id):
               "error")
         return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                                 plan_id=plan.id))
+    after = build.state
     db.session.commit()
     record_audit(current_user.username, f"tm.build.{action}",
-                 f"{plan.identifier}: {build.name}")
+                 f"{plan.identifier}: {build.name} state "
+                 f"{before.value} -> {after.value}")
     flash(f"Build {build.state.label.lower()}.", "info")
     return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                             plan_id=plan.id))
@@ -943,8 +935,8 @@ def build_state(project_id, plan_id, build_id):
              methods=["POST"])
 @login_required
 def build_active(project_id, plan_id, build_id):
-    """BLD-01 (delta): active/inactive is independent of open/closed;
-    inactive hides the build from selection lists and default reports."""
+    """BLD-02/05: Active controls picker and latest-build visibility
+    independently of Open/Closed; every flag change is audited."""
     project = _get_project_or_404(project_id)
     plan = _get_plan_or_404(project, plan_id)
     build = db.session.get(TMBuild, build_id)
@@ -952,13 +944,16 @@ def build_active(project_id, plan_id, build_id):
         abort(404)
     if not can(current_user, project, PLANS_EDIT_PERMISSION):
         abort(403)
+    before = build.active
     build.active = not build.active
     db.session.commit()
     record_audit(current_user.username,
                  "tm.build." + ("activated" if build.active else "deactivated"),
-                 f"{plan.identifier}: {build.name}")
+                 f"{plan.identifier}: {build.name} active "
+                 f"{before} -> {build.active}")
     flash(f"Build {'activated' if build.active else 'deactivated'}."
-          + ("" if build.active else " Hidden from selection lists and"
-             " default reports; all data is kept."), "info")
+          + ("" if build.active else " Hidden from execution pickers and"
+             " latest-build defaults; all data is kept and reports still"
+             " include it unless filtered out."), "info")
     return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                             plan_id=plan.id))

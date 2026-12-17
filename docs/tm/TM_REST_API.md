@@ -86,7 +86,7 @@ The API exposes versioned JSON representations of the core TM objects:
 - projects: list/create/get/update/delete, including project option flags;
 - specification suites: list/create/get/update/delete;
 - test cases: list/create/get/update/delete with versioned content and steps,
-  plus eligible newest-version deletion;
+  controlled workflow transitions, plus eligible newest-version deletion;
 - requirement specifications, groups and requirements: list/create/read/
   update/delete with requirement versioning rules and eligible
   newest-version deletion;
@@ -112,8 +112,24 @@ coverage link. Changing locked content returns the next copy version rather
 than modifying the executed or linked version; as in the browser application,
 workflow status, keywords, attachments, custom-field values and review
 comments are outside that content lock. Version delete endpoints return 409
-when the version has results,
-is linked or pinned in a plan, or is not the newest version.
+when the version has results, is linked or pinned in a plan,
+or is not the newest version.
+
+Workflow status changes are explicit transitions rather than case fields:
+`POST /cases/{case_id}/transition` accepts an `action` and optional
+`comment`, validates the fixed WFL-01 state/actor table and the per-project
+author-approval restriction, audits the transition, and revives an Obsolete
+case as a new Draft version when that action is used. Transition comments
+are stored as review comments on the resulting version. `PATCH /cases/{id}`
+rejects attempted status changes and refers clients to the transition
+endpoint. Project create/read/update payloads expose the per-project
+`opt_review_required` and `opt_author_approval_disallowed` options; the
+legacy installation-wide review-required setting remains an override for
+upgraded installations.
+
+Report queries include inactive builds by default. Pass
+`exclude_inactive=1` to filter them out; when no build is selected,
+build-scoped reports use the most recently created active build.
 
 ## Stable external result-intake contract
 

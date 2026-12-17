@@ -6,6 +6,7 @@ from datetime import datetime
 from ..extensions import db
 from .exec_models import (TMExecution, TMResultStatus, execution_order_clause,
                           result_counts_for_build)
+from .milestones import latest_active_build
 from .models import (TMBuild, TMBuildState, TMMainStatus, TMPlanStatus,
                      TMReqCaseLink, TMRequirement, TMRequirementStatus,
                      TMTestCase, TMTestCaseVersion)
@@ -81,8 +82,7 @@ def _plan_and_build_rows(plans):
         open_builds = [build for build in builds
                        if build.state == TMBuildState.OPEN and build.active]
         open_build_count += len(open_builds)
-        candidates = [build for build in builds if build.active] or builds
-        latest_build = candidates[-1] if candidates else None
+        latest_build = latest_active_build(plan)
         metrics = _build_metrics(plan, latest_build)
         if plan.status == TMPlanStatus.ACTIVE and latest_build is not None:
             key = _build_sort_key(latest_build)

@@ -70,11 +70,13 @@ def test_illegal_transition_rejected(client, app, scenario):
 
 def test_rework_cycle_and_obsolete(client, app, scenario):
     _trans(client, scenario, "submit")
+    _trans(client, scenario, "start_review")
     _trans(client, scenario, "rework")
     with app.app_context():
         assert db.session.get(TMTestCase, scenario["case"]).status == \
             TMMainStatus.REWORK
     _trans(client, scenario, "submit")
+    _trans(client, scenario, "start_review")
     _trans(client, scenario, "approve")
     _trans(client, scenario, "obsolete")
     with app.app_context():
@@ -117,6 +119,7 @@ def test_require_approved_blocks_plan_addition(client, app, scenario):
         assert TMPlanEntry.query.count() == 0  # draft blocked (REV-03)
     # approve → addition works
     _trans(client, scenario, "submit")
+    _trans(client, scenario, "start_review")
     _trans(client, scenario, "approve")
     client.post(
         f"/tm/projects/{scenario['project']}/plans/{pid}/entries/add",

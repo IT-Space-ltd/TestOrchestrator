@@ -27,6 +27,9 @@ from .versioning import (case_content_signature,
                          copy_case_version, delete_case_version,
                          initial_status_for_copied_case_version,
                          retire_version_step_attachment_files)
+from .workflow import (WorkflowError, apply_case_transition,
+                       content_copy_required, transition_action_for_status,
+                       validate_case_transition)
 
 SPEC_EDIT_PERMISSION = "spec.edit"
 TM_SPEC_TREE_ENDPOINT = "tm.spec_tree"
@@ -685,13 +688,13 @@ def _case_edit_validation(case, version, form):
     errors = _case_form_errors(form)
     content_changed = _case_content_changed(version, form)
     locked = case_version_locked(version)
-    policy_copies = (locked or case.status == TMMainStatus.APPROVED or
-                     bool(get_setting("tm_always_version", False)))
+    always_version = bool(get_setting("tm_always_version", False))
+    policy_copies = content_copy_required(case, version, always_version)
     needs_new_version = content_changed and policy_copies
     note = (form.get("change_note") or "").strip()
-    if needs_new_version and (locked or case.status == TMMainStatus.APPROVED) \
-            and not note:
-        reason = "a version with execution results" if locked else "an approved case"
+    if needs_new_version and not note:
+        reason = "a version with execution results" if locked else \
+            "a version covered by the project's versioning workflow"
         errors.append("A change note is required when editing "
                       f"{reason} (VER-02).")
     return errors, needs_new_version, note, content_changed, locked
@@ -739,8 +742,7 @@ def _save_case_edit(project, case, version, form, needs_new_version, note,
     source_number = version.version
     target = _write_case_edit_version(
         project, case, version, form, needs_new_version, note, content_changed)
-    _apply_case_unlocked_fields(case, form,
-                                include_status=not needs_new_version)
+    _apply_case_unlocked_fields(case, form, include_status=False)
     _validate_case_edit_suite(project, case, form)
     db.session.commit()
     event = "tm.case.version_created" if needs_new_version else "tm.case.updated"
@@ -791,7 +793,10 @@ def case_edit(project_id, case_id):
                            statuses=list(TMMainStatus),
                            types=list(TMExecutionType),
                            importances=list(TMImportance), steps=steps,
-                           content_locked=case_version_locked(version))
+                           content_locked=case_version_locked(version),
+                           content_copy_required=content_copy_required(
+                               case, version, bool(get_setting(
+                                   "tm_always_version", False))))
 
 
 @tm_bp.route("/projects/<project_id>/cases/<case_id>/versions/<int:version_number>/delete",
@@ -927,9 +932,8 @@ def _protected_bulk_delete_cases(cases):
 
 
 def _bulk_content_copy_needed(case, version) -> bool:
-    return case_version_locked(version) or \
-        case.status == TMMainStatus.APPROVED or \
-        bool(get_setting("tm_always_version", False))
+    return content_copy_required(
+        case, version, bool(get_setting("tm_always_version", False)))
 
 
 def _set_content_enum_bulk_value(project, cases, form, operation):
@@ -958,19 +962,38 @@ def _set_content_enum_bulk_value(project, cases, form, operation):
     return changed, copied
 
 
-def _set_enum_bulk_value(project, cases, form, operation):
-    if operation in {"importance", "execution_type"}:
-        return _set_content_enum_bulk_value(project, cases, form, operation)
+def _set_status_bulk_value(project, cases, form):
+    """Apply WFL-controlled status transitions as one validated bulk step."""
     try:
-        value = TMMainStatus(form.get(operation) or "")
+        value = TMMainStatus(form.get("status") or "")
     except ValueError:
         abort(400)
-    changed = 0
+    planned = []
     for case in cases:
-        if case.status != value:
-            case.status = value
-            changed += 1
-    return changed
+        if case.status == value:
+            continue
+        action = transition_action_for_status(case.status, value)
+        if action is None:
+            raise WorkflowError(
+                f"{case.identifier}: no allowed workflow transition "
+                f"{case.status.value} -> {value.value}", 409)
+        validate_case_transition(current_user, project, case, action)
+        planned.append((case, action))
+    outcomes = []
+    copied = 0
+    for case, action in planned:
+        outcome = apply_case_transition(current_user, project, case, action)
+        copied += 1 if outcome.created_version_number is not None else 0
+        outcomes.append(outcome)
+    return len(outcomes), copied, outcomes
+
+
+def _set_enum_bulk_value(project, cases, form, operation):
+    if operation in {"importance", "execution_type"}:
+        changed, copied = _set_content_enum_bulk_value(
+            project, cases, form, operation)
+        return changed, copied, []
+    return _set_status_bulk_value(project, cases, form)
 
 
 def _set_owner_bulk_value(cases, form):
@@ -1022,6 +1045,7 @@ def _apply_delete_bulk(project, cases):
 
 def _apply_spec_bulk_operation(project, cases, operation, form, keyword,
                                target_suite):
+    outcomes = []
     if operation in {"importance", "status", "execution_type"}:
         result = _set_enum_bulk_value(project, cases, form, operation)
     elif operation == "owner":
@@ -1034,7 +1058,11 @@ def _apply_spec_bulk_operation(project, cases, operation, form, keyword,
         result = _apply_delete_bulk(project, cases)
     else:
         result = 0
-    return result if isinstance(result, tuple) else (result, 0)
+    if isinstance(result, tuple) and len(result) == 3:
+        changed, copied, outcomes = result
+    else:
+        changed, copied = result if isinstance(result, tuple) else (result, 0)
+    return changed, copied, outcomes
 
 
 @tm_bp.route("/projects/<project_id>/spec/bulk", methods=["POST"])
@@ -1077,14 +1105,24 @@ def spec_bulk(project_id):
                   f"history ({names}). Set them Obsolete instead.", "error")
             return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
 
-    changed, copied_versions = _apply_spec_bulk_operation(
-        project, cases, operation, request.form, keyword, target_suite)
+    try:
+        changed, copied_versions, transition_outcomes = \
+            _apply_spec_bulk_operation(
+                project, cases, operation, request.form, keyword, target_suite)
+    except WorkflowError as exc:
+        db.session.rollback()
+        flash(f"Bulk status change left every selected case unchanged: "
+              f"{exc.message}.", "error")
+        return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
 
     db.session.commit()
     identifiers = ", ".join(case.identifier for case in cases[:10])
     record_audit(current_user.username, "tm.spec.bulk",
                  f"{project.code}: {operation} on {len(cases)} cases "
                  f"({identifiers}); {copied_versions} copy versions")
+    for outcome in transition_outcomes:
+        record_audit(current_user.username, "tm.case.transition",
+                     outcome.audit_detail)
     if operation == "delete":
         flash(f"Bulk operation applied: deleted {changed} test cases.", "info")
     else:

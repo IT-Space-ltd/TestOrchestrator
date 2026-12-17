@@ -25,9 +25,10 @@
   {% if builds %}
   <div class="field"><label for="build">Build</label>
     <select id="build" name="build">
-      {% for b in builds %}<option value="{{ b.id }}"{% if args.get('build') == b.id or (not args.get('build') and loop.last) %} selected{% endif %}>{{ b.name }}{% if not b.active %} (inactive){% endif %}</option>{% endfor %}
+      <option value=""{% if not args.get('build') %} selected{% endif %}>Latest active build</option>
+      {% for b in builds %}<option value="{{ b.id }}"{% if args.get('build') == b.id %} selected{% endif %}>{{ b.name }}{% if not b.active %} (inactive){% endif %}</option>{% endfor %}
     </select></div>
-  <div class="field"><label><input type="checkbox" name="include_inactive" value="1"{% if args.get('include_inactive') == '1' %} checked{% endif %}> include inactive builds</label></div>
+  <div class="field"><label><input type="checkbox" name="exclude_inactive" value="1"{% if args.get('exclude_inactive') == '1' %} checked{% endif %}> filter out inactive builds</label><small class="muted">Inactive builds are included in reports unless filtered out.</small></div>
   {% if kind == 'execution_history' and project.opt_inventory %}
   <div class="field"><label for="inventory_item">Inventory item</label>
     <select id="inventory_item" name="inventory_item">
@@ -143,7 +144,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="report" value="query_metrics">
     <input type="hidden" name="action" value="save_filter">
-    {% for key in ['keyword', 'owner', 'tester', 'suite', 'build', 'platform', 'priority', 'cf_field', 'cf_value', 'include_inactive'] %}
+    {% for key in ['keyword', 'owner', 'tester', 'suite', 'build', 'platform', 'priority', 'cf_field', 'cf_value', 'include_inactive', 'exclude_inactive'] %}
       {% if args.get(key) %}<input type="hidden" name="{{ key }}" value="{{ args.get(key) }}">{% endif %}
     {% endfor %}
     <div class="field"><label for="filter_name">Save current filters as</label>

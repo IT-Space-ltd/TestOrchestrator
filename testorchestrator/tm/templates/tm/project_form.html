@@ -56,7 +56,7 @@
            value="{{ project.end_date.isoformat() if project and project.end_date else '' }}">
   </div>
   <fieldset class="field"><legend>Project options</legend>
-    <p class="muted">Switching an option off only hides its areas — no data is deleted, and switching back on restores everything.</p>
+    <p class="muted">Feature switches only hide their areas; workflow switches change validation. No data is deleted by either kind of option.</p>
     {% for key, label, default in project_options %}
     <div><input type="hidden" name="optform_{{ key }}" value="0">
       <label><input type="checkbox" name="optform_{{ key }}" value="1"

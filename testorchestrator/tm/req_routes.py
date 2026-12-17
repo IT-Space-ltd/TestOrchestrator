@@ -1025,10 +1025,10 @@ def _coverage_results(plan, build, cases):
     for case in cases:
         if build:
             result_build_id = build.id
-        elif plan.builds:
-            result_build_id = plan.builds[-1].id
         else:
-            result_build_id = None
+            from .milestones import latest_active_build
+            latest = latest_active_build(plan)
+            result_build_id = latest.id if latest is not None else None
         eff = effective_execution(plan.id, case.id, result_build_id, None)
         results[case.id] = eff.status.value if eff else "not run"
     return results
@@ -1045,8 +1045,10 @@ def coverage(project_id):
     build_id = request.args.get("build") or None
     build = None
     if plan is not None:
-        build = next((b for b in plan.builds if b.id == build_id), None) \
-            or (plan.builds[-1] if plan.builds else None)
+        build = next((b for b in plan.builds if b.id == build_id), None)
+        if build is None and build_id is None:
+            from .milestones import latest_active_build
+            build = latest_active_build(plan)
     rows, counts = coverage_for_project(project, plan, build)
     coverage_filter = (request.args.get("coverage") or "").strip()
     if coverage_filter:

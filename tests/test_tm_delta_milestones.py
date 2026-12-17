@@ -384,15 +384,15 @@ def test_milestones_displayed_on_plan_overview_and_dashboard(client, app,
         build1 = db.session.get(TMBuild, ids["build1"])
         build1.active = False
         db.session.commit()
-    excluded = client.get(
+    included = client.get(
         f"/tm/projects/{project}/plans/{ids['plan']}/reports"
         f"?report=milestones&build={ids['build1']}").get_data(as_text=True)
-    assert "Milestone completion uses build" not in excluded
-    included_resp = client.get(
-        f"/tm/projects/{project}/plans/{ids['plan']}/reports"
-        f"?report=milestones&build={ids['build1']}&include_inactive=1")
-    included = included_resp.get_data(as_text=True)
     assert "Milestone completion uses build <strong>build one</strong>" in included
+    excluded_resp = client.get(
+        f"/tm/projects/{project}/plans/{ids['plan']}/reports"
+        f"?report=milestones&build={ids['build1']}&exclude_inactive=1")
+    excluded = excluded_resp.get_data(as_text=True)
+    assert "Milestone completion uses build <strong>build one</strong>" not in excluded
 
 
 def test_plan_copy_carries_milestones_without_results(client, app, project):

@@ -9,71 +9,27 @@ from flask_login import current_user, login_required
 from ..extensions import db
 from ..models import record_audit
 from . import tm_bp
-from .models import (TMMainStatus, TMReviewComment, TMTestCase,
+from .models import (TMReviewComment, TMTestCase,
                      tm_set_setting, tm_setting)
 from .permissions import can, role_in_project
 from .routes import _get_project_or_404
 
 TM_PROJECT_OPTION_SETTINGS_ENDPOINT = "tm.project_option_settings"
 
-# REV-01 default transition rules: which TM roles may perform which
-# transition. Administrators may override per-transition role lists in
-# the module settings (key review.rules as JSON).
-DEFAULT_RULES = {
-    "submit": {"from": ["draft", "rework", "future"], "to": "ready_for_review",
-               "roles": ["admin", "test_manager", "test_designer"]},
-    "start_review": {"from": ["ready_for_review"], "to": "in_review",
-                     "roles": ["admin", "test_manager", "test_designer"]},
-    "approve": {"from": ["in_review", "ready_for_review"], "to": "approved",
-                "roles": ["admin", "test_manager"]},
-    "rework": {"from": ["in_review", "ready_for_review"], "to": "rework",
-               "roles": ["admin", "test_manager", "test_designer"]},
-    "obsolete": {"from": ["approved", "draft", "rework", "future"],
-                 "to": "obsolete",
-                 "roles": ["admin", "test_manager"]},
-    "revive": {"from": ["obsolete"], "to": "draft",
-               "roles": ["admin", "test_manager", "test_designer"]},
-    "defer": {"from": ["draft", "ready_for_review", "in_review", "rework"],
-              "to": "future",
-              "roles": ["admin", "test_manager", "test_designer"]},
-}
-
-ACTION_LABELS = {
-    "submit": "Submit for review", "start_review": "Start review",
-    "approve": "Approve", "rework": "Send back to rework",
-    "obsolete": "Mark obsolete", "revive": "Revive to draft",
-    "defer": "Defer (future)",
-}
+# WFL-01 transition rules live in workflow.py so browser, bulk and API
+# paths share exactly the same graph. Delta-1 role customization may narrow
+# those actors but never widen them.
+from .workflow import (ACTION_LABELS, DEFAULT_RULES, WorkflowError,
+                       allowed_actions, perform_case_transition,
+                       review_required, transition_rules)
 
 
 def rules():
-    raw = tm_setting("review.rules", "")
-    if raw:
-        try:
-            custom = json.loads(raw)
-            merged = dict(DEFAULT_RULES)
-            merged.update(custom)
-            return merged
-        except (ValueError, TypeError):
-            pass
-    return DEFAULT_RULES
-
-
-def allowed_actions(user, project, case):
-    """Transitions available to this user for the case's current status."""
-    role = role_in_project(user, project.id) or (
-        "admin" if getattr(user, "is_admin", False) else None)
-    if role is None:
-        return []
-    out = []
-    for action, rule in rules().items():
-        if role in rule["roles"] and case.status.value in rule["from"]:
-            out.append(action)
-    return out
+    return transition_rules()
 
 
 def require_approved_for_plan() -> bool:
-    return tm_setting("review.require_approved", "0") == "1"
+    return review_required()
 
 
 @tm_bp.route("/projects/<project_id>/cases/<case_id>/transition",
@@ -85,18 +41,14 @@ def transition(project_id, case_id):
     if case is None or case.project_id != project.id:
         abort(404)
     action = request.form.get("action")
-    rule = rules().get(action)
-    if rule is None:
-        abort(400)
-    if action not in allowed_actions(current_user, project, case):
-        abort(403)
-    old = case.status
-    case.status = TMMainStatus(rule["to"])
-    db.session.commit()
-    record_audit(current_user.username, "tm.case.transition",
-                 f"{case.identifier}: {old.value} -> {case.status.value}")
+    try:
+        outcome = perform_case_transition(
+            current_user, project, case, action,
+            request.form.get("comment") or "")
+    except WorkflowError as exc:
+        abort(exc.status_code)
     flash(f"{case.identifier}: {ACTION_LABELS[action]} — now "
-          f"{case.status.label}.", "info")
+          f"{outcome.new_status.label}.", "info")
     return redirect(url_for("tm.case_detail", project_id=project.id,
                             case_id=case.id))
 
@@ -143,8 +95,7 @@ def review_settings():
     return render_template("tm/review_settings.html", rules=current,
                            labels=ACTION_LABELS,
                            require_approved=require_approved_for_plan(),
-                           all_roles=["admin", "test_manager", "test_designer",
-                                      "tester", "viewer"])
+                           all_roles=["admin", "test_manager", "test_designer"])
 
 
 def _save_review_settings():
@@ -156,8 +107,7 @@ def _save_review_settings():
     custom = {}
     for action in DEFAULT_RULES:
         roles = sorted(r for r in request.form.getlist(f"roles_{action}")
-                       if r in ("admin", "test_manager", "test_designer",
-                                "tester", "viewer"))
+                       if r in DEFAULT_RULES[action]["roles"])
         if roles and roles != sorted(DEFAULT_RULES[action]["roles"]):
             custom[action] = dict(DEFAULT_RULES[action])
             custom[action]["roles"] = roles
