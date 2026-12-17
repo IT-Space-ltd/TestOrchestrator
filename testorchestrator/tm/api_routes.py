@@ -55,6 +55,10 @@ from .permissions import MATRIX, can, can_view_project, role_in_project
 from .version_compare import (compare_case_versions,
                               compare_requirement_versions,
                               requested_version_numbers)
+from .version_adoption import (adoption_audit_detail, adoption_candidates,
+                               adoption_comparison_url, apply_adoption,
+                               entry_adoption_state, newest_eligible_version,
+                               persist_adoption_run, select_adoption_candidates)
 from .versioning import (allocate_next_requirement_version,
                          case_content_signature, case_version_delete_blocker,
                          case_version_locked, copy_case_version,
@@ -80,6 +84,7 @@ REQUIREMENT_GROUP_NOT_FOUND_MESSAGE = "requirement group not found"
 BAD_STATUS_FILTER_MESSAGE = "bad status filter"
 REQUIREMENTS_MANAGE_PERMISSION = "requirements.manage"
 PLANS_EDIT_PERMISSION = "plans.edit"
+PLANS_ADOPT_PERMISSION = "plans.adopt_versions"
 BUILD_NOT_FOUND_MESSAGE = "build not found"
 EXECUTION_NOT_FOUND_MESSAGE = "execution not found"
 ERROR_RESPONSE_REF = "#/components/responses/Error"
@@ -502,11 +507,18 @@ def requirement_json(row, detail=False):
 def plan_entry_json(row):
     case = db.session.get(TMTestCase, row.case_id)
     version = db.session.get(TMTestCaseVersion, row.pinned_version_id)
+    project = db.session.get(TMProject, case.project_id) if case else None
+    adoption = entry_adoption_state(row, project)
+    newest = adoption["newest_version"]
     return {"id": row.id, "case_id": row.case_id,
             "case_identifier": case.identifier if case else "",
             "case_title": version.title if version else "",
             "pinned_version_id": row.pinned_version_id,
             "pinned_version": version.version if version else None,
+            "newest_eligible_version_id": newest.id if newest else None,
+            "newest_eligible_version": newest.version if newest else None,
+            "newer_version_available": adoption["outdated"],
+            "pinned_version_obsolete": adoption["pinned_obsolete"],
             "position": row.position, "urgency": row.urgency,
             "detached": row.detached}
 
@@ -516,7 +528,9 @@ def plan_json(row, detail=False):
             "identifier": row.identifier, "name": row.name,
             "description": row.description, "status": row.status.value,
             "planned_start": row.planned_start, "planned_end": row.planned_end,
-            "owner": row.owner, "created_by": row.created_by,
+            "owner": row.owner,
+            "auto_adopt_newer_versions": row.auto_adopt_newer_versions,
+            "created_by": row.created_by,
             "created_at": iso(row.created_at),
             "platform_ids": [p.id for p in row.platforms]}
     if detail:
@@ -530,6 +544,8 @@ def plan_json(row, detail=False):
                 TMAssignment.entry_id).filter_by(user_id=user.id).distinct()}
             entries = [entry for entry in entries
                        if entry.id in assigned_entry_ids]
+        data["newer_version_count"] = len(adoption_candidates(
+            row, project, entries=entries))
         data["entries"] = [plan_entry_json(e) for e in entries]
         data["builds"] = [build_json(b) for b in row.builds]
         data["origin"] = {"project_code": row.origin_project_code,
@@ -1872,6 +1888,8 @@ def api_plan_create(project_id):
                   planned_start=(data.get("planned_start") or "")[:10],
                   planned_end=(data.get("planned_end") or "")[:10],
                   owner=_text(data, "owner", current_api_user().username, 64),
+                  auto_adopt_newer_versions=_bool(
+                      data, "auto_adopt_newer_versions", False),
                   created_by=current_api_user().username)
     db.session.add(plan)
     db.session.flush()
@@ -1973,10 +1991,76 @@ def api_plan_update(plan_id):
     _apply_plan_schedule(plan, data)
     if "owner" in data:
         plan.owner = _text(data, "owner", "", 64)
+    if "auto_adopt_newer_versions" in data:
+        plan.auto_adopt_newer_versions = _bool(
+            data, "auto_adopt_newer_versions")
     _replace_plan_platforms(project, plan, data)
     db.session.commit()
     record_audit(current_api_user().username, "tm.api.plan.updated", plan.identifier)
     return jsonify(plan_json(plan, detail=True))
+
+
+def _adoption_change_payload(row):
+    return {"entry_id": row.entry.id, "case_id": row.case.id,
+            "case_identifier": row.case.identifier,
+            "from_version_id": row.pinned_version.id,
+            "from_version": row.pinned_version.version,
+            "to_version_id": row.newest_version.id,
+            "to_version": row.newest_version.version,
+            "comparison_url": adoption_comparison_url(
+                row.case.id, row.pinned_version.version,
+                row.newest_version.version)}
+
+
+@tm_api_bp.post("/plans/<plan_id>/adopt-versions")
+@tm_api_required(write_optional=True)
+def api_plan_adopt_versions(plan_id):
+    """Adopt newer versions in a plan after explicit preview/confirmation."""
+    plan = db.session.get(TMPlan, plan_id or "")
+    if plan is None:
+        raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
+    project = project_or_404(plan.project_id)
+    if not plan_visible_to(current_api_user(), plan):
+        raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
+    require_plan_write(project, plan, PLANS_ADOPT_PERMISSION)
+    if plan.is_readonly:
+        raise APIError(409, "read_only_plan", PLAN_READ_ONLY_MESSAGE)
+    data = json_body()
+    dry_run = _bool(data, "dry_run", True)
+    if not dry_run and current_api_token().read_only:
+        raise APIError(403, "read_only_token",
+                       "read-only tokens may only run adoption dry-runs")
+    scope = _text(data, "scope", "all", 32) or "all"
+    entry_ids = data.get("entry_ids") or []
+    if not isinstance(entry_ids, list) or any(
+            not isinstance(value, str) for value in entry_ids):
+        raise APIError(400, "validation",
+                       "entry_ids must be a list of strings")
+    try:
+        candidates = select_adoption_candidates(
+            plan, project, scope=scope, entry_ids=entry_ids,
+            suite_id=_text(data, "suite_id", "", 64))
+    except ValueError:
+        raise APIError(400, "validation",
+                       "scope must be entry, selection, suite or all")
+    preview = [_adoption_change_payload(row) for row in candidates]
+    if dry_run:
+        return jsonify(dry_run=True, count=len(preview), changes=preview,
+                       mutated=False)
+    changes = apply_adoption(candidates)
+    run = None
+    audit_detail = ""
+    if changes:
+        run = persist_adoption_run(
+            plan, project, changes, current_api_user().username, "api")
+        audit_detail = adoption_audit_detail(plan, changes, run)
+    db.session.commit()
+    if changes:
+        record_audit(current_api_user().username,
+                     "tm.plan.version_adoption", audit_detail)
+    return jsonify(dry_run=False, count=len(changes), changes=changes,
+                   adoption_run_id=run.id if run else None,
+                   mutated=bool(changes))
 
 
 @tm_api_bp.delete("/plans/<plan_id>")
@@ -2016,7 +2100,8 @@ def api_plan_entry_create(plan_id):
     if TMPlanEntry.query.filter_by(plan_id=plan.id, case_id=case.id).first():
         raise APIError(409, "conflict", "case is already in this plan")
     version_id = data.get("pinned_version_id") or ""
-    version = db.session.get(TMTestCaseVersion, version_id) if version_id else case.version_row()
+    version = (db.session.get(TMTestCaseVersion, version_id) if version_id
+               else newest_eligible_version(case, project))
     if version is None or version.case_id != case.id:
         raise APIError(400, "validation", "pinned_version_id must belong to the case")
     try:
@@ -3070,6 +3155,14 @@ def _apply_openapi_write_shape(operation, method, path):
     schema = {"type": "object"}
     if method == "POST" and path == "/plans/{plan_id}/executions":
         schema = {"$ref": "#/components/schemas/ExecutionIntake"}
+    if method == "POST" and path == "/plans/{plan_id}/adopt-versions":
+        schema = {"type": "object", "properties": {
+            "dry_run": {"type": "boolean", "default": True},
+            "scope": {"type": "string",
+                      "enum": ["entry", "selection", "suite", "all"]},
+            "entry_ids": {"type": "array", "items": {"type": "string"}},
+            "suite_id": {"type": "string"},
+        }}
     operation["requestBody"] = {
         "required": True,
         "content": {JSON_MEDIA_TYPE: {"schema": schema}},

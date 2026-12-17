@@ -1528,7 +1528,9 @@ def result_definition_for_report(kind) -> str:
                 "counts active automation links.")
     if kind == "release_readiness":
         return (RESULT_DEFINITION_CURRENT + " Manual and automated release "
-                "readiness figures are counted separately.")
+                "readiness figures are counted separately; manual needs "
+                "re-test counts open-build results recorded against an "
+                "earlier pinned version.")
     if kind == "build_comparison":
         return ("Current result in each compared build: newest record for "
                 "the case, build and platform, ordered by recorded time "

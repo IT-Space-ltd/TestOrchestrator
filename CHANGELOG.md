@@ -160,6 +160,20 @@
   fields. The two-column view switches to a unified view in one click, plan
   entries link pinned versions to the newest version, and the same comparison
   is exposed through the REST API and OpenAPI document.
+- **Delta-2 plan version adoption:** plans, plan lists and execution screens
+  now flag entries whose pinned case version has a newer eligible successor,
+  including a per-plan count and a plan-health list for obsolete pins. Users
+  with the new adoption permission can update one entry, a selection, a suite
+  or all outdated entries through a mandatory preview that links every
+  old/new version comparison before confirmation. Adoption preserves
+  assignments and immutable results, keeps closed builds frozen, marks
+  open-build results recorded against earlier pins as needing re-test in
+  release-readiness figures, and writes one audited operation per run. The
+  audit operation references a durable adoption-run record that lists every
+  changed entry regardless of plan size. Plans can also opt into automatic
+  adoption of newly approved versions, off by default; the same indicators,
+  preview/confirm adoption operation and plan option are exposed through the
+  REST API and OpenAPI document.
 
 ### Changed
 - Users gain Test Management access and role fields; existing

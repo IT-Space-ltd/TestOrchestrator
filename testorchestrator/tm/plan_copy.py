@@ -866,7 +866,9 @@ def execute_plan_copy(plan, existing_run=None, cancel_checker=None) -> TMCopyRun
             name=item["name"][:255], description=item["description"],
             status=TMPlanStatus.DRAFT,
             planned_start=item["planned_start"], planned_end=item["planned_end"],
-            owner=item["owner"], created_by=user.username)
+            owner=item["owner"],
+            auto_adopt_newer_versions=source_plan.auto_adopt_newer_versions,
+            created_by=user.username)
         db.session.add(new_plan)
         db.session.flush()
         if plan["normalized_options"].keep_origin:

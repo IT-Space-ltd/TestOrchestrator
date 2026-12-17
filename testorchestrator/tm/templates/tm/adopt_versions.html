@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Adopt newer versions · {{ plan.identifier }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Adopt newer versions — {{ plan.identifier }}</h1>
+  <p class="muted">Update pinned test-case versions in {{ plan.name }}. Recorded results and assignments are never rewritten.</p>
+</div>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+
+{% if mode == 'select' %}
+<section class="card">
+  <h2>Choose adoption scope</h2>
+  {% if candidates %}
+  <form method="get" action="{{ url_for('tm.plan_adopt_versions', project_id=project.id, plan_id=plan.id) }}" class="form-grid">
+    <input type="hidden" name="preview" value="1">
+    <fieldset class="field"><legend>Scope</legend>
+      <label class="check"><input type="radio" name="scope" value="all" checked> all outdated entries</label>
+      <label class="check"><input type="radio" name="scope" value="selection"> selected entries below</label>
+      <label class="check"><input type="radio" name="scope" value="suite"> one suite including descendants</label>
+    </fieldset>
+    <div class="field"><label for="adopt-suite">Suite</label>
+      <select id="adopt-suite" name="suite_id">
+        {% for suite in suites %}<option value="{{ suite.id }}">{{ suite.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <fieldset class="field"><legend>Outdated entries</legend>
+      {% for row in candidates %}
+      <label class="check"><input type="checkbox" name="entry_ids" value="{{ row.entry.id }}">
+        <span class="mono">{{ row.case.identifier }}</span> — v{{ row.pinned_version.version }} → v{{ row.newest_version.version }}</label>
+      {% endfor %}
+    </fieldset>
+    <div class="form-actions"><button type="submit" class="button primary">Preview adoption</button>
+      <a class="button secondary" href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=plan.id) }}">Cancel</a></div>
+  </form>
+  {% else %}
+  <p class="muted">No entries in this plan currently have a newer eligible version.</p>
+  <p><a class="button secondary" href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=plan.id) }}">Back to plan</a></p>
+  {% endif %}
+</section>
+{% else %}
+<section class="card">
+  <h2>Adoption preview</h2>
+  <p class="copy-preview-note"><strong>Nothing will change yet.</strong> Review the pinned-version changes below; they are applied only after confirmation.</p>
+  {% if candidates %}
+  <table class="data-table">
+    <thead><tr><th>Case</th><th>Title</th><th>Change</th><th>Comparison</th></tr></thead>
+    <tbody>
+      {% for row in candidates %}
+      <tr>
+        <td class="mono">{{ row.case.identifier }}</td>
+        <td>{{ row.pinned_version.title }}</td>
+        <td>v{{ row.pinned_version.version }} → v{{ row.newest_version.version }}</td>
+        <td><a class="button secondary sm" href="{{ url_for('tm.case_compare', project_id=project.id, case_id=row.case.id) }}?from={{ row.pinned_version.version }}&to={{ row.newest_version.version }}">Compare versions</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <form method="post" action="{{ url_for('tm.plan_adopt_versions', project_id=project.id, plan_id=plan.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="confirm">
+    {% for row in candidates %}<input type="hidden" name="entry_ids" value="{{ row.entry.id }}">{% endfor %}
+    <div class="form-actions"><button type="submit" class="button primary">Confirm adoption</button>
+      <a class="button secondary" href="{{ url_for('tm.plan_adopt_versions', project_id=project.id, plan_id=plan.id) }}">Change scope</a></div>
+  </form>
+  {% else %}
+  <p class="muted">The selected scope contains no outdated entries.</p>
+  <p><a class="button secondary" href="{{ url_for('tm.plan_adopt_versions', project_id=project.id, plan_id=plan.id) }}">Choose another scope</a></p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

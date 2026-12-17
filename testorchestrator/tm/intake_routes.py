@@ -229,9 +229,10 @@ def _ensure_plan_entry(plan, case):
     eligibility_error = plan_case_eligibility_error(case, project=project)
     if eligibility_error:
         raise IntakeError(eligibility_error)
-    version = case.version_row()
+    from .version_adoption import newest_eligible_version
+    version = newest_eligible_version(case, project)
     if version is None:
-        raise IntakeError("The selected Arktos Drumlin case has no version row.")
+        raise IntakeError("The selected Arktos Drumlin case has no eligible version row.")
     positions = [row.position for row in TMPlanEntry.query.filter_by(
         plan_id=plan.id).all()]
     position = max(positions, default=0) + 1

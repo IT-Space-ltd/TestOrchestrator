@@ -241,6 +241,7 @@ def _register_blueprints(app):
     from .tm import spec_routes as _tm_spec  # noqa: F401
     from .tm import kw_routes as _tm_kw  # noqa: F401
     from .tm import plan_routes as _tm_plan  # noqa: F401
+    from .tm import adoption_routes as _tm_adoption  # noqa: F401
     from .tm import exec_routes as _tm_exec  # noqa: F401
     from .tm import assign_routes as _tm_assign  # noqa: F401
     from .tm import report_routes as _tm_reports  # noqa: F401

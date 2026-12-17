@@ -18,6 +18,8 @@
     <input type="date" id="planned_end" name="planned_end" value="{{ plan.planned_end if plan else '' }}"></div>
   <div class="field"><label for="owner">Owner</label>
     <input type="text" id="owner" name="owner" maxlength="64" value="{{ plan.owner if plan else '' }}"></div>
+  <div class="field checkbox-field"><label><input type="checkbox" name="auto_adopt_newer_versions" value="1"{% if plan and plan.auto_adopt_newer_versions %} checked{% endif %}> adopt newer versions automatically</label>
+    <small class="muted">Off by default. When enabled, eligible versions are adopted into this open plan at approval time; closed builds and recorded results stay unchanged.</small></div>
   {% if all_platforms %}
   <fieldset class="field"><legend>Platforms</legend>
     <p class="muted">Every case is executed once per selected platform. Inactive platforms cannot be added.</p>

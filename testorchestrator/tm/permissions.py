@@ -25,6 +25,7 @@ MATRIX = {
     "keywords.manage": {"admin", "test_manager", "test_designer"},
     "platforms.manage": {"admin", "test_manager"},
     "plans.edit": {"admin", "test_manager"},
+    "plans.adopt_versions": {"admin", "test_manager"},
     "milestones.manage": {"admin", "test_manager"},
     "inventory.manage": {"admin", "test_manager"},
     "assignments.manage": {"admin", "test_manager"},

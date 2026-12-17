@@ -1101,6 +1101,15 @@ def _apply_spec_bulk_operation(project, cases, operation, form, keyword,
     return changed, copied, outcomes
 
 
+def _record_bulk_transition_audits(transition_outcomes):
+    for outcome in transition_outcomes:
+        record_audit(current_user.username, "tm.case.transition",
+                     outcome.audit_detail)
+        for run in outcome.adoption_runs:
+            record_audit(current_user.username, "tm.plan.version_adoption",
+                         run["audit_detail"])
+
+
 @tm_bp.route("/projects/<project_id>/spec/bulk", methods=["POST"])
 @login_required
 def spec_bulk(project_id):
@@ -1156,9 +1165,7 @@ def spec_bulk(project_id):
     record_audit(current_user.username, "tm.spec.bulk",
                  f"{project.code}: {operation} on {len(cases)} cases "
                  f"({identifiers}); {copied_versions} copy versions")
-    for outcome in transition_outcomes:
-        record_audit(current_user.username, "tm.case.transition",
-                     outcome.audit_detail)
+    _record_bulk_transition_audits(transition_outcomes)
     if operation == "delete":
         flash(f"Bulk operation applied: deleted {changed} test cases.", "info")
     else:

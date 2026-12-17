@@ -13,8 +13,10 @@ from .models import (TMBuild, TMBuildState, TMCaseKeyword, TMKeyword,
                      TMPlanStatus, TMPlatform, TMSuite, TMTestCase,
                      TMTestCaseVersion)
 from .permissions import (MATRIX, can, can_any_active_project,
-                         role_in_project)
+                         can_in_plan, role_in_project)
 from .routes import _get_project_or_404
+from .version_adoption import (entry_adoption_state, newest_eligible_version,
+                               outdated_count, plan_health_rows)
 from .workflow import can_add_case_to_plan
 
 PLANS_EDIT_PERMISSION = "plans.edit"
@@ -133,6 +135,7 @@ def plans(project_id):
     for plan in rows:
         active = [e for e in plan.entries if not e.detached]
         summaries.append({"plan": plan, "cases": len(active),
+                          "newer_count": outdated_count(plan, project),
                           "milestone_chip": chips.get(plan.id)})
     return render_template(
         "tm/plans.html", project=project, summaries=summaries,
@@ -162,6 +165,8 @@ def plan_new(project_id):
                 planned_end=(request.form.get("planned_end") or "")
                 .strip()[:10],
                 owner=(request.form.get("owner") or "").strip()[:64],
+                auto_adopt_newer_versions=(
+                    request.form.get("auto_adopt_newer_versions") == "1"),
                 created_by=current_user.username)
             db.session.add(plan)
             db.session.commit()
@@ -225,13 +230,14 @@ def plan_detail(project_id, plan_id):
         if project.opt_prioritization and case is not None:
             from .models import priority_of
             prio = priority_of(case, e)
-        pinned_version = db.session.get(TMTestCaseVersion,
-                                        e.pinned_version_id)
-        newest_version = case.version_row() if case else None
+        adoption = entry_adoption_state(e, project)
+        pinned_version = adoption["pinned_version"]
         entries.append({"entry": e, "case": case, "priority": prio,
                         "version": pinned_version,
                         "pinned_version": pinned_version,
-                        "newest_version": newest_version})
+                        "newest_version": adoption["newest_version"],
+                        "latest_version": adoption["latest_version"],
+                        "adoption": adoption})
     build_id = request.args.get("build") or None
     milestone_build = selected_build(plan, build_id)
     build_rows = ordered_builds(plan)
@@ -246,6 +252,8 @@ def plan_detail(project_id, plan_id):
         "tm/plan_detail.html", project=project, plan=plan,
         link_panel=object_panel_tm(current_user, project, "plan", plan.id),
         entries=entries, progress=plan_progress(plan),
+        health_rows=plan_health_rows(plan, project),
+        adoption_count=outdated_count(plan, project),
         builds=build_rows, plan_origin=origin_reference_text(plan),
         copy_available=can_any_active_project(current_user, PLANS_EDIT_PERMISSION),
         plan_attachments=attachment_rows(current_user, project,
@@ -257,6 +265,9 @@ def plan_detail(project_id, plan_id):
         milestone_builds=milestone_builds,
         editable=_editable(project, PLANS_EDIT_PERMISSION)
         and not plan.is_readonly,
+        adopt_editable=can_in_plan(
+            current_user, project, plan, "plans.adopt_versions")
+        and not project.is_readonly and not plan.is_readonly,
         milestones_editable=_milestone_editable(project, plan),
         manager=role_in_project(current_user, project.id)
         in ("admin", "test_manager"))
@@ -436,6 +447,8 @@ def _update_plan_from_form(project, plan):
     plan.planned_end = (request.form.get("planned_end") or "") \
         .strip()[:10]
     plan.owner = (request.form.get("owner") or "").strip()[:64]
+    plan.auto_adopt_newer_versions = (
+        request.form.get("auto_adopt_newer_versions") == "1")
     # PLAT-04: adding platforms later is fine; removal is blocked when
     # executions exist (none can exist in a draft pipeline yet — the
     # execution guard activates with the execution commit).
@@ -615,7 +628,7 @@ def _add_selected_plan_entries(project, plan, chosen, urgency) -> int:
         seen.add(case.id)
         if not can_add_case_to_plan(case, project=project):
             continue  # WFL-04/05 state eligibility, checked again server-side
-        version = case.version_row()
+        version = newest_eligible_version(case, project)
         if version is None:
             continue
         top += 1
@@ -811,6 +824,7 @@ def plan_copy(project_id, plan_id):
         name=f"{plan.name} (copy)"[:255], description=plan.description,
         status=TMPlanStatus.DRAFT, planned_start=plan.planned_start,
         planned_end=plan.planned_end, owner=plan.owner,
+        auto_adopt_newer_versions=plan.auto_adopt_newer_versions,
         created_by=current_user.username)
     db.session.add(new_plan)
     db.session.flush()

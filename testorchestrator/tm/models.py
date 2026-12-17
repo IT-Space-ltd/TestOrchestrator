@@ -481,6 +481,9 @@ class TMPlan(db.Model):
     planned_start = db.Column(db.String(10), nullable=False, default="")
     planned_end = db.Column(db.String(10), nullable=False, default="")
     owner = db.Column(db.String(64), nullable=False, default="")
+    # VER-26: opt-in approval-time adoption of newer eligible versions.
+    auto_adopt_newer_versions = db.Column(db.Boolean, nullable=False,
+                                          default=False)
     created_by = db.Column(db.String(64), nullable=False)
     created_at = db.Column(db.DateTime, nullable=False,
                            default=datetime.utcnow)

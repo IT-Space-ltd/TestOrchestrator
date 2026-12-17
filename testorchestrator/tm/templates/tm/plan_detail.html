@@ -34,6 +34,10 @@
 </p>
 {% if plan_origin %}<p class="muted">{{ plan_origin }}</p>{% endif %}
 {% if plan.description %}<div class="rich-text">{{ plan.description | rich_text('plan', plan.id) }}</div>{% endif %}
+{% if adoption_count %}
+<p><span class="badge warning">{{ adoption_count }} newer version{{ 's' if adoption_count != 1 else '' }} available</span>
+  {% if adopt_editable %}<a class="button secondary sm" href="{{ url_for('tm.plan_adopt_versions', project_id=project.id, plan_id=plan.id) }}">Review adoption</a>{% endif %}</p>
+{% endif %}
 
 {% if editable or manager %}
 <p>
@@ -81,6 +85,18 @@
 
 {{ att.attachment_panel(project, 'plan', plan.id, plan_attachments, editable,
                         'Plan attachments', request.path) }}
+
+{% if health_rows %}
+<section class="card" id="plan-health">
+  <h2>Plan health</h2>
+  <p class="muted">Entries stay in the plan when their pinned version becomes obsolete or a newer eligible version appears.</p>
+  <ul>
+    {% for row in health_rows %}
+    <li><span class="mono">{{ row.case.identifier if row.case else '—' }}</span> — {{ row.reasons|join('; ') }}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 
 <section class="card" id="milestones">
   <h2>Milestones</h2>
@@ -158,9 +174,14 @@
         <td>{{ loop.index }}</td>
         <td class="mono">{{ row.case.identifier if row.case else '—' }}</td>
         <td><a href="{{ url_for('tm.case_detail', project_id=project.id, case_id=row.case.id) }}">{{ row.version.title if row.version else '—' }}</a><br>
-          <span class="muted">pinned v{{ row.pinned_version.version if row.pinned_version else '?' }}{% if row.newest_version %} · newest v{{ row.newest_version.version }}{% endif %}</span>
-          {% if row.case and row.pinned_version and row.newest_version and row.pinned_version.id != row.newest_version.id %}
-          <a class="button secondary sm" href="{{ url_for('tm.case_compare', project_id=project.id, case_id=row.case.id) }}?from={{ row.pinned_version.version }}&to={{ row.newest_version.version }}">Compare pinned/newest</a>
+          <span class="muted">pinned v{{ row.pinned_version.version if row.pinned_version else '?' }}{% if row.newest_version %} · newest v{{ row.newest_version.version }} (eligible){% endif %}</span>
+          {% if row.adoption.outdated %}<span class="badge warning">newer version available</span>{% endif %}
+          {% if row.adoption.pinned_obsolete %}<span class="badge danger">pinned version obsolete</span>{% endif %}
+          {% if row.case and row.pinned_version and row.latest_version and row.pinned_version.id != row.latest_version.id %}
+          <a class="button secondary sm" href="{{ url_for('tm.case_compare', project_id=project.id, case_id=row.case.id) }}?from={{ row.pinned_version.version }}&to={{ row.latest_version.version }}">Compare pinned/newest</a>
+          {% endif %}
+          {% if row.adoption.outdated and adopt_editable %}
+          <a class="button secondary sm" href="{{ url_for('tm.plan_adopt_versions', project_id=project.id, plan_id=plan.id) }}?preview=1&scope=entry&entry_ids={{ row.entry.id }}">Adopt…</a>
           {% endif %}
         </td>
         {% if project.opt_prioritization %}

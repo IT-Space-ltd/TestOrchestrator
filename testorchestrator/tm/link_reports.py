@@ -11,6 +11,7 @@ from .intake_svc import (_active_case_links, _discovered_for_result,
 from .link_models import LINK_ACTIVE, TMObjectLink
 from .models import (TMMainStatus, TMReqCaseLink, TMRequirement,
                      TMRequirementStatus, TMTestCase)
+from .version_adoption import entry_result_needs_retest
 
 NOT_RUN_STATUS = "not run"
 
@@ -134,10 +135,11 @@ def _manual_execution_query(plan, case, build, platform_id):
     return query.filter(TMExecution.platform_id.is_(None))
 
 
-def _manual_platform_statuses(plan, case, build, platforms, counts):
+def _manual_platform_statuses(plan, case, build, platforms, counts, entry=None):
     statuses = []
     combined_statuses = []
     total = 0
+    needs_retest = 0
     for platform_id in platforms:
         effective = _manual_execution_query(
             plan, case, build, platform_id).order_by(
@@ -146,11 +148,14 @@ def _manual_platform_statuses(plan, case, build, platforms, counts):
         counts[status] += 1
         total += 1
         statuses.append(status)
+        if entry is not None and entry_result_needs_retest(
+                entry, effective, build):
+            needs_retest += 1
         combined = effective_execution(
             plan.id, case.id, build.id, platform_id)
         combined_statuses.append(
             combined.status.value if combined else NOT_RUN_STATUS)
-    return statuses, combined_statuses, total
+    return statuses, combined_statuses, total, needs_retest
 
 
 def _worst_status(values):
@@ -163,25 +168,30 @@ def _manual_case_rows_for_build(plan, build, platforms, counts):
     from .models import TMTestCase
     rows = []
     total = 0
+    needs_retest = 0
     for entry in plan.entries:
         if entry.detached:
             continue
         case = db.session.get(TMTestCase, entry.case_id)
         if case is None:
             continue
-        statuses, combined_statuses, additions = _manual_platform_statuses(
-            plan, case, build, platforms, counts)
+        statuses, combined_statuses, additions, retest_units = (
+            _manual_platform_statuses(
+                plan, case, build, platforms, counts, entry=entry))
         total += additions
+        needs_retest += retest_units
         rows.append({"case": case, "build": build, "plan": plan,
                      "statuses": statuses,
                      "worst": _worst_status(statuses),
-                     "combined_worst": _worst_status(combined_statuses)})
-    return rows, total
+                     "combined_worst": _worst_status(combined_statuses),
+                     "needs_retest": retest_units})
+    return rows, total, needs_retest
 
 
 def _manual_counts_for_builds(build_links):
     counts = _zero_counts()
     total = 0
+    needs_retest = 0
     builds = []
     case_rows = []
     for link in build_links:
@@ -194,11 +204,12 @@ def _manual_counts_for_builds(build_links):
             continue
         builds.append({"build": build, "plan": plan})
         platforms = [platform.id for platform in plan.platforms] or [None]
-        rows, additions = _manual_case_rows_for_build(
+        rows, additions, retest_units = _manual_case_rows_for_build(
             plan, build, platforms, counts)
         case_rows.extend(rows)
         total += additions
-    return counts, total, builds, case_rows
+        needs_retest += retest_units
+    return counts, total, builds, case_rows, needs_retest
 
 
 def _uncovered_requirements(project, case_rows):
@@ -276,7 +287,7 @@ def _counted_automated_rows(automated_rows, inventory, linked_by_item):
 
 def _release_readiness_row(project, release, build_links, project_link,
                            inventory, linked_by_item, linked_by_case):
-    manual_counts, manual_total, builds, case_rows = \
+    manual_counts, manual_total, builds, case_rows, manual_needs_retest = \
         _manual_counts_for_builds(build_links)
     automated_counts, automated_rows, automated_only = \
         _counted_automated_rows(
@@ -292,6 +303,7 @@ def _release_readiness_row(project, release, build_links, project_link,
     return {
         "release": release, "builds": builds,
         "manual_counts": manual_counts, "manual_total": manual_total,
+        "manual_needs_retest": manual_needs_retest,
         "automated_counts": automated_counts,
         "automated_total": automated_total,
         "automated_rows": automated_rows,
@@ -331,14 +343,16 @@ def release_readiness_report(project, project_link, user=None) -> dict:
             project, release, grouped[release_id], project_link,
             inventory, linked_by_item, linked_by_case))
     headers = ["release", "release status", "verdict", "manual pass %",
-               "automated pass %", "open blockers", "uncovered requirements",
-               "manual-only scope", "automated-only scope"]
+               "automated pass %", "manual needs re-test", "open blockers",
+               "uncovered requirements", "manual-only scope",
+               "automated-only scope"]
     csv_rows = [[
         row["release"].name if to_access else "(counterpart hidden)",
         row["release"].status if to_access else "",
         row["verdict"]["label"],
         row["verdict"]["manual_pct"], row["verdict"]["automated_pct"],
-        row["blockers"], len(row["uncovered_requirements"]),
+        row["manual_needs_retest"], row["blockers"],
+        len(row["uncovered_requirements"]),
         len(row["manual_only"]), len(row["automated_only"])]
         for row in rows]
     return {"readiness_rows": rows, "headers": headers, "rows": csv_rows,

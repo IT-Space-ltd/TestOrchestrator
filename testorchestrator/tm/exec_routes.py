@@ -23,6 +23,8 @@ from .models import (TMBuild, TMBuildState, TMCaseKeyword, TMInventoryItem,
 from .permissions import can, can_in_plan, role_in_project
 from .plan_routes import _get_plan_or_404, plan_progress  # noqa: F401
 from .routes import _get_project_or_404
+from .version_adoption import (entry_adoption_state,
+                               entry_result_needs_retest)
 
 NOT_RUN_STATUS = "not run"
 NO_SUITE_LABEL = "No suite"
@@ -51,11 +53,13 @@ def _exec_ctx(project, plan, build, platform_id):
         if project.opt_prioritization and case is not None:
             from .models import priority_of
             prio = priority_of(case, e)  # PRI-03: shown in execution
+        pinned = db.session.get(TMTestCaseVersion, e.pinned_version_id)
         entries.append({
             "entry": e, "case": case, "priority": prio,
-            "version": db.session.get(TMTestCaseVersion,
-                                      e.pinned_version_id),
+            "version": pinned,
             "effective": eff,
+            "adoption": entry_adoption_state(e, project),
+            "needs_retest": entry_result_needs_retest(e, eff, build),
             "history": executions_for(plan.id, e.case_id, build.id,
                                       platform_id)[:5],
         })

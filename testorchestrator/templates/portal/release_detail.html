@@ -26,6 +26,7 @@
   <p>
     <span class="badge">{{ readiness.verdict.manual_pct }}% manual passed / {{ readiness.manual_total }}</span>
     <span class="badge">{{ readiness.verdict.automated_pct }}% automated passed / {{ readiness.automated_total }}</span>
+    <span class="badge">{{ readiness.manual_needs_retest }} manual needs re-test</span>
     <span class="badge">{{ readiness.blockers }} open blockers</span>
     <span class="badge">{{ readiness.uncovered_requirements|length }} uncovered requirements</span>
     <span class="badge">{{ readiness.manual_only|length }} manual-only</span>

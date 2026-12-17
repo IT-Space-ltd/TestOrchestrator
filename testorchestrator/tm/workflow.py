@@ -8,7 +8,7 @@ change the transition graph.
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ..extensions import db
 from ..models import record_audit
@@ -85,6 +85,7 @@ class TransitionOutcome:
     new_status: TMMainStatus
     comment: str = ""
     created_version_number: int | None = None
+    adoption_runs: list[dict] = field(default_factory=list)
 
     @property
     def audit_detail(self) -> str:
@@ -263,9 +264,16 @@ def apply_case_transition(user, project, case, action, comment=""):
         db.session.add(TMReviewComment(
             case_id=case.id, version_id=target_version.id,
             author=user.username, text=comment))
+    adoption_runs = []
+    if case.status == TMMainStatus.APPROVED:
+        # VER-26: approval-time adoption participates in the caller's
+        # transaction; each opted-in open plan is one audited adoption run.
+        from .version_adoption import auto_adopt_case_version
+        adoption_runs = auto_adopt_case_version(project, case, user.username)
     return TransitionOutcome(
         case=case, action=action, old_status=old, new_status=case.status,
-        comment=comment, created_version_number=created_number)
+        comment=comment, created_version_number=created_number,
+        adoption_runs=adoption_runs)
 
 
 def perform_case_transition(user, project, case, action, comment=""):
@@ -273,4 +281,7 @@ def perform_case_transition(user, project, case, action, comment=""):
     outcome = apply_case_transition(user, project, case, action, comment)
     db.session.commit()
     record_audit(user.username, "tm.case.transition", outcome.audit_detail)
+    for run in outcome.adoption_runs:
+        record_audit(user.username, "tm.plan.version_adoption",
+                     run["audit_detail"])
     return outcome

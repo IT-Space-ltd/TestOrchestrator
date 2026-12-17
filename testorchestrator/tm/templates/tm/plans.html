@@ -21,7 +21,7 @@
       <td class="mono">{{ s.plan.identifier }}</td>
       <td><a href="{{ url_for('tm.plan_detail', project_id=project.id, plan_id=s.plan.id) }}">{{ s.plan.name }}</a></td>
       <td>{{ s.plan.status.label }}</td>
-      <td>{{ s.cases }}</td>
+      <td>{{ s.cases }}{% if s.newer_count %} <span class="badge warning" title="Entries with a newer eligible version">{{ s.newer_count }} newer version{{ 's' if s.newer_count != 1 else '' }}</span>{% endif %}</td>
       <td>{% if s.milestone_chip and s.milestone_chip.current %}<span class="badge milestone-{{ s.milestone_chip.current.state }}">{{ s.milestone_chip.current.state_label }}</span> <span class="muted">{{ s.milestone_chip.current.milestone.name }} · {{ s.milestone_chip.current.milestone.target_date }} · {{ s.milestone_chip.reached }}/{{ s.milestone_chip.count }} reached</span>{% else %}<span class="muted">—</span>{% endif %}</td>
       <td>{{ s.plan.owner }}</td>
       <td class="muted">{{ s.plan.planned_start }}{% if s.plan.planned_end %} → {{ s.plan.planned_end }}{% endif %}</td>

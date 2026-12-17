@@ -91,8 +91,9 @@ The API exposes versioned JSON representations of the core TM objects:
 - requirement specifications, groups and requirements: list/create/read/
   update/delete with requirement versioning rules, eligible newest-version
   deletion, and word-level version comparison;
-- plans and plan entries: list/create/get/update/delete and pinned-version
-  entry add/remove;
+- plans and plan entries: list/create/get/update/delete, pinned-version
+  entry add/remove, newest-eligible-version indicators and preview/confirm
+  version adoption;
 - builds: list/create/get/update/delete;
 - executions: filtered project list, detail, intake, correction and
   administrator deletion;
@@ -138,6 +139,24 @@ endpoint. Project create/read/update payloads expose the per-project
 `opt_review_required` and `opt_author_approval_disallowed` options; the
 legacy installation-wide review-required setting remains an override for
 upgraded installations.
+
+Plan payloads expose `auto_adopt_newer_versions` (default `false`) for the
+VER-26 approval-time adoption option. Detailed plan payloads include the
+`newer_version_count` badge figure, and detailed plan-entry payloads include
+`newest_eligible_version`, `newer_version_available` and
+`pinned_version_obsolete` indicators. Version adoption itself is available at
+`POST /plans/{plan_id}/adopt-versions` with the fixed-matrix
+"Adopt newer versions in plans" permission (Admin/Test Manager). The request
+accepts `dry_run` (default `true`), `scope` (`entry`, `selection`, `suite` or
+`all`), optional `entry_ids` and optional `suite_id`. A dry run lists every
+case, pinned version, eligible target version and comparison URL without
+mutating the plan; `dry_run:false` is the explicit confirmation and applies
+the selection atomically, preserving assignments and immutable execution
+records. Confirmed responses include `adoption_run_id`; the corresponding
+durable adoption-run record lists every changed entry, and the single audit
+event for the operation references that run id rather than truncating large
+entry lists. Read-only tokens may perform adoption dry runs but cannot
+confirm adoption.
 
 Report queries include inactive builds by default. Pass
 `exclude_inactive=1` to filter them out; when no build is selected,
