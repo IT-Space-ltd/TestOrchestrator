@@ -2,6 +2,7 @@
 
 import csv
 import io
+import re
 from datetime import datetime, timezone
 
 from flask import (Response, abort, flash, redirect, render_template,
@@ -922,15 +923,99 @@ def _save_execution_custom_fields(project, execution):
     return None
 
 
+def _uploaded_files(field_name):
+    """Selected files for one multipart control, ignoring empty inputs."""
+    return [upload for upload in request.files.getlist(field_name)
+            if upload is not None and (upload.filename or "").strip()]
+
+
 def _write_execution_steps(execution):
-    # EXE-04: step-level results keyed by position
+    # EXE-04: step-level results keyed by position. Actual-result Markdown or
+    # evidence without a step status still creates the nullable-status row so
+    # the user-supplied execution detail is never silently discarded.
     actuals = request.form.getlist("step_actual")
     for pos, status in enumerate(request.form.getlist("step_status")):
-        if status in STATUSES:
-            db.session.add(TMExecutionStep(
-                execution_id=execution.id, position=pos,
-                status=TMResultStatus(status),
-                actual=actuals[pos][:2000] if pos < len(actuals) else ""))
+        actual = actuals[pos][:2000] if pos < len(actuals) else ""
+        has_status = status in STATUSES
+        if not has_status and not actual.strip() \
+                and not _uploaded_files(f"step_files_{pos}"):
+            continue
+        db.session.add(TMExecutionStep(
+            execution_id=execution.id, position=pos,
+            status=TMResultStatus(status) if has_status else None,
+            actual=actual))
+
+
+def _display_filename(upload):
+    return ((upload.filename or "").split("\\")[-1].split("/")[-1].strip()
+            or "attachment")
+
+
+def _save_evidence_files(project, object_type, object_id, obj, uploads,
+                         label):
+    """Store run-panel files through the central attachment permission and
+    validation gates, returning ``(saved_count, user-facing errors)``."""
+    if not uploads:
+        return 0, []
+    from .attachment_routes import (can_modify_attachment,
+                                    save_attachment_upload)
+    if not can_modify_attachment(current_user, project, object_type, obj):
+        return 0, [
+            f"{label}: attachment permission checks rejected the upload."]
+    saved = 0
+    errors = []
+    for upload in uploads:
+        filename = _display_filename(upload)
+        _, error = save_attachment_upload(
+            project, object_type, object_id, upload)
+        if error:
+            errors.append(f"{label} {filename}: {error}")
+        else:
+            saved += 1
+    return saved, errors
+
+
+def _store_run_panel_evidence(project, execution):
+    """Attach multipart files submitted with a result to its new immutable
+    execution and nullable-status step rows.
+
+    Evidence is additive and optional: an invalid or temporarily unstorable
+    file is reported by filename and can be retried from the evidence panel,
+    while the execution result itself is not rolled back after it has been
+    validly recorded.
+    """
+    total = 0
+    errors = []
+    saved, new_errors = _save_evidence_files(
+        project, "execution", execution.id, execution,
+        _uploaded_files("execution_files"), "Execution evidence")
+    total += saved
+    errors.extend(new_errors)
+    step_positions = set()
+    for field_name in request.files:
+        match = re.fullmatch(r"step_files_(\d+)", field_name)
+        if match and _uploaded_files(field_name):
+            step_positions.add(int(match.group(1)))
+    step_rows = {row.position: row for row in execution.step_results}
+    for position in sorted(step_positions):
+        step = step_rows.get(position)
+        label = f"Step {position + 1} evidence"
+        if step is None:
+            errors.append(
+                f"{label}: the target result has no recorded step row; "
+                "the file was not attached. Save without correction or "
+                "upload evidence after recording the step.")
+            continue
+        saved, new_errors = _save_evidence_files(
+            project, "execution_step", step.id, step,
+            _uploaded_files(f"step_files_{position}"), label)
+        total += saved
+        errors.extend(new_errors)
+    if total:
+        noun = "file" if total == 1 else "files"
+        flash(f"{total} evidence {noun} attached.", "info")
+    for error in errors:
+        flash(error, "error")
 
 
 def _new_manual_execution(project, plan, build, entry, case_id, platform_id,
@@ -1047,6 +1132,7 @@ def record_result(project_id, plan_id, case_id):
                                  case=case_id)
     dependency_comment = override_comment if blockers and override_approved else ""
     if _correctable_execution(latest, correct):
+        _store_run_panel_evidence(project, latest)
         return _correct_latest_execution(
             project, plan, entry, build, platform_id, case_id, latest,
             status, notes, duration, dependency_comment)
@@ -1054,6 +1140,8 @@ def record_result(project_id, plan_id, case_id):
     execution = _new_manual_execution(
         project, plan, build, entry, case_id, platform_id,
         inventory_item, status, duration, notes)
+    if execution is not None:
+        _store_run_panel_evidence(project, execution)
     return _finish_result_recording(
         project, plan, build, platform_id, case_id, execution, status,
         dependency_comment)

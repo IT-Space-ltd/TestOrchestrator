@@ -2280,14 +2280,29 @@ td .template-insert-control { min-width: 14rem; }
 .execution-step-input {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: minmax(8rem, 11rem) minmax(0, 1fr);
+  grid-template-columns: minmax(7rem, 0.65fr) minmax(0, 1.6fr) minmax(0, 0.8fr);
   gap: var(--space-2) var(--space-3);
-  align-items: end;
+  align-items: start;
   margin-bottom: 0;
 }
 .execution-step-control {
   min-width: 0;
   margin-bottom: 0;
+}
+.execution-evidence-control {
+  grid-column: 1 / -1;
+  align-self: start;
+}
+.execution-record-form input[type="file"] {
+  width: 100%;
+  min-width: 0;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
 }
 @media(max-width: 44rem) {
   .execution-step-layout,

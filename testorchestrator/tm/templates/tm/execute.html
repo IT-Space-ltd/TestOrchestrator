@@ -227,7 +227,7 @@
     </div>
 
     {% if can_execute %}
-    <form method="post" action="{{ url_for('tm.record_result', project_id=project.id, plan_id=plan.id, case_id=row.case.id) }}" class="execution-record-form" data-record-form>
+    <form method="post" action="{{ url_for('tm.record_result', project_id=project.id, plan_id=plan.id, case_id=row.case.id) }}" enctype="multipart/form-data" class="execution-record-form" data-record-form>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="build_id" value="{{ build.id }}">
       <input type="hidden" name="platform_id" value="{{ platform_id or '' }}">
@@ -255,7 +255,13 @@
                 </div>
                 <div class="field execution-step-control">
                   <label for="step-actual-{{ s.id }}">Actual result</label>
-                  <input type="text" id="step-actual-{{ s.id }}" name="step_actual">
+                  <textarea id="step-actual-{{ s.id }}" name="step_actual" rows="3" data-markdown-editor></textarea>
+                  <small class="muted">Markdown supported; the preview is rendered and sanitised on the server.</small>
+                </div>
+                <div class="field execution-step-control">
+                  <label for="step-files-{{ s.id }}">Step evidence</label>
+                  <input type="file" id="step-files-{{ s.id }}" name="step_files_{{ loop.index0 }}" multiple>
+                  <small class="muted">Optional; choose one or more files.</small>
                 </div>
               </div>
             </div>
@@ -275,6 +281,10 @@
           {% endif %}
           <div class="field"><label for="run-duration">Duration (seconds, optional)</label><input type="number" id="run-duration" name="duration" min="0"></div>
           <div class="field"><label for="run-notes">Notes</label><textarea id="run-notes" name="notes" rows="3" data-autosave-notes data-autosave-key="tm-exec-notes-{{ project.id }}-{{ plan.id }}-{{ build.id }}-{{ platform_id or 'none' }}-{{ row.case.id }}" data-template-project="{{ project.id }}" data-template-target="execution_notes">{{ template_defaults.execution_notes }}</textarea><span class="autosave-state" data-autosave-status aria-live="polite"></span></div>
+          <div class="field execution-evidence-control"><label for="execution-files">Execution evidence</label>
+            <input type="file" id="execution-files" name="execution_files" multiple>
+            <small class="muted">Optional; choose one or more files to attach when the result is saved.</small>
+          </div>
           {% if row.effective and row.effective.executor == current_user.username %}
           <div class="field checkbox-field"><label><input type="checkbox" name="correct" value="1"> correct my latest result (within the grace window)</label></div>
           {% endif %}
@@ -368,7 +378,7 @@
           <div class="execution-step-result">
             <strong>{{ sr.position + 1 }}.</strong>
             {% if sr.status %}{{ result_chip(sr.status.value) }}{% endif %}
-            {% if sr.actual %}<span>{{ sr.actual }}</span>{% endif %}
+            {% if sr.actual %}<div class="rich-text">{{ sr.actual | rich_text('execution_step', sr.id) }}</div>{% endif %}
             <br>{{ att.attachment_links(project, execution_step_attachment_map.get(sr.id, []), 'execution_step', sr.id, 'Step evidence') }}
           </div>
           {% endfor %}

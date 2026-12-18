@@ -12,9 +12,11 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import event
+from sqlalchemy.orm import validates
 
 from ..extensions import db
 from .models import new_id, tm_enum  # noqa: F401  (new_id re-exported for callers)
+from .rich_text import sanitize_markdown_source
 
 
 def utcnow_naive():
@@ -140,7 +142,7 @@ def _assign_execution_sequence(_mapper, connection, target):
 
 
 class TMExecutionStep(db.Model):
-    """EXE-04: per-step result with optional actual-result note."""
+    """EXE-04: per-step result with optional actual-result Markdown note."""
 
     __tablename__ = "tm_execution_steps"
 
@@ -151,6 +153,10 @@ class TMExecutionStep(db.Model):
     position = db.Column(db.Integer, nullable=False, default=0)
     status = db.Column(tm_enum(TMResultStatus), nullable=True)
     actual = db.Column(db.Text, nullable=False, default="")
+
+    @validates("actual")
+    def _sanitize_actual_markdown(self, _key, value):
+        return sanitize_markdown_source(value)
 
 
 # ---------- queries used across the module ----------

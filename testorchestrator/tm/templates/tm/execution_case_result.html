@@ -50,7 +50,7 @@
         {% set step_result = step_result_map.get(loop.index0) %}
         <tr><td>{{ loop.index }}</td><td><div class="rich-text">{{ step.action | rich_text('step', step.id) }}</div></td><td><div class="rich-text">{{ step.expected | rich_text('step', step.id) }}</div></td>
           <td>{% if step_result and step_result.status %}{{ result_chip(step_result.status.value) }}{% else %}—{% endif %}</td>
-          <td>{{ step_result.actual if step_result else '' }}</td></tr>
+          <td>{% if step_result and step_result.actual %}<div class="rich-text">{{ step_result.actual | rich_text('execution_step', step_result.id) }}</div>{% endif %}</td></tr>
       {% endfor %}
       </tbody>
     </table>

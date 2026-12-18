@@ -308,6 +308,60 @@ def attachment_map(user, project, object_type, object_ids):
             for oid, values in grouped.items()}
 
 
+def save_attachment_upload(project, object_type, object_id, upload,
+                           description=""):
+    """Validate, store and commit one already permission-checked upload.
+
+    Returns ``(attachment, error)``. The helper deliberately performs no
+    permission decision itself: web callers must first pass the object through
+    ``can_modify_attachment`` so plan visibility, role overrides, read-only
+    state and evidence rules remain centralized. Bytes are streamed through
+    the normal ATT-02/04 storage validation and are never written to a silent
+    fallback destination.
+    """
+    filename = upload.filename.split("\\")[-1].split("/")[-1].strip()[:255]
+    if not filename:
+        filename = "attachment"
+    attachment = TMAttachment(
+        id=new_id(), project_id=project.id, object_type=object_type,
+        object_id=object_id, filename=filename,
+        content_type="application/octet-stream", size_bytes=0,
+        checksum_sha256="", storage_path="",
+        description=(description or "").strip()[:2000],
+        uploaded_by=current_user.username, uploaded_by_id=current_user.id)
+    try:
+        content_type, size, checksum, relative, destination = store_upload(
+            upload.stream, filename, project.id, attachment.id)
+    except AttachmentValidationError as exc:
+        return None, str(exc)
+    except TMStorageError as exc:
+        record_storage_failure(
+                "upload", configured_destination(PURPOSE_ATTACHMENT),
+                "attachment", exc)
+        return None, ("Attachment storage is unavailable — the file was not "
+                      "saved. No local fallback was used; retry when the "
+                      "destination recovers.")
+    except OSError:
+        return None, ("Attachment storage is unavailable — the file was not "
+                      "saved.")
+    attachment.content_type = content_type
+    attachment.size_bytes = size
+    attachment.checksum_sha256 = checksum
+    attachment.storage_path = relative
+    attachment.storage_destination = destination
+    db.session.add(attachment)
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        delete_stored_file(attachment)
+        raise
+    record_audit(current_user.username, "tm.attachment.uploaded",
+                 f"{project.code}: {object_type}/{object_id} {filename} "
+                 f"({size} bytes, {content_type})")
+    return attachment, ""
+
+
 def _safe_redirect_target(default_endpoint, **values):
     target = (request.form.get("next") or "").strip()
     if target.startswith("/") and not target.startswith("//"):
@@ -353,50 +407,13 @@ def attachment_upload(project_id, object_type, object_id):
     if upload is None or not (upload.filename or "").strip():
         flash("Choose a file to upload.", "error")
         return redirect(redirect_target)
-    filename = upload.filename.split("\\")[-1].split("/")[-1].strip()[:255]
-    if not filename:
-        filename = "attachment"
-    attachment = TMAttachment(
-        id=new_id(), project_id=project.id, object_type=object_type,
-        object_id=object_id, filename=filename,
-        content_type="application/octet-stream", size_bytes=0,
-        checksum_sha256="", storage_path="", description=(
-            request.form.get("description") or "").strip()[:2000],
-        uploaded_by=current_user.username, uploaded_by_id=current_user.id)
-    try:
-        content_type, size, checksum, relative, destination = store_upload(
-            upload.stream, filename, project.id, attachment.id)
-    except AttachmentValidationError as exc:
-        flash(str(exc), "error")
+    attachment, error = save_attachment_upload(
+        project, object_type, object_id, upload,
+        request.form.get("description") or "")
+    if error:
+        flash(error, "error")
         return redirect(redirect_target)
-    except TMStorageError as exc:
-        record_storage_failure(
-                "upload", configured_destination(PURPOSE_ATTACHMENT),
-                "attachment", exc)
-        flash("Attachment storage is unavailable — the file was not saved. "
-              "No local fallback was used; retry when the destination recovers.",
-              "error")
-        return redirect(redirect_target)
-    except OSError:
-        flash("Attachment storage is unavailable — the file was not saved.",
-              "error")
-        return redirect(redirect_target)
-    attachment.content_type = content_type
-    attachment.size_bytes = size
-    attachment.checksum_sha256 = checksum
-    attachment.storage_path = relative
-    attachment.storage_destination = destination
-    db.session.add(attachment)
-    try:
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-        delete_stored_file(attachment)
-        raise
-    record_audit(current_user.username, "tm.attachment.uploaded",
-                 f"{project.code}: {object_type}/{object_id} {filename} "
-                 f"({size} bytes, {content_type})")
-    flash(f"Attachment {filename} uploaded.", "info")
+    flash(f"Attachment {attachment.filename} uploaded.", "info")
     return redirect(redirect_target)
 
 

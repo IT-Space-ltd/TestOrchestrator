@@ -73,9 +73,11 @@
     prioritization with configurable class limits; per-plan access
     restriction and role overrides.
   - Manual execution: build/platform-scoped execution view with suite
-    rollups and counter bars, a keyboard-operable run panel, immutable
-    result records with corrections and grace periods, bulk result entry,
-    and assignments with due dates and workload overview.
+    rollups and counter bars, a keyboard-operable run panel with Markdown
+    actual-result editing/live preview and direct multi-file execution or
+    step evidence upload, immutable result records with corrections and
+    grace periods, bulk result entry, and assignments with due dates and
+    workload overview.
   - Reports: the REP report set (plan status, case overview, requirements
     coverage, traceability matrix, time summary, milestones, grouped and
     configurable query metrics with saved filter sets, automation coverage,
