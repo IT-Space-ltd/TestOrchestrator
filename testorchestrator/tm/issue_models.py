@@ -13,7 +13,32 @@ from .models import new_id, utcnow
 
 TRACKER_LINK_ONLY = "link_only"
 TRACKER_REST = "rest"
-TRACKER_TYPES = (TRACKER_LINK_ONLY, TRACKER_REST)
+TRACKER_JIRA_CLOUD = "jira_cloud"
+TRACKER_JIRA_DC = "jira_dc"
+TRACKER_GITHUB = "github"
+TRACKER_GITLAB = "gitlab"
+TRACKER_REDMINE = "redmine"
+TRACKER_MANTIS = "mantis"
+TRACKER_BUGZILLA = "bugzilla"
+TRACKER_YOUTRACK = "youtrack"
+TRACKER_TYPES = (
+    TRACKER_LINK_ONLY, TRACKER_REST, TRACKER_JIRA_CLOUD, TRACKER_JIRA_DC,
+    TRACKER_GITHUB, TRACKER_GITLAB, TRACKER_REDMINE, TRACKER_MANTIS,
+    TRACKER_BUGZILLA, TRACKER_YOUTRACK,
+)
+
+TRACKER_TYPE_LABELS = {
+    TRACKER_LINK_ONLY: "Link only",
+    TRACKER_REST: "Generic REST",
+    TRACKER_JIRA_CLOUD: "Jira Cloud",
+    TRACKER_JIRA_DC: "Jira Data Center",
+    TRACKER_GITHUB: "GitHub Issues",
+    TRACKER_GITLAB: "GitLab Issues",
+    TRACKER_REDMINE: "Redmine",
+    TRACKER_MANTIS: "MantisBT",
+    TRACKER_BUGZILLA: "Bugzilla",
+    TRACKER_YOUTRACK: "YouTrack",
+}
 
 SYNC_NOT_REQUIRED = "not_required"
 SYNC_PENDING = "pending"
@@ -50,6 +75,8 @@ class TMIssueTrackerConnection(db.Model):
     # JSON object: {"create": {remote field: template},
     #               "response": {"external_id": "key", ...}}
     field_mapping_json = db.Column(db.Text, nullable=False, default="{}")
+    tls_verify = db.Column(db.Boolean, nullable=False, default=True)
+    allow_private_network = db.Column(db.Boolean, nullable=False, default=False)
     active = db.Column(db.Boolean, nullable=False, default=True)
     created_by = db.Column(db.String(64), nullable=False, default="")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False,
@@ -71,8 +98,42 @@ class TMIssueTrackerConnection(db.Model):
 
     @property
     def type_label(self) -> str:
-        return "Link only" if self.tracker_type == TRACKER_LINK_ONLY \
-            else "Generic REST"
+        return TRACKER_TYPE_LABELS.get(self.tracker_type, self.tracker_type)
+
+
+class TMIssueTrackerProjectMapping(db.Model):
+    """ITG-04 per-project native tracker binding metadata.
+
+    The connection remains reusable across projects. This row carries the
+    remote project/key, vendor-specific issue type/component/tracker value
+    and the optional additional field mapping chosen by a project Manager.
+    """
+
+    __tablename__ = "tm_issue_tracker_project_mappings"
+
+    id = db.Column(db.String(32), primary_key=True, default=new_id)
+    project_id = db.Column(db.String(32), db.ForeignKey("tm_projects.id"),
+                           nullable=False, unique=True, index=True)
+    connection_id = db.Column(
+        db.String(32), db.ForeignKey("tm_issue_tracker_connections.id"),
+        nullable=False, index=True)
+    tracker_project = db.Column(db.String(255), nullable=False, default="")
+    issue_type = db.Column(db.String(128), nullable=False, default="")
+    field_mapping_json = db.Column(db.Text, nullable=False, default="{}")
+    created_by = db.Column(db.String(64), nullable=False, default="")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=utcnow)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=utcnow, onupdate=utcnow)
+
+    connection = db.relationship("TMIssueTrackerConnection", lazy="joined")
+
+    def field_mapping(self) -> dict:
+        try:
+            value = json.loads(self.field_mapping_json or "{}")
+        except (TypeError, ValueError):
+            return {}
+        return value if isinstance(value, dict) else {}
 
 
 class TMIssueLink(db.Model):
@@ -100,8 +161,10 @@ class TMIssueLink(db.Model):
     url = db.Column(db.String(1024), nullable=False, default="")
     summary = db.Column(db.String(512), nullable=False, default="")
     status = db.Column(db.String(128), nullable=False, default="")
+    resolved = db.Column(db.Boolean, nullable=False, default=False)
     sync_state = db.Column(db.String(32), nullable=False,
                            default=SYNC_PENDING)
+    next_sync_at = db.Column(db.DateTime(timezone=True), nullable=True)
     sync_error = db.Column(db.String(512), nullable=False, default="")
     sync_attempts = db.Column(db.Integer, nullable=False, default=0)
     last_sync_at = db.Column(db.DateTime(timezone=True), nullable=True)

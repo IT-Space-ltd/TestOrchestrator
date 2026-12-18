@@ -15,6 +15,14 @@
     <dt>Tracker</dt><dd>{{ connection.name }} ({{ connection.type_label }})</dd>
   </dl>
   <p class="muted">Tracker outages never change or block the execution result. If lookup fails, the local link remains stored with a visible synchronisation warning and can be retried.</p>
+  <p>
+  {% for capability in capabilities %}
+    <span class="badge{% if capability.supported %} success{% endif %}">{{ capability.label }}{% if not capability.supported %} — link-only{% endif %}</span>
+  {% endfor %}
+  </p>
+  {% if not issue_mapping and connection.tracker_type not in ('link_only', 'rest') %}
+  <p class="flash flash-warning" role="alert">No native tracker project mapping is configured for this project. Issue creation is degraded to link-only until a Test Manager saves the mapping.</p>
+  {% endif %}
 </section>
 <div class="card-grid">
 <section class="card">
@@ -53,7 +61,7 @@
 {% else %}
 <section class="card">
   <h2>Create a new issue</h2>
-  <p class="muted">This connection is link-only, so issues must be created in the tracker itself and then linked by ID.</p>
+  <p class="muted">This connection does not currently support remote creation. Missing adapter capabilities or project mapping degrade the connection to link-only behaviour; create the issue in the tracker itself and then link it by ID.</p>
 </section>
 {% endif %}
 </div>

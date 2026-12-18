@@ -2944,8 +2944,8 @@ def _json_safe_issue_link(value):
         "id": value.id, "connection_id": value.connection_id,
         "execution_id": value.execution_id, "case_id": value.case_id,
         "external_id": value.external_id, "summary": value.summary,
-        "status": value.status, "url": value.url,
-        "sync_state": value.sync_state,
+        "status": value.status, "resolved": bool(value.resolved),
+        "url": value.url, "sync_state": value.sync_state,
     }
 
 

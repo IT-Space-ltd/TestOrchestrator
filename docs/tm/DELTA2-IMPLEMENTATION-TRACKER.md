@@ -17,7 +17,7 @@ acceptance, rename and static-analysis rows.
 | REL-01..10 | Test case relations (types, cycle rejection, enforcement, plan-add offers) | T34 | done |
 | MON-01..06 | In-app watching of changes | T35 | done |
 | TPL-01..06 | Text templates | T36 | done |
-| ITG-01..07 | Native issue tracker adapters (Jira, GitHub, GitLab, Redmine, Mantis, Bugzilla, YouTrack) | T37 | pending |
+| ITG-01..07 | Native issue tracker adapters (Jira, GitHub, GitLab, Redmine, Mantis, Bugzilla, YouTrack) | T37 | done |
 | CTR-01..06 | Code repository links | T38 | pending |
 | ERS-01..06 | External requirement sources | T39 | pending |
 | BSL-01..07 | Baselines | T40 | pending |
@@ -37,6 +37,9 @@ acceptance, rename and static-analysis rows.
   XML formats carry per-version keywords, relations and script links.
 - ITG (T37) builds on the T16 generic adapter infrastructure; ERS (T39)
   reuses ITG connection/credential handling; CTR (T38) follows ITG-06 rules.
+  The vendor adapters are implemented against documented REST shapes and
+  exercised with in-process HTTP fakes; no live third-party tracker
+  integration existed in the development environment and none is claimed.
 - PLG (T42) is independent but deliberately late: extension points for
   report kinds, tracker adapters, requirement sources and import/export
   formats are most useful once those surfaces exist. The spec itself flags

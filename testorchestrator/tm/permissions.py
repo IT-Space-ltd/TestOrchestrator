@@ -36,6 +36,8 @@ MATRIX = {
     "results.correct_others": {"admin", "test_manager"},
     "results.delete": {"admin"},
     "issues.link": {"admin", "test_manager", "tester"},
+    "connections.define": {"admin"},
+    "connections.bind": {"admin", "test_manager"},
     "view": {"admin", "test_manager", "test_designer", "tester", "viewer"},
     # MON-01: every role with view rights may watch objects in-app.
     "watching": {"admin", "test_manager", "test_designer", "tester", "viewer"},

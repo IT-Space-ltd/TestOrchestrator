@@ -24,6 +24,7 @@
     {% if can_manage_templates %}<a class="button secondary" href="{{ url_for('tm.project_text_templates', project_id=project.id) }}">Text templates</a>{% endif %}
     {% if can_view_copy_history %}<a class="button secondary" href="{{ url_for('tm.copy_runs', project_id=project.id) }}">Copy history</a>{% endif %}
     {% if link_panel %}<a class="button secondary" href="{{ url_for('tm.project_links', project_id=project.id) }}">Arktos Firn links</a>{% endif %}
+    {% if project.opt_issue_tracker and can_bind_connection %}<a class="button secondary" href="{{ url_for('tm.issue_tracker_project_mapping', project_id=project.id) }}">Issue tracker mapping</a>{% endif %}
   </div>
   {% if project.opt_inventory and not can_manage_inventory %}<p class="muted">Inventory is visible; only Test Managers and administrators can change it.</p>{% endif %}
 </section>

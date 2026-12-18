@@ -9,22 +9,45 @@ from ..extensions import db
 from ..models import record_audit
 from . import tm_bp
 from .exec_models import TMExecution, TMResultStatus
-from .issue_models import (TRACKER_LINK_ONLY, TRACKER_REST, TRACKER_TYPES,
-                           TMIssueLink, TMIssueTrackerConnection,
+from .issue_models import (TRACKER_BUGZILLA, TRACKER_GITHUB, TRACKER_GITLAB,
+                           TRACKER_JIRA_CLOUD, TRACKER_JIRA_DC,
+                           TRACKER_LINK_ONLY, TRACKER_MANTIS,
+                           TRACKER_REDMINE, TRACKER_REST, TRACKER_TYPES,
+                           TRACKER_YOUTRACK, TMIssueLink,
+                           TMIssueTrackerConnection,
+                           TMIssueTrackerProjectMapping,
+                           TRACKER_TYPE_LABELS,
                            active_connection_for_project)
 from .issue_svc import (TrackerConfigError, TrackerSyncError,
-                        TrackerUnsupported, adapter_for, build_issue_url,
+                        TrackerUnsupported, adapter_capabilities,
+                        adapter_for, build_issue_url,
                         create_remote_issue, issue_context,
-                        normalize_external_id, sync_issue_link,
                         issue_execution_plan_visible,
+                        issue_mapping_for_project,
+                        issue_sync_cache_seconds,
+                        list_tracker_issue_types, list_tracker_projects,
+                        normalize_external_id, sync_issue_link,
+                        test_tracker_connection, test_tracker_mapping,
                         validate_http_url, validate_mapping_json,
                         validate_url_pattern)
-from .models import TMBuild, TMProject, TMTestCase
-from .permissions import can_in_plan
+from .issue_adapter_base import assert_url_target_allowed
+from .models import TMBuild, TMProject, TMTestCase, tm_set_setting
+from .permissions import can, can_in_plan
 from .plan_routes import _get_plan_or_404
 from .routes import _get_project_or_404
 
 ISSUES_LINK_PERMISSION = "issues.link"
+ISSUE_TRACKER_SETTINGS_ENDPOINT = "tm.issue_tracker_settings"
+NATIVE_TRACKER_TYPES = {
+    TRACKER_JIRA_CLOUD, TRACKER_JIRA_DC, TRACKER_GITHUB, TRACKER_GITLAB,
+    TRACKER_REDMINE, TRACKER_MANTIS, TRACKER_BUGZILLA, TRACKER_YOUTRACK,
+}
+
+
+class _URLTargetProbe:
+    def __init__(self, allow_private_network=False):
+        self.allow_private_network = allow_private_network
+        self.tls_verify = True
 
 
 def _admin_or_403():
@@ -55,9 +78,11 @@ def _validate_connection_identity(values, existing, errors):
 
 def _validate_connection_patterns(values, errors):
     """Validate HTTP endpoint and tracker URL-template consistency."""
+    base_url_valid = False
     try:
         values["base_url"] = validate_http_url(values["base_url"],
                                                label="Base URL")
+        base_url_valid = True
     except TrackerConfigError as exc:
         errors.append(str(exc))
     try:
@@ -77,6 +102,12 @@ def _validate_connection_patterns(values, errors):
     if values["tracker_type"] == TRACKER_REST:
         if not values["lookup_url_template"]:
             errors.append("REST connections need a lookup URL pattern containing {issue_id}.")
+    if base_url_valid and not values["allow_private_network"]:
+        try:
+            assert_url_target_allowed(
+                _URLTargetProbe(False), values["base_url"])
+        except TrackerConfigError as exc:
+            errors.append(str(exc))
 
 
 def _validate_connection_form(form, existing=None) -> tuple[dict, list[str]]:
@@ -92,6 +123,8 @@ def _validate_connection_form(form, existing=None) -> tuple[dict, list[str]]:
         "lookup_url_template": (form.get("lookup_url_template") or "").strip()[:1024],
         "create_url_template": (form.get("create_url_template") or "").strip()[:1024],
         "field_mapping_json": (form.get("field_mapping_json") or "").strip(),
+        "tls_verify": form.get("tls_verify", "1") == "1",
+        "allow_private_network": form.get("allow_private_network") == "1",
     }
     _validate_connection_identity(values, existing, errors)
     _validate_connection_patterns(values, errors)
@@ -109,7 +142,37 @@ def _toggle_issue_tracker_connection():
                  f"{connection.name} -> {'active' if connection.active else 'inactive'}")
     flash(f"Connection {connection.name} "
           f"{'activated' if connection.active else 'deactivated'}.", "info")
-    return redirect(url_for("tm.issue_tracker_settings"))
+    return redirect(url_for(ISSUE_TRACKER_SETTINGS_ENDPOINT))
+
+
+def _test_issue_tracker_connection():
+    connection = db.session.get(
+        TMIssueTrackerConnection, request.form.get("connection_id"))
+    if connection is None:
+        abort(404)
+    try:
+        result = test_tracker_connection(connection)
+    except (TrackerSyncError, TrackerConfigError, TrackerUnsupported) as exc:
+        flash(f"Connection test failed: {exc}", "error")
+    else:
+        flash(result.get("message") or "Connection test succeeded.", "info")
+    return redirect(url_for(ISSUE_TRACKER_SETTINGS_ENDPOINT))
+
+
+def _save_issue_sync_settings():
+    try:
+        seconds = int(request.form.get("sync_cache_seconds") or "300")
+    except ValueError:
+        seconds = 0
+    if not 30 <= seconds <= 86400:
+        flash("Lookup cache must be between 30 and 86400 seconds.", "error")
+    else:
+        tm_set_setting("issue.sync_cache_seconds", str(seconds))
+        db.session.commit()
+        record_audit(current_user.username, "tm.issue_tracker.sync_settings",
+                     f"lookup cache -> {seconds} seconds")
+        flash("Issue tracker synchronisation settings saved.", "info")
+    return redirect(url_for(ISSUE_TRACKER_SETTINGS_ENDPOINT))
 
 
 def _save_issue_tracker_connection(action):
@@ -139,7 +202,7 @@ def _save_issue_tracker_connection(action):
         db.session.commit()
         record_audit(current_user.username, audit_event, existing.name)
         flash(f"Issue tracker connection {existing.name} saved.", "info")
-    return redirect(url_for("tm.issue_tracker_settings"))
+    return redirect(url_for(ISSUE_TRACKER_SETTINGS_ENDPOINT))
 
 
 @tm_bp.route("/settings/issue-trackers", methods=["GET", "POST"])
@@ -151,6 +214,10 @@ def issue_tracker_settings():
         action = request.form.get("action") or "create"
         if action == "toggle":
             return _toggle_issue_tracker_connection()
+        if action == "test":
+            return _test_issue_tracker_connection()
+        if action == "sync_settings":
+            return _save_issue_sync_settings()
         return _save_issue_tracker_connection(action)
 
 
@@ -161,7 +228,10 @@ def issue_tracker_settings():
         for row in connections}
     return render_template(
         "tm/issue_tracker_settings.html", connections=connections,
-        secret_names=_secret_names(), assignment_counts=assignment_counts)
+        secret_names=_secret_names(), assignment_counts=assignment_counts,
+        capabilities={row.id: adapter_capabilities(row) for row in connections},
+        tracker_types=sorted(TRACKER_TYPE_LABELS.items()),
+        sync_cache_seconds=issue_sync_cache_seconds())
 
 
 def _safe_return_to(value: str, project_id: str, plan_id: str = "") -> str:
@@ -182,6 +252,203 @@ def _enforce_execution_issue_visibility(project, execution):
     if plan is None:
         abort(404)
     return plan
+
+
+def _active_issue_connections():
+    return TMIssueTrackerConnection.query.filter_by(active=True).order_by(
+        TMIssueTrackerConnection.name).all()
+
+
+def _mapping_project_context(project_id, write=False):
+    project = _get_project_or_404(project_id)
+    if not project.opt_issue_tracker:
+        abort(404)
+    if not can(current_user, project, "connections.bind"):
+        abort(403)
+    if write and project.is_readonly:
+        flash("Closed and archived projects are read-only.", "error")
+        return None
+    return project
+
+
+def _posted_mapping_connection(project):
+    connection_id = (request.form.get("connection_id") or
+                     project.issue_tracker_connection_id or "").strip()
+    connection = db.session.get(TMIssueTrackerConnection, connection_id)
+    if connection is None or not connection.active:
+        raise TrackerConfigError("Choose an active issue tracker connection.")
+    return connection
+
+
+def _posted_mapping_values():
+    return {
+        "tracker_project": (request.form.get("tracker_project") or "").strip()[:255],
+        "issue_type": (request.form.get("issue_type") or "").strip()[:128],
+        "field_mapping_json": validate_mapping_json(
+            request.form.get("field_mapping_json") or ""),
+    }
+
+
+def _native_mapping_probe(project, connection, values):
+    return TMIssueTrackerProjectMapping(
+        project_id=project.id, connection_id=connection.id,
+        tracker_project=values["tracker_project"],
+        issue_type=values["issue_type"],
+        field_mapping_json=values["field_mapping_json"],
+        created_by=current_user.username)
+
+
+def _validate_mapping_post(project, require_project=True):
+    try:
+        connection = _posted_mapping_connection(project)
+        values = _posted_mapping_values()
+    except TrackerConfigError as exc:
+        flash(str(exc), "error")
+        return None, None, None
+    if (require_project and connection.tracker_type in NATIVE_TRACKER_TYPES
+            and not values["tracker_project"]):
+        flash("Native tracker mappings require the remote tracker project/key.",
+              "error")
+        return connection, values, None
+    return connection, values, connection
+
+
+def _render_mapping_page(project, connection=None, mapping=None, probe=None,
+                         tracker_projects=(), tracker_issue_types=()):
+    mapping_or_probe = probe if probe is not None else mapping
+    if connection is None:
+        connection = active_connection_for_project(project)
+    return render_template(
+        "tm/issue_tracker_mapping.html", project=project,
+        connection=connection, mapping=mapping_or_probe,
+        connections=_active_issue_connections(),
+        capabilities=adapter_capabilities(connection) if connection else [],
+        native_type=bool(connection and
+                         connection.tracker_type in NATIVE_TRACKER_TYPES),
+        tracker_projects=tracker_projects,
+        tracker_issue_types=tracker_issue_types)
+
+
+def _load_mapping_choices(connection, values):
+    """Load remote project/type choices for the mapping form (ITG-02/04).
+
+    Choices are loaded only on explicit request so rendering the mapping form
+    never depends on tracker availability.
+    """
+    projects, issue_types = [], []
+    capabilities = adapter_capabilities(connection)
+    keys = {row["key"] for row in capabilities if row.get("supported")}
+    try:
+        if "list_projects" in keys:
+            projects = list_tracker_projects(connection)
+        if "list_issue_types" in keys:
+            issue_types = list_tracker_issue_types(
+                connection, values.get("tracker_project") or "")
+    except (TrackerSyncError, TrackerConfigError, TrackerUnsupported) as exc:
+        flash(f"Could not load tracker choices: {exc}", "error")
+    return projects, issue_types
+
+
+def _run_mapping_test(project, connection, values):
+    probe = _native_mapping_probe(project, connection, values)
+    try:
+        result = test_tracker_mapping(connection, probe)
+    except (TrackerSyncError, TrackerConfigError, TrackerUnsupported) as exc:
+        flash(f"Tracker mapping test failed: {exc}", "error")
+        return None
+    flash(result.get("message") or "Tracker mapping test succeeded.", "info")
+    return result
+
+
+def _save_project_mapping(project, connection, values):
+    native_type = connection.tracker_type in NATIVE_TRACKER_TYPES
+    connection_id = connection.id
+    connection_name = connection.name
+    project_id = project.id
+    project_code = project.code
+    before_conn = project.issue_tracker_connection_id or "none"
+    if native_type and _run_mapping_test(project, connection, values) is None:
+        flash("The mapping was not saved because the test call failed.", "error")
+        return False
+    mapping = TMIssueTrackerProjectMapping.query.filter_by(
+        project_id=project_id).first()
+    if mapping is None:
+        mapping = TMIssueTrackerProjectMapping(
+            project_id=project_id, connection_id=connection_id,
+            tracker_project=values["tracker_project"],
+            issue_type=values["issue_type"],
+            field_mapping_json=values["field_mapping_json"],
+            created_by=current_user.username)
+        db.session.add(mapping)
+    else:
+        mapping.connection_id = connection_id
+        mapping.tracker_project = values["tracker_project"]
+        mapping.issue_type = values["issue_type"]
+        mapping.field_mapping_json = values["field_mapping_json"]
+    project.issue_tracker_connection_id = connection_id
+    db.session.commit()
+    record_audit(current_user.username, "tm.issue_tracker.project_mapping",
+                 f"{project_code}: connection {before_conn or 'none'} -> {connection_name}; "
+                 "remote project set")
+    flash("Issue tracker project mapping saved after a successful test call."
+          if native_type else
+          "Issue tracker connection binding saved.", "info")
+    return True
+
+
+def _test_mapping_action(project, connection, values):
+    if connection.tracker_type in NATIVE_TRACKER_TYPES:
+        _run_mapping_test(project, connection, values)
+    else:
+        flash("This adapter has no per-project native mapping test; "
+              "it degrades to its configured link/REST behaviour.",
+              "info")
+
+
+def _mapping_choices_response(project, connection, values):
+    projects, issue_types = _load_mapping_choices(connection, values)
+    probe = _native_mapping_probe(project, connection, values)
+    return _render_mapping_page(
+        project, connection=connection, probe=probe,
+        tracker_projects=projects, tracker_issue_types=issue_types)
+
+
+def _handle_mapping_post(project):
+    action = request.form.get("action") or "save"
+    connection, values, valid = _validate_mapping_post(
+        project, require_project=action != "choices")
+    if valid is None:
+        return redirect(url_for("tm.issue_tracker_project_mapping",
+                                project_id=project.id))
+    if action == "choices":
+        return _mapping_choices_response(project, connection, values)
+    if action == "test":
+        _test_mapping_action(project, connection, values)
+    elif action == "save":
+        _save_project_mapping(project, connection, values)
+    else:
+        abort(400)
+    return redirect(url_for("tm.issue_tracker_project_mapping",
+                            project_id=project.id))
+
+
+@tm_bp.route("/projects/<project_id>/issue-tracker/mapping", methods=["GET", "POST"])
+@login_required
+def issue_tracker_project_mapping(project_id):
+    """ITG-04 per-project remote project/type/field mapping.
+
+    Native mappings are never saved before their adapter test call succeeds;
+    link-only/generic connections keep their connection-level behaviour and
+    therefore have no native remote-project mapping requirement.
+    """
+    project = _mapping_project_context(project_id, write=request.method == "POST")
+    if project is None:
+        return redirect(url_for("tm.project_settings", project_id=project_id))
+    if request.method == "POST":
+        return _handle_mapping_post(project)
+    connection = active_connection_for_project(project)
+    mapping = issue_mapping_for_project(project, connection)
+    return _render_mapping_page(project, connection=connection, mapping=mapping)
 
 
 def _execution_issue_context(project_id, execution_id, *, write=False):
@@ -224,13 +491,16 @@ def _render_issue_form(project, plan, build, execution, case, connection,
                        *, return_to="", summary="", description=""):
     context = issue_context(project, plan, build, execution, case,
                             summary=summary, description=description)
+    adapter = adapter_for(connection)
+    mapping = issue_mapping_for_project(project, connection)
     return render_template(
         "tm/issue_link.html", project=project, plan=plan, build=build,
         execution=execution, case=case, connection=connection,
         context=context, return_to=_safe_return_to(
             return_to, project.id, plan.id),
-        supports_create=adapter_for(connection).supports_create
-        and bool(connection.create_url_template))
+        supports_create=adapter.create_configured(connection, project),
+        capabilities=adapter_capabilities(connection),
+        issue_mapping=mapping)
 
 
 def _link_existing_issue(project, plan, build, execution, case, connection,
@@ -281,8 +551,7 @@ def _link_existing_issue(project, plan, build, execution, case, connection,
 def _create_issue_and_link(project, plan, build, execution, case, connection,
                            return_to):
     """Create a remote issue, then store its local execution link."""
-    if not adapter_for(connection).supports_create \
-            or not connection.create_url_template:
+    if not adapter_for(connection).create_configured(connection, project):
         flash("This tracker connection does not support creating issues.",
               "error")
         return _render_issue_form(project, plan, build, execution, case,

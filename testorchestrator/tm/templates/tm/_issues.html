@@ -9,6 +9,7 @@
       {% else %}<span class="mono">{{ link.external_id }}</span>{% endif %}
       {% if link.summary %}<span>{{ link.summary }}</span>{% endif %}
       {% if link.status %}<span class="badge">{{ link.status }}</span>{% endif %}
+      {% if link.resolved %}<span class="badge success">resolved</span>{% endif %}
       <span class="badge{% if link.sync_state == 'failed' %} danger{% elif link.sync_state == 'synced' %} success{% endif %}">{{ link.sync_label }}</span>
       {% if link.sync_error %}<br><span class="muted">sync warning: {{ link.sync_error }}</span>{% endif %}
       {% if can_manage %}

@@ -5739,6 +5739,11 @@ def worker_once() -> int:
         db.session.rollback()
         # MON retention is best-effort each tick and must not starve dispatch.
     try:
+        from .tm.issue_svc import process_issue_sync
+        n += process_issue_sync()
+    except Exception:
+        db.session.rollback()
+    try:
         from .reporting.scheduled import fire_due_report_schedules
         n += fire_due_report_schedules()
     except Exception:

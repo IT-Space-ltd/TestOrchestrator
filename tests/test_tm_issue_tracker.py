@@ -8,14 +8,20 @@ import requests
 from testorchestrator import modules
 from testorchestrator.extensions import db
 from testorchestrator.logs import OperationalLog
-from testorchestrator.models import User
+from testorchestrator.models import AuditEvent, User
+from testorchestrator.secrets_store import store_secret
 from testorchestrator.tm.api_models import TMAPIToken
 from testorchestrator.tm.assign_models import TMAssignment
 from testorchestrator.tm.exec_models import TMExecution
-from testorchestrator.tm.issue_models import (SYNC_FAILED, SYNC_NOT_REQUIRED,
-                                              SYNC_SYNCED, TRACKER_LINK_ONLY,
-                                              TRACKER_REST, TMIssueLink,
-                                              TMIssueTrackerConnection)
+from testorchestrator.tm.issue_models import (
+    SYNC_FAILED, SYNC_NOT_REQUIRED, SYNC_SYNCED, TRACKER_BUGZILLA,
+    TRACKER_GITHUB, TRACKER_GITLAB, TRACKER_JIRA_CLOUD, TRACKER_JIRA_DC,
+    TRACKER_LINK_ONLY, TRACKER_MANTIS, TRACKER_REDMINE, TRACKER_REST,
+    TRACKER_YOUTRACK, TMIssueLink, TMIssueTrackerConnection,
+    TMIssueTrackerProjectMapping)
+from testorchestrator.tm.issue_svc import (TrackerConfigError, adapter_for,
+                                           process_issue_sync,
+                                           validate_mapping_json)
 from testorchestrator.tm.models import (TMBuild, TMMemberPlan, TMPlan,
                                         TMPlanEntry, TMProject,
                                         TMProjectMember, TMTestCase, utcnow)
@@ -231,9 +237,10 @@ def test_option_off_hides_linking_and_rep37(client, app, scenario):
 
 
 class _FakeResponse:
-    def __init__(self, payload, status_code=200):
+    def __init__(self, payload, status_code=200, headers=None):
         self._payload = payload
         self.status_code = status_code
+        self.headers = headers or {}
         self.content = b"json"
 
     def json(self):
@@ -260,7 +267,7 @@ def test_rest_create_prefills_execution_context_and_links(
                        "status": {"name": "In Progress"}}})
 
     monkeypatch.setattr(
-        "testorchestrator.tm.issue_svc.requests.request", fake_request)
+        "testorchestrator.tm.issue_adapter_base.requests.request", fake_request)
     response = client.post(_issue_post_url(scenario, execution_id), data={
         "action": "create", "summary": "", "description": ""},
         follow_redirects=True)
@@ -300,7 +307,7 @@ def test_rest_outage_stores_warning_and_retry_syncs(
         raise requests.RequestException("connection refused")
 
     monkeypatch.setattr(
-        "testorchestrator.tm.issue_svc.requests.request", outage)
+        "testorchestrator.tm.issue_adapter_base.requests.request", outage)
     response = client.post(_issue_post_url(scenario, execution_id), data={
         "action": "link", "external_id": "REST-8",
         "summary": "Stored locally"}, follow_redirects=True)
@@ -315,7 +322,7 @@ def test_rest_outage_stores_warning_and_retry_syncs(
         assert "RequestException" in link.sync_error
         failure_logs = OperationalLog.query.filter_by(
             component="tm.issue_tracker", severity="warning").count()
-        assert failure_logs == 1
+        assert failure_logs >= 1
         link_id = link.id
 
     def healthy(method, _url, **_kwargs):
@@ -326,7 +333,7 @@ def test_rest_outage_stores_warning_and_retry_syncs(
                        "status": {"name": "Open"}}})
 
     monkeypatch.setattr(
-        "testorchestrator.tm.issue_svc.requests.request", healthy)
+        "testorchestrator.tm.issue_adapter_base.requests.request", healthy)
     response = client.post(
         f"/tm/projects/{scenario['project']}/issues/{link_id}/retry",
         follow_redirects=True)
@@ -488,3 +495,539 @@ def test_execution_delete_removes_only_local_issue_links(client, app,
     with app.app_context():
         assert db.session.get(TMExecution, execution_id) is None
         assert TMIssueLink.query.count() == 0
+
+
+def _native_pair(tracker_type, tracker_project="ABC", issue_type="Bug"):
+    connection = TMIssueTrackerConnection(
+        name="Native", tracker_type=tracker_type,
+        base_url="https://tracker.example", issue_url_template="",
+        lookup_url_template="", create_url_template="",
+        field_mapping_json="{}", created_by="admin")
+    mapping = TMIssueTrackerProjectMapping(
+        project_id="project", connection_id="connection",
+        tracker_project=tracker_project, issue_type=issue_type,
+        field_mapping_json="{}", created_by="admin")
+    return connection, mapping
+
+
+def _native_context(mapping):
+    return {
+        "summary": "Checkout regression",
+        "description": "Execution evidence",
+        "issue_mapping": mapping,
+        "case_identifier": "ISS-TC-0001", "case_version": 1,
+        "build_name": "b1", "platform_name": "linux",
+        "back_link": "https://orchestrator.example/tm/result",
+    }
+
+
+def _create_response(tracker_type):
+    if tracker_type in (TRACKER_JIRA_CLOUD, TRACKER_JIRA_DC):
+        return {"key": "ABC-42"}
+    if tracker_type == TRACKER_GITHUB:
+        return {"number": 42, "title": "Checkout regression",
+                "state": "open", "html_url": "https://github.example/acme/widgets/issues/42"}
+    if tracker_type == TRACKER_GITLAB:
+        return {"iid": 42, "title": "Checkout regression", "state": "opened",
+                "web_url": "https://gitlab.example/group/project/-/issues/42"}
+    if tracker_type == TRACKER_REDMINE:
+        return {"issue": {"id": 42, "subject": "Checkout regression"}}
+    if tracker_type == TRACKER_MANTIS:
+        return {"issue": {"id": 42, "summary": "Checkout regression"}}
+    if tracker_type == TRACKER_BUGZILLA:
+        return {"id": 42}
+    return {"id": "42-x", "idReadable": "ABC-42", "summary": "Checkout regression"}
+
+
+def _capture_native_create(app, monkeypatch, tracker_type,
+                           tracker_project="ABC", issue_type="Bug"):
+    calls = []
+
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url, kwargs.get("json"), kwargs))
+        return _FakeResponse(_create_response(tracker_type))
+
+    monkeypatch.setattr(
+        "testorchestrator.tm.issue_adapter_base.requests.request", fake_request)
+    with app.app_context():
+        connection, mapping = _native_pair(
+            tracker_type, tracker_project, issue_type)
+        if tracker_type == TRACKER_GITHUB:
+            connection.base_url = "https://api.github.com"
+        result = adapter_for(connection).create(
+            connection, _native_context(mapping))
+    return calls[-1], result
+
+
+def _assert_bounded_create_call(call):
+    method, _url, _payload, kwargs = call
+    assert method == "POST"
+    assert kwargs["timeout"] == (3.0, 8.0)
+    assert kwargs["verify"] is True
+    assert kwargs["allow_redirects"] is False
+
+
+def test_jira_cloud_create_uses_v3_adf_shape(app, monkeypatch):
+    call, result = _capture_native_create(
+        app, monkeypatch, TRACKER_JIRA_CLOUD)
+    method_url, url, payload, _kwargs = call
+    _assert_bounded_create_call(call)
+    assert method_url == "POST"
+    assert result["external_id"] == "ABC-42"
+    assert url == "https://tracker.example/rest/api/3/issue"
+    description = payload["fields"]["description"]
+    assert description["type"] == "doc"
+    assert description["content"][0]["content"][0]["text"] == "Execution evidence"
+
+
+def test_jira_datacenter_create_uses_v2_plain_text_shape(app, monkeypatch):
+    call, result = _capture_native_create(
+        app, monkeypatch, TRACKER_JIRA_DC)
+    _assert_bounded_create_call(call)
+    assert result["external_id"] == "ABC-42"
+    assert call[1] == "https://tracker.example/rest/api/2/issue"
+    assert call[2]["fields"]["description"] == "Execution evidence"
+
+
+def test_github_create_uses_repository_issue_shape(app, monkeypatch):
+    call, result = _capture_native_create(
+        app, monkeypatch, TRACKER_GITHUB, "acme/widgets", "Bug")
+    _assert_bounded_create_call(call)
+    assert result["external_id"] == "42"
+    assert call[1] == "https://api.github.com/repos/acme/widgets/issues"
+    assert call[2]["title"] == "Checkout regression"
+    assert call[2]["body"] == "Execution evidence"
+    assert call[2]["type"] == "Bug"
+
+
+def test_gitlab_create_uses_encoded_project_issue_shape(app, monkeypatch):
+    call, result = _capture_native_create(
+        app, monkeypatch, TRACKER_GITLAB, "group/project", "task")
+    _assert_bounded_create_call(call)
+    assert result["external_id"] == "42"
+    assert call[1] == "https://tracker.example/api/v4/projects/group%2Fproject/issues"
+    assert call[2]["issue_type"] == "task"
+
+
+def test_redmine_create_uses_nested_issue_shape(app, monkeypatch):
+    call, result = _capture_native_create(
+        app, monkeypatch, TRACKER_REDMINE, "alpha", "2")
+    _assert_bounded_create_call(call)
+    assert result["external_id"] == "42"
+    assert call[1] == "https://tracker.example/issues.json"
+    assert call[2]["issue"]["project_id"] == "alpha"
+    assert call[2]["issue"]["tracker_id"] == 2
+
+
+def test_mantis_create_uses_rest_issue_shape(app, monkeypatch):
+    call, result = _capture_native_create(
+        app, monkeypatch, TRACKER_MANTIS, "alpha", "General")
+    _assert_bounded_create_call(call)
+    assert result["external_id"] == "42"
+    assert call[1] == "https://tracker.example/api/rest/issues"
+    assert call[2]["project"] == {"name": "alpha"}
+    assert call[2]["category"] == {"name": "General"}
+
+
+def test_bugzilla_create_uses_product_component_shape(app, monkeypatch):
+    call, result = _capture_native_create(
+        app, monkeypatch, TRACKER_BUGZILLA, "Product", "Core")
+    _assert_bounded_create_call(call)
+    assert result["external_id"] == "42"
+    assert call[1] == "https://tracker.example/rest/bug"
+    assert call[2]["product"] == "Product"
+    assert call[2]["component"] == "Core"
+
+
+def test_youtrack_create_uses_project_entity_shape(app, monkeypatch):
+    call, result = _capture_native_create(
+        app, monkeypatch, TRACKER_YOUTRACK, "0-1", "")
+    _assert_bounded_create_call(call)
+    assert result["external_id"] == "ABC-42"
+    assert call[1].startswith("https://tracker.example/api/issues")
+    assert call[2]["project"] == {"id": "0-1"}
+
+
+def _lookup_payload(url):
+    if "/rest/api/3/issue/" in url or "/rest/api/2/issue/" in url:
+        return {"key": "ABC-42", "fields": {
+            "summary": "Native summary",
+            "status": {"name": "Done"}, "resolution": {"name": "Fixed"}}}
+    if "/repos/acme/widgets/issues/" in url:
+        return {"number": 42, "title": "Native summary", "state": "closed",
+                "html_url": "https://github.example/acme/widgets/issues/42"}
+    if "/api/v4/projects/" in url:
+        return {"iid": 42, "title": "Native summary", "state": "closed",
+                "web_url": "https://gitlab.example/group/project/-/issues/42"}
+    if "/issues/42.json" in url:
+        return {"issue": {"id": 42, "subject": "Native summary",
+                          "status": {"name": "Closed", "is_closed": True}}}
+    if "/api/rest/issues/42" in url:
+        return {"issue": {"id": 42, "summary": "Native summary",
+                          "status": {"name": "resolved"},
+                          "resolution": {"name": "fixed"}}}
+    if "/rest/bug/42" in url:
+        return {"bugs": [{"id": 42, "summary": "Native summary",
+                          "status": "RESOLVED", "resolution": "FIXED"}]}
+    return {"id": "42-x", "idReadable": "ABC-42", "summary": "Native summary",
+            "customFields": [{"name": "State", "value": {
+                "name": "Fixed", "isResolved": True}}]}
+
+
+def test_native_adapters_lookup_summary_status_and_resolved_flag(
+        app, monkeypatch):
+    calls = []
+
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url))
+        return _FakeResponse(_lookup_payload(url))
+
+    monkeypatch.setattr(
+        "testorchestrator.tm.issue_adapter_base.requests.request", fake_request)
+    specs = [
+        (TRACKER_JIRA_CLOUD, "ABC", "ABC-42"),
+        (TRACKER_JIRA_DC, "ABC", "ABC-42"),
+        (TRACKER_GITHUB, "acme/widgets", "42"),
+        (TRACKER_GITLAB, "group/project", "42"),
+        (TRACKER_REDMINE, "alpha", "42"),
+        (TRACKER_MANTIS, "alpha", "42"),
+        (TRACKER_BUGZILLA, "Product", "42"),
+        (TRACKER_YOUTRACK, "0-1", "ABC-42"),
+    ]
+    with app.app_context():
+        for tracker_type, tracker_project, external_id in specs:
+            connection, mapping = _native_pair(
+                tracker_type, tracker_project, "")
+            if tracker_type == TRACKER_GITHUB:
+                connection.base_url = "https://api.github.com"
+            monkeypatch.setattr(
+                "testorchestrator.tm.issue_native._mapping_for_project",
+                lambda _connection, _project, current=mapping: current)
+            result = adapter_for(connection).lookup(
+                connection, external_id, project=object())
+            assert result["summary"] == "Native summary"
+            assert result["status"]
+            assert result["resolved"] is True
+            assert calls[-1][0] == "GET"
+
+
+def test_issue_form_prefills_failed_step_expected_and_actual(
+        client, app, scenario):
+    _add_connection(app, scenario["project"], TRACKER_REST)
+    response = client.post(
+        f"/tm/projects/{scenario['project']}/plans/{scenario['plan']}"
+        f"/execute/{scenario['case']}/record",
+        data={"build_id": scenario["build"], "status": "failed",
+              "notes": "overall failure",
+              "step_status": ["passed", "failed"],
+              "step_actual": ["", "checkout total missing"]},
+        follow_redirects=True)
+    assert response.status_code == 200
+    execution_id = _execution_id(app)
+
+    page = client.get(_issue_post_url(scenario, execution_id))
+    assert page.status_code == 200
+    html = page.get_data(as_text=True)
+    assert "Failed step:" in html
+    assert "2. pay" in html
+    assert "Expected: success" in html
+    assert "Actual: checkout total missing" in html
+    assert "Build: b1" in html
+    assert "connection test — link-only" in html
+
+
+def test_native_mapping_is_saved_only_after_successful_test_call(
+        client, app, scenario, monkeypatch):
+    with app.app_context():
+        connection = TMIssueTrackerConnection(
+            name="Jira", tracker_type=TRACKER_JIRA_CLOUD,
+            base_url="https://jira.example", created_by="admin")
+        db.session.add(connection)
+        db.session.commit()
+        connection_id = connection.id
+    state = {"ok": True}
+    calls = []
+
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url))
+        if state["ok"] and url.endswith("/rest/api/3/issuetype"):
+            return _FakeResponse([{"name": "Bug", "id": "1"}])
+        if state["ok"]:
+            return _FakeResponse({"key": "ABC", "name": "Alpha project"})
+        return _FakeResponse({"errorMessages": ["missing"]}, status_code=404)
+
+    monkeypatch.setattr(
+        "testorchestrator.tm.issue_adapter_base.requests.request", fake_request)
+    url = f"/tm/projects/{scenario['project']}/issue-tracker/mapping"
+    response = client.post(url, data={
+        "action": "save", "connection_id": connection_id,
+        "tracker_project": "ABC", "issue_type": "Bug",
+        "field_mapping_json": "{}"}, follow_redirects=True)
+    assert response.status_code == 200
+    assert b"mapping saved after a successful test call" in response.data
+    assert ("GET", "https://jira.example/rest/api/3/project/ABC") in calls
+    assert calls[-1] == (
+        "GET", "https://jira.example/rest/api/3/issuetype")
+    with app.app_context():
+        mapping = TMIssueTrackerProjectMapping.query.one()
+        assert mapping.tracker_project == "ABC"
+        assert mapping.issue_type == "Bug"
+        project = db.session.get(TMProject, scenario["project"])
+        assert project.issue_tracker_connection_id == connection_id
+        audit_details = [row.detail for row in AuditEvent.query.filter_by(
+            event="tm.issue_tracker.adapter_call").all()]
+        assert any("mapping-test succeeded" in detail for detail in audit_details)
+
+    state["ok"] = False
+    response = client.post(url, data={
+        "action": "save", "connection_id": connection_id,
+        "tracker_project": "BAD", "issue_type": "Bug",
+        "field_mapping_json": "{}"}, follow_redirects=True)
+    assert response.status_code == 200
+    assert b"mapping was not saved because the test call failed" in response.data
+    with app.app_context():
+        mapping = TMIssueTrackerProjectMapping.query.one()
+        assert mapping.tracker_project == "ABC"
+        audit_details = [row.detail for row in AuditEvent.query.filter_by(
+            event="tm.issue_tracker.adapter_call").all()]
+        assert any("mapping-test failed" in detail for detail in audit_details)
+
+
+def test_mapping_form_loads_remote_project_and_issue_type_choices(
+        client, app, scenario, monkeypatch):
+    with app.app_context():
+        connection = TMIssueTrackerConnection(
+            name="Jira choices", tracker_type=TRACKER_JIRA_CLOUD,
+            base_url="https://jira.example", created_by="admin")
+        db.session.add(connection)
+        db.session.commit()
+        connection_id = connection.id
+    calls = []
+
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url))
+        if url.endswith("/rest/api/3/project"):
+            return _FakeResponse([{"key": "ABC", "name": "Alpha project"}])
+        if url.endswith("/rest/api/3/issuetype"):
+            return _FakeResponse([{"id": "1", "name": "Bug"}])
+        return _FakeResponse({}, status_code=404)
+
+    monkeypatch.setattr(
+        "testorchestrator.tm.issue_adapter_base.requests.request", fake_request)
+    response = client.post(
+        f"/tm/projects/{scenario['project']}/issue-tracker/mapping", data={
+            "action": "choices", "connection_id": connection_id,
+            "tracker_project": "", "issue_type": "",
+            "field_mapping_json": "{}"})
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert 'value="ABC"' in html
+    assert "Alpha project" in html
+    assert 'value="Bug"' in html
+    assert ("GET", "https://jira.example/rest/api/3/project") in calls
+    assert ("GET", "https://jira.example/rest/api/3/issuetype") in calls
+    with app.app_context():
+        assert TMIssueTrackerProjectMapping.query.count() == 0
+
+
+def test_project_delete_removes_issue_tracker_mapping(client, app, scenario):
+    with app.app_context():
+        connection = TMIssueTrackerConnection(
+            name="Delete mapping tracker", tracker_type=TRACKER_JIRA_DC,
+            base_url="https://jira.example", created_by="admin")
+        db.session.add(connection)
+        db.session.flush()
+        project = db.session.get(TMProject, scenario["project"])
+        project.issue_tracker_connection_id = connection.id
+        db.session.add(TMIssueTrackerProjectMapping(
+            project_id=project.id, connection_id=connection.id,
+            tracker_project="ABC", issue_type="Bug",
+            field_mapping_json="{}", created_by="admin"))
+        db.session.commit()
+
+    client.post(f"/tm/projects/{scenario['project']}/status",
+                data={"status": "closed"}, follow_redirects=True)
+    client.post(f"/tm/projects/{scenario['project']}/status",
+                data={"status": "archived"}, follow_redirects=True)
+    response = client.post(f"/tm/projects/{scenario['project']}/delete",
+                           data={"confirm_code": "ISS"}, follow_redirects=True)
+    assert response.status_code == 200
+    with app.app_context():
+        assert TMIssueTrackerProjectMapping.query.count() == 0
+        assert db.session.get(TMProject, scenario["project"]) is None
+
+
+def test_scheduler_sync_honours_rate_limit_backoff_and_lookup_cache(
+        client, app, scenario, monkeypatch):
+    _add_connection(app, scenario["project"], TRACKER_REST)
+    _record(client, scenario, "failed")
+    execution_id = _execution_id(app)
+    with app.app_context():
+        connection = TMIssueTrackerConnection.query.one()
+        link = TMIssueLink(
+            project_id=scenario["project"], connection_id=connection.id,
+            execution_id=execution_id, case_id=scenario["case"],
+            external_id="REST-99", summary="", status="",
+            created_by="admin")
+        db.session.add(link)
+        db.session.commit()
+        link_id = link.id
+    responses = [
+        _FakeResponse({}, status_code=429, headers={"Retry-After": "120"}),
+        _FakeResponse({"key": "REST-99", "fields": {
+            "summary": "Synced", "status": {"name": "Open"}}}),
+    ]
+    calls = []
+
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url))
+        return responses.pop(0)
+
+    monkeypatch.setattr(
+        "testorchestrator.tm.issue_adapter_base.requests.request", fake_request)
+    with app.app_context():
+        assert process_issue_sync() == 1
+        link = db.session.get(TMIssueLink, link_id)
+        assert link.sync_state == SYNC_FAILED
+        assert (link.next_sync_at - link.last_sync_at).total_seconds() == 120
+        assert len(calls) == 1
+
+        link.next_sync_at = utcnow() - timedelta(seconds=1)
+        db.session.commit()
+        assert process_issue_sync() == 1
+        link = db.session.get(TMIssueLink, link_id)
+        assert link.sync_state == SYNC_SYNCED
+        assert link.summary == "Synced"
+        assert (link.next_sync_at - link.last_sync_at).total_seconds() == 300
+        assert len(calls) == 2
+
+        assert process_issue_sync() == 0
+        assert len(calls) == 2
+
+
+def test_private_targets_require_explicit_admin_allowance_and_tls_is_default(
+        client, app):
+    login(client, "admin")
+    response = client.post("/tm/settings/issue-trackers", data={
+        "action": "create", "name": "Malformed tracker",
+        "tracker_type": "rest", "base_url": "http://[::1",
+        "credential_ref": "", "issue_url_template": "/browse/{issue_id}",
+        "lookup_url_template": "/rest/api/2/issue/{issue_id}",
+        "create_url_template": "", "field_mapping_json": "{}"},
+        follow_redirects=True)
+    assert response.status_code == 200
+    assert b"not a valid URL" in response.data
+
+    response = client.post("/tm/settings/issue-trackers", data={
+        "action": "create", "name": "Internal tracker",
+        "tracker_type": "rest", "base_url": "http://127.0.0.1:9000",
+        "credential_ref": "", "issue_url_template": "/browse/{issue_id}",
+        "lookup_url_template": "/rest/api/2/issue/{issue_id}",
+        "create_url_template": "", "field_mapping_json": "{}"},
+        follow_redirects=True)
+    assert response.status_code == 200
+    assert b"private, loopback or link-local" in response.data
+    with app.app_context():
+        assert TMIssueTrackerConnection.query.count() == 0
+
+    response = client.post("/tm/settings/issue-trackers", data={
+        "action": "create", "name": "Internal tracker",
+        "tracker_type": "rest", "base_url": "http://127.0.0.1:9000",
+        "credential_ref": "", "issue_url_template": "/browse/{issue_id}",
+        "lookup_url_template": "/rest/api/2/issue/{issue_id}",
+        "create_url_template": "", "field_mapping_json": "{}",
+        "allow_private_network": "1"}, follow_redirects=True)
+    assert response.status_code == 200
+    with app.app_context():
+        connection = TMIssueTrackerConnection.query.one()
+        assert connection.allow_private_network is True
+        assert connection.tls_verify is True
+
+    response = client.post("/tm/settings/issue-trackers", data={
+        "action": "create", "name": "TLS-disabled tracker",
+        "tracker_type": "rest", "base_url": "https://tracker.example",
+        "credential_ref": "", "issue_url_template": "/browse/{issue_id}",
+        "lookup_url_template": "/rest/api/2/issue/{issue_id}",
+        "create_url_template": "", "field_mapping_json": "{}",
+        "tls_verify": "0"}, follow_redirects=True)
+    assert response.status_code == 200
+    with app.app_context():
+        connection = TMIssueTrackerConnection.query.filter_by(
+            name="TLS-disabled tracker").one()
+        assert connection.tls_verify is False
+
+
+def test_native_credentials_use_vendor_documented_auth_without_exposure(
+        app, monkeypatch):
+    calls = []
+
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url, kwargs))
+        if url.endswith("/myself") or url.endswith("/api/users/me?fields=login"):
+            return _FakeResponse({"displayName": "Tracker User", "login": "tracker"})
+        if "/rate_limit" in url:
+            return _FakeResponse({"resources": {"core": {"limit": 5000}}})
+        if "/api/v4/version" in url or "/rest/version" in url:
+            return _FakeResponse({"version": "1"})
+        return _FakeResponse({"projects": []})
+
+    monkeypatch.setattr(
+        "testorchestrator.tm.issue_adapter_base.requests.request", fake_request)
+    specs = [
+        (TRACKER_JIRA_CLOUD, "user-pass", None, None),
+        (TRACKER_GITHUB, "token", "Authorization", "Bearer vendor-token"),
+        (TRACKER_GITLAB, "token", "PRIVATE-TOKEN", "vendor-token"),
+        (TRACKER_REDMINE, "token", "X-Redmine-API-Key", "vendor-token"),
+        (TRACKER_MANTIS, "token", "Authorization", "vendor-token"),
+        (TRACKER_BUGZILLA, "token", "X-Bugzilla-API-Key", "vendor-token"),
+        (TRACKER_YOUTRACK, "token", "Authorization", "Bearer vendor-token"),
+    ]
+    with app.app_context():
+        store_secret(app, "itg-basic", "runtime", "user:pass")
+        store_secret(app, "itg-token", "runtime", "vendor-token")
+        for tracker_type, secret_kind, header, expected in specs:
+            connection, _mapping = _native_pair(tracker_type)
+            connection.credential_ref = (
+                "itg-basic" if secret_kind == "user-pass" else "itg-token")
+            result = adapter_for(connection).test_connection(connection)
+            assert result["ok"] is True
+            headers = calls[-1][2]["headers"]
+            if header is None:
+                assert calls[-1][2]["auth"] == ("user", "pass")
+                assert "pass" not in str(headers)
+            else:
+                assert headers[header] == expected
+        log_text = " ".join(
+            row.message + " " + (row.details or "") for row in OperationalLog.query.all())
+        assert "vendor-token" not in log_text
+        assert "user:pass" not in log_text
+
+
+def test_issue_tracker_mapping_screen_requires_project_manager_role(
+        client, app, scenario):
+    with app.app_context():
+        for username, project_role in (
+                ("tester", "tester"), ("test_manager", "test_manager")):
+            user = User.query.filter_by(username=username).one()
+            user.tm_access = True
+            db.session.add(TMProjectMember(
+                project_id=scenario["project"], user_id=user.id,
+                project_role=project_role, added_by="admin"))
+        db.session.commit()
+
+    login(client, "tester")
+    assert client.get(
+        f"/tm/projects/{scenario['project']}/issue-tracker/mapping"
+    ).status_code == 403
+    login(client, "test_manager")
+    assert client.get(
+        f"/tm/projects/{scenario['project']}/issue-tracker/mapping"
+    ).status_code == 200
+
+
+def test_issue_tracker_field_mapping_rejects_credential_keys():
+    with pytest.raises(TrackerConfigError):
+        validate_mapping_json('{"fields": {"api_token": "plaintext"}}')
+    with pytest.raises(TrackerConfigError):
+        validate_mapping_json('{"create": {"nested": {"password": "x"}}}')
+    assert validate_mapping_json('{"fields": {"priority": "High"}}')

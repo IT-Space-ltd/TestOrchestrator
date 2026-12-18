@@ -439,6 +439,7 @@ def project_settings(project_id):
         can_manage_inventory=can(current_user, project, "inventory.manage"),
         can_manage_templates=can(current_user, project, "templates.project"),
         can_manage_links=can(current_user, project, "links.manage"),
+        can_bind_connection=can(current_user, project, "connections.bind"),
         can_view_copy_history=can(current_user, project, "copy.history"),
         link_panel=project_panel_tm(current_user, project))
 
@@ -735,9 +736,11 @@ def project_delete(project_id):
     # project rows are gone rather than creating silent orphans.
     from .attachment_models import TMAttachment
     from .document_models import TMGeneratedDocument
-    from .issue_models import TMIssueLink
+    from .issue_models import TMIssueLink, TMIssueTrackerProjectMapping
     from .storage_jobs import retire_attachment_files, retire_document_file
     TMIssueLink.query.filter_by(project_id=project.id).delete(
+        synchronize_session=False)
+    TMIssueTrackerProjectMapping.query.filter_by(project_id=project.id).delete(
         synchronize_session=False)
     TMSearchFilter.query.filter_by(project_id=project.id).delete(
         synchronize_session=False)

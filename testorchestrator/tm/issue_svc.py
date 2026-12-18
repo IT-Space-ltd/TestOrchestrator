@@ -1,314 +1,85 @@
-"""Issue tracker adapter service (main spec §7.13).
+"""Issue tracker integration service (main spec §7.13, Delta2 ITG).
 
-Version 1 implements the two mandated adapter types behind a small Python
-plugin registry: link-only and generic REST. Additional tracker-specific
-adapters can be registered without changing routes or models.
-
-Outbound tracker calls are deliberately bounded and never occur while a
-result is being recorded. Link rows are stored first; lookup/create/sync
-failure is persisted as a warning state and written to the operational log
-so an outage does not block manual execution (ISS-06).
+Adapter implementations live behind the existing Python registry. Native
+vendor adapters share the same bounded HTTP/security layer as the generic
+adapter; tracker failures are stored as link warnings and operational events
+so an outage never blocks manual execution (ISS-06/ITG-05).
 """
 
-import json
-import re
-from datetime import datetime, timezone
-from urllib.parse import quote, urljoin, urlparse
+from __future__ import annotations
 
-import requests
-from flask import current_app, url_for
+from datetime import datetime, timedelta, timezone
+
+from flask import has_request_context, url_for
+from flask_login import current_user
 
 from ..extensions import db
 from ..logs import emit, redact
-from ..secrets_store import SecretError, read_secret
-from .issue_models import (SYNC_FAILED, SYNC_NOT_REQUIRED, SYNC_SYNCED,
-                           TRACKER_LINK_ONLY, TRACKER_REST, TMIssueLink,
-                           TMIssueTrackerConnection)
+from ..models import record_audit
+from .issue_adapter_base import (BaseIssueTrackerAdapter, CAPABILITY_KEYS,
+                                 CAPABILITY_LABELS, GenericRestAdapter,
+                                 LinkOnlyAdapter, TrackerConfigError,
+                                 TrackerRateLimitError, TrackerSyncError,
+                                 TrackerUnsupported, normalize_external_id,
+                                 validate_http_url, validate_mapping_json,
+                                 validate_url_pattern)
+from .issue_models import (SYNC_FAILED, SYNC_NOT_REQUIRED,
+                           SYNC_SYNCED, TRACKER_BUGZILLA, TRACKER_GITHUB,
+                           TRACKER_GITLAB, TRACKER_JIRA_CLOUD,
+                           TRACKER_JIRA_DC, TRACKER_LINK_ONLY,
+                           TRACKER_MANTIS, TRACKER_REDMINE, TRACKER_REST,
+                           TRACKER_YOUTRACK, TMIssueLink,
+                           TMIssueTrackerConnection,
+                           TMIssueTrackerProjectMapping)
+from .issue_native import (BugzillaAdapter, GitHubIssuesAdapter,
+                           GitLabIssuesAdapter, JiraCloudAdapter,
+                           JiraDataCenterAdapter, MantisAdapter,
+                           RedmineAdapter, YouTrackAdapter)
+from .models import TMProject, tm_setting
 
-TIMEOUT = (3.0, 8.0)
-MAX_EXTERNAL_ID = 255
+ISSUE_TRACKER_LOG_COMPONENT = "tm.issue_tracker"
 
-
-class TrackerConfigError(ValueError):
-    """Invalid administrator adapter configuration."""
-
-
-class TrackerSyncError(RuntimeError):
-    """Remote tracker unavailable or returned unusable data."""
-
-
-class TrackerUnsupported(RuntimeError):
-    """Operation is not supported by the selected adapter type."""
-
-
-class _FormatMap(dict):
-    def __missing__(self, _key):
-        return ""
-
-
-def _clean_text(value, limit=512) -> str:
-    return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "",
-                  str(value or "")).strip()[:limit]
-
-
-def normalize_external_id(value: str) -> str:
-    """Validate the user-entered tracker key/id (ISS-03)."""
-    external_id = _clean_text(value, MAX_EXTERNAL_ID + 1)
-    if not external_id:
-        raise ValueError("Issue ID is required.")
-    if len(external_id) > MAX_EXTERNAL_ID:
-        raise ValueError("Issue ID is too long.")
-    if any(ch in external_id for ch in "\r\n{}"):
-        raise ValueError("Issue ID contains unsupported characters.")
-    return external_id
+__all__ = [
+    "BaseIssueTrackerAdapter", "TrackerConfigError", "TrackerSyncError",
+    "TrackerUnsupported", "TrackerRateLimitError", "normalize_external_id",
+    "validate_http_url", "validate_mapping_json", "validate_url_pattern",
+    "register_tracker_adapter", "adapter_for", "adapter_capabilities",
+    "issue_mapping_for_project", "test_tracker_connection",
+    "test_tracker_mapping", "list_tracker_projects",
+    "list_tracker_issue_types", "build_issue_url", "issue_context",
+    "create_remote_issue", "lookup_remote_issue", "sync_issue_link",
+    "process_issue_sync", "issue_sync_cache_seconds",
+    "issue_execution_plan_visible", "issue_link_visible",
+    "issue_display_rows", "issue_text", "utcnow",
+]
 
 
-def validate_http_url(value: str, *, label="URL") -> str:
-    value = (value or "").strip()
-    parsed = urlparse(value)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        raise TrackerConfigError(f"{label} must be an absolute http(s) URL.")
-    if parsed.username or parsed.password:
-        raise TrackerConfigError(
-            f"{label} must not embed credentials — use a credential reference.")
-    if len(value) > 1024:
-        raise TrackerConfigError(f"{label} is too long.")
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+def _aware(value):
+    if value is not None and getattr(value, "tzinfo", None) is None:
+        return value.replace(tzinfo=timezone.utc)
     return value
-
-
-def validate_url_pattern(value: str, *, label="URL pattern",
-                         require_issue_id=False, allow_blank=True) -> str:
-    value = (value or "").strip()
-    if not value:
-        if allow_blank:
-            return ""
-        raise TrackerConfigError(f"{label} is required.")
-    if len(value) > 1024 or any(ch in value for ch in "\r\n\x00"):
-        raise TrackerConfigError(f"{label} is invalid.")
-    if require_issue_id and "{issue_id}" not in value:
-        raise TrackerConfigError(f"{label} must contain {{issue_id}}.")
-    parsed = urlparse(value)
-    if parsed.scheme and parsed.scheme not in ("http", "https"):
-        raise TrackerConfigError(f"{label} must use http(s) when absolute.")
-    if parsed.username or parsed.password:
-        raise TrackerConfigError(
-            f"{label} must not embed credentials — use a credential reference.")
-    return value
-
-
-def validate_mapping_json(raw: str) -> str:
-    """Validate and canonicalise the generic REST field-mapping JSON."""
-    raw = (raw or "").strip() or "{}"
-    try:
-        value = json.loads(raw)
-    except ValueError as exc:
-        raise TrackerConfigError("Field mapping must be valid JSON.") from exc
-    if not isinstance(value, dict):
-        raise TrackerConfigError("Field mapping must be a JSON object.")
-    for section in ("create", "response"):
-        if section in value and not isinstance(value[section], dict):
-            raise TrackerConfigError(
-                f"Field mapping section '{section}' must be an object.")
-    return json.dumps(value, sort_keys=True)
-
-
-def _render_text(template: str, context: dict) -> str:
-    values = _FormatMap({key: str(value) for key, value in context.items()})
-    try:
-        return str(template or "").format_map(values)
-    except (KeyError, IndexError, ValueError) as exc:
-        raise TrackerConfigError(
-            "A field-mapping template is malformed.") from exc
-
-
-def _render_data(value, context: dict):
-    if isinstance(value, str):
-        return _render_text(value, context)
-    if isinstance(value, list):
-        return [_render_data(item, context) for item in value]
-    if isinstance(value, dict):
-        return {str(key): _render_data(item, context)
-                for key, item in value.items()}
-    return value
-
-
-def _render_url(connection, template: str, context: dict) -> str:
-    encoded = {key: quote(str(value), safe="")
-               for key, value in context.items()}
-    try:
-        rendered = str(template or "").format_map(_FormatMap(encoded))
-    except (KeyError, IndexError, ValueError) as exc:
-        raise TrackerConfigError("A tracker URL pattern is malformed.") from exc
-    if not rendered:
-        return ""
-    if urlparse(rendered).scheme:
-        url = rendered
-    else:
-        base = validate_http_url(connection.base_url, label="Base URL")
-        url = urljoin(base.rstrip("/") + "/", rendered.lstrip("/"))
-    return validate_http_url(url, label="Rendered tracker URL")
-
-
-def _extract(data, dotted: str):
-    cursor = data
-    for part in (dotted or "").split("."):
-        if not part:
-            continue
-        if isinstance(cursor, dict):
-            cursor = cursor.get(part)
-        elif isinstance(cursor, list) and part.isdigit():
-            index = int(part)
-            cursor = cursor[index] if index < len(cursor) else None
-        else:
-            return None
-    return cursor
-
-
-def _json_response(resp) -> dict:
-    if not getattr(resp, "content", b""):
-        return {}
-    try:
-        value = resp.json()
-    except ValueError as exc:
-        raise TrackerSyncError("tracker returned non-JSON data") from exc
-    if not isinstance(value, dict):
-        raise TrackerSyncError("tracker returned an unsupported JSON shape")
-    return value
-
-
-def _credential_kwargs(connection) -> dict:
-    """Resolve the named credential for one outbound call.
-
-    Convention for the generic adapter: ``user:password`` is sent as HTTP
-    Basic authentication; any other value is sent as a bearer token. The
-    value itself is never copied into settings, audit, logs, or exceptions.
-    """
-    ref = (connection.credential_ref or "").strip()
-    if not ref:
-        return {"headers": {}, "auth": None}
-    try:
-        secret = read_secret(current_app._get_current_object(), ref)
-    except SecretError as exc:
-        raise TrackerSyncError(str(exc)) from exc
-    if ":" in secret:
-        username, password = secret.split(":", 1)
-        return {"headers": {}, "auth": (username, password)}
-    return {"headers": {"Authorization": f"Bearer {secret}"}, "auth": None}
-
-
-def _request(connection, method: str, url: str, *, payload=None) -> dict:
-    kwargs = _credential_kwargs(connection)
-    headers = {"Accept": "application/json", **kwargs["headers"]}
-    try:
-        resp = requests.request(method, url, json=payload, headers=headers,
-                                auth=kwargs["auth"], timeout=TIMEOUT)
-    except requests.RequestException as exc:
-        raise TrackerSyncError(
-            f"tracker request failed: {exc.__class__.__name__}") from exc
-    if resp.status_code < 200 or resp.status_code >= 300:
-        raise TrackerSyncError(f"tracker answered HTTP {resp.status_code}")
-    return _json_response(resp)
-
-
-class BaseIssueTrackerAdapter:
-    """Adapter contract exposed for future Python plugins (ISS-05)."""
-
-    supports_create = False
-    supports_lookup = False
-
-    def issue_url(self, connection, external_id: str, _data: dict = None) -> str:
-        template = connection.issue_url_template or "{issue_id}"
-        return _render_url(connection, template, {"issue_id": external_id})
-
-    def lookup(self, connection, external_id: str) -> dict:
-        raise TrackerUnsupported("This tracker connection is link-only.")
-
-    def create(self, connection, context: dict) -> dict:
-        raise TrackerUnsupported("This tracker type cannot create issues.")
-
-
-class LinkOnlyAdapter(BaseIssueTrackerAdapter):
-    """ISS-05 link-only mode: builds browser URLs from the configured pattern."""
-
-
-class GenericRestAdapter(BaseIssueTrackerAdapter):
-    """Template-configured webhook/REST adapter (ISS-05)."""
-
-    supports_create = True
-    supports_lookup = True
-
-    def _mapping(self, connection) -> dict:
-        return connection.field_mapping()
-
-    def _response_mapping(self, connection) -> dict:
-        configured = self._mapping(connection).get("response") or {}
-        return {
-            "external_id": configured.get("external_id", "key"),
-            "summary": configured.get("summary", "fields.summary"),
-            "status": configured.get("status", "fields.status.name"),
-            "url": configured.get("url", ""),
-        }
-
-    def _map_response(self, connection, data: dict, fallback_id: str) -> dict:
-        mapping = self._response_mapping(connection)
-        external_id = _clean_text(
-            _extract(data, mapping["external_id"]) or fallback_id,
-            MAX_EXTERNAL_ID)
-        result = {
-            "external_id": external_id,
-            "summary": _clean_text(_extract(data, mapping["summary"]) or ""),
-            "status": _clean_text(_extract(data, mapping["status"]) or "", 128),
-        }
-        raw_url = _extract(data, mapping["url"]) if mapping.get("url") else None
-        if raw_url:
-            try:
-                result["url"] = validate_http_url(str(raw_url),
-                                                  label="Tracker issue URL")
-            except TrackerConfigError:
-                result["url"] = ""
-        return result
-
-    def issue_url(self, connection, external_id: str, data: dict = None) -> str:
-        data = data or {}
-        if data.get("url"):
-            return data["url"]
-        if not connection.issue_url_template:
-            return ""
-        return super().issue_url(connection, external_id, data)
-
-    def lookup(self, connection, external_id: str) -> dict:
-        if not connection.lookup_url_template:
-            raise TrackerUnsupported("No lookup URL pattern is configured.")
-        url = _render_url(connection, connection.lookup_url_template,
-                          {"issue_id": external_id})
-        data = _request(connection, "GET", url)
-        result = self._map_response(connection, data, external_id)
-        result["url"] = self.issue_url(connection, result["external_id"], result)
-        return result
-
-    def create(self, connection, context: dict) -> dict:
-        if not connection.create_url_template:
-            raise TrackerUnsupported("No create URL pattern is configured.")
-        configured = self._mapping(connection).get("create") or {
-            "summary": "{summary}", "description": "{description}"}
-        payload = _render_data(configured, context)
-        url = _render_url(connection, connection.create_url_template, context)
-        data = _request(connection, "POST", url, payload=payload)
-        result = self._map_response(connection, data, "")
-        if not result["external_id"]:
-            raise TrackerSyncError("tracker response did not identify the new issue")
-        result["url"] = self.issue_url(connection, result["external_id"], result)
-        return result
 
 
 _ADAPTERS = {
     TRACKER_LINK_ONLY: LinkOnlyAdapter,
     TRACKER_REST: GenericRestAdapter,
+    TRACKER_JIRA_CLOUD: JiraCloudAdapter,
+    TRACKER_JIRA_DC: JiraDataCenterAdapter,
+    TRACKER_GITHUB: GitHubIssuesAdapter,
+    TRACKER_GITLAB: GitLabIssuesAdapter,
+    TRACKER_REDMINE: RedmineAdapter,
+    TRACKER_MANTIS: MantisAdapter,
+    TRACKER_BUGZILLA: BugzillaAdapter,
+    TRACKER_YOUTRACK: YouTrackAdapter,
 }
 
 
 def register_tracker_adapter(tracker_type: str, adapter_class) -> None:
-    """ISS-05 plugin hook for future concrete tracker types."""
+    """ISS-05/PLG adapter registration hook."""
     if not tracker_type or not issubclass(adapter_class, BaseIssueTrackerAdapter):
         raise ValueError("adapter registration requires a BaseIssueTrackerAdapter subclass")
     _ADAPTERS[tracker_type] = adapter_class
@@ -321,8 +92,105 @@ def adapter_for(connection) -> BaseIssueTrackerAdapter:
     return cls()
 
 
-def utcnow():
-    return datetime.now(timezone.utc)
+def adapter_capabilities(connection) -> list[dict]:
+    """Ordered ITG-02 capability disclosure rows for UI/API consumers."""
+    values = adapter_for(connection).capability_map(connection)
+    return [{"key": key, "label": CAPABILITY_LABELS[key],
+             "supported": bool(values.get(key))}
+            for key in CAPABILITY_KEYS]
+
+
+def issue_mapping_for_project(project, connection=None):
+    """Return the current per-project mapping only when it belongs to the
+    connection currently assigned to the project."""
+    if project is None:
+        return None
+    connection_id = (connection.id if connection is not None else
+                     getattr(project, "issue_tracker_connection_id", None))
+    if not connection_id:
+        return None
+    return TMIssueTrackerProjectMapping.query.filter_by(
+        project_id=project.id, connection_id=connection_id).first()
+
+
+def _actor_name() -> str:
+    try:
+        if has_request_context() and current_user.is_authenticated:
+            return current_user.username
+    except Exception:
+        pass
+    return "system"
+
+
+def _audit_adapter_call(connection, action: str, success: bool,
+                        detail: str = "", *, operational=True) -> None:
+    """ITG-07 connection-level audit + operational record.
+
+    Details deliberately contain only the connection/action/outcome and a
+    redacted exception class or short status — never payload fields,
+    credentials, issue text or URLs with query material.
+    """
+    outcome = "succeeded" if success else "failed"
+    safe_detail = redact(detail)[:160]
+    record_audit(_actor_name(), "tm.issue_tracker.adapter_call",
+                 f"{connection.name}: {action} {outcome}"
+                 + (f" — {safe_detail}" if safe_detail else ""))
+    if operational:
+        emit(ISSUE_TRACKER_LOG_COMPONENT,
+             f"Adapter call {action} {outcome} on connection {connection.name}"
+             + (f": {safe_detail}" if safe_detail else ""),
+             severity="info" if success else "warning", category="system")
+
+
+def test_tracker_connection(connection) -> dict:
+    """Run the adapter's connection-level test with ITG-07 accounting."""
+    try:
+        result = adapter_for(connection).test_connection(connection)
+    except (TrackerSyncError, TrackerConfigError, TrackerUnsupported) as exc:
+        _audit_adapter_call(connection, "connection-test", False,
+                            exc.__class__.__name__)
+        raise
+    _audit_adapter_call(connection, "connection-test", True,
+                        result.get("message", ""))
+    return result
+
+
+def test_tracker_mapping(connection, mapping) -> dict:
+    """Run the adapter's per-project mapping test before a mapping is saved."""
+    try:
+        result = adapter_for(connection).test_mapping(connection, mapping)
+    except (TrackerSyncError, TrackerConfigError, TrackerUnsupported) as exc:
+        _audit_adapter_call(connection, "mapping-test", False,
+                            exc.__class__.__name__)
+        raise
+    _audit_adapter_call(connection, "mapping-test", True,
+                        result.get("message", ""))
+    return result
+
+
+def list_tracker_projects(connection) -> list[dict]:
+    try:
+        rows = adapter_for(connection).list_projects(connection)
+    except (TrackerSyncError, TrackerConfigError, TrackerUnsupported) as exc:
+        _audit_adapter_call(connection, "list-projects", False,
+                            exc.__class__.__name__)
+        raise
+    _audit_adapter_call(connection, "list-projects", True,
+                        f"{len(rows)} projects")
+    return rows
+
+
+def list_tracker_issue_types(connection, tracker_project="") -> list[dict]:
+    try:
+        rows = adapter_for(connection).list_issue_types(
+            connection, tracker_project)
+    except (TrackerSyncError, TrackerConfigError, TrackerUnsupported) as exc:
+        _audit_adapter_call(connection, "list-issue-types", False,
+                            exc.__class__.__name__)
+        raise
+    _audit_adapter_call(connection, "list-issue-types", True,
+                        f"{len(rows)} issue types")
+    return rows
 
 
 def build_issue_url(connection, external_id: str) -> str:
@@ -339,29 +207,42 @@ def _platform_name(execution) -> str:
 
 def issue_context(project, plan, build, execution, case, version=None,
                   *, summary="", description="") -> dict:
-    """Prefill data mandated by ISS-03: case title, steps, actual result,
-    build, platform and a back-link to the execution context."""
+    """Prefill data mandated by ITG-03/ISS-03.
+
+    The editable payload carries case identifier and version, steps, actual
+    result, build, platform and a back-link. The current per-project native
+    mapping is included for adapter payload construction but is never
+    rendered as secret material.
+    """
     from .models import TMTestCaseVersion
     if version is None:
         version = db.session.get(TMTestCaseVersion, execution.case_version_id)
     steps = _issue_step_lines(version)
     actual_result = _issue_actual_result(execution)
+    failed_step = _failed_step_detail(version, execution)
     back_link = url_for("tm.execute_view", project_id=project.id,
                         plan_id=plan.id, build=build.id,
-                        platform=execution.platform_id or "", _external=True)
+                        platform=execution.platform_id or "", case=case.id,
+                        _external=True)
     default_description = _issue_default_description(
         plan, build, execution, case, version, steps,
-        actual_result, back_link)
+        actual_result, failed_step, back_link)
     default_summary = (f"{case.identifier}: {version.title if version else case.identifier}"
                        f" — {execution.status.value}")
+    mapping = issue_mapping_for_project(project)
     context = {
         "project_code": project.code,
         "project_name": project.name,
         "case_identifier": case.identifier,
+        "case_version": version.version if version is not None else "",
         "case_title": version.title if version else "",
         "case_summary": version.summary if version else "",
         "steps_text": "\n".join(steps),
         "actual_result": actual_result,
+        "failed_step_position": failed_step.get("position", ""),
+        "failed_step_action": failed_step.get("action", ""),
+        "failed_step_expected": failed_step.get("expected", ""),
+        "failed_step_actual": failed_step.get("actual", ""),
         "notes": execution.notes,
         "status": execution.status.value,
         "executor": execution.executor,
@@ -375,6 +256,9 @@ def issue_context(project, plan, build, execution, case, version=None,
         "back_link": back_link,
         "summary": summary or default_summary[:512],
         "description": description or default_description,
+        "issue_mapping": mapping,
+        "tracker_project": mapping.tracker_project if mapping else "",
+        "issue_type": mapping.issue_type if mapping else "",
     }
     return context
 
@@ -397,17 +281,48 @@ def _issue_actual_result(execution) -> str:
     return "\n".join(actual_parts)
 
 
+def _failed_step_detail(version, execution) -> dict:
+    """Identify the first failed/blocked step and join it to the immutable
+    case-version step text so the issue contains expected and actual data."""
+    for result in execution.step_results:
+        status = getattr(result.status, "value", result.status)
+        if status not in ("failed", "blocked"):
+            continue
+        step = None
+        if version is not None and 0 <= result.position < len(version.steps):
+            step = version.steps[result.position]
+        return {
+            "position": result.position + 1,
+            "action": step.action if step is not None else "",
+            "expected": step.expected if step is not None else "",
+            "actual": result.actual or "",
+        }
+    return {}
+
+
 def _issue_default_description(plan, build, execution, case,
-                               version, steps, actual_result, back_link):
+                               version, steps, actual_result, failed_step,
+                               back_link):
+    failed_lines = []
+    if failed_step:
+        failed_lines = [
+            "",
+            "Failed step:",
+            f"{failed_step['position']}. {failed_step['action']}",
+            f"Expected: {failed_step['expected'] or '(none recorded)'}",
+            f"Actual: {failed_step['actual'] or '(none recorded)'}",
+        ]
     return "\n".join(part for part in [
         f"{execution.status.value.upper()} execution of {case.identifier}: "
-        f"{version.title if version else ''}",
+        f"{version.title if version else ''}"
+        + (f" (version {version.version})" if version is not None else ""),
         f"Plan: {plan.identifier} — {plan.name}",
         f"Build: {build.name}",
         f"Platform: {_platform_name(execution) or '(none)'}",
         "",
         "Steps:",
         "\n".join(steps) or "(no steps)",
+        *failed_lines,
         "",
         "Actual result:",
         actual_result or "(no actual-result notes)",
@@ -417,31 +332,116 @@ def _issue_default_description(plan, build, execution, case,
 
 
 def create_remote_issue(connection, context: dict) -> dict:
-    return adapter_for(connection).create(connection, context)
+    adapter = adapter_for(connection)
+    try:
+        result = adapter.create(connection, context)
+    except (TrackerSyncError, TrackerConfigError, TrackerUnsupported) as exc:
+        _audit_adapter_call(connection, "create-issue", False,
+                            exc.__class__.__name__)
+        raise
+    _audit_adapter_call(connection, "create-issue", True,
+                        result.get("external_id", ""))
+    return result
 
 
-def lookup_remote_issue(connection, external_id: str) -> dict:
-    return adapter_for(connection).lookup(connection, external_id)
+def lookup_remote_issue(connection, external_id: str, project=None) -> dict:
+    adapter = adapter_for(connection)
+    try:
+        result = adapter.lookup(connection, external_id, project=project)
+    except (TrackerSyncError, TrackerConfigError, TrackerUnsupported) as exc:
+        _audit_adapter_call(connection, "lookup-issue", False,
+                            exc.__class__.__name__)
+        raise
+    _audit_adapter_call(connection, "lookup-issue", True,
+                        result.get("external_id", external_id))
+    return result
 
 
-def _sync_failure(link: TMIssueLink, message: str) -> None:
+def issue_sync_cache_seconds() -> int:
+    """Configurable status-lookup cache period used by the scheduler."""
+    try:
+        value = int(tm_setting("issue.sync_cache_seconds", "300"))
+    except (TypeError, ValueError):
+        value = 300
+    return min(86400, max(30, value))
+
+
+def _sync_backoff_seconds(attempts: int, retry_after=None) -> int:
+    if retry_after:
+        return min(3600, max(30, int(retry_after)))
+    base = max(60, issue_sync_cache_seconds())
+    exponent = min(max(attempts, 1) - 1, 5)
+    return min(3600, base * (2 ** exponent))
+
+
+def _set_next_sync(link: TMIssueLink, now, seconds: int) -> None:
+    link.next_sync_at = now + timedelta(seconds=seconds)
+
+
+def _sync_failure(link: TMIssueLink, message: str, retry_after=None) -> None:
+    now = utcnow()
     link.sync_state = SYNC_FAILED
     link.sync_error = redact(message)[:512]
-    link.last_sync_at = utcnow()
+    link.last_sync_at = now
+    _set_next_sync(link, now, _sync_backoff_seconds(
+        link.sync_attempts, retry_after))
     db.session.commit()
-    emit("tm.issue_tracker",
+    emit(ISSUE_TRACKER_LOG_COMPONENT,
          f"Issue sync failed for {link.external_id}: {link.sync_error}",
          severity="warning", category="system", project_id=link.project_id,
          execution_id=link.execution_id)
 
 
-def sync_issue_link(link: TMIssueLink) -> bool:
+def _link_only_sync(link: TMIssueLink, adapter, connection) -> bool:
+    try:
+        project = db.session.get(TMProject, link.project_id)
+        link.url = adapter.issue_url(connection, link.external_id,
+                                     project=project)
+    except ValueError as exc:
+        link.sync_attempts += 1
+        _sync_failure(link, str(exc))
+        return False
+    link.sync_state = SYNC_NOT_REQUIRED
+    link.sync_error = ""
+    link.last_sync_at = utcnow()
+    link.next_sync_at = None
+    db.session.commit()
+    return True
+
+
+def _lookup_cache_fresh(link: TMIssueLink) -> bool:
+    if link.sync_state != SYNC_SYNCED or link.last_sync_at is None:
+        return False
+    age = (utcnow() - _aware(link.last_sync_at)).total_seconds()
+    return age < issue_sync_cache_seconds()
+
+
+def _apply_lookup_result(link: TMIssueLink, adapter, connection,
+                         data: dict) -> None:
+    project = db.session.get(TMProject, link.project_id)
+    link.external_id = data.get("external_id") or link.external_id
+    link.summary = data.get("summary", "")[:512]
+    link.status = data.get("status", "")[:128]
+    link.resolved = bool(data.get("resolved"))
+    try:
+        fallback_url = adapter.issue_url(connection, link.external_id,
+                                         project=project)
+    except ValueError:
+        fallback_url = ""
+    link.url = (data.get("url") or fallback_url)[:1024]
+    now = utcnow()
+    link.sync_state = SYNC_SYNCED
+    link.sync_error = ""
+    link.last_sync_at = now
+    _set_next_sync(link, now, issue_sync_cache_seconds())
+
+
+def sync_issue_link(link: TMIssueLink, *, force=True) -> bool:
     """Best-effort display-metadata sync for one stored link.
 
-    Returns True on success/adapter-not-needed. Failures are persisted and
-    logged instead of raised into the execution workflow (ISS-06). Every
-    retry increments the attempt counter; failure rows are visible in the
-    operational log with project/execution correlation but no credentials.
+    Failures are persisted and logged instead of raised into the execution
+    workflow (ISS-06). ``force`` is the manual-retry behavior; the scheduler
+    passes ``False`` so the configurable lookup cache is respected.
     """
     connection = link.connection or db.session.get(
         TMIssueTrackerConnection, link.connection_id)
@@ -449,45 +449,74 @@ def sync_issue_link(link: TMIssueLink) -> bool:
         _sync_failure(link, "the assigned tracker connection is inactive or missing")
         return False
     adapter = adapter_for(connection)
-    if connection.tracker_type == TRACKER_LINK_ONLY \
-            or not connection.lookup_url_template:
-        try:
-            link.url = adapter.issue_url(connection, link.external_id)
-        except ValueError as exc:
-            link.sync_attempts += 1
-            _sync_failure(link, str(exc))
-            return False
-        link.sync_state = SYNC_NOT_REQUIRED
-        link.sync_error = ""
-        link.last_sync_at = utcnow()
-        db.session.commit()
+    capabilities = adapter.capability_map(connection)
+    if not capabilities.get("issue_lookup"):
+        return _link_only_sync(link, adapter, connection)
+    if not force and _lookup_cache_fresh(link):
+        cache_until = _aware(link.last_sync_at) + timedelta(
+            seconds=issue_sync_cache_seconds())
+        if _aware(link.next_sync_at) != cache_until:
+            link.next_sync_at = cache_until
+            db.session.commit()
         return True
 
+    project = db.session.get(TMProject, link.project_id)
     link.sync_attempts += 1
     try:
-        data = adapter.lookup(connection, link.external_id)
+        data = adapter.lookup(connection, link.external_id, project=project)
+    except TrackerRateLimitError as exc:
+        _audit_adapter_call(connection, "status-sync", False,
+                            exc.__class__.__name__, operational=False)
+        _sync_failure(link, str(exc), exc.retry_after)
+        return False
     except (TrackerSyncError, TrackerConfigError, TrackerUnsupported) as exc:
+        _audit_adapter_call(connection, "status-sync", False,
+                            exc.__class__.__name__, operational=False)
         _sync_failure(link, str(exc))
         return False
-    link.external_id = data.get("external_id") or link.external_id
-    link.summary = data.get("summary", "")[:512]
-    link.status = data.get("status", "")[:128]
-    try:
-        fallback_url = adapter.issue_url(connection, link.external_id)
-    except ValueError:
-        fallback_url = ""
-    link.url = data.get("url") or fallback_url
-    link.sync_state = SYNC_SYNCED
-    link.sync_error = ""
-    link.last_sync_at = utcnow()
+    _apply_lookup_result(link, adapter, connection, data)
     db.session.commit()
-    if link.sync_attempts > 1:
-        emit("tm.issue_tracker",
-             f"Issue sync retry succeeded for {link.external_id} "
-             f"after {link.sync_attempts} attempts",
-             severity="info", category="system", project_id=link.project_id,
-             execution_id=link.execution_id)
+    _audit_adapter_call(connection, "status-sync", True, link.external_id,
+                        operational=False)
+    message = (f"Issue sync retry succeeded for {link.external_id} "
+               f"after {link.sync_attempts} attempts"
+               if link.sync_attempts > 1 else
+               f"Issue sync succeeded for {link.external_id}")
+    emit(ISSUE_TRACKER_LOG_COMPONENT, message, severity="info", category="system",
+         project_id=link.project_id, execution_id=link.execution_id)
     return True
+
+
+def _sync_candidate(link: TMIssueLink, now) -> bool:
+    if link.sync_state == SYNC_NOT_REQUIRED:
+        return False
+    if link.next_sync_at is None:
+        return True
+    return _aware(link.next_sync_at) <= now
+
+
+def process_issue_sync(limit=20) -> int:
+    """ITG-05 bounded scheduler sweep for due issue status lookups."""
+    now = utcnow()
+    processed = 0
+    base = TMIssueLink.query.filter(
+        TMIssueLink.sync_state != SYNC_NOT_REQUIRED)
+    unscheduled = base.filter(TMIssueLink.next_sync_at.is_(None)
+                              ).limit(limit).all()
+    due = base.filter(TMIssueLink.next_sync_at <= now).order_by(
+        TMIssueLink.next_sync_at.asc()).limit(limit).all()
+    rows = list({row.id: row for row in unscheduled + due}.values())
+    for link in rows:
+        if processed >= limit:
+            break
+        connection = link.connection or db.session.get(
+            TMIssueTrackerConnection, link.connection_id)
+        if connection is None or not connection.active or \
+                not _sync_candidate(link, now):
+            continue
+        sync_issue_link(link, force=False)
+        processed += 1
+    return processed
 
 
 def issue_execution_plan_visible(user, project, execution):
@@ -526,7 +555,6 @@ def issue_execution_plan_visible(user, project, execution):
 def issue_link_visible(user, link) -> bool:
     """Visibility predicate for one execution-provenanced issue link."""
     from .exec_models import TMExecution
-    from .models import TMProject
     execution = link.execution or db.session.get(
         TMExecution, link.execution_id)
     project = db.session.get(TMProject, link.project_id)

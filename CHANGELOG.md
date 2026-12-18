@@ -108,8 +108,15 @@
   provenance, and automation coverage (REP-12) plus release readiness
   (REP-13) reporting.
 - **Issue tracker integration:** administrator-managed reusable tracker
-  connections, issue linking/creation from failed executions,
-  outage-tolerant synchronization and linked-issue reports.
+  connections for link-only/generic REST trackers and native Jira Cloud/Data
+  Center, GitHub Issues, GitLab Issues, Redmine, MantisBT, Bugzilla and
+  YouTrack adapters. Adapter capabilities are disclosed and unsupported
+  operations degrade to link-only behavior. Projects can map tracker project,
+  issue type and custom fields with a pre-save test call; issue creation from
+  failed/blocked executions pre-fills execution evidence, status
+  synchronization uses the worker scheduler with caching, backoff and
+  rate-limit handling, and outbound calls use credential-store references,
+  TLS verification, timeouts and private-target refusal by default.
 - **UI overhaul:** wide two-pane specification and requirements trees
   (verified against 5,000-case projects), unified project navigation with
   tab bars and sidebar project group, project dashboards, keyboard-operable
