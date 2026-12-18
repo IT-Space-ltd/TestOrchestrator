@@ -73,6 +73,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T62 | UI: sidebar module label unreadable blue-on-dark + show selected project under the module section | pending | 0 |  |
 | T63 | UI: About tab in Settings after Licence — current version + Arktos Cryosphere product story | pending | 0 |  |
 | T64 | UI: sidebar navigation disappears in Settings — Home/Projects vanish until module re-clicked | pending | 0 |  |
+| T66 | UI: project settings page — misaligned area tiles + narrow width, match Firn wide layout | pending | 0 |  |
 
 ## Task details
 
@@ -788,6 +789,17 @@ behavior for narrow widths (horizontal scroll or compact labels — pick
 one and apply uniformly). The 2.8.2 fix for the Orchestrator project tab
 bar (padding tightened so all tabs fit one row) is the reference pattern.
 
+ADDITIONAL user decision (review session): the project tab bar must be
+renamed and reorganized into exactly this order and naming:
+1. Overview
+2. Requirements
+3. Test Plans (currently labeled "Plans")
+4. Test Cases (currently labeled "Specification")
+Update every reference: navigation labels, page headings/breadcrumbs,
+and any user-facing text that still says "Specification" where the tab
+concept is meant (internal route/module names may stay as-is; this is
+a user-facing labeling change). Regression-test the order and labels.
+
 ### T53 — UI: Arktos Drumlin home dashboard
 
 The Drumlin module home should offer a dashboard comparable to the Firn
@@ -1054,3 +1066,29 @@ but existing entries must never disappear. Verify in both workspaces
 settings pages, system settings. Regression-test that the sidebar on
 settings pages contains the same primary navigation entries as the
 module home page.
+
+
+### T66 — UI: project settings page alignment and width
+
+User-reported with screenshot: the project settings page is misaligned.
+The "Areas and integrations" tile row renders with inconsistent tile
+widths and heights — labels wrap arbitrarily ("Arktos Firn links" over
+three lines, "Issue tracker mapping" over two, others on one), tiles
+stretch to different sizes, and the grid looks accidental rather than
+designed. The "Administration" row below (Edit project, Put on hold,
+Close (read-only), Archive) is more regular but part of the same page.
+
+Additionally the user requires: the width of these menus/pages is still
+not good — make it wider, like the Firn workspace pages. The page must
+use the wide content layout proportional to full-HD rather than the
+narrow column.
+
+Redesign requirements: consistent tile sizing within each section row
+(uniform heights, labels that fit without arbitrary wrapping — shorten
+or restructure labels if needed), aligned grid with deliberate column
+count at full-HD width, sections visually grouped with clear headers,
+all using the design-system card/tile vocabulary rather than ad-hoc
+button clusters. Check both themes. Regression-test the page renders
+all area links and administration actions with the new layout, and that
+permission gating still hides administration actions from roles that
+may not use them.
