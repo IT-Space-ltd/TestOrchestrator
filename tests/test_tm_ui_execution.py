@@ -7,7 +7,8 @@ import pytest
 
 from testorchestrator import modules
 from testorchestrator.extensions import db
-from testorchestrator.tm.models import TMBuild, TMPlan, TMProject, TMTestCase
+from testorchestrator.tm.models import (TMBuild, TMInventoryItem, TMPlan,
+                                        TMPlatform, TMProject, TMTestCase)
 from tests.conftest import login
 
 
@@ -262,6 +263,84 @@ def test_run_panel_step_layout_is_two_column_with_aligned_controls(client, scena
                          css, re.DOTALL)
     assert controls, "execution step controls rule missing"
     assert "grid-column: 1 / -1" in controls.group("body")
+    assert "@media(max-width: 44rem)" in css
+
+
+def test_execution_filters_are_grouped_in_aligned_grid_with_separate_outputs(client, app, scenario):
+    with app.app_context():
+        plan = db.session.get(TMPlan, scenario["plan"])
+        platform = TMPlatform(project_id=scenario["project"], name="Chrome")
+        item = TMInventoryItem(project_id=scenario["project"], name="Lab rig",
+                               created_by="admin")
+        db.session.add_all([platform, item])
+        db.session.flush()
+        plan.platforms.append(platform)
+        db.session.commit()
+
+    page = client.get(
+        f"/tm/projects/{scenario['project']}/plans/{scenario['plan']}/execute"
+        f"?build={scenario['build']}")
+    assert page.status_code == 200
+    text = page.get_data(as_text=True)
+
+    assert 'id="execution-filters"' in text
+    assert 'class="execution-filter-form"' in text
+    group_expectations = (
+        ("context", "Run context", (
+            'name="build"', 'name="platform"', 'name="inventory_item"')),
+        ("search", "Text search", ('name="q"', 'name="identifier"')),
+        ("case", "Case filters", (
+            'name="suite"', 'name="keyword"', 'name="importance"',
+            'name="priority"', 'name="assignee"')),
+        ("results", "Result filters", (
+            'name="status"', 'name="latest_result"', 'name="show_latest"')),
+    )
+    position = text.index('id="execution-filters"')
+    for name, legend, controls in group_expectations:
+        marker = f"execution-filter-group-{name}"
+        assert text.index(marker) > position
+        position = text.index(marker)
+        group_start = text.rfind("<fieldset", 0, position)
+        group_end = text.index("</fieldset>", group_start)
+        group = text[group_start:group_end]
+        assert f"<legend>{legend}</legend>" in group
+        for control in controls:
+            assert control in group, f"{control} missing from {legend}"
+
+    filter_form_end = text.index("</form>", text.index('id="execution-filters"'))
+    actions_start = text.index('class="execution-filter-actions"')
+    assert actions_start > filter_form_end
+    assert 'type="submit" form="execution-filters"' in text
+    outputs_start = text.index('class="execution-output-actions"')
+    assert outputs_start > actions_start
+    assert "Printable HTML" in text[outputs_start:]
+    assert "Export CSV" in text[outputs_start:]
+
+    css = Path("testorchestrator/static/css/app.css").read_text(
+        encoding="utf-8")
+    groups = re.search(r"\.execution-filter-groups\s*\{(?P<body>.*?)\}",
+                       css, re.DOTALL)
+    assert groups, "execution filter grid rule missing"
+    assert "display: grid" in groups.group("body")
+    assert "repeat(12" in groups.group("body")
+    for selector, span in (
+            ("execution-filter-group-context", "span 6"),
+            ("execution-filter-group-search", "span 6"),
+            ("execution-filter-group-case", "span 7"),
+            ("execution-filter-group-results", "span 5")):
+        rule = re.search(rf"\.{selector}\s*\{{(?P<body>.*?)\}}", css,
+                         re.DOTALL)
+        assert rule, f"{selector} grid placement missing"
+        assert f"grid-column: {span}" in rule.group("body")
+    actions = re.search(r"\.execution-filter-actions\s*\{(?P<body>.*?)\}",
+                        css, re.DOTALL)
+    outputs = re.search(r"\.execution-output-actions\s*\{(?P<body>.*?)\}",
+                        css, re.DOTALL)
+    assert actions, "execution filter actions rule missing"
+    assert "border-top" in actions.group("body")
+    assert outputs, "execution output actions rule missing"
+    assert "border-left" in outputs.group("body")
+    assert "@media(max-width: 70rem)" in css
     assert "@media(max-width: 44rem)" in css
 
 

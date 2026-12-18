@@ -19,76 +19,105 @@
 {% if not builds %}
 <p class="muted">Create a build first — results are always recorded against a build.</p>
 {% else %}
-<form method="get" class="filter-bar no-print">
-  <div class="field"><label for="build">Build</label>
-    <select id="build" name="build" data-submit-on-change>
-      {% for b in builds %}<option value="{{ b.id }}"{% if build and b.id == build.id %} selected{% endif %}>{{ b.name }}{% if b.state.value == 'closed' %} (closed){% endif %}</option>{% endfor %}
-    </select></div>
-  {% if platforms %}
-  <div class="field"><label for="platform">Platform</label>
-    <select id="platform" name="platform" data-submit-on-change>
-      {% for p in platforms %}<option value="{{ p.id }}"{% if platform_id == p.id %} selected{% endif %}>{{ p.name }}</option>{% endfor %}
-    </select></div>
-  {% endif %}
-  <div class="field"><label for="q">Text</label><input type="search" id="q" name="q" value="{{ args.get('q', '') }}"></div>
-  <div class="field"><label for="identifier">Identifier</label><input type="search" id="identifier" name="identifier" value="{{ args.get('identifier', '') }}" placeholder="TC-0001"></div>
-  <div class="field"><label for="status">Current result</label>
-    <select id="status" name="status"><option value="">any</option>
-      <option value="not run"{% if args.get('status') == 'not run' %} selected{% endif %}>not run</option>
-      {% for st in statuses %}<option value="{{ st }}"{% if args.get('status') == st %} selected{% endif %}>{{ st }}</option>{% endfor %}
-    </select></div>
-  <div class="field"><label for="latest_result">Latest result</label>
-    <select id="latest_result" name="latest_result"><option value="">any</option>
-      <option value="not run"{% if args.get('latest_result') == 'not run' %} selected{% endif %}>not run</option>
-      {% for st in statuses %}<option value="{{ st }}"{% if args.get('latest_result') == st %} selected{% endif %}>{{ st }}</option>{% endfor %}
-    </select></div>
-  {% if project.opt_assignments %}
-  <div class="field"><label for="assignee">Assignee</label>
-    <select id="assignee" name="assignee"><option value="">any</option>
-      <option value="unassigned"{% if args.get('assignee') == 'unassigned' %} selected{% endif %}>unassigned</option>
-      {% for u in assignable %}<option value="{{ u.id }}"{% if args.get('assignee') == u.id|string %} selected{% endif %}>{{ u.username }}</option>{% endfor %}
-    </select></div>
-  {% endif %}
-  <div class="field"><label for="keyword">Keyword</label>
-    <select id="keyword" name="keyword"><option value="">any</option>
-      {% for kw in keyword_options %}<option value="{{ kw.id }}"{% if args.get('keyword') == kw.id %} selected{% endif %}>{{ kw.name }}</option>{% endfor %}
-    </select></div>
-  {% if project.opt_prioritization %}
-  <div class="field"><label for="priority">Priority</label>
-    <select id="priority" name="priority"><option value="">any</option>
-      {% for cls in ['high', 'medium', 'low'] %}<option value="{{ cls }}"{% if args.get('priority') == cls %} selected{% endif %}>{{ cls }}</option>{% endfor %}
-    </select></div>
-  {% endif %}
-  <div class="field"><label for="importance">Importance</label>
-    <select id="importance" name="importance"><option value="">any</option>
-      {% for cls in ['high', 'medium', 'low'] %}<option value="{{ cls }}"{% if args.get('importance') == cls %} selected{% endif %}>{{ cls }}</option>{% endfor %}
-    </select></div>
-  <div class="field"><label for="suite">Suite</label>
-    <select id="suite" name="suite"><option value="">any</option>
-      <option value="none"{% if args.get('suite') == 'none' %} selected{% endif %}>no suite</option>
-      {% for suite in suite_options %}<option value="{{ suite.id }}"{% if args.get('suite') == suite.id %} selected{% endif %}>{{ suite_paths.get(suite.id, suite.name) }}</option>{% endfor %}
-    </select></div>
-  {% if inventory_filter_items %}
-  <div class="field"><label for="inventory_item">Inventory item</label>
-    <select id="inventory_item" name="inventory_item"><option value="">any</option>
-      <option value="none"{% if args.get('inventory_item') == 'none' %} selected{% endif %}>no item</option>
-      {% for item in inventory_filter_items %}<option value="{{ item.id }}"{% if args.get('inventory_item') == item.id %} selected{% endif %}>{{ item.name }}</option>{% endfor %}
-    </select></div>
-  {% endif %}
-  <div class="field checkbox-field"><label for="show_latest"><input type="checkbox" id="show_latest" name="show_latest" value="1"{% if args.get('show_latest') == '1' %} checked{% endif %}> show latest result from earlier builds</label></div>
-  <div class="form-actions"><button type="submit" class="button secondary">Filter</button></div>
+<div class="execution-filter-shell no-print">
+<form method="get" id="execution-filters" class="execution-filter-form" aria-label="Execution filters">
+  <div class="execution-filter-groups">
+    <fieldset class="execution-filter-group execution-filter-group-context">
+      <legend>Run context</legend>
+      <div class="execution-filter-fields">
+        <div class="field"><label for="build">Build</label>
+          <select id="build" name="build" data-submit-on-change>
+            {% for b in builds %}<option value="{{ b.id }}"{% if build and b.id == build.id %} selected{% endif %}>{{ b.name }}{% if b.state.value == 'closed' %} (closed){% endif %}</option>{% endfor %}
+          </select></div>
+        {% if platforms %}
+        <div class="field"><label for="platform">Platform</label>
+          <select id="platform" name="platform" data-submit-on-change>
+            {% for p in platforms %}<option value="{{ p.id }}"{% if platform_id == p.id %} selected{% endif %}>{{ p.name }}</option>{% endfor %}
+          </select></div>
+        {% endif %}
+        {% if inventory_filter_items %}
+        <div class="field"><label for="inventory_item">Inventory item</label>
+          <select id="inventory_item" name="inventory_item"><option value="">any</option>
+            <option value="none"{% if args.get('inventory_item') == 'none' %} selected{% endif %}>no item</option>
+            {% for item in inventory_filter_items %}<option value="{{ item.id }}"{% if args.get('inventory_item') == item.id %} selected{% endif %}>{{ item.name }}</option>{% endfor %}
+          </select></div>
+        {% endif %}
+      </div>
+    </fieldset>
+    <fieldset class="execution-filter-group execution-filter-group-search">
+      <legend>Text search</legend>
+      <div class="execution-filter-fields">
+        <div class="field"><label for="q">Text</label><input type="search" id="q" name="q" value="{{ args.get('q', '') }}"></div>
+        <div class="field"><label for="identifier">Identifier</label><input type="search" id="identifier" name="identifier" value="{{ args.get('identifier', '') }}" placeholder="TC-0001"></div>
+      </div>
+    </fieldset>
+    <fieldset class="execution-filter-group execution-filter-group-case">
+      <legend>Case filters</legend>
+      <div class="execution-filter-fields">
+        <div class="field"><label for="suite">Suite</label>
+          <select id="suite" name="suite"><option value="">any</option>
+            <option value="none"{% if args.get('suite') == 'none' %} selected{% endif %}>no suite</option>
+            {% for suite in suite_options %}<option value="{{ suite.id }}"{% if args.get('suite') == suite.id %} selected{% endif %}>{{ suite_paths.get(suite.id, suite.name) }}</option>{% endfor %}
+          </select></div>
+        <div class="field"><label for="keyword">Keyword</label>
+          <select id="keyword" name="keyword"><option value="">any</option>
+            {% for kw in keyword_options %}<option value="{{ kw.id }}"{% if args.get('keyword') == kw.id %} selected{% endif %}>{{ kw.name }}</option>{% endfor %}
+          </select></div>
+        <div class="field"><label for="importance">Importance</label>
+          <select id="importance" name="importance"><option value="">any</option>
+            {% for cls in ['high', 'medium', 'low'] %}<option value="{{ cls }}"{% if args.get('importance') == cls %} selected{% endif %}>{{ cls }}</option>{% endfor %}
+          </select></div>
+        {% if project.opt_prioritization %}
+        <div class="field"><label for="priority">Priority</label>
+          <select id="priority" name="priority"><option value="">any</option>
+            {% for cls in ['high', 'medium', 'low'] %}<option value="{{ cls }}"{% if args.get('priority') == cls %} selected{% endif %}>{{ cls }}</option>{% endfor %}
+          </select></div>
+        {% endif %}
+        {% if project.opt_assignments %}
+        <div class="field"><label for="assignee">Assignee</label>
+          <select id="assignee" name="assignee"><option value="">any</option>
+            <option value="unassigned"{% if args.get('assignee') == 'unassigned' %} selected{% endif %}>unassigned</option>
+            {% for u in assignable %}<option value="{{ u.id }}"{% if args.get('assignee') == u.id|string %} selected{% endif %}>{{ u.username }}</option>{% endfor %}
+          </select></div>
+        {% endif %}
+      </div>
+    </fieldset>
+    <fieldset class="execution-filter-group execution-filter-group-results">
+      <legend>Result filters</legend>
+      <div class="execution-filter-fields">
+        <div class="field"><label for="status">Current result</label>
+          <select id="status" name="status"><option value="">any</option>
+            <option value="not run"{% if args.get('status') == 'not run' %} selected{% endif %}>not run</option>
+            {% for st in statuses %}<option value="{{ st }}"{% if args.get('status') == st %} selected{% endif %}>{{ st }}</option>{% endfor %}
+          </select></div>
+        <div class="field"><label for="latest_result">Latest result</label>
+          <select id="latest_result" name="latest_result"><option value="">any</option>
+            <option value="not run"{% if args.get('latest_result') == 'not run' %} selected{% endif %}>not run</option>
+            {% for st in statuses %}<option value="{{ st }}"{% if args.get('latest_result') == st %} selected{% endif %}>{{ st }}</option>{% endfor %}
+          </select></div>
+        <div class="field checkbox-field execution-filter-checkbox"><label for="show_latest"><input type="checkbox" id="show_latest" name="show_latest" value="1"{% if args.get('show_latest') == '1' %} checked{% endif %}> show latest result from earlier builds</label></div>
+      </div>
+    </fieldset>
+  </div>
 </form>
-<div class="btn-row no-print execution-export-actions">
-  <form method="get" action="{{ url_for('tm.execute_view', project_id=project.id, plan_id=plan.id) }}" class="inline">
-    {% for key, value in filter_args.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
-    <input type="hidden" name="print" value="1">
-    <button type="submit" class="button secondary sm">Printable HTML</button>
-  </form>
-  <form method="get" action="{{ url_for('tm.execute_view', project_id=project.id, plan_id=plan.id) }}" class="inline">
-    {% for key, value in filter_args.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
-    <input type="hidden" name="format" value="csv">
-    <button type="submit" class="button secondary sm">Export CSV</button>
-  </form>
+<div class="execution-filter-actions">
+  <div class="execution-filter-primary-actions">
+    <button type="submit" form="execution-filters" class="button secondary">Filter</button>
+  </div>
+  <div class="execution-output-actions" role="group" aria-label="Execution output actions">
+    <span class="execution-output-label">Output</span>
+    <form method="get" action="{{ url_for('tm.execute_view', project_id=project.id, plan_id=plan.id) }}" class="execution-output-form">
+      {% for key, value in filter_args.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+      <input type="hidden" name="print" value="1">
+      <button type="submit" class="button secondary sm">Printable HTML</button>
+    </form>
+    <form method="get" action="{{ url_for('tm.execute_view', project_id=project.id, plan_id=plan.id) }}" class="execution-output-form">
+      {% for key, value in filter_args.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+      <input type="hidden" name="format" value="csv">
+      <button type="submit" class="button secondary sm">Export CSV</button>
+    </form>
+  </div>
+</div>
 </div>
 
 {% if build %}
