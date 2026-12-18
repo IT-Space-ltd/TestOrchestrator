@@ -74,6 +74,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T63 | UI: About tab in Settings after Licence — current version + Arktos Cryosphere product story | pending | 0 |  |
 | T64 | UI: sidebar navigation disappears in Settings — Home/Projects vanish until module re-clicked | pending | 0 |  |
 | T65 | UI: project settings page — misaligned area tiles + narrow width, match Firn wide layout | pending | 0 |  |
+| T66 | UI: specification tree drag-and-drop — cases between suites, suites re-parenting, create-suite button placement | pending | 0 |  |
 
 ## Task details
 
@@ -1109,3 +1110,39 @@ button clusters. Check both themes. Regression-test the page renders
 all area links and administration actions with the new layout, and that
 permission gating still hides administration actions from roles that
 may not use them.
+
+
+### T66 — UI: specification tree drag-and-drop + create suite placement
+
+User-reported interaction gaps in the Test cases tree (screenshot
+evidence): currently reorganizing the tree requires no direct
+manipulation at all. Requirements:
+
+1. Test cases must be draggable from one suite into another suite
+   (including the tree root if that is meaningful in the model) with
+   clear drop-target visual feedback. Multi-select drag if cases can be
+   selected via the existing checkboxes — at minimum single-case drag.
+2. Test suites must be draggable under another suite or back to the
+   tree root, re-parenting the whole subtree. Cycle prevention: a suite
+   can never be dropped into itself or its own descendants — validate
+   server-side, never trust the client.
+3. The "Create suite" action must be repositioned: user decision is
+   that it belongs under the filter field and filter help text in the
+   tree panel, not wherever it currently sits.
+
+Implementation guidance: server-rendered UI, so implement drag-and-drop
+with a small vanilla-JS module (no new framework) using HTML5 drag
+events or pointer events; a single backend endpoint (or two) performs
+the move with permission checks (case editing requires the same role
+rules as existing case operations), cycle validation for suites, audit
+records for every move, and correct behavior for cases in any workflow
+state — investigate whether moving a case between suites interacts with
+versioning/locking semantics from T28 (suite membership is case-level,
+not version-level, but verify and document). The tree must refresh or
+update in place after a drop; failures surface a visible error, never
+a silent no-op. Keyboard accessibility: provide a non-drag alternative
+(move-to dialog or cut/paste style action) so the operation is possible
+without a mouse. Regression-test: backend move endpoints (success,
+permission denial, cycle rejection, root move), and template-level
+presence of the drag affordances and the repositioned create-suite
+control.
