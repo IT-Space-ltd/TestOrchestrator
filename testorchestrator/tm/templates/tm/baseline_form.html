@@ -12,7 +12,7 @@
     <div class="field">
       <label for="baseline-kind">Baseline type</label>
       <select id="baseline-kind" name="kind" required>
-        <option value="{{ specification_kind }}">Specification baseline — full project specification</option>
+        <option value="{{ specification_kind }}">Test case baseline — all project test cases</option>
         <option value="{{ plan_kind }}">Plan baseline — one test plan</option>
       </select>
     </div>
@@ -22,7 +22,7 @@
         <option value="">— select for plan baselines —</option>
         {% for plan in plans %}<option value="{{ plan.id }}">{{ plan.identifier }} — {{ plan.name }}</option>{% endfor %}
       </select>
-      <span class="muted">Ignored for specification baselines.</span>
+      <span class="muted">Ignored for test case baselines.</span>
     </div>
     <div class="field">
       <label for="baseline-name">Name</label>

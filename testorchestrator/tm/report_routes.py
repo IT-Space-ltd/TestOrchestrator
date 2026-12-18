@@ -792,7 +792,7 @@ def _charts_list(overall, overall_rows, keyword_rows, tester_rows,
          "metric_rows": tester_rows,
          "headers": metric_headers, "table_rows": _chart_metric_table(tester_rows)},
         {"key": "status_by_top_suite", "title": "Status by top-level suite",
-         "description": "Latest effective execution units grouped by the top-level specification suite.",
+         "description": "Latest effective execution units grouped by the top-level test case suite.",
          "figure": status_stacked_bar_figure(
              top_rows, "Status by top-level suite", TOP_LEVEL_SUITE_LABEL),
          "metric_rows": top_rows,

@@ -5,7 +5,10 @@
       <div class="project-header-kicker">Arktos Drumlin project</div>
       <h1>{{ nav_project.name }} <span class="muted mono">{{ nav_project.code }}</span></h1>
     </div>
-    <span class="badge{% if nav_project.status.value == 'active' %} success{% elif nav_project.status.value in ('closed', 'archived') %} danger{% endif %}">{{ nav_project.status.label }}</span>
+    <div class="project-header-actions">
+      <a class="button secondary sm" href="{{ tm_project_nav.settings_url }}"{% if tm_project_nav.settings_active %} aria-current="page"{% endif %}>Project settings</a>
+      <span class="badge{% if nav_project.status.value == 'active' %} success{% elif nav_project.status.value in ('closed', 'archived') %} danger{% endif %}">{{ nav_project.status.label }}</span>
+    </div>
   </div>
   <nav class="tab-bar project-tabs" aria-label="Project areas">
     {% for tab in tm_project_nav.tabs %}

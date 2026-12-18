@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}Generate specification document · {{ project.name }}{% endblock %}
+{% block title %}Generate test case document · {{ project.name }}{% endblock %}
 {% block content %}
-<h1>Generate specification document</h1>
+<h1>Generate test case document</h1>
 <p class="muted">Choose either the whole project or one or more suites. Selected suites include their descendant suites and cases. Large documents are queued as background jobs and appear in generated documents.</p>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}

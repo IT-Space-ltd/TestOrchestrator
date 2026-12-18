@@ -119,12 +119,18 @@
   synchronization uses the worker scheduler with caching, backoff and
   rate-limit handling, and outbound calls use credential-store references,
   TLS verification, timeouts and private-target refusal by default.
-- **UI overhaul:** wide two-pane specification and requirements trees
+- **UI overhaul:** wide two-pane test-case and requirements trees
   (verified against 5,000-case projects), unified project navigation with
-  tab bars and sidebar project group, project dashboards, keyboard-operable
+  compact single-row project tab bars (horizontal scrolling on narrow
+  widths) reduced to Overview, Requirements, Test Plans and Test Cases;
+  Keywords, Platforms, Inventory and Members live in project settings
+  without breaking their deep links. User-facing wording consistently
+  labels former specification artifacts as test cases while preserving
+  existing URLs and API identifiers. Wide project-area list and report
+  pages plus a sidebar project group, project dashboards, keyboard-operable
   execution with logically grouped and aligned filter controls plus
   visually separated print/export actions, keyboard-accessible Actions
-  dropdowns consolidating secondary specification and plan operations,
+  dropdowns consolidating secondary test-case and plan operations,
   sectioned two-column create/edit test-plan forms with full-width Markdown
   descriptions and grouped platform/options controls, a responsive
   side-by-side action/expected-result step layout, semantic

@@ -13,7 +13,7 @@
   <tr>
     <td>{{ run.created_at | localtime }}</td>
     <td><span class="badge">{{ run.status }}</span>{% if run.cancel_requested %}<br><span class="muted">cancel requested</span>{% endif %}</td>
-    <td>{{ run.content_mode }}</td>
+    <td>{{ copy_kind_labels.get(run.content_mode, run.content_mode) }}</td>
     <td class="muted">{{ project_names.get(run.source_project_id, run.source_project_id) }} → {{ project_names.get(run.target_project_id, run.target_project_id) }}</td>
     {% set live = live_progress.get(run.id) %}
     {% set done = live.done if live else run.progress_done %}

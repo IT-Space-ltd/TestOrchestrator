@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Baselines · {{ project.name }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <h1>Baselines — {{ project.name }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
@@ -16,8 +17,8 @@
     {% set baseline = baselines_by_id[row.id] %}
     <tr>
       <td><a href="{{ url_for('tm.baseline_detail', project_id=project.id, baseline_id=row.id) }}">{{ row.name }}</a>{% if row.automatic %} <span class="badge">automatic</span>{% endif %}</td>
-      <td>{{ row.kind }}</td>
-      <td>{% if baseline.plan %}<span class="mono">{{ baseline.plan.identifier }}</span>{% else %}project specification{% endif %}</td>
+      <td>{{ row.kind_label }}</td>
+      <td>{% if baseline.plan %}<span class="mono">{{ baseline.plan.identifier }}</span>{% else %}project test cases{% endif %}</td>
       <td>{{ baseline.created_at|localtime }}<br><span class="muted">{{ row.creator }}</span></td>
       <td>{{ row.version_count }}</td>
       <td><code>{{ row.checksum_sha256[:16] }}</code></td>

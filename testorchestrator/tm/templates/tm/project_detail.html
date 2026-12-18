@@ -10,7 +10,9 @@
 <div class="page-head">
   <h1>Overview</h1>
   <div class="form-actions">
+    <a class="button secondary sm" href="{{ url_for('tm.project_executions', project_id=project.id) }}">Open executions</a>
     <a class="button secondary sm" href="{{ url_for('tm.project_reports', project_id=project.id) }}">Open reports</a>
+    <a class="button secondary sm" href="{{ url_for('tm.baselines', project_id=project.id) }}">Baselines</a>
     <a class="button secondary sm" href="{{ url_for('tm.generated_documents', project_id=project.id) }}">Generated documents</a>
   </div>
 </div>

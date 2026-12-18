@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-head">
   <h1>Copy from another project</h1>
-  <p class="muted">Choose a readable source project. The wizard then opens that project's {{ 'specification' if kind == 'specification' else ('test plan list' if kind == 'plans' else 'requirement tree') }} with {{ project.name }} preselected as the target.</p>
+  <p class="muted">Choose a readable source project. The wizard then opens that project's {{ 'test case tree' if kind == 'specification' else ('test plan list' if kind == 'plans' else 'requirement tree') }} with {{ project.name }} preselected as the target.</p>
 </div>
 <section class="card">
   {% if sources %}

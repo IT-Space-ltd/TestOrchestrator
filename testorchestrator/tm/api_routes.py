@@ -3887,7 +3887,8 @@ def _validate_api_copy_access(target, kind, options) -> None:
     if kind == "requirements" and options.get("copy_covering_cases") and \
             not can(current_api_user(), target, SPEC_EDIT_PERMISSION):
         raise APIError(403, "permission",
-                       "copying covering cases requires specification edit rights in the target")
+                       "copying covering cases requires test case edit "
+                       "rights in the target")
 
 
 def _can_view_api_copy_run(user, run):

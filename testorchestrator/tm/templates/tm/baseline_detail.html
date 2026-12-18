@@ -6,7 +6,7 @@
   {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
 <p>
-  <span class="badge">{{ baseline.kind }} baseline</span>
+  <span class="badge">{{ kind_label }} baseline</span>
   {% if baseline.automatic %}<span class="badge">automatic — {{ baseline.auto_trigger.replace('_', ' ') }}</span>{% endif %}
   {% if checksum_error %}<span class="badge danger">checksum problem</span>{% else %}<span class="badge success">checksum verified</span>{% endif %}
 </p>
@@ -20,7 +20,7 @@
   <table class="audit-table">
     <tbody>
       <tr><th>Created</th><td>{{ baseline.created_at|localtime }} by {{ baseline.creator }}</td></tr>
-      <tr><th>Type / scope</th><td>{{ baseline.kind }}{% if baseline.plan %} — <span class="mono">{{ baseline.plan.identifier }}</span> {{ baseline.plan.name }}{% else %} — project specification{% endif %}</td></tr>
+      <tr><th>Type / scope</th><td>{{ kind_label }}{% if baseline.plan %} — <span class="mono">{{ baseline.plan.identifier }}</span> {{ baseline.plan.name }}{% else %} — project test cases{% endif %}</td></tr>
       <tr><th>Description</th><td>{{ baseline.description or '—' }}</td></tr>
       <tr><th>Checksum</th><td><code>{{ baseline.checksum_sha256 }}</code></td></tr>
       <tr><th>Payload</th><td>{{ baseline.payload_format }}, {{ baseline.size_bytes }} bytes compressed, stored in {{ 'the primary database' if baseline.storage_mode == 'database' else baseline.storage_destination }}</td></tr>

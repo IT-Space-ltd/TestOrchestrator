@@ -57,7 +57,7 @@
     <div class="field"><label for="content_mode">Content mode</label>
       <select id="content_mode" name="content_mode">
         <option value="plan_only"{% if form_options.get('content_mode') == 'plan_only' %} selected{% endif %}>a — plan only: attributes, platforms, milestones; no cases</option>
-        <option value="with_cases"{% if form_options.get('content_mode') == 'with_cases' %} selected{% endif %}>b — copy the pinned test cases into the target specification</option>
+        <option value="with_cases"{% if form_options.get('content_mode') == 'with_cases' %} selected{% endif %}>b — copy the pinned test cases into the target test case tree</option>
         <option value="mapped_existing"{% if form_options.get('content_mode') == 'mapped_existing' %} selected{% endif %}>c — map entries to existing copied cases</option>
       </select></div>
     <div class="field"><label for="target_suite_id">Target suite for copied cases</label>

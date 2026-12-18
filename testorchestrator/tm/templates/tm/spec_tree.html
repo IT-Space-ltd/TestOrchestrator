@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "tm/_attachments.html" as att %}
 {% import "tm/_actions_menu.html" as actions_menu %}
-{% block title %}Specification · {{ project.name }}{% endblock %}
+{% block title %}Test cases · {{ project.name }}{% endblock %}
 {% block content_class %}content-wide{% endblock %}
 
 {% macro case_leaf(case, level) -%}
@@ -51,7 +51,7 @@
 
 {% block content %}
 <div class="page-head no-print">
-  <h1>Test specification</h1>
+  <h1>Test cases</h1>
   <div class="form-actions">
     {% if editable %}
     <button type="button" class="button primary" data-dialog-open="create-case-dialog">Create test case</button>
@@ -110,7 +110,7 @@
 
 {% if editable %}
 <section class="selection-action-bar no-print" data-spec-selection-bar hidden
-         aria-label="Specification bulk selection">
+         aria-label="Test case bulk selection">
   <form method="post" action="{{ url_for('tm.spec_bulk', project_id=project.id) }}"
         id="spec-bulk-form" class="filter-bar" data-spec-bulk-form
         data-confirm="Apply the selected bulk operation to 0 selected test cases?">
@@ -156,8 +156,8 @@
 
 <div class="specification-layout">
   <details class="spec-tree-collapsible" open>
-    <summary>Specification tree</summary>
-    <aside class="spec-tree-panel" aria-label="Specification navigation">
+    <summary>Test case tree</summary>
+    <aside class="spec-tree-panel" aria-label="Test case navigation">
       <div class="spec-tree-panel-header">
         <div class="field">
           <label for="spec-tree-filter">Filter visible tree</label>
@@ -168,7 +168,7 @@
       </div>
       <div class="spec-tree-scroll">
         {% if display_nodes or root_cases %}
-        <div class="test-tree spec-tree" role="tree" aria-label="Specification tree" data-test-tree>
+        <div class="test-tree spec-tree" role="tree" aria-label="Test case tree" data-test-tree>
           <ul role="presentation" class="tree-root">
             {% for node in display_nodes %}{{ suite_tree_node(node, 1) }}{% endfor %}
             {% for case in root_cases %}{{ case_leaf(case, 1) }}{% endfor %}
@@ -176,14 +176,14 @@
         </div>
         {% else %}
         <div class="empty-state">
-          <p class="muted">No test cases or suites match. Create a suite or test case to build the specification.</p>
+          <p class="muted">No test cases or suites match. Create a suite or test case to build the test case tree.</p>
         </div>
         {% endif %}
       </div>
     </aside>
   </details>
 
-  <section class="spec-detail-panel" aria-label="Selected specification object">
+  <section class="spec-detail-panel" aria-label="Selected test case object">
     {% if selected_suite %}
     <div class="spec-suite-detail">
       <div class="page-head">

@@ -916,7 +916,7 @@ class SpecCopyPlanner:
         if len(self.explicit_suite_ids) == 1:
             wrapper_base = self.suite_by_id[self.explicit_suite_ids[0]].name
         else:
-            wrapper_base = f"{self.source_project.code} specification copy"
+            wrapper_base = f"{self.source_project.code} test case copy"
         taken = _taken_suite_names(
             self.target_project.id, self.initial_parent_key,
             self.reserved_suites)

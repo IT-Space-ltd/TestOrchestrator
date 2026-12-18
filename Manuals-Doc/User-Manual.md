@@ -2334,9 +2334,11 @@ switcher to move between **Arktos Firn** (test orchestration) and
 **Arktos Drumlin** (test management).
 Inside Arktos Drumlin the sidebar contains the module navigation and a
 collapsible **Current project** section. Opening a project stores it as
-your current project for the workspace, so the project tabs remain in
-context as you move between specification, requirements, plans,
-execution, reports, and project settings.
+your current project for the workspace, so the project header and its
+four primary areas — Overview, Requirements, Test Plans, and Test Cases —
+remain in context as you move through the project. Executions, reports,
+and baselines open from Overview; Keywords, Platforms, Inventory, and
+Members are managed under Project settings.
 
 The current project is per user and per workspace. It is not a global
 selection and does not grant access by itself. Private projects are
@@ -2352,7 +2354,7 @@ project visibility.
 | Role | Typical use |
 |---|---|
 | **Admin** | Module settings, all projects, project deletion, storage/API/issue-tracker configuration. |
-| **Test manager** | Project setup, specification and requirement management, plans, assignment, reports, copy operations. |
+| **Test manager** | Project setup, test-case and requirement management, plans, assignment, reports, copy operations. |
 | **Test designer** | Authoring and reviewing test cases and requirements. |
 | **Tester** | Executing assigned cases, recording results, evidence and notes. |
 | **Viewer** | Read-only access to visible projects and reports. |
@@ -2382,17 +2384,23 @@ Open a project to use its header and tab bar. Project settings include:
 Feature switches hide or show areas only. They never delete existing
 data. Turning an option back on reveals the previously stored records.
 
-### 19.4 Specification tree and test cases
+### 19.4 Test cases and the test-case tree
 
-**Specification** is the test-case repository. It uses a wide two-pane
-layout: the suite tree stays on the left while the selected suite or
-case opens in the detail pane on the right. The tree shows direct and
-subtree case counts and keeps your filter in deep-linkable URLs, so a
-filtered selection can be bookmarked or sent to a colleague.
+**Test Cases** is the project repository for suites and cases. It uses
+a wide two-pane layout: the suite tree stays on the left while the
+selected suite or case opens in the detail pane on the right. The tree
+shows direct and subtree case counts and keeps your filter in
+deep-linkable URLs, so a filtered selection can be bookmarked or sent
+to a colleague.
 
-![Arktos Drumlin specification tree and detail pane](shots/um29-tm-specification.png)
+![Arktos Drumlin test-case tree and detail pane](shots/um29-tm-specification.png)
 
-Typical specification work:
+*The captured frame is historical: it still shows the former
+**Specification** label and the old secondary project tabs. The current
+tab row contains only Overview, Requirements, Test Plans, and Test Cases;
+the tree/detail workflow itself is unchanged.*
+
+Typical test-case work:
 
 1. Create suites and nest them to model the product structure.
 2. Create cases at the root or in a suite. A case has an identifier,
@@ -2419,7 +2427,7 @@ new plans.
 ### 19.5 Requirements and coverage
 
 When requirements are enabled for a project, **Requirements** uses the
-same two-pane tree/detail composition as the specification area.
+same two-pane tree/detail composition as the test-case area.
 Requirement specifications contain groups and requirements. A group can
 contain further groups, while requirements carry status, importance,
 text, attachments, and typed relations to other requirements.
@@ -2597,7 +2605,7 @@ automatic adoption at approval time, but the option is off by default.
 
 Keywords belong to the exact case version. A copied or newly created version
 starts with the keywords of its source version, after which the two versions
-can diverge. Specification filters and search use the newest version, while
+can diverge. Test-case filters and search use the newest version, while
 plans, execution filters and plan reports use the pinned version. Import,
 export, copying, version comparison and the REST API carry the same
 per-version keyword sets.
@@ -2680,15 +2688,15 @@ link-local targets unless an administrator explicitly allows the host.
 
 ### 19.16 Baselines and XML exchange
 
-A baseline is an immutable checksum-protected snapshot. A specification
+A baseline is an immutable checksum-protected snapshot. A test-case
 baseline captures the suite tree, exact case and requirement versions,
 statuses, links, relations and keywords. A plan baseline captures entries,
 pinned versions, platforms, builds, result summaries, assignments and
-requirement coverage. Create one manually from the project **Baselines**
-tab; a project can also create plan baselines automatically when a build
-closes or a plan completes. Baselines cannot be edited. Versions contained
-in a baseline count as locked. Deleting one is administrator-only and
-requires an audited reason.
+requirement coverage. Create one manually from the **Baselines** action on
+the project Overview page; a project can also create plan baselines
+automatically when a build closes or a plan completes. Baselines cannot
+be edited. Versions contained in a baseline count as locked. Deleting
+one is administrator-only and requires an audited reason.
 
 Compare two baselines of the same type, or a baseline with the current
 state, from **Compare baselines**. The comparison reports added and removed
@@ -2696,7 +2704,7 @@ objects, field/version/status changes, result changes and coverage changes,
 links case-version changes to the normal version comparison, and exports
 through the existing document formats.
 
-**XML exchange** exports specification content, requirements, plans,
+**XML exchange** exports test-case content, requirements, plans,
 results or a complete project as schema-versioned XML, optionally with
 attachments embedded or packed in an archive. Imports validate the schema,
 use hardened parsing limits, show a preview, and apply atomically only

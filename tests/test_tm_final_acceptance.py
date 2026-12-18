@@ -130,7 +130,7 @@ def test_workspace_identity_and_sidebar_navigation_contract(client, acceptance_s
     project_text = project_page.get_data(as_text=True)
     assert "nav-current-project" in project_text
     assert "<summary>Current project</summary>" in project_text
-    assert 'aria-current="page">Specification</a>' in project_text
+    assert 'aria-current="page">Test Cases</a>' in project_text
     assert 'aria-current="page">Home</a>' not in project_text
     assert "Arktos Drumlin workspace" not in project_text
 

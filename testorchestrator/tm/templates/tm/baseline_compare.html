@@ -18,7 +18,7 @@
     <div class="field">
       <label for="compare-kind">Type</label>
       <select id="compare-kind" name="kind">
-        <option value="{{ specification_kind }}"{% if selected_kind == specification_kind %} selected{% endif %}>Specification</option>
+        <option value="{{ specification_kind }}"{% if selected_kind == specification_kind %} selected{% endif %}>Test cases</option>
         <option value="{{ plan_kind }}"{% if selected_kind == plan_kind %} selected{% endif %}>Plan</option>
       </select>
     </div>
@@ -37,7 +37,7 @@
         <option value="">— choose —</option>
         <option value="{{ current_target }}"{% if selected == current_target %} selected{% endif %}>{{ current_label }}</option>
         {% for baseline in baselines %}
-        <option value="{{ baseline.id }}"{% if selected == baseline.id %} selected{% endif %}>{{ baseline.name }} — {{ baseline.kind }}{% if baseline.plan %} · {{ baseline.plan.identifier }}{% endif %}</option>
+        <option value="{{ baseline.id }}"{% if selected == baseline.id %} selected{% endif %}>{{ baseline.name }} — {{ 'test case' if baseline.kind == specification_kind else 'plan' }}{% if baseline.plan %} · {{ baseline.plan.identifier }}{% endif %}</option>
         {% endfor %}
       </select>
     </div>

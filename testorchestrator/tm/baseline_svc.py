@@ -954,7 +954,7 @@ def compare_plan_snapshots(left: dict, right: dict) -> dict:
 def compare_specification_snapshots(left: dict, right: dict) -> dict:
     rows = []
     _compare_collection(left.get("suites", []), right.get("suites", []),
-                        "Specification tree", "suite",
+                        "Test case tree", "suite",
                         ("parent_id", "name", "description", "details", "order"),
                         rows)
     _compare_collection(left.get("cases", []), right.get("cases", []),

@@ -6,7 +6,7 @@
             <div class="field"><label>Max length</label><input type="number" name="max_length" value="{{ f.max_length if f and f.max_length is not none else '' }}"></div>
             <div class="field"><label>Min value (number or date)</label><input type="text" name="min_value" value="{{ f.min_value if f else '' }}"></div>
             <div class="field"><label>Max value (number or date)</label><input type="text" name="max_value" value="{{ f.max_value if f else '' }}"></div>
-            <input type="hidden" name="show_in_spec" value="0"><label><input type="checkbox" name="show_in_spec" value="1"{% if not f or f.show_in_spec %} checked{% endif %}> show in specification</label>
+            <input type="hidden" name="show_in_spec" value="0"><label><input type="checkbox" name="show_in_spec" value="1"{% if not f or f.show_in_spec %} checked{% endif %}> show in test cases</label>
             <input type="hidden" name="show_in_execution" value="0"><label><input type="checkbox" name="show_in_execution" value="1"{% if not f or f.show_in_execution %} checked{% endif %}> show in execution</label>
             <input type="hidden" name="editable_in_execution" value="0"><label><input type="checkbox" name="editable_in_execution" value="1"{% if f and f.editable_in_execution %} checked{% endif %}> editable during execution (execution fields)</label>
 {% endmacro %}

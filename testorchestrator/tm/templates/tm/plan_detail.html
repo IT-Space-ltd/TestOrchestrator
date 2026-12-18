@@ -208,7 +208,7 @@
     </tbody>
   </table>
   {% else %}
-  <p class="muted">No cases yet — use “Add cases” to select from the specification tree.{% if editable %} <a href="{{ url_for('tm.plan_entries_add', project_id=project.id, plan_id=plan.id) }}">Add cases</a>{% endif %}</p>
+  <p class="muted">No cases yet — use “Add cases” to select from the test case tree.{% if editable %} <a href="{{ url_for('tm.plan_entries_add', project_id=project.id, plan_id=plan.id) }}">Add cases</a>{% endif %}</p>
   {% endif %}
 </section>
 

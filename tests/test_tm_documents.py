@@ -435,7 +435,7 @@ def test_large_specification_document_uses_worker_and_permission_checked_downloa
     login(client, "admin")
     listing = client.get(f"/tm/projects/{scenario['project']}/generated-documents")
     assert listing.status_code == 200
-    assert b"Test specification" in listing.data
+    assert b"Test cases" in listing.data
     detail = client.get(
         f"/tm/projects/{scenario['project']}/generated-documents/{document_id}")
     assert detail.status_code == 200

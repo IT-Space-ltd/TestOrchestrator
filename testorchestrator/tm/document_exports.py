@@ -30,7 +30,7 @@ OUTPUT_FORMATS = {
 
 DOCUMENT_LANGUAGES = {
     "en": {
-        "test_specification": "Test specification",
+        "test_specification": "Test cases",
         "requirement_specification": "Requirement specification",
         "table_of_contents": TABLE_OF_CONTENTS_LABEL,
         "summary": "Summary",
@@ -51,7 +51,7 @@ DOCUMENT_LANGUAGES = {
         "project": "Project",
     },
     "de": {
-        "test_specification": "Testspecifikation",
+        "test_specification": "Testfälle",
         "requirement_specification": "Anforderungsspezifikation",
         "table_of_contents": "Inhaltsverzeichnis",
         "summary": "Zusammenfassung",
@@ -72,7 +72,7 @@ DOCUMENT_LANGUAGES = {
         "project": "Projekt",
     },
     "hu": {
-        "test_specification": "Tesztspecifikáció",
+        "test_specification": "Tesztesetek",
         "requirement_specification": "Követelményspecifikáció",
         "table_of_contents": "Tartalomjegyzék",
         "summary": "Összegzés",

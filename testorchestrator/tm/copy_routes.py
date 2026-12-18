@@ -41,6 +41,11 @@ COPY_SPEC_WIZARD_ENDPOINT = "tm.copy_spec_wizard"
 COPY_QUEUED_MESSAGE_PREFIX = "Copy is above the background threshold and was queued; the "
 COPY_QUEUED_MESSAGE = COPY_QUEUED_MESSAGE_PREFIX + "report page shows worker progress and cancellation."
 COPY_REPORT_ENDPOINT = "tm.copy_report"
+COPY_KIND_LABELS = {
+    "specification": "Test cases",
+    "requirements": "Requirements",
+    "plans": "Test plans",
+}
 REQUIREMENTS_MANAGE_PERMISSION = "requirements.manage"
 COPY_REQ_WIZARD_TEMPLATE = "tm/copy_req_wizard.html"
 COPY_REQ_WIZARD_ENDPOINT = "tm.copy_req_wizard"
@@ -999,7 +1004,8 @@ def copy_runs(project_id):
                      for row in rows if row.status == "running"}
     return render_template(
         "tm/copy_runs.html", project=project, rows=rows,
-        project_names=project_names, live_progress=live_progress)
+        project_names=project_names, live_progress=live_progress,
+        copy_kind_labels=COPY_KIND_LABELS)
 
 
 @tm_bp.route("/projects/<project_id>/copy-runs/<run_id>")
@@ -1037,7 +1043,7 @@ def copy_report(project_id, run_id):
         "tm/copy_report.html", project=project, run=run,
         counts=run.counts(), options=run.options(), may_cancel=may_cancel,
         project_names=project_names, live_progress=live_progress,
-        job_progress=job_progress)
+        job_progress=job_progress, copy_kind_labels=COPY_KIND_LABELS)
 
 
 def _csv_safe(value):

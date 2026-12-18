@@ -2562,11 +2562,12 @@ html[data-theme="dark"] {
 /* Delta D20 phase 2: unified project context and execution run panel. */
 .project-header {
   margin: 0 0 var(--space-4);
-  padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--border);
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 .project-header-main {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
@@ -2576,6 +2577,12 @@ html[data-theme="dark"] {
   margin: 0;
   overflow-wrap: anywhere;
 }
+.project-header-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+}
 .project-header-kicker {
   color: var(--muted);
   font-size: var(--fs-sm);
@@ -2584,9 +2591,26 @@ html[data-theme="dark"] {
   text-transform: uppercase;
 }
 .project-tabs {
+  flex-wrap: nowrap;
+  gap: var(--space-1);
   max-width: 100%;
+  margin-bottom: 0;
   overflow-x: auto;
+  overflow-y: hidden;
+  border-bottom: 1px solid var(--border);
   scrollbar-width: thin;
+  scroll-padding-inline: var(--space-2);
+}
+.project-tabs .tab {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: calc(var(--space-1) * 1.5) var(--space-1);
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.project-tabs .tab:focus-visible {
+  box-shadow: inset var(--focus-ring);
 }
 .project-breadcrumb {
   display: flex;

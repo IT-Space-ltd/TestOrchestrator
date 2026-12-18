@@ -14,7 +14,7 @@
   <form method="get" action="{{ url_for('tm.xml_export', project_id=project.id) }}" class="form-grid">
     <div class="field"><label for="export-kind">Content</label>
       <select id="export-kind" name="kind">
-        <option value="project">Complete project (specification, requirements, plans and results)</option>
+        <option value="project">Complete project (test cases, requirements, plans and results)</option>
         <option value="specification">Suites and test cases</option>
         <option value="requirements">Requirement specifications</option>
         <option value="plans">Test plans</option>

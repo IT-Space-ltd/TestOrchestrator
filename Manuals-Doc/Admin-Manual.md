@@ -3343,7 +3343,7 @@ Use this order when enabling the module on an existing installation:
    its connection test. Existing files remain readable from the original
    destination because every file row records where it was written.
 7. **Create or migrate a pilot project**, then verify one complete
-   workflow: specification → requirement coverage → plan → execution →
+   workflow: test cases → requirement coverage → plan → execution →
    report/export → copy preview.
 
 Do not disable the module as a cleanup mechanism. Disabling hides the

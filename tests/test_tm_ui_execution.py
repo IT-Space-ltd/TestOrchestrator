@@ -7,8 +7,10 @@ import pytest
 
 from testorchestrator import modules
 from testorchestrator.extensions import db
+from testorchestrator.models import User
 from testorchestrator.tm.models import (TMBuild, TMInventoryItem, TMPlan,
-                                        TMPlatform, TMProject, TMTestCase)
+                                        TMPlatform, TMProject, TMProjectMember,
+                                        TMTestCase)
 from tests.conftest import login
 
 
@@ -61,19 +63,21 @@ def scenario(client, app):
     return ids
 
 
+def _project_tab_labels(text):
+    match = re.search(
+        r'<nav class="tab-bar project-tabs" aria-label="Project areas">(?P<body>.*?)</nav>',
+        text, re.DOTALL)
+    assert match, "unified project tab bar missing"
+    return re.findall(r'<a class="tab[^>]*>([^<]+)</a>', match.group("body"))
+
+
 def test_unified_project_header_and_area_indexes(client, scenario):
     project_id = scenario["project"]
     pages = [
         (f"/tm/projects/{project_id}", "Overview"),
-        (f"/tm/projects/{project_id}/spec", "Specification"),
         (f"/tm/projects/{project_id}/requirements", "Requirements"),
-        (f"/tm/projects/{project_id}/plans", "Plans"),
-        (f"/tm/projects/{project_id}/executions", "Executions"),
-        (f"/tm/projects/{project_id}/reports", "Reports"),
-        (f"/tm/projects/{project_id}/keywords", "Keywords"),
-        (f"/tm/projects/{project_id}/platforms", "Platforms"),
-        (f"/tm/projects/{project_id}/members", "Members"),
-        (f"/tm/projects/{project_id}/settings", "Settings"),
+        (f"/tm/projects/{project_id}/plans", "Test Plans"),
+        (f"/tm/projects/{project_id}/spec", "Test Cases"),
     ]
     for path, active in pages:
         page = client.get(path)
@@ -81,8 +85,132 @@ def test_unified_project_header_and_area_indexes(client, scenario):
         text = page.data.decode()
         assert 'class="project-header"' in text
         assert 'aria-label="Project areas"' in text
+        assert _project_tab_labels(text) == [
+            "Overview", "Requirements", "Test Plans", "Test Cases"]
         assert f'aria-current="page">{active}</a>' in text
+        assert 'class="content content-wide"' in text
         assert "←" not in text
+        assert ">Specification</a>" not in text
+        assert ">Plans</a>" not in text
+
+
+def test_project_level_pages_keep_deep_links_and_overview_active(client, scenario):
+    project_id = scenario["project"]
+    for path in (
+            f"/tm/projects/{project_id}/baselines",
+            f"/tm/projects/{project_id}/executions",
+            f"/tm/projects/{project_id}/reports"):
+        page = client.get(path)
+        assert page.status_code == 200, (path, page.status_code)
+        text = page.data.decode()
+        assert _project_tab_labels(text) == [
+            "Overview", "Requirements", "Test Plans", "Test Cases"]
+        assert 'aria-current="page">Overview</a>' in text
+
+
+def test_secondary_areas_live_in_project_settings_and_keep_deep_links(client, scenario):
+    project_id = scenario["project"]
+    settings = client.get(f"/tm/projects/{project_id}/settings")
+    assert settings.status_code == 200
+    text = settings.data.decode()
+    assert _project_tab_labels(text) == [
+        "Overview", "Requirements", "Test Plans", "Test Cases"]
+    tab_bar = re.search(
+        r'<nav class="tab-bar project-tabs" aria-label="Project areas">(?P<body>.*?)</nav>',
+        text, re.DOTALL).group("body")
+    assert 'aria-current="page"' not in tab_bar
+    assert 'aria-current="page">Project settings</a>' in text
+    for label in ("Keywords", "Platforms", "Inventory", "Members"):
+        assert f">{label}</a>" in text
+
+    for area in ("keywords", "platforms", "inventory", "members"):
+        page = client.get(f"/tm/projects/{project_id}/{area}")
+        assert page.status_code == 200, (area, page.status_code)
+        area_text = page.data.decode()
+        assert _project_tab_labels(area_text) == [
+            "Overview", "Requirements", "Test Plans", "Test Cases"]
+        area_tab_bar = re.search(
+            r'<nav class="tab-bar project-tabs" aria-label="Project areas">(?P<body>.*?)</nav>',
+            area_text, re.DOTALL).group("body")
+        assert 'aria-current="page"' not in area_tab_bar
+        assert 'aria-current="page">Project settings</a>' in area_text
+        assert '>Project settings</a>' in area_text
+        assert f'<span aria-current="page">{area.capitalize()}</span>' in area_text
+        assert 'class="content content-wide"' in area_text
+
+
+def test_moved_area_entries_respect_project_feature_switches(client, app, scenario):
+    project_id = scenario["project"]
+    with app.app_context():
+        project = db.session.get(TMProject, project_id)
+        project.opt_platforms = False
+        project.opt_inventory = False
+        db.session.commit()
+
+    settings = client.get(f"/tm/projects/{project_id}/settings")
+    assert settings.status_code == 200
+    text = settings.data.decode()
+    assert f'href="/tm/projects/{project_id}/platforms"' not in text
+    assert f'href="/tm/projects/{project_id}/inventory"' not in text
+    assert client.get(f"/tm/projects/{project_id}/platforms").status_code == 404
+    assert client.get(f"/tm/projects/{project_id}/inventory").status_code == 404
+
+
+def test_moved_members_entry_keeps_permission_gate(client, app, scenario):
+    project_id = scenario["project"]
+    with app.app_context():
+        tester = User.query.filter_by(username="tester").one()
+        tester.tm_access = True
+        db.session.add(TMProjectMember(
+            project_id=project_id, user_id=tester.id,
+            project_role="tester", added_by="admin"))
+        db.session.commit()
+
+    login(client, "tester")
+    settings = client.get(f"/tm/projects/{project_id}/settings")
+    assert settings.status_code == 200
+    text = settings.data.decode()
+    assert ">Keywords</a>" in text
+    assert ">Platforms</a>" in text
+    assert ">Inventory</a>" in text
+    assert ">Members</a>" not in text
+    for area in ("keywords", "platforms", "inventory"):
+        assert client.get(f"/tm/projects/{project_id}/{area}").status_code == 200
+    assert client.get(f"/tm/projects/{project_id}/members").status_code == 403
+
+
+def test_project_tabs_are_single_row_scrollable_and_single_border():
+    css = Path("testorchestrator/static/css/app.css").read_text(
+        encoding="utf-8")
+
+    def rule(selector):
+        match = re.search(
+            rf"{re.escape(selector)}\s*\{{(?P<body>.*?)\}}",
+            css, re.DOTALL)
+        assert match, f"{selector} rule missing"
+        return match.group("body")
+
+    header = rule(".project-header")
+    assert "padding-bottom: 0" in header
+    assert "border-bottom: 0" in header
+
+    tabs = rule(".project-tabs")
+    assert "flex-wrap: nowrap" in tabs
+    assert "overflow-x: auto" in tabs
+    assert "overflow-y: hidden" in tabs
+    assert "margin-bottom: 0" in tabs
+    assert "border-bottom: 1px solid var(--border)" in tabs
+    assert "scrollbar-width: thin" in tabs
+
+    tab = rule(".project-tabs .tab")
+    assert "flex: 0 0 auto" in tab
+    assert "white-space: nowrap" in tab
+    assert "padding: calc(var(--space-1) * 1.5) var(--space-1)" in tab
+    assert "font-size: var(--fs-sm)" in tab
+    assert "font-weight: 500" in tab
+    assert "gap: var(--space-1)" in tabs
+    focus = rule(".project-tabs .tab:focus-visible")
+    assert "box-shadow: inset var(--focus-ring)" in focus
 
 
 def test_project_header_active_tabs_and_breadcrumbs_on_deeper_pages(client, scenario):
@@ -90,11 +218,10 @@ def test_project_header_active_tabs_and_breadcrumbs_on_deeper_pages(client, scen
     plan_id = scenario["plan"]
     case_id = scenario["cases"][0]
     pages = [
-        (f"/tm/projects/{project_id}/cases/{case_id}", "Specification"),
-        (f"/tm/projects/{project_id}/plans/{plan_id}", "Plans"),
-        (f"/tm/projects/{project_id}/plans/{plan_id}/execute?build={scenario['build']}", "Executions"),
-        (f"/tm/projects/{project_id}/plans/{plan_id}/reports", "Reports"),
-        (f"/tm/projects/{project_id}/edit", "Settings"),
+        (f"/tm/projects/{project_id}/cases/{case_id}", "Test Cases"),
+        (f"/tm/projects/{project_id}/plans/{plan_id}", "Test Plans"),
+        (f"/tm/projects/{project_id}/plans/{plan_id}/execute?build={scenario['build']}", "Test Plans"),
+        (f"/tm/projects/{project_id}/plans/{plan_id}/reports", "Test Plans"),
     ]
     for path, active in pages:
         page = client.get(path)
@@ -103,6 +230,12 @@ def test_project_header_active_tabs_and_breadcrumbs_on_deeper_pages(client, scen
         assert f'aria-current="page">{active}</a>' in text
         assert 'class="project-breadcrumb"' in text
         assert "←" not in text
+
+    edit_page = client.get(f"/tm/projects/{project_id}/edit")
+    assert edit_page.status_code == 200
+    edit_text = edit_page.data.decode()
+    assert 'aria-current="page">Project settings</a>' in edit_text
+    assert "Project settings" in edit_text
 
 
 def test_execute_two_pane_run_panel_and_keyboard_contract(client, scenario):

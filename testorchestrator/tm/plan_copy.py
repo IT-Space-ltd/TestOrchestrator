@@ -505,7 +505,7 @@ class PlanCopyPlanner:
             if case_outcome == "skipped":
                 item.update(
                     outcome="skipped",
-                    note="copied case is skipped by the specification copy preview")
+                    note="copied case is skipped by the test case copy preview")
             elif case_outcome == "reused":
                 target_version, version_note = self._reused_entry_version(
                     item, case_items[item["source_case"].id])

@@ -55,12 +55,20 @@ def _get_project_or_404(project_id) -> TMProject:
 # ---------- unified project navigation (delta D20/UIX-06) ----------
 
 _AREA_INDEX_ENDPOINTS = {
-    "project_detail", "spec_tree", "req_tree", "plans", "baselines",
-    "project_executions", "project_reports", "keywords", "platforms",
-    "inventory", "project_members", "project_settings",
+    "project_detail", "spec_tree", "req_tree", "plans", "project_settings",
 }
 
 _PAGE_LABELS = {
+    "baselines": "Baselines",
+    "project_executions": "Executions",
+    "project_reports": "Reports",
+    "keywords": "Keywords",
+    "platforms": "Platforms",
+    "inventory": "Inventory",
+    "project_members": "Members",
+    "project_text_templates": "Text templates",
+    "issue_tracker_project_mapping": "Issue tracker mapping",
+    "generated_documents": "Generated documents",
     "project_edit": "Edit project",
     "cf_project": "Custom fields",
     "case_new": "Create test case",
@@ -76,12 +84,13 @@ _PAGE_LABELS = {
     "plan_new": "Create test plan",
     "plan_edit": "Edit test plan",
     "plan_entries_add": "Add entries",
+    "plan_adopt_versions": "Adopt versions",
     "execute_view": "Execute",
     "workload": "Workload",
     "plan_reports": "Reports",
-    "test_specification_document": "Specification document",
+    "test_specification_document": "Test case document",
     "generated_document_detail": "Generated document",
-    "copy_spec_wizard": "Copy specification",
+    "copy_spec_wizard": "Copy test cases",
     "copy_req_wizard": "Copy requirements",
     "copy_plan_wizard": "Copy test plan",
     "copy_pull": "Copy into project",
@@ -108,16 +117,27 @@ _PAGE_LABELS = {
 
 
 _TM_NAV_ENDPOINT_AREAS = (
-    ("overview", {"project_detail"}),
+    ("overview", {
+        "project_detail", "project_executions", "project_reports",
+        "generated_documents", "generated_document_detail",
+        "generated_document_download",
+        "baselines", "baseline_new", "baseline_detail", "baseline_delete",
+        "baseline_compare", "baseline_compare_export",
+    }),
     ("specification", {
         "spec_tree", "suite_new", "suite_edit", "suite_delete", "case_new",
         "case_detail", "case_edit", "case_compare", "case_delete",
         "case_relation_new", "case_relation_delete", "export_cases",
         "import_cases", "test_specification_document", "copy_spec_wizard",
+        "case_script_link_check", "case_script_link_create",
+        "case_script_link_delete", "case_version_delete", "cf_case_save",
+        "review_comment", "spec_bulk", "transition",
     }),
     ("requirements", {
         "coverage", "group_new", "case_reqs", "copy_req_wizard",
-        "req_detail", "req_compare",
+        "req_detail", "req_compare", "requirement_source_bindings",
+        "requirement_source_run", "requirement_source_run_confirm",
+        "requirement_source_sync",
     }),
     ("plans", {
         "plans", "plan_new", "plan_detail", "plan_edit", "plan_state",
@@ -125,24 +145,11 @@ _TM_NAV_ENDPOINT_AREAS = (
         "plan_entry_remove", "plan_entry_move", "plan_copy", "build_new",
         "build_state", "build_active", "milestone_new", "milestone_edit",
         "milestone_delete", "copy_plan_wizard",
+        "execute_view", "case_last_result", "record_result", "bulk_record",
+        "assign", "unassign", "workload", "execution_issues",
+        "issue_link_retry", "issue_link_unlink", "plan_reports",
+        "delete_result", "plan_adopt_versions", "plan_chart_png",
     }),
-    ("baselines", {
-        "baselines", "baseline_new", "baseline_detail", "baseline_delete",
-        "baseline_compare", "baseline_compare_export",
-    }),
-    ("executions", {
-        "project_executions", "execute_view", "case_last_result",
-        "record_result", "bulk_record", "assign", "unassign", "workload",
-        "execution_issues", "issue_link_retry", "issue_link_unlink",
-    }),
-    ("reports", {
-        "project_reports", "plan_reports", "generated_documents",
-        "generated_document_detail", "generated_document_download",
-    }),
-    ("keywords", {"keywords", "case_keywords", "requirement_keywords"}),
-    ("platforms", {"platforms"}),
-    ("inventory", {"inventory"}),
-    ("members", {"project_members"}),
     ("settings", {
         "project_settings", "project_edit", "cf_project", "project_links",
         "project_link_save", "object_link_create", "object_link_detach",
@@ -153,6 +160,11 @@ _TM_NAV_ENDPOINT_AREAS = (
         "copy_pull", "xml_exchange", "xml_import_detail",
         "xml_mapping_profiles", "xml_mapping_profile_edit",
         "xml_mapping_profile_delete",
+        "keywords", "case_keywords", "requirement_keywords",
+        "platforms", "inventory", "project_members",
+        "project_text_templates", "issue_tracker_project_mapping",
+        "project_delete", "project_status", "xml_export", "xml_import",
+        "xml_import_confirm", "xml_schema_download",
     }),
 )
 
@@ -165,7 +177,7 @@ def _tm_attachment_nav_area(object_type):
     if object_type in {"plan", "build"}:
         return "plans"
     if object_type in {"execution", "execution_step"}:
-        return "executions"
+        return "plans"
     return "overview"
 
 
@@ -184,26 +196,12 @@ def _tm_nav_area(endpoint, view_args):
 
 
 def _tm_project_tabs(project, active):
-    rows = [
-        ("overview", "Overview", TM_PROJECT_DETAIL_ENDPOINT),
-        ("specification", "Specification", "tm.spec_tree"),
-    ]
+    rows = [("overview", "Overview", TM_PROJECT_DETAIL_ENDPOINT)]
     if project.opt_requirements:
         rows.append(("requirements", "Requirements", "tm.req_tree"))
     rows.extend([
-        ("plans", "Plans", "tm.plans"),
-        ("baselines", "Baselines", "tm.baselines"),
-        ("executions", "Executions", "tm.project_executions"),
-        ("reports", "Reports", "tm.project_reports"),
-        ("keywords", "Keywords", "tm.keywords"),
-    ])
-    if project.opt_platforms:
-        rows.append(("platforms", "Platforms", "tm.platforms"))
-    if project.opt_inventory:
-        rows.append(("inventory", "Inventory", "tm.inventory"))
-    rows.extend([
-        ("members", "Members", "tm.project_members"),
-        ("settings", "Settings", TM_PROJECT_SETTINGS_ENDPOINT),
+        ("plans", "Test Plans", "tm.plans"),
+        ("specification", "Test Cases", "tm.spec_tree"),
     ])
     return [{
         "key": key, "label": label,
@@ -243,6 +241,9 @@ def _tm_project_breadcrumbs(project, endpoint, view_args, tabs, active):
     endpoint = (endpoint or "").removeprefix("tm.")
     area_url = next((tab["url"] for tab in tabs if tab["key"] == active), "")
     area_label = next((tab["label"] for tab in tabs if tab["key"] == active), "Overview")
+    if active == "settings":
+        area_url = url_for(TM_PROJECT_SETTINGS_ENDPOINT, project_id=project.id)
+        area_label = "Project settings"
     crumbs = []
     if endpoint not in _AREA_INDEX_ENDPOINTS and area_url:
         crumbs.append({"label": area_label, "url": area_url})
@@ -286,6 +287,9 @@ def _tm_project_navigation_context():
             "project": project,
             "active": active,
             "tabs": tabs,
+            "settings_url": url_for(
+                TM_PROJECT_SETTINGS_ENDPOINT, project_id=project.id),
+            "settings_active": active == "settings",
             "breadcrumbs": _tm_project_breadcrumbs(
                 project, endpoint, view_args, tabs, active),
         }}
@@ -455,6 +459,7 @@ def project_settings(project_id):
         can_delete=can(current_user, project, "project.delete"),
         can_manage_custom_fields=can(current_user, project, "spec.edit"),
         can_manage_inventory=can(current_user, project, "inventory.manage"),
+        can_manage_members=can(current_user, project, "members.manage"),
         can_manage_templates=can(current_user, project, "templates.project"),
         can_manage_links=can(current_user, project, "links.manage"),
         can_bind_connection=can(current_user, project, "connections.bind"),

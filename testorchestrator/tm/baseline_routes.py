@@ -28,6 +28,10 @@ TM_BASELINE_COMPARE_ENDPOINT = "tm.baseline_compare"
 CURRENT_LABEL = "Current state"
 
 
+def _baseline_kind_label(kind) -> str:
+    return "Test case" if kind == BASELINE_KIND_SPECIFICATION else "Plan"
+
+
 def _visible_plans(project):
     return [plan for plan in TMPlan.query.filter_by(project_id=project.id)
             .order_by(TMPlan.identifier).all()
@@ -82,6 +86,8 @@ def baselines(project_id):
     project = _get_project_or_404(project_id)
     rows = _visible_baselines(project)
     descriptors = [baseline_descriptor(row) for row in rows]
+    for descriptor in descriptors:
+        descriptor["kind_label"] = _baseline_kind_label(descriptor["kind"])
     by_id = {row.id: row for row in rows}
     return render_template(
         "tm/baselines.html", project=project, rows=descriptors,
@@ -161,7 +167,8 @@ def baseline_detail(project_id, baseline_id):
         checksum_error = str(exc)
     return render_template(
         "tm/baseline_detail.html", project=project, baseline=baseline,
-        descriptor=baseline_descriptor(baseline), snapshot=snapshot,
+        descriptor=baseline_descriptor(baseline),
+        kind_label=_baseline_kind_label(baseline.kind), snapshot=snapshot,
         metrics=_snapshot_metrics(snapshot), checksum_error=checksum_error,
         version_rows=_version_rows(baseline),
         can_delete=can(current_user, project, "baselines.delete"))

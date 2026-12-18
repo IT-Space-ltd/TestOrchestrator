@@ -12,7 +12,7 @@
 {{ copy_ui.copy_step_indicator(5 if run.status in ('queued', 'running') else 6) }}
 <dl class="about-facts">
   <dt>Status</dt><dd><span class="badge">{{ run.status }}</span>{% if run.cancel_requested %} <span class="muted">cancel requested</span>{% endif %}</dd>
-  <dt>Operation</dt><dd>{{ run.content_mode }}</dd>
+  <dt>Operation</dt><dd>{{ copy_kind_labels.get(run.content_mode, run.content_mode) }}</dd>
   <dt>Source project</dt><dd>{{ project_names.get(run.source_project_id, run.source_project_id) }}</dd>
   <dt>Target project</dt><dd>{{ project_names.get(run.target_project_id, run.target_project_id) }}</dd>
   <dt>Copied by</dt><dd>{{ run.created_by }}</dd>
