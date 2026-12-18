@@ -291,6 +291,8 @@ def api_xml_import_confirm(session_id):
         mark_import_session_failed(row.id, "unexpected import failure")
         db.session.commit()
         raise APIError(500, "internal", "XML import failed atomically") from exc
+    from .xml_sessions import notify_imported_results
+    notify_imported_results(row, actor_username=current_api_user().username)
     counts = report.get("counts") or {}
     detail = ", ".join(f"{key}: {value}" for key, value in sorted(counts.items()))
     record_audit(current_api_user().username, "tm.api.xml_import.applied",

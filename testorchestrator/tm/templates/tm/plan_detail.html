@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "tm/_attachments.html" as att %}
 {% import "tm/_object_links.html" as object_links %}
+{% import "tm/_extension_panels.html" as extension_ui %}
 {% block title %}{{ plan.identifier }} · {{ project.name }}{% endblock %}
 {% block content %}
 {% macro milestone_inputs(m=None) %}
@@ -68,6 +69,7 @@
 {% endif %}
 
 {{ object_links.object_link_panel(project, link_panel, 'Arktos Firn plan link') }}
+{{ extension_ui.extension_panels(extension_panels) }}
 
 <section class="card">
   <h2>Progress</h2>

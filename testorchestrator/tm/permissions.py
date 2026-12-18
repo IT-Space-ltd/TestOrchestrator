@@ -57,6 +57,9 @@ MATRIX = {
     # cancel route rather than encoded as a broad capability here.
     "copy.history": {"admin", "test_manager", "test_designer"},
     "copy.cancel": {"admin", "test_manager"},
+    # PLG-08 (Delta 2): extension lifecycle and configuration are
+    # administrator-only; there is no project-scoped grant.
+    "extensions.manage": {"admin"},
 }
 
 

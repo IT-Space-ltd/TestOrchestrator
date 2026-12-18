@@ -142,6 +142,7 @@ JSON_MEDIA_TYPE = "application/json"
 EXECUTION_SCHEMA_REF = "#/components/schemas/Execution"
 TEMPLATES_PATH = "/templates"
 SCRIPT_LINKS_OPENAPI_PATH = "/cases/{case_id}/versions/{version_number}/script-links"
+ADMIN_PERMISSION_REQUIRED_MESSAGE = "administrator permission required"
 
 tm_api_bp = Blueprint("tm_api", __name__, url_prefix=API_V1_PREFIX)
 
@@ -1306,6 +1307,10 @@ def api_case_create(project_id):
     steps = _steps_payload(data) or []
     _write_case_steps(version, steps)
     db.session.commit()
+    from .extension_svc import notify_after_save
+    notify_after_save("case", project.id, case.id,
+                      actor_username=current_api_user().username,
+                      summary=f"created {case.identifier}")
     record_audit(current_api_user().username, "tm.api.case.created", case.identifier)
     return jsonify(case_json(case, detail=True)), 201
 
@@ -1570,6 +1575,10 @@ def api_case_update(case_id):
     if needs_new_version:
         case.status = initial_status_for_copied_case_version(project)
     db.session.commit()
+    from .extension_svc import notify_after_save
+    notify_after_save("case", project.id, case.id,
+                      actor_username=current_api_user().username,
+                      summary=f"saved {case.identifier} v{version.version}")
     _audit_api_case_update(case, version, source_number, needs_new_version,
                            keyword_change, script_link_change)
     return jsonify(case_json(case, detail=True))
@@ -2021,6 +2030,10 @@ def api_requirement_create(project_id):
         author=current_api_user().username,
         change_note=_text(data, "change_note", "created", 512) or "created"))
     db.session.commit()
+    from .extension_svc import notify_after_save
+    notify_after_save("requirement", project.id, row.id,
+                      actor_username=current_api_user().username,
+                      summary=f"created {row.identifier}")
     record_audit(current_api_user().username, "tm.api.requirement.created", row.identifier)
     return jsonify(requirement_json(row, detail=True)), 201
 
@@ -2211,6 +2224,10 @@ def api_requirement_update(req_id):
     source_number = version.version
     version = _write_api_requirement_update(row, version, changes)
     db.session.commit()
+    from .extension_svc import notify_after_save
+    notify_after_save("requirement", project.id, row.id,
+                      actor_username=current_api_user().username,
+                      summary=f"saved {row.identifier} v{version.version}")
     _audit_api_requirement_update(row, source_number, version, needs_new_version)
     return jsonify(requirement_json(row, detail=True))
 
@@ -2341,6 +2358,10 @@ def api_plan_create(project_id):
     for platform in _platforms_for_project(project, data.get("platform_ids")):
         db.session.add(TMPlanPlatform(plan_id=plan.id, platform_id=platform.id))
     db.session.commit()
+    from .extension_svc import notify_after_save
+    notify_after_save("plan", project.id, plan.id,
+                      actor_username=current_api_user().username,
+                      summary=f"created {plan.identifier}")
     record_audit(current_api_user().username, "tm.api.plan.created", plan.identifier)
     return jsonify(plan_json(plan, detail=True)), 201
 
@@ -2462,6 +2483,10 @@ def api_plan_update(plan_id):
         baseline = _automatic_plan_baseline_or_raise(
             current_api_user(), plan, "plan_completion")
     db.session.commit()
+    from .extension_svc import notify_after_save
+    notify_after_save("plan", project.id, plan.id,
+                      actor_username=current_api_user().username,
+                      summary=f"saved {plan.identifier}")
     record_audit(current_api_user().username, "tm.api.plan.updated", plan.identifier)
     if baseline is not None:
         record_audit(current_api_user().username, "tm.baseline.created",
@@ -2934,6 +2959,8 @@ def api_execution_create(plan_id):
     db.session.flush()
     _write_api_execution_steps(row, data.get("steps") or [])
     db.session.commit()
+    from .extension_svc import notify_after_result
+    notify_after_result(row, actor_username=current_api_user().username)
     record_audit(current_api_user().username, "tm.api.execution.recorded",
                  f"{plan.identifier}: {status.value} ({origin.value})")
     if dependency_comment:
@@ -3094,6 +3121,8 @@ def api_execution_correct(execution_id):
         project, plan, row, data)
     row.corrections += 1
     db.session.commit()
+    from .extension_svc import notify_after_result
+    notify_after_result(row, actor_username=user.username)
     _audit_api_execution_correction(
         user, plan, row, old, dependency_comment)
     return jsonify(execution_json(row, detail=True))
@@ -3219,8 +3248,9 @@ def api_report_get(project_id, plan_id, kind):
         raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     if not plan_visible_to(current_api_user(), plan):
         raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
-    from .report_routes import REPORTS, available_reports, compute_report
-    if kind not in REPORTS:
+    from .report_routes import (REPORTS, available_reports, compute_report,
+                                extension_report_contributions, report_label)
+    if kind not in REPORTS and kind not in extension_report_contributions():
         raise APIError(400, "validation", "unknown report kind")
     if kind not in available_reports(project):
         raise APIError(404, "not_found", "report is disabled for this project")
@@ -3229,7 +3259,7 @@ def api_report_get(project_id, plan_id, kind):
     data = compute_report(project, plan, kind, args,
                           user=current_api_user())
     return jsonify(project_id=project.id, plan_id=plan.id, kind=kind,
-                   title=REPORTS[kind],
+                   title=report_label(kind),
                    headers=json_safe(data.get("headers") or []),
                    rows=json_safe(data.get("rows") or []),
                    data=json_safe(data))
@@ -3750,7 +3780,7 @@ def api_watch_preferences_put():
 def api_watch_settings_get():
     """Return administrator watched-change retention settings."""
     if not getattr(current_api_user(), "is_admin", False):
-        raise APIError(403, "permission", "administrator permission required")
+        raise APIError(403, "permission", ADMIN_PERMISSION_REQUIRED_MESSAGE)
     return jsonify(retention_days=watch_retention_days())
 
 
@@ -3759,7 +3789,7 @@ def api_watch_settings_get():
 def api_watch_settings_put():
     """Set watched-change feed retention in days."""
     if not getattr(current_api_user(), "is_admin", False):
-        raise APIError(403, "permission", "administrator permission required")
+        raise APIError(403, "permission", ADMIN_PERMISSION_REQUIRED_MESSAGE)
     data = json_body()
     days = _int(data, "retention_days", 0)
     if not 1 <= days <= 3650:
@@ -4577,6 +4607,151 @@ def api_requirement_source_run_confirm(project_id, run_id):
     return jsonify(requirement_sync_run_json(run, detail=True))
 
 
+
+# ---------- extensions (Delta2 PLG) ----------
+
+
+def _require_extension_admin():
+    if not can(current_api_user(), None, "extensions.manage"):
+        raise APIError(403, "permission", ADMIN_PERMISSION_REQUIRED_MESSAGE)
+
+
+def _extension_or_api_error(key):
+    from .extension_models import TMExtension
+    row = db.session.get(TMExtension, key or "")
+    if row is None:
+        raise APIError(404, "not_found", "extension not found")
+    return row
+
+
+def extension_json(row, detail=False):
+    data = row.as_dict()
+    if detail:
+        from .extension_svc import extension_configuration
+        data["settings_schema"] = row.settings_schema()
+        data["configuration"] = extension_configuration(row)
+    return data
+
+
+def _sync_extensions_for_api():
+    from .extension_svc import sync_discovered_extensions
+    sync_discovered_extensions(force=True)
+
+
+@tm_api_bp.get("/extensions")
+@tm_api_required
+def api_extensions_list():
+    """List server-installed extension packages and health state."""
+    _require_extension_admin()
+    from .extension_models import TMExtension
+    _sync_extensions_for_api()
+    return jsonify(items=[extension_json(row) for row in
+                          TMExtension.query.order_by(
+                              TMExtension.display_name,
+                              TMExtension.key).all()])
+
+
+@tm_api_bp.get("/extensions/<key>")
+@tm_api_required
+def api_extension_get(key):
+    """Read one extension entry including non-secret configuration references."""
+    _require_extension_admin()
+    _sync_extensions_for_api()
+    return jsonify(extension_json(_extension_or_api_error(key), detail=True))
+
+
+@tm_api_bp.post("/extensions/<key>/state")
+@tm_api_required
+def api_extension_state(key):
+    """Enable or disable an extension without restart (PLG-02/08)."""
+    _require_extension_admin()
+    from .extension_models import STATE_DISABLED, STATE_ENABLED, STATE_INCOMPATIBLE
+    from .extension_svc import active_extensions, reset_extension_runtime
+    _sync_extensions_for_api()
+    row = _extension_or_api_error(key)
+    data = json_body()
+    enabled = _bool(data, "enabled", None)
+    if enabled is None:
+        raise APIError(400, "validation", "enabled is required")
+    if enabled and row.state == STATE_INCOMPATIBLE:
+        raise APIError(409, "incompatible", row.incompatibility_reason)
+    row.enabled = bool(enabled)
+    row.state = STATE_ENABLED if enabled else STATE_DISABLED
+    if enabled:
+        row.failure_count = 0
+        row.last_error = ""
+    db.session.commit()
+    record_audit(current_api_user().username,
+                 "tm.api.extension.enabled" if enabled else "tm.api.extension.disabled",
+                 row.key)
+    reset_extension_runtime()
+    if enabled:
+        active_extensions()
+        db.session.refresh(row)
+    return jsonify(extension_json(row, detail=True))
+
+
+@tm_api_bp.put("/extensions/<key>/configuration")
+@tm_api_required
+def api_extension_configuration_update(key):
+    """Replace declared extension configuration values.
+
+    Secret-typed settings contain credential *reference names* only. The API
+    never accepts or returns credential plaintext; values themselves remain
+    in the platform secrets store.
+    """
+    _require_extension_admin()
+    from .extension_svc import (ExtensionContractError,
+                                save_extension_configuration,
+                                validate_setting_value)
+    _sync_extensions_for_api()
+    row = _extension_or_api_error(key)
+    data = json_body()
+    values = data.get("values")
+    if not isinstance(values, dict):
+        raise APIError(400, "validation", "values must be an object")
+    declared = {item["key"] for item in row.settings_schema()}
+    unknown = sorted(str(key) for key in values if key not in declared)
+    if unknown:
+        raise APIError(400, "validation",
+                       "unknown extension settings: " + ", ".join(unknown))
+    try:
+        clean = {item["key"]: validate_setting_value(
+            row, item["key"], values[item["key"]])
+            for item in row.settings_schema() if item["key"] in values}
+    except ExtensionContractError as exc:
+        raise APIError(400, "validation", str(exc))
+    save_extension_configuration(row, clean)
+    record_audit(current_api_user().username, "tm.api.extension.configured",
+                 row.key)
+    return jsonify(extension_json(row, detail=True))
+
+
+@tm_api_bp.get("/extension-management/failure-threshold")
+@tm_api_required
+def api_extension_failure_threshold_get():
+    _require_extension_admin()
+    from .extension_svc import failure_threshold
+    return jsonify(failure_threshold=failure_threshold())
+
+
+@tm_api_bp.put("/extension-management/failure-threshold")
+@tm_api_required
+def api_extension_failure_threshold_update():
+    _require_extension_admin()
+    from .extension_svc import (MAX_FAILURE_THRESHOLD,
+                                set_failure_threshold)
+    value = _int(json_body(), "failure_threshold", 0)
+    if not 1 <= value <= MAX_FAILURE_THRESHOLD:
+        raise APIError(400, "validation",
+                       f"failure_threshold must be 1..{MAX_FAILURE_THRESHOLD}")
+    set_failure_threshold(value)
+    db.session.commit()
+    record_audit(current_api_user().username,
+                 "tm.api.extension.failure_threshold", str(value))
+    return jsonify(failure_threshold=value)
+
+
 # ---------- generated OpenAPI description (API-04) ----------
 
 
@@ -4629,7 +4804,8 @@ def openapi_document():
                 "time then sequence, while executed_at remains the source timestamp. "
                 "XML exchange endpoints expose the published schema, base64-encoded "
                 "canonical exports, two-phase atomic imports and project-scoped "
-                "foreign-XML mapping profiles."
+                "foreign-XML mapping profiles. Extension endpoints expose administrator discovery, health, "
+                "enablement, failure-threshold and reference-only configuration management."
             ),
         },
         "servers": [{"url": API_V1_PREFIX}],
@@ -4840,11 +5016,26 @@ def _openapi_write_schemas():
                 "keyword_ids": string_array,
                 "keywords": string_array,
             }},
+        ("POST", "/extensions/{key}/state"): {
+            "type": "object", "required": ["enabled"],
+            "properties": {"enabled": {"type": "boolean"}}},
+        ("PUT", "/extensions/{key}/configuration"): {
+            "type": "object", "required": ["values"],
+            "properties": {"values": {
+                "type": "object",
+                "description": "Declared extension setting values; secret_ref entries "
+                "are credential-reference names, never secret plaintext"}}},
+        ("PUT", "/extension-management/failure-threshold"): {
+            "type": "object", "required": ["failure_threshold"],
+            "properties": {"failure_threshold": {
+                "type": "integer", "minimum": 1, "maximum": 20}}},
         ("POST", "/requirement-source-connections"): {
             "type": "object", "required": ["name", "source_type", "base_url"],
             "properties": {
                 "name": {"type": "string", "maxLength": 128},
-                "source_type": {"type": "string", "enum": list(SOURCE_TYPES)},
+                "source_type": {"type": "string", "enum": list(SOURCE_TYPES),
+                              "description": "Core values are enumerated; enabled extension adapters "
+                              "may add runtime values accepted by validation."},
                 "base_url": {"type": "string", "format": "uri"},
                 "credential_ref": {"type": "string"},
                 "list_url_template": {"type": "string"},

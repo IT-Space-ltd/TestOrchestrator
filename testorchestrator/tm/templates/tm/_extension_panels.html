@@ -1,0 +1,12 @@
+{% macro extension_panels(panels) %}
+{% for panel in panels or [] %}
+{% for style in panel.styles %}<link rel="stylesheet" href="{{ url_for('tm.extension_static_asset', extension_key=panel.extension, filename=style) }}">
+{% endfor %}
+<section class="card extension-panel" data-extension="{{ panel.extension }}">
+  <h2>{{ panel.title }}</h2>
+  {{ panel.html | safe }}
+</section>
+{% for script in panel.scripts %}<script src="{{ url_for('tm.extension_static_asset', extension_key=panel.extension, filename=script) }}" defer></script>
+{% endfor %}
+{% endfor %}
+{% endmacro %}

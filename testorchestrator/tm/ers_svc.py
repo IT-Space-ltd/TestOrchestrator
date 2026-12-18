@@ -110,7 +110,7 @@ def _connection_payload_values(data: dict) -> dict:
 def _validate_connection_basics(values: dict) -> None:
     if not values["name"]:
         raise RequirementSourceError("Connection name is required.")
-    if values["source_type"] not in SOURCE_TYPES:
+    if not requirement_source_type_valid(values["source_type"]):
         raise RequirementSourceError("Choose a supported requirement source type.")
 
 
@@ -561,6 +561,101 @@ def _merge_profile(connection, binding) -> dict:
     return merged
 
 
+def extension_requirement_sources() -> dict:
+    """Enabled PLG requirement-source adapter contributions."""
+    try:
+        from .extension_svc import extension_contributions
+        return extension_contributions("requirement_sources")
+    except Exception:
+        return {}
+
+
+def requirement_source_type_choices() -> list[tuple[str, str]]:
+    from .ers_models import SOURCE_TYPE_LABELS
+    rows = list(SOURCE_TYPE_LABELS.items())
+    rows.extend((key, row["label"])
+                for key, row in sorted(extension_requirement_sources().items()))
+    return sorted(rows)
+
+
+def requirement_source_type_valid(source_type) -> bool:
+    return (source_type in SOURCE_TYPES or
+            source_type in extension_requirement_sources())
+
+
+def _extension_connection_payload(connection) -> dict:
+    return {
+        "id": connection.id, "name": connection.name,
+        "source_type": connection.source_type, "base_url": connection.base_url,
+        "credential_ref": connection.credential_ref,
+        "list_url_template": connection.list_url_template,
+        "field_mapping": connection.field_mapping(),
+        "tls_verify": connection.tls_verify,
+        "allow_private_network": connection.allow_private_network,
+    }
+
+
+def _extension_binding_payload(binding) -> dict:
+    return {
+        "id": binding.id if binding is not None else "",
+        "query": binding.source_query if binding is not None else "",
+        "field_mapping": binding.field_mapping() if binding is not None else {},
+    }
+
+
+def _fetch_extension_source(contribution, connection, binding) -> list[dict]:
+    """Invoke a PLG requirement adapter with DTOs and fault isolation."""
+    from .extension_svc import invoke_extension, service_for
+    key = contribution["extension"]
+    service = service_for(key, actor_username=actor_name())
+
+    def _call():
+        rows = contribution["adapter"].fetch_items(
+            service, _extension_connection_payload(connection),
+            _extension_binding_payload(binding))
+        if not isinstance(rows, list):
+            raise TrackerSyncError("extension requirement source did not return a list")
+        normalized = []
+        for row in rows:
+            if not isinstance(row, dict):
+                raise TrackerSyncError("extension requirement source returned a non-object item")
+            normalized.append(_item(
+                row.get("identifier"), row.get("title"),
+                row.get("description"), row.get("status"),
+                row.get("priority"), row.get("type"), row.get("url"),
+                _truthy(row.get("closed"))))
+        return normalized
+
+    ok, rows = invoke_extension(
+        key, "requirement source fetch", _call,
+        propagate_exceptions=(TrackerConfigError, TrackerSyncError))
+    if not ok:
+        raise TrackerSyncError(
+            "extension requirement source adapter is unavailable; details are shown in Settings → Extensions")
+    return rows
+
+
+def _test_extension_source(contribution, connection) -> dict:
+    from .extension_svc import invoke_extension, service_for
+    key = contribution["extension"]
+    service = service_for(key, actor_username=actor_name())
+
+    def _call():
+        result = contribution["adapter"].test_connection(
+            service, _extension_connection_payload(connection))
+        return dict(result or {"ok": True})
+
+    ok, result = invoke_extension(
+        key, "requirement source connection test", _call,
+        propagate_exceptions=(TrackerConfigError, TrackerSyncError))
+    if not ok:
+        raise TrackerSyncError(
+            "extension requirement source adapter is unavailable; details are shown in Settings → Extensions")
+    result.setdefault("ok", True)
+    result.setdefault("message", "Connection test succeeded.")
+    return result
+
+
 def _profile_path(profile, name, default=""):
     fields = profile.get("fields") if isinstance(profile.get("fields"), dict) else {}
     return str(fields.get(name) or profile.get(name) or default or name)
@@ -614,10 +709,13 @@ def fetch_remote_items(connection, binding) -> list[dict]:
         SOURCE_GENERIC_REST: _fetch_generic,
     }
     fetcher = fetchers.get(connection.source_type)
-    if fetcher is None:
+    contribution = (extension_requirement_sources().get(connection.source_type)
+                    if fetcher is None else None)
+    if fetcher is None and contribution is None:
         raise TrackerConfigError("Unknown requirement source type.")
     try:
-        rows = fetcher(connection, binding)
+        rows = (_fetch_extension_source(contribution, connection, binding)
+                if contribution is not None else fetcher(connection, binding))
         if len(rows) >= MAX_REMOTE_ITEMS:
             raise TrackerSyncError(
                 f"requirement source returned at least {MAX_REMOTE_ITEMS} items; "
@@ -639,7 +737,12 @@ def test_source_connection(connection) -> dict:
         SOURCE_GITLAB: "/api/v4/user",
         SOURCE_REDMINE: "/users/current.json",
     }
+    contribution = extension_requirement_sources().get(connection.source_type)
     try:
+        if contribution is not None:
+            result = _test_extension_source(contribution, connection)
+            _audit_source_call(connection, "connection-test", True, "reachable")
+            return result
         if connection.source_type == SOURCE_GENERIC_REST:
             url = _render_url(connection, connection.list_url_template,
                               {"query": ""})

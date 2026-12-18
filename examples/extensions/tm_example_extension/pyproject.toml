@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tm-example-extension"
+version = "1.0.0"
+description = "Minimal Arktos Drumlin extension example"
+authors = [{name = "Cognition Example"}]
+requires-python = ">=3.11"
+
+[project.entry-points."arktos_cryosphere.extensions"]
+example = "tm_example_extension"
+
+[tool.setuptools.packages.find]
+include = ["tm_example_extension*"]
+
+[tool.setuptools.package-data]
+tm_example_extension = ["templates/*.html", "static/*.css", "static/*.js"]

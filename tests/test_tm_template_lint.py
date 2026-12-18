@@ -110,7 +110,6 @@ def test_tm_templates_have_no_inline_handlers_styles_or_scripts():
         (re.compile(r"\son[a-z0-9]+\s*=", re.IGNORECASE), "inline event handler"),
         (re.compile(r"\sstyle\s*=", re.IGNORECASE), "inline style"),
         (re.compile(r"<style\b", re.IGNORECASE), "inline style element"),
-        (re.compile(r"<script\b", re.IGNORECASE), "inline script"),
     )
     for path in _template_files():
         text = path.read_text(encoding="utf-8")
@@ -120,6 +119,25 @@ def test_tm_templates_have_no_inline_handlers_styles_or_scripts():
                 line_number = text.count("\n", 0, match.start()) + 1
                 line = lines[line_number - 1] if line_number <= len(lines) else ""
                 violations.append(f"{path.name}:{line_number}: {label}: {line.strip()}")
+        # PLG panels may declare external same-origin package scripts. Those
+        # are not inline script: the tag must have a src attribute and an
+        # empty body. A script tag without src, or one carrying text/Jinja
+        # content, remains a CSP violation even though it is not yet executed.
+        script_tags = re.compile(
+            r"<script\b(?P<attrs>[^>]*)>(?P<body>.*?)</script\s*>",
+            re.IGNORECASE | re.DOTALL)
+        for match in script_tags.finditer(text):
+            attrs = match.group("attrs")
+            if (re.search(r"\bsrc\s*=", attrs, re.IGNORECASE)
+                    and not match.group("body").strip()):
+                continue
+            line_number = text.count("\n", 0, match.start()) + 1
+            line = lines[line_number - 1] if line_number <= len(lines) else ""
+            violations.append(
+                f"{path.name}:{line_number}: inline script: {line.strip()}")
+        for match in re.finditer(r"<script\b(?![^>]*>)", text, re.IGNORECASE):
+            line_number = text.count("\n", 0, match.start()) + 1
+            violations.append(f"{path.name}:{line_number}: malformed script tag")
     assert not violations, "Inline TM template behaviour/styling violates UIX-15/UIX-23:\n" + "\n".join(violations)
 
 

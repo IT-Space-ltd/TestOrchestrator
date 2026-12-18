@@ -89,7 +89,16 @@ class TMRequirementSourceConnection(db.Model):
 
     @property
     def type_label(self):
-        return SOURCE_TYPE_LABELS.get(self.source_type, self.source_type)
+        if self.source_type in SOURCE_TYPE_LABELS:
+            return SOURCE_TYPE_LABELS[self.source_type]
+        try:
+            from .ers_svc import extension_requirement_sources
+            row = extension_requirement_sources().get(self.source_type)
+            if row is not None:
+                return row["label"]
+        except Exception:
+            pass
+        return self.source_type
 
     def field_mapping(self) -> dict:
         value = _json_loads(self.field_mapping_json, {})

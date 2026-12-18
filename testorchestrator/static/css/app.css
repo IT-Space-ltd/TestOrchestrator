@@ -2839,3 +2839,7 @@ del.diff-removed {
 @media(max-width: 760px) {
   .version-compare-grid { grid-template-columns: 1fr; }
 }
+
+.extension-panel {
+  overflow-wrap: anywhere;
+}

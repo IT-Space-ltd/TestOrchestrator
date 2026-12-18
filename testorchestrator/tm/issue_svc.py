@@ -28,7 +28,7 @@ from .issue_models import (SYNC_FAILED, SYNC_NOT_REQUIRED,
                            TRACKER_GITLAB, TRACKER_JIRA_CLOUD,
                            TRACKER_JIRA_DC, TRACKER_LINK_ONLY,
                            TRACKER_MANTIS, TRACKER_REDMINE, TRACKER_REST,
-                           TRACKER_YOUTRACK, TMIssueLink,
+                           TRACKER_YOUTRACK, TRACKER_TYPE_LABELS, TMIssueLink,
                            TMIssueTrackerConnection,
                            TMIssueTrackerProjectMapping)
 from .issue_native import (BugzillaAdapter, GitHubIssuesAdapter,
@@ -64,6 +64,123 @@ def _aware(value):
     return value
 
 
+class ExtensionTrackerAdapter(BaseIssueTrackerAdapter):
+    """Fault-isolating proxy for a PLG tracker adapter instance."""
+
+    _no_fallback = object()
+
+    def __init__(self, extension_key, adapter_class):
+        self.extension_key = extension_key
+        self.adapter_class = adapter_class
+        self.inner = None
+        self.supports_create = bool(getattr(adapter_class, "supports_create", False))
+        self.supports_lookup = bool(getattr(adapter_class, "supports_lookup", False))
+
+    def _call(self, operation, *args, fallback=_no_fallback, **kwargs):
+        from .extension_svc import invoke_extension
+
+        def _operation():
+            # Constructor faults are extension faults too: instantiating the
+            # adapter inside the invocation boundary keeps Settings, execution
+            # and scheduler pages alive while recording the fault.
+            if self.inner is None:
+                self.inner = self.adapter_class()
+            return getattr(self.inner, operation)(*args, **kwargs)
+
+        ok, result = invoke_extension(
+            self.extension_key, f"issue tracker adapter {operation}",
+            _operation,
+            propagate_exceptions=(TrackerConfigError, TrackerSyncError,
+                                  TrackerUnsupported))
+        if not ok:
+            if fallback is not self._no_fallback:
+                return fallback
+            raise TrackerSyncError(
+                "extension issue tracker adapter is unavailable; details are shown in Settings → Extensions")
+        return result
+
+    def capability_map(self, connection=None):
+        return self._call(
+            "capability_map", connection,
+            fallback=dict.fromkeys(CAPABILITY_KEYS, False))
+
+    def create_configured(self, connection, project=None):
+        return self._call("create_configured", connection, project,
+                          fallback=False)
+
+    def issue_url(self, connection, external_id, data=None, project=None):
+        return self._call("issue_url", connection, external_id, data, project)
+
+    def lookup(self, connection, external_id, project=None):
+        return self._call("lookup", connection, external_id, project=project)
+
+    def create(self, connection, context):
+        return self._call("create", connection, context)
+
+    def test_connection(self, connection, mapping=None):
+        return self._call("test_connection", connection, mapping)
+
+    def test_mapping(self, connection, mapping):
+        return self._call("test_mapping", connection, mapping)
+
+    def list_projects(self, connection):
+        return self._call("list_projects", connection)
+
+    def list_issue_types(self, connection, tracker_project=""):
+        return self._call("list_issue_types", connection, tracker_project)
+
+
+class UnavailableExtensionTrackerAdapter(BaseIssueTrackerAdapter):
+    """Safe placeholder for a persisted extension tracker type whose package
+    is disabled, incompatible or uninstalled.
+
+    Existing connections and issue links must never make core pages or the
+    scheduler fail merely because an administrator disabled the contributing
+    extension. Capabilities are therefore all false; operations that need the
+    remote adapter raise a configuration error through the normal tracker
+    error-handling paths instead of an unknown-type exception escaping.
+    """
+
+    @staticmethod
+    def _unavailable(connection):
+        return TrackerConfigError(
+            f"The extension providing tracker type '{connection.tracker_type}' is not enabled.")
+
+    def issue_url(self, connection, external_id, data=None, project=None):
+        raise self._unavailable(connection)
+
+    def lookup(self, connection, external_id, project=None):
+        raise self._unavailable(connection)
+
+    def create(self, connection, context):
+        raise self._unavailable(connection)
+
+    def test_connection(self, connection, mapping=None):
+        raise self._unavailable(connection)
+
+    def list_projects(self, connection):
+        raise self._unavailable(connection)
+
+    def list_issue_types(self, connection, tracker_project=""):
+        raise self._unavailable(connection)
+
+
+def extension_tracker_types() -> dict:
+    """Enabled PLG tracker adapter contributions keyed by tracker type."""
+    try:
+        from .extension_svc import extension_contributions
+        return extension_contributions("tracker_adapters")
+    except Exception:
+        return {}
+
+
+def tracker_type_choices() -> list[tuple[str, str]]:
+    rows = list(TRACKER_TYPE_LABELS.items())
+    rows.extend((key, row["label"])
+                for key, row in sorted(extension_tracker_types().items()))
+    return sorted(rows)
+
+
 _ADAPTERS = {
     TRACKER_LINK_ONLY: LinkOnlyAdapter,
     TRACKER_REST: GenericRestAdapter,
@@ -87,9 +204,15 @@ def register_tracker_adapter(tracker_type: str, adapter_class) -> None:
 
 def adapter_for(connection) -> BaseIssueTrackerAdapter:
     cls = _ADAPTERS.get(connection.tracker_type)
-    if cls is None:
-        raise TrackerConfigError("Unknown issue tracker type.")
-    return cls()
+    if cls is not None:
+        return cls()
+    contribution = extension_tracker_types().get(connection.tracker_type)
+    if contribution is not None:
+        return ExtensionTrackerAdapter(
+            contribution["extension"], contribution["adapter_class"])
+    if str(connection.tracker_type or "").startswith("ext_"):
+        return UnavailableExtensionTrackerAdapter()
+    raise TrackerConfigError("Unknown issue tracker type.")
 
 
 def adapter_capabilities(connection) -> list[dict]:

@@ -134,6 +134,7 @@ class XMLImportContext:
         self.plan_key_map = {}
         self.build_map = {}
         self.created_attachments = []
+        self.created_execution_ids = []
         self.archive_attachment_total = 0
 
     def row(self, object_type, action, source_key, target="", message=""):
@@ -1365,6 +1366,7 @@ def _import_result(element, ctx, unmatched_policy):
     _import_result_steps(element, execution, ctx)
     _import_custom_values(element, "execution", execution.id, ctx, label)
     _import_attachments(element, "execution", execution.id, ctx)
+    ctx.created_execution_ids.append(execution.id)
     ctx.row(OBJECT_EXECUTION_RESULT, "created", label, case.identifier)
     return execution
 
@@ -1376,7 +1378,8 @@ def _import_results(root, ctx, unmatched_policy):
 
 def execute_xml_import(project, root, archive_bytes, actor,
                        policy=POLICY_RENAME,
-                       unmatched_policy=UNMATCHED_REPORT):
+                       unmatched_policy=UNMATCHED_REPORT,
+                       created_execution_ids=None):
     """Atomically import a validated canonical document.
 
     The caller owns commit/rollback. Object rows are transactional; attachment
@@ -1386,6 +1389,8 @@ def execute_xml_import(project, root, archive_bytes, actor,
     policy = normalize_policy(policy)
     unmatched_policy = normalize_unmatched_policy(unmatched_policy)
     ctx = XMLImportContext(project, archive_bytes, actor)
+    if created_execution_ids is not None:
+        ctx.created_execution_ids = created_execution_ids
     try:
         _import_keywords(root, ctx)
         _import_platforms(root, ctx)

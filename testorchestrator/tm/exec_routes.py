@@ -678,8 +678,21 @@ def execute_view(project_id, plan_id):
     current_return_to = request.full_path if request.query_string else request.path
     assignable = _execution_assignable_users(
         project, data["all_visible_entries"])
+    selected_row = data.get("selected_row") or {}
+    selected_case = selected_row.get("case")
+    effective = selected_row.get("effective")
+    from .extension_svc import render_extension_panels
+    extension_panels = render_extension_panels(
+        "execution", project,
+        {"object_type": "execution", "project_id": project.id,
+         "plan_id": plan.id,
+         "case_id": selected_case.id if selected_case else "",
+         "execution_id": effective.id if effective else "",
+         "identifier": selected_case.identifier if selected_case else ""},
+        current_user)
     return render_template(
         "tm/execute.html", project=project, plan=plan,
+        extension_panels=extension_panels,
         cf_exec=cf_exec, inventory_items=inventory_items,
         execution_attachment_map=execution_attachment_map,
         execution_step_attachment_map=execution_step_attachment_map,
@@ -792,8 +805,17 @@ def case_last_result(project_id, plan_id, case_id):
     step_result_map = (
         {step.position: step for step in execution.step_results}
         if execution else {})
+    from .extension_svc import render_extension_panels
+    extension_panels = render_extension_panels(
+        "execution", project,
+        {"object_type": "execution", "project_id": project.id,
+         "plan_id": plan.id, "case_id": case.id,
+         "execution_id": execution.id if execution else "",
+         "identifier": case.identifier},
+        current_user)
     return render_template(
         "tm/execution_case_result.html", project=project, plan=plan,
+        extension_panels=extension_panels,
         case=case, version=version, entry=entry, build=build,
         platform_name=platform_name, suite_path=suite_path,
         execution=execution, result_build=result_build,
@@ -864,6 +886,8 @@ def _correct_latest_execution(project, plan, entry, build, platform_id,
     latest.duration_seconds = duration
     latest.corrections += 1
     db.session.commit()
+    from .extension_svc import notify_after_result
+    notify_after_result(latest, actor_username=current_user.username)
     record_audit(current_user.username, "tm.execution.corrected",
                  f"{plan.identifier}/{entry.case_id[:8]}: "
                  f"{old} -> {status}")
@@ -964,6 +988,8 @@ def _finish_result_recording(project, plan, build, platform_id, case_id,
                              execution, status, dependency_comment):
     if execution is None:
         return _execute_redirect(project, plan, build, platform_id)
+    from .extension_svc import notify_after_result
+    notify_after_result(execution, actor_username=current_user.username)
     record_audit(current_user.username, "tm.execution.recorded",
                  f"{plan.identifier}: {status}")
     if dependency_comment:
@@ -1081,7 +1107,7 @@ def _bulk_case_execution_outcome(project, plan, build, case_id, platform_id,
     entry = TMPlanEntry.query.filter_by(plan_id=plan.id,
                                         case_id=case_id).first()
     if entry is None or entry.detached:
-        return BULK_OUTCOME_SKIPPED, None
+        return BULK_OUTCOME_SKIPPED, None, None
     blockers = _dependency_enforcement_state(
         project, plan, build, entry, platform_id)
     if blockers and not override_approved:
@@ -1090,20 +1116,21 @@ def _bulk_case_execution_outcome(project, plan, build, case_id, platform_id,
         if blocked_case is not None:
             detail = (f"{blocked_case.identifier}: "
                       f"{dependency_blocker_text(blockers)}")
-        return BULK_OUTCOME_BLOCKED, detail
+        return BULK_OUTCOME_BLOCKED, detail, None
     override_identifier = ""
     if blockers:
         override_case = db.session.get(TMTestCase, case_id)
         if override_case is not None:
             override_identifier = override_case.identifier
-    db.session.add(TMExecution(
+    execution = TMExecution(
         plan_id=plan.id, case_id=case_id, build_id=build.id,
         platform_id=platform_id,
         case_version_id=entry.pinned_version_id,
         inventory_item_id=inventory_item.id if inventory_item else None,
         status=TMResultStatus(status), origin=TMResultOrigin.MANUAL,
-        executor=current_user.username, notes=notes))
-    return BULK_OUTCOME_RECORDED, override_identifier
+        executor=current_user.username, notes=notes)
+    db.session.add(execution)
+    return BULK_OUTCOME_RECORDED, override_identifier, execution
 
 
 def _record_bulk_executions(project, plan, build, case_ids, platform_id,
@@ -1112,8 +1139,9 @@ def _record_bulk_executions(project, plan, build, case_ids, platform_id,
     count = blocked_count = 0
     blocked_details = []
     override_cases = []
+    executions = []
     for case_id in case_ids:
-        outcome, detail = _bulk_case_execution_outcome(
+        outcome, detail, execution = _bulk_case_execution_outcome(
             project, plan, build, case_id, platform_id, inventory_item,
             status, notes, override_approved)
         if outcome == BULK_OUTCOME_BLOCKED:
@@ -1123,8 +1151,10 @@ def _record_bulk_executions(project, plan, build, case_ids, platform_id,
         elif outcome == BULK_OUTCOME_RECORDED:
             if detail:
                 override_cases.append(detail)
+            if execution is not None:
+                executions.append(execution)
             count += 1
-    return count, blocked_count, blocked_details, override_cases
+    return count, blocked_count, blocked_details, override_cases, executions
 
 
 def _audit_bulk_result(plan, status, count, override_cases, override_comment):
@@ -1177,11 +1207,14 @@ def bulk_record(project_id, plan_id):
                                 platform=platform_id or ""))
     override_approved, override_comment = _dependency_override_request(
         project, plan, request.form)
-    count, blocked_count, blocked_details, override_cases = (
+    count, blocked_count, blocked_details, override_cases, executions = (
         _record_bulk_executions(
             project, plan, build, request.form.getlist("case_ids"),
             platform_id, inventory_item, status, notes, override_approved))
     db.session.commit()
+    from .extension_svc import notify_after_result
+    for execution in executions:
+        notify_after_result(execution, actor_username=current_user.username)
     _audit_bulk_result(plan, status, count, override_cases, override_comment)
     _flash_bulk_result(count, blocked_count, blocked_details)
     return redirect(url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,

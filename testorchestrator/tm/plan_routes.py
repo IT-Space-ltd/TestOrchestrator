@@ -182,6 +182,10 @@ def plan_new(project_id):
                 db.session.add(TMPlanPlatform(plan_id=plan.id,
                                               platform_id=plat_id))
             db.session.commit()
+            from .extension_svc import notify_after_save
+            notify_after_save("plan", project.id, plan.id,
+                              actor_username=current_user.username,
+                              summary=f"created {plan.identifier}")
             record_audit(current_user.username, "tm.plan.created",
                          plan.identifier)
             flash(f"Test plan {plan.identifier} created.", "info")
@@ -259,8 +263,15 @@ def plan_detail(project_id, plan_id):
     from .attachment_routes import attachment_map, attachment_rows
     from .link_svc import object_panel_tm
     from .models import origin_reference_text
+    from .extension_svc import render_extension_panels
+    extension_panels = render_extension_panels(
+        "plan", project,
+        {"object_type": "plan", "project_id": project.id,
+         "plan_id": plan.id, "identifier": plan.identifier},
+        current_user)
     return render_template(
         "tm/plan_detail.html", project=project, plan=plan,
+        extension_panels=extension_panels,
         link_panel=object_panel_tm(current_user, project, "plan", plan.id),
         entries=entries, progress=plan_progress(plan),
         health_rows=plan_health_rows(plan, project),
@@ -481,6 +492,10 @@ def _update_plan_from_form(project, plan):
                     plan_id=plan.id))
             db.session.delete(row)
     db.session.commit()
+    from .extension_svc import notify_after_save
+    notify_after_save("plan", project.id, plan.id,
+                      actor_username=current_user.username,
+                      summary=f"saved {plan.identifier}")
     record_audit(current_user.username, "tm.plan.edited",
                  plan.identifier)
     flash("Plan updated.", "info")

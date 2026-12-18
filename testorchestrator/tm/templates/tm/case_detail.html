@@ -3,6 +3,7 @@
 {% import "tm/_object_links.html" as object_links %}
 {% import "tm/_issues.html" as issue_ui %}
 {% import "tm/_watch_button.html" as watch_ui with context %}
+{% import "tm/_extension_panels.html" as extension_ui %}
 {% block title %}{{ case.identifier }} · {{ project.name }}{% endblock %}
 {% block content %}
 {% with messages = get_flashed_messages(with_categories=true) %}
@@ -55,6 +56,7 @@
 {{ att.attachment_panel(project, 'case', case.id, case_attachments, editable,
                         'Case attachments', request.path) }}
 {{ object_links.object_link_panel(project, link_panel, 'Automation') }}
+{{ extension_ui.extension_panels(extension_panels) }}
 <section class="card" id="script-links">
   <h2>Script links{% if version %} <span class="muted">for v{{ version.version }}</span>{% endif %}</h2>
   {% if script_link_rows %}

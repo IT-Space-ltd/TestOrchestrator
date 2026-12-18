@@ -403,6 +403,12 @@
 </section>
 {% endfor %}
 
+{% elif data.extension_report %}
+{% if data.summary %}<section class="card"><p>{{ data.summary }}</p></section>{% endif %}
+<table class="data-table"><thead><tr>{% for header in data.headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
+<tbody>{% for row in data.rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ data.headers | length or 1 }}" class="muted">No data.</td></tr>{% endfor %}
+</tbody></table>
+
 {% elif kind == 'execution_history' %}
 {% if data.group_inventory %}
 <section class="card"><h2>Grouped by inventory item</h2>

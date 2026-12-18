@@ -17,8 +17,9 @@ from .ers_svc import (READONLY_PROJECT_MESSAGE, RequirementSourceError,
                       apply_connection_values, apply_sync_run, connection_shape,
                       create_sync_preview,
                       reset_binding_previews_for_source_change, schedule_next,
-                      sync_preview_stale, test_source_connection,
-                      validate_binding_values, validate_connection_payload)
+                      requirement_source_type_choices, sync_preview_stale,
+                      test_source_connection, validate_binding_values,
+                      validate_connection_payload)
 from .issue_adapter_base import TrackerConfigError, TrackerSyncError
 from .models import TMRequirementSpecification
 from .permissions import can
@@ -126,8 +127,7 @@ def requirement_source_settings():
     }
     return render_template(
         "tm/requirement_source_settings.html", connections=connections,
-        secret_names=_secret_names(), source_types=[
-            (value, SOURCE_TYPE_LABELS[value]) for value in SOURCE_TYPES],
+        secret_names=_secret_names(), source_types=requirement_source_type_choices(),
         binding_counts=counts)
 
 

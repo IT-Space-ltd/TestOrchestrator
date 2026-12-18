@@ -156,6 +156,8 @@ def xml_import_confirm(project_id, session_id):
         flash("XML import failed — nothing was imported (atomic).", "error")
         return redirect(url_for(XML_IMPORT_DETAIL_ENDPOINT, project_id=project.id,
                                 session_id=row.id))
+    from .xml_sessions import notify_imported_results
+    notify_imported_results(row, actor_username=current_user.username)
     counts = report.get("counts") or {}
     detail = ", ".join(f"{key}: {value}" for key, value in sorted(counts.items()))
     record_audit(current_user.username, "tm.xml_import.applied",

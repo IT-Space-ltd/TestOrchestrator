@@ -1,0 +1,6 @@
+{% if case %}
+<p><strong>{{ heading }}</strong>: {{ case.identifier }} is currently <span class="badge">{{ case.status }}</span>.</p>
+<p class="muted">This panel is rendered server-side by the example extension and cannot modify the case.</p>
+{% else %}
+<p class="muted">The example extension cannot see this case.</p>
+{% endif %}

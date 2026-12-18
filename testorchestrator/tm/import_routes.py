@@ -97,23 +97,107 @@ def _case_export_row(case):
             script_links_export_cell(version)]
 
 
-@tm_bp.route("/projects/<project_id>/spec/export")
-@login_required
-def export_cases(project_id):
-    """IMP-01: CSV export of the project's cases, suite-filterable."""
-    project = _get_project_or_404(project_id)
-    suite_id = request.args.get("suite") or None
+def extension_import_formats() -> dict:
+    try:
+        from .extension_svc import extension_contributions
+        return extension_contributions("import_formats")
+    except Exception:
+        return {}
+
+
+def extension_export_formats() -> dict:
+    try:
+        from .extension_svc import extension_contributions
+        return extension_contributions("export_formats")
+    except Exception:
+        return {}
+
+
+def _case_export_dicts(project, suite_id=None):
+    cases = TMTestCase.query.filter_by(project_id=project.id).all()
+    rows = []
+    for case in cases:
+        if suite_id and case.suite_id != suite_id:
+            continue
+        values = _case_export_row(case)
+        rows.append(dict(zip(COLUMNS, values)))
+    return rows
+
+
+def _csv_export_response(project, suite_id=None):
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(COLUMNS)
-    cases = TMTestCase.query.filter_by(project_id=project.id).all()
-    for case in cases:
-        if not suite_id or case.suite_id == suite_id:
-            writer.writerow(_case_export_row(case))
+    for row in _case_export_dicts(project, suite_id):
+        writer.writerow([row.get(column, "") for column in COLUMNS])
     return Response(buf.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition":
                              f"attachment; filename={project.code}"
                              "-cases.csv"})
+
+
+def _safe_download_component(value):
+    return "".join(ch if ch.isalnum() or ch in "-_." else "-"
+                   for ch in str(value or "export"))[:80].strip("-.") or "export"
+
+
+def _extension_export_response(project, contribution, suite_id, user):
+    """Run one PLG export format and validate its byte-stream contract."""
+    from .extension_svc import invoke_extension, service_for
+    key = contribution["extension"]
+    service = service_for(key, actor_username=user.username)
+
+    def _run():
+        result = contribution["exporter"](
+            service, project_id=project.id,
+            rows=_case_export_dicts(project, suite_id))
+        if isinstance(result, (bytes, str)):
+            result = {"content": result}
+        if not isinstance(result, dict) or "content" not in result:
+            raise ValueError("extension export must return content bytes/text")
+        content = result["content"]
+        if isinstance(content, str):
+            content = content.encode("utf-8")
+        if not isinstance(content, bytes):
+            raise ValueError("extension export content must be bytes or text")
+        if len(content) > 50 * 1024 * 1024:
+            raise ValueError("extension export exceeds the 50 MiB response limit")
+        return {
+            "content": content,
+            "content_type": str(result.get("content_type")
+                                or contribution["content_type"]),
+            "filename": str(result.get("filename") or
+                            f"{project.code}-cases{contribution['file_extension']}"),
+        }
+
+    ok, result = invoke_extension(
+        key, f"export format {contribution['format']}", _run)
+    if not ok:
+        flash("The extension export failed; details are shown in Settings → Extensions.",
+              "error")
+        return redirect(url_for(TM_IMPORT_CASES_ENDPOINT, project_id=project.id))
+    filename = _safe_download_component(result["filename"])
+    # Preserve the extension's declared/file suffix when the custom filename is
+    # simple text; unsafe characters have already been removed component-wise.
+    return Response(result["content"], mimetype=result["content_type"],
+                    headers={"Content-Disposition":
+                             f"attachment; filename={filename}"})
+
+
+@tm_bp.route("/projects/<project_id>/spec/export")
+@login_required
+def export_cases(project_id):
+    """IMP-01/PLG-03: CSV or enabled extension format case export."""
+    project = _get_project_or_404(project_id)
+    suite_id = request.args.get("suite") or None
+    format_key = request.args.get("format") or "csv"
+    if format_key == "csv":
+        return _csv_export_response(project, suite_id)
+    contribution = extension_export_formats().get(format_key)
+    if contribution is None:
+        abort(404)
+    return _extension_export_response(project, contribution, suite_id,
+                                      current_user)
 
 
 def _parse_step_lines(text):
@@ -417,13 +501,121 @@ def apply_import(project, plan, user):
     return report["created"], report["updated"], report["skipped"]
 
 
+def _extension_step_line(step) -> str:
+    if isinstance(step, dict):
+        return f"{step.get('action', '')} | {step.get('expected', '')}"
+    return str(step)
+
+
+def _extension_steps_cell(value) -> str:
+    return "\n".join(_extension_step_line(step) for step in value)
+
+
+def _extension_keywords_cell(value) -> str:
+    return ",".join(_escape_keyword_name(str(item)) for item in value)
+
+
+def _extension_relations_cell(value) -> str:
+    return ";".join(str(item) for item in value)
+
+
+_EXTENSION_IMPORT_LIST_CONVERTERS = {
+    "steps": _extension_steps_cell,
+    "keywords": _extension_keywords_cell,
+    "relations": _extension_relations_cell,
+    "script_links": json.dumps,
+}
+
+
+def _extension_import_value(key, value):
+    converter = _EXTENSION_IMPORT_LIST_CONVERTERS.get(key)
+    if converter is not None and isinstance(value, list):
+        value = converter(value)
+    elif isinstance(value, (int, float, bool)):
+        value = str(value)
+    return value if value is not None else ""
+
+
+def _normalize_extension_import_row(row):
+    """Convert extension row objects into the canonical CSV row shape.
+
+    Extensions may return either the serialized CSV field representation or
+    structured lists for steps/keywords/relations/script links. Core import
+    then applies exactly the same validation, defaults and duplicate policy
+    as native CSV rows.
+    """
+    if not isinstance(row, dict):
+        raise ValueError("extension import rows must be objects")
+    normalized = {}
+    for key, value in row.items():
+        normalized[str(key)] = _extension_import_value(key, value)
+    return _parse_case_row(normalized)
+
+
+def _extension_import_result_parts(result):
+    if isinstance(result, tuple) and len(result) == 2:
+        rows, errors = result
+    elif isinstance(result, dict):
+        rows, errors = result.get("rows"), result.get("errors", [])
+    else:
+        raise ValueError("extension import parser must return rows and errors")
+    if not isinstance(rows, list) or not isinstance(errors, list):
+        raise ValueError("extension import rows/errors must be lists")
+    return rows, errors
+
+
+def _clean_extension_import_rows(rows, errors):
+    clean_rows = []
+    clean_errors = [str(item)[:512] for item in errors]
+    for index, raw in enumerate(rows, start=1):
+        try:
+            row = _normalize_extension_import_row(raw)
+        except Exception as exc:
+            clean_errors.append(f"row {index}: {exc} — skipped")
+            continue
+        if not row["title"]:
+            clean_errors.append(f"row {index}: missing title — skipped")
+            continue
+        clean_rows.append(row)
+    return clean_rows, clean_errors
+
+
+def _parse_extension_import(project, contribution, content: bytes, user):
+    """Run a PLG import parser inside the fault-isolation boundary."""
+    from .extension_svc import invoke_extension, service_for
+    key = contribution["extension"]
+    service = service_for(key, actor_username=user.username)
+
+    def _run():
+        result = contribution["parser"](
+            service, project_id=project.id, content=content)
+        rows, errors = _extension_import_result_parts(result)
+        return _clean_extension_import_rows(rows, errors)
+
+    ok, result = invoke_extension(
+        key, f"import format {contribution['format']}", _run)
+    if not ok:
+        return [], ["The extension import parser failed; details are shown in Settings → Extensions."]
+    return result
+
+
 def _import_preview_response(project):
     upload = request.files.get("csvfile")
     if upload is None or not upload.filename:
-        flash("Choose a CSV file.", "error")
+        flash("Choose an import file.", "error")
         return redirect(url_for(TM_IMPORT_CASES_ENDPOINT, project_id=project.id))
-    text = upload.read().decode("utf-8-sig", errors="replace")
-    rows, errors = parse_cases_csv(text)
+    content = upload.read()
+    format_key = request.form.get("format") or "csv"
+    if format_key == "csv":
+        text = content.decode("utf-8-sig", errors="replace")
+        rows, errors = parse_cases_csv(text)
+    else:
+        contribution = extension_import_formats().get(format_key)
+        if contribution is None:
+            flash("Choose a supported import format.", "error")
+            return redirect(url_for(TM_IMPORT_CASES_ENDPOINT, project_id=project.id))
+        rows, errors = _parse_extension_import(
+            project, contribution, content, current_user)
     policy = request.form.get("policy") or "create"
     plan = plan_import(project, rows, policy)
     counts = {"create": 0, "update": 0, "skip": 0}
@@ -496,4 +688,6 @@ def import_cases(project_id):
             return _import_confirm_response(project)
     return render_template("tm/import.html", project=project,
                            template_note=TEMPLATE_NOTE,
-                           columns=", ".join(COLUMNS))
+                           columns=", ".join(COLUMNS),
+                           extension_imports=extension_import_formats(),
+                           extension_exports=extension_export_formats())

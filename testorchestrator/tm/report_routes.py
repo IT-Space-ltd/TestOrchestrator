@@ -63,9 +63,26 @@ REPORTS = {
 }
 
 
+def extension_report_contributions():
+    """Enabled PLG report-kind contributions, isolated from core kinds."""
+    try:
+        from .extension_svc import extension_contributions
+        return extension_contributions("report_kinds")
+    except Exception:
+        return {}
+
+
+def report_label(kind) -> str:
+    contribution = extension_report_contributions().get(kind)
+    if contribution is not None:
+        return contribution["label"]
+    return REPORTS.get(kind, kind)
+
+
 def available_reports(project):
     """Report menu with project options and STA-02 applied: hidden feature
-    areas expose no report entries at all."""
+    areas expose no report entries at all. Extension report kinds are added
+    only while their package is enabled and compatible."""
     rows = dict(REPORTS)
     if not project.opt_issue_tracker:
         rows.pop("issues_per_case", None)
@@ -84,6 +101,8 @@ def available_reports(project):
     except Exception:
         rows.pop("automation_coverage", None)
         rows.pop("release_readiness", None)
+    for key, contribution in sorted(extension_report_contributions().items()):
+        rows[key] = contribution["label"]
     return rows
 
 
@@ -1554,6 +1573,18 @@ def result_definition_for_report(kind) -> str:
 
 def compute_report(project, plan, kind, args, user=None):
     """REP-23: aggregation computed on the server in Python."""
+    contribution = extension_report_contributions().get(kind)
+    if contribution is not None:
+        from .extension_svc import compute_extension_report
+        ok, data = compute_extension_report(
+            contribution, project, plan, args, user)
+        if not ok:
+            data = {"headers": [], "rows": [], "extension_report": True,
+                    "summary": "The extension report is unavailable because the extension failed; details are shown in Settings → Extensions."}
+        data["result_definition"] = (
+            "Extension-defined read-only report. Counting semantics are documented "
+            "by the extension; core result definitions are not implicitly applied.")
+        return data
     if kind in {"automation_coverage", "release_readiness"}:
         data = _compute_link_report(project, kind, user)
     else:
@@ -1637,7 +1668,7 @@ def _report_export_args(values) -> dict:
 
 def _validate_report_request(project, kind):
     visible_reports = available_reports(project)
-    if kind not in REPORTS:
+    if kind not in REPORTS and kind not in extension_report_contributions():
         abort(400)
     if kind not in visible_reports:
         abort(404)  # STA-02: link reports do not exist for manual-only projects
@@ -1664,7 +1695,7 @@ def _deliver_report_export(project, plan, kind, args, data, export_format):
     except ValueError:
         abort(400)
     export_args = _report_export_args(args)
-    content = build_report_content(project, plan, kind, REPORTS[kind],
+    content = build_report_content(project, plan, kind, report_label(kind),
                                    data, export_args)
     payload = {"project_id": project.id, "plan_id": plan.id,
                "report_kind": kind, "args": export_args}

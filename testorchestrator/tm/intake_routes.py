@@ -73,6 +73,8 @@ def _parse_target(project, raw: str):
 
 def _finish_manual_publish(project, link, execution, plan, build, run):
     db.session.commit()
+    from .intake_svc import notify_created_intake_results
+    notify_created_intake_results(run, actor_username=current_user.username)
     record_audit(current_user.username, "tm.intake.published",
                  f"{project.code}: TO execution {execution.id[:8]} -> "
                  f"{plan.identifier}/{build.name}; "

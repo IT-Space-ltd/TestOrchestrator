@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Extensions · Arktos Drumlin{% endblock %}
+{% block content %}
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<div class="page-head"><h1>Extensions</h1></div>
+<section class="card">
+  <h2>Server-installed Python packages</h2>
+  <p>Extensions are installed on the server by an administrator using the same
+    Python package mechanism as the product. There is deliberately no web upload,
+    download or installation control. Packages advertise themselves through the
+    <code>{{ 'arktos_cryosphere.extensions' }}</code> entry-point group.</p>
+  <p class="muted">Enabling, disabling and configuring are administrator-only and audited. Python packaging does not provide a verifiable signature contract here; unsigned or unverified packages are labelled explicitly.</p>
+</section>
+<section class="card">
+  <h2>Fault isolation</h2>
+  <form method="post" class="filter-bar">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="threshold">
+    <div class="field"><label for="failure_threshold">Failures before automatic disable</label>
+      <input id="failure_threshold" name="failure_threshold" type="number" min="1" max="{{ max_failure_threshold }}" value="{{ failure_threshold }}" required></div>
+    <div class="form-actions"><button type="submit" class="button secondary">Save threshold</button></div>
+  </form>
+  <p class="muted">Extension errors are written to the operational log and shown below. At the threshold the extension is disabled automatically and the audit trail records the action.</p>
+</section>
+{% if rows %}
+{% for row in rows %}
+<section class="card">
+  <div class="page-head">
+    <h2>{{ row.display_name or row.key }} <span class="muted mono">{{ row.key }}</span></h2>
+    <div class="form-actions">
+      {% if row.installed and row.state != 'incompatible' %}
+      <form method="post" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="extension_key" value="{{ row.key }}">
+        {% if row.enabled %}
+        <input type="hidden" name="action" value="disable">
+        <button type="submit" class="button secondary sm">Disable</button>
+        {% else %}
+        <input type="hidden" name="action" value="enable">
+        <button type="submit" class="button primary sm">Enable</button>
+        {% endif %}
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  <p>
+    <span class="badge{% if row.key in active_keys %} success{% elif row.state in ['incompatible', 'error', 'auto-disabled'] %} warning{% endif %}">{{ row.state }}</span>
+    {% if row.signature_state == 'unsigned' %}<span class="badge warning">unsigned</span>{% else %}<span class="badge warning">{{ row.signature_state }}</span>{% endif %}
+    {% if not row.installed %}<span class="badge">not installed</span>{% endif %}
+  </p>
+  <dl class="about-facts">
+    <dt>Distribution</dt><dd>{{ row.distribution_name or '—' }}</dd>
+    <dt>Version</dt><dd>{{ row.version or '—' }}</dd>
+    <dt>Author</dt><dd>{{ row.author or '—' }}</dd>
+    <dt>Compatible product versions</dt><dd>{{ row.compatible_versions or '—' }}</dd>
+    <dt>Requested capabilities</dt><dd>{% for capability in row.capabilities() %}<span class="badge">{{ capability }}</span> {% else %}—{% endfor %}</dd>
+  </dl>
+  {% if row.incompatibility_reason %}<p class="flash flash-error" role="alert">Refused at start: {{ row.incompatibility_reason }}</p>{% endif %}
+  {% if row.last_error %}<p class="flash flash-error" role="alert">Last extension fault: {{ row.last_error }} {% if row.failure_count %}({{ row.failure_count }} failure{{ 's' if row.failure_count != 1 }}){% endif %}</p>{% endif %}
+  {% set schema = row.settings_schema() %}
+  {% if schema %}
+  <details{% if row.last_error %} open{% endif %}><summary class="button secondary sm">Configuration</summary>
+    <form method="post" class="form-grid form-medium">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="configure">
+      <input type="hidden" name="extension_key" value="{{ row.key }}">
+      {% for item in schema %}
+      {% set value = configurations[row.key].get(item.key, item.default) %}
+      <div class="field">
+        <label for="cfg_{{ row.key }}_{{ item.key }}">{{ item.label }}</label>
+        {% if item.type == 'boolean' %}
+        <input id="cfg_{{ row.key }}_{{ item.key }}" name="cfg_{{ item.key }}" type="checkbox" value="1"{% if value %} checked{% endif %}>
+        {% elif item.type == 'secret_ref' %}
+        <select id="cfg_{{ row.key }}_{{ item.key }}" name="cfg_{{ item.key }}">
+          <option value="">not configured</option>
+          {% for secret in secret_names %}<option value="{{ secret }}"{% if value == secret %} selected{% endif %}>{{ secret }}</option>{% endfor %}
+        </select>
+        {% elif item.type == 'integer' %}
+        <input id="cfg_{{ row.key }}_{{ item.key }}" name="cfg_{{ item.key }}" type="number" value="{{ value }}">
+        {% elif item.type == 'text' %}
+        <textarea id="cfg_{{ row.key }}_{{ item.key }}" name="cfg_{{ item.key }}" rows="3">{{ value }}</textarea>
+        {% else %}
+        <input id="cfg_{{ row.key }}_{{ item.key }}" name="cfg_{{ item.key }}" type="text" value="{{ value }}" maxlength="4096">
+        {% endif %}
+        {% if item.description %}<small class="muted">{{ item.description }}</small>{% endif %}
+      </div>
+      {% endfor %}
+      <div class="form-actions"><button type="submit" class="button primary">Save configuration</button></div>
+    </form>
+  </details>
+  {% endif %}
+</section>
+{% endfor %}
+{% else %}
+<section class="card"><p class="muted">No extension packages are installed. Install a server-side Python package that declares the Drumlin extension entry point, then reload this page.</p></section>
+{% endif %}
+{% endblock %}

@@ -98,7 +98,16 @@ class TMIssueTrackerConnection(db.Model):
 
     @property
     def type_label(self) -> str:
-        return TRACKER_TYPE_LABELS.get(self.tracker_type, self.tracker_type)
+        if self.tracker_type in TRACKER_TYPE_LABELS:
+            return TRACKER_TYPE_LABELS[self.tracker_type]
+        try:
+            from .issue_svc import extension_tracker_types
+            row = extension_tracker_types().get(self.tracker_type)
+            if row is not None:
+                return row["label"]
+        except Exception:
+            pass
+        return self.tracker_type
 
 
 class TMIssueTrackerProjectMapping(db.Model):

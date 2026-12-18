@@ -520,6 +520,7 @@ def _upsert_projection_rows(plan, build, entry, case, existing, status,
     by_platform = {row.platform_id: row for row in existing}
     ids = []
     touched_rows = []
+    created_rows = []
     changed = False
     created = False
     for platform_id in _projection_targets(plan):
@@ -529,6 +530,7 @@ def _upsert_projection_rows(plan, build, entry, case, existing, status,
                 plan, build, entry, case, platform_id, status, executor,
                 executed_at, duration, notes, key, payload_json)
             created = True
+            created_rows.append(row)
         elif _projection_row_changed(
                 row, entry, status, executor, executed_at, duration,
                 notes, key, payload_json):
@@ -538,7 +540,7 @@ def _upsert_projection_rows(plan, build, entry, case, existing, status,
             changed = True
         ids.append(row.id)
         touched_rows.append(row)
-    return ids, touched_rows, created, changed
+    return ids, touched_rows, created, changed, created_rows
 
 
 def _copy_projection_artifacts(plan, touched_rows, execution, result,
@@ -579,7 +581,7 @@ def _create_or_update_tm_executions(plan, build, entry, case, execution,
     duration = int(round(result.duration_s or 0))
     existing = _execution_rows_for_key(
         case.id, build.id, key, _legacy_automation_key(execution, result))
-    ids, touched_rows, created, changed = _upsert_projection_rows(
+    ids, touched_rows, created, changed, created_rows = _upsert_projection_rows(
         plan, build, entry, case, existing, status, executor, executed_at,
         duration, notes, key, payload_json)
     if copy_key_artifacts:
@@ -587,7 +589,7 @@ def _create_or_update_tm_executions(plan, build, entry, case, execution,
             plan, touched_rows, execution, result, executor, payload,
             created, changed)
     payload["tm_execution_ids"] = ids
-    return ids, created, changed, payload
+    return ids, created, changed, payload, created_rows
 
 
 def preview_execution(project_link: TMProjectLink,
@@ -667,12 +669,13 @@ def _project_case_result(run, execution, result, attempts, item, case,
             "linked case is not in the selected plan",
             case_payload, ctx["every_attempt"])
         return
-    ids, created, changed, case_payload = \
+    ids, created, changed, case_payload, created_rows = \
         _create_or_update_tm_executions(
             ctx["plan"], ctx["build"], entry, case, execution, result,
             attempts, item, status, ctx["executor"],
             every_attempt=ctx["every_attempt"],
             copy_key_artifacts=bool(ctx["settings"].get("copy_key_artifacts")))
+    ctx["created_executions"].extend(created_rows)
     action, message = _projection_action(created, changed)
     _record_projection_count(run, created, changed)
     _write_item(run, execution, result, item, case.id,
@@ -737,6 +740,7 @@ def project_to_execution(project_link: TMProjectLink, execution: Execution,
         "build": build, "inventory": inventory,
         "linked_by_item": linked_by_item, "executor": executor,
         "settings": settings, "every_attempt": every_attempt,
+        "created_executions": [],
     }
     for result, attempts in selected:
         state = {"item": None, "payload": {}}
@@ -753,7 +757,19 @@ def project_to_execution(project_link: TMProjectLink, execution: Execution,
     run.status = "completed"
     run.finished_at = utcnow()
     db.session.flush()
+    run._extension_created_executions = list(ctx["created_executions"])
     return run
+
+
+def notify_created_intake_results(run, actor_username=None):
+    """Fire PLG after-result observers for newly projected rows.
+
+    Callers invoke this only after their owning transaction has committed, so
+    observers never see rolled-back intake content.
+    """
+    from .extension_svc import notify_after_result
+    for execution in getattr(run, "_extension_created_executions", []):
+        notify_after_result(execution, actor_username=actor_username)
 
 
 def failed_intake_run(project_link: TMProjectLink, execution: Execution,
@@ -852,13 +868,16 @@ def process_automatic_result_intake(limit: int = 5) -> int:
     """
     processed = 0
     for link, execution, plan, build in automatic_candidates(limit):
+        run = None
         try:
-            project_to_execution(link, execution, plan, build,
-                                 actor="orchestrator", mode="automatic")
+            run = project_to_execution(link, execution, plan, build,
+                                       actor="orchestrator", mode="automatic")
         except IntakeError as exc:
             failed_intake_run(link, execution, plan, build,
                               actor="orchestrator", mode="automatic",
                               error=str(exc))
         db.session.commit()
+        if run is not None:
+            notify_created_intake_results(run, actor_username="orchestrator")
         processed += 1
     return processed

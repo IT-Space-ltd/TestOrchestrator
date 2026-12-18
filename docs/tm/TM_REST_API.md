@@ -98,7 +98,8 @@ The API exposes versioned JSON representations of the core TM objects:
 - builds: list/create/get/update/delete;
 - executions: filtered project list, detail, intake, correction and
   administrator deletion;
-- reports: available report list and server-computed report JSON;
+- reports: available report list and server-computed report JSON, including
+  enabled extension-contributed report kinds;
 - copy operations and copy-run history/cancellation;
 - scoped reusable text templates and placeholder resolution;
 - in-app object watching, watched-change feed state, automatic-watching
@@ -111,7 +112,9 @@ The API exposes versioned JSON representations of the core TM objects:
 - immutable checksum-protected plan/specification baselines and baseline
   comparisons;
 - schema-validated XML exchange exports, two-phase XML imports and
-  project-scoped foreign-XML mapping profiles.
+  project-scoped foreign-XML mapping profiles;
+- administrator extension discovery, health state, enablement, configuration
+  references and fault-threshold management.
 
 Hard deletes enforce the same product invariants as the browser UI. For
 example, projects must be archived and confirmed by code, executed or
@@ -634,6 +637,46 @@ Cancellation of a running worker is rollback-before-commit, preserving the
 no-partial-result invariant.
 
 Read-only tokens may perform copy dry runs but cannot confirm copies.
+
+## Extension management
+
+Delta PLG exposes administrator-only management of server-installed Python
+extension packages. The API never uploads, downloads or installs extension
+code; installation remains a server package-management operation.
+
+```text
+GET /tm/api/v1/extensions
+GET /tm/api/v1/extensions/{key}
+POST /tm/api/v1/extensions/{key}/state
+PUT /tm/api/v1/extensions/{key}/configuration
+GET /tm/api/v1/extension-management/failure-threshold
+PUT /tm/api/v1/extension-management/failure-threshold
+```
+
+List/detail responses include the package/distribution identity, version,
+author, compatible-version expression, requested capabilities, unsigned or
+unverified-signature label, installed/enabled state, incompatibility reason,
+failure count and last safe error summary. Detail responses also include the
+declared settings schema and current non-secret configuration values.
+
+`POST /extensions/{key}/state` takes `{"enabled": true|false}` and applies
+without a server restart. Enabling an incompatible extension returns HTTP 409
+with the refusal reason. `PUT /extensions/{key}/configuration` takes a
+`values` object for declared setting keys. `secret_ref` settings contain only
+the name of an existing credentials-store reference; plaintext secrets are
+never accepted or returned. Unknown setting keys are validation errors.
+Configuration and state transitions are audited.
+
+The failure threshold is an integer from 1 to 20 (default 3). Consecutive
+extension invocation faults are logged and surfaced in the extension entry;
+at the threshold the extension is automatically disabled and a system audit
+event is recorded. Core object pages, reports and import/export operations
+continue without the failed contribution.
+
+Enabled extension report kinds appear in the report list and are computed by
+the normal report endpoint. Extension import/export formats, issue tracker
+types and requirement source types similarly appear only while their package
+is enabled and compatible.
 
 ## Module and feature switches
 

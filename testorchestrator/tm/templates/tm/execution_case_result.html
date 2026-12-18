@@ -1,3 +1,4 @@
+{% import "tm/_extension_panels.html" as extension_ui %}
 {% macro result_chip(status, earlier=false) -%}
 <span class="result-chip result-{{ status.replace(' ', '-') }}{% if earlier %} result-earlier{% endif %}"><span class="result-icon" aria-hidden="true">{{ status_icons[status] }}</span> {{ status }}</span>
 {%- endmacro %}
@@ -35,6 +36,8 @@
     <p class="muted">No execution has been recorded for this case on the selected platform in any build.</p>
     {% endif %}
   </section>
+
+  {{ extension_ui.extension_panels(extension_panels) }}
 
   {% if version %}
   {% if version.preconditions %}<section><h2>Preconditions</h2><div class="rich-text">{{ version.preconditions | rich_text('case', case.id) }}</div></section>{% endif %}

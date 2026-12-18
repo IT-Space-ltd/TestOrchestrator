@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "tm/_attachments.html" as att %}
 {% import "tm/_issues.html" as issue_ui %}
+{% import "tm/_extension_panels.html" as extension_ui %}
 {% macro result_chip(status, earlier=false) -%}
 <span class="result-chip result-{{ status.replace(' ', '-') }}{% if earlier %} result-earlier{% endif %}"><span class="result-icon" aria-hidden="true">{{ status_icons[status] }}</span> {{ status }}</span>
 {%- endmacro %}
@@ -363,6 +364,7 @@
       {% endfor %}
       {% else %}<p class="muted">No executions recorded in this build and platform yet.</p>{% endif %}
     </section>
+    {{ extension_ui.extension_panels(extension_panels) }}
   {% else %}
     <div class="empty-state"><p>No case is selected.</p></div>
   {% endif %}

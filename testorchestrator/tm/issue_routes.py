@@ -26,7 +26,8 @@ from .issue_svc import (TrackerConfigError, TrackerSyncError,
                         issue_mapping_for_project,
                         issue_sync_cache_seconds,
                         list_tracker_issue_types, list_tracker_projects,
-                        normalize_external_id, sync_issue_link,
+                        extension_tracker_types, normalize_external_id,
+                        sync_issue_link, tracker_type_choices,
                         test_tracker_connection, test_tracker_mapping,
                         validate_http_url, validate_mapping_json,
                         validate_url_pattern)
@@ -42,6 +43,25 @@ NATIVE_TRACKER_TYPES = {
     TRACKER_JIRA_CLOUD, TRACKER_JIRA_DC, TRACKER_GITHUB, TRACKER_GITLAB,
     TRACKER_REDMINE, TRACKER_MANTIS, TRACKER_BUGZILLA, TRACKER_YOUTRACK,
 }
+
+
+def _extension_tracker_type(tracker_type):
+    return extension_tracker_types().get(tracker_type)
+
+
+def _tracker_type_valid(tracker_type) -> bool:
+    return (tracker_type in TRACKER_TYPES or
+            _extension_tracker_type(tracker_type) is not None)
+
+
+def _native_tracker_type(tracker_type) -> bool:
+    """Whether the type uses the per-project remote mapping screen."""
+    if tracker_type in NATIVE_TRACKER_TYPES:
+        return True
+    row = _extension_tracker_type(tracker_type)
+    if row is None:
+        return False
+    return bool(getattr(row["adapter_class"], "uses_project_mapping", True))
 
 
 class _URLTargetProbe:
@@ -63,7 +83,7 @@ def _validate_connection_identity(values, existing, errors):
     """Validate name, type, uniqueness and credential-reference existence."""
     if not values["name"]:
         errors.append("Connection name is required.")
-    if values["tracker_type"] not in TRACKER_TYPES:
+    if not _tracker_type_valid(values["tracker_type"]):
         errors.append("Choose a supported tracker type.")
     query = TMIssueTrackerConnection.query.filter_by(name=values["name"])
     if existing is not None:
@@ -230,7 +250,7 @@ def issue_tracker_settings():
         "tm/issue_tracker_settings.html", connections=connections,
         secret_names=_secret_names(), assignment_counts=assignment_counts,
         capabilities={row.id: adapter_capabilities(row) for row in connections},
-        tracker_types=sorted(TRACKER_TYPE_LABELS.items()),
+        tracker_types=tracker_type_choices(),
         sync_cache_seconds=issue_sync_cache_seconds())
 
 
@@ -305,7 +325,7 @@ def _validate_mapping_post(project, require_project=True):
     except TrackerConfigError as exc:
         flash(str(exc), "error")
         return None, None, None
-    if (require_project and connection.tracker_type in NATIVE_TRACKER_TYPES
+    if (require_project and _native_tracker_type(connection.tracker_type)
             and not values["tracker_project"]):
         flash("Native tracker mappings require the remote tracker project/key.",
               "error")
@@ -324,7 +344,7 @@ def _render_mapping_page(project, connection=None, mapping=None, probe=None,
         connections=_active_issue_connections(),
         capabilities=adapter_capabilities(connection) if connection else [],
         native_type=bool(connection and
-                         connection.tracker_type in NATIVE_TRACKER_TYPES),
+                         _native_tracker_type(connection.tracker_type)),
         tracker_projects=tracker_projects,
         tracker_issue_types=tracker_issue_types)
 
@@ -361,7 +381,7 @@ def _run_mapping_test(project, connection, values):
 
 
 def _save_project_mapping(project, connection, values):
-    native_type = connection.tracker_type in NATIVE_TRACKER_TYPES
+    native_type = _native_tracker_type(connection.tracker_type)
     connection_id = connection.id
     connection_name = connection.name
     project_id = project.id
@@ -397,7 +417,7 @@ def _save_project_mapping(project, connection, values):
 
 
 def _test_mapping_action(project, connection, values):
-    if connection.tracker_type in NATIVE_TRACKER_TYPES:
+    if _native_tracker_type(connection.tracker_type):
         _run_mapping_test(project, connection, values)
     else:
         flash("This adapter has no per-project native mapping test; "

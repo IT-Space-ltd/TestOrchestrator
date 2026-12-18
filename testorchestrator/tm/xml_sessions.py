@@ -114,10 +114,13 @@ def confirm_import_session(row, actor):
     payload = decompress_payload(row.payload_blob)
     _uploaded, root, _xml_bytes = parse_uploaded_exchange(
         payload, row.filename)
+    created_execution_ids = []
     report = execute_xml_import(
         row.project, root,
         payload if row.payload_kind == "zip" else None,
-        actor, policy=row.policy, unmatched_policy=row.unmatched_policy)
+        actor, policy=row.policy, unmatched_policy=row.unmatched_policy,
+        created_execution_ids=created_execution_ids)
+    row._extension_created_execution_ids = list(created_execution_ids)
     row.status = SESSION_APPLIED
     row.report_json = json.dumps(report, sort_keys=True)
     row.error = ""
@@ -135,3 +138,13 @@ def mark_import_session_failed(session_id, message):
         row.completed_at = utcnow()
         db.session.flush()
     return row
+
+
+def notify_imported_results(row, actor_username=None):
+    """Fire PLG after-result observers after the atomic import commit."""
+    from .exec_models import TMExecution
+    from .extension_svc import notify_after_result
+    for execution_id in getattr(row, "_extension_created_execution_ids", []):
+        execution = db.session.get(TMExecution, execution_id)
+        if execution is not None:
+            notify_after_result(execution, actor_username=actor_username)

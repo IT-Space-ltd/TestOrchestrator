@@ -623,6 +623,10 @@ def case_new(project_id):
             db.session.flush()
             _write_steps(version, _parse_steps(request.form))
             db.session.commit()
+            from .extension_svc import notify_after_save
+            notify_after_save("case", project.id, case.id,
+                              actor_username=current_user.username,
+                              summary=f"created {case.identifier}")
             record_audit(current_user.username, "tm.case.created",
                          case.identifier)
             flash(f"Test case {case.identifier} created.", "info")
@@ -690,9 +694,16 @@ def case_detail(project_id, case_id):
             .all()
             if issue_link_visible(current_user, link)])
     from .repo_routes import script_link_context
+    from .extension_svc import render_extension_panels
     repository_ctx = script_link_context(project, case, version)
+    extension_panels = render_extension_panels(
+        "case", project,
+        {"object_type": "case", "project_id": project.id,
+         "case_id": case.id, "identifier": case.identifier},
+        current_user)
     return render_template("tm/case_detail.html", project=project,
                            case=case, version=version,
+                           extension_panels=extension_panels,
                            **repository_ctx,
                            link_panel=object_panel_tm(
                                current_user, project, "case", case.id),
@@ -832,6 +843,10 @@ def _save_case_edit(project, case, version, form, needs_new_version, note,
     _apply_case_unlocked_fields(case, form, include_status=False)
     _validate_case_edit_suite(project, case, form)
     db.session.commit()
+    from .extension_svc import notify_after_save
+    notify_after_save("case", project.id, case.id,
+                      actor_username=current_user.username,
+                      summary=f"saved {case.identifier} v{target.version}")
     event = "tm.case.version_created" if needs_new_version else "tm.case.updated"
     detail = (f"{case.identifier} v{source_number} -> v{target.version}"
               if needs_new_version else f"{case.identifier} v{target.version}")

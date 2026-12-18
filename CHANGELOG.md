@@ -279,6 +279,20 @@
   import sessions, the published XSD and mapping profiles with OpenAPI
   documentation.
 
+- **Delta-2 extensions:** server-installed Python extension packages can
+  contribute report kinds, issue tracker and requirement-source adapters,
+  import/export formats, read-only case/requirement/plan/execution panels
+  and after-save/after-result observers through the documented service
+  interface. Administrators manage compatibility, restartless enablement,
+  settings and credential references in an audited Extensions settings page;
+  extension faults are isolated, shown in the entry and automatically disable
+  the package at a configurable threshold. Extension reports participate in
+  generated-document exports, persisted extension tracker types degrade to
+  unavailable instead of breaking existing pages when a package is disabled,
+  extension assets are served from the package at the product origin without
+  inline script, unsigned packages are labelled, and a minimal installable
+  example ships under `examples/`.
+
 ### Changed
 - Users gain Test Management access and role fields; existing
   administrators and Test Managers map to TM Test Manager, Test

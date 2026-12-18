@@ -561,6 +561,10 @@ def _create_requirement_from_form(project):
         description=(request.form.get("description") or ""),
         author=current_user.username, change_note="created"))
     db.session.commit()
+    from .extension_svc import notify_after_save
+    notify_after_save("requirement", project.id, req.id,
+                      actor_username=current_user.username,
+                      summary=f"created {req.identifier}")
     record_audit(current_user.username, "tm.requirement.created",
                  req.identifier)
     flash(f"Requirement {req.identifier} created.", "info")
@@ -611,8 +615,15 @@ def req_detail(project_id, req_id):
         TMRequirement.project_id == project.id,
         TMRequirement.id != req.id).order_by(TMRequirement.identifier).all()
     from .attachment_routes import attachment_rows
+    from .extension_svc import render_extension_panels
+    extension_panels = render_extension_panels(
+        "requirement", project,
+        {"object_type": "requirement", "project_id": project.id,
+         "requirement_id": req.id, "identifier": req.identifier},
+        current_user)
     return render_template(
         "tm/req_detail.html", project=project, req=req, version=version,
+        extension_panels=extension_panels,
         linked=linked, versions=versions, editable=_editable(project),
         version_states={
             row.version: {
@@ -706,6 +717,10 @@ def _save_unlocked_requirement_edit(req, version, values, content_changed):
         version.title = values["title"][:255]
         version.description = values["description"]
     db.session.commit()
+    from .extension_svc import notify_after_save
+    notify_after_save("requirement", req.project_id, req.id,
+                      actor_username=current_user.username,
+                      summary=f"saved {req.identifier} v{version.version}")
     record_audit(current_user.username, "tm.requirement.updated",
                  f"{req.identifier} v{version.version}")
     flash("Requirement updated.", "info")
@@ -756,6 +771,10 @@ def _version_requirement_from_form(project, req, values):
         description=values["description"],
         author=current_user.username, change_note=note[:512]))
     db.session.commit()
+    from .extension_svc import notify_after_save
+    notify_after_save("requirement", req.project_id, req.id,
+                      actor_username=current_user.username,
+                      summary=f"saved {req.identifier} v{number}")
     record_audit(current_user.username, "tm.requirement.version_created",
                  f"{req.identifier} v{source_number} -> v{number}")
     flash(f"New version v{number} created.", "info")
