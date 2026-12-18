@@ -800,6 +800,23 @@ and any user-facing text that still says "Specification" where the tab
 concept is meant (internal route/module names may stay as-is; this is
 a user-facing labeling change). Regression-test the order and labels.
 
+ADDITIONAL user decision 2 (review session): the secondary project tab
+bar items Keywords, Platforms, Inventory and Members must be moved under
+the project Settings area (the settings page redesigned in T65) — they
+are project configuration/administration, not primary workflow tabs.
+After this move the project tab bar contains exactly and only:
+Overview, Requirements, Test Plans, Test Cases.
+Implementation notes: the moved pages keep their existing functionality
+and permission checks unchanged; only their navigation placement
+changes — they become entries/sections within the project settings
+area (cross-reference T65, which redesigns that page's tile layout and
+must incorporate these items). All existing links/bookmarks to the old
+locations must either redirect or the pages must remain reachable at
+their URLs — do not break deep links. Update every navigation reference,
+breadcrumb and user-facing label. Regression-test that the project tab
+bar renders exactly the four primary tabs, that the four moved items
+appear in project settings, and that permission gating is unchanged.
+
 ### T53 — UI: Arktos Drumlin home dashboard
 
 The Drumlin module home should offer a dashboard comparable to the Firn
