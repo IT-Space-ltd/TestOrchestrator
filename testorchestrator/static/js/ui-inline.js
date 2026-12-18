@@ -106,6 +106,112 @@
     });
   }
 
+  // --- shared Actions dropdown menus (T50) ---
+  // Menu buttons are server-rendered with ARIA menu semantics. The script
+  // supplies the complete keyboard contract without inline handlers: arrows
+  // move within the menu, Escape closes and returns focus, and outside clicks
+  // dismiss without moving focus.
+  var actionMenuRoots = Array.prototype.slice.call(
+    document.querySelectorAll("[data-actions-menu]"));
+  var openActionMenu = null;
+  function actionMenuParts(root) {
+    return {
+      button: root ? root.querySelector('button[aria-haspopup="menu"]') : null,
+      list: root ? root.querySelector('[role="menu"]') : null
+    };
+  }
+  function actionMenuItems(root) {
+    var parts = actionMenuParts(root);
+    if (!parts.list) { return []; }
+    return Array.prototype.slice.call(
+      parts.list.querySelectorAll('[role="menuitem"]')
+    ).filter(function (item) { return !item.hidden && !item.disabled; });
+  }
+  function closeActionsMenu(restoreFocus) {
+    if (!openActionMenu) { return; }
+    var parts = actionMenuParts(openActionMenu);
+    if (parts.list) { parts.list.hidden = true; }
+    if (parts.button) {
+      parts.button.setAttribute("aria-expanded", "false");
+      if (restoreFocus) { parts.button.focus(); }
+    }
+    openActionMenu = null;
+  }
+  function openActionsMenu(root, focusLast) {
+    if (!root) { return; }
+    if (openActionMenu && openActionMenu !== root) { closeActionsMenu(false); }
+    var parts = actionMenuParts(root);
+    if (!parts.button || !parts.list) { return; }
+    parts.list.hidden = false;
+    parts.button.setAttribute("aria-expanded", "true");
+    openActionMenu = root;
+    var items = actionMenuItems(root);
+    var focusTarget = focusLast ? items[items.length - 1] : items[0];
+    if (focusTarget) { focusTarget.focus(); }
+  }
+  actionMenuRoots.forEach(function (root) {
+    var parts = actionMenuParts(root);
+    if (!parts.button || !parts.list) { return; }
+    parts.button.addEventListener("click", function (e) {
+      e.preventDefault();
+      if (openActionMenu === root && !parts.list.hidden) {
+        closeActionsMenu(false);
+      } else {
+        openActionsMenu(root, false);
+      }
+    });
+    parts.button.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        openActionsMenu(root, false);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        openActionsMenu(root, true);
+      } else if (e.key === "Escape" && openActionMenu === root) {
+        e.preventDefault();
+        closeActionsMenu(true);
+      }
+    });
+    parts.list.addEventListener("keydown", function (e) {
+      var items = actionMenuItems(root);
+      if (!items.length) { return; }
+      var current = items.indexOf(document.activeElement);
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        items[(current + 1 + items.length) % items.length].focus();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        var previous = current < 0 ? items.length - 1 :
+          (current - 1 + items.length) % items.length;
+        items[previous].focus();
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        items[0].focus();
+      } else if (e.key === "End") {
+        e.preventDefault();
+        items[items.length - 1].focus();
+      } else if (e.key === "Tab") {
+        closeActionsMenu(false);
+      }
+    });
+    parts.list.addEventListener("click", function (e) {
+      if (e.target.closest && e.target.closest('[role="menuitem"]')) {
+        closeActionsMenu(false);
+      }
+    });
+  });
+  document.addEventListener("click", function (e) {
+    if (!openActionMenu) { return; }
+    var inside = e.target.closest && e.target.closest("[data-actions-menu]");
+    if (!inside) { closeActionsMenu(false); }
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && openActionMenu) {
+      e.preventDefault();
+      closeActionsMenu(true);
+    }
+  });
+
   // --- Test Management shared dialog panels and specification tree filter ---
   // Dialogs are ordinary server-rendered .dialog-backdrop panels. Behaviour
   // is delegated so the templates carry no inline handlers; focus is trapped

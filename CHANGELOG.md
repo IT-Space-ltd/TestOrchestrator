@@ -123,9 +123,10 @@
   (verified against 5,000-case projects), unified project navigation with
   tab bars and sidebar project group, project dashboards, keyboard-operable
   execution with logically grouped and aligned filter controls plus
-  visually separated print/export actions, a responsive side-by-side
-  action/expected-result step layout, semantic execution-result actions
-  and status chips combining
+  visually separated print/export actions, keyboard-accessible Actions
+  dropdowns consolidating secondary specification and plan operations, a
+  responsive side-by-side action/expected-result step layout, semantic
+  execution-result actions and status chips combining
   text, symbols and contrast-checked colour in light/dark themes, and a
   template conformance lint enforcing the design system in regression
   tests.

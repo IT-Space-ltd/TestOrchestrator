@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "tm/_attachments.html" as att %}
+{% import "tm/_actions_menu.html" as actions_menu %}
 {% block title %}Specification · {{ project.name }}{% endblock %}
 {% block content_class %}content-wide{% endblock %}
 
@@ -56,6 +57,18 @@
     <button type="button" class="button primary" data-dialog-open="create-case-dialog">Create test case</button>
     <button type="button" class="button secondary" data-dialog-open="create-suite-dialog">Create suite</button>
     {% endif %}
+    {% call actions_menu.actions_menu("specification-actions") %}
+      {{ actions_menu.action_item(url_for('tm.import_cases', project_id=project.id), 'Import CSV') }}
+      {{ actions_menu.action_item(url_for('tm.export_cases', project_id=project.id), 'Export CSV') }}
+      {% if xml_exchange_available %}{{ actions_menu.action_item(url_for('tm.xml_exchange', project_id=project.id), 'XML exchange') }}{% endif %}
+      {{ actions_menu.action_item(url_for('tm.test_specification_document', project_id=project.id), 'Generate document') }}
+      {{ actions_menu.action_item(url_for('tm.generated_documents', project_id=project.id), 'Generated documents') }}
+      {% if copy_available %}
+      {{ actions_menu.action_item(url_for('tm.copy_spec_wizard', project_id=project.id), 'Copy to project…') }}
+      {{ actions_menu.action_item(url_for('tm.copy_pull', project_id=project.id, kind='specification'), 'Copy from another project…') }}
+      {% endif %}
+      {% if copy_history_available %}{{ actions_menu.action_item(url_for('tm.copy_runs', project_id=project.id), 'Copy reports') }}{% endif %}
+    {% endcall %}
   </div>
 </div>
 {% with messages = get_flashed_messages(with_categories=true) %}
@@ -63,21 +76,6 @@
   <p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>
   {% endfor %}
 {% endwith %}
-
-<section class="card spec-toolbar-card" aria-label="Specification actions">
-  <div class="spec-toolbar">
-    <a class="button secondary sm" href="{{ url_for('tm.import_cases', project_id=project.id) }}">Import CSV</a>
-    <a class="button secondary sm" href="{{ url_for('tm.export_cases', project_id=project.id) }}">Export CSV</a>
-    {% if xml_exchange_available %}<a class="button secondary sm" href="{{ url_for('tm.xml_exchange', project_id=project.id) }}">XML exchange</a>{% endif %}
-    <a class="button secondary sm" href="{{ url_for('tm.test_specification_document', project_id=project.id) }}">Generate document</a>
-    <a class="button secondary sm" href="{{ url_for('tm.generated_documents', project_id=project.id) }}">Generated documents</a>
-    {% if copy_available %}
-    <a class="button secondary sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id) }}">Copy to project…</a>
-    <a class="button secondary sm" href="{{ url_for('tm.copy_pull', project_id=project.id, kind='specification') }}">Copy from another project…</a>
-    {% endif %}
-    {% if copy_history_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_runs', project_id=project.id) }}">Copy reports</a>{% endif %}
-  </div>
-</section>
 
 <form method="get" class="filter-bar spec-server-filters">
   <div class="field"><label for="q">Text / identifier</label>
