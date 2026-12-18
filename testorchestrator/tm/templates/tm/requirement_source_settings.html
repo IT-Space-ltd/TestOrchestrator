@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Requirement sources · Arktos Drumlin{% endblock %}
+{% block content %}
+<h1>External requirement source connections</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<p class="muted">Administrators define reusable Jira, GitHub Issues, GitLab Issues, Redmine and generic REST requirement sources here. Credential fields contain only the name of a credential stored under System → Credentials; secret values are never shown, copied or logged. The same credential reference may be reused by an issue tracker connection. GitHub uses its API base URL (for example https://api.github.com or an enterprise /api/v3 base).</p>
+<section class="card">
+  <h2>Configured connections</h2>
+  {% if connections %}
+  <table class="data-table"><thead><tr><th>Name</th><th>Type</th><th>Base URL</th><th>Credential reference</th><th>Bindings</th><th>State</th><th></th></tr></thead><tbody>
+  {% for connection in connections %}
+    <tr>
+      <td><strong>{{ connection.name }}</strong></td><td>{{ connection.type_label }}</td>
+      <td class="mono">{{ connection.base_url }}</td>
+      <td>{% if connection.credential_ref %}<code>{{ connection.credential_ref }}</code>{% else %}<span class="muted">none</span>{% endif %}</td>
+      <td>{{ binding_counts.get(connection.id, 0) }}</td>
+      <td><span class="badge{% if connection.active %} success{% endif %}">{{ 'active' if connection.active else 'inactive' }}</span></td>
+      <td>
+        <form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="test"><input type="hidden" name="connection_id" value="{{ connection.id }}"><button type="submit" class="button secondary sm">Test</button></form>
+        <form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="connection_id" value="{{ connection.id }}"><button type="submit" class="button secondary sm">{{ 'Deactivate' if connection.active else 'Activate' }}</button></form>
+      </td>
+    </tr>
+    <tr><td colspan="7"><details><summary class="button secondary sm">Edit {{ connection.name }}</summary>
+      <form method="post" class="form-grid">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="update"><input type="hidden" name="connection_id" value="{{ connection.id }}">
+        <div class="field"><label>Name *</label><input type="text" name="name" required maxlength="128" value="{{ connection.name }}"></div>
+        <div class="field"><label>Type</label><select name="source_type">{% for value, label in source_types %}<option value="{{ value }}"{% if connection.source_type == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+        <div class="field"><label>Base URL *</label><input type="url" name="base_url" required maxlength="1024" value="{{ connection.base_url }}"></div>
+        <div class="field"><label>Credential reference</label><select name="credential_ref"><option value="">none</option>{% for name in secret_names %}<option value="{{ name }}"{% if connection.credential_ref == name %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+        <div class="field"><label>Generic REST list URL template</label><input type="text" name="list_url_template" maxlength="1024" value="{{ connection.list_url_template }}" placeholder="/requirements?query={query}"></div>
+        <div class="field"><label>Connection field-mapping profile (JSON)</label><textarea name="field_mapping_json" rows="5">{{ connection.field_mapping_json }}</textarea><small class="muted">Optional default mapping. Do not put tokens, passwords or secret keys into mapping JSON.</small></div>
+        <div class="field"><label><input type="checkbox" name="tls_verify" value="1"{% if connection.tls_verify %} checked{% endif %}> Verify TLS certificates</label></div>
+        <div class="field"><label><input type="checkbox" name="allow_private_network" value="1"{% if connection.allow_private_network %} checked{% endif %}> Explicitly allow this private, loopback or link-local host</label></div>
+        <div class="field"><label><input type="checkbox" name="active" value="1"{% if connection.active %} checked{% endif %}> Active</label></div>
+        <div class="form-actions"><button type="submit" class="button primary">Save connection</button></div>
+      </form>
+    </details></td></tr>
+  {% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted">No requirement source connections configured.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Create connection</h2>
+  <details{% if not connections %} open{% endif %}><summary class="button primary sm">New requirement source connection</summary>
+    <form method="post" class="form-grid">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="create">
+      <div class="field"><label for="ers-name">Name *</label><input id="ers-name" type="text" name="name" required maxlength="128"></div>
+      <div class="field"><label for="ers-type">Type</label><select id="ers-type" name="source_type">{% for value, label in source_types %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="ers-url">Base URL *</label><input id="ers-url" type="url" name="base_url" required maxlength="1024" placeholder="https://requirements.example"></div>
+      <div class="field"><label for="ers-cred">Credential reference</label><select id="ers-cred" name="credential_ref"><option value="">none</option>{% for name in secret_names %}<option value="{{ name }}">{{ name }}</option>{% endfor %}</select><small class="muted">Name only. An existing issue tracker credential reference may be reused.</small></div>
+      <div class="field"><label for="ers-list">Generic REST list URL template</label><input id="ers-list" type="text" name="list_url_template" maxlength="1024" placeholder="/requirements?query={query}"><small class="muted">Required for generic REST. Absolute or base-relative http(s); <code>{query}</code> is URL-encoded.</small></div>
+      <div class="field"><label for="ers-map">Connection field-mapping profile (JSON)</label><textarea id="ers-map" name="field_mapping_json" rows="5">{}</textarea><small class="muted">Generic REST example: {"items_path":"items","fields":{"identifier":"key","title":"summary","description":"description","status":"state","priority":"priority","type":"kind","url":"url"}}. Binding mappings override these defaults.</small></div>
+      <div class="field"><label><input type="checkbox" name="tls_verify" value="1" checked> Verify TLS certificates</label></div>
+      <div class="field"><label><input type="checkbox" name="allow_private_network" value="1"> Explicitly allow this private, loopback or link-local host</label></div>
+      <input type="hidden" name="active" value="1">
+      <div class="form-actions"><button type="submit" class="button primary">Create connection</button></div>
+    </form>
+  </details>
+</section>
+{% endblock %}

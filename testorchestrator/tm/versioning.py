@@ -159,6 +159,10 @@ def case_version_delete_blocker(version) -> str:
 def requirement_version_delete_blocker(version) -> str:
     if version is None:
         return "missing version"
+    from .ers_models import TMRequirementSourceItem
+    if TMRequirementSourceItem.query.filter_by(
+            requirement_id=version.requirement_id).first() is not None:
+        return "the external requirement source is the master"
     if requirement_version_locked(version):
         return "coverage links or a baseline"
     requirement = db.session.get(TMRequirement, version.requirement_id)

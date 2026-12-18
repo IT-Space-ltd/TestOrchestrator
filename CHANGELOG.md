@@ -234,6 +234,21 @@
   copied to new versions — including locked-version copy-on-edit with
   change notes — carried through CSV import/export, project copying with
   automation-link reconnection, and the REST API and OpenAPI document.
+- **Delta-2 external requirement sources:** administrators define reusable
+  Jira, GitHub Issues, GitLab Issues, Redmine and generic HTTP/JSON
+  requirement-source connections using credential-store references and the
+  ITG-06 TLS/private-target rules; test managers bind them to requirement
+  specifications with queries and field mappings. One-way synchronization
+  starts with a mandatory preview/confirm step before unattended operation,
+  logs per-item create/change/obsolete/unchanged/error outcomes, applies
+  confirmed changes atomically, invalidates stale previews after
+  source-configuration changes, fails oversize truncated result sets safely
+  and can run through the worker scheduler. Changed remote items create
+  requirement versions with automatic change notes while links, keywords,
+  custom fields and ownership stay local; closed or removed items become
+  Obsolete and are never deleted. Imported requirements are
+  source-mastered: local content edits and deletion are blocked, external
+  source links are visible in the UI and API, and operations are audited.
 
 ### Changed
 - Users gain Test Management access and role fields; existing

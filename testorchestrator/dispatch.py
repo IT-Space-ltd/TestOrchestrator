@@ -5744,6 +5744,12 @@ def worker_once() -> int:
     except Exception:
         db.session.rollback()
     try:
+        from .tm.ers_svc import process_requirement_source_sync
+        n += process_requirement_source_sync()
+    except Exception:
+        db.session.rollback()
+        # Requirement-source sync must not starve execution dispatch.
+    try:
         from .reporting.scheduled import fire_due_report_schedules
         n += fire_due_report_schedules()
     except Exception:

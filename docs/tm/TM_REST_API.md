@@ -104,7 +104,10 @@ The API exposes versioned JSON representations of the core TM objects:
 - in-app object watching, watched-change feed state, automatic-watching
   preference and administrator watching retention settings;
 - administrator-defined code repository connections, project bindings and
-  per-version test-case script links with an optional existence check.
+  per-version test-case script links with an optional existence check;
+- administrator-defined external requirement-source connections,
+  specification bindings, preview-confirm synchronization runs and per-item
+  synchronization logs.
 
 Hard deletes enforce the same product invariants as the browser UI. For
 example, projects must be archived and confirmed by code, executed or
@@ -293,6 +296,62 @@ create/update payloads also accept a `script_links` array in the same
 representation. `POST .../script-links/{link_id}/check` runs the optional
 bounded existence check, caches its state and returns the updated link.
 Read-only tokens may list and read script links and run no mutations.
+
+## External requirement sources
+
+`GET /requirement-source-connections` lists the administrator-defined
+reusable requirement-source connections; `POST` creates one and
+`GET`/`PATCH /requirement-source-connections/{id}` read or update it.
+Connection administration requires the fixed administrator-only connection
+permission regardless of token writability. Supported source types are
+Jira, GitHub Issues, GitLab Issues, Redmine and generic HTTP/JSON.
+Connections store only credential-store reference names, never secret
+material. Generic sources use an administrator-supplied
+list URL template and JSON field mapping. `POST
+/requirement-source-connections/{id}/test` runs the bounded connectivity
+check with the ITG-06 credential resolution, TLS-verification, timeout and
+private-target-refusal rules.
+
+`GET /projects/{project_id}/requirement-specifications/{specification_id}/requirement-sources`
+lists the source bindings for one requirement specification; `POST` on the
+same URL creates one from `connection_id`, a source `query`, optional
+`field_mapping_json`, `active` and `schedule_interval_minutes`. `PATCH
+/projects/{project_id}/requirement-source-bindings/{binding_id}` updates the
+connection, query, mapping, active flag, unattended mode or schedule.
+Binding operations require the Test Manager/administrator binding
+permission. Changing the binding connection, query or mapping — or a
+remote-result-defining connection field such as type, base URL, credential
+reference, list template or connection mapping — makes preview mandatory
+again, disables unattended mode and invalidates not-yet-confirmed previews
+for that source shape.
+
+`POST /projects/{project_id}/requirement-source-bindings/{binding_id}/sync`
+starts an on-demand one-way synchronization and returns the run with
+per-item outcomes. A source result at the 500-item safety ceiling fails the
+run instead of treating a truncated page as complete; narrow the query.
+While preview is required, the response is a preview run
+(HTTP 202) and nothing is imported yet. `GET
+/projects/{project_id}/requirement-source-runs` lists run logs and `GET
+/projects/{project_id}/requirement-source-runs/{run_id}` reads one run,
+including item outcome (`create`, `change`, `obsolete`, `unchanged` or
+`error`), external identifier/URL, changed fields and message. `POST
+/projects/{project_id}/requirement-source-runs/{run_id}/confirm`
+atomically applies a non-stale preview; its optional `unattended` boolean
+records the explicit choice to allow later automatic application. Bindings
+in unattended mode apply successful on-demand and scheduled runs without a
+further confirmation step.
+
+Applying a run creates or updates requirement versions in the bound
+specification, marks remotely closed requirements Obsolete and never deletes
+missing or closed source items. Detailed requirement JSON exposes an
+`external_source` object with binding, connection, external identifier,
+back-link and last-run metadata. Local edits of mastered content fields,
+moves out of the bound specification, hard deletion and version deletion
+return the `source_mastered` conflict. Scheduled synchronization is
+performed by the existing worker using the binding interval, bounded
+batching and failure backoff.
+Read-only tokens may read connection, binding and run state within their
+owner's existing permissions but cannot mutate or confirm synchronization.
 
 ## Stable external result-intake contract
 

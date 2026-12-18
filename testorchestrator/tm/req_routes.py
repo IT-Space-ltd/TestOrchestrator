@@ -45,6 +45,36 @@ def _editable(project):
         and not project.is_readonly
 
 
+def _external_source_link(req):
+    """ERS-05 source-master reference for one requirement, when present."""
+    if req is None:
+        return None
+    from .ers_svc import source_link_for_requirement
+    return source_link_for_requirement(req.id)
+
+
+def _mapped_source_edit_attempted(req, version) -> bool:
+    """Server-side ERS-05 enforcement for externally mastered fields.
+
+    Disabled browser controls are a convenience only; a forged POST must not
+    move identifier/title/description/status/priority/type away from the
+    source-mastered values either.
+    """
+    if _external_source_link(req) is None or version is None:
+        return False
+    checks = (
+        ("title", (request.form.get("title") or "").strip(), version.title),
+        ("description", request.form.get("description"), version.description),
+        ("type", request.form.get("type"), req.type.value),
+        ("status", request.form.get("status"), req.status.value),
+        ("priority", request.form.get("priority"), req.priority),
+    )
+    for field, posted, current in checks:
+        if field in request.form and (posted or "") != (current or ""):
+            return True
+    return False
+
+
 def _get_req_project_or_404(project_id):
     """Project lookup plus the OPT-03 requirements-area switch."""
     project = _get_project_or_404(project_id)
@@ -392,6 +422,7 @@ def req_spec_detail(project_id, spec_id):
         "tm/req_spec_detail.html", project=project, spec=spec, tree=tree,
         ungrouped=ungrouped, versions=versions, stats=stats,
         editable=_editable(project),
+        sources_manage=can(current_user, project, "connections.bind"),
         copy_available=can_any_active_project(
             current_user, REQUIREMENTS_MANAGE_PERMISSION),
         origin_text=origin_reference_text(spec))
@@ -599,7 +630,8 @@ def req_detail(project_id, req_id):
         all_cases=[{"case": c, "version": c.version_row()} for c in cases],
         linked_ids=linked_ids, suites=suites,
         relations=_relation_rows(req), relation_candidates=candidates,
-        relation_types=list(TMRequirementRelationType))
+        relation_types=list(TMRequirementRelationType),
+        source_link=_external_source_link(req))
 
 
 @tm_bp.route("/projects/<project_id>/requirements/<req_id>/edit",
@@ -615,6 +647,11 @@ def req_edit(project_id, req_id):
         abort(403)
     version = req.version_row()
     if request.method == "POST":
+        if _mapped_source_edit_attempted(req, version):
+            flash("Mapped fields are mastered by the external requirement "
+                  "source and cannot be edited locally.", "error")
+            return redirect(url_for(TM_REQ_EDIT_ENDPOINT,
+                                    project_id=project.id, req_id=req.id))
         return _update_requirement_from_form(project, req, version)
     specs = _specs_for_form(project)
     groups = TMRequirementGroup.query.filter_by(project_id=project.id).all()
@@ -623,7 +660,8 @@ def req_edit(project_id, req_id):
                            types=list(TMRequirementType),
                            statuses=list(TMRequirementStatus),
                            template_defaults={},
-                           content_locked=requirement_version_locked(version))
+                           content_locked=requirement_version_locked(version),
+                           source_link=_external_source_link(req))
 
 
 def _requirement_form_status(req):
@@ -634,7 +672,10 @@ def _requirement_form_status(req):
         return req.status
 
 
-def _requirement_form_values(req, title):
+def _requirement_form_values(req, title, version=None):
+    description = request.form.get("description")
+    if description is None and version is not None:
+        description = version.description
     return {
         "title": title,
         "type": TMRequirementType(request.form.get("type") or req.type.value),
@@ -643,7 +684,7 @@ def _requirement_form_values(req, title):
         "owner": (request.form.get("owner") or "").strip()[:64],
         "external_ref": (request.form.get("external_ref") or "").strip()[:512],
         "note": (request.form.get("change_note") or "").strip(),
-        "description": request.form.get("description") or "",
+        "description": description or "",
     }
 
 
@@ -672,11 +713,14 @@ def _save_unlocked_requirement_edit(req, version, values, content_changed):
 
 def _update_requirement_from_form(project, req, version):
     title = (request.form.get("title") or "").strip()
+    if not title and _external_source_link(req) is not None and \
+            "title" not in request.form and version is not None:
+        title = version.title
     if not title:
         flash(TITLE_REQUIRED_MESSAGE, "error")
         return redirect(url_for(TM_REQ_EDIT_ENDPOINT, project_id=project.id,
                                 req_id=req.id))
-    values = _requirement_form_values(req, title)
+    values = _requirement_form_values(req, title, version)
     previous_status = req.status
     content_changed = _requirement_form_content_changed(values, version)
     needs_new_version = requirement_content_copy_required(

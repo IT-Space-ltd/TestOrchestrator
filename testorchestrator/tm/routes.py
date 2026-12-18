@@ -95,6 +95,8 @@ _PAGE_LABELS = {
     "attachment_manager": "Attachments",
     "execution_issues": "Issue links",
     "repository_project_bindings": "Repository connections",
+    "requirement_source_bindings": "Requirement sources",
+    "requirement_source_run": "Requirement synchronisation",
 }
 
 
@@ -752,6 +754,8 @@ def project_delete(project_id):
     for document in TMGeneratedDocument.query.filter_by(
             project_id=project.id).all():
         retire_document_file(document)
+    from .ers_svc import delete_requirement_source_state
+    delete_requirement_source_state(project_id=project.id)
     db.session.delete(project)
     db.session.commit()
     record_audit(current_user.username, "tm.project.deleted",

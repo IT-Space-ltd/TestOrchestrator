@@ -15,6 +15,14 @@
   {% if copy_available %} · <a class="button secondary sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, requirement_id=req.id) }}">Copy to…</a>{% endif %}{% if editable %} · <a class="button secondary sm" href="{{ url_for('tm.req_edit', project_id=project.id, req_id=req.id) }}">Edit</a>{% endif %} · {{ watch_ui.watch_button(project, 'requirement', req.id) }}
 </p>
 {% if origin_text %}<p class="muted">{{ origin_text }} (read-only; no live synchronisation)</p>{% endif %}
+{% if source_link %}
+<section class="card">
+  <h2>External source master</h2>
+  <p>This requirement is synchronised one-way from <strong>{{ source_link.binding.connection.name if source_link.binding and source_link.binding.connection else 'unknown source' }}</strong>.
+    Source item {% if source_link.external_url %}<a href="{{ source_link.external_url }}" rel="noopener noreferrer" target="_blank" class="mono">{{ source_link.external_id }}</a>{% else %}<span class="mono">{{ source_link.external_id }}</span>{% endif %}.</p>
+  <p class="muted">Mapped fields (identifier, title, description, status, priority and type) are blocked for local editing because the external source is the master. Local case links, keywords, custom fields, attachments, relations and owner data are never overwritten by synchronisation.</p>
+</section>
+{% endif %}
 {% if version and version.description %}<div class="rich-text">{{ version.description | rich_text('requirement', req.id) }}</div>{% endif %}
 
 <section class="card">

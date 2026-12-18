@@ -24,6 +24,7 @@ from sqlalchemy.orm import selectinload
 from werkzeug.exceptions import HTTPException
 
 from ..extensions import db
+from ..logs import redact
 from ..models import User, record_audit
 from ..modules import effective_tm_access
 from ..settings import get as get_setting
@@ -75,6 +76,20 @@ from .watch_svc import (WatchError, feed_entry_json,
                         watch_object, watch_retention_days)
 from .repo_models import (TMCaseScriptLink, TMRepositoryConnection,
                           TMRepositoryProjectBinding)
+from .ers_models import (RUN_PREVIEW, SOURCE_TYPES,
+                         TMRequirementSourceBinding,
+                         TMRequirementSourceConnection,
+                         TMRequirementSyncRun)
+from .ers_svc import (RequirementSourceError,
+                      apply_connection_values as apply_source_connection_values,
+                      apply_sync_run, connection_shape, create_sync_preview,
+                      delete_requirement_source_state,
+                      reset_binding_previews_for_source_change, schedule_next,
+                      source_link_for_requirement, sync_preview_stale,
+                      test_source_connection,
+                      validate_binding_values,
+                      validate_connection_payload as validate_source_connection_payload)
+from .issue_adapter_base import TrackerConfigError, TrackerSyncError
 from .repo_svc import (RepositoryError, apply_connection_values,
                        bound_connections, check_script_link,
                        create_script_link_with_version,
@@ -115,6 +130,7 @@ REQUIREMENT_GROUP_NOT_FOUND_MESSAGE = "requirement group not found"
 BAD_STATUS_FILTER_MESSAGE = "bad status filter"
 BAD_WATCH_OBJECT_TYPE_MESSAGE = "bad watch object type"
 REQUIREMENTS_MANAGE_PERMISSION = "requirements.manage"
+CONNECTIONS_BIND_PERMISSION = "connections.bind"
 PLANS_EDIT_PERMISSION = "plans.edit"
 PLANS_ADOPT_PERMISSION = "plans.adopt_versions"
 BUILD_NOT_FOUND_MESSAGE = "build not found"
@@ -556,6 +572,40 @@ def requirement_version_json(version):
             "delete_blocker": requirement_version_delete_blocker(version)}
 
 
+def requirement_external_source_json(source_link):
+    if source_link is None:
+        return None
+    binding = source_link.binding
+    connection = binding.connection if binding else None
+    return {
+        "binding_id": source_link.binding_id,
+        "connection_id": connection.id if connection else "",
+        "connection_name": connection.name if connection else "",
+        "source_type": connection.source_type if connection else "",
+        "external_id": source_link.external_id,
+        "external_url": source_link.external_url,
+        "last_sync_run_id": source_link.last_sync_run_id,
+    }
+
+
+def requirement_detail_json(row, version):
+    return {
+        "version": (requirement_version_json(version)
+                    if version else None),
+        "versions": [
+            requirement_version_json(row_version) for row_version in
+            TMRequirementVersion.query.filter_by(requirement_id=row.id)
+            .order_by(TMRequirementVersion.version).all()],
+        "origin": {"project_code": row.origin_project_code,
+                   "identifier": row.origin_identifier,
+                   "version": row.origin_version,
+                   "copied_at": iso(row.origin_copied_at),
+                   "copied_by": row.origin_copied_by},
+        "external_source": requirement_external_source_json(
+            source_link_for_requirement(row.id)),
+    }
+
+
 def requirement_json(row, detail=False):
     version = row.version_row()
     data = {"id": row.id, "project_id": row.project_id,
@@ -570,17 +620,7 @@ def requirement_json(row, detail=False):
             "order": row.order, "created_by": row.created_by,
             "title": version.title if version else ""}
     if detail:
-        data["version"] = (requirement_version_json(version)
-                           if version else None)
-        data["versions"] = [
-            requirement_version_json(row_version) for row_version in
-            TMRequirementVersion.query.filter_by(requirement_id=row.id)
-            .order_by(TMRequirementVersion.version).all()]
-        data["origin"] = {"project_code": row.origin_project_code,
-                          "identifier": row.origin_identifier,
-                          "version": row.origin_version,
-                          "copied_at": iso(row.origin_copied_at),
-                          "copied_by": row.origin_copied_by}
+        data.update(requirement_detail_json(row, version))
     return data
 
 
@@ -838,6 +878,7 @@ def api_project_delete(project_id):
         reason="project deleted through REST API")
     for document in TMGeneratedDocument.query.filter_by(project_id=project.id).all():
         retire_document_file(document)
+    delete_requirement_source_state(project_id=project.id)
     code, name = project.code, project.name
     db.session.delete(project)
     db.session.commit()
@@ -1764,6 +1805,7 @@ def api_req_spec_delete(spec_id):
     if TMRequirementGroup.query.filter_by(specification_id=row.id).count() or \
             TMRequirement.query.filter_by(specification_id=row.id).count():
         raise APIError(409, "conflict", "requirement specification is not empty")
+    delete_requirement_source_state(specification_id=row.id)
     db.session.delete(row)
     db.session.commit()
     record_audit(current_api_user().username,
@@ -2035,6 +2077,47 @@ def _requirement_content_update(data, version):
     return title, description, changed
 
 
+def _validate_source_mastered_specification(row, data, source_link):
+    if "specification_id" not in data:
+        return
+    bound_specification_id = (
+        source_link.binding.specification_id
+        if source_link.binding is not None else row.specification_id)
+    target_specification_id = (
+        data.get("specification_id") or row.specification_id)
+    if target_specification_id != bound_specification_id:
+        raise APIError(
+            409, "source_mastered",
+            "externally synchronized requirements cannot move out of "
+            "their bound requirement specification")
+
+
+def _source_mastered_attempted_fields(row, data, version):
+    current_values = {
+        "title": version.title,
+        "description": version.description,
+        "type": row.type.value,
+        "status": row.status.value,
+        "priority": row.priority,
+    }
+    return [key for key, current in current_values.items()
+            if key in data and data[key] != current]
+
+
+def _reject_source_mastered_requirement_fields(row, data, version):
+    """ERS-05 API parity: mapped fields belong to the external source."""
+    source_link = source_link_for_requirement(row.id)
+    if source_link is None:
+        return
+    _validate_source_mastered_specification(row, data, source_link)
+    attempted = _source_mastered_attempted_fields(row, data, version)
+    if attempted:
+        raise APIError(
+            409, "source_mastered",
+            "Mapped fields are mastered by the external requirement source: "
+            + ", ".join(attempted))
+
+
 def _requirement_update_changes(project, row, data, version):
     changes = {
         "location": _requirement_update_location(project, row, data),
@@ -2106,6 +2189,7 @@ def api_requirement_update(req_id):
     require_project_write(project, REQUIREMENTS_MANAGE_PERMISSION)
     data = json_body()
     version = _current_requirement_version(row)
+    _reject_source_mastered_requirement_fields(row, data, version)
     changes = _requirement_update_changes(project, row, data, version)
     needs_new_version = requirement_content_copy_required(
         version, changes["previous_status"], changes["status"],
@@ -2130,6 +2214,10 @@ def api_requirement_delete(req_id):
     if TMReqCaseLink.query.filter_by(requirement_id=row.id).count():
         raise APIError(409, "conflict",
                        "covered requirements cannot be hard-deleted; set status obsolete")
+    if source_link_for_requirement(row.id) is not None:
+        raise APIError(409, "source_mastered",
+                       "externally synchronized requirements cannot be hard-deleted; "
+                       "the source workflow must close or remove them")
     for version in TMRequirementVersion.query.filter_by(requirement_id=row.id).all():
         db.session.delete(version)
     identifier = row.identifier
@@ -2150,6 +2238,9 @@ def api_requirement_version_delete(req_id, version_number):
     version = row.version_row(version_number)
     if version is None:
         raise APIError(404, "not_found", "requirement version not found")
+    if source_link_for_requirement(row.id) is not None:
+        raise APIError(409, "source_mastered",
+                       "versions of externally synchronized requirements cannot be deleted locally")
     blocker = requirement_version_delete_blocker(version)
     if blocker:
         raise APIError(409, "conflict",
@@ -3937,7 +4028,7 @@ def api_repository_bindings_list(project_id):
 def api_repository_binding_create(project_id):
     """Bind a repository connection to a project (CTR-02)."""
     project = project_or_404(project_id)
-    require_project_write(project, "connections.bind")
+    require_project_write(project, CONNECTIONS_BIND_PERMISSION)
     data = json_body()
     connection = repository_connection_or_404(
         _text(data, "connection_id", "", 64))
@@ -3963,7 +4054,7 @@ def api_repository_binding_create(project_id):
 def api_repository_binding_delete(project_id, binding_id):
     """Unbind a repository connection while retaining versioned link history."""
     project = project_or_404(project_id)
-    require_project_write(project, "connections.bind")
+    require_project_write(project, CONNECTIONS_BIND_PERMISSION)
     row = db.session.get(TMRepositoryProjectBinding, binding_id or "")
     if row is None or row.project_id != project.id:
         raise APIError(404, "not_found", "repository project binding not found")
@@ -4092,6 +4183,347 @@ def api_case_script_link_check(case_id, version_number, link_id):
     return jsonify(script_link_json(row))
 
 
+# ---------- external requirement sources (Delta2 ERS) ----------
+
+
+def requirement_source_connection_json(row, detail=False):
+    data = {
+        "id": row.id, "name": row.name, "source_type": row.source_type,
+        "type_label": row.type_label, "base_url": row.base_url,
+        "credential_ref": row.credential_ref,
+        "list_url_template": row.list_url_template,
+        "field_mapping": row.field_mapping(),
+        "tls_verify": row.tls_verify,
+        "allow_private_network": row.allow_private_network,
+        "active": row.active, "created_by": row.created_by,
+        "created_at": iso(row.created_at), "updated_at": iso(row.updated_at),
+    }
+    if detail:
+        data["binding_count"] = TMRequirementSourceBinding.query.filter_by(
+            connection_id=row.id).count()
+    return data
+
+
+def requirement_source_binding_json(row, detail=False):
+    connection = row.connection
+    data = {
+        "id": row.id, "project_id": row.project_id,
+        "specification_id": row.specification_id,
+        "connection_id": row.connection_id,
+        "connection_name": connection.name if connection else "",
+        "source_type": connection.source_type if connection else "",
+        "query": row.source_query, "field_mapping": row.field_mapping(),
+        "active": row.active, "preview_required": row.preview_required,
+        "unattended": row.unattended,
+        "schedule_interval_minutes": row.schedule_interval_minutes,
+        "next_sync_at": iso(row.next_sync_at),
+        "last_sync_at": iso(row.last_sync_at),
+        "created_by": row.created_by, "created_at": iso(row.created_at),
+        "updated_at": iso(row.updated_at),
+    }
+    if detail:
+        data["run_count"] = TMRequirementSyncRun.query.filter_by(
+            binding_id=row.id).count()
+    return data
+
+
+def requirement_sync_item_json(row):
+    payload = row.payload()
+    return {
+        "id": row.id, "position": row.position,
+        "external_id": row.external_id, "title": row.title,
+        "outcome": row.outcome, "message": row.message,
+        "requirement_id": row.requirement_id,
+        "external_url": payload.get("url", ""),
+        "changed_fields": payload.get("changed_fields") or [],
+    }
+
+
+def requirement_sync_run_json(row, detail=False):
+    data = {
+        "id": row.id, "binding_id": row.binding_id,
+        "project_id": row.project_id, "specification_id": row.specification_id,
+        "trigger": row.trigger, "status": row.status,
+        "counts": row.counts(), "error": row.error,
+        "created_by": row.created_by, "created_at": iso(row.created_at),
+        "started_at": iso(row.started_at), "finished_at": iso(row.finished_at),
+        "confirmed_by": row.confirmed_by, "confirmed_at": iso(row.confirmed_at),
+        "stale": sync_preview_stale(row) if row.status == RUN_PREVIEW else False,
+    }
+    if detail:
+        data["items"] = [requirement_sync_item_json(item) for item in row.items]
+    return data
+
+
+def requirement_source_connection_or_404(connection_id):
+    row = db.session.get(TMRequirementSourceConnection, connection_id or "")
+    if row is None:
+        raise APIError(404, "not_found", "requirement source connection not found")
+    return row
+
+
+def _api_source_connection_values(data, existing=None):
+    merged = {}
+    keys = ("name", "source_type", "base_url", "credential_ref",
+            "list_url_template", "field_mapping_json", "tls_verify",
+            "allow_private_network", "active")
+    if existing is not None:
+        merged = {key: getattr(existing, key) for key in keys}
+    for key in ("name", "source_type", "base_url", "credential_ref",
+                "list_url_template", "field_mapping_json"):
+        if key in data:
+            merged[key] = _text(data, key, "", 1024 if key != "name" else 128)
+    for key in ("tls_verify", "allow_private_network", "active"):
+        if key in data:
+            merged[key] = _bool(data, key, bool(merged.get(key, False)))
+    try:
+        return validate_source_connection_payload(merged, existing=existing)
+    except RequirementSourceError as exc:
+        raise APIError(400, "validation", exc.message, exc.details)
+
+
+@tm_api_bp.get("/requirement-source-connections")
+@tm_api_required
+def api_requirement_source_connections_list():
+    """List administrator-defined external requirement source connections."""
+    _require_connection_define()
+    return jsonify(items=[requirement_source_connection_json(row) for row in
+                          TMRequirementSourceConnection.query.order_by(
+                              TMRequirementSourceConnection.name).all()])
+
+
+@tm_api_bp.post("/requirement-source-connections")
+@tm_api_required
+def api_requirement_source_connection_create():
+    """Create a reusable external requirement source connection (ERS-01)."""
+    _require_connection_define()
+    values = _api_source_connection_values(json_body())
+    row = TMRequirementSourceConnection(created_by=current_api_user().username)
+    apply_source_connection_values(row, values)
+    db.session.add(row)
+    db.session.commit()
+    record_audit(current_api_user().username,
+                 "tm.api.requirement_source.connection_created", row.name)
+    return jsonify(requirement_source_connection_json(row, detail=True)), 201
+
+
+@tm_api_bp.get("/requirement-source-connections/<connection_id>")
+@tm_api_required
+def api_requirement_source_connection_get(connection_id):
+    """Read one external requirement source connection."""
+    _require_connection_define()
+    return jsonify(requirement_source_connection_json(
+        requirement_source_connection_or_404(connection_id), detail=True))
+
+
+@tm_api_bp.patch("/requirement-source-connections/<connection_id>")
+@tm_api_required
+def api_requirement_source_connection_update(connection_id):
+    """Update or deactivate one external requirement source connection."""
+    _require_connection_define()
+    row = requirement_source_connection_or_404(connection_id)
+    values = _api_source_connection_values(json_body(), existing=row)
+    before_shape = connection_shape(row)
+    apply_source_connection_values(row, values)
+    preview_resets = reset_binding_previews_for_source_change(row, before_shape)
+    db.session.commit()
+    detail = row.name
+    if preview_resets:
+        detail += f"; source shape changed, {preview_resets} binding(s) require preview"
+    record_audit(current_api_user().username,
+                 "tm.api.requirement_source.connection_updated", detail)
+    return jsonify(requirement_source_connection_json(row, detail=True))
+
+
+@tm_api_bp.post("/requirement-source-connections/<connection_id>/test")
+@tm_api_required
+def api_requirement_source_connection_test(connection_id):
+    """Run the bounded requirement-source connection test."""
+    _require_connection_define()
+    row = requirement_source_connection_or_404(connection_id)
+    try:
+        result = test_source_connection(row)
+    except (TrackerConfigError, TrackerSyncError) as exc:
+        raise APIError(409, "source_unavailable", redact(str(exc)))
+    return jsonify(result)
+
+
+def _requirement_specification_or_api_error(project, specification_id):
+    row = db.session.get(TMRequirementSpecification, specification_id or "")
+    if row is None or row.project_id != project.id:
+        raise APIError(404, "not_found", REQUIREMENT_SPECIFICATION_NOT_FOUND_MESSAGE)
+    return row
+
+
+def _requirement_source_binding_or_api_error(project, binding_id):
+    row = db.session.get(TMRequirementSourceBinding, binding_id or "")
+    if row is None or row.project_id != project.id:
+        raise APIError(404, "not_found", "requirement source binding not found")
+    return row
+
+
+def _api_source_binding_values(data, existing=None):
+    merged = {}
+    if existing is not None:
+        merged = {
+            "connection_id": existing.connection_id, "query": existing.source_query,
+            "field_mapping_json": existing.field_mapping_json,
+            "active": existing.active,
+            "unattended": existing.unattended,
+            "schedule_interval_minutes": existing.schedule_interval_minutes,
+        }
+    for key in ("connection_id", "query", "field_mapping_json"):
+        if key in data:
+            merged[key] = _text(data, key, "", 1024)
+    if "active" in data:
+        merged["active"] = _bool(data, "active", bool(merged.get("active", True)))
+    if "unattended" in data:
+        merged["unattended"] = _bool(
+            data, "unattended", bool(merged.get("unattended", False)))
+    if "schedule_interval_minutes" in data:
+        merged["schedule_interval_minutes"] = _int(
+            data, "schedule_interval_minutes", 0)
+    try:
+        return validate_binding_values(merged, existing=existing)
+    except RequirementSourceError as exc:
+        raise APIError(400, "validation", exc.message, exc.details)
+
+
+@tm_api_bp.get("/projects/<project_id>/requirement-specifications/<specification_id>/requirement-sources")
+@tm_api_required
+def api_requirement_source_bindings_list(project_id, specification_id):
+    """List requirement source bindings for one requirement specification."""
+    project = project_or_404(project_id)
+    _requirements_enabled(project)
+    spec = _requirement_specification_or_api_error(project, specification_id)
+    rows = TMRequirementSourceBinding.query.filter_by(
+        specification_id=spec.id).all()
+    return jsonify(items=[requirement_source_binding_json(row) for row in rows])
+
+
+@tm_api_bp.post("/projects/<project_id>/requirement-specifications/<specification_id>/requirement-sources")
+@tm_api_required
+def api_requirement_source_binding_create(project_id, specification_id):
+    """Bind a requirement source to a specification (ERS-02)."""
+    project = project_or_404(project_id)
+    _requirements_enabled(project)
+    require_project_write(project, CONNECTIONS_BIND_PERMISSION)
+    spec = _requirement_specification_or_api_error(project, specification_id)
+    values = _api_source_binding_values(json_body())
+    row = TMRequirementSourceBinding(
+        project_id=project.id, specification_id=spec.id,
+        connection_id=values["connection"].id, source_query=values["query"],
+        field_mapping_json=values["field_mapping_json"],
+        active=values["active"],
+        schedule_interval_minutes=values["schedule_interval_minutes"],
+        created_by=current_api_user().username)
+    schedule_next(row)
+    db.session.add(row)
+    db.session.commit()
+    record_audit(current_api_user().username,
+                 "tm.api.requirement_source.binding_created",
+                 f"{project.code}/{spec.title}: {values['connection'].name}")
+    return jsonify(requirement_source_binding_json(row, detail=True)), 201
+
+
+@tm_api_bp.patch("/projects/<project_id>/requirement-source-bindings/<binding_id>")
+@tm_api_required
+def api_requirement_source_binding_update(project_id, binding_id):
+    """Update a requirement source query, mapping, state or schedule."""
+    project = project_or_404(project_id)
+    _requirements_enabled(project)
+    require_project_write(project, CONNECTIONS_BIND_PERMISSION)
+    row = _requirement_source_binding_or_api_error(project, binding_id)
+    values = _api_source_binding_values(json_body(), existing=row)
+    source_changed = (row.connection_id != values["connection"].id or
+                      row.source_query != values["query"] or
+                      row.field_mapping_json != values["field_mapping_json"])
+    row.connection_id = values["connection"].id
+    row.source_query = values["query"]
+    row.field_mapping_json = values["field_mapping_json"]
+    row.active = values["active"]
+    if not row.preview_required:
+        row.unattended = bool(values.get("unattended"))
+    row.schedule_interval_minutes = values["schedule_interval_minutes"]
+    if source_changed:
+        row.preview_required = True
+        row.unattended = False
+        row.source_revision = int(row.source_revision or 0) + 1
+    schedule_next(row)
+    db.session.commit()
+    record_audit(current_api_user().username,
+                 "tm.api.requirement_source.binding_updated",
+                 f"{project.code}: {row.id}")
+    return jsonify(requirement_source_binding_json(row, detail=True))
+
+
+@tm_api_bp.post("/projects/<project_id>/requirement-source-bindings/<binding_id>/sync")
+@tm_api_required
+def api_requirement_source_binding_sync(project_id, binding_id):
+    """Start an on-demand one-way requirement synchronization."""
+    project = project_or_404(project_id)
+    _requirements_enabled(project)
+    require_project_write(project, CONNECTIONS_BIND_PERMISSION)
+    binding = _requirement_source_binding_or_api_error(project, binding_id)
+    try:
+        run = create_sync_preview(binding, trigger="api",
+                                  actor=current_api_user().username)
+        if run.status == RUN_PREVIEW and binding.unattended and not binding.preview_required:
+            apply_sync_run(run, actor=current_api_user().username)
+    except RequirementSourceError as exc:
+        raise APIError(409, "conflict", exc.message, exc.details)
+    record_audit(current_api_user().username,
+                 "tm.api.requirement_source.sync_started",
+                 f"{binding.id}: {run.id}")
+    status = 200 if run.status != RUN_PREVIEW else 202
+    return jsonify(requirement_sync_run_json(run, detail=True)), status
+
+
+@tm_api_bp.get("/projects/<project_id>/requirement-source-runs")
+@tm_api_required
+def api_requirement_source_runs_list(project_id):
+    """List requirement synchronization run logs in one project."""
+    project = project_or_404(project_id)
+    _requirements_enabled(project)
+    query = TMRequirementSyncRun.query.filter_by(project_id=project.id).order_by(
+        TMRequirementSyncRun.created_at.desc())
+    return paginated(query, requirement_sync_run_json)
+
+
+def _requirement_sync_run_or_api_error(project, run_id):
+    row = db.session.get(TMRequirementSyncRun, run_id or "")
+    if row is None or row.project_id != project.id:
+        raise APIError(404, "not_found", "requirement synchronization run not found")
+    return row
+
+
+@tm_api_bp.get("/projects/<project_id>/requirement-source-runs/<run_id>")
+@tm_api_required
+def api_requirement_source_run_get(project_id, run_id):
+    """Read one requirement synchronization preview/log with per-item outcomes."""
+    project = project_or_404(project_id)
+    _requirements_enabled(project)
+    return jsonify(requirement_sync_run_json(
+        _requirement_sync_run_or_api_error(project, run_id), detail=True))
+
+
+@tm_api_bp.post("/projects/<project_id>/requirement-source-runs/<run_id>/confirm")
+@tm_api_required
+def api_requirement_source_run_confirm(project_id, run_id):
+    """Confirm and atomically apply a requirement synchronization preview."""
+    project = project_or_404(project_id)
+    _requirements_enabled(project)
+    require_project_write(project, CONNECTIONS_BIND_PERMISSION)
+    run = _requirement_sync_run_or_api_error(project, run_id)
+    data = request.get_json(silent=True) or {}
+    try:
+        apply_sync_run(run, actor=current_api_user().username,
+                       choose_unattended=_bool(data, "unattended", False))
+    except RequirementSourceError as exc:
+        raise APIError(409, "conflict", exc.message, exc.details)
+    return jsonify(requirement_sync_run_json(run, detail=True))
+
+
 # ---------- generated OpenAPI description (API-04) ----------
 
 
@@ -4137,8 +4569,9 @@ def openapi_document():
                 "include the immutable ingestion time (recorded_at) and strictly "
                 "increasing sequence; repository endpoints manage administrator "
                 "connections, project bindings, per-version script links and bounded "
-                "existence checks with the same fixed permissions. Result ordering is recorded time then "
-                "sequence, while executed_at remains the source timestamp."
+                "existence checks with the same fixed permissions. Requirement-source endpoints manage administrator connections, "
+                "specification bindings, preview-confirm synchronization runs and per-item logs while blocking local edits "
+                "of externally mastered fields. Result ordering is recorded time then sequence, while executed_at remains the source timestamp."
             ),
         },
         "servers": [{"url": API_V1_PREFIX}],
@@ -4319,6 +4752,43 @@ def _openapi_write_schemas():
                 "keyword_ids": string_array,
                 "keywords": string_array,
             }},
+        ("POST", "/requirement-source-connections"): {
+            "type": "object", "required": ["name", "source_type", "base_url"],
+            "properties": {
+                "name": {"type": "string", "maxLength": 128},
+                "source_type": {"type": "string", "enum": list(SOURCE_TYPES)},
+                "base_url": {"type": "string", "format": "uri"},
+                "credential_ref": {"type": "string"},
+                "list_url_template": {"type": "string"},
+                "field_mapping_json": {"type": "string"},
+                "tls_verify": {"type": "boolean", "default": True},
+                "allow_private_network": {"type": "boolean", "default": False},
+                "active": {"type": "boolean", "default": True},
+            }},
+        ("PATCH", "/requirement-source-connections/{connection_id}"): {
+            "type": "object"},
+        ("POST", "/projects/{project_id}/requirement-specifications/{specification_id}/requirement-sources"): {
+            "type": "object", "required": ["connection_id", "query"],
+            "properties": {
+                "connection_id": {"type": "string"},
+                "query": {"type": "string", "maxLength": 1024},
+                "field_mapping_json": {"type": "string"},
+                "active": {"type": "boolean", "default": True},
+                "schedule_interval_minutes": {"type": "integer", "minimum": 0, "maximum": 10080},
+            }},
+        ("PATCH", "/projects/{project_id}/requirement-source-bindings/{binding_id}"): {
+            "type": "object",
+            "properties": {
+                "connection_id": {"type": "string"},
+                "query": {"type": "string", "maxLength": 1024},
+                "field_mapping_json": {"type": "string"},
+                "active": {"type": "boolean"},
+                "unattended": {"type": "boolean"},
+                "schedule_interval_minutes": {"type": "integer", "minimum": 0, "maximum": 10080},
+            }},
+        ("POST", "/projects/{project_id}/requirement-source-runs/{run_id}/confirm"): {
+            "type": "object",
+            "properties": {"unattended": {"type": "boolean", "default": False}}},
         ("POST", "/repository-connections"): {
             "type": "object", "required": ["name", "repository_type"],
             "properties": {
