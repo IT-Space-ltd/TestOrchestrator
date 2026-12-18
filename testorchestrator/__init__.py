@@ -246,6 +246,7 @@ def _register_blueprints(app):
     from .tm import assign_routes as _tm_assign  # noqa: F401
     from .tm import report_routes as _tm_reports  # noqa: F401
     from .tm import import_routes as _tm_import  # noqa: F401
+    from .tm import xml_routes as _tm_xml  # noqa: F401
     from .tm import req_routes as _tm_req  # noqa: F401
     from .tm import review_routes as _tm_review  # noqa: F401
     from .tm import rel_routes as _tm_relations  # noqa: F401
@@ -267,6 +268,7 @@ def _register_blueprints(app):
     from .tm import api_token_routes as _tm_api_tokens  # noqa: F401
     from .tm import api_routes as _tm_api_routes  # noqa: F401
     from .tm import baseline_api_routes as _tm_baseline_api  # noqa: F401
+    from .tm import xml_api_routes as _tm_xml_api  # noqa: F401
     app.register_blueprint(tm_bp)
     app.register_blueprint(_tm_api_routes.tm_api_bp)
     csrf.exempt(_tm_api_routes.tm_api_bp)

@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}XML mapping profiles · {{ project.name }}{% endblock %}
+{% block content %}
+<h1>XML mapping profiles — {{ project.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<p class="muted">Profiles map foreign XML elements onto Arktos Drumlin fields. Paths are deliberately restricted element/attribute paths such as <code>//testcase</code>, <code>title</code> or <code>meta/@id</code>; arbitrary XPath expressions are not executed.</p>
+
+<div class="dash-2col">
+<section class="card">
+  <h2>{% if profile %}Edit profile{% else %}Create profile{% endif %}</h2>
+  <form method="post" class="form-grid" action="{% if profile %}{{ url_for('tm.xml_mapping_profile_edit', project_id=project.id, profile_id=profile.id) }}{% else %}{{ url_for('tm.xml_mapping_profiles', project_id=project.id) }}{% endif %}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label for="profile-name">Name</label>
+      <input type="text" id="profile-name" name="name" maxlength="128" required value="{{ profile.name if profile else '' }}"></div>
+    <div class="field"><label for="target-type">Target content</label>
+      <select id="target-type" name="target_type">
+        {% for target in target_types %}<option value="{{ target }}"{% if profile and profile.target_type == target %} selected{% endif %}>{{ target }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label for="item-element">Repeated item element</label>
+      <input type="text" id="item-element" name="item_element" maxlength="512" required value="{{ profile.item_element if profile else '//testcase' }}">
+      <p class="muted">Examples: <code>//testcase</code>, <code>requirements/requirement</code>, <code>//result</code>.</p></div>
+    <div class="field"><label for="mapping-json">Field mapping JSON</label>
+      <textarea id="mapping-json" name="mapping_json" rows="9" required>{{ profile.mapping_json if profile else '{"title":"title"}' }}</textarea>
+      <p class="muted">Keys are product fields; values are restricted source element paths. Required keys:
+        cases <code>title</code>, requirements <code>title</code>, results <code>case_identifier</code>, <code>plan</code> and <code>build</code>.</p></div>
+    <div class="field"><label for="profile-description">Description</label>
+      <textarea id="profile-description" name="description" rows="3">{{ profile.description if profile else '' }}</textarea></div>
+    <div class="form-actions"><button type="submit" class="button primary">{% if profile %}Save profile{% else %}Create profile{% endif %}</button>
+      {% if profile %}<a class="button secondary" href="{{ url_for('tm.xml_mapping_profiles', project_id=project.id) }}">Cancel edit</a>{% endif %}</div>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Available product fields</h2>
+  {% for target, fields in profile_fields.items() %}
+  <h3>{{ target }}</h3>
+  <p class="mono">{{ fields | sort | join(', ') }}</p>
+  {% endfor %}
+  <h3>Canonical document</h3>
+  <p><a class="button secondary sm" href="{{ url_for('tm.xml_schema_download', project_id=project.id) }}">Download XML schema</a>
+     <a class="button secondary sm" href="{{ url_for('tm.xml_exchange', project_id=project.id) }}">XML exchange</a></p>
+</section>
+</div>
+
+<section class="card">
+  <h2>Saved profiles</h2>
+  {% if profiles %}
+  <table class="data-table">
+    <thead><tr><th>Name</th><th>Target</th><th>Item element</th><th>Updated</th><th>Actions</th></tr></thead>
+    <tbody>{% for row in profiles %}<tr>
+      <td>{{ row.name }}</td><td>{{ row.target_type }}</td><td class="mono">{{ row.item_element }}</td>
+      <td>{{ row.updated_at | localtime }}</td>
+      <td class="form-actions">
+        <a class="button secondary sm" href="{{ url_for('tm.xml_mapping_profile_edit', project_id=project.id, profile_id=row.id) }}">Edit</a>
+        <form method="post" action="{{ url_for('tm.xml_mapping_profile_delete', project_id=project.id, profile_id=row.id) }}" data-confirm="Delete mapping profile {{ row.name }}?">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="button danger sm">Delete</button>
+        </form>
+      </td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">No profiles are saved for this project.</p>{% endif %}
+</section>
+{% endblock %}

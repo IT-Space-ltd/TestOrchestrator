@@ -26,6 +26,7 @@
     {% if link_panel %}<a class="button secondary" href="{{ url_for('tm.project_links', project_id=project.id) }}">Arktos Firn links</a>{% endif %}
     {% if project.opt_issue_tracker and can_bind_connection %}<a class="button secondary" href="{{ url_for('tm.issue_tracker_project_mapping', project_id=project.id) }}">Issue tracker mapping</a>{% endif %}
     {% if can_bind_connection %}<a class="button secondary" href="{{ url_for('tm.repository_project_bindings', project_id=project.id) }}">Repository connections</a>{% endif %}
+    {% if can_xml_exchange %}<a class="button secondary" href="{{ url_for('tm.xml_exchange', project_id=project.id) }}">XML exchange</a>{% endif %}
   </div>
   {% if project.opt_inventory and not can_manage_inventory %}<p class="muted">Inventory is visible; only Test Managers and administrators can change it.</p>{% endif %}
 </section>

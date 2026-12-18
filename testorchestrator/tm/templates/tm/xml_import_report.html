@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}XML import report · {{ project.name }}{% endblock %}
+{% block content %}
+<h1>XML import report — {{ project.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<dl class="about-facts">
+  <dt>File</dt><dd>{{ import_session.filename }}</dd>
+  <dt>Format</dt><dd>{{ import_session.format_kind }}</dd>
+  <dt>Status</dt><dd><span class="badge">{{ import_session.status }}</span></dd>
+  <dt>Created</dt><dd>{{ import_session.created_at | localtime }} by {{ import_session.created_by }}</dd>
+  {% if import_session.completed_at %}<dt>Completed</dt><dd>{{ import_session.completed_at | localtime }}</dd>{% endif %}
+</dl>
+{% if import_session.error %}<p class="flash flash-error" role="alert">{{ import_session.error }}</p>{% endif %}
+
+{% set report = session_data.report %}
+{% if report %}
+<section class="card"><h2>Applied object report</h2>
+{% if report.counts %}<p>{% for action, count in report.counts.items() %}<span class="badge">{{ action }}: {{ count }}</span> {% endfor %}</p>{% endif %}
+{% if report.rows %}
+<table class="data-table">
+  <thead><tr><th>Object</th><th>Action</th><th>Source</th><th>Target</th><th>Message</th></tr></thead>
+  <tbody>{% for row in report.rows %}<tr>
+    <td>{{ row.object_type }}</td><td><span class="badge">{{ row.action }}</span></td>
+    <td class="mono">{{ row.source }}</td><td class="mono">{{ row.target }}</td><td>{{ row.message }}</td>
+  </tr>{% endfor %}</tbody>
+</table>
+{% else %}<p class="muted">No object rows were reported.</p>{% endif %}
+</section>
+{% elif import_session.status == 'preview' %}
+<section class="card"><h2>Preview is waiting for confirmation</h2>
+<p class="muted">This preview expires at {{ import_session.expires_at | localtime }}.</p>
+<form method="post" action="{{ url_for('tm.xml_import_confirm', project_id=project.id, session_id=import_session.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="submit" class="button primary">Confirm import</button>
+  <a class="button secondary" href="{{ url_for('tm.xml_exchange', project_id=project.id) }}">Back</a>
+</form>
+</section>
+{% endif %}
+
+{% set preview = session_data.preview %}
+{% if preview and preview.rows %}
+<details class="card"><summary>Original preview</summary>
+<table class="data-table">
+  <thead><tr><th>Object</th><th>Action</th><th>Source</th><th>Message</th></tr></thead>
+  <tbody>{% for row in preview.rows %}<tr>
+    <td>{{ row.object_type }}</td><td><span class="badge">{{ row.action }}</span></td>
+    <td class="mono">{{ row.source }}</td><td>{{ row.message }}</td>
+  </tr>{% endfor %}</tbody>
+</table>
+</details>
+{% endif %}
+<p><a class="button secondary" href="{{ url_for('tm.xml_exchange', project_id=project.id) }}">XML exchange</a></p>
+{% endblock %}

@@ -37,6 +37,9 @@ class TMResultStatus(str, enum.Enum):
 class TMResultOrigin(str, enum.Enum):
     MANUAL = "manual"
     AUTOMATED = "automated"
+    # XCH-06: imported historic executions are distinguishable from both
+    # native manual recording and automated intake/projection.
+    IMPORT = "import"
 
     @property
     def label(self):

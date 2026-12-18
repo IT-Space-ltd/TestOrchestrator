@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}XML import preview · {{ project.name }}{% endblock %}
+{% block content %}
+<h1>XML import preview — {{ project.name }}</h1>
+<p><strong>{{ import_session.filename }}</strong> is a <strong>{{ preview.format }}</strong> exchange document.
+  The import is atomic — either everything applies or nothing does.</p>
+<p>Conflict policy: <span class="badge">{{ preview.policy }}</span>
+  unmatched result rows: <span class="badge">{{ preview.unmatched_policy }}</span></p>
+{% if preview.counts %}
+<p>{% for action, count in preview.counts.items() %}<span class="badge">{{ action }}: {{ count }}</span> {% endfor %}</p>
+{% endif %}
+{% if preview.rows %}
+<table class="data-table">
+  <thead><tr><th>Object</th><th>Action</th><th>Source</th><th>Message</th></tr></thead>
+  <tbody>{% for row in preview.rows %}<tr>
+    <td>{{ row.object_type }}</td><td><span class="badge">{{ row.action }}</span></td>
+    <td class="mono">{{ row.source }}</td><td>{{ row.message }}</td>
+  </tr>{% endfor %}</tbody>
+</table>
+<form method="post" action="{{ url_for('tm.xml_import_confirm', project_id=project.id, session_id=import_session.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="form-actions">
+    <button type="submit" class="button primary">Confirm import</button>
+    <a class="button secondary" href="{{ url_for('tm.xml_exchange', project_id=project.id) }}">Cancel</a>
+  </div>
+</form>
+{% else %}
+<p class="muted">The document contains no importable objects.</p>
+<p><a class="button secondary" href="{{ url_for('tm.xml_exchange', project_id=project.id) }}">Back</a></p>
+{% endif %}
+{% endblock %}

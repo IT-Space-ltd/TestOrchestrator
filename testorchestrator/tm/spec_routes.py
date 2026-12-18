@@ -455,6 +455,7 @@ def spec_tree(project_id):
         editable=_editable(project),
         copy_available=can_any_active_project(current_user, SPEC_EDIT_PERMISSION),
         copy_history_available=can(current_user, project, "copy.history"),
+        xml_exchange_available=can(current_user, project, "import_export"),
         suite_attachment_map=suite_attachment_map,
         suite_origin_map={row["suite"].id: origin_reference_text(row["suite"])
                           for row in tree},

@@ -264,6 +264,20 @@
   backends (database or object destinations, migration included), while
   baseline management and structured comparisons are available through
   the REST API with OpenAPI documentation.
+- **Delta-2 XML exchange:** projects can be exported as schema-versioned
+  XML for specification, requirements, plans, results or complete project
+  content, including versions, per-version keywords, relations, script
+  links, assignments and results. Attachments can be embedded as base64,
+  packed into a zip archive with checksums, or omitted. Imports use a
+  mandatory two-phase preview/confirmation flow with atomic application,
+  regenerated identifiers, conflict policies, result matching and detailed
+  reports. Project-scoped mapping profiles transform restricted foreign
+  case, requirement and result XML shapes without executing arbitrary
+  XPath. XML parsing is schema-validated and hardened against document
+  type definitions, entity expansion, excessive size/depth/element counts
+  and unsafe zip members; browser and token REST surfaces expose exports,
+  import sessions, the published XSD and mapping profiles with OpenAPI
+  documentation.
 
 ### Changed
 - Users gain Test Management access and role fields; existing

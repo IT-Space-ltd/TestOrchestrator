@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}XML exchange · {{ project.name }}{% endblock %}
+{% block content %}
+<h1>XML exchange — {{ project.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+
+<div class="dash-2col">
+<section class="card">
+  <h2>Export XML</h2>
+  <p class="muted">Every document carries format version <code>1</code> and validates against the published exchange schema.</p>
+  <p><a class="button secondary sm" href="{{ url_for('tm.xml_schema_download', project_id=project.id) }}">Download XML schema</a></p>
+  <form method="get" action="{{ url_for('tm.xml_export', project_id=project.id) }}" class="form-grid">
+    <div class="field"><label for="export-kind">Content</label>
+      <select id="export-kind" name="kind">
+        <option value="project">Complete project (specification, requirements, plans and results)</option>
+        <option value="specification">Suites and test cases</option>
+        <option value="requirements">Requirement specifications</option>
+        <option value="plans">Test plans</option>
+        <option value="results">Execution results</option>
+      </select></div>
+    <div class="field"><label for="export-attachments">Attachments</label>
+      <select id="export-attachments" name="attachments">
+        <option value="embedded">Embed base64 in XML</option>
+        <option value="archive">Zip archive with referenced files</option>
+        <option value="none">Omit attachments</option>
+      </select></div>
+    <div class="form-actions"><button type="submit" class="button primary">Export XML</button></div>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Import XML</h2>
+  <p class="muted">Uploads are hardened against XML entity and archive attacks, schema-validated, previewed, then applied atomically after confirmation. Maximum upload size: {{ max_upload_mib }} MiB.</p>
+  <form method="post" action="{{ url_for('tm.xml_import', project_id=project.id) }}" enctype="multipart/form-data" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label for="xmlfile">XML or zip file</label>
+      <input type="file" id="xmlfile" name="xmlfile" accept=".xml,.zip,application/xml,application/zip" required></div>
+    <div class="field"><label for="policy">When an object already exists</label>
+      <select id="policy" name="policy">
+        <option value="rename">rename / create a regenerated copy</option>
+        <option value="create-new-version">create a new version of versioned objects</option>
+        <option value="skip">skip existing objects</option>
+      </select></div>
+    <div class="field"><label for="unmatched_policy">Unmatched result rows</label>
+      <select id="unmatched_policy" name="unmatched_policy">
+        <option value="report">report as unmatched</option>
+        <option value="skip">skip them</option>
+      </select></div>
+    <div class="field"><label for="mapping_profile_id">Foreign XML mapping profile</label>
+      <select id="mapping_profile_id" name="mapping_profile_id">
+        <option value="">canonical Arktos Drumlin XML</option>
+        {% for profile in profiles %}<option value="{{ profile.id }}">{{ profile.name }} ({{ profile.target_type }})</option>{% endfor %}
+      </select></div>
+    <div class="form-actions"><button type="submit" class="button primary">Preview import</button></div>
+  </form>
+  <p><a class="button secondary sm" href="{{ url_for('tm.xml_mapping_profiles', project_id=project.id) }}">Manage mapping profiles</a></p>
+</section>
+</div>
+
+<section class="card">
+  <h2>Recent XML imports</h2>
+  {% if sessions %}
+  <table class="data-table">
+    <thead><tr><th>File</th><th>Format</th><th>Status</th><th>Created</th><th>By</th><th></th></tr></thead>
+    <tbody>{% for row in sessions %}<tr>
+      <td>{{ row.filename }}</td><td>{{ row.format_kind }}</td>
+      <td><span class="badge">{{ row.status }}</span></td>
+      <td>{{ row.created_at | localtime }}</td><td>{{ row.created_by }}</td>
+      <td><a class="button secondary sm" href="{{ url_for('tm.xml_import_detail', project_id=project.id, session_id=row.id) }}">Open</a></td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">No XML imports have been staged in this project.</p>{% endif %}
+</section>
+{% endblock %}

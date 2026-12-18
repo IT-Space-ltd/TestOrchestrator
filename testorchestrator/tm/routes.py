@@ -92,6 +92,10 @@ _PAGE_LABELS = {
     "intake_log": "Result intake",
     "intake_run_detail": "Intake run",
     "import_cases": "Import",
+    "xml_exchange": "XML exchange",
+    "xml_import_detail": "XML import report",
+    "xml_mapping_profiles": "XML mapping profiles",
+    "xml_mapping_profile_edit": "Edit XML mapping profile",
     "attachment_manager": "Attachments",
     "execution_issues": "Issue links",
     "repository_project_bindings": "Repository connections",
@@ -146,7 +150,9 @@ _TM_NAV_ENDPOINT_AREAS = (
         "repository_project_bindings",
         "intake_run_detail", "intake_run_retry", "intake_unmapped_remediate",
         "copy_runs", "copy_report", "copy_run_cancel", "copy_report_csv",
-        "copy_pull",
+        "copy_pull", "xml_exchange", "xml_import_detail",
+        "xml_mapping_profiles", "xml_mapping_profile_edit",
+        "xml_mapping_profile_delete",
     }),
 )
 
@@ -453,6 +459,7 @@ def project_settings(project_id):
         can_manage_links=can(current_user, project, "links.manage"),
         can_bind_connection=can(current_user, project, "connections.bind"),
         can_view_copy_history=can(current_user, project, "copy.history"),
+        can_xml_exchange=can(current_user, project, "import_export"),
         link_panel=project_panel_tm(current_user, project))
 
 

@@ -2915,6 +2915,9 @@ def api_execution_create(plan_id):
     case, build, entry = _execution_create_subject(project, plan, data)
     status = _enum(TMResultStatus, data.get("status"), "status")
     origin = _enum(TMResultOrigin, data.get("origin", "manual"), "origin")
+    if origin == TMResultOrigin.IMPORT:
+        raise APIError(400, "validation",
+                       "origin must be manual or automated for result intake")
     platform_id = _execution_platform_id(project, plan, entry, build, data)
     dependency_comment = _api_dependency_override(
         project, plan, case, build, platform_id, data)
@@ -4623,7 +4626,10 @@ def openapi_document():
                 "specification bindings, preview-confirm synchronization runs and per-item logs while blocking local edits "
                 "of externally mastered fields. Baseline endpoints create, read, compare and administrator-delete immutable "
                 "checksummed plan/specification snapshots with the fixed baseline permissions. Result ordering is recorded "
-                "time then sequence, while executed_at remains the source timestamp."
+                "time then sequence, while executed_at remains the source timestamp. "
+                "XML exchange endpoints expose the published schema, base64-encoded "
+                "canonical exports, two-phase atomic imports and project-scoped "
+                "foreign-XML mapping profiles."
             ),
         },
         "servers": [{"url": API_V1_PREFIX}],
@@ -4726,7 +4732,7 @@ def openapi_document():
                         "status": {"type": "string", "enum": [
                             "passed", "failed", "blocked", "skipped"]},
                         "origin": {"type": "string", "enum": [
-                            "manual", "automated"]},
+                            "manual", "automated", "import"]},
                         "executed_at": {"type": "string", "format": "date-time"},
                         "recorded_at": {"type": "string", "format": "date-time"},
                         "sequence": {"type": "integer", "minimum": 1},
@@ -4921,6 +4927,38 @@ def _openapi_write_schemas():
                 "content": {"type": "string"},
                 "is_default": {"type": "boolean"},
             }},
+        ("POST", "/projects/{project_id}/xml-mapping-profiles"): {
+            "type": "object",
+            "required": ["name", "target_type", "item_element", "mapping_json"],
+            "properties": {
+                "name": {"type": "string", "maxLength": 128},
+                "target_type": {"type": "string", "enum": [
+                    "cases", "requirements", "results"]},
+                "item_element": {"type": "string", "maxLength": 512},
+                "mapping_json": {"type": "object"},
+                "description": {"type": "string"},
+            }},
+        ("PATCH", "/xml-mapping-profiles/{profile_id}"): {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "maxLength": 128},
+                "target_type": {"type": "string", "enum": [
+                    "cases", "requirements", "results"]},
+                "item_element": {"type": "string", "maxLength": 512},
+                "mapping_json": {"type": "object"},
+                "description": {"type": "string"},
+            }},
+        ("POST", "/projects/{project_id}/xml-imports"): {
+            "type": "object", "required": ["content_base64"],
+            "properties": {
+                "filename": {"type": "string", "maxLength": 255},
+                "content_base64": {"type": "string",
+                                   "description": "XML document or zip archive bytes encoded as base64"},
+                "policy": {"type": "string", "enum": [
+                    "skip", "create-new-version", "rename"]},
+                "unmatched_policy": {"type": "string", "enum": ["skip", "report"]},
+                "mapping_profile_id": {"type": "string", "nullable": True},
+            }},
         ("POST", "/watches"): {
             "type": "object", "required": ["object_type", "object_id"],
             "properties": {
@@ -4945,8 +4983,10 @@ def _openapi_write_schemas():
 def _apply_openapi_write_shape(operation, method, path):
     if method not in ("POST", "PATCH", "PUT"):
         return
-    if (method, path) == ("POST", "/watched-changes/{entry_id}/read"):
-        return  # marking one entry read has no request body
+    if (method, path) in {
+            ("POST", "/watched-changes/{entry_id}/read"),
+            ("POST", "/xml-imports/{session_id}/confirm")}:
+        return  # these confirmations/marks have no request body
     schema = _openapi_write_schemas().get((method, path), {"type": "object"})
     operation["requestBody"] = {
         "required": path != "/watched-changes/read-all",
@@ -5067,6 +5107,17 @@ def _apply_baseline_openapi_parameters(operation, method, path):
             "schema": {"type": "string", "minLength": 1}}])
 
 
+def _apply_xml_export_openapi_parameters(operation, method, path):
+    if method == "GET" and path == "/projects/{project_id}/xml-export":
+        _extend_query_parameters(operation, [
+            {"name": "kind", "in": "query", "required": False,
+             "schema": {"type": "string", "enum": [
+                 "project", "specification", "requirements", "plans", "results"]}},
+            {"name": "attachments", "in": "query", "required": False,
+             "schema": {"type": "string", "enum": ["embedded", "archive", "none"]}},
+        ])
+
+
 def _apply_openapi_parameter_shape(operation, method, path, path_params):
     if path_params:
         operation["parameters"] = list(path_params)
@@ -5075,6 +5126,7 @@ def _apply_openapi_parameter_shape(operation, method, path, path_params):
         _extend_query_parameters(operation, _version_compare_parameters())
         return
     _apply_baseline_openapi_parameters(operation, method, path)
+    _apply_xml_export_openapi_parameters(operation, method, path)
     if method == "GET" and path == "/projects/{project_id}/cases":
         _extend_query_parameters(operation, [{
             "name": "relation_type", "in": "query", "required": False,
@@ -5122,6 +5174,7 @@ def _apply_openapi_parameter_shape(operation, method, path, path_params):
         "/cases/{case_id}/relations",
         "/projects/{project_id}/baseline-comparisons",
         "/projects/{project_id}/repository-connections",
+        "/projects/{project_id}/xml-export",
         SCRIPT_LINKS_OPENAPI_PATH,
     }
     if method == "GET" and paginated and path not in non_paginated:
