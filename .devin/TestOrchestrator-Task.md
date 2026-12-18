@@ -72,6 +72,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T61 | UI: latest-executions tables — case titles link to the execution | pending | 0 |  |
 | T62 | UI: sidebar module label unreadable blue-on-dark + show selected project under the module section | pending | 0 |  |
 | T63 | UI: About tab in Settings after Licence — current version + Arktos Cryosphere product story | pending | 0 |  |
+| T64 | UI: sidebar navigation disappears in Settings — Home/Projects vanish until module re-clicked | pending | 0 |  |
 
 ## Task details
 
@@ -1027,3 +1028,29 @@ the version display must reflect the running build's version. No spec-ID
 references anywhere (T60 rule). Regression-test that the tab renders in
 both workspace contexts and that the version string matches the package
 version source.
+
+
+### T64 — UI: sidebar navigation disappears in Settings
+
+User-reported: when navigating to Settings, the sidebar navigation
+entries (Home, Projects, etc.) disappear entirely. They only come back
+after clicking the module name in the top bar again. This is not
+acceptable: the user is still inside the module workspace when visiting
+module-relevant settings, and navigation must not vanish.
+
+Investigate the root cause first — likely the settings routes render a
+layout/sidebar variant that lacks the module navigation context, or the
+workspace/project context is dropped when building the sidebar on
+settings pages (compare with the T45 workspace-preservation fix; this
+may share the same context-propagation root cause but is a distinct
+user-visible defect).
+
+Required behavior: the module workspace navigation (Home, Projects,
+and the other module sidebar sections the user had before entering
+Settings) remains visible and functional on all settings pages. The
+Settings section itself may be added/highlighted within that navigation,
+but existing entries must never disappear. Verify in both workspaces
+(Drumlin and Firn) and at multiple entry points: settings hub, module
+settings pages, system settings. Regression-test that the sidebar on
+settings pages contains the same primary navigation entries as the
+module home page.
