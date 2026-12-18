@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Compare baselines · {{ project.name }}{% endblock %}
+{% block content %}
+<h1>Compare baselines — {{ project.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+{% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+<section class="card">
+  <h2>Comparison sides</h2>
+  <p class="muted">Compare two immutable baselines of the same type, or one baseline against the current state. Plan baselines must belong to the same plan.</p>
+  <form method="post" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% set selected_kind = resolved.kind if resolved else request.values.get('kind', specification_kind) %}
+    {% set selected_left = resolved.left_target if resolved else request.values.get('left', '') %}
+    {% set selected_right = resolved.right_target if resolved else request.values.get('right', '') %}
+    {% set selected_plan = resolved.plan.id if resolved and resolved.plan else request.values.get('plan_id', '') %}
+    <div class="field">
+      <label for="compare-kind">Type</label>
+      <select id="compare-kind" name="kind">
+        <option value="{{ specification_kind }}"{% if selected_kind == specification_kind %} selected{% endif %}>Specification</option>
+        <option value="{{ plan_kind }}"{% if selected_kind == plan_kind %} selected{% endif %}>Plan</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="compare-plan">Plan for plan baselines/current state</label>
+      <select id="compare-plan" name="plan_id">
+        <option value="">— choose when needed —</option>
+        {% for plan in plans %}<option value="{{ plan.id }}"{% if selected_plan == plan.id %} selected{% endif %}>{{ plan.identifier }} — {{ plan.name }}</option>{% endfor %}
+      </select>
+    </div>
+    {% for side, label in [('left', 'Left side'), ('right', 'Right side')] %}
+    {% set selected = selected_left if side == 'left' else selected_right %}
+    <div class="field">
+      <label for="compare-{{ side }}">{{ label }}</label>
+      <select id="compare-{{ side }}" name="{{ side }}" required>
+        <option value="">— choose —</option>
+        <option value="{{ current_target }}"{% if selected == current_target %} selected{% endif %}>{{ current_label }}</option>
+        {% for baseline in baselines %}
+        <option value="{{ baseline.id }}"{% if selected == baseline.id %} selected{% endif %}>{{ baseline.name }} — {{ baseline.kind }}{% if baseline.plan %} · {{ baseline.plan.identifier }}{% endif %}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endfor %}
+    <div class="form-actions"><button type="submit" class="button primary">Compare</button></div>
+  </form>
+</section>
+{% if resolved %}
+<section class="card">
+  <h2>Summary</h2>
+  <p><strong>{{ resolved.left_name }}</strong> compared with <strong>{{ resolved.right_name }}</strong></p>
+  <p>
+    <span class="badge success">{{ resolved.comparison.summary.added }} added</span>
+    <span class="badge danger">{{ resolved.comparison.summary.removed }} removed</span>
+    <span class="badge warning">{{ resolved.comparison.summary.changed }} changed</span>
+    <span class="badge">{{ resolved.comparison.summary.total }} total</span>
+  </p>
+  <form method="post" action="{{ url_for('tm.baseline_compare_export', project_id=project.id) }}" class="filter-bar">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="kind" value="{{ resolved.kind }}">
+    <input type="hidden" name="left" value="{{ resolved.left_target }}">
+    <input type="hidden" name="right" value="{{ resolved.right_target }}">
+    {% if resolved.plan %}<input type="hidden" name="plan_id" value="{{ resolved.plan.id }}">{% endif %}
+    <div class="field"><label for="export-format">Export format</label>
+      <select id="export-format" name="format">
+        {% for fmt, spec in output_formats.items() %}<option value="{{ fmt }}">{{ spec[0] }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="form-actions"><button type="submit" class="button secondary sm">Export comparison</button></div>
+  </form>
+</section>
+<section class="card">
+  <h2>Differences</h2>
+  <table class="data-table">
+    <thead><tr><th>Area</th><th>Action</th><th>Object</th><th>Field</th><th>{{ resolved.left_name }}</th><th>{{ resolved.right_name }}</th><th>Version comparison</th></tr></thead>
+    <tbody>
+      {% for row in resolved.comparison.rows %}
+      <tr>
+        <td>{{ row.area }}</td>
+        <td><span class="badge{% if row.action == 'added' %} success{% elif row.action == 'removed' %} danger{% else %} warning{% endif %}">{{ row.action }}</span></td>
+        <td>{{ row.object_type }}<br><strong>{{ row.object }}</strong></td>
+        <td>{{ row.field or '—' }}</td>
+        <td>{{ row.left or '—' }}</td>
+        <td>{{ row.right or '—' }}</td>
+        <td>{% if row.version_compare_url %}<a href="{{ row.version_compare_url }}">Open content comparison</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="muted">No differences in the snapshot scope.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

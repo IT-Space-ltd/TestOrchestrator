@@ -20,7 +20,7 @@ acceptance, rename and static-analysis rows.
 | ITG-01..07 | Native issue tracker adapters (Jira, GitHub, GitLab, Redmine, Mantis, Bugzilla, YouTrack) | T37 | done |
 | CTR-01..06 | Code repository links | T38 | done |
 | ERS-01..06 | External requirement sources | T39 | done |
-| BSL-01..07 | Baselines | T40 | pending |
+| BSL-01..07 | Baselines | T40 | done |
 | XCH-01..09 | XML exchange | T41 | pending |
 | PLG-01..08 | Extensions (plugins) | T42 | pending |
 | §17 + UI-01..06 + G-01..07 | Delta-2 acceptance pass, manuals, changelog | T43 | pending |

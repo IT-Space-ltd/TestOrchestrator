@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}New baseline · {{ project.name }}{% endblock %}
+{% block content %}
+<h1>New baseline — {{ project.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<section class="card">
+  <p class="muted">A baseline is immutable. It captures exact version references, structure, execution state and coverage at creation time, then protects the payload with a SHA-256 checksum.</p>
+  <form method="post" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field">
+      <label for="baseline-kind">Baseline type</label>
+      <select id="baseline-kind" name="kind" required>
+        <option value="{{ specification_kind }}">Specification baseline — full project specification</option>
+        <option value="{{ plan_kind }}">Plan baseline — one test plan</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="baseline-plan">Plan for a plan baseline</label>
+      <select id="baseline-plan" name="plan_id">
+        <option value="">— select for plan baselines —</option>
+        {% for plan in plans %}<option value="{{ plan.id }}">{{ plan.identifier }} — {{ plan.name }}</option>{% endfor %}
+      </select>
+      <span class="muted">Ignored for specification baselines.</span>
+    </div>
+    <div class="field">
+      <label for="baseline-name">Name</label>
+      <input id="baseline-name" type="text" name="name" required maxlength="255">
+    </div>
+    <div class="field">
+      <label for="baseline-description">Description</label>
+      <textarea id="baseline-description" name="description" rows="4"></textarea>
+    </div>
+    <div class="form-actions">
+      <button type="submit" class="button primary">Create immutable baseline</button>
+      <a class="button secondary" href="{{ url_for('tm.baselines', project_id=project.id) }}">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

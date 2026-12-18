@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
+import io
 import json
 from types import SimpleNamespace
 
 from ..extensions import db
 from ..logs import emit as emit_operational
 from .attachment_models import TMAttachment
+from .baseline_models import (BASELINE_STORAGE_DATABASE,
+                              BASELINE_STORAGE_OBJECT, TMBaseline)
 from .document_models import TMGeneratedDocument
 from .storage_models import (TMStorageDeletion, TMStorageMigration,
                              TMStorageMigrationItem)
-from .storage_svc import (ALL_SOURCES, LOCAL_DESTINATION, PURPOSE_ATTACHMENT,
-                          PURPOSE_DOCUMENT, TMStorageError,
+from .storage_svc import (ALL_SOURCES, LOCAL_DESTINATION, TMStorageError,
                           TMStorageObjectMissing, copy_stream_to_destination,
                           delete_object, destination_label, non_guessable_key,
-                          open_object, retry_downloaded_document_cleanup,
+                          open_object, purpose_for_object_kind,
+                          retry_downloaded_document_cleanup,
                           validate_destination_choice)
 from .models import utcnow
 
@@ -83,8 +86,7 @@ def process_storage_deletions(limit: int = 25) -> int:
         row.status = "pending"
         row.attempts += 1
         row.updated_at = utcnow()
-        purpose = PURPOSE_ATTACHMENT if row.object_kind == "attachment" \
-            else PURPOSE_DOCUMENT
+        purpose = purpose_for_object_kind(row.object_kind)
         target = SimpleNamespace(storage_path=row.storage_path,
                                  storage_destination=row.storage_destination)
         try:
@@ -116,19 +118,21 @@ def queue_storage_migration(user, to_destination: str, *,
                             from_destination: str = ALL_SOURCES,
                             include_attachments: bool = True,
                             include_documents: bool = False,
+                            include_baselines: bool = False,
                             remove_after_verification: bool = False) -> TMStorageMigration:
     """Validate and persist a migration job. Creation itself never moves a
     byte; the existing worker performs the resumable transfer."""
     error = validate_destination_choice(to_destination)
     if error:
         raise ValueError(error)
-    if not include_attachments and not include_documents:
-        raise ValueError("Select attachments, generated documents, or both.")
+    if not include_attachments and not include_documents and not include_baselines:
+        raise ValueError("Select attachments, generated documents, baselines, or a combination.")
     migration = TMStorageMigration(
         from_destination=(from_destination or ALL_SOURCES)[:64],
         to_destination=to_destination, status="queued",
         include_attachments=include_attachments,
         include_documents=include_documents,
+        include_baselines=include_baselines,
         remove_after_verification=remove_after_verification,
         started_by=user.username,
         started_by_id=getattr(user, "id", None))
@@ -186,12 +190,34 @@ def _document_candidates(migration, limit=None):
     return query.limit(limit).all() if limit else query.all()
 
 
+def _baseline_candidates(migration, limit=None):
+    query = TMBaseline.query.filter(db.or_(
+        TMBaseline.storage_mode == BASELINE_STORAGE_DATABASE,
+        db.and_(TMBaseline.storage_mode == BASELINE_STORAGE_OBJECT,
+                TMBaseline.storage_path != "")))
+    query = query.filter(
+        _destination_not_target(TMBaseline.storage_destination, migration))
+    if migration.from_destination == BASELINE_STORAGE_DATABASE:
+        query = query.filter(
+            TMBaseline.storage_mode == BASELINE_STORAGE_DATABASE)
+    elif migration.from_destination != ALL_SOURCES:
+        query = query.filter(
+            TMBaseline.storage_mode == BASELINE_STORAGE_OBJECT,
+            TMBaseline.storage_destination == migration.from_destination)
+    query = _without_terminal_items(
+        query, TMBaseline.id, migration, "baseline")
+    query = query.order_by(TMBaseline.created_at, TMBaseline.id)
+    return query.limit(limit).all() if limit else query.all()
+
+
 def _initialise_total(migration) -> int:
     total = 0
     if migration.include_attachments:
         total += len(_attachment_candidates(migration))
     if migration.include_documents:
         total += len(_document_candidates(migration))
+    if getattr(migration, "include_baselines", False):
+        total += len(_baseline_candidates(migration))
     migration.total_count = total
     return total
 
@@ -215,8 +241,11 @@ def _item_for(migration, kind: str, row) -> TMStorageMigrationItem:
             migration_id=migration.id, object_kind=kind, object_id=row.id)
         db.session.add(item)
     item.project_id = row.project_id
-    item.filename = getattr(row, "filename", "") or getattr(row, "title", "") or row.id
-    item.source_destination = row.storage_destination or LOCAL_DESTINATION
+    item.filename = (getattr(row, "filename", "") or getattr(row, "title", "")
+                     or getattr(row, "name", "") or row.id)
+    item.source_destination = row.storage_destination or (
+        BASELINE_STORAGE_DATABASE if isinstance(row, TMBaseline)
+        and row.storage_mode == BASELINE_STORAGE_DATABASE else LOCAL_DESTINATION)
     item.target_destination = migration.to_destination
     item.source_key = row.storage_path or ""
     item.checksum_sha256 = row.checksum_sha256 or ""
@@ -246,10 +275,20 @@ def _remove_verified_source_copy(migration, item, row, purpose,
     db.session.commit()
 
 
+def _migration_source_stream(row, purpose):
+    if isinstance(row, TMBaseline) and \
+            row.storage_mode == BASELINE_STORAGE_DATABASE:
+        blob = row.payload_blob
+        if isinstance(blob, memoryview):
+            blob = blob.tobytes()
+        return io.BytesIO(bytes(blob or b""))
+    return open_object(row, purpose)
+
+
 def _perform_file_migration(migration, row, item, purpose,
                             old_ref, old_destination) -> str:
     key = non_guessable_key(row.project_id, row.id)
-    stream = open_object(row, purpose)
+    stream = _migration_source_stream(row, purpose)
     ref, size, checksum = copy_stream_to_destination(
         stream, key, migration.to_destination, purpose,
         row.checksum_sha256 or "")
@@ -259,13 +298,16 @@ def _perform_file_migration(migration, row, item, purpose,
         raise TMStorageError("source size does not match metadata")
     row.storage_path = ref
     row.storage_destination = migration.to_destination
+    if isinstance(row, TMBaseline):
+        row.storage_mode = BASELINE_STORAGE_OBJECT
+        row.payload_blob = None
     item.target_key = ref
     item.status = "verified"
-    item.cleanup_pending = bool(migration.remove_after_verification)
+    item.cleanup_pending = bool(migration.remove_after_verification) and bool(old_ref)
     _refresh_counts(migration)
     migration.heartbeat_at = utcnow()
     db.session.commit()
-    if migration.remove_after_verification:
+    if migration.remove_after_verification and old_ref:
         _remove_verified_source_copy(
             migration, item, row, purpose, old_ref, old_destination)
     return "verified"
@@ -289,7 +331,8 @@ def _failure_item(migration, kind, row, old_destination, old_ref):
     item = TMStorageMigrationItem(
         migration_id=migration.id, object_kind=kind, object_id=row.id,
         project_id=row.project_id,
-        filename=getattr(row, "filename", "") or row.id,
+        filename=(getattr(row, "filename", "") or getattr(row, "title", "")
+                  or getattr(row, "name", "") or row.id),
         source_destination=old_destination, source_key=old_ref,
         target_destination=migration.to_destination,
         checksum_sha256=row.checksum_sha256 or "",
@@ -324,10 +367,12 @@ def _migrate_one(migration, kind: str, row) -> str:
     is removed. A crash therefore cannot lose the file's database location;
     at worst the old copy remains as a retryable cleanup item.
     """
-    purpose = PURPOSE_ATTACHMENT if kind == "attachment" else PURPOSE_DOCUMENT
+    purpose = purpose_for_object_kind(kind)
     item = _item_for(migration, kind, row)
     old_ref = row.storage_path
-    old_destination = row.storage_destination or LOCAL_DESTINATION
+    old_destination = row.storage_destination or (
+        BASELINE_STORAGE_DATABASE if isinstance(row, TMBaseline)
+        and row.storage_mode == BASELINE_STORAGE_DATABASE else LOCAL_DESTINATION)
     try:
         return _perform_file_migration(
             migration, row, item, purpose, old_ref, old_destination)
@@ -347,8 +392,7 @@ def _retry_cleanup(migration) -> int:
     for item in items:
         old = SimpleNamespace(storage_path=item.source_key,
                               storage_destination=item.source_destination)
-        purpose = PURPOSE_ATTACHMENT if item.object_kind == "attachment" \
-            else PURPOSE_DOCUMENT
+        purpose = purpose_for_object_kind(item.object_kind)
         try:
             delete_object(old, purpose)
             item.cleanup_pending = False
@@ -368,6 +412,8 @@ def _finish_if_done(migration) -> bool:
         remaining += len(_attachment_candidates(migration, limit=1))
     if migration.include_documents:
         remaining += len(_document_candidates(migration, limit=1))
+    if getattr(migration, "include_baselines", False):
+        remaining += len(_baseline_candidates(migration, limit=1))
     if remaining:
         return False
     _retry_cleanup(migration)
@@ -415,6 +461,10 @@ def _candidate_batch(migration, batch_size: int):
     if migration.include_documents and remaining > 0:
         rows.extend(("document", row) for row in
                     _document_candidates(migration, limit=remaining))
+    remaining = batch_size - len(rows)
+    if getattr(migration, "include_baselines", False) and remaining > 0:
+        rows.extend(("baseline", row) for row in
+                    _baseline_candidates(migration, limit=remaining))
     return rows[:batch_size]
 
 

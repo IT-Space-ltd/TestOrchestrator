@@ -249,6 +249,21 @@
   Obsolete and are never deleted. Imported requirements are
   source-mastered: local content edits and deletion are blocked, external
   source links are visible in the UI and API, and operations are audited.
+- **Delta-2 immutable baselines:** specification and test-plan snapshots
+  capture the complete frozen state (case/requirement versions with steps
+  and links, plan entries with pinned versions, platforms, builds, results,
+  assignments and coverage) as compressed canonical JSON with SHA-256
+  checksums that are verified on every read. Baselines can be compared
+  against each other or the current project state with field-level change
+  rows, version-transition details and added/removed-object detection;
+  comparisons export through the existing HTML, PDF-print, CSV, XLSX,
+  DOCX and mailable-HTML document builders. Case and requirement versions
+  referenced by a baseline are locked against deletion, and automatic plan
+  baselines can be captured on build close and plan completion through a
+  per-project option. Baseline payloads use the configurable storage
+  backends (database or object destinations, migration included), while
+  baseline management and structured comparisons are available through
+  the REST API with OpenAPI documentation.
 
 ### Changed
 - Users gain Test Management access and role fields; existing

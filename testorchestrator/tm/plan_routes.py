@@ -29,6 +29,13 @@ def _editable(project, capability):
     return can(current_user, project, capability) and not project.is_readonly
 
 
+def _baseline_write_errors():
+    """Exception types a failing automatic baseline write may raise."""
+    from .baseline_svc import BaselineError
+    from .storage_svc import TMStorageError
+    return (BaselineError, TMStorageError)
+
+
 # ---------- platforms (PLAT-01) ----------
 
 
@@ -537,9 +544,24 @@ def plan_state(project_id, plan_id):
     else:
         old = plan.status
         plan.status = dst
-        db.session.commit()
+        baseline = None
+        try:
+            if action == "complete":
+                from .baseline_svc import automatic_plan_baseline
+                baseline = automatic_plan_baseline(
+                    current_user, plan, "plan_completion")
+            db.session.commit()
+        except _baseline_write_errors() as exc:
+            db.session.rollback()
+            flash(f"Plan {dst.label.lower()} was not applied because the "
+                  f"automatic baseline could not be written: {exc}", "error")
+            return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT,
+                                    project_id=project.id, plan_id=plan.id))
         record_audit(current_user.username, f"tm.plan.{action}",
                      f"{plan.identifier}: {old.value} -> {dst.value}")
+        if baseline is not None:
+            record_audit(current_user.username, "tm.baseline.created",
+                         f"{project.code}: automatic plan baseline {baseline.name}")
         flash(f"Plan {dst.label.lower()}.", "info")
     return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                             plan_id=plan.id))
@@ -1020,23 +1042,38 @@ def build_state(project_id, plan_id, build_id):
         abort(403)
     action = request.form.get("action")
     before = build.state
+    baseline = None
     if action == "close" and build.state == TMBuildState.OPEN:
         build.state = TMBuildState.CLOSED
+        try:
+            from .baseline_svc import automatic_plan_baseline
+            baseline = automatic_plan_baseline(
+                current_user, plan, "build_close")
+            db.session.commit()
+        except _baseline_write_errors() as exc:
+            db.session.rollback()
+            flash(f"Build close was not applied because the automatic "
+                  f"baseline could not be written: {exc}", "error")
+            return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT,
+                                    project_id=project.id, plan_id=plan.id))
     elif action == "reopen" and build.state == TMBuildState.CLOSED:
         if role_in_project(current_user, project.id) not in \
                 ("admin", "test_manager"):
             abort(403)
         build.state = TMBuildState.OPEN
+        db.session.commit()
     else:
         flash(f"Cannot {action} a build in state {build.state.label}.",
               "error")
         return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                                 plan_id=plan.id))
     after = build.state
-    db.session.commit()
     record_audit(current_user.username, f"tm.build.{action}",
                  f"{plan.identifier}: {build.name} state "
                  f"{before.value} -> {after.value}")
+    if baseline is not None:
+        record_audit(current_user.username, "tm.baseline.created",
+                     f"{project.code}: automatic plan baseline {baseline.name}")
     flash(f"Build {build.state.label.lower()}.", "info")
     return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                             plan_id=plan.id))

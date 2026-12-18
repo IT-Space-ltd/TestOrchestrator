@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}{{ baseline.name }} · Baseline · {{ project.name }}{% endblock %}
+{% block content %}
+<h1>{{ baseline.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<p>
+  <span class="badge">{{ baseline.kind }} baseline</span>
+  {% if baseline.automatic %}<span class="badge">automatic — {{ baseline.auto_trigger.replace('_', ' ') }}</span>{% endif %}
+  {% if checksum_error %}<span class="badge danger">checksum problem</span>{% else %}<span class="badge success">checksum verified</span>{% endif %}
+</p>
+<p>
+  <a class="button secondary sm" href="{{ url_for('tm.baselines', project_id=project.id) }}">All baselines</a>
+  <a class="button primary sm" href="{{ url_for('tm.baseline_compare', project_id=project.id, kind=baseline.kind, left=baseline.id, right='current', plan_id=baseline.plan_id or '') }}">Compare with current</a>
+</p>
+{% if checksum_error %}<p class="form-error">{{ checksum_error }}</p>{% endif %}
+<section class="card">
+  <h2>Immutable record</h2>
+  <table class="audit-table">
+    <tbody>
+      <tr><th>Created</th><td>{{ baseline.created_at|localtime }} by {{ baseline.creator }}</td></tr>
+      <tr><th>Type / scope</th><td>{{ baseline.kind }}{% if baseline.plan %} — <span class="mono">{{ baseline.plan.identifier }}</span> {{ baseline.plan.name }}{% else %} — project specification{% endif %}</td></tr>
+      <tr><th>Description</th><td>{{ baseline.description or '—' }}</td></tr>
+      <tr><th>Checksum</th><td><code>{{ baseline.checksum_sha256 }}</code></td></tr>
+      <tr><th>Payload</th><td>{{ baseline.payload_format }}, {{ baseline.size_bytes }} bytes compressed, stored in {{ 'the primary database' if baseline.storage_mode == 'database' else baseline.storage_destination }}</td></tr>
+      <tr><th>Exact locked versions</th><td>{{ descriptor.version_count }}</td></tr>
+    </tbody>
+  </table>
+  <p class="muted">There is deliberately no edit operation. Contained exact versions are locked by the central versioning rules while this baseline exists.</p>
+</section>
+{% if metrics %}
+<section class="card">
+  <h2>Snapshot contents</h2>
+  <table class="data-table">
+    <thead><tr><th>Area</th><th>Rows</th></tr></thead>
+    <tbody>{% for label, count in metrics %}<tr><td>{{ label }}</td><td>{{ count }}</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+{% endif %}
+<section class="card">
+  <h2>Contained exact versions</h2>
+  <table class="data-table">
+    <thead><tr><th>Object</th><th>Identifier</th><th>Version</th></tr></thead>
+    <tbody>
+      {% for row in version_rows %}
+      <tr><td>{{ row.object_type.replace('_', ' ') }}</td><td class="mono">{{ row.object_identifier }}</td><td>v{{ row.object_number }}</td></tr>
+      {% else %}<tr><td colspan="3" class="muted">No version rows are indexed.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  {% if descriptor.version_count > version_rows|length %}<p class="muted">Showing the first {{ version_rows|length }} rows.</p>{% endif %}
+</section>
+{% if can_delete %}
+<section class="card">
+  <h2>Delete baseline</h2>
+  <p class="muted">Deletion is restricted to administrators and requires a reason. The baseline metadata and payload are removed; the audit event and reason remain.</p>
+  <form method="post" action="{{ url_for('tm.baseline_delete', project_id=project.id, baseline_id=baseline.id) }}" class="form-grid" data-confirm="Delete this immutable baseline? The reason is audited.">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label for="delete-reason">Mandatory deletion reason</label><input id="delete-reason" type="text" name="reason" required maxlength="240"></div>
+    <div class="form-actions"><button type="submit" class="button danger">Delete baseline</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

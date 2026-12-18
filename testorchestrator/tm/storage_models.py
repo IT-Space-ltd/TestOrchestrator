@@ -18,6 +18,7 @@ class TMStorageMigration(db.Model):
                        index=True)
     include_attachments = db.Column(db.Boolean, nullable=False, default=True)
     include_documents = db.Column(db.Boolean, nullable=False, default=False)
+    include_baselines = db.Column(db.Boolean, nullable=False, default=False)
     remove_after_verification = db.Column(db.Boolean, nullable=False,
                                           default=False)
     total_count = db.Column(db.Integer, nullable=False, default=0)

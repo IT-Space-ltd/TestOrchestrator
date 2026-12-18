@@ -117,6 +117,7 @@ from .workflow import (WorkflowError, content_copy_required,
                        perform_case_transition, plan_case_eligibility_error)
 
 API_V1_PREFIX = "/tm/api/v1"
+PROJECT_BASELINES_OPENAPI_PATH = "/projects/{project_id}/baselines"
 CLOSED_ARCHIVED_READ_ONLY_MESSAGE = "closed and archived projects are read-only"
 PLAN_NOT_FOUND_MESSAGE = "plan not found"
 NAME_REQUIRED_MESSAGE = "name is required"
@@ -871,13 +872,19 @@ def api_project_delete(project_id):
     if (confirm or "").strip().upper() != project.code:
         raise APIError(400, "validation", "confirm_code must exactly match the project code")
     from .attachment_models import TMAttachment
+    from .baseline_models import BASELINE_STORAGE_OBJECT, TMBaseline
     from .document_models import TMGeneratedDocument
-    from .storage_jobs import retire_attachment_files, retire_document_file
+    from .storage_jobs import (queue_storage_deletion,
+                               retire_attachment_files, retire_document_file)
     retire_attachment_files(TMAttachment.query.filter_by(
         project_id=project.id, file_state="stored").all(),
         reason="project deleted through REST API")
     for document in TMGeneratedDocument.query.filter_by(project_id=project.id).all():
         retire_document_file(document)
+    for baseline in TMBaseline.query.filter_by(
+            project_id=project.id, storage_mode=BASELINE_STORAGE_OBJECT).all():
+        if baseline.storage_path:
+            queue_storage_deletion(baseline, "baseline")
     delete_requirement_source_state(project_id=project.id)
     code, name = project.code, project.name
     db.session.delete(project)
@@ -1574,6 +1581,10 @@ def api_case_delete(case_id):
     case = case_or_404(case_id)
     project = project_or_404(case.project_id)
     require_project_write(project, SPEC_EDIT_PERMISSION)
+    from .baseline_svc import case_has_baseline_versions
+    if case_has_baseline_versions(case):
+        raise APIError(409, "conflict",
+                       "cases contained in a baseline cannot be hard-deleted; set status obsolete")
     planned = TMPlanEntry.query.filter_by(case_id=case.id).count()
     executed = TMExecution.query.filter_by(case_id=case.id).count()
     if planned or executed:
@@ -2218,6 +2229,10 @@ def api_requirement_delete(req_id):
         raise APIError(409, "source_mastered",
                        "externally synchronized requirements cannot be hard-deleted; "
                        "the source workflow must close or remove them")
+    from .baseline_svc import requirement_has_baseline_versions
+    if requirement_has_baseline_versions(row):
+        raise APIError(409, "conflict",
+                       "requirements contained in a baseline cannot be hard-deleted; set status obsolete")
     for version in TMRequirementVersion.query.filter_by(requirement_id=row.id).all():
         db.session.delete(version)
     identifier = row.identifier
@@ -2385,6 +2400,21 @@ def _apply_plan_status(plan, data) -> None:
     plan.status = desired
 
 
+def _automatic_plan_baseline_or_raise(user, plan, trigger):
+    """Automatic baseline write with API-mapped graceful failures."""
+    from .baseline_svc import BaselineError, automatic_plan_baseline
+    from .storage_svc import TMStorageError
+    try:
+        return automatic_plan_baseline(user, plan, trigger)
+    except BaselineError as exc:
+        db.session.rollback()
+        kind = "conflict" if exc.status == 409 else "validation"
+        raise APIError(exc.status, kind, str(exc)) from exc
+    except TMStorageError as exc:
+        db.session.rollback()
+        raise APIError(502, "storage", str(exc)) from exc
+
+
 def _apply_plan_schedule(plan, data) -> None:
     for field in ("planned_start", "planned_end"):
         if field in data:
@@ -2414,6 +2444,7 @@ def api_plan_update(plan_id):
         raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     data = json_body()
     _validate_plan_update_access(project, plan, data)
+    before_status = plan.status
     _apply_plan_name(plan, data)
     if "description" in data:
         plan.description = _text(data, "description")
@@ -2425,8 +2456,16 @@ def api_plan_update(plan_id):
         plan.auto_adopt_newer_versions = _bool(
             data, "auto_adopt_newer_versions")
     _replace_plan_platforms(project, plan, data)
+    baseline = None
+    if before_status != TMPlanStatus.COMPLETED and \
+            plan.status == TMPlanStatus.COMPLETED:
+        baseline = _automatic_plan_baseline_or_raise(
+            current_api_user(), plan, "plan_completion")
     db.session.commit()
     record_audit(current_api_user().username, "tm.api.plan.updated", plan.identifier)
+    if baseline is not None:
+        record_audit(current_api_user().username, "tm.baseline.created",
+                     f"{project.code}: automatic plan baseline {baseline.name}")
     return jsonify(plan_json(plan, detail=True))
 
 
@@ -2503,6 +2542,10 @@ def api_plan_delete(plan_id):
     require_plan_write(project, plan, PLANS_EDIT_PERMISSION)
     if TMExecution.query.filter_by(plan_id=plan.id).count():
         raise APIError(409, "conflict", "plans with execution history cannot be hard-deleted")
+    from .baseline_models import TMBaseline
+    if TMBaseline.query.filter_by(plan_id=plan.id).count():
+        raise APIError(409, "conflict",
+                       "plans referenced by baselines cannot be hard-deleted; delete the baseline first")
     identifier = plan.identifier
     db.session.delete(plan)
     db.session.commit()
@@ -2690,6 +2733,10 @@ def api_build_update(build_id):
     for key in ("carry_forward", "active"):
         if key in data:
             setattr(row, key, _bool(data, key))
+    baseline = None
+    if before_state == TMBuildState.OPEN and row.state == TMBuildState.CLOSED:
+        baseline = _automatic_plan_baseline_or_raise(
+            current_api_user(), plan, "build_close")
     flag_changes = []
     if row.state != before_state:
         flag_changes.append(f"state {before_state.value} -> {row.state.value}")
@@ -2700,6 +2747,9 @@ def api_build_update(build_id):
     if flag_changes:
         detail += " (" + "; ".join(flag_changes) + ")"
     record_audit(current_api_user().username, "tm.api.build.updated", detail)
+    if baseline is not None:
+        record_audit(current_api_user().username, "tm.baseline.created",
+                     f"{project.code}: automatic plan baseline {baseline.name}")
     return jsonify(build_json(row))
 
 
@@ -4571,7 +4621,9 @@ def openapi_document():
                 "connections, project bindings, per-version script links and bounded "
                 "existence checks with the same fixed permissions. Requirement-source endpoints manage administrator connections, "
                 "specification bindings, preview-confirm synchronization runs and per-item logs while blocking local edits "
-                "of externally mastered fields. Result ordering is recorded time then sequence, while executed_at remains the source timestamp."
+                "of externally mastered fields. Baseline endpoints create, read, compare and administrator-delete immutable "
+                "checksummed plan/specification snapshots with the fixed baseline permissions. Result ordering is recorded "
+                "time then sequence, while executed_at remains the source timestamp."
             ),
         },
         "servers": [{"url": API_V1_PREFIX}],
@@ -4619,6 +4671,34 @@ def openapi_document():
                         "ref_value": {"type": "string"},
                         "automation_link_id": {"type": "string"},
                         "change_note": {"type": "string", "maxLength": 512},
+                    },
+                },
+                "Baseline": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"},
+                        "project_id": {"type": "string"},
+                        "plan_id": {"type": "string", "nullable": True},
+                        "kind": {"type": "string", "enum": [
+                            "plan", "specification"]},
+                        "name": {"type": "string"},
+                        "description": {"type": "string"},
+                        "creator": {"type": "string"},
+                        "created_at": {"type": "string", "format": "date-time"},
+                        "automatic": {"type": "boolean"},
+                        "checksum_sha256": {"type": "string"},
+                        "size_bytes": {"type": "integer", "minimum": 0},
+                    },
+                },
+                "BaselineCreate": {
+                    "type": "object",
+                    "required": ["kind", "name"],
+                    "properties": {
+                        "kind": {"type": "string", "enum": [
+                            "plan", "specification"]},
+                        "plan_id": {"type": "string"},
+                        "name": {"type": "string", "maxLength": 255},
+                        "description": {"type": "string"},
                     },
                 },
                 "TextTemplate": {
@@ -4735,6 +4815,8 @@ def _openapi_write_schemas():
     string_array = {"type": "array", "items": {"type": "string"}}
     watch_object_type = {"type": "string", "enum": list(WATCH_OBJECT_TYPES)}
     return {
+        ("POST", PROJECT_BASELINES_OPENAPI_PATH):
+            {"$ref": "#/components/schemas/BaselineCreate"},
         ("POST", "/plans/{plan_id}/executions"):
             {"$ref": "#/components/schemas/ExecutionIntake"},
         ("POST", "/cases/{case_id}/relations"):
@@ -4896,6 +4978,27 @@ def _execution_page_response():
 
 
 def _apply_openapi_success_schemas(operation, method, path):
+    baseline_ref = {"$ref": "#/components/schemas/Baseline"}
+    if method == "POST" and path == PROJECT_BASELINES_OPENAPI_PATH:
+        operation["responses"]["201"] = {
+            "description": "Created immutable baseline",
+            "content": {JSON_MEDIA_TYPE: {"schema": baseline_ref}},
+        }
+    if method == "GET" and path == "/baselines/{baseline_id}":
+        operation["responses"]["200"] = {
+            "description": "Baseline metadata",
+            "content": {JSON_MEDIA_TYPE: {"schema": baseline_ref}},
+        }
+    if method == "GET" and path == PROJECT_BASELINES_OPENAPI_PATH:
+        operation["responses"]["200"] = {
+            "description": "Paginated baseline metadata",
+            "content": {JSON_MEDIA_TYPE: {"schema": {
+                "type": "object",
+                "properties": {
+                    "items": {"type": "array", "items": baseline_ref},
+                    "pagination": {"type": "object"},
+                }}}},
+        }
     if method == "POST" and path == "/plans/{plan_id}/executions":
         operation["responses"]["201"] = _execution_schema_response(
             "Created execution")
@@ -4941,6 +5044,29 @@ def _extend_query_parameters(operation, parameters):
     operation.setdefault("parameters", []).extend(parameters)
 
 
+def _apply_baseline_openapi_parameters(operation, method, path):
+    if method == "GET" and path == "/projects/{project_id}/baseline-comparisons":
+        _extend_query_parameters(operation, [
+            {"name": "kind", "in": "query", "required": False,
+             "schema": {"type": "string", "enum": ["plan", "specification"],
+                        "default": "specification"}},
+            {"name": "left", "in": "query", "required": True,
+             "description": "Baseline id or current",
+             "schema": {"type": "string"}},
+            {"name": "right", "in": "query", "required": True,
+             "description": "Baseline id or current",
+             "schema": {"type": "string"}},
+            {"name": "plan_id", "in": "query", "required": False,
+             "description": "Visible plan for a plan comparison involving current state",
+             "schema": {"type": "string"}},
+        ])
+    if method == "DELETE" and path == "/baselines/{baseline_id}":
+        _extend_query_parameters(operation, [{
+            "name": "reason", "in": "query", "required": True,
+            "description": "Mandatory audited deletion reason",
+            "schema": {"type": "string", "minLength": 1}}])
+
+
 def _apply_openapi_parameter_shape(operation, method, path, path_params):
     if path_params:
         operation["parameters"] = list(path_params)
@@ -4948,6 +5074,7 @@ def _apply_openapi_parameter_shape(operation, method, path, path_params):
     if version_compare:
         _extend_query_parameters(operation, _version_compare_parameters())
         return
+    _apply_baseline_openapi_parameters(operation, method, path)
     if method == "GET" and path == "/projects/{project_id}/cases":
         _extend_query_parameters(operation, [{
             "name": "relation_type", "in": "query", "required": False,
@@ -4993,6 +5120,7 @@ def _apply_openapi_parameter_shape(operation, method, path, path_params):
     paginated = _openapi_paginated_path(path) or path == TEMPLATES_PATH
     non_paginated = {
         "/cases/{case_id}/relations",
+        "/projects/{project_id}/baseline-comparisons",
         "/projects/{project_id}/repository-connections",
         SCRIPT_LINKS_OPENAPI_PATH,
     }

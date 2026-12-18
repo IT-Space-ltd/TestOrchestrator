@@ -107,7 +107,9 @@ The API exposes versioned JSON representations of the core TM objects:
   per-version test-case script links with an optional existence check;
 - administrator-defined external requirement-source connections,
   specification bindings, preview-confirm synchronization runs and per-item
-  synchronization logs.
+  synchronization logs;
+- immutable checksum-protected plan/specification baselines and baseline
+  comparisons.
 
 Hard deletes enforce the same product invariants as the browser UI. For
 example, projects must be archived and confirmed by code, executed or
@@ -118,13 +120,14 @@ archived projects and completed or archived plans are read-only.
 Approved test cases and requirements beyond Draft are not silently rewritten:
 updates follow the same immutable-version rules as the browser application,
 including mandatory change notes where required. A test-case version with an
-execution result is content-locked, as is a requirement version pinned by a
-coverage link. Changing locked content returns the next copy version rather
+execution result or baseline membership is content-locked, as is a
+requirement version pinned by a coverage link or contained in a baseline.
+Changing locked content returns the next copy version rather
 than modifying the executed or linked version; as in the browser application,
 workflow status, keywords, attachments, custom-field values and review
 comments are outside that content lock. Version delete endpoints return 409
-when the version has results, is linked or pinned in a plan,
-or is not the newest version.
+when the version has results, is contained in a baseline, is linked or pinned
+in a plan, or is not the newest version.
 
 Case-version JSON carries `keyword_ids` and `keywords` for that exact version;
 plan-entry JSON carries the pinned version's keyword set as
@@ -258,6 +261,40 @@ retention through `GET`/`PUT /watching/settings` (`retention_days`, 1-3650,
 default 90); expired rows are removed by the existing worker scheduler.
 Watch, unwatch, read-state, preference and settings mutations are audited.
 Read-only tokens may list watches and feed entries but cannot mutate them.
+
+## Baselines
+
+`GET /projects/{project_id}/baselines` lists visible immutable baselines with
+optional `kind=plan|specification` filtering and normal pagination. `POST` on
+the same URL creates one baseline and requires the Test Manager/administrator
+baseline-creation permission. The body requires `kind` and `name`; plan
+baselines also require a visible `plan_id`, while specification baselines
+capture the whole project specification. Responses expose metadata only:
+creator, timestamp, automatic/manual provenance, storage mode, compressed
+payload size, SHA-256 checksum and exact-version count. The payload itself is
+not mutable or exposed as editable JSON.
+
+`GET /baselines/{baseline_id}` reads one baseline descriptor. `DELETE` on the
+same URL is administrator-only and requires a non-empty audited `reason`
+(query parameter or JSON field). Automatic baselines are additionally
+protected while the project's automatic-baseline option remains enabled;
+disable that rule before deletion. There is deliberately no update endpoint.
+
+`GET /projects/{project_id}/baseline-comparisons` compares two immutable
+baselines of the same kind or one baseline against `current`. Required query
+parameters are `left` and `right`, each a baseline id or `current`; `kind` is
+`plan` or `specification` and defaults to `specification`. For plan
+comparisons, `plan_id` selects the visible current-state plan when it cannot
+be inferred from a selected baseline. The response contains added, removed
+and changed rows for entries, exact versions, statuses, results, assignments
+and coverage plus summary counts. Version-change rows include metadata that
+identifies the object and endpoint versions for the normal version-comparison
+API. At least one side must be immutable, the sides must differ, and plan
+baselines from different plans cannot be compared.
+
+Read-only tokens may list, read and compare baselines within their owner's
+visibility but cannot create or delete them. Creation and deletion are
+audited; deletion reasons are retained in the audit event.
 
 ## Code repository links
 

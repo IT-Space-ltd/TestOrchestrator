@@ -24,8 +24,10 @@ from ..storage import StoreError, backend_for, run_bounded
 from .models import tm_set_setting, tm_setting
 
 LOCAL_DESTINATION = "local"
+DATABASE_DESTINATION = "database"
 PURPOSE_ATTACHMENT = "attachment"
 PURPOSE_DOCUMENT = "document"
+PURPOSE_BASELINE = "baseline"
 ALL_SOURCES = "*"
 
 
@@ -33,18 +35,34 @@ class TMStorageError(RuntimeError):
     """Configured TM storage cannot be read or written right now."""
 
 
+def purpose_for_object_kind(object_kind: str) -> str:
+    if object_kind == PURPOSE_BASELINE:
+        return PURPOSE_BASELINE
+    if object_kind == PURPOSE_DOCUMENT:
+        return PURPOSE_DOCUMENT
+    return PURPOSE_ATTACHMENT
+
+
 class TMStorageObjectMissing(FileNotFoundError):
     """The destination is reachable enough to determine the object is absent."""
 
 
 def local_root(purpose: str) -> Path:
-    name = "tm_generated_documents" if purpose == PURPOSE_DOCUMENT \
-        else "tm_attachments"
+    if purpose == PURPOSE_DOCUMENT:
+        name = "tm_generated_documents"
+    elif purpose == PURPOSE_BASELINE:
+        name = "tm_baselines"
+    else:
+        name = "tm_attachments"
     return Path(current_app.instance_path).resolve() / name
 
 
 def configured_destination(purpose: str) -> str:
     """Effective system-wide destination id for one file purpose."""
+    if purpose == PURPOSE_BASELINE:
+        return ((tm_setting("baseline.storage_destination",
+                            DATABASE_DESTINATION) or DATABASE_DESTINATION)
+                .strip() or DATABASE_DESTINATION)
     attachments = (tm_setting("attachment.storage_destination",
                               LOCAL_DESTINATION) or LOCAL_DESTINATION).strip()
     if purpose == PURPOSE_DOCUMENT:
@@ -116,6 +134,14 @@ def validate_destination_choice(destination_id: str) -> str:
     if store.validated_at is None:
         return "The destination must pass its existing connection test before it can be selected."
     return ""
+
+
+def validate_baseline_destination_choice(destination_id: str) -> str:
+    """BSL-07 accepts the primary database plus normal object destinations."""
+    destination_id = (destination_id or DATABASE_DESTINATION).strip()
+    if destination_id == DATABASE_DESTINATION:
+        return ""
+    return validate_destination_choice(destination_id)
 
 
 def backend_for_destination(destination_id: str, purpose: str):
@@ -352,22 +378,27 @@ def record_storage_failure(action: str, destination_id: str, purpose: str,
 
 
 def configured_storage_health(probe: bool = False) -> list[dict]:
-    """Health rows for the effective attachment/document destinations."""
+    """Health rows for the effective attachment/document/baseline destinations."""
     rows = []
     seen = set()
-    for purpose in (PURPOSE_ATTACHMENT, PURPOSE_DOCUMENT):
+    purposes = (PURPOSE_ATTACHMENT, PURPOSE_DOCUMENT, PURPOSE_BASELINE)
+    for purpose in purposes:
         destination = configured_destination(purpose)
         key = (purpose, destination)
         if key in seen:
             continue
         seen.add(key)
-        ok, message = True, "configured"
-        if probe:
-            ok, message = probe_destination(destination, purpose)
+        if destination == DATABASE_DESTINATION:
+            ok, message, label = True, "primary database", "Primary database"
+        else:
+            ok, message = True, "configured"
+            if probe:
+                ok, message = probe_destination(destination, purpose)
+            label = destination_label(destination)
         rows.append({
             "purpose": purpose,
             "destination_id": destination,
-            "label": destination_label(destination),
+            "label": label,
             "ok": ok,
             "message": message,
         })
@@ -440,6 +471,7 @@ def _check_integrity_row(report, row, purpose, destination, ref):
 
 def _collect_live_integrity_references(report):
     from .attachment_models import TMAttachment
+    from .baseline_models import BASELINE_STORAGE_OBJECT, TMBaseline
     from .document_models import TMGeneratedDocument
     references = {}
     rows = list(TMAttachment.query.filter_by(file_state="stored").all())
@@ -448,9 +480,17 @@ def _collect_live_integrity_references(report):
         TMGeneratedDocument.storage_path != "",
         TMGeneratedDocument.file_deleted.is_(False)).all()
     rows.extend(documents)
+    baselines = TMBaseline.query.filter_by(
+        storage_mode=BASELINE_STORAGE_OBJECT).filter(
+        TMBaseline.storage_path != "").all()
+    rows.extend(baselines)
     for row in rows:
-        purpose = PURPOSE_ATTACHMENT if isinstance(row, TMAttachment) \
-            else PURPOSE_DOCUMENT
+        if isinstance(row, TMAttachment):
+            purpose = PURPOSE_ATTACHMENT
+        elif isinstance(row, TMBaseline):
+            purpose = PURPOSE_BASELINE
+        else:
+            purpose = PURPOSE_DOCUMENT
         destination = getattr(row, "storage_destination", "") or LOCAL_DESTINATION
         ref = getattr(row, "storage_path", "") or ""
         references.setdefault((destination, purpose), set()).add(ref)
@@ -467,8 +507,8 @@ def _add_deletion_references(references):
                 TMStorageDeletion.status.in_(("pending", "failed"))).all():
             references.setdefault(
                 (deletion.storage_destination or LOCAL_DESTINATION,
-                 "attachment" if deletion.object_kind == "attachment"
-                 else PURPOSE_DOCUMENT), set()).add(deletion.storage_path)
+                 purpose_for_object_kind(deletion.object_kind)), set()).add(
+                deletion.storage_path)
     except Exception:
         pass
 
@@ -484,8 +524,8 @@ def _add_verified_migration_references(references):
                 status="verified").all():
             references.setdefault(
                 (item.source_destination or LOCAL_DESTINATION,
-                 "attachment" if item.object_kind == "attachment"
-                 else PURPOSE_DOCUMENT), set()).add(item.source_key)
+                 purpose_for_object_kind(item.object_kind)), set()).add(
+                item.source_key)
     except Exception:
         pass
 
@@ -498,6 +538,9 @@ def _integrity_scan_targets(references):
                       PURPOSE_ATTACHMENT))
     scan_targets.add((configured_destination(PURPOSE_DOCUMENT),
                       PURPOSE_DOCUMENT))
+    baseline_destination = configured_destination(PURPOSE_BASELINE)
+    if baseline_destination != DATABASE_DESTINATION:
+        scan_targets.add((baseline_destination, PURPOSE_BASELINE))
     return scan_targets
 
 

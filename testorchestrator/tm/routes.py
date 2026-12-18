@@ -55,7 +55,7 @@ def _get_project_or_404(project_id) -> TMProject:
 # ---------- unified project navigation (delta D20/UIX-06) ----------
 
 _AREA_INDEX_ENDPOINTS = {
-    "project_detail", "spec_tree", "req_tree", "plans",
+    "project_detail", "spec_tree", "req_tree", "plans", "baselines",
     "project_executions", "project_reports", "keywords", "platforms",
     "inventory", "project_members", "project_settings",
 }
@@ -95,6 +95,9 @@ _PAGE_LABELS = {
     "attachment_manager": "Attachments",
     "execution_issues": "Issue links",
     "repository_project_bindings": "Repository connections",
+    "baseline_new": "Create baseline",
+    "baseline_detail": "Baseline",
+    "baseline_compare": "Compare baselines",
     "requirement_source_bindings": "Requirement sources",
     "requirement_source_run": "Requirement synchronisation",
 }
@@ -118,6 +121,10 @@ _TM_NAV_ENDPOINT_AREAS = (
         "plan_entry_remove", "plan_entry_move", "plan_copy", "build_new",
         "build_state", "build_active", "milestone_new", "milestone_edit",
         "milestone_delete", "copy_plan_wizard",
+    }),
+    ("baselines", {
+        "baselines", "baseline_new", "baseline_detail", "baseline_delete",
+        "baseline_compare", "baseline_compare_export",
     }),
     ("executions", {
         "project_executions", "execute_view", "case_last_result",
@@ -179,6 +186,7 @@ def _tm_project_tabs(project, active):
         rows.append(("requirements", "Requirements", "tm.req_tree"))
     rows.extend([
         ("plans", "Plans", "tm.plans"),
+        ("baselines", "Baselines", "tm.baselines"),
         ("executions", "Executions", "tm.project_executions"),
         ("reports", "Reports", "tm.project_reports"),
         ("keywords", "Keywords", "tm.keywords"),
@@ -739,9 +747,11 @@ def project_delete(project_id):
     # the project schema, so unreachable storage can be retried after the
     # project rows are gone rather than creating silent orphans.
     from .attachment_models import TMAttachment
+    from .baseline_models import BASELINE_STORAGE_OBJECT, TMBaseline
     from .document_models import TMGeneratedDocument
     from .issue_models import TMIssueLink, TMIssueTrackerProjectMapping
-    from .storage_jobs import retire_attachment_files, retire_document_file
+    from .storage_jobs import (queue_storage_deletion,
+                               retire_attachment_files, retire_document_file)
     TMIssueLink.query.filter_by(project_id=project.id).delete(
         synchronize_session=False)
     TMIssueTrackerProjectMapping.query.filter_by(project_id=project.id).delete(
@@ -754,6 +764,10 @@ def project_delete(project_id):
     for document in TMGeneratedDocument.query.filter_by(
             project_id=project.id).all():
         retire_document_file(document)
+    for baseline in TMBaseline.query.filter_by(
+            project_id=project.id, storage_mode=BASELINE_STORAGE_OBJECT).all():
+        if baseline.storage_path:
+            queue_storage_deletion(baseline, "baseline")
     from .ers_svc import delete_requirement_source_state
     delete_requirement_source_state(project_id=project.id)
     db.session.delete(project)

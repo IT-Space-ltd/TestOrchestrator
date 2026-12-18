@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Baselines · {{ project.name }}{% endblock %}
+{% block content %}
+<h1>Baselines — {{ project.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<p>
+  {% if can_create %}<a class="button primary" href="{{ url_for('tm.baseline_new', project_id=project.id) }}">New baseline</a>{% endif %}
+  <a class="button secondary" href="{{ url_for('tm.baseline_compare', project_id=project.id) }}">Compare baselines</a>
+</p>
+<table class="data-table">
+  <thead><tr><th>Name</th><th>Type</th><th>Scope</th><th>Created</th><th>Versions</th><th>Checksum</th><th>Storage</th></tr></thead>
+  <tbody>
+    {% for row in rows %}
+    {% set baseline = baselines_by_id[row.id] %}
+    <tr>
+      <td><a href="{{ url_for('tm.baseline_detail', project_id=project.id, baseline_id=row.id) }}">{{ row.name }}</a>{% if row.automatic %} <span class="badge">automatic</span>{% endif %}</td>
+      <td>{{ row.kind }}</td>
+      <td>{% if baseline.plan %}<span class="mono">{{ baseline.plan.identifier }}</span>{% else %}project specification{% endif %}</td>
+      <td>{{ baseline.created_at|localtime }}<br><span class="muted">{{ row.creator }}</span></td>
+      <td>{{ row.version_count }}</td>
+      <td><code>{{ row.checksum_sha256[:16] }}</code></td>
+      <td>{{ 'database' if row.storage_mode == 'database' else row.storage_destination }}<br><span class="muted">{{ row.size_bytes }} B compressed</span></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7" class="muted">No baselines yet. A baseline is an immutable checksum-protected snapshot.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

@@ -29,6 +29,8 @@ MATRIX = {
     "relations.manage": {"admin", "test_manager", "test_designer"},
     "dependencies.override": {"admin", "test_manager"},
     "milestones.manage": {"admin", "test_manager"},
+    "baselines.create": {"admin", "test_manager"},
+    "baselines.delete": {"admin"},
     "inventory.manage": {"admin", "test_manager"},
     "assignments.manage": {"admin", "test_manager"},
     "execute": {"admin", "test_manager", "tester"},

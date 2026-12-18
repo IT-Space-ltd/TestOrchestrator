@@ -29,6 +29,16 @@
       </select>
       <span class="muted">Default: same destination as attachments.</span>
     </div>
+    <div class="field">
+      <label for="baseline_destination">Immutable baselines</label>
+      <select id="baseline_destination" name="baseline_destination">
+        <option value="database" {% if baseline_destination == 'database' %}selected{% endif %}>Primary database (embedded compressed payload)</option>
+        {% for destination in destinations if destination.selectable %}
+        <option value="{{ destination.id }}" {% if destination.id == baseline_destination %}selected{% endif %}>{{ destination.label }} — {{ destination.kind }}</option>
+        {% endfor %}
+      </select>
+      <span class="muted">Default: primary database. Existing baselines remain readable; migration jobs can move them to a tested object destination.</span>
+    </div>
     <div class="form-actions"><button type="submit" class="button primary">Save destination settings</button></div>
   </form>
 </section>
@@ -83,6 +93,7 @@
     </div>
     <label><input type="checkbox" name="include_attachments" value="1" checked> Migrate attachments</label>
     <label><input type="checkbox" name="include_documents" value="1"> Migrate retained generated documents/reports</label>
+    <label><input type="checkbox" name="include_baselines" value="1"> Migrate immutable baselines (including database-embedded payloads)</label>
     <label><input type="checkbox" name="remove_after_verification" value="1"> Remove old copies after checksum verification</label>
     <div class="form-actions"><button type="submit" class="button primary">Queue migration job</button></div>
   </form>

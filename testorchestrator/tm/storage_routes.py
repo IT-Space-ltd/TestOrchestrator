@@ -9,9 +9,10 @@ from . import tm_bp
 from .models import tm_set_setting, tm_setting, utcnow
 from .storage_jobs import queue_storage_migration
 from .storage_models import TMStorageMigration, TMStorageMigrationItem
-from .storage_svc import (ALL_SOURCES, LOCAL_DESTINATION,
+from .storage_svc import (ALL_SOURCES, DATABASE_DESTINATION, LOCAL_DESTINATION,
                           configured_destination, configured_storage_health,
                           probe_destination, selectable_destinations,
+                          validate_baseline_destination_choice,
                           validate_destination_choice)
 
 TM_STORAGE_SETTINGS_ENDPOINT = "tm.storage_settings"
@@ -28,7 +29,10 @@ def _save_destination_settings():
     attachment_dest = (request.form.get("attachment_destination") or
                        LOCAL_DESTINATION).strip()
     document_dest = (request.form.get("document_destination") or "").strip()
-    errors = [validate_destination_choice(attachment_dest)]
+    baseline_dest = (request.form.get("baseline_destination") or
+                     DATABASE_DESTINATION).strip()
+    errors = [validate_destination_choice(attachment_dest),
+              validate_baseline_destination_choice(baseline_dest)]
     if document_dest:
         errors.append(validate_destination_choice(document_dest))
     errors = [error for error in errors if error]
@@ -38,10 +42,11 @@ def _save_destination_settings():
     else:
         tm_set_setting("attachment.storage_destination", attachment_dest)
         tm_set_setting("document.storage_destination", document_dest)
+        tm_set_setting("baseline.storage_destination", baseline_dest)
         db.session.commit()
         record_audit(
             current_user.username, "tm.storage.settings",
-            f"attachments={attachment_dest} documents={document_dest or 'same as attachments'}")
+            f"attachments={attachment_dest} documents={document_dest or 'same as attachments'} baselines={baseline_dest}")
         flash("Storage destination settings saved. Existing files stay "
               "where they are; new files use the selected destination.",
               "info")
@@ -53,13 +58,19 @@ def _start_storage_migration():
     target = (request.form.get("target_destination") or "").strip()
     include_attachments = request.form.get("include_attachments") == "1"
     include_documents = request.form.get("include_documents") == "1"
+    include_baselines = request.form.get("include_baselines") == "1"
     remove_after = request.form.get("remove_after_verification") == "1"
     error = validate_destination_choice(target)
     if error:
         flash(error, "error")
         return redirect(url_for(TM_STORAGE_SETTINGS_ENDPOINT))
-    ok, message = probe_destination(
-        target, "attachment" if include_attachments else "document")
+    if include_attachments:
+        probe_purpose = "attachment"
+    elif include_documents:
+        probe_purpose = "document"
+    else:
+        probe_purpose = "baseline"
+    ok, message = probe_destination(target, probe_purpose)
     if not ok:
         flash(f"Migration refused — the target connection test failed: {message}",
               "error")
@@ -69,6 +80,7 @@ def _start_storage_migration():
             current_user, target, from_destination=ALL_SOURCES,
             include_attachments=include_attachments,
             include_documents=include_documents,
+            include_baselines=include_baselines,
             remove_after_verification=remove_after)
     except ValueError as exc:
         flash(str(exc), "error")
@@ -76,7 +88,8 @@ def _start_storage_migration():
     record_audit(
         current_user.username, "tm.storage_migration.started",
         f"{migration.id} -> {target}; attachments={include_attachments} "
-        f"documents={include_documents} remove={remove_after}")
+        f"documents={include_documents} baselines={include_baselines} "
+        f"remove={remove_after}")
     flash("Storage migration queued. The worker moves files in bounded "
           "batches and verifies every checksum before changing metadata.",
           "info")
@@ -105,6 +118,7 @@ def storage_settings():
         attachment_destination=configured_destination("attachment"),
         document_setting=(tm_setting("document.storage_destination", "") or ""),
         document_destination=configured_destination("document"),
+        baseline_destination=configured_destination("baseline"),
         migrations=migrations,
         health_rows=configured_storage_health(probe=False),
         last_storage_error=tm_setting("storage.last_error", ""))

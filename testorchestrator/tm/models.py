@@ -125,6 +125,10 @@ class TMProject(db.Model):
     # default remains warning-only for upgraded installations.
     opt_enforce_dependencies = db.Column(
         db.Boolean, nullable=False, default=False)
+    # BSL-03 (Delta 2): create an immutable plan baseline automatically
+    # when a build is closed or the plan is completed.
+    opt_auto_baselines = db.Column(
+        db.Boolean, nullable=False, default=False)
 
     members = db.relationship("TMProjectMember", backref="project",
                               cascade=ALL_DELETE_ORPHAN, lazy="select")
@@ -1172,6 +1176,7 @@ PROJECT_OPTIONS = [
     ("opt_author_approval_disallowed",
      "Authors may not approve their own version"),
     ("opt_enforce_dependencies", "Enforce test case dependencies"),
+    ("opt_auto_baselines", "Automatic baselines on build close or plan completion"),
 ]
 
 # OPT-02: administrator defaults for newly created projects
@@ -1183,6 +1188,7 @@ OPTION_DEFAULTS = {
     "opt_review_required": False,
     "opt_author_approval_disallowed": False,
     "opt_enforce_dependencies": False,
+    "opt_auto_baselines": False,
 }
 
 

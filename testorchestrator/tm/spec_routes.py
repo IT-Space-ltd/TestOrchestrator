@@ -929,6 +929,13 @@ def case_delete(project_id, case_id):
         abort(404)
     if not _editable(project):
         abort(403)
+    from .baseline_svc import case_has_baseline_versions
+    if case_has_baseline_versions(case):
+        flash(f"{case.identifier} is contained in a baseline — it cannot be "
+              "deleted. Set it to Obsolete instead; it stays in history.",
+              "error")
+        return redirect(url_for(TM_CASE_DETAIL_ENDPOINT, project_id=project.id,
+                                case_id=case.id))
     used = _case_in_use(case)
     if used and not current_user.is_admin:
         flash(f"{case.identifier} has {used} — it cannot be deleted. "
@@ -1027,9 +1034,14 @@ def _bulk_target_suite(project, operation, form):
 
 
 def _protected_bulk_delete_cases(cases):
-    protected = [(case, _case_in_use(case)) for case in cases]
-    return [(case, used) for case, used in protected
-            if used and not current_user.is_admin]
+    from .baseline_svc import case_has_baseline_versions
+    protected = []
+    for case in cases:
+        used = "a baseline" if case_has_baseline_versions(case) \
+            else _case_in_use(case)
+        if used == "a baseline" or (used and not current_user.is_admin):
+            protected.append((case, used))
+    return protected
 
 
 def _bulk_content_copy_needed(case, version) -> bool:

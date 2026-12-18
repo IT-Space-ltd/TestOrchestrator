@@ -17,9 +17,25 @@ def case_version_has_results(version) -> bool:
         case_version_id=version.id).first() is not None
 
 
+_case_baseline_membership_checkers = []
+
+
+def register_case_baseline_checker(checker) -> None:
+    """T40 registers exact case-version baseline membership here."""
+    _case_baseline_membership_checkers.append(checker)
+
+
+def case_version_in_baseline(version) -> bool:
+    """Whether an exact case version is contained in any baseline."""
+    if version is None or not version.id:
+        return False
+    return any(checker(version)
+               for checker in tuple(_case_baseline_membership_checkers))
+
+
 def case_version_locked(version) -> bool:
-    """VER-01: one execution result locks the version's content."""
-    return case_version_has_results(version)
+    """VER-01/BSL-05: executions or baseline membership lock content."""
+    return case_version_has_results(version) or case_version_in_baseline(version)
 
 
 _baseline_membership_checkers = []
@@ -142,6 +158,8 @@ def case_version_delete_blocker(version) -> str:
         return "missing version"
     if case_version_has_results(version):
         return "execution results"
+    if case_version_in_baseline(version):
+        return "a baseline"
     if TMPlanEntry.query.filter_by(pinned_version_id=version.id).count():
         return "a plan entry reference"
     case = db.session.get(TMTestCase, version.case_id)

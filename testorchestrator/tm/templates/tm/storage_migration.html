@@ -19,6 +19,7 @@
       <tr><th>Moved / verified</th><td>{{ migration.moved_count }} / {{ migration.verified_count }}</td></tr>
       <tr><th>Failed / skipped</th><td>{{ migration.failed_count }} / {{ migration.skipped_count }}</td></tr>
       <tr><th>Resumes</th><td>{{ migration.resume_count }}</td></tr>
+      <tr><th>Included kinds</th><td>{% if migration.include_attachments %}attachments{% endif %}{% if migration.include_documents %}{% if migration.include_attachments %}, {% endif %}documents{% endif %}{% if migration.include_baselines %}{% if migration.include_attachments or migration.include_documents %}, {% endif %}baselines{% endif %}</td></tr>
       <tr><th>Remove after verification</th><td>{{ 'yes' if migration.remove_after_verification else 'no' }}</td></tr>
     </tbody>
   </table>
