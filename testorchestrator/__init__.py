@@ -317,9 +317,12 @@ def _workspace_context():
     from flask import request as _req
     from flask_login import current_user as _cu
     try:
-        ws = _modules.workspace_for_path(_req.path)
+        ws = _modules.shell_workspace_for_path(_cu, _req.path)
         return {
             "current_workspace": ws,
+            "home_workspace": ws or _modules.continuity_workspace(_cu),
+            "nav_workspace": _modules.navigation_workspace_for_path(
+                _cu, _req.path),
             "workspace_switch_visible": (
                 _cu.is_authenticated and _modules.switch_visible(_cu)),
             "tm_access": _cu.is_authenticated
@@ -328,7 +331,8 @@ def _workspace_context():
                 and _modules.effective_to_access(_cu),
         }
     except Exception:
-        return {"current_workspace": "to",
+        return {"current_workspace": "to", "home_workspace": "to",
+                "nav_workspace": "to",
                 "workspace_switch_visible": False,
                 "tm_access": False, "to_access": True}
 

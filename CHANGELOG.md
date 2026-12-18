@@ -315,6 +315,12 @@
   legacy label; historical records are not rewritten.
 
 ### Fixed
+- **Workspace-neutral administration pages no longer lose the Arktos
+  Drumlin context.** Settings and other platform pages remain neutral while
+  preserving the last accessible workspace as the shell return target
+  instead of falling back to Arktos Firn. Deep links still open in their
+  owning workspace, and stale selections are ignored when module access or
+  workspace rights no longer allow them.
 - **Migrated Arktos Drumlin requirement trees and coverage pages no longer
   fail on legacy enum storage.** Existing databases normalize mixed
   uppercase, lowercase and display-format enum values across projects,

@@ -330,10 +330,10 @@ def _default_workspace_preference(user) -> str:
     return want
 
 
-def landing_endpoint(user) -> str:
-    """Where a user is placed after sign-in or when hitting the product
-    root (WS-03/WS-06): their default workspace if it is usable, else the
-    single workspace they have, else the product dashboard."""
+def _usable_workspaces(user) -> list[str]:
+    """Workspace ids the user may enter right now — access flags AND the
+    current module switches together. Never use stored preferences to
+    widen either half of that rule."""
     access = workspace_access(user)
     state = states()
     usable = []
@@ -341,12 +341,78 @@ def landing_endpoint(user) -> str:
         usable.append(MODULE_TM)
     if access["to"] and state[MODULE_TO]:
         usable.append(MODULE_TO)
+    return usable
+
+
+def _preferred_workspace(user) -> str | None:
+    usable = _usable_workspaces(user)
     if not usable:
-        return MAIN_DASHBOARD_ENDPOINT  # nothing usable — the gate explains
+        return None
     want = _default_workspace_preference(user)
     if want in usable:
-        return _workspace_endpoint(want)
-    return _workspace_endpoint(usable[0])
+        return want
+    return usable[0]
+
+
+def shell_workspace_for_path(user, path: str) -> str | None:
+    """Active workspace identity for shell chrome on a request.
+
+    Only workspace-owned URLs have an active workspace. Platform pages are
+    workspace-neutral: they may use the remembered workspace as a return
+    target, but they are not themselves inside either workspace (WS-05).
+    Disabled or inaccessible workspaces never become active through a
+    deep-link attempt.
+    """
+    owned = workspace_for_path(path)
+    if owned and owned in _usable_workspaces(user):
+        return owned
+    return None
+
+
+def continuity_workspace(user) -> str | None:
+    """Workspace to use for return/home affordances on neutral pages.
+
+    Continuity prefers the last workspace actually remembered for the
+    user, but only while both module state and workspace access still
+    permit it. Otherwise it falls back to the normal landing preference.
+    """
+    if not getattr(user, "is_authenticated", False):
+        return None
+    remembered = (getattr(user, "last_workspace", "") or "").strip()
+    if remembered in _usable_workspaces(user):
+        return remembered
+    return _preferred_workspace(user)
+
+
+def navigation_workspace_for_path(user, path: str) -> str | None:
+    """Workspace whose module navigation is rendered for a request.
+
+    Workspace-owned pages render their own navigation only when that
+    module is enabled and accessible. Neutral platform pages render no
+    workspace-owned navigation while the workspace system is active; when
+    Test Management is off they retain the pre-workspace Test
+    Orchestrator navigation exactly as upgraded installations expect
+    (CMP-01/WS-02).
+    """
+    if not getattr(user, "is_authenticated", False):
+        return None
+    usable = _usable_workspaces(user)
+    owned = workspace_for_path(path)
+    if owned:
+        return owned if owned in usable else None
+    if not states().get(MODULE_TM) and MODULE_TO in usable:
+        return MODULE_TO
+    return None
+
+
+def landing_endpoint(user) -> str:
+    """Where a user is placed after sign-in or when hitting the product
+    root (WS-03/WS-06): their default workspace if it is usable, else the
+    single workspace they have, else the product dashboard."""
+    chosen = _preferred_workspace(user)
+    if chosen is None:
+        return MAIN_DASHBOARD_ENDPOINT  # nothing usable — the gate explains
+    return _workspace_endpoint(chosen)
 
 
 def switch_visible(user) -> bool:

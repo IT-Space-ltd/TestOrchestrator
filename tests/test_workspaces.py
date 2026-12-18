@@ -204,7 +204,8 @@ def test_cannot_remove_both_workspace_accesses(client, app):
 
 
 def test_tm_home_not_rendered_in_to_workspace(client, app):
-    """WS-05: each workspace has its own navigation and identity."""
+    """WS-05: each workspace has its own navigation and identity, while
+    platform administration pages remain workspace-neutral."""
     _both_on(app)
     login(client, "admin")
     resp = client.get("/tm/")
