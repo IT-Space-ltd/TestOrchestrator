@@ -5,31 +5,76 @@
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
-<form method="post" class="form-grid form-wide">
+<form method="post" class="sectioned-form">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <div class="field"><label for="name">Name</label>
-    <input type="text" id="name" name="name" required maxlength="255" value="{{ plan.name if plan else '' }}"></div>
-  <div class="field"><label for="description">Description</label>
-    <textarea id="description" name="description" rows="3" data-markdown-editor data-markdown-object-type="{% if plan %}plan{% endif %}" data-markdown-object-id="{% if plan %}{{ plan.id }}{% endif %}" data-template-project="{{ project.id }}" data-template-target="plan_description" data-template-identifier="{{ plan.identifier if plan else '' }}">{{ plan.description if plan else template_defaults.plan_description }}</textarea>
-    <small class="muted">Markdown supported; the preview is rendered and sanitised on the server.</small></div>
-  <div class="field"><label for="planned_start">Planned start</label>
-    <input type="date" id="planned_start" name="planned_start" value="{{ plan.planned_start if plan else '' }}"></div>
-  <div class="field"><label for="planned_end">Planned end</label>
-    <input type="date" id="planned_end" name="planned_end" value="{{ plan.planned_end if plan else '' }}"></div>
-  <div class="field"><label for="owner">Owner</label>
-    <input type="text" id="owner" name="owner" maxlength="64" value="{{ plan.owner if plan else '' }}"></div>
-  <div class="field checkbox-field"><label><input type="checkbox" name="auto_adopt_newer_versions" value="1"{% if plan and plan.auto_adopt_newer_versions %} checked{% endif %}> adopt newer versions automatically</label>
-    <small class="muted">Off by default. When enabled, eligible versions are adopted into this open plan at approval time; closed builds and recorded results stay unchanged.</small></div>
+
+  <section class="card form-section-card" aria-labelledby="plan-identity-heading">
+    <h2 id="plan-identity-heading">Identity</h2>
+    <div class="form-section-grid">
+      <div class="field">
+        <label for="name">Name <span class="req" aria-hidden="true">*</span></label>
+        <input type="text" id="name" name="name" required maxlength="255"
+               value="{{ plan.name if plan else '' }}">
+      </div>
+      <div class="field">
+        <label for="owner">Owner</label>
+        <input type="text" id="owner" name="owner" maxlength="64"
+               value="{{ plan.owner if plan else '' }}">
+      </div>
+      <div class="field form-span-2 plan-description-field">
+        <label for="description">Description</label>
+        <textarea id="description" name="description" rows="5" data-markdown-editor data-markdown-object-type="{% if plan %}plan{% endif %}" data-markdown-object-id="{% if plan %}{{ plan.id }}{% endif %}" data-template-project="{{ project.id }}" data-template-target="plan_description" data-template-identifier="{{ plan.identifier if plan else '' }}">{{ plan.description if plan else template_defaults.plan_description }}</textarea>
+        <small class="muted">Markdown supported; the preview is rendered and sanitised on the server directly below this full-width field.</small>
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="plan-schedule-heading">
+    <h2 id="plan-schedule-heading">Schedule</h2>
+    <div class="form-section-grid">
+      <div class="field">
+        <label for="planned_start">Planned start</label>
+        <input type="date" id="planned_start" name="planned_start"
+               value="{{ plan.planned_start if plan else '' }}">
+      </div>
+      <div class="field">
+        <label for="planned_end">Planned end</label>
+        <input type="date" id="planned_end" name="planned_end"
+               value="{{ plan.planned_end if plan else '' }}">
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="plan-options-heading">
+    <h2 id="plan-options-heading">Options</h2>
+    <div class="form-section-grid">
+      <div class="field checkbox-field form-span-2">
+        <label class="check">
+          <input type="checkbox" id="auto_adopt_newer_versions" name="auto_adopt_newer_versions" value="1" aria-describedby="auto-adopt-help"{% if plan and plan.auto_adopt_newer_versions %} checked{% endif %}>
+          <span>Adopt newer versions automatically</span>
+        </label>
+        <small class="muted" id="auto-adopt-help">Off by default. When enabled, eligible versions are adopted into this open plan at approval time; closed builds and recorded results stay unchanged.</small>
+      </div>
+    </div>
+  </section>
+
   {% if all_platforms %}
-  <fieldset class="field"><legend>Platforms</legend>
+  <section class="card form-section-card" aria-labelledby="plan-platforms-heading">
+    <h2 id="plan-platforms-heading">Platforms</h2>
     <p class="muted">Every case is executed once per selected platform. Inactive platforms cannot be added.</p>
-    {% for plat in all_platforms %}
-    <label class="check choice-inline"><input type="checkbox" name="platform_ids" value="{{ plat.id }}"
-      {% if plan and plat in plan.platforms %} checked{% endif %}
-      {% if not plat.active and not (plan and plat in plan.platforms) %} disabled{% endif %}> {{ plat.name }}{% if not plat.active %} (inactive){% endif %}</label>
-    {% endfor %}
-  </fieldset>
+    <div class="platform-choice-grid">
+      {% for plat in all_platforms %}
+      <label class="check choice-inline">
+        <input type="checkbox" name="platform_ids" value="{{ plat.id }}"
+          {% if plan and plat in plan.platforms %} checked{% endif %}
+          {% if not plat.active and not (plan and plat in plan.platforms) %} disabled{% endif %}>
+        <span>{{ plat.name }}{% if not plat.active %} (inactive){% endif %}</span>
+      </label>
+      {% endfor %}
+    </div>
+  </section>
   {% endif %}
+
   <div class="form-actions">
     <button type="submit" class="button primary">{% if plan %}Save{% else %}Create plan{% endif %}</button>
     <a class="button secondary" href="{{ url_for('tm.plans', project_id=project.id) }}">Cancel</a>

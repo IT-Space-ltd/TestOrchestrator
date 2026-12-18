@@ -2342,6 +2342,75 @@ html[data-theme="dark"] {
 .form-compact { max-width: 30rem; }
 .form-medium { max-width: 44rem; }
 .form-wide { max-width: 46rem; }
+
+/* Sectioned wide forms (UIX-14): grouped cards, a predictable two-column
+   control grid and one sticky action row. Unlike the legacy auto-fit
+   form-grid, heterogeneous editors cannot push unrelated scalar fields
+   into arbitrary columns. */
+.sectioned-form {
+  width: 100%;
+  max-width: 56rem;
+  display: grid;
+  gap: var(--space-4);
+  align-items: start;
+}
+.sectioned-form .card { margin-bottom: 0; }
+.form-section-card { padding: var(--space-4); }
+.form-section-card h2 {
+  margin: 0 0 var(--space-3);
+  font-size: 1.05rem;
+}
+.form-section-card > .muted { margin-top: calc(-1 * var(--space-1)); }
+.form-section-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-4);
+  align-items: start;
+}
+.form-section-grid .field { margin-bottom: 0; min-width: 0; }
+.form-span-2 { grid-column: 1 / -1; }
+.plan-description-field textarea {
+  min-height: 8rem;
+  resize: vertical;
+}
+.plan-description-field .markdown-live-preview { width: 100%; }
+.platform-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-2) var(--space-3);
+}
+.platform-choice-grid .choice-inline {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+.platform-choice-grid .choice-inline:hover { border-color: var(--muted); }
+.platform-choice-grid .choice-inline input[type="checkbox"] {
+  flex: 0 0 auto;
+  margin-top: 0.2rem;
+}
+.platform-choice-grid .choice-inline span { min-width: 0; }
+.sectioned-form > .form-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+@media (max-width: 44rem) {
+  .form-section-grid { grid-template-columns: 1fr; }
+  .form-span-2 { grid-column: auto; }
+  .platform-choice-grid { grid-template-columns: 1fr; }
+}
 .tab-bar .tab {
   padding: 0.45rem 0.6rem;
   border: 1px solid transparent;
