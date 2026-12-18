@@ -14,6 +14,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ..branding import TO_DISPLAY_NAME
 from ..execution import (Artifact, ArtifactStore, CaseStatus, DiscoveredItem,
                          Execution, ExecutionState, TestResult)
 from ..extensions import db
@@ -436,7 +437,7 @@ def _copy_key_artifacts(plan, tm_execution, execution: Execution,
             description=(
                 f"Copied key artifact from Arktos Firn execution "
                 f"{execution.id}, result {result.id}, artifact {artifact.id}."
-            ), uploaded_by=actor or "Orchestrator", uploaded_by_id=None)
+            ), uploaded_by=actor or TO_DISPLAY_NAME, uploaded_by_id=None)
         stream = None
         try:
             stream = _open_artifact_stream(execution, artifact)
@@ -730,8 +731,8 @@ def project_to_execution(project_link: TMProjectLink, execution: Execution,
     entries = _entries_by_case(plan)
     linked_by_item, _linked_by_case = _active_case_links(project_link)
     inventory = _all_case_inventory(execution.project_id)
-    executor = (actor or "Orchestrator") \
-        if settings.get("user_mapping") == "triggering_user" else "Orchestrator"
+    executor = (actor or TO_DISPLAY_NAME) \
+        if settings.get("user_mapping") == "triggering_user" else TO_DISPLAY_NAME
 
     every_attempt = bool(settings.get("project_every_attempt"))
     selected = _selected_results(execution, every_attempt)
@@ -871,13 +872,13 @@ def process_automatic_result_intake(limit: int = 5) -> int:
         run = None
         try:
             run = project_to_execution(link, execution, plan, build,
-                                       actor="orchestrator", mode="automatic")
+                                       actor=TO_DISPLAY_NAME, mode="automatic")
         except IntakeError as exc:
             failed_intake_run(link, execution, plan, build,
-                              actor="orchestrator", mode="automatic",
+                              actor=TO_DISPLAY_NAME, mode="automatic",
                               error=str(exc))
         db.session.commit()
         if run is not None:
-            notify_created_intake_results(run, actor_username="orchestrator")
+            notify_created_intake_results(run, actor_username=TO_DISPLAY_NAME)
         processed += 1
     return processed

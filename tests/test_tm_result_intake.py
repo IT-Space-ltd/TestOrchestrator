@@ -168,7 +168,7 @@ def test_manual_publish_projects_final_attempt_idempotently(client, app):
         projected = executions[0]
         assert projected.status == TMResultStatus.FAILED  # final attempt won
         assert projected.origin == TMResultOrigin.AUTOMATED
-        assert projected.executor == "Orchestrator"
+        assert projected.executor == "Arktos Firn"
         assert projected.automation_key == \
             f"{ids['execution']}:{projected.automation()['logical_result_key']}"
         meta = projected.automation()
@@ -206,7 +206,7 @@ def test_result_precedence_latest_manual_automated_and_worst(client, app):
         automated = TMExecution(
             plan_id=ids["plan"], case_id=ids["case"], build_id=ids["build"],
             case_version_id=ids["version"], status=TMResultStatus.FAILED,
-            origin=TMResultOrigin.AUTOMATED, executor="Orchestrator",
+            origin=TMResultOrigin.AUTOMATED, executor="Arktos Firn",
             executed_at=now - timedelta(minutes=10))
         db.session.add_all([automated, manual])
         db.session.commit()
@@ -282,8 +282,10 @@ def test_automatic_worker_sweep_projects_release_linked_execution(client, app):
 
         assert process_automatic_result_intake() == 1
         run = TMResultIntakeRun.query.filter_by(mode="automatic").one()
+        assert run.actor == "Arktos Firn"
         assert run.projected_count == 1
         assert run.unmapped_count == 1
+        assert TMExecution.query.one().executor == "Arktos Firn"
         # The durable automatic-run marker prevents a duplicate projection on
         # the next worker tick; manual publish remains the remediation path.
         assert process_automatic_result_intake() == 0
@@ -368,7 +370,7 @@ def test_error_status_and_triggering_user_mapping_settings(client, app):
     with app.app_context():
         projected = TMExecution.query.one()
         assert projected.status == TMResultStatus.BLOCKED
-        assert projected.executor == "Orchestrator"
+        assert projected.executor == "Arktos Firn"
         link = TMProjectLink.query.one()
         settings = link.settings()
         settings["error_status"] = "failed"
@@ -485,7 +487,7 @@ def test_rep13_release_readiness_report_combines_manual_and_automated(client, ap
                 plan_id=ids["plan"], case_id=ids["case"],
                 build_id=ids["build"], case_version_id=ids["version"],
                 status=TMResultStatus.FAILED, origin=TMResultOrigin.AUTOMATED,
-                executor="Orchestrator", executed_at=now),
+                executor="Arktos Firn", executed_at=now),
         ])
         db.session.commit()
     resp = client.get(

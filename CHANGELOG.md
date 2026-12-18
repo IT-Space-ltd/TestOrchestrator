@@ -49,8 +49,8 @@
   restaged payloads inside the installers carry the renamed worker setup —
   the NSIS scripts were compile-verified but no full package rebuild was
   run in the development environment.
-- **Test Management module — the major feature of 2.9.0.** Manual and
-  hybrid test management as a second product module with its own workspace,
+- **Arktos Drumlin test-management module — the major feature of 2.9.0.**
+  Manual and hybrid test management as a second product module with its own workspace,
   switching through a persistent workspace switch:
   - Projects with membership, visibility, lifecycle, immutable short codes
     and a fixed role/permission matrix (Test Manager, Test Designer, Tester,
@@ -102,8 +102,8 @@
     saved filters.
   - REST API with self-service expiring tokens, stable external result
     intake, generated OpenAPI documentation and mandatory-dry-run copying.
-- **Link Bridge:** reversible links between Test Management and Test
-  Orchestrator projects with typed object links, permission-aware panels,
+- **Link Bridge:** reversible links between Arktos Drumlin and Arktos
+  Firn projects with typed object links, permission-aware panels,
   link health, automated result intake with precedence rules and evidence
   provenance, and automation coverage (REP-12) plus release readiness
   (REP-13) reporting.
@@ -204,8 +204,8 @@
   New versions, workflow/status changes, traceability link and coverage
   changes, review comments, case relations and removals produce a personal
   in-app feed — never outbound mail — with newest-first filtering, unread
-  counts in navigation and on the TM home page, and individual/bulk read
-  marks. An off-by-default account preference automatically watches created
+  counts in navigation and on the Arktos Drumlin home page, and individual/bulk
+  read marks. An off-by-default account preference automatically watches created
   or owned objects; feed visibility follows current project rights, entries
   have configurable 90-day default retention cleaned by the worker, each
   user is capped at 1,000 watches, and the watch/feed/preference/retention
@@ -294,16 +294,25 @@
   example ships under `examples/`.
 
 ### Changed
-- Users gain Test Management access and role fields; existing
-  administrators and Test Managers map to TM Test Manager, Test
-  Orchestrator access defaults to enabled for existing users, and both can
+- Users gain Arktos Drumlin access and role fields; existing
+  administrators and Test Managers map to the Drumlin Test Manager role,
+  Arktos Firn access defaults to enabled for existing users, and both can
   be managed per user in administration.
 - The User and Administrator Manuals are now 2.9.0 manuals covering the
-  Test Management workspace, rollout order, permission boundaries, copy
-  jobs, storage migration, REST API tokens and integrations.
+  Arktos Drumlin workspace, rollout order, permission boundaries, copy
+  jobs, storage migration, REST API tokens, Delta-2 integrations,
+  baselines, XML exchange, watching, templates and extensions.
 - Delta acceptance evidence for release review (role/theme screenshot set,
-  large-tree timing measurement, acceptance matrix) is versioned under
-  `evidence/acceptance-2.9.0/` and `docs/tm/`.
+  large-tree timing measurement, acceptance matrices) is versioned under
+  `evidence/acceptance-2.9.0/` and `docs/tm/`; the Delta-2 matrix traces
+  every acceptance, cross-cutting and interface rule to its release
+  evidence.
+- Arktos Drumlin assignment preferences no longer offer an e-mail choice:
+  Delta-2 keeps these notifications in-app only, and legacy stored
+  in-app-plus-e-mail preferences are presented as in-app until saved.
+- Newly projected automated evidence uses the current **Arktos Firn**
+  product name as its system actor/uploader rather than the pre-rename
+  legacy label; historical records are not rewritten.
 
 ## [2.8.2] — 2026-12-11
 

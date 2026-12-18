@@ -1,9 +1,9 @@
 # Arktos Cryosphere 2.9.0 — User Manual
 
-Applies to **Arktos Cryosphere 2.9.0** — the Test Management workspace,
-cross-project copy, rich execution/reporting workflows, plus collections,
-SSO sign-in support, and the framework/discovery workflows introduced in
-earlier releases.
+Applies to **Arktos Cryosphere 2.9.0** — the Arktos Drumlin
+test-management workspace, cross-project copy, rich execution/reporting
+workflows, plus collections, SSO sign-in support, and the
+framework/discovery workflows introduced in earlier releases.
 
 > Screenshots for new 2.8.0 workflows were captured on the verified final
 > 2.8.0 Linux installation. Older frames are retained only where the visible
@@ -42,7 +42,7 @@ software, that is stated on the screenshot caption and in the text.
 - [16. Reports, sharing, schedules, and exports](#16-reports-sharing-schedules-and-exports-280)
 - [17. Signing in with SSO](#17-signing-in-with-sso-when-configured)
 - [18. Pushing test results from CI systems](#18-pushing-test-results-from-ci-systems-280)
-- [19. Test Management workspace](#19-test-management-workspace-290)
+- [19. Arktos Drumlin workspace](#19-arktos-drumlin-workspace-290)
 
 ## 1. Introduction
 
@@ -2313,9 +2313,9 @@ The server answers with a clear error and audits every rejection:
 ---
 
 
-## 19. Test Management workspace (2.9.0)
+## 19. Arktos Drumlin workspace (2.9.0)
 
-Arktos Drumlin — the Test Management workspace — is a second, manually
+Arktos Drumlin — the test-management workspace — is a second, manually
 focused workspace in the same Arktos Cryosphere installation. It manages test cases, requirements,
 plans, manual executions, attachments, reports, and cross-project
 copying. It does not replace the automated-execution workspace: the two
@@ -2332,7 +2332,7 @@ actions.
 The sidebar brand identifies the active workspace. Use the workspace
 switcher to move between **Arktos Firn** (test orchestration) and
 **Arktos Drumlin** (test management).
-Inside Test Management the sidebar contains the module navigation and a
+Inside Arktos Drumlin the sidebar contains the module navigation and a
 collapsible **Current project** section. Opening a project stores it as
 your current project for the workspace, so the project tabs remain in
 context as you move between specification, requirements, plans,
@@ -2343,9 +2343,9 @@ selection and does not grant access by itself. Private projects are
 visible only to members; non-members receive the same not-found response
 as for a project that does not exist.
 
-### 19.2 Test Management roles
+### 19.2 Arktos Drumlin roles
 
-Test Management permissions use a fixed role matrix. Administrators may
+Arktos Drumlin permissions use a fixed role matrix. Administrators may
 configure plan-level overrides, but they cannot use the module to bypass
 project visibility.
 
@@ -2357,13 +2357,13 @@ project visibility.
 | **Tester** | Executing assigned cases, recording results, evidence and notes. |
 | **Viewer** | Read-only access to visible projects and reports. |
 
-These roles are separate from the broader Orchestrator user roles. A
-person can therefore be an ordinary Orchestrator user while holding a
-Test Management role for one or more TM projects.
+These roles are separate from platform-wide user administration. A person
+can therefore be an ordinary Arktos Firn user while holding an Arktos
+Drumlin role for one or more projects in the workspace.
 
 ### 19.3 Projects
 
-**Projects** lists the TM projects visible to you. Project state is
+**Projects** lists the workspace projects visible to you. Project state is
 part of the permission model: active projects are editable according to
 role, on-hold projects remain visible but restricted, and closed or
 archived projects are read-only. Project deletion is administrative,
@@ -2390,7 +2390,7 @@ case opens in the detail pane on the right. The tree shows direct and
 subtree case counts and keeps your filter in deep-linkable URLs, so a
 filtered selection can be bookmarked or sent to a colleague.
 
-![Test Management specification tree and detail pane](shots/um29-tm-specification.png)
+![Arktos Drumlin specification tree and detail pane](shots/um29-tm-specification.png)
 
 Typical specification work:
 
@@ -2539,7 +2539,7 @@ so provenance remains visible.
 
 Case-copy options include whether attachments, requirement coverage,
 and **automation links** are copied. Automation links are copied only
-when the target project is linked to the same Orchestrator automation
+when the target project is linked to the same Arktos Firn automation
 project; otherwise they are dropped with a warning rather than pointing
 at automation evidence that is not valid for the target project.
 
@@ -2552,18 +2552,176 @@ background copies use the same atomic transaction rules.
 
 ### 19.11 Linking automation results
 
-A TM project can be linked to an Orchestrator automation project. The
-link configuration maps automation inventory items to manual cases and
+An Arktos Drumlin project can be linked to an Arktos Firn automation
+project. The link configuration maps automation inventory items to manual cases and
 selects the result-precedence rule. Imported or pushed automation
 results then appear as automated evidence beside manual executions.
 
 The link is directional evidence, not a merge of the two object models.
-Manual cases remain editable in Test Management and automation items
-remain owned by Orchestrator. If the automation project or item is
+Manual cases remain editable in Arktos Drumlin and automation items
+remain owned by Arktos Firn. If the automation project or item is
 unavailable, existing records remain readable and warnings identify the
 broken mapping.
 
-### 19.12 Search, saved filters, CSV, and REST API
+### 19.12 Version integrity, comparison, and plan-version adoption
+
+Test-case and requirement versions are immutable once the content is locked.
+A case version locks when it has execution results; a requirement version
+locks when coverage links or a baseline reference that exact version. Editing
+locked content never rewrites the recorded version. Arktos Drumlin creates
+the next version as a copy, requires a change note, and leaves the executed
+or linked version unchanged. Version numbers are never reused. Keywords,
+attachments, custom-field values, review comments and workflow state remain
+editable within the normal permission rules even when the core content is
+locked.
+
+Use **Compare versions** from a case or requirement history to review any
+two versions. The comparison is read-only and can switch between a
+side-by-side two-column view and a unified inline view. It highlights word
+level text changes and reports steps as added, removed, changed or moved.
+Plan entries link directly to a pinned-version/newest-version comparison
+when an update is available.
+
+A plan entry keeps its pinned version until a user with plan-edit rights
+deliberately adopts a newer eligible version. Plan lists, plan details and
+the execution screen display a newer-version badge. **Review adoption**
+opens a preview naming every affected case, the old and new versions and a
+comparison link; nothing changes until confirmation. Adoption preserves
+assignments and never rewrites results. Closed builds stay frozen. In an
+open build, a result recorded against the earlier version remains recorded
+and is flagged **result is for an earlier version**; readiness reporting
+counts that work separately as needing re-test. A plan can opt into
+automatic adoption at approval time, but the option is off by default.
+
+### 19.13 Relations and per-version keywords
+
+Keywords belong to the exact case version. A copied or newly created version
+starts with the keywords of its source version, after which the two versions
+can diverge. Specification filters and search use the newest version, while
+plans, execution filters and plan reports use the pinned version. Import,
+export, copying, version comparison and the REST API carry the same
+per-version keyword sets.
+
+Cases in the same project can be related as **related to**, **depends on /
+required by**, **blocks / blocked by**, or **duplicate of / has duplicate**.
+Self-relations, cross-project relations, duplicates and dependency cycles
+are rejected; the rejection identifies the dependency chain. Relations are
+shown in both directions on the case page, including obsolete markers.
+
+The execution screen shows dependency results for the same build and
+platform. By default they are warnings. When the project enables dependency
+enforcement, a result cannot be recorded while a dependency is not Passed
+unless a Test Manager or administrator supplies an override comment. The
+override is audited. When adding a case to a plan, Arktos Drumlin offers its
+dependencies as individually selectable additions.
+
+### 19.14 Watching changes and text templates
+
+Use **Watch** on a case, requirement or requirement specification to follow
+it in the in-app feed. **Watched changes** lists new versions, workflow and
+status changes, coverage/link changes, review comments, relation changes
+and removals, newest first. Filters cover object, event type and unread
+state; entries can be marked read one at a time or all at once. The sidebar
+and home page show the unread count. The feed is visibility-scoped: entries
+appear only while you may still view the object. Watching is strictly
+in-app — no e-mail or other outbound user notification is sent.
+
+Automatic watching is an opt-in account preference for objects you create
+or own. An administrator configures feed retention (90 days by default),
+and each user can watch at most 1,000 objects.
+
+Text templates provide reusable rich-text starts for case summaries,
+preconditions and postconditions, step actions and expected results,
+requirement descriptions, plan and build descriptions, and execution notes.
+Templates can be global, project-scoped or personal. At most one default can
+exist per field in each scope; personal defaults override project defaults,
+and project defaults override global defaults. New-object fields are
+pre-filled with the applicable default. In an editor, use **Insert template**,
+choose the template, then insert at the cursor or replace the field after
+confirmation. Project code, current date, current user and existing-object
+identifier placeholders resolve on insertion; unknown placeholders remain
+unchanged. Later template edits never rewrite text already inserted.
+
+### 19.15 Tracker, repository, and requirement-source integrations
+
+When the project option is enabled, failed or blocked results can link an
+existing tracker issue or create a new one. Creation is pre-filled with the
+case identifier and version, failed-step evidence, expected/actual text,
+build, platform and a link back to the result, and remains editable before
+sending. Native Jira, GitHub Issues, GitLab Issues, Redmine, MantisBT,
+Bugzilla and YouTrack connections can also look up and synchronize issue
+status where the adapter declares that capability. Unsupported capabilities
+degrade to link-only behavior and say so in the interface. Project managers
+choose the remote project, issue type and field mapping after a successful
+test call. Issue state and synchronization warnings appear beside the
+execution evidence.
+
+Code repository connections link case versions to automation script files.
+A script link names the repository connection, path and branch, tag or
+commit. The case page renders a repository file link and can run an explicit
+existence check. Script links belong to the exact case version, are copied
+forward to new versions, and travel through import/export, copying and the
+API. Automated cases can reference an item discovered through the Arktos
+Firn link layer.
+
+External requirement sources synchronize one way into a requirement
+specification. A manager binds a source query and field mapping; the first
+run requires a preview and confirmation before anything changes. Changed
+source items create new requirement versions with automatic change notes,
+while local case links, keywords, custom fields, relations, attachments and
+ownership stay untouched. Removed or closed source items become Obsolete
+and are never deleted. Mastered fields cannot be edited locally, and every
+run has a stored per-item log. After the first confirmed run, a manager may
+allow unattended scheduled synchronization.
+
+Credentials remain in the central credential store. Outbound integration
+calls use TLS verification and timeouts and refuse private, loopback and
+link-local targets unless an administrator explicitly allows the host.
+
+### 19.16 Baselines and XML exchange
+
+A baseline is an immutable checksum-protected snapshot. A specification
+baseline captures the suite tree, exact case and requirement versions,
+statuses, links, relations and keywords. A plan baseline captures entries,
+pinned versions, platforms, builds, result summaries, assignments and
+requirement coverage. Create one manually from the project **Baselines**
+tab; a project can also create plan baselines automatically when a build
+closes or a plan completes. Baselines cannot be edited. Versions contained
+in a baseline count as locked. Deleting one is administrator-only and
+requires an audited reason.
+
+Compare two baselines of the same type, or a baseline with the current
+state, from **Compare baselines**. The comparison reports added and removed
+objects, field/version/status changes, result changes and coverage changes,
+links case-version changes to the normal version comparison, and exports
+through the existing document formats.
+
+**XML exchange** exports specification content, requirements, plans,
+results or a complete project as schema-versioned XML, optionally with
+attachments embedded or packed in an archive. Imports validate the schema,
+use hardened parsing limits, show a preview, and apply atomically only
+after confirmation. Conflict policies skip, rename or create new versions;
+reports list every created, changed and skipped object. Identifiers are
+regenerated by the target project's rules and internal links are mapped to
+the regenerated identifiers. Project-scoped mapping profiles can adapt
+restricted foreign XML shapes without executing arbitrary XPath. CSV and
+JSON exchange remain available unchanged.
+
+### 19.17 Extensions
+
+Server-installed extension packages can add report kinds, tracker or
+requirement-source adapters, import/export formats, read-only panels and
+event observers. Users see extension panels only in defined read-only slots
+on case, requirement, plan and execution pages. A failing extension does
+not break the core page; the fault is logged and the extension entry shows
+the error. Repeated failures can disable the extension automatically.
+
+There is no web upload or installation mechanism. Only a server
+administrator can install the Python package, and only an administrator can
+enable, disable or configure it. Packages without a verifiable signature
+are labelled as unsigned.
+
+### 19.18 Search, saved filters, CSV, and REST API
 
 Case search combines identifier, exact current version, content text,
 keywords, requirement, status, importance, execution type, owner,
@@ -2581,12 +2739,12 @@ permission can create personal API tokens. Tokens use the documented
 and are rate limited per token. Write endpoints enforce the same role,
 project-state, and plan-state rules as the browser interface. Endpoint
 shapes and error payloads are documented in
-`docs/tm/TestManagement_REST_API.md`; keep the raw token secret because
+`docs/tm/TM_REST_API.md`; keep the raw token secret because
 only its hash is stored.
 
-### 19.13 Accessibility, themes, and browser support
+### 19.19 Accessibility, themes, and browser support
 
-Test Management pages are server-rendered and follow the shared design
+Arktos Drumlin pages are server-rendered and follow the shared design
 system. They support light and dark themes, visible focus states,
 text-plus-colour status encoding, semantic progress bars, keyboard
 operation for tree navigation and the execution run panel, and deep

@@ -170,6 +170,26 @@ def _validate_payload_objects(payload):
     return user, project
 
 
+def _build_report_content_for_payload(user, project, payload):
+    from .models import plan_visible_to
+    from .report_routes import (REPORTS, compute_report,
+                                extension_report_contributions,
+                                report_label)
+    plan = db.session.get(TMPlan, payload.get("plan_id") or "")
+    report_kind = payload.get("report_kind") or ""
+    known_report = report_kind in REPORTS or \
+        report_kind in extension_report_contributions()
+    if plan is None or plan.project_id != project.id \
+            or not known_report \
+            or not plan_visible_to(user, plan):
+        raise ValueError("report plan no longer exists or is not visible")
+    args = payload.get("args") or {}
+    data = compute_report(project, plan, report_kind, args, user=user)
+    content = build_report_content(project, plan, report_kind,
+                                   report_label(report_kind), data, args)
+    return project, plan, content, content["title"]
+
+
 def build_content_for_payload(payload):
     user, project = _validate_payload_objects(payload)
     kind = payload.get("kind")
@@ -186,23 +206,7 @@ def build_content_for_payload(payload):
         content = build_requirement_specification_content(project, spec)
         return project, None, content, content["title"]
     if kind == "report":
-        from .models import plan_visible_to
-        from .report_routes import (REPORTS, compute_report,
-                                    extension_report_contributions,
-                                    report_label)
-        plan = db.session.get(TMPlan, payload.get("plan_id") or "")
-        report_kind = payload.get("report_kind") or ""
-        known_report = report_kind in REPORTS or \
-            report_kind in extension_report_contributions()
-        if plan is None or plan.project_id != project.id \
-                or not known_report \
-                or not plan_visible_to(user, plan):
-            raise ValueError("report plan no longer exists or is not visible")
-        args = payload.get("args") or {}
-        data = compute_report(project, plan, report_kind, args, user=user)
-        content = build_report_content(project, plan, report_kind,
-                                       report_label(report_kind), data, args)
-        return project, plan, content, content["title"]
+        return _build_report_content_for_payload(user, project, payload)
     raise ValueError("unknown generated document kind")
 
 

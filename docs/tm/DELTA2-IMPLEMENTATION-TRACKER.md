@@ -23,7 +23,7 @@ acceptance, rename and static-analysis rows.
 | BSL-01..07 | Baselines | T40 | done |
 | XCH-01..09 | XML exchange | T41 | done |
 | PLG-01..08 | Extensions (plugins) | T42 | done |
-| §17 + UI-01..06 + G-01..07 | Delta-2 acceptance pass, manuals, changelog | T43 | pending |
+| §17 + UI-01..06 + G-01..07 | Delta-2 acceptance pass, manuals, changelog | T43 | done |
 
 ## Dependency notes
 

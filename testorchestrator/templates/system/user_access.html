@@ -95,8 +95,9 @@
     <div class="field">
       <label for="notify-assignments">Assignment notifications</label>
       <select id="notify-assignments" name="notify_assignments">
-        {% for value, label in [("in-app","In-app"),("in-app+email","In-app + e-mail"),("none","None")] %}
-        <option value="{{ value }}"{% if u.notify_assignments == value %} selected{% endif %}>{{ label }}</option>
+        {% set notify_effective = "in-app" if u.notify_assignments.startswith("in-app") else u.notify_assignments %}
+        {% for value, label in [("in-app","In-app"),("none","None")] %}
+        <option value="{{ value }}"{% if notify_effective == value %} selected{% endif %}>{{ label }}</option>
         {% endfor %}
       </select>
     </div>

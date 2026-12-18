@@ -3356,8 +3356,7 @@ def save_user_tm_settings(user_id):
     user.default_workspace = ws if ws in ("tm", "to", "last") else ""
     notify = (request.form.get("notify_assignments") or "").strip()
     user.notify_assignments = (notify if notify in
-                               ("in-app", "in-app+email", "none")
-                               else "in-app")
+                               ("in-app", "none") else "in-app")
     # ACC-10 / last-admin protection shape: a user must keep access to at
     # least one workspace that is on — otherwise they would sign in to
     # nothing, which is never the intent of an access edit.

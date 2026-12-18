@@ -61,7 +61,7 @@ is unchanged; the index lists frame provenance.
 - [30. PostgreSQL database operations](#30-postgresql-database-operations)
 - [31. Object-storage artifact stores](#31-object-storage-artifact-stores)
 - [32. CI result-ingestion operations](#32-ci-result-ingestion-operations)
-- [33. Test Management administration](#33-test-management-administration-290)
+- [33. Arktos Drumlin administration](#33-arktos-drumlin-administration-290)
 - [Reports operations (2.8.0)](#reports-operations-280)
 
 ## 1. Architecture and components
@@ -3316,12 +3316,12 @@ in the database.
 
 ---
 
-## 33. Test Management administration (2.9.0)
+## 33. Arktos Drumlin administration (2.9.0)
 
-Arktos Drumlin — the Test Management module — is integrated in the same
-application process and database. It adds browser pages under `/tm`, its own project and role
-model, attachments/documents storage use, optional REST API tokens,
-background copy/export jobs, and links to Orchestrator automation
+Arktos Drumlin — the test-management module — is integrated in the same
+application process and database. It adds browser pages under `/tm`, its
+own project and role model, attachments/documents storage use, optional REST
+API tokens, background copy/export jobs, and links to Arktos Firn automation
 projects. It does not introduce a second service or a second database.
 
 ### 33.1 Rollout checklist
@@ -3333,11 +3333,12 @@ Use this order when enabling the module on an existing installation:
 2. **Upgrade and start the application.** Migrations run automatically
    on first start. Verify the migration chain in the application log.
 3. **Enable the module** in Administration → Modules / module settings.
-4. **Grant access.** Give users Test Management access and assign their
-   default TM role. Create project memberships for private projects.
+4. **Grant access.** Give users Arktos Drumlin access and assign their
+   default workspace role. Create project memberships for private projects.
 5. **Review module defaults**: project options, review workflow,
    attachment policy, copy sizes, generated-document markings, home
-   widgets, API policy, and issue tracker connections.
+   widgets, watching retention, API policy, tracker/repository/requirement
+   source connections, and extension policy.
 6. **Choose storage destinations** only after the destination has passed
    its connection test. Existing files remain readable from the original
    destination because every file row records where it was written.
@@ -3351,8 +3352,8 @@ files.
 
 ### 33.2 Roles, project membership, and permission boundaries
 
-TM roles are Admin, Test manager, Test designer, Tester, and Viewer.
-The fixed matrix is enforced in `testorchestrator/tm/permissions.py` —
+Arktos Drumlin roles are Admin, Test manager, Test designer, Tester, and
+Viewer. The fixed matrix is enforced in `testorchestrator/tm/permissions.py` —
 do not patch it locally. Project lifecycle state is also permission:
 completed and archived projects are read-only, and administrative delete
 requires an archived project plus exact-code confirmation.
@@ -3368,6 +3369,12 @@ Operational rule: when a user loses access, revoke active API tokens as
 well as removing browser access. Token validation rejects deactivated
 owners, but revocation makes the operator intent explicit and auditable.
 
+Assignment-notification preferences on user records are limited to in-app or
+none. There is no e-mail or other outbound user-notification channel for
+Arktos Drumlin assignments or watched changes; legacy stored
+in-app-plus-e-mail preferences are presented as in-app until the user record
+is saved again.
+
 ### 33.3 Module settings reference
 
 | Settings page | What it controls | Operational note |
@@ -3379,8 +3386,12 @@ owners, but revocation makes the operator intent explicit and auditable.
 | **Copy settings** | Background threshold, maximum objects per operation, default conflict rule, and cross-project status reset default. | Both immediate and background copies use the same atomic transaction. A low threshold gives users visible progress for large jobs. |
 | **Document settings** | Company name, copyright, confidentiality statement, background export threshold, and retained generated documents. | Markings appear in document-oriented exports; raw CSV remains machine-oriented. Retained files consume the selected destination. |
 | **Home page widgets** | Global optional tester/plan metric widgets. | Widgets aggregate only data the signed-in viewer can already access. |
+| **Watching** | In-app watched-change feed retention days. | Watching is in-app only; there is no outbound user notification service. |
 | **API settings** | REST API enable/disable, default token expiry, and per-token rate limit. | Disabling returns a consistent API-disabled error while retaining tokens for later re-enable or revocation. |
-| **Issue tracker connections** | Reusable link-only or generic REST/webhook tracker definitions and credential references. | Credential fields store only the name of a credential managed under System → Credentials, never the secret value. |
+| **Issue tracker connections** | Reusable link-only, generic REST and native Jira/GitHub/GitLab/Redmine/MantisBT/Bugzilla/YouTrack definitions, TLS/private-target policy and credential references. | Credential fields store only the name of a credential managed under System → Credentials, never the secret value. Native capabilities degrade explicitly when unavailable. |
+| **Code repository connections** | GitHub, GitLab, Bitbucket and generic Git-web endpoints, optional Arktos Firn binding reuse, and project bindings. | Connections expose links and bounded existence checks; they do not clone or execute repository content in Arktos Drumlin. |
+| **Requirement source connections** | Jira, GitHub Issues, GitLab Issues, Redmine and generic REST source definitions. | One-way synchronization starts previewed; inspect the durable run log before enabling unattended operation. |
+| **Extensions** | Discovery, compatibility, enablement, configuration and failure threshold for server-installed extension packages. | Extensions run in-process and are trusted administrator-installed code. Unsigned packages are labelled; repeated faults can auto-disable them. |
 
 Project-level settings then adapt these global defaults: lifecycle,
 feature switches, keywords, platforms, custom fields, inventory,
@@ -3390,8 +3401,8 @@ project selects at most one issue tracker connection.
 ### 33.4 Attachment and generated-document storage operations
 
 The default destination is the product data directory. Object-storage
-artifact stores configured in the existing Orchestrator storage screens
-can also serve TM attachments and generated documents after a successful
+artifact stores configured in the existing core storage screens can also
+serve Arktos Drumlin attachments and generated documents after a successful
 connection test.
 
 Important semantics:
@@ -3429,7 +3440,7 @@ queued/running/completed state and cancel queued/running jobs.
 For cross-project copies, inspect dependency matches before approving
 the operation. Keywords, platforms, custom fields, users, statuses, and
 automation links are resolved explicitly. Automation links are copied
-only when the target project is linked to the same Orchestrator
+only when the target project is linked to the same Arktos Firn
 automation project; otherwise they are dropped with a warning. This is
 intentional and prevents a copied case from silently referencing foreign
 automation evidence.
@@ -3438,7 +3449,7 @@ Copying is not a backup mechanism. It creates new current objects in a
 target project and stores provenance references; it does not reproduce
 the complete immutable execution history of the source project.
 
-### 33.6 Test Management REST API
+### 33.6 Arktos Drumlin REST API
 
 The REST API is disabled until enabled in API settings. Tokens are
 personal bearer tokens with the `tmapi_` prefix. Store only user-provided
@@ -3451,7 +3462,7 @@ read-only plan state. Validation errors are structured JSON; conflict
 responses mean the client must correct the request rather than retry
 blindly. Token authentication failures, disabled API access, expiry, and
 deactivated owners produce distinct API errors. Endpoint reference and
-examples are in `docs/tm/TestManagement_REST_API.md`.
+examples are in `docs/tm/TM_REST_API.md`.
 
 Operational controls:
 
@@ -3474,7 +3485,7 @@ Credential reference fields contain only names of credentials stored in
 the central credential store. For the generic adapter, a `user:password`
 credential is sent as Basic authentication; any other credential value is
 sent as a bearer token. Rotate the underlying credential centrally; do
-not edit secrets into TM settings.
+not edit secrets into Arktos Drumlin settings.
 
 Tracker outages do not delete local links. The object keeps stored issue
 metadata, sync warnings identify stale lookup state, and retry can be
@@ -3482,37 +3493,117 @@ performed after the tracker recovers. Failed/blocked execution results
 can link existing issues or create new ones when the user's role permits
 it; local links keep execution provenance and are audited.
 
-### 33.8 Automation links and result precedence
+Native adapters use documented HTTP REST shapes. They do not connect to a
+tracker database directly. Project mapping is required before issue
+creation: a manager chooses the remote project, issue type and optional
+field mapping, and the form performs a test call before saving. Status
+synchronization runs through the existing worker scheduler with lookup
+caching, rate-limit/backoff metadata and durable warnings. Review
+synchronization errors as integration operational data; do not edit the
+cached remote status by hand.
 
-A TM project can link to an Orchestrator automation project. Review the
-mapping after linking: unmapped inventory items cannot supply evidence
-for manual cases, and stale mappings produce warnings rather than silent
-success. The precedence setting determines which evidence becomes the
+Outbound tracker calls verify TLS by default, use bounded timeouts, do not
+follow redirects, and refuse private, loopback and link-local targets
+unless the administrator explicitly allows a host. Audit records identify
+the connection-level operation without credential or per-field secret
+material.
+
+### 33.8 Repository and requirement-source operations
+
+Repository connections are link/existence-check endpoints, not a second
+Git clone implementation. Prefer reusing an existing Arktos Firn binding
+and credential reference where the same server is already configured. A
+generic Git-web host needs a file URL template when it does not use the
+common `blob/<ref>/<path>` shape. Existence checks are user-triggered and
+bounded; a failure is reported for that link without making the case page
+unavailable.
+
+Requirement-source synchronization is one-way. The first run must be
+previewed and confirmed before unattended operation can be enabled. Treat
+the preview as a snapshot: if the source or binding configuration changes,
+generate a fresh preview rather than confirming stale data. Every run
+stores counts and per-item outcomes. Changed remote items create new
+requirement versions; removed or closed items become Obsolete and are
+never deleted; local links, keywords, custom fields, relations and
+attachments are not overwritten. If a run fails, the partial apply is
+rolled back and the error remains in the run log.
+
+Both integration families reuse the tracker credential, TLS, timeout and
+private-target rules. Create dedicated least-privilege API credentials
+where the external system supports them.
+
+### 33.9 Watching, templates, baselines, XML, and extensions
+
+Watching is an in-app feed only. Configure retention in Watching settings
+(90 days by default); the worker removes older feed rows. The 1,000-watch
+per-user cap is intentional. There is no e-mail or outbound notification
+channel to configure for this feature.
+
+Text templates are scoped global, project or personal. Global templates
+are administrator-controlled; project templates follow the fixed project
+permissions; personal templates are user-owned. Deleting or editing a
+template never rewrites content already inserted into objects.
+
+Baselines are immutable compressed snapshots with SHA-256 verification on
+every read. Choose database or validated object storage in the storage
+settings; existing baselines remain readable from their original storage
+and can be included in checksum-verified storage migration. Automatic
+baseline capture is a per-project option on build close or plan completion.
+Deletion is administrator-only and requires a reason because the payload
+is otherwise immutable evidence.
+
+XML exchange is project-content interchange, not a backup/restore mechanism.
+Imports are schema-validated, entity/DTD hardened, size/depth/element
+limited, previewed and atomically applied. Keep the published XSD with the
+release when integrating external tools. Mapping profiles use restricted
+element/attribute paths only; do not attempt to express executable XPath.
+Attachment archives have their own checksum, size and path-safety limits.
+
+Extensions are Python packages installed on the server outside the browser.
+They run in-process and therefore require the same trust decision as other
+server-side product code. The settings page shows compatibility,
+capabilities, unsigned status, faults and enablement. Set the automatic
+disable threshold according to operational tolerance; review operational
+logs before re-enabling a faulting package. Extension settings belong in
+the normal settings store and secrets must remain credential references.
+There is deliberately no upload, download or install action in the web UI.
+Extension developers must use the versioned service contract in
+`docs/tm/Extension-Service-Interface.md`; the minimal installable example is
+`examples/extensions/tm_example_extension/`.
+
+### 33.10 Automation links and result precedence
+
+An Arktos Drumlin project can link to an Arktos Firn automation project.
+Review the mapping after linking: unmapped inventory items cannot supply
+evidence for manual cases, and stale mappings produce warnings rather than
+silent success. The precedence setting determines which evidence becomes the
 effective result when manual and automated results exist in the same
 build. A linked project may override the module default.
 
-Automation remains owned by Orchestrator. Test Management imports and
+Automation remains owned by Arktos Firn. Arktos Drumlin imports and
 displays evidence; it does not license KRE, execute automation itself, or
 stop remote automation processes. In particular, resolving an automated
 `UNKNOWN` result is only a record correction.
 
-### 33.9 Backup, restore, upgrade, and monitoring additions
+### 33.11 Backup, restore, upgrade, and monitoring additions
 
-For backup/restore, add TM objects and destinations to the normal
-runbook rather than creating a separate procedure:
+For backup/restore, add Arktos Drumlin objects and destinations to the
+normal runbook rather than creating a separate procedure:
 
-- the database contains TM metadata, immutable versions, execution rows,
-  copy jobs/reports, token hashes, audit rows, and file metadata;
-- configured local/object destinations contain attachment and generated
-  document bytes;
+- the database contains Arktos Drumlin metadata, immutable versions,
+  execution rows, copy jobs/reports, token hashes, audit rows, and file
+  metadata;
+- configured local/object destinations contain attachment,
+  generated-document and object-stored baseline bytes;
 - restore both together. Restoring only metadata produces broken-file
   errors; restoring only files leaves no permission-checked index.
 
 Monitor copy/export worker jobs, storage migration state, generated
-document disk use, evidence pruning, and storage health. Copy/export
-jobs are visible in the module; storage migration reports show counts
-and per-object errors. A worker outage does not lose queued job intent,
-but users will see jobs remain queued until processing resumes.
+document disk use, evidence pruning, tracker/requirement-source
+synchronization, watched-feed retention sweeps, extension faults, and storage
+health. Copy/export jobs are visible in the module; storage migration reports
+show counts and per-object errors. A worker outage does not lose queued
+job intent, but users will see jobs remain queued until processing resumes.
 
 During upgrades, never hand-edit additive migration state. If a database
 was created with an unreleased development migration chain, treat it as a
@@ -3520,7 +3611,16 @@ development database: rebuild it or repair its Alembic stamps explicitly
 before upgrade. Production upgrades should start from a released schema
 and a current backup.
 
-### 33.10 Security notes for module administration
+Two Delta-2 migration behaviors are intentional and should be explained in
+upgrade notes: existing case-level keyword assignments are copied onto every
+existing case version so keyword reports do not change merely because
+keywords become version-scoped, and execution sequence numbers are backfilled
+in the closest recoverable historical order. Pre-upgrade ingestion timestamps
+were never stored, so historical source execution time is the documented proxy
+for that backfill; new rows use their real ingestion time and sequence. Do not
+rewrite either backfill manually.
+
+### 33.12 Security notes for module administration
 
 - Never weaken the fixed permission matrix to satisfy a test or support
   request. Use membership and role assignment instead.
@@ -3532,9 +3632,9 @@ and a current backup.
 - CSV exports escape spreadsheet-formula control characters. Do not strip
   that escaping in downstream automation.
 - Audit events are part of the compliance record. Retention or log
-  shipping changes must account for TM project, copy, attachment, token,
-  issue-link, and storage-migration events as well as core Orchestrator
-  events.
+  shipping changes must account for Arktos Drumlin project, copy,
+  attachment, token, issue-link, and storage-migration events as well as core
+  Arktos Firn events.
 
 ---
 
