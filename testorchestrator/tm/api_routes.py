@@ -73,6 +73,15 @@ from .watch_svc import (WatchError, feed_entry_json,
                         feed_query, mark_all_read, mark_entry_read,
                         unread_count, unwatch_row, visible_project_ids, watch_json,
                         watch_object, watch_retention_days)
+from .repo_models import (TMCaseScriptLink, TMRepositoryConnection,
+                          TMRepositoryProjectBinding)
+from .repo_svc import (RepositoryError, apply_connection_values,
+                       bound_connections, check_script_link,
+                       create_script_link_with_version,
+                       delete_script_link_with_version,
+                       replace_script_links, replace_script_links_with_version,
+                       script_link_json, test_connection,
+                       validate_connection_payload)
 from .template_models import TEMPLATE_TARGET_FIELDS, TMTextTemplate
 from .template_svc import (TEMPLATE_NOT_FOUND_MESSAGE, TemplateError,
                            can_manage_template, can_use_template,
@@ -115,6 +124,7 @@ PLAN_READ_ONLY_MESSAGE = "completed and archived plans are read-only"
 JSON_MEDIA_TYPE = "application/json"
 EXECUTION_SCHEMA_REF = "#/components/schemas/Execution"
 TEMPLATES_PATH = "/templates"
+SCRIPT_LINKS_OPENAPI_PATH = "/cases/{case_id}/versions/{version_number}/script-links"
 
 tm_api_bp = Blueprint("tm_api", __name__, url_prefix=API_V1_PREFIX)
 
@@ -448,7 +458,8 @@ def case_version_json(row, include_steps=True):
             "keywords": [{"id": keyword.id, "name": keyword.name}
                          for keyword in keywords],
             "content_locked": case_version_locked(row),
-            "delete_blocker": case_version_delete_blocker(row)}
+            "delete_blocker": case_version_delete_blocker(row),
+            "script_links": [script_link_json(link) for link in row.script_links]}
     if include_steps:
         data["steps"] = [step_json(step) for step in row.steps]
     return data
@@ -1237,6 +1248,13 @@ def api_case_create(project_id):
     db.session.add(version)
     db.session.flush()
     _api_keyword_change(project, version, data)
+    if "script_links" in data:
+        try:
+            replace_script_links(project, case, version,
+                                 data.get("script_links"),
+                                 current_api_user().username)
+        except RepositoryError as exc:
+            raise APIError(400, "validation", exc.message, exc.details)
     steps = _steps_payload(data) or []
     _write_case_steps(version, steps)
     db.session.commit()
@@ -1421,6 +1439,63 @@ def _update_api_case_version(current, data, steps):
     return current
 
 
+def _validate_api_case_update_payload(case, data) -> None:
+    _validate_case_payload(data, partial=True,
+                           existing_reason=case.not_automatable_reason)
+    if "status" not in data:
+        return
+    desired_status = _enum(TMMainStatus, data["status"], "status")
+    if desired_status != case.status:
+        raise APIError(409, "conflict",
+                       "workflow status changes use POST /cases/{case_id}/transition")
+
+
+def _current_api_case_version(case):
+    current = case.version_row()
+    if current is None:
+        raise APIError(409, "conflict", "test case has no current version")
+    return current
+
+
+def _write_api_case_update_version(case, current, data, steps,
+                                   content_changed, needs_new_version, note):
+    if needs_new_version:
+        return _create_api_case_version(case, current, data, note, steps)
+    if content_changed:
+        return _update_api_case_version(current, data, steps)
+    return current
+
+
+def _replace_api_case_script_links(project, case, version, data):
+    if "script_links" not in data:
+        return None, version, False
+    try:
+        return replace_script_links_with_version(
+            project, case, version, data.get("script_links"),
+            current_api_user().username,
+            str(data.get("change_note") or ""))
+    except RepositoryError as exc:
+        raise APIError(400, "validation", exc.message, exc.details)
+
+
+def _audit_api_case_update(case, version, source_number, needs_new_version,
+                           keyword_change, script_link_change) -> None:
+    username = current_api_user().username
+    event = "tm.api.case.version_created" if needs_new_version else "tm.api.case.updated"
+    detail = (f"{case.identifier} v{source_number} -> v{version.version}"
+              if needs_new_version else f"{case.identifier} v{version.version}")
+    record_audit(username, event, detail)
+    if keyword_change is not None:
+        added, removed, remaining = keyword_change
+        record_audit(username, "tm.api.case.keywords_updated",
+                     _api_keyword_audit_detail(
+                         case, version, added, removed, remaining))
+    if script_link_change is not None:
+        record_audit(username, "tm.api.case.script_links_updated",
+                     f"{case.identifier} v{version.version}: "
+                     f"{len(script_link_change)} links")
+
+
 @tm_api_bp.patch("/cases/<case_id>")
 @tm_api_required
 def api_case_update(case_id):
@@ -1428,16 +1503,8 @@ def api_case_update(case_id):
     project = project_or_404(case.project_id)
     require_project_write(project, SPEC_EDIT_PERMISSION)
     data = json_body()
-    _validate_case_payload(data, partial=True,
-                           existing_reason=case.not_automatable_reason)
-    if "status" in data:
-        desired_status = _enum(TMMainStatus, data["status"], "status")
-        if desired_status != case.status:
-            raise APIError(409, "conflict",
-                           "workflow status changes use POST /cases/{case_id}/transition")
-    current = case.version_row()
-    if current is None:
-        raise APIError(409, "conflict", "test case has no current version")
+    _validate_api_case_update_payload(case, data)
+    current = _current_api_case_version(case)
     _apply_case_suite(project, case, data)
     steps = _steps_payload(data, current)
     content_changed = _api_case_content_changed(current, data, steps)
@@ -1445,27 +1512,18 @@ def api_case_update(case_id):
         _case_copy_policy_applies(case, current)
     note = _case_change_note(current, data, needs_new_version)
     source_number = current.version
-    if needs_new_version:
-        version = _create_api_case_version(case, current, data, note, steps)
-    elif content_changed:
-        version = _update_api_case_version(current, data, steps)
-    else:
-        version = current
+    version = _write_api_case_update_version(
+        case, current, data, steps, content_changed, needs_new_version, note)
     _apply_case_metadata(case, data, version)
     keyword_change = _api_keyword_change(project, version, data)
+    script_link_change, version, script_copied = \
+        _replace_api_case_script_links(project, case, version, data)
+    needs_new_version = needs_new_version or script_copied
     if needs_new_version:
         case.status = initial_status_for_copied_case_version(project)
     db.session.commit()
-    event = "tm.api.case.version_created" if needs_new_version else "tm.api.case.updated"
-    detail = (f"{case.identifier} v{source_number} -> v{version.version}"
-              if needs_new_version else f"{case.identifier} v{version.version}")
-    record_audit(current_api_user().username, event, detail)
-    if keyword_change is not None:
-        added, removed, remaining = keyword_change
-        record_audit(current_api_user().username,
-                     "tm.api.case.keywords_updated",
-                     _api_keyword_audit_detail(
-                         case, version, added, removed, remaining))
+    _audit_api_case_update(case, version, source_number, needs_new_version,
+                           keyword_change, script_link_change)
     return jsonify(case_json(case, detail=True))
 
 
@@ -3732,6 +3790,308 @@ def api_copy_run_cancel(run_id):
     return jsonify(copy_run_json(run, detail=True))
 
 
+# ---------- code repository connections and script links (Delta2 CTR) ----------
+
+
+def _require_connection_define():
+    if not can(current_api_user(), None, "connections.define"):
+        raise APIError(403, "permission",
+                       "the token owner does not have connection administration permission")
+
+
+def repository_connection_json(row, detail=False):
+    from .repo_svc import effective_connection_values
+    effective = effective_connection_values(row)
+    data = {
+        "id": row.id, "name": row.name,
+        "repository_type": row.repository_type,
+        "repository_url": row.repository_url,
+        "default_ref": row.default_ref,
+        "credential_ref": row.credential_ref,
+        "firn_binding_id": row.firn_binding_id,
+        "file_url_template": row.file_url_template,
+        "tls_verify": row.tls_verify,
+        "allow_private_network": row.allow_private_network,
+        "active": row.active,
+        "created_by": row.created_by, "created_at": iso(row.created_at),
+        "updated_at": iso(row.updated_at),
+    }
+    if detail:
+        data["effective"] = {
+            "repository_url": effective["repository_url"],
+            "default_ref": effective["default_ref"],
+            "credential_ref": effective["credential_ref"],
+            "firn_binding_name": effective["binding"].name if effective["binding"] else "",
+        }
+        data["project_count"] = TMRepositoryProjectBinding.query.filter_by(
+            connection_id=row.id).count()
+    return data
+
+
+def _api_connection_values(data, existing=None):
+    merged = {}
+    if existing is not None:
+        merged = {key: getattr(existing, key) for key in (
+            "name", "repository_type", "repository_url", "default_ref",
+            "credential_ref", "firn_binding_id", "file_url_template",
+            "tls_verify", "allow_private_network", "active")}
+    for key in ("name", "repository_type", "repository_url", "default_ref",
+                "credential_ref", "firn_binding_id", "file_url_template",
+                "tls_verify", "allow_private_network", "active"):
+        if key in data:
+            merged[key] = data[key]
+    try:
+        return validate_connection_payload(merged, existing=existing)
+    except RepositoryError as exc:
+        raise APIError(400, "validation", exc.message, exc.details)
+
+
+def repository_connection_or_404(connection_id):
+    row = db.session.get(TMRepositoryConnection, connection_id or "")
+    if row is None:
+        raise APIError(404, "not_found", "repository connection not found")
+    return row
+
+
+@tm_api_bp.get("/repository-connections")
+@tm_api_required
+def api_repository_connections_list():
+    """List administrator-defined code repository connections."""
+    _require_connection_define()
+    return jsonify(items=[repository_connection_json(row) for row in
+                          TMRepositoryConnection.query.order_by(
+                              TMRepositoryConnection.name).all()])
+
+
+@tm_api_bp.post("/repository-connections")
+@tm_api_required
+def api_repository_connection_create():
+    """Create a reusable code repository connection (CTR-01)."""
+    _require_connection_define()
+    values = _api_connection_values(json_body())
+    row = TMRepositoryConnection(created_by=current_api_user().username)
+    apply_connection_values(row, values)
+    db.session.add(row)
+    db.session.commit()
+    record_audit(current_api_user().username,
+                 "tm.api.repository.connection_created", row.name)
+    return jsonify(repository_connection_json(row, detail=True)), 201
+
+
+@tm_api_bp.get("/repository-connections/<connection_id>")
+@tm_api_required
+def api_repository_connection_get(connection_id):
+    """Read one code repository connection."""
+    _require_connection_define()
+    return jsonify(repository_connection_json(
+        repository_connection_or_404(connection_id), detail=True))
+
+
+@tm_api_bp.patch("/repository-connections/<connection_id>")
+@tm_api_required
+def api_repository_connection_update(connection_id):
+    """Update or deactivate one code repository connection."""
+    _require_connection_define()
+    row = repository_connection_or_404(connection_id)
+    values = _api_connection_values(json_body(), existing=row)
+    apply_connection_values(row, values)
+    db.session.commit()
+    record_audit(current_api_user().username,
+                 "tm.api.repository.connection_updated", row.name)
+    return jsonify(repository_connection_json(row, detail=True))
+
+
+@tm_api_bp.post("/repository-connections/<connection_id>/test")
+@tm_api_required
+def api_repository_connection_test(connection_id):
+    """Run the bounded repository connection test."""
+    _require_connection_define()
+    row = repository_connection_or_404(connection_id)
+    ok, message = test_connection(row)
+    record_audit(current_api_user().username,
+                 "tm.api.repository.connection_test",
+                 f"{row.name}: {'succeeded' if ok else 'failed'}")
+    return jsonify(ok=ok, message=message)
+
+
+def repository_binding_json(row):
+    connection = row.connection
+    return {"id": row.id, "project_id": row.project_id,
+            "connection_id": row.connection_id,
+            "connection_name": connection.name if connection else "",
+            "repository_type": connection.repository_type if connection else "",
+            "created_by": row.created_by, "created_at": iso(row.created_at)}
+
+
+@tm_api_bp.get("/projects/<project_id>/repository-connections")
+@tm_api_required
+def api_repository_bindings_list(project_id):
+    """List repository connections bound to a project."""
+    project = project_or_404(project_id)
+    rows = TMRepositoryProjectBinding.query.filter_by(project_id=project.id).all()
+    return jsonify(items=[repository_binding_json(row) for row in rows])
+
+
+@tm_api_bp.post("/projects/<project_id>/repository-connections")
+@tm_api_required
+def api_repository_binding_create(project_id):
+    """Bind a repository connection to a project (CTR-02)."""
+    project = project_or_404(project_id)
+    require_project_write(project, "connections.bind")
+    data = json_body()
+    connection = repository_connection_or_404(
+        _text(data, "connection_id", "", 64))
+    if not connection.active:
+        raise APIError(409, "conflict", "inactive repository connections cannot be bound")
+    row = TMRepositoryProjectBinding.query.filter_by(
+        project_id=project.id, connection_id=connection.id).first()
+    if row is None:
+        row = TMRepositoryProjectBinding(
+            project_id=project.id, connection_id=connection.id,
+            created_by=current_api_user().username)
+        db.session.add(row)
+        db.session.commit()
+        record_audit(current_api_user().username,
+                     "tm.api.repository.project_bound",
+                     f"{project.code}: {connection.name}")
+        return jsonify(repository_binding_json(row)), 201
+    return jsonify(repository_binding_json(row))
+
+
+@tm_api_bp.delete("/projects/<project_id>/repository-connections/<binding_id>")
+@tm_api_required
+def api_repository_binding_delete(project_id, binding_id):
+    """Unbind a repository connection while retaining versioned link history."""
+    project = project_or_404(project_id)
+    require_project_write(project, "connections.bind")
+    row = db.session.get(TMRepositoryProjectBinding, binding_id or "")
+    if row is None or row.project_id != project.id:
+        raise APIError(404, "not_found", "repository project binding not found")
+    name = row.connection.name if row.connection else row.connection_id
+    db.session.delete(row)
+    db.session.commit()
+    record_audit(current_api_user().username,
+                 "tm.api.repository.project_unbound", f"{project.code}: {name}")
+    return jsonify(deleted=True, id=binding_id)
+
+
+def _case_version_or_api_error(case, version_number):
+    version = case.version_row(version_number)
+    if version is None:
+        raise APIError(404, "not_found", TEST_CASE_VERSION_NOT_FOUND_MESSAGE)
+    return version
+
+
+def _script_link_or_api_error(version, link_id):
+    row = db.session.get(TMCaseScriptLink, link_id or "")
+    if row is None or row.version_id != version.id:
+        raise APIError(404, "not_found", "script link not found")
+    return row
+
+
+@tm_api_bp.get("/cases/<case_id>/versions/<int:version_number>/script-links")
+@tm_api_required
+def api_case_script_links_list(case_id, version_number):
+    """List per-version repository script links."""
+    case = case_or_404(case_id)
+    project_or_404(case.project_id)
+    version = _case_version_or_api_error(case, version_number)
+    return jsonify(items=[script_link_json(row) for row in version.script_links])
+
+
+@tm_api_bp.post("/cases/<case_id>/versions/<int:version_number>/script-links")
+@tm_api_required
+def api_case_script_link_create(case_id, version_number):
+    """Add one script link to an exact case version."""
+    case = case_or_404(case_id)
+    project = project_or_404(case.project_id)
+    require_project_write(project, SPEC_EDIT_PERMISSION)
+    version = _case_version_or_api_error(case, version_number)
+    data = json_body()
+    try:
+        row, target, copied = create_script_link_with_version(
+            project, case, version, data, current_api_user().username,
+            str(data.get("change_note") or ""))
+        db.session.commit()
+    except RepositoryError as exc:
+        db.session.rollback()
+        raise APIError(400, "validation", exc.message, exc.details)
+    record_audit(current_api_user().username,
+                 "tm.api.repository.script_link_created",
+                 f"{case.identifier} v{target.version}: {row.path}@{row.ref_value}")
+    payload = script_link_json(row)
+    payload["copied_to_version"] = target.version if copied else None
+    return jsonify(payload), 201
+
+
+@tm_api_bp.put("/cases/<case_id>/versions/<int:version_number>/script-links")
+@tm_api_required
+def api_case_script_links_replace(case_id, version_number):
+    """Replace the script-link set of one exact case version."""
+    case = case_or_404(case_id)
+    project = project_or_404(case.project_id)
+    require_project_write(project, SPEC_EDIT_PERMISSION)
+    version = _case_version_or_api_error(case, version_number)
+    data = json_body()
+    if "script_links" not in data:
+        raise APIError(400, "validation", "script_links is required")
+    try:
+        rows, target, copied = replace_script_links_with_version(
+            project, case, version, data.get("script_links"),
+            current_api_user().username, str(data.get("change_note") or ""))
+        db.session.commit()
+    except RepositoryError as exc:
+        db.session.rollback()
+        raise APIError(400, "validation", exc.message, exc.details)
+    record_audit(current_api_user().username,
+                 "tm.api.case.script_links_updated",
+                 f"{case.identifier} v{target.version}: {len(rows)} links")
+    return jsonify(items=[script_link_json(row) for row in rows],
+                   copied_to_version=target.version if copied else None)
+
+
+@tm_api_bp.delete("/cases/<case_id>/versions/<int:version_number>/script-links/<link_id>")
+@tm_api_required
+def api_case_script_link_delete(case_id, version_number, link_id):
+    """Delete one script link from an exact case version."""
+    case = case_or_404(case_id)
+    project = project_or_404(case.project_id)
+    require_project_write(project, SPEC_EDIT_PERMISSION)
+    version = _case_version_or_api_error(case, version_number)
+    row = _script_link_or_api_error(version, link_id)
+    detail = f"{case.identifier} v{version.version}: {row.path}@{row.ref_value}"
+    data = request.get_json(silent=True) or {}
+    try:
+        target, copied = delete_script_link_with_version(
+            project, case, version, row, current_api_user().username,
+            str(data.get("change_note") or ""))
+        db.session.commit()
+    except RepositoryError as exc:
+        db.session.rollback()
+        raise APIError(400, "validation", exc.message, exc.details)
+    record_audit(current_api_user().username,
+                 "tm.api.repository.script_link_deleted", detail)
+    return jsonify(deleted=True, id=link_id,
+                   copied_to_version=target.version if copied else None)
+
+
+@tm_api_bp.post("/cases/<case_id>/versions/<int:version_number>/script-links/<link_id>/check")
+@tm_api_required
+def api_case_script_link_check(case_id, version_number, link_id):
+    """Run the optional bounded path-existence check."""
+    case = case_or_404(case_id)
+    project = project_or_404(case.project_id)
+    require_project_write(project, SPEC_EDIT_PERMISSION)
+    version = _case_version_or_api_error(case, version_number)
+    row = _script_link_or_api_error(version, link_id)
+    state, _ = check_script_link(row)
+    db.session.commit()
+    record_audit(current_api_user().username,
+                 "tm.api.repository.script_link_checked",
+                 f"{case.identifier} v{version.version}: {row.path} -> {state}")
+    return jsonify(script_link_json(row))
+
+
 # ---------- generated OpenAPI description (API-04) ----------
 
 
@@ -3775,7 +4135,9 @@ def openapi_document():
                 "build_id, status and optional platform, inventory item, origin, "
                 "timestamp, duration, notes and step results. Execution responses "
                 "include the immutable ingestion time (recorded_at) and strictly "
-                "increasing sequence; result ordering is recorded time then "
+                "increasing sequence; repository endpoints manage administrator "
+                "connections, project bindings, per-version script links and bounded "
+                "existence checks with the same fixed permissions. Result ordering is recorded time then "
                 "sequence, while executed_at remains the source timestamp."
             ),
         },
@@ -3811,6 +4173,19 @@ def openapi_document():
                             "duplicate_of"]},
                         "related_case_id": {"type": "string"},
                         "related_case_identifier": {"type": "string"},
+                    },
+                },
+                "ScriptLinkInput": {
+                    "type": "object",
+                    "required": ["connection_id", "path", "ref_type"],
+                    "properties": {
+                        "connection_id": {"type": "string"},
+                        "path": {"type": "string", "maxLength": 512},
+                        "ref_type": {"type": "string", "enum": [
+                            "branch", "tag", "commit"]},
+                        "ref_value": {"type": "string"},
+                        "automation_link_id": {"type": "string"},
+                        "change_note": {"type": "string", "maxLength": 512},
                     },
                 },
                 "TextTemplate": {
@@ -3944,6 +4319,34 @@ def _openapi_write_schemas():
                 "keyword_ids": string_array,
                 "keywords": string_array,
             }},
+        ("POST", "/repository-connections"): {
+            "type": "object", "required": ["name", "repository_type"],
+            "properties": {
+                "name": {"type": "string", "maxLength": 128},
+                "repository_type": {"type": "string", "enum": [
+                    "github", "gitlab", "bitbucket", "generic_git"]},
+                "repository_url": {"type": "string", "format": "uri"},
+                "default_ref": {"type": "string"},
+                "credential_ref": {"type": "string"},
+                "firn_binding_id": {"type": "string"},
+                "file_url_template": {"type": "string"},
+                "tls_verify": {"type": "boolean", "default": True},
+                "allow_private_network": {"type": "boolean", "default": False},
+                "active": {"type": "boolean", "default": True},
+            }},
+        ("PATCH", "/repository-connections/{connection_id}"): {
+            "type": "object"},
+        ("POST", "/projects/{project_id}/repository-connections"): {
+            "type": "object", "required": ["connection_id"],
+            "properties": {"connection_id": {"type": "string"}}},
+        ("POST", SCRIPT_LINKS_OPENAPI_PATH): {
+            "$ref": "#/components/schemas/ScriptLinkInput"},
+        ("PUT", SCRIPT_LINKS_OPENAPI_PATH): {
+            "type": "object", "required": ["script_links"],
+            "properties": {"script_links": {
+                "type": "array",
+                "items": {"$ref": "#/components/schemas/ScriptLinkInput"}},
+                "change_note": {"type": "string", "maxLength": 512}}},
         ("POST", TEMPLATES_PATH): {
             "type": "object",
             "required": ["name", "target_field", "content", "scope"],
@@ -4118,8 +4521,12 @@ def _apply_openapi_parameter_shape(operation, method, path, path_params):
              "schema": {"type": "boolean"}},
         ])
     paginated = _openapi_paginated_path(path) or path == TEMPLATES_PATH
-    if (method == "GET" and paginated
-            and path != "/cases/{case_id}/relations"):
+    non_paginated = {
+        "/cases/{case_id}/relations",
+        "/projects/{project_id}/repository-connections",
+        SCRIPT_LINKS_OPENAPI_PATH,
+    }
+    if method == "GET" and paginated and path not in non_paginated:
         _extend_query_parameters(operation, _pagination_parameters())
 
 

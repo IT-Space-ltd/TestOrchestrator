@@ -103,6 +103,8 @@ def copy_case_version(case, source, author, change_note, steps=None):
     db.session.flush()
     from .keyword_svc import copy_case_version_keywords
     copy_case_version_keywords(source, copied)
+    from .repo_svc import copy_script_links
+    copy_script_links(source, copied)
     if steps is None:
         rows = [{"action": step.action, "expected": step.expected,
                  "order": step.order} for step in source.steps]

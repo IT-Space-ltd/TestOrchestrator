@@ -94,6 +94,7 @@ _PAGE_LABELS = {
     "import_cases": "Import",
     "attachment_manager": "Attachments",
     "execution_issues": "Issue links",
+    "repository_project_bindings": "Repository connections",
 }
 
 
@@ -133,6 +134,7 @@ _TM_NAV_ENDPOINT_AREAS = (
         "project_settings", "project_edit", "cf_project", "project_links",
         "project_link_save", "object_link_create", "object_link_detach",
         "project_link_check", "link_health", "intake_log", "intake_publish",
+        "repository_project_bindings",
         "intake_run_detail", "intake_run_retry", "intake_unmapped_remediate",
         "copy_runs", "copy_report", "copy_run_cancel", "copy_report_csv",
         "copy_pull",

@@ -688,8 +688,11 @@ def case_detail(project_id, case_id):
             .order_by(TMIssueLink.created_at.desc(), TMIssueLink.id.desc())
             .all()
             if issue_link_visible(current_user, link)])
+    from .repo_routes import script_link_context
+    repository_ctx = script_link_context(project, case, version)
     return render_template("tm/case_detail.html", project=project,
                            case=case, version=version,
+                           **repository_ctx,
                            link_panel=object_panel_tm(
                                current_user, project, "case", case.id),
                            case_attachments=attachment_rows(

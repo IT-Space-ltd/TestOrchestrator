@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Repository connections · {{ project.code }}{% endblock %}
+{% block content %}
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<div class="page-head"><h1>Repository connections <span class="muted mono">{{ project.code }}</span></h1></div>
+<p class="muted">Binding makes an administrator-defined repository connection available for script links in this project. Unbinding does not rewrite or delete script links already stored on immutable case versions.</p>
+<section class="card">
+  <h2>Bound connections</h2>
+  {% if bindings %}<table class="data-table"><thead><tr><th>Name</th><th>Type</th><th>Repository</th><th>Bound</th><th></th></tr></thead><tbody>
+  {% for binding in bindings %}<tr>
+    <td><strong>{{ binding.connection.name }}</strong></td><td>{{ binding.connection.type_label }}</td><td class="mono">{{ binding.connection.repository_url or 'reused from Arktos Firn' }}</td><td>{{ binding.created_at|localtime_short }} by {{ binding.created_by }}</td>
+    <td><form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="unbind"><input type="hidden" name="binding_id" value="{{ binding.id }}"><input type="hidden" name="connection_id" value="{{ binding.connection_id }}"><button type="submit" class="button danger sm">Unbind</button></form></td>
+  </tr>{% endfor %}
+  </tbody></table>{% else %}<p class="muted">No repository connections are bound to this project.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Bind connection</h2>
+  {% if available %}
+  <form method="post" class="form-grid"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="bind">
+    <div class="field"><label for="connection_id">Repository connection</label><select id="connection_id" name="connection_id" required>{% for connection in available %}<option value="{{ connection.id }}">{{ connection.name }} — {{ connection.type_label }}</option>{% endfor %}</select></div>
+    <div class="form-actions"><button type="submit" class="button primary">Bind to project</button></div>
+  </form>
+  {% else %}<p class="muted">No additional active connections are available. Administrators configure connections under Arktos Drumlin administration.</p>{% endif %}
+</section>
+{% endblock %}

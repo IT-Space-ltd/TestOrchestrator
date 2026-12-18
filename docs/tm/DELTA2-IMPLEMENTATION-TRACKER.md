@@ -18,7 +18,7 @@ acceptance, rename and static-analysis rows.
 | MON-01..06 | In-app watching of changes | T35 | done |
 | TPL-01..06 | Text templates | T36 | done |
 | ITG-01..07 | Native issue tracker adapters (Jira, GitHub, GitLab, Redmine, Mantis, Bugzilla, YouTrack) | T37 | done |
-| CTR-01..06 | Code repository links | T38 | pending |
+| CTR-01..06 | Code repository links | T38 | done |
 | ERS-01..06 | External requirement sources | T39 | pending |
 | BSL-01..07 | Baselines | T40 | pending |
 | XCH-01..09 | XML exchange | T41 | pending |

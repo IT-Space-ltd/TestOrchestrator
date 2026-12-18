@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Code repositories · Arktos Drumlin{% endblock %}
+{% block content %}
+<h1>Code repository connections</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<p class="muted">Administrators define reusable GitHub, GitLab, Bitbucket and generic Git web repository connections here. Credential fields contain only the name of a credential stored under System → Credentials. An Arktos Firn repository binding can be selected as a reuse source for its repository URL, branch and credential reference; local values override the reused values.</p>
+<section class="card">
+  <h2>Configured connections</h2>
+  {% if connections %}
+  <table class="data-table"><thead><tr><th>Name</th><th>Type</th><th>Repository</th><th>Default ref</th><th>Credential reference</th><th>Arktos Firn reuse</th><th>Projects</th><th>State</th><th></th></tr></thead><tbody>
+  {% for connection in connections %}
+    <tr>
+      <td><strong>{{ connection.name }}</strong></td><td>{{ connection.type_label }}</td>
+      <td class="mono">{{ connection.repository_url or 'reused from Arktos Firn' }}</td>
+      <td class="mono">{{ connection.default_ref or 'reused/default' }}</td>
+      <td>{% if connection.credential_ref %}<code>{{ connection.credential_ref }}</code>{% else %}<span class="muted">reused/none</span>{% endif %}</td>
+      <td class="mono">{{ connection.firn_binding_id[:8] if connection.firn_binding_id else '—' }}</td>
+      <td>{{ assignment_counts.get(connection.id, 0) }}</td>
+      <td><span class="badge{% if connection.active %} success{% endif %}">{{ 'active' if connection.active else 'inactive' }}</span></td>
+      <td>
+        <form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="test"><input type="hidden" name="connection_id" value="{{ connection.id }}"><button type="submit" class="button secondary sm">Test</button></form>
+        <form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="connection_id" value="{{ connection.id }}"><button type="submit" class="button secondary sm">{{ 'Deactivate' if connection.active else 'Activate' }}</button></form>
+      </td>
+    </tr>
+    <tr><td colspan="9"><details><summary class="button secondary sm">Edit {{ connection.name }}</summary>
+      <form method="post" class="form-grid">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="update"><input type="hidden" name="connection_id" value="{{ connection.id }}">
+        <div class="field"><label>Name *</label><input type="text" name="name" required maxlength="128" value="{{ connection.name }}"></div>
+        <div class="field"><label>Type</label><select name="repository_type">{% for value, label in repository_types %}<option value="{{ value }}"{% if connection.repository_type == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+        <div class="field"><label>Repository web URL</label><input type="url" name="repository_url" maxlength="1024" value="{{ connection.repository_url }}" placeholder="https://github.com/example/project"></div>
+        <div class="field"><label>Default branch/tag</label><input type="text" name="default_ref" maxlength="255" value="{{ connection.default_ref }}" placeholder="main"></div>
+        <div class="field"><label>Credential reference</label><select name="credential_ref"><option value="">reused/none</option>{% for name in secret_names %}<option value="{{ name }}"{% if connection.credential_ref == name %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+        <div class="field"><label>Reuse Arktos Firn binding</label><select name="firn_binding_id"><option value="">none</option>{% for binding in firn_bindings %}<option value="{{ binding.id }}"{% if connection.firn_binding_id == binding.id %} selected{% endif %}>{{ binding.name }} — {{ binding.url }}</option>{% endfor %}</select></div>
+        <div class="field"><label>File URL template</label><input type="text" name="file_url_template" maxlength="1024" value="{{ connection.file_url_template }}" placeholder="{repository_url}/blob/{ref}/{path}"></div>
+        <div class="field"><label><input type="checkbox" name="tls_verify" value="1"{% if connection.tls_verify %} checked{% endif %}> Verify TLS certificates</label></div>
+        <div class="field"><label><input type="checkbox" name="allow_private_network" value="1"{% if connection.allow_private_network %} checked{% endif %}> Explicitly allow this private, loopback or link-local host</label></div>
+        <div class="field"><label><input type="checkbox" name="active" value="1"{% if connection.active %} checked{% endif %}> Active</label></div>
+        <div class="form-actions"><button type="submit" class="button primary">Save connection</button></div>
+      </form>
+    </details></td></tr>
+  {% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted">No repository connections configured.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Create connection</h2>
+  <details{% if not connections %} open{% endif %}><summary class="button primary sm">New repository connection</summary>
+    <form method="post" class="form-grid">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="create">
+      <div class="field"><label for="repo-name">Name *</label><input id="repo-name" type="text" name="name" required maxlength="128"></div>
+      <div class="field"><label for="repo-type">Type</label><select id="repo-type" name="repository_type">{% for value, label in repository_types %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="repo-url">Repository web URL</label><input id="repo-url" type="url" name="repository_url" maxlength="1024" placeholder="https://github.com/example/project"><small class="muted">Required unless the selected Arktos Firn binding already uses an HTTP(S) repository web URL.</small></div>
+      <div class="field"><label for="repo-ref">Default branch/tag</label><input id="repo-ref" type="text" name="default_ref" maxlength="255" placeholder="main"></div>
+      <div class="field"><label for="repo-cred">Credential reference</label><select id="repo-cred" name="credential_ref"><option value="">reused/none</option>{% for name in secret_names %}<option value="{{ name }}">{{ name }}</option>{% endfor %}</select><small class="muted">Name only. Secret values never enter this form.</small></div>
+      <div class="field"><label for="repo-firn">Reuse Arktos Firn binding</label><select id="repo-firn" name="firn_binding_id"><option value="">none</option>{% for binding in firn_bindings %}<option value="{{ binding.id }}">{{ binding.name }} — {{ binding.url }}</option>{% endfor %}</select><small class="muted">The binding supplies missing URL, default ref and credential reference values.</small></div>
+      <div class="field"><label for="repo-template">File URL template</label><input id="repo-template" type="text" name="file_url_template" maxlength="1024" placeholder="{repository_url}/blob/{ref}/{path}"><small class="muted">Optional generic-host override. Available placeholders: repository_url, ref, path, ref_type.</small></div>
+      <div class="field"><label><input type="checkbox" name="tls_verify" value="1" checked> Verify TLS certificates</label><small class="muted">Enabled by default.</small></div>
+      <div class="field"><label><input type="checkbox" name="allow_private_network" value="1"> Explicitly allow this private, loopback or link-local host</label></div>
+      <input type="hidden" name="active" value="1">
+      <div class="form-actions"><button type="submit" class="button primary">Create connection</button></div>
+    </form>
+  </details>
+</section>
+{% endblock %}

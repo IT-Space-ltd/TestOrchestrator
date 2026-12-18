@@ -55,6 +55,59 @@
 {{ att.attachment_panel(project, 'case', case.id, case_attachments, editable,
                         'Case attachments', request.path) }}
 {{ object_links.object_link_panel(project, link_panel, 'Automation') }}
+<section class="card" id="script-links">
+  <h2>Script links{% if version %} <span class="muted">for v{{ version.version }}</span>{% endif %}</h2>
+  {% if script_link_rows %}
+  <table class="data-table">
+    <thead><tr><th>Repository</th><th>Path</th><th>Reference</th><th>Existence check</th>{% if editable %}<th>Actions</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for row in script_link_rows %}
+      <tr>
+        <td>{{ row.link.connection.name if row.link.connection else 'missing repository' }}</td>
+        <td>{% if row.url %}<a class="mono" href="{{ row.url }}" target="_blank" rel="noopener noreferrer">{{ row.link.path }}</a>{% else %}<span class="mono">{{ row.link.path }}</span>{% endif %}
+          {% if row.link.discovered_item_id %}<br><small class="muted">Arktos Firn discovered item reference</small>{% endif %}</td>
+        <td><span class="badge">{{ row.link.ref_type }}</span> <span class="mono">{{ row.link.ref_value }}</span></td>
+        <td><span class="badge{% if row.link.last_check_state == 'present' %} success{% elif row.link.last_check_state in ['missing', 'error'] %} warning{% endif %}">{{ row.link.last_check_state or 'unknown' }}</span>
+          {% if row.link.last_check_message %}<br><small class="muted">{{ row.link.last_check_message }}</small>{% endif %}
+          {% if row.link.last_checked_at %}<br><small class="muted">{{ row.link.last_checked_at|localtime_short }}</small>{% endif %}</td>
+        {% if editable %}<td>
+          <form method="post" action="{{ url_for('tm.case_script_link_check', project_id=project.id, case_id=case.id, version_number=version.version, link_id=row.link.id) }}" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="button secondary sm">Check</button>
+          </form>
+          <form method="post" action="{{ url_for('tm.case_script_link_delete', project_id=project.id, case_id=case.id, version_number=version.version, link_id=row.link.id) }}" class="inline" data-confirm="Remove this script link from version {{ version.version }}?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="text" name="change_note" maxlength="512" placeholder="change note if locked" aria-label="Change note for script link removal"><button type="submit" class="button danger sm">Remove</button>
+          </form>
+        </td>{% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No repository script links on this version. New versions inherit these links.</p>{% endif %}
+  {% if editable and version %}
+    {% if repository_connections %}
+    <details><summary class="button secondary sm">Add script link</summary>
+      <form method="post" action="{{ url_for('tm.case_script_link_create', project_id=project.id, case_id=case.id, version_number=version.version) }}" class="form-grid">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="field"><label for="script-connection">Repository connection *</label>
+          <select id="script-connection" name="connection_id"><option value="">Choose or infer from Arktos Firn item…</option>
+            {% for connection in repository_connections %}<option value="{{ connection.id }}">{{ connection.name }} — {{ connection.type_label }}</option>{% endfor %}
+          </select></div>
+        <div class="field"><label for="script-path">Repository-relative path *</label><input id="script-path" type="text" name="path" maxlength="512" placeholder="tests/login/test_login.py"></div>
+        <div class="field"><label for="script-ref-type">Reference type</label><select id="script-ref-type" name="ref_type"><option value="branch">Branch</option><option value="tag">Tag</option><option value="commit">Commit</option></select></div>
+        <div class="field"><label for="script-ref">Branch, tag or commit</label><input id="script-ref" type="text" name="ref_value" maxlength="255" placeholder="connection default"></div>
+        {% if automation_script_choices and version.execution_type.value in ['automated', 'both'] %}
+        <div class="field"><label for="script-automation">Use linked Arktos Firn item</label>
+          <select id="script-automation" name="automation_link_id"><option value="">manual repository/path entry</option>
+            {% for choice in automation_script_choices %}<option value="{{ choice.link.id }}">{{ choice.item.name or choice.item.path }} — {{ choice.item.path }}</option>{% endfor %}
+          </select><small class="muted">Selecting an item uses the existing automation link layer and fills the path when left blank.</small></div>
+        {% endif %}
+        <div class="field"><label for="script-change-note">Change note</label><input id="script-change-note" type="text" name="change_note" maxlength="512" placeholder="required when this version is locked or approved"><small class="muted">If versioning rules lock this version, the link is added to a copied next version instead of rewriting it.</small></div>
+        <div class="form-actions"><button type="submit" class="button primary">Add script link</button></div>
+      </form>
+    </details>
+    {% else %}<p class="muted">Bind a repository connection in project settings before adding script links.</p>{% endif %}
+  {% endif %}
+</section>
 {% if project.opt_issue_tracker %}
 <section class="card">
   <h2>Linked issues</h2>

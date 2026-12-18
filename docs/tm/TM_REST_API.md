@@ -102,7 +102,9 @@ The API exposes versioned JSON representations of the core TM objects:
 - copy operations and copy-run history/cancellation;
 - scoped reusable text templates and placeholder resolution;
 - in-app object watching, watched-change feed state, automatic-watching
-  preference and administrator watching retention settings.
+  preference and administrator watching retention settings;
+- administrator-defined code repository connections, project bindings and
+  per-version test-case script links with an optional existence check.
 
 Hard deletes enforce the same product invariants as the browser UI. For
 example, projects must be archived and confirmed by code, executed or
@@ -253,6 +255,44 @@ retention through `GET`/`PUT /watching/settings` (`retention_days`, 1-3650,
 default 90); expired rows are removed by the existing worker scheduler.
 Watch, unwatch, read-state, preference and settings mutations are audited.
 Read-only tokens may list watches and feed entries but cannot mutate them.
+
+## Code repository links
+
+`GET /repository-connections` lists the administrator-defined reusable
+repository connections (GitHub, GitLab, Bitbucket or generic Git web URLs);
+`POST` creates one and `GET`/`PATCH /repository-connections/{id}` read or
+update it. Connection administration requires the fixed administrator-only
+connection permission regardless of token writability. Connections may
+reuse an existing Arktos Firn repository binding through `firn_binding_id`;
+credentials are referenced through the credential store by name and are
+never returned in API JSON. `POST /repository-connections/{id}/test` runs
+the bounded connectivity test with the ITG-06 credential, TLS-verification,
+timeout and private-target-refusal rules.
+
+`GET /projects/{project_id}/repository-connections` lists the connections
+bound to a project; `POST` binds a connection (`connection_id`) and
+`DELETE /projects/{project_id}/repository-connections/{binding_id}`
+unbinds it. Binding and unbinding require the Test Manager/administrator
+binding permission and never delete already-created versioned script links;
+inactive connections cannot be newly bound.
+
+Script links belong to exact case versions. Case-version JSON carries a
+`script_links` array with connection, path, ref type (`branch`, `tag` or
+`commit`), ref value, computed repository file `url`, optional Firn
+object-link provenance and the cached existence-check state.
+`GET /cases/{case_id}/versions/{version_number}/script-links` lists one
+version's links, `POST` on the same URL adds one link, `PUT` atomically
+replaces the whole set from a `script_links` array, and `DELETE` on
+`.../script-links/{link_id}` removes one link. Writes validate the bound
+connection, normalized safe relative paths and ref syntax and reject exact
+duplicates. Like other locked content, writing through any of these
+endpoints on an executed or otherwise locked version copies the case to the
+next version instead of mutating history: the write then requires a
+`change_note` and the response carries `copied_to_version`. Case
+create/update payloads also accept a `script_links` array in the same
+representation. `POST .../script-links/{link_id}/check` runs the optional
+bounded existence check, caches its state and returns the updated link.
+Read-only tokens may list and read script links and run no mutations.
 
 ## Stable external result-intake contract
 

@@ -19,6 +19,9 @@ from .models import (TMExecutionType, TMImportance, TMKeyword, TMStep, TMSuite,
                      TMTestCase, TMTestCaseRelation, TMTestCaseVersion)
 from .relation_svc import (RelationError, create_relation,
                            find_duplicate_relation, relation_type_value)
+from .repo_svc import (RepositoryError, copy_script_links,
+                       parse_script_links_cell, payloads_with_connection_ids,
+                       replace_script_links, script_links_export_cell)
 from .permissions import can
 from .routes import _get_project_or_404
 from .spec_routes import _editable  # noqa: F401
@@ -27,14 +30,16 @@ from .versioning import allocate_next_case_version
 COLUMNS = ["identifier", "suite", "title", "summary", "preconditions",
            "postconditions",
            "steps", "importance", "execution_type", "owner",
-           "estimated_minutes", "keywords", "relations"]
+           "estimated_minutes", "keywords", "relations", "script_links"]
 TEMPLATE_NOTE = ("steps: one per line as 'action | expected'. "
                  "importance: low/medium/high. execution_type: "
                  "manual/automated/both. keywords: comma-separated names "
                  "for the exported/imported case version; escape a literal "
                  "comma or backslash in a name with a backslash. relations: "
                  "semicolon-separated type:identifier entries using forward "
-                 "types such as depends_on:PROJ-TC-0002.")
+                 "types such as depends_on:PROJ-TC-0002. script_links: JSON array of "
+                 "{\"connection\",\"path\",\"ref_type\",\"ref_value\"} objects for the "
+                 "exported/imported case version.")
 TM_IMPORT_CASES_ENDPOINT = "tm.import_cases"
 
 
@@ -88,7 +93,8 @@ def _case_export_row(case):
             case.estimated_minutes or "",
             ", ".join(_escape_keyword_name(name)
                       for name in keyword_names_of_version(version))
-            if version else "", _case_relations_export(case)]
+            if version else "", _case_relations_export(case),
+            script_links_export_cell(version)]
 
 
 @tm_bp.route("/projects/<project_id>/spec/export")
@@ -152,6 +158,8 @@ def _parse_case_row(raw):
                       (raw.get("relations") or "").split(";")
                       if part.strip()],
         "relations_present": "relations" in raw,
+        "script_links": parse_script_links_cell(raw.get("script_links")),
+        "script_links_present": "script_links" in raw,
     }
 
 
@@ -164,7 +172,11 @@ def parse_cases_csv(text):
             return [], ["CSV must carry a header row with at least the "
                         "title column."]
         for line_number, raw in enumerate(reader, start=2):
-            row = _parse_case_row(raw)
+            try:
+                row = _parse_case_row(raw)
+            except RepositoryError as exc:
+                errors.append(f"line {line_number}: {exc.message} — skipped")
+                continue
             if not row["title"]:
                 errors.append(f"line {line_number}: missing title — skipped")
                 continue
@@ -252,6 +264,11 @@ def _apply_import_update(project, item, row, user):
     db.session.add(version)
     db.session.flush()
     copy_case_version_keywords(source_version, version)
+    copy_script_links(source_version, version)
+    if row.get("script_links_present"):
+        replace_script_links(
+            project, case, version,
+            payloads_with_connection_ids(project, row.get("script_links", [])), user)
     _apply_import_keywords(project, version, row)
     _add_import_steps(version.id, row["steps"])
 
@@ -288,6 +305,10 @@ def _create_import_case(project, row, user):
     db.session.add(version)
     db.session.flush()
     _apply_import_keywords(project, version, row)
+    if row.get("script_links_present"):
+        replace_script_links(
+            project, case, version,
+            payloads_with_connection_ids(project, row.get("script_links", [])), user)
     _add_import_steps(version.id, row["steps"])
     return case
 

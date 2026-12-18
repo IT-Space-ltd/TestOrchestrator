@@ -1446,6 +1446,7 @@ def _dependency_matches_step(dep, step_source_id):
 def _process_dependencies(deps, target_project, object_type, object_id, user,
                           run, written_files, keyword_map,
                           attachment_map_out, step_source_id=""):
+    processed_object_ids = {}
     for dep in deps:
         if not _dependency_matches_step(dep, step_source_id):
             continue
@@ -1453,10 +1454,14 @@ def _process_dependencies(deps, target_project, object_type, object_id, user,
             _process_one_dependency(
                 dep, target_project, object_type, object_id, user,
                 written_files, keyword_map, attachment_map_out)
+        if new_object_id:
+            processed_object_ids[(dep["type"], dep.get("source_id", ""))] = \
+                new_object_id
         _append_copy_item(
             run, dep["type"], dep.get("source_identifier", ""),
             dep.get("source_id", ""), new_identifier, new_object_id,
             outcome, note)
+    return processed_object_ids
 
 
 def _resolve_parent_suite_id(parent_key, created_suite_keys):
@@ -1480,6 +1485,7 @@ def _copy_versions(source_case, new_case, user, options, run, target_project,
                    title_override="", pinned_version_number=None):
     versions = _copied_versions(source_case, options.version_mode,
                                 pinned_version_number)
+    version_pairs = []
     full = options.version_mode == "full"
     for source_version in versions:
         number = source_version.version if full else 1
@@ -1502,6 +1508,7 @@ def _copy_versions(source_case, new_case, user, options, run, target_project,
             author=author, change_note=change_note)
         db.session.add(new_version)
         db.session.flush()
+        version_pairs.append((source_version, new_version))
         version_keyword_deps = _version_keyword_dependencies(
             new_case._copy_dependencies, source_version)
         _process_dependencies(
@@ -1524,6 +1531,7 @@ def _copy_versions(source_case, new_case, user, options, run, target_project,
                 new_step.action, step_attachment_map)
             new_step.expected = _remap_attachment_refs(
                 new_step.expected, step_attachment_map)
+    return version_pairs
 
 
 def _spec_execution_context(plan, run, written_files):
@@ -1634,7 +1642,7 @@ def _process_copied_case_dependencies(item, source, case, ctx):
         case_level_attachments, ctx["target_project"], "case", case.id,
         ctx["user"], ctx["run"], ctx["written_files"],
         ctx["keyword_map"], case_attachment_map)
-    _copy_versions(
+    version_pairs = _copy_versions(
         source, case, ctx["user"], ctx["options"], ctx["run"],
         ctx["target_project"], ctx["written_files"], ctx["keyword_map"],
         case_attachment_map, title_override=item["title"],
@@ -1644,10 +1652,28 @@ def _process_copied_case_dependencies(item, source, case, ctx):
         dep for dep in item["dependencies"]
         if dep["type"] not in {"attachment", "keyword"}]
     empty_map: dict[str, str] = {}
-    _process_dependencies(
+    processed = _process_dependencies(
         non_attachment_deps, ctx["target_project"], "case", case.id,
         ctx["user"], ctx["run"], ctx["written_files"],
         ctx["keyword_map"], empty_map)
+    # Script links are version content, but their Firn provenance can only
+    # point at the copied case's own object link after the case-level
+    # automation dependency has been processed. Copy them now with that
+    # explicit mapping; dropped automation links leave repository/path/ref
+    # content without a cross-project source-object reference.
+    automation_link_map = {}
+    for (dep_type, source_link_id), mapped_id in processed.items():
+        if dep_type != "automation_link":
+            continue
+        mapped_link = db.session.get(TMObjectLink, mapped_id)
+        automation_link_map[source_link_id] = (
+            mapped_id, mapped_link.to_object_id if mapped_link else "")
+    from .repo_svc import copy_script_links
+    for source_version, copied_version in version_pairs:
+        copy_script_links(
+            source_version, copied_version, preserve_automation=False,
+            project_id=ctx["target_project"].id,
+            automation_link_map=automation_link_map)
 
 
 def _execute_copied_case_item(item, source, ctx, case_map):

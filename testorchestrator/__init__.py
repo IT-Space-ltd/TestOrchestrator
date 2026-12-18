@@ -261,6 +261,7 @@ def _register_blueprints(app):
     from .tm import intake_routes as _tm_intake  # noqa: F401
     from .tm import storage_routes as _tm_storage  # noqa: F401
     from .tm import issue_routes as _tm_issues  # noqa: F401
+    from .tm import repo_routes as _tm_repositories  # noqa: F401
     from .tm import api_token_routes as _tm_api_tokens  # noqa: F401
     from .tm import api_routes as _tm_api_routes  # noqa: F401
     app.register_blueprint(tm_bp)

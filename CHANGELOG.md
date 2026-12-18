@@ -222,6 +222,18 @@
   templates can be copied with copy preview/report reuse semantics, and the
   scoped template surface is available through the REST API and OpenAPI
   document.
+- **Delta-2 code repository links:** administrators define reusable GitHub,
+  GitLab, Bitbucket and generic Git-web repository connections that can
+  reuse existing Arktos Firn repository bindings and their credential-store
+  references without ever exposing secret material; test managers bind
+  connections to projects. Test-case versions carry script links
+  (connection, path, branch/tag/commit) that are rendered as repository
+  file URLs on the case page, support an on-demand existence check using
+  the ITG-06 credential/TLS/private-target rules, and automated cases can
+  reference Firn-discovered items through the link layer. Script links are
+  copied to new versions — including locked-version copy-on-edit with
+  change notes — carried through CSV import/export, project copying with
+  automation-link reconnection, and the REST API and OpenAPI document.
 
 ### Changed
 - Users gain Test Management access and role fields; existing
