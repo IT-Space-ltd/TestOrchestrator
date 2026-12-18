@@ -68,3 +68,10 @@ acceptance, rename and static-analysis rows.
   documented proxy tie-breaks, and current-in-build selection still honours
   the existing manual/automated/worst precedence configuration before the
   recorded-time-plus-sequence ordering rule.
+- TM enum storage normalization is representation-only: migration
+  `d4f6a8b0c2e1` canonicalizes mixed legacy uppercase, lowercase and
+  display-format values to the lowercase enum values used by the schema,
+  browser, XML and REST contracts, and applies the same case normalization
+  to requirement priorities. It covers every enum-backed TM column, does not
+  delete rows, and deliberately leaves unrecognized values untouched rather
+  than reclassifying them.

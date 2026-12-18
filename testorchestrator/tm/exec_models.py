@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import event
 
 from ..extensions import db
-from .models import new_id  # noqa: F401  (re-exported for callers)
+from .models import new_id, tm_enum  # noqa: F401  (new_id re-exported for callers)
 
 
 def utcnow_naive():
@@ -73,8 +73,8 @@ class TMExecution(db.Model):
     case_version_id = db.Column(
         db.String(32), db.ForeignKey("tm_test_case_versions.id"),
         nullable=False)
-    status = db.Column(db.Enum(TMResultStatus), nullable=False)
-    origin = db.Column(db.Enum(TMResultOrigin), nullable=False,
+    status = db.Column(tm_enum(TMResultStatus), nullable=False)
+    origin = db.Column(tm_enum(TMResultOrigin), nullable=False,
                        default=TMResultOrigin.MANUAL)
     executor = db.Column(db.String(64), nullable=False)
     executed_at = db.Column(db.DateTime, nullable=False,
@@ -149,7 +149,7 @@ class TMExecutionStep(db.Model):
     execution_id = db.Column(db.String(32), db.ForeignKey("tm_executions.id"),
                              nullable=False, index=True)
     position = db.Column(db.Integer, nullable=False, default=0)
-    status = db.Column(db.Enum(TMResultStatus), nullable=True)
+    status = db.Column(tm_enum(TMResultStatus), nullable=True)
     actual = db.Column(db.Text, nullable=False, default="")
 
 

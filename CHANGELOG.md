@@ -314,6 +314,15 @@
   product name as its system actor/uploader rather than the pre-rename
   legacy label; historical records are not rewritten.
 
+### Fixed
+- **Migrated Arktos Drumlin requirement trees and coverage pages no longer
+  fail on legacy enum storage.** Existing databases normalize mixed
+  uppercase, lowercase and display-format enum values across projects,
+  specification cases and versions, plans, builds, requirements, relations
+  and execution results, plus requirement priorities, to the lowercase values
+  used by the schema, browser, XML and REST contracts. Unknown values remain
+  untouched for operator review.
+
 ## [2.8.2] — 2026-12-11
 
 ### Changed

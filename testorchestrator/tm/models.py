@@ -30,6 +30,23 @@ RELATED_TO_LABEL = "related to"
 DEPENDS_ON_LABEL = "depends on"
 
 
+def tm_enum_values(enum_cls):
+    """Persist the public lowercase values of TM string enums.
+
+    The migration schema, browser forms, XML exchange and REST API all use
+    the enum members' values (``functional``), not Python's member names
+    (``FUNCTIONAL``). SQLAlchemy needs this explicit values callable;
+    otherwise it silently stores and hydrates the incompatible uppercase
+    member names.
+    """
+    return [member.value for member in enum_cls]
+
+
+def tm_enum(enum_cls):
+    """SQLAlchemy enum type using TM's canonical value storage."""
+    return db.Enum(enum_cls, values_callable=tm_enum_values)
+
+
 def new_id() -> str:
     return uuid.uuid4().hex
 
@@ -77,9 +94,9 @@ class TMProject(db.Model):
     code = db.Column(db.String(16), nullable=False, index=True)
     name = db.Column(db.String(255), nullable=False)
     description = db.Column(db.Text, nullable=False, default="")
-    status = db.Column(db.Enum(TMProjectStatus), nullable=False,
+    status = db.Column(tm_enum(TMProjectStatus), nullable=False,
                        default=TMProjectStatus.ACTIVE)
-    visibility = db.Column(db.Enum(TMVisibility), nullable=False,
+    visibility = db.Column(tm_enum(TMVisibility), nullable=False,
                            default=TMVisibility.PRIVATE)
     owner = db.Column(db.String(64), nullable=False, default="")
     start_date = db.Column(db.Date, nullable=True)
@@ -269,11 +286,11 @@ class TMTestCase(db.Model):
     suite_id = db.Column(db.String(32), db.ForeignKey("tm_suites.id"),
                          nullable=True, index=True)
     identifier = db.Column(db.String(32), nullable=False, index=True)
-    execution_type = db.Column(db.Enum(TMExecutionType), nullable=False,
+    execution_type = db.Column(tm_enum(TMExecutionType), nullable=False,
                                default=TMExecutionType.MANUAL)
-    importance = db.Column(db.Enum(TMImportance), nullable=False,
+    importance = db.Column(tm_enum(TMImportance), nullable=False,
                            default=TMImportance.MEDIUM)
-    status = db.Column(db.Enum(TMMainStatus), nullable=False,
+    status = db.Column(tm_enum(TMMainStatus), nullable=False,
                        default=TMMainStatus.DRAFT)
     owner = db.Column(db.String(64), nullable=False, default="")
     estimated_minutes = db.Column(db.Integer, nullable=True)
@@ -370,9 +387,7 @@ class TMTestCaseRelation(db.Model):
         db.String(32), db.ForeignKey(TM_TEST_CASES_ID_FK),
         nullable=False, index=True)
     relation_type = db.Column(
-        db.Enum(TMCaseRelationType,
-                values_callable=lambda enum_cls: [
-                    member.value for member in enum_cls]),
+        tm_enum(TMCaseRelationType),
         nullable=False)
     created_by = db.Column(db.String(64), nullable=False, default="")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False,
@@ -406,9 +421,9 @@ class TMTestCaseVersion(db.Model):
     preconditions = db.Column(db.Text, nullable=False, default="")
     # SPEC-40 (delta): postconditions / cleanup, versioned like all content
     postconditions = db.Column(db.Text, nullable=False, default="")
-    execution_type = db.Column(db.Enum(TMExecutionType), nullable=False,
+    execution_type = db.Column(tm_enum(TMExecutionType), nullable=False,
                                default=TMExecutionType.MANUAL)
-    importance = db.Column(db.Enum(TMImportance), nullable=False,
+    importance = db.Column(tm_enum(TMImportance), nullable=False,
                            default=TMImportance.MEDIUM)
     author = db.Column(db.String(64), nullable=False, default="")
     change_note = db.Column(db.String(512), nullable=False, default="")
@@ -577,7 +592,7 @@ class TMPlan(db.Model):
     identifier = db.Column(db.String(32), nullable=False, unique=True)
     name = db.Column(db.String(255), nullable=False)
     description = db.Column(db.Text, nullable=False, default="")
-    status = db.Column(db.Enum(TMPlanStatus), nullable=False,
+    status = db.Column(tm_enum(TMPlanStatus), nullable=False,
                        default=TMPlanStatus.DRAFT)
     planned_start = db.Column(db.String(10), nullable=False, default="")
     planned_end = db.Column(db.String(10), nullable=False, default="")
@@ -671,7 +686,7 @@ class TMBuild(db.Model):
     name = db.Column(db.String(255), nullable=False)
     description = db.Column(db.Text, nullable=False, default="")
     release_date = db.Column(db.String(10), nullable=False, default="")
-    state = db.Column(db.Enum(TMBuildState), nullable=False,
+    state = db.Column(tm_enum(TMBuildState), nullable=False,
                       default=TMBuildState.OPEN)
     product_version = db.Column(db.String(128), nullable=False, default="")
     carry_forward = db.Column(db.Boolean, nullable=False, default=False)
@@ -736,10 +751,10 @@ class TMRequirementSpecification(db.Model):
                            nullable=False, index=True)
     title = db.Column(db.String(255), nullable=False)
     scope = db.Column(db.Text, nullable=False, default="")
-    type = db.Column(db.Enum(TMRequirementSpecificationType),
+    type = db.Column(tm_enum(TMRequirementSpecificationType),
                      nullable=False,
                      default=TMRequirementSpecificationType.FUNCTIONAL)
-    status = db.Column(db.Enum(TMRequirementSpecificationStatus),
+    status = db.Column(tm_enum(TMRequirementSpecificationStatus),
                        nullable=False,
                        default=TMRequirementSpecificationStatus.DRAFT)
     order = db.Column(db.Integer, nullable=False, default=0)
@@ -843,9 +858,9 @@ class TMRequirement(db.Model):
                          db.ForeignKey("tm_requirement_groups.id"),
                          nullable=True, index=True)
     identifier = db.Column(db.String(32), nullable=False, unique=True)
-    type = db.Column(db.Enum(TMRequirementType), nullable=False,
+    type = db.Column(tm_enum(TMRequirementType), nullable=False,
                      default=TMRequirementType.FUNCTIONAL)
-    status = db.Column(db.Enum(TMRequirementStatus), nullable=False,
+    status = db.Column(tm_enum(TMRequirementStatus), nullable=False,
                        default=TMRequirementStatus.DRAFT)
     priority = db.Column(db.String(16), nullable=False, default="medium")
     owner = db.Column(db.String(64), nullable=False, default="")
@@ -947,7 +962,7 @@ class TMRequirementRelation(db.Model):
     related_requirement_id = db.Column(
         db.String(32), db.ForeignKey(TM_REQUIREMENTS_ID_FK),
         nullable=False, index=True)
-    relation_type = db.Column(db.Enum(TMRequirementRelationType),
+    relation_type = db.Column(tm_enum(TMRequirementRelationType),
                               nullable=False)
     created_by = db.Column(db.String(64), nullable=False, default="")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False,

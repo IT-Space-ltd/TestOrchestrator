@@ -132,13 +132,17 @@ def _spec_from_form(project, key="specification_id"):
     return spec
 
 
-def _specs_for_form(project):
-    _spec, created = ensure_default_requirement_specification(project)
-    _commit_if_created(created)
+def _ordered_specifications(project):
     return TMRequirementSpecification.query.filter_by(
         project_id=project.id).order_by(
         TMRequirementSpecification.order,
         TMRequirementSpecification.title).all()
+
+
+def _specs_for_form(project):
+    _spec, created = ensure_default_requirement_specification(project)
+    _commit_if_created(created)
+    return _ordered_specifications(project)
 
 
 def _tree_for_specification(spec):
@@ -161,7 +165,7 @@ def _tree_for_specification(spec):
 
 def _tree(project):
     spec_rows = []
-    for spec in _specs_for_form(project):
+    for spec in _ordered_specifications(project):
         tree, ungrouped = _tree_for_specification(spec)
         # The flat depth list remains the interchange/document/copy shape;
         # the two-pane UI additionally needs real parent/child nesting for

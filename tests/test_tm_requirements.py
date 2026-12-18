@@ -3,6 +3,7 @@
 import re
 
 import pytest
+from sqlalchemy import text
 
 from testorchestrator import modules
 from testorchestrator.extensions import db
@@ -385,3 +386,222 @@ def test_not_testable_requirement_is_separate_and_excluded_from_coverage(
     stats = client.get(
         f"/tm/projects/{project}/requirements/specifications/{spec_id}")
     assert b"0% of testable requirements covered" in stats.data
+
+
+def test_tm_enum_columns_store_canonical_member_values(app):
+    """Audit guard: TM schema/API canonical enum storage is the lowercase
+    member value used by the migrations, forms, XML exchange and REST API —
+    not SQLAlchemy's default uppercase member name."""
+    with app.app_context():
+        mismatches = []
+        for table in db.Model.metadata.tables.values():
+            if not table.name.startswith("tm_"):
+                continue
+            for column in table.columns:
+                enum_cls = getattr(column.type, "enum_class", None)
+                if enum_cls is None:
+                    continue
+                expected = [member.value for member in enum_cls]
+                if list(column.type.enums) != expected:
+                    mismatches.append(
+                        f"{table.name}.{column.name}: "
+                        f"{list(column.type.enums)} != {expected}")
+        assert mismatches == []
+
+
+def test_legacy_lowercase_enum_rows_render_tree_and_coverage(
+        client, app, project):
+    """Regression for pre-D8/upgraded rows: lowercase legacy enum storage
+    must hydrate on both requirement-tree and coverage reads."""
+    from testorchestrator.tm.models import (
+        TMRequirementSpecification, TMRequirementSpecificationStatus,
+        TMRequirementSpecificationType, TMRequirementType,
+        TMRequirementVersion)
+
+    login(client, "admin")
+    with app.app_context():
+        spec = TMRequirementSpecification(
+            project_id=project, title="Legacy specification",
+            type=TMRequirementSpecificationType.FUNCTIONAL,
+            status=TMRequirementSpecificationStatus.VALID,
+            created_by="admin")
+        db.session.add(spec)
+        db.session.flush()
+        req = TMRequirement(
+            project_id=project, specification_id=spec.id,
+            identifier="REQ-REQ-0001", type=TMRequirementType.FUNCTIONAL,
+            status=TMRequirementStatus.VALID, priority="medium",
+            created_by="admin")
+        db.session.add(req)
+        db.session.flush()
+        db.session.add(TMRequirementVersion(
+            requirement_id=req.id, version=1, title="Legacy requirement",
+            description="seeded before the specification restructure",
+            author="admin"))
+        db.session.commit()
+        spec_id, req_id = spec.id, req.id
+        db.session.expunge_all()
+        db.session.execute(text(
+            "UPDATE tm_requirement_specifications "
+            "SET type='functional', status='valid' WHERE id=:spec_id"),
+            {"spec_id": spec_id})
+        db.session.execute(text(
+            "UPDATE tm_requirements "
+            "SET type='functional', status='valid', priority='High' "
+            "WHERE id=:req_id"), {"req_id": req_id})
+        db.session.commit()
+        db.session.expunge_all()
+        specification_count = db.session.execute(text(
+            "SELECT COUNT(*) FROM tm_requirement_specifications "
+            "WHERE project_id=:project_id"),
+            {"project_id": project}).scalar_one()
+
+    tree = client.get(f"/tm/projects/{project}/requirements")
+    assert tree.status_code == 200
+    assert b"Legacy requirement" in tree.data
+    coverage = client.get(f"/tm/projects/{project}/requirements/coverage")
+    assert coverage.status_code == 200
+    assert b"Legacy requirement" in coverage.data
+    with app.app_context():
+        # A read of a project that already has a specification must not
+        # create or rewrite specification rows as a side effect.
+        assert db.session.execute(text(
+            "SELECT COUNT(*) FROM tm_requirement_specifications "
+            "WHERE project_id=:project_id"),
+            {"project_id": project}).scalar_one() == specification_count
+
+
+def test_legacy_enum_normalization_migration_canonicalizes_storage(
+        client, app, project):
+    """Run the additive data migration against mixed legacy formats and
+    prove it covers every enum-backed TM column plus requirement priority."""
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from testorchestrator.tm.exec_models import (
+        TMExecution, TMExecutionStep, TMResultOrigin, TMResultStatus)
+    from testorchestrator.tm.models import (
+        TMBuild, TMPlan, TMRequirementRelation,
+        TMRequirementRelationType, TMRequirementSpecification,
+        TMRequirementSpecificationStatus, TMRequirementSpecificationType,
+        TMRequirementType, TMRequirementVersion, TMTestCaseVersion)
+
+    login(client, "admin")
+    with app.app_context():
+        spec = TMRequirementSpecification(
+            project_id=project, title="Migration specification",
+            type=TMRequirementSpecificationType.FUNCTIONAL,
+            status=TMRequirementSpecificationStatus.VALID,
+            created_by="admin")
+        db.session.add(spec)
+        db.session.flush()
+        reqs = []
+        for index in (1, 2):
+            req = TMRequirement(
+                project_id=project, specification_id=spec.id,
+                identifier=f"REQ-REQ-000{index}",
+                type=TMRequirementType.FUNCTIONAL,
+                status=TMRequirementStatus.VALID, priority="medium",
+                created_by="admin")
+            db.session.add(req)
+            reqs.append(req)
+        db.session.flush()
+        for req in reqs:
+            db.session.add(TMRequirementVersion(
+                requirement_id=req.id, version=1, title=req.identifier,
+                author="admin"))
+        db.session.flush()
+        db.session.add(TMRequirementRelation(
+            project_id=project, requirement_id=reqs[0].id,
+            related_requirement_id=reqs[1].id,
+            relation_type=TMRequirementRelationType.PARENT_CHILD,
+            created_by="admin"))
+
+        case = TMTestCase(
+            project_id=project, identifier="REQ-TC-0001")
+        db.session.add(case)
+        db.session.flush()
+        version = TMTestCaseVersion(case_id=case.id, version=1, title="case")
+        db.session.add(version)
+        plan = TMPlan(project_id=project, identifier="REQ-PLAN-0001",
+                      name="migration plan", created_by="admin")
+        db.session.add(plan)
+        db.session.flush()
+        build = TMBuild(plan_id=plan.id, name="b1", created_by="admin")
+        db.session.add(build)
+        db.session.flush()
+        execution = TMExecution(
+            plan_id=plan.id, case_id=case.id, build_id=build.id,
+            case_version_id=version.id, status=TMResultStatus.PASSED,
+            origin=TMResultOrigin.AUTOMATED, executor="admin")
+        db.session.add(execution)
+        db.session.flush()
+        db.session.add(TMExecutionStep(
+            execution_id=execution.id, status=TMResultStatus.PASSED))
+        db.session.commit()
+        db.session.expunge_all()
+
+        legacy_updates = (
+            "UPDATE tm_projects SET status=' On hold ', visibility='PRIVATE'",
+            "UPDATE tm_test_cases SET execution_type='Manual', "
+            "importance='MEDIUM', status='ready-for-review'",
+            "UPDATE tm_test_case_versions SET execution_type='BOTH', "
+            "importance='Low'",
+            "UPDATE tm_plans SET status='Active'",
+            "UPDATE tm_builds SET state='Open'",
+            "UPDATE tm_requirement_specifications "
+            "SET type='Non-functional', status='Implemented'",
+            "UPDATE tm_requirements SET type='nonfunctional', "
+            "status='Not testable', priority='High'",
+            "UPDATE tm_requirement_relations SET relation_type='parent/child'",
+            "UPDATE tm_executions SET status='Passed', origin='AUTOMATED'",
+            "UPDATE tm_execution_steps SET status='FAILED'",
+        )
+        for statement in legacy_updates:
+            db.session.execute(text(statement))
+        db.session.commit()
+        db.session.expunge_all()
+
+        import migrations.versions.d4f6a8b0c2e1_tm_enum_value_normalization \
+            as migration
+
+        metadata_columns = set()
+        for table in db.Model.metadata.tables.values():
+            if not table.name.startswith("tm_"):
+                continue
+            for column in table.columns:
+                if getattr(column.type, "enum_class", None) is not None:
+                    metadata_columns.add((table.name, column.name))
+        assert set(migration.ENUM_COLUMNS) == metadata_columns
+        assert ("tm_requirements", "priority") in migration.STRING_COLUMNS
+
+        connection = db.engine.connect()
+        try:
+            migration_context = MigrationContext.configure(connection)
+            with Operations.context(migration_context):
+                migration.upgrade()
+            connection.commit()
+        finally:
+            connection.close()
+
+        expectations = {
+            "SELECT status FROM tm_projects": "on_hold",
+            "SELECT visibility FROM tm_projects": "private",
+            "SELECT execution_type FROM tm_test_cases": "manual",
+            "SELECT importance FROM tm_test_cases": "medium",
+            "SELECT status FROM tm_test_cases": "ready_for_review",
+            "SELECT execution_type FROM tm_test_case_versions": "both",
+            "SELECT importance FROM tm_test_case_versions": "low",
+            "SELECT status FROM tm_plans": "active",
+            "SELECT state FROM tm_builds": "open",
+            "SELECT type FROM tm_requirement_specifications": "non_functional",
+            "SELECT status FROM tm_requirement_specifications": "implemented",
+            "SELECT type FROM tm_requirements LIMIT 1": "non_functional",
+            "SELECT status FROM tm_requirements LIMIT 1": "not_testable",
+            "SELECT priority FROM tm_requirements LIMIT 1": "high",
+            "SELECT relation_type FROM tm_requirement_relations": "parent_child",
+            "SELECT status FROM tm_executions": "passed",
+            "SELECT origin FROM tm_executions": "automated",
+            "SELECT status FROM tm_execution_steps": "failed",
+        }
+        for sql, expected in expectations.items():
+            assert db.session.execute(text(sql)).scalar_one() == expected
