@@ -4,23 +4,18 @@ from collections import Counter
 from datetime import datetime
 
 from ..extensions import db
-from .exec_models import (TMExecution, TMResultStatus, execution_order_clause,
-                          result_counts_for_build)
+from .exec_models import (NOT_RUN_STATUS, TMExecution, TMResultStatus,
+                          execution_order_clause, result_counts_for_build)
 from .milestones import latest_active_build
 from .models import (TMBuild, TMBuildState, TMMainStatus, TMPlanStatus,
                      TMReqCaseLink, TMRequirement, TMRequirementStatus,
                      TMTestCase, TMTestCaseVersion)
 
 
-def _build_metrics(plan, build):
-    """Latest-effective progress and pass-rate metrics for one build."""
-    if build is None:
-        return {"total": 0, "executed": 0, "passed": 0, "blocked": 0,
-                "failed": 0, "skipped": 0, "progress": 0,
-                "pass_rate": None}
-    result_counts = result_counts_for_build(plan, build.id)
+def metrics_from_result_counts(result_counts):
+    """Shared progress/pass-rate projection of canonical result counts."""
     total = result_counts["total"]
-    executed = total - result_counts["not run"]
+    executed = total - result_counts[NOT_RUN_STATUS]
     scored = sum(result_counts[status.value] for status in TMResultStatus
                  if status != TMResultStatus.SKIPPED)
     pass_rate = round(100 * result_counts[TMResultStatus.PASSED.value] / scored) \
@@ -31,7 +26,18 @@ def _build_metrics(plan, build):
             "blocked": result_counts[TMResultStatus.BLOCKED.value],
             "failed": result_counts[TMResultStatus.FAILED.value],
             "skipped": result_counts[TMResultStatus.SKIPPED.value],
+            "not_run": result_counts[NOT_RUN_STATUS],
             "progress": progress, "pass_rate": pass_rate}
+
+
+def _build_metrics(plan, build, entries=None):
+    """Latest-effective progress and pass-rate metrics for one build."""
+    if build is None:
+        return metrics_from_result_counts({
+            "total": 0, NOT_RUN_STATUS: 0, "passed": 0, "failed": 0,
+            "blocked": 0, "skipped": 0})
+    return metrics_from_result_counts(
+        result_counts_for_build(plan, build.id, entries=entries))
 
 
 def _build_sort_key(build):

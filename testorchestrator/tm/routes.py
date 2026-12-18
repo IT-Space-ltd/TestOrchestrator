@@ -336,32 +336,35 @@ def _validate_project_form(form) -> list[str]:
 @tm_bp.route("/home")
 @login_required
 def home():
-    """TM home (HOME-01 shell): projects the user belongs to with health
-    indicators. Assigned executions and recent items land with the
-    execution areas."""
-    memberships = TMProjectMember.query.filter_by(
-        user_id=current_user.id).all()
-    projects = []
-    for m in memberships:
-        p = db.session.get(TMProject, m.project_id)
-        if p is not None and p.status != TMProjectStatus.ARCHIVED:
-            projects.append(p)
-    if current_user.is_admin:
-        projects = TMProject.query.filter(
-            TMProject.status != TMProjectStatus.ARCHIVED
-        ).order_by(TMProject.name).all()
+    """TM module home dashboard (HOME-01/REP-41) over visible projects."""
     from .api_token_routes import api_enabled, can_use_tm_api
-    from .home_widgets import (home_widget_settings, plan_widget_context,
-                               tester_widget_context)
+    from .home_widgets import (home_project_sets, home_widget_settings,
+                               plan_widget_from_metric_rows,
+                               project_health_context,
+                               recent_execution_context,
+                               tester_widget_context,
+                               uncovered_requirements_context,
+                               visible_plan_metric_rows)
+    projects, visible_projects = home_project_sets(current_user)
+    plan_metric_rows = visible_plan_metric_rows(current_user, visible_projects)
+    uncovered = uncovered_requirements_context(visible_projects)
     widgets = home_widget_settings()
     return render_template(
         "tm/home.html", projects=projects,
+        visible_project_count=len(visible_projects),
+        can_create=can(current_user, None, "project.create"),
         show_api_tokens=api_enabled() and can_use_tm_api(current_user),
         home_widgets=widgets,
         tester_widget=(tester_widget_context(current_user)
                        if widgets["tester"] else None),
-        plan_widget=(plan_widget_context(current_user, projects)
-                     if widgets["plan"] else None))
+        plan_widget=(plan_widget_from_metric_rows(plan_metric_rows)
+                     if widgets["plan"] else None),
+        project_health=project_health_context(
+            projects, plan_metric_rows, uncovered),
+        recent_executions=recent_execution_context(
+            current_user, visible_projects,
+            exclude_assigned=widgets["tester"]),
+        uncovered_requirements=uncovered)
 
 
 @tm_bp.route("/settings/home-page", methods=["GET", "POST"])

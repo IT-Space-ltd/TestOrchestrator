@@ -124,14 +124,18 @@
   compact single-row project tab bars (horizontal scrolling on narrow
   widths) reduced to Overview, Requirements, Test Plans and Test Cases;
   Keywords, Platforms, Inventory and Members live in project settings
-  without breaking their deep links. User-facing wording consistently
-  labels former specification artifacts as test cases while preserving
-  existing URLs and API identifiers. Wide project-area list and report
-  pages plus a sidebar project group, project dashboards, keyboard-operable
-  execution with logically grouped and aligned filter controls plus
-  visually separated print/export actions, keyboard-accessible Actions
-  dropdowns consolidating secondary test-case and plan operations,
-  sectioned two-column create/edit test-plan forms with full-width Markdown
+  without breaking their deep links. The module home is a wide dashboard
+  composing member-project health, assignments, plan progress, watched
+  changes, recent executions and uncovered-requirement highlights within
+  the existing project/plan visibility rules. User-facing wording
+  consistently labels former specification artifacts as test cases while
+  preserving existing URLs and API identifiers. Wide project-area list
+  and report pages plus a sidebar project group, project dashboards,
+  keyboard-operable execution with logically grouped and aligned filter
+  controls plus visually separated print/export actions,
+  keyboard-accessible Actions dropdowns consolidating secondary
+  test-case and plan operations, sectioned two-column create/edit
+  test-plan forms with full-width Markdown
   descriptions and grouped platform/options controls, a responsive
   side-by-side action/expected-result step layout, semantic
   execution-result actions and status chips combining

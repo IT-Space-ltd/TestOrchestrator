@@ -2345,6 +2345,19 @@ selection and does not grant access by itself. Private projects are
 visible only to members; non-members receive the same not-found response
 as for a project that does not exist.
 
+The module home is a wide dashboard rather than a simple project list.
+Member-project cards summarize case counts, active plans, latest pass
+rate, and requirement coverage. The dashboard also composes recent
+execution records, the unread watched-change count, and bounded
+uncovered-requirement highlights across the projects visible to you.
+When an administrator enables the optional home widgets, **My open
+assignments** and **Plan progress** appear as compact tables. Plan
+progress follows the same visibility rules as the rest of the module;
+when the project option restricts testers to assigned executions, the
+progress shown to those testers counts only their assigned execution
+units. Every row links back to the project, plan, execution, or coverage
+view that owns the data.
+
 ### 19.2 Arktos Drumlin roles
 
 Arktos Drumlin permissions use a fixed role matrix. Administrators may

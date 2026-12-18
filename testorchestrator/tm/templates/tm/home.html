@@ -1,112 +1,306 @@
 {% extends "base.html" %}
 {% block title %}Home · Arktos Drumlin{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
-<h1>Arktos Drumlin</h1>
-{% if show_api_tokens %}
-<p><a href="{{ url_for('tm.api_tokens') }}">API tokens</a></p>
-{% endif %}
-<p class="muted">Manual and hybrid test management: test case trees,
-  test plans, builds, executions and coverage.</p>
-<section class="card dashboard-card">
-  <h2>Watched changes</h2>
-  <div class="metric-grid">
-    <div class="metric"><span class="metric-num">{{ tm_watch_unread_count or 0 }}</span><span class="metric-label">unread</span></div>
+<div class="page-head tm-home-head">
+  <div>
+    <h1>Arktos Drumlin</h1>
+    <p class="muted tm-home-intro">{% if projects %}Execution, assignments and requirement coverage across the test projects visible to you.{% else %}Welcome to your Arktos Drumlin workspace — execution, assignments and requirement coverage will appear here once projects are visible.{% endif %}</p>
   </div>
-  <p><a href="{{ url_for('tm.watched_changes') }}">Open watched changes</a></p>
+  <div class="btn-row tm-home-actions">
+    {% if show_api_tokens %}
+    <a class="button secondary" href="{{ url_for('tm.api_tokens') }}">API tokens</a>
+    {% endif %}
+    <a class="button secondary" href="{{ url_for('tm.my_executions') }}">My executions</a>
+    {% if can_create %}
+    <a class="button primary" href="{{ url_for('tm.project_new') }}">New project</a>
+    {% endif %}
+  </div>
+</div>
+
+<section class="card tm-home-projects-card">
+  <div class="card-head">
+    <div>
+      <h2>My projects</h2>
+      <p class="muted">Projects you belong to. Home glance panels below use the wider internal-project visibility rules.</p>
+    </div>
+    <span class="badge">{{ visible_project_count }} visible</span>
+  </div>
+  {% if projects %}
+  <div class="tm-home-project-grid">
+    {% for row in project_health.rows %}
+    {% set percent = row.coverage.percent %}
+    <a class="link-card tm-home-project-card" href="{{ url_for('tm.project_detail', project_id=row.project.id) }}">
+      <div class="tm-home-project-head">
+        <div class="tm-home-project-title">
+          <span class="mono tm-nowrap">{{ row.project.code }}</span>
+          <strong>{{ row.project.name }}</strong>
+        </div>
+        <div>
+          <span class="badge{% if row.project.status.value == 'active' %} success{% else %} warning{% endif %}">{{ row.project.status.label }}</span>
+          <span class="badge">{{ "Internal" if row.project.visibility.value == "internal" else "Private" }}</span>
+        </div>
+      </div>
+      <div class="tm-home-mini-metrics">
+        <span><strong>{{ row.case_count }}</strong> cases</span>
+        <span><strong>{{ row.active_plan_count }}</strong> active plans</span>
+        <span><strong>{{ row.latest_pass_rate ~ '% pass rate' if row.latest_pass_rate is not none else '— pass rate' }}</strong></span>
+      </div>
+      <div class="tm-home-project-footer">
+        <progress class="dashboard-progress tm-home-coverage-meter" aria-label="Requirement coverage" value="{{ percent if percent is not none else 0 }}" max="100">{{ percent if percent is not none else 0 }}%</progress>
+        <span class="muted">
+          {% if percent is not none %}{{ percent }}% covered{% else %}No testable requirements{% endif %}
+        </span>
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+  {% if project_health.more_count %}
+  <p class="muted tm-home-table-note">Showing first {{ project_health.rows|length }} projects; {{ project_health.more_count }} more are available through project navigation.</p>
+  {% endif %}
+  {% else %}
+  {% if can_create %}
+  <p class="empty">No projects yet. <a href="{{ url_for('tm.project_new') }}">Create the first test project</a>.</p>
+  {% else %}
+  <p class="empty">No project memberships yet. Ask a Test Manager to add you to a project.</p>
+  {% endif %}
+  {% endif %}
 </section>
+
 {% if tester_widget is not none or plan_widget is not none %}
-<div class="dash-2col tm-home-widgets">
-  {% if tester_widget %}
-  <section class="card dashboard-card">
-    <h2>My open assignments</h2>
-    <div class="metric-grid">
+<h2 class="visually-hidden">Home page widgets</h2>
+{% endif %}
+<div class="tm-home-dashboard-grid">
+  {% if tester_widget is not none %}
+  <section class="card tm-home-span-5 tm-home-card">
+    <div class="card-head">
+      <div>
+        <h2>My open assignments</h2>
+        <p class="muted">Execution units currently assigned to you.</p>
+      </div>
+      <a class="button secondary sm" href="{{ url_for('tm.my_executions') }}">All executions</a>
+    </div>
+    {% if tester_widget %}
+    {% set status_counts = tester_widget.status_counts %}
+    <div class="tm-home-stat-list">
       <div class="metric"><span class="metric-num">{{ tester_widget.open_total }}</span><span class="metric-label">open</span></div>
       <div class="metric"><span class="metric-num">{{ tester_widget.overdue_total }}</span><span class="metric-label">overdue</span></div>
       <div class="metric"><span class="metric-num">{{ tester_widget.completed_total }}</span><span class="metric-label">completed</span></div>
-      <div class="metric"><span class="metric-num">{{ tester_widget.assigned_total }}</span><span class="metric-label">assigned total</span></div>
     </div>
-    <p>{% for status, count in tester_widget.status_counts.items() %}<span class="badge">{{ count }} {{ status }}</span> {% endfor %}</p>
+    <div class="tm-home-status-summary" aria-label="Completed assignment outcomes">
+      <span class="result-chip result-passed">{{ status_counts['passed'] }} passed</span>
+      <span class="result-chip result-failed">{{ status_counts['failed'] }} failed</span>
+      <span class="result-chip result-blocked">{{ status_counts['blocked'] }} blocked</span>
+      <span class="result-chip result-skipped">{{ status_counts['skipped'] }} skipped</span>
+    </div>
     {% if tester_widget.open_rows %}
-    <table class="data-table">
-      <thead><tr><th>Plan</th><th>Case</th><th>Build</th><th>Due</th></tr></thead>
-      <tbody>
-        {% for row in tester_widget.open_rows %}
-        <tr{% if row.overdue %} class="row-alert"{% endif %}>
-          <td class="mono">{{ row.plan.identifier }}</td>
-          <td><span class="mono">{{ row.case.identifier if row.case else '—' }}</span>{% if row.version %}<br>{{ row.version.title }}{% endif %}</td>
-          <td>{{ row.build.name if row.build else '—' }}</td>
-          <td>{{ row.assignment.due_date or '—' }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+    <div class="tm-table-scroll">
+      <table class="tm-home-assignment-table">
+        <thead>
+          <tr><th>Case</th><th>Build</th><th>Platform</th><th>Due</th><th></th></tr>
+        </thead>
+        <tbody>
+          {% for row in tester_widget.open_rows %}
+          <tr>
+            <td>
+              <div class="tm-home-case-cell">
+                <span class="mono tm-nowrap">{{ row.plan.identifier }} · {{ row.case.identifier if row.case else 'deleted case' }}</span>
+                <span class="tm-home-object-title" title="{{ row.version.title if row.version else '' }}">{{ row.version.title if row.version else 'Version unavailable' }}</span>
+              </div>
+            </td>
+            <td class="mono tm-nowrap">{{ row.build.name if row.build else '—' }}</td>
+            <td>{{ row.platform.name if row.platform else '—' }}</td>
+            <td class="tm-nowrap">{{ row.assignment.due_date or '—' }}</td>
+            <td class="tm-nowrap"><a href="{{ url_for('tm.execute_view', project_id=row.project.id, plan_id=row.plan.id, build=row.assignment.build_id, platform=row.assignment.platform_id or '', case=row.case.id if row.case else '') }}">Execute</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if tester_widget.more_open %}
+    <p class="muted tm-home-table-note">{{ tester_widget.more_open }} more open assignments are listed under My executions.</p>
     {% endif %}
-    <p><a href="{{ url_for('tm.my_executions') }}">Open my executions</a>{% if tester_widget.more_open %} <span class="muted">— {{ tester_widget.more_open }} more open assignment{{ 's' if tester_widget.more_open != 1 }} not shown here</span>{% endif %}</p>
-  </section>
-  {% endif %}
-  {% if plan_widget is not none %}
-  <section class="card dashboard-card">
-    <h2>Plan progress</h2>
-    {% if plan_widget %}
-    <table class="data-table">
-      <thead><tr><th>Plan</th><th>Build</th><th>Progress</th><th>Results</th></tr></thead>
-      <tbody>
-        {% for row in plan_widget %}
-        <tr>
-          <td><a class="mono" href="{{ url_for('tm.plan_detail', project_id=row.project.id, plan_id=row.plan.id) }}">{{ row.plan.identifier }}</a><br><span class="muted">{{ row.project.code }}</span></td>
-          <td>{{ row.build.name if row.build else '—' }}</td>
-          <td><progress class="dashboard-progress" value="{{ row.progress }}" max="100">{{ row.progress }}%</progress><br>{{ row.executed }}/{{ row.total }} · {{ row.progress }}%{% if row.pass_rate is not none %} · {{ row.pass_rate }}% pass rate{% endif %}</td>
-          <td>{% for status, count in [('passed', row.passed), ('failed', row.failed), ('blocked', row.blocked), ('skipped', row.skipped), ('not run', row.not_run)] %}<span class="badge">{{ count }} {{ status }}</span> {% endfor %}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
     {% else %}
-    <p class="muted">No active plans are visible in your projects.</p>
+    <p class="tm-home-empty">No open assignments.</p>
+    {% endif %}
     {% endif %}
   </section>
   {% endif %}
+
+  {% if plan_widget is not none %}
+  <section class="card tm-home-span-7 tm-home-card">
+    <div class="card-head">
+      <div>
+        <h2>Plan progress</h2>
+        <p class="muted">Latest active build per active plan. Restricted testers see only their assigned execution units.</p>
+      </div>
+    </div>
+    {% if plan_widget %}
+    {% if plan_widget.rows %}
+    <div class="tm-table-scroll">
+      <table class="tm-home-plan-table">
+        <thead>
+          <tr>
+            <th>Plan</th><th>Build</th><th>Progress</th><th>Results</th><th>Due</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in plan_widget.rows %}
+          <tr>
+            <td>
+              <div class="tm-home-plan-identity">
+                <a class="mono tm-nowrap" href="{{ url_for('tm.plan_detail', project_id=row.project.id, plan_id=row.plan.id) }}">{{ row.plan.identifier }}</a>
+                <span class="muted tm-home-plan-name" title="{{ row.project.name }} — {{ row.plan.name }}">{{ row.project.code }} · {{ row.plan.name }}</span>
+                <span class="muted tm-home-scope-note">{{ 'assigned-visible progress' if row.scope == 'assigned' else 'plan-wide progress' }}</span>
+              </div>
+            </td>
+            <td class="mono tm-nowrap">{{ row.build.name if row.build else '—' }}</td>
+            <td>
+              <div class="tm-progress-combo">
+                <progress class="dashboard-progress" value="{{ row.progress }}" max="100">{{ row.progress }}%</progress>
+                <span class="tm-progress-numbers">{{ row.executed }}/{{ row.total }} · {{ row.progress }}%</span>
+                {% if row.pass_rate is not none %}<span class="tm-progress-numbers tm-home-pass-rate">{{ row.pass_rate }}% pass rate</span>{% endif %}
+              </div>
+            </td>
+            <td>
+              <div class="tm-result-strip">
+                <span class="result-chip result-passed">{{ row.passed }} P</span>
+                <span class="result-chip result-failed">{{ row.failed }} F</span>
+                <span class="result-chip result-blocked">{{ row.blocked }} B</span>
+                <span class="result-chip result-skipped">{{ row.skipped }} S</span>
+                <span class="result-chip result-not-run">{{ row.not_run }} NR</span>
+              </div>
+            </td>
+            <td class="tm-nowrap">{{ row.plan.planned_end or '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if plan_widget.more_count %}
+    <p class="muted tm-home-table-note">Showing first {{ plan_widget.rows|length }} active plans; {{ plan_widget.more_count }} more remain visible in their projects.</p>
+    {% endif %}
+    {% else %}
+    <p class="tm-home-empty">No active plans are visible in your projects.</p>
+    {% endif %}
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <section class="card tm-home-span-7 tm-home-card">
+    <div class="card-head">
+      <div>
+        <h2>Recent executions</h2>
+        <p class="muted">{% if tester_widget is not none %}Newest immutable execution records in visible plans, excluding units already covered by the assignment widget.{% else %}Newest immutable execution records in visible plans.{% endif %}</p>
+      </div>
+    </div>
+    {% if recent_executions %}
+    <div class="tm-table-scroll">
+      <table class="tm-home-recent-table">
+        <thead>
+          <tr><th>Case</th><th>Build</th><th>Result</th><th>Origin</th><th>Finished</th></tr>
+        </thead>
+        <tbody>
+          {% for row in recent_executions %}
+          {% set status_key = row.execution.status.value.replace(' ', '-') %}
+          <tr>
+            <td class="tm-home-recent-case">
+              <a href="{{ url_for('tm.execute_view', project_id=row.project.id, plan_id=row.plan.id, build=row.build.id if row.build else '', platform=row.execution.platform_id or '', case=row.case.id if row.case else '') }}">
+                <span class="mono tm-nowrap">{{ row.case.identifier if row.case else 'deleted case' }}</span>
+                <span class="tm-home-object-title" title="{{ row.version.title if row.version else '' }}">{{ row.version.title if row.version else 'Version unavailable' }}</span>
+              </a>
+            </td>
+            <td class="mono tm-nowrap">{{ row.build.name if row.build else '—' }}</td>
+            <td><span class="result-chip result-{{ status_key }}">{{ row.execution.status.label }}</span></td>
+            <td>{{ row.execution.origin.label }}</td>
+            <td class="tm-nowrap">{{ row.execution.executed_at.strftime('%Y-%m-%d %H:%M') }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="tm-home-empty">No executions have been recorded yet.</p>
+    {% endif %}
+  </section>
+
+  <aside class="tm-home-span-5 tm-home-side">
+    <section class="card tm-home-card">
+      <div class="card-head">
+        <div>
+          <h2>Watched changes</h2>
+          <p class="muted">Unread updates in watched objects.</p>
+        </div>
+        <span class="metric-num">{{ tm_watch_unread_count or 0 }}</span>
+      </div>
+      <a class="button secondary sm" href="{{ url_for('tm.watched_changes') }}">Open watched changes</a>
+    </section>
+
+    <section class="card tm-home-card">
+      <div class="card-head">
+        <div>
+          <h2>Uncovered requirement highlights</h2>
+          <p class="muted">Bounded examples and per-project coverage across visible projects.</p>
+        </div>
+        <span class="badge">{{ uncovered_requirements.total_uncovered }} uncovered</span>
+      </div>
+      {% if uncovered_requirements.rows %}
+      <div class="tm-home-uncovered-list">
+        {% for row in uncovered_requirements.rows %}
+        <a class="tm-home-coverage-row" href="{{ url_for('tm.coverage', project_id=row.project.id) }}">
+          <span class="tm-home-coverage-label">
+            <span class="mono tm-nowrap">{{ row.requirement.identifier }}</span>
+            <span class="tm-home-object-title" title="{{ row.version.title if row.version else '' }}">{{ row.version.title if row.version else 'Version unavailable' }}</span>
+          </span>
+          <span class="badge">{{ row.project.code }}</span>
+        </a>
+        {% endfor %}
+      </div>
+      <div class="tm-home-coverage-list">
+        {% for row in uncovered_requirements.projects %}
+        <a class="tm-home-coverage-row" href="{{ url_for('tm.coverage', project_id=row.project.id) }}">
+          <span class="tm-home-coverage-label">
+            <span class="mono tm-nowrap">{{ row.project.code }}</span>
+            <span class="muted">{{ row.covered }}/{{ row.total }} covered · {{ row.uncovered }} uncovered</span>
+          </span>
+          <span class="tm-progress-combo">
+            <progress class="dashboard-progress" value="{{ row.percent or 0 }}" max="100">{{ row.percent or 0 }}%</progress>
+            <span class="tm-progress-numbers">{{ row.percent }}%</span>
+          </span>
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="tm-home-empty">All testable requirements in visible projects are covered.</p>
+      {% endif %}
+    </section>
+
+    {% if current_user.is_admin %}
+    <details class="card adv-card tm-home-card tm-home-admin">
+      <summary>
+        <span class="hub-text">
+          <h2>Drumlin administration</h2>
+          <p class="muted">Module configuration, integrations and optional home widgets.</p>
+        </span>
+      </summary>
+      <ul class="tm-home-admin-links">
+        <li><a href="{{ url_for('tm.attachment_settings') }}">Attachment settings</a></li>
+        <li><a href="{{ url_for('tm.storage_settings') }}">Storage destinations</a></li>
+        <li><a href="{{ url_for('tm.review_settings') }}">Review workflow</a></li>
+        <li><a href="{{ url_for('tm.project_option_settings') }}">Project option defaults</a></li>
+        <li><a href="{{ url_for('tm.copy_settings') }}">Copy settings</a></li>
+        <li><a href="{{ url_for('tm.document_settings') }}">Document settings</a></li>
+        <li><a href="{{ url_for('tm.home_settings') }}">Home page widgets</a></li>
+        <li><a href="{{ url_for('tm.watch_settings') }}">Watching</a></li>
+        <li><a href="{{ url_for('tm.cf_admin') }}">Custom fields</a></li>
+        <li><a href="{{ url_for('tm.issue_tracker_settings') }}">Issue trackers</a></li>
+        <li><a href="{{ url_for('tm.repository_settings') }}">Code repositories</a></li>
+        <li><a href="{{ url_for('tm.requirement_source_settings') }}">Requirement sources</a></li>
+        <li><a href="{{ url_for('tm.api_settings') }}">REST API settings</a></li>
+        <li><a href="{{ url_for('tm.extension_settings') }}">Extensions</a></li>
+      </ul>
+    </details>
+    {% endif %}
+  </aside>
 </div>
-{% endif %}
-{% if not projects %}
-<div class="empty-state">
-  <h2>Welcome to your Arktos Drumlin workspace</h2>
-  <p class="muted">You are not a member of any project yet. Create your
-    first project — no connection to automation is needed — or ask a
-    Test Manager to add you to one.</p>
-  <p><a class="button primary" href="{{ url_for('tm.projects') }}">Open projects</a></p>
-</div>
-{% else %}
-<h2>My projects</h2>
-<div class="card-grid">
-  {% for p in projects %}
-  <a class="card link-card" href="{{ url_for('tm.project_detail', project_id=p.id) }}">
-    <span class="hub-text">
-      <h2>{{ p.name }} <span class="muted mono">{{ p.code }}</span></h2>
-      <p class="muted">{{ p.status.label }}{% if p.description %} — {{ p.description[:120] | rich_text_inline }}{% endif %}</p>
-    </span></a>
-  {% endfor %}
-</div>
-{% endif %}
-{% if current_user.is_admin %}
-<section class="card">
-  <h2>Administration</h2>
-  <p>
-    <a href="{{ url_for('tm.attachment_settings') }}">Attachment settings</a> ·
-    <a href="{{ url_for('tm.storage_settings') }}">Storage destinations</a> ·
-    <a href="{{ url_for('tm.review_settings') }}">Review workflow</a> ·
-    <a href="{{ url_for('tm.project_option_settings') }}">Project option defaults</a> ·
-    <a href="{{ url_for('tm.copy_settings') }}">Copy settings</a> ·
-    <a href="{{ url_for('tm.document_settings') }}">Document settings</a> ·
-    <a href="{{ url_for('tm.home_settings') }}">Home page widgets</a> ·
-    <a href="{{ url_for('tm.watch_settings') }}">Watching</a> ·
-    <a href="{{ url_for('tm.cf_admin') }}">Custom fields</a> ·
-    <a href="{{ url_for('tm.issue_tracker_settings') }}">Issue trackers</a> ·
-    <a href="{{ url_for('tm.repository_settings') }}">Code repositories</a> ·
-    <a href="{{ url_for('tm.requirement_source_settings') }}">Requirement sources</a> ·
-    <a href="{{ url_for('tm.api_settings') }}">REST API settings</a> ·
-    <a href="{{ url_for('tm.extension_settings') }}">Extensions</a>
-  </p>
-</section>
-{% endif %}
 {% endblock %}
