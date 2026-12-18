@@ -236,14 +236,28 @@
         <h3>Test script</h3>
         {% if row.version and row.version.preconditions %}<div class="execution-rich-block"><strong>Preconditions</strong><div class="rich-text">{{ row.version.preconditions | rich_text('case', row.case.id) }}</div></div>{% endif %}
         {% if row.version and row.version.steps %}
-        <ol>
+        <ol class="execution-step-list">
           {% for s in row.version.steps %}
-          <li>
-            <div class="rich-text">{{ s.action | rich_text('step', s.id) }}</div>
-            {% if s.expected %}<div class="rich-text"><span class="muted">Expected:</span> {{ s.expected | rich_text_inline('step', s.id) }}</div>{% endif %}
-            <div class="execution-step-input">
-              <label>Step result <select name="step_status"><option value="">—</option>{% for st in statuses %}<option value="{{ st }}">{{ st }}</option>{% endfor %}</select></label>
-              <label>Actual result <input type="text" name="step_actual" size="30"></label>
+          <li class="execution-step">
+            <div class="execution-step-layout">
+              <div class="execution-step-text execution-step-action">
+                <span class="execution-step-label">Action</span>
+                <div class="rich-text execution-step-copy">{{ s.action | rich_text('step', s.id) }}</div>
+              </div>
+              <div class="execution-step-text execution-step-expected">
+                <span class="execution-step-label">Expected result</span>
+                <div class="rich-text execution-step-copy">{% if s.expected %}{{ s.expected | rich_text_inline('step', s.id) }}{% else %}<span class="muted">—</span>{% endif %}</div>
+              </div>
+              <div class="execution-step-input">
+                <div class="field execution-step-control">
+                  <label for="step-status-{{ s.id }}">Step result</label>
+                  <select id="step-status-{{ s.id }}" name="step_status"><option value="">—</option>{% for st in statuses %}<option value="{{ st }}">{{ st }}</option>{% endfor %}</select>
+                </div>
+                <div class="field execution-step-control">
+                  <label for="step-actual-{{ s.id }}">Actual result</label>
+                  <input type="text" id="step-actual-{{ s.id }}" name="step_actual">
+                </div>
+              </div>
             </div>
           </li>
           {% endfor %}

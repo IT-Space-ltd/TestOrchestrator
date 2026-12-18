@@ -2238,23 +2238,62 @@ td .template-insert-control { min-width: 14rem; }
   padding-left: var(--space-2);
   border-left: 3px solid var(--border);
 }
-.execution-step-input {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
+.execution-step-list {
+  margin: var(--space-3) 0;
+  padding-left: var(--space-6);
 }
-.execution-step-input .rich-text { flex: 1 1 16rem; }
-.execution-step-input select,
-.execution-step-input input {
-  max-width: 100%;
-  padding: 0.35rem 0.55rem;
+.execution-step {
+  margin-bottom: var(--space-3);
+  padding-left: var(--space-1);
+}
+.execution-step::marker {
+  color: var(--muted);
+  font-weight: 700;
+}
+.execution-step-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: stretch;
+}
+.execution-step-text {
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--panel);
-  color: var(--text);
-  font: inherit;
+  background: var(--bg);
+}
+.execution-step-action,
+.execution-step-expected {
+  overflow-wrap: anywhere;
+}
+.execution-step-label {
+  display: block;
+  margin-bottom: var(--space-1);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+.execution-step-copy {
+  overflow-wrap: anywhere;
+}
+.execution-step-input {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(8rem, 11rem) minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  align-items: end;
+  margin-bottom: 0;
+}
+.execution-step-control {
+  min-width: 0;
+  margin-bottom: 0;
+}
+@media(max-width: 44rem) {
+  .execution-step-layout,
+  .execution-step-input {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Delta D20 phase 2: unified project context and execution run panel. */

@@ -120,7 +120,8 @@
 - **UI overhaul:** wide two-pane specification and requirements trees
   (verified against 5,000-case projects), unified project navigation with
   tab bars and sidebar project group, project dashboards, keyboard-operable
-  execution, status chips combining text, symbols and colour, explicit
+  execution with a responsive side-by-side action/expected-result step
+  layout, status chips combining text, symbols and colour, explicit
   light/dark themes, and a template conformance lint enforcing the design
   system in regression tests.
 - **Static-analysis release gate:** Python source and regression tests are

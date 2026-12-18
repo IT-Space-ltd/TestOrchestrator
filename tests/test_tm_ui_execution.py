@@ -1,5 +1,6 @@
 """Delta D20 phase 2: project navigation and execution interaction UI."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -128,6 +129,39 @@ def test_execute_two_pane_run_panel_and_keyboard_contract(client, scenario):
     assert f'aria-current="true"'.encode() in page.data
     assert first_identifier in text
     assert "Record result</summary>" not in text
+
+
+def test_run_panel_step_layout_is_two_column_with_aligned_controls(client, scenario):
+    page = client.get(
+        f"/tm/projects/{scenario['project']}/plans/{scenario['plan']}/execute"
+        f"?build={scenario['build']}")
+    assert page.status_code == 200
+    text = page.get_data(as_text=True)
+    assert 'class="execution-step-list"' in text
+    assert 'class="execution-step-layout"' in text
+    assert "execution-step-action" in text
+    assert "execution-step-expected" in text
+    assert "Expected result" in text
+    assert text.index("execution-step-action") < text.index(
+        "execution-step-expected") < text.index("execution-step-input")
+    assert re.search(r'for="step-status-[^"]+"', text)
+    assert re.search(r'for="step-actual-[^"]+"', text)
+
+    css = Path("testorchestrator/static/css/app.css").read_text(
+        encoding="utf-8")
+    layout = re.search(r"\.execution-step-layout\s*\{(?P<body>.*?)\}",
+                       css, re.DOTALL)
+    assert layout, "execution step layout rule missing"
+    layout_body = layout.group("body")
+    assert "display: grid" in layout_body
+    assert re.search(
+        r"grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*1fr\)",
+        layout_body)
+    controls = re.search(r"\.execution-step-input\s*\{(?P<body>.*?)\}",
+                         css, re.DOTALL)
+    assert controls, "execution step controls rule missing"
+    assert "grid-column: 1 / -1" in controls.group("body")
+    assert "@media(max-width: 44rem)" in css
 
 
 def test_record_with_next_not_run_selects_following_case(client, scenario):
