@@ -123,9 +123,10 @@
   (verified against 5,000-case projects), unified project navigation with
   tab bars and sidebar project group, project dashboards, keyboard-operable
   execution with a responsive side-by-side action/expected-result step
-  layout, status chips combining text, symbols and colour, explicit
-  light/dark themes, and a template conformance lint enforcing the design
-  system in regression tests.
+  layout, semantic execution-result actions and status chips combining
+  text, symbols and contrast-checked colour in light/dark themes, and a
+  template conformance lint enforcing the design system in regression
+  tests.
 - **Static-analysis release gate:** Python source and regression tests are
   covered by a versioned SonarLint language-server batch scan in external
   task verification. New Major-or-higher diagnostics in changed Python files

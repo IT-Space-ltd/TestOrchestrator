@@ -131,6 +131,107 @@ def test_execute_two_pane_run_panel_and_keyboard_contract(client, scenario):
     assert "Record result</summary>" not in text
 
 
+def test_result_buttons_use_semantic_classes_symbols_and_keys(client, scenario):
+    page = client.get(
+        f"/tm/projects/{scenario['project']}/plans/{scenario['plan']}/execute"
+        f"?build={scenario['build']}")
+    assert page.status_code == 200
+    text = page.get_data(as_text=True)
+    expected = {
+        "passed": ("Passed", "✓", "P"),
+        "failed": ("Failed", "✕", "F"),
+        "blocked": ("Blocked", "⊘", "B"),
+        "skipped": ("Skipped", "↷", "S"),
+    }
+    for status, (label, symbol, key) in expected.items():
+        match = re.search(
+            rf'<button type="submit" name="status" value="{status}" '
+            rf'class="button result-action-{status}" '
+            rf'data-result-shortcut="{status}">(?P<body>.*?)</button>',
+            text)
+        assert match, f"semantic result button missing for {status}"
+        body = match.group("body")
+        assert (
+            f'<span class="result-icon" aria-hidden="true">{symbol}</span>'
+            in body)
+        assert f"<span>{label}</span>" in body
+        assert f'<kbd class="result-action-key">{key}</kbd>' in body
+
+
+def _hex_luminance(value):
+    channels = [int(value[index:index + 2], 16) / 255
+                for index in (1, 3, 5)]
+
+    def linear(channel):
+        if channel <= 0.04045:
+            return channel / 12.92
+        return ((channel + 0.055) / 1.055) ** 2.4
+
+    red, green, blue = [linear(channel) for channel in channels]
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def _contrast_ratio(first, second):
+    lighter, darker = sorted(
+        (_hex_luminance(first), _hex_luminance(second)), reverse=True)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def _theme_token_block(css, theme):
+    pattern = re.compile(
+        rf'html\[data-theme="{theme}"\]\s*\{{(?P<body>.*?)\}}',
+        re.DOTALL)
+    for match in pattern.finditer(css):
+        if "--tm-result-passed-action-bg" in match.group("body"):
+            return match.group("body")
+    raise AssertionError(f"TM result tokens missing for {theme} theme")
+
+
+def _token(block, name):
+    match = re.search(
+        rf"--{re.escape(name)}:\s*(#[0-9A-Fa-f]{{6}})\s*;", block)
+    assert match, f"token --{name} missing"
+    return match.group(1)
+
+
+def test_result_semantic_tokens_are_theme_aware_and_contrast_checked():
+    css = Path("testorchestrator/static/css/app.css").read_text(
+        encoding="utf-8")
+    tm_block = css[css.index("Arktos Drumlin components"):]
+    assert "--tm-result-passed-action-bg" in tm_block
+    assert 'html[data-theme="light"]' in tm_block
+    assert 'html[data-theme="dark"]' in tm_block
+    assert "@media (prefers-color-scheme: dark)" in tm_block
+
+    light = _theme_token_block(css, "light")
+    dark = _theme_token_block(css, "dark")
+    statuses = ("passed", "failed", "blocked", "skipped")
+    for status in statuses:
+        assert re.search(
+            rf"\.result-{status}\s*\{{[^}}]*"
+            rf"background:\s*var\(--tm-result-{status}-surface\)[^}}]*"
+            rf"color:\s*var\(--tm-result-{status}-text\)[^}}]*"
+            rf"border-color:\s*var\(--tm-result-{status}-border\)",
+            css, re.DOTALL)
+        assert re.search(
+            rf"\.button\.result-action-{status}\s*\{{[^}}]*"
+            rf"background:\s*var\(--tm-result-{status}-action-bg\)[^}}]*"
+            rf"color:\s*var\(--tm-result-{status}-action-fg\)[^}}]*"
+            rf"border-color:\s*var\(--tm-result-{status}-action-border\)",
+            css, re.DOTALL)
+        for theme, block in (("light", light), ("dark", dark)):
+            foreground = _token(block, f"tm-result-{status}-action-fg")
+            background = _token(block, f"tm-result-{status}-action-bg")
+            ratio = _contrast_ratio(foreground, background)
+            assert ratio >= 4.5, (
+                f"{status} {theme} action contrast is {ratio:.2f}:1")
+            chip_foreground = _token(block, f"tm-result-{status}-text")
+            chip_background = _token(block, f"tm-result-{status}-surface")
+            chip_ratio = _contrast_ratio(chip_foreground, chip_background)
+            assert chip_ratio >= 4.5, (
+                f"{status} {theme} chip contrast is {chip_ratio:.2f}:1")
+
+
 def test_run_panel_step_layout_is_two_column_with_aligned_controls(client, scenario):
     page = client.get(
         f"/tm/projects/{scenario['project']}/plans/{scenario['plan']}/execute"

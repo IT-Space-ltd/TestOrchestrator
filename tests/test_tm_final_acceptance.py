@@ -248,11 +248,11 @@ def test_cross_workspace_result_status_chip_contract():
         ".badge.outcome-none::before",
     ):
         assert selector in css
-    assert ".result-passed { background: var(--success-bg)" in css
+    assert ".result-passed { background: var(--tm-result-passed-surface)" in css
     assert ".badge.outcome-passed" in css
-    assert "color: var(--success);" in css
-    assert ".result-failed { background: var(--danger-bg)" in css
-    assert "color: var(--danger);" in css
+    assert "color: var(--tm-result-passed-text);" in css
+    assert ".result-failed { background: var(--tm-result-failed-surface)" in css
+    assert "color: var(--tm-result-failed-text);" in css
 
     portal = Path("testorchestrator/templates/portal/executions.html").read_text(
         encoding="utf-8")

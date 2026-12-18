@@ -319,10 +319,10 @@
       </section>
       <div class="execution-sticky-bar no-print">
         <div class="execution-result-buttons" role="group" aria-label="Record result">
-          <button type="submit" name="status" value="passed" class="button primary" data-result-shortcut="passed">Passed <span class="muted">P</span></button>
-          <button type="submit" name="status" value="failed" class="button danger" data-result-shortcut="failed">Failed <span class="muted">F</span></button>
-          <button type="submit" name="status" value="blocked" class="button secondary" data-result-shortcut="blocked">Blocked <span class="muted">B</span></button>
-          <button type="submit" name="status" value="skipped" class="button secondary" data-result-shortcut="skipped">Skipped <span class="muted">S</span></button>
+          <button type="submit" name="status" value="passed" class="button result-action-passed" data-result-shortcut="passed"><span class="result-icon" aria-hidden="true">✓</span><span>Passed</span><kbd class="result-action-key">P</kbd></button>
+          <button type="submit" name="status" value="failed" class="button result-action-failed" data-result-shortcut="failed"><span class="result-icon" aria-hidden="true">✕</span><span>Failed</span><kbd class="result-action-key">F</kbd></button>
+          <button type="submit" name="status" value="blocked" class="button result-action-blocked" data-result-shortcut="blocked"><span class="result-icon" aria-hidden="true">⊘</span><span>Blocked</span><kbd class="result-action-key">B</kbd></button>
+          <button type="submit" name="status" value="skipped" class="button result-action-skipped" data-result-shortcut="skipped"><span class="result-icon" aria-hidden="true">↷</span><span>Skipped</span><kbd class="result-action-key">S</kbd></button>
         </div>
         <div class="form-actions">
           {% if next_not_run_id %}<a class="button secondary" href="{{ execution_case_url(next_not_run_id) }}" data-next-not-run>Next not-run <span class="muted">N</span></a>{% endif %}
