@@ -60,7 +60,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T49 | UI: execution view filter bar — aligned, organized grid layout instead of loose wrapping controls | done | 3 | Done: execution view filter organization finalized. The execution filter controls are grouped into semantic Run context, Text search, Case filters and Result filters fieldsets inside a responsive 12-column CSS grid, with consistent field sizing/alignment and 70rem/44rem collapse breakpoints. Filtering now has a defined separated actions row; Printable HTML and Export CSV remain visible in an Output group visually separated by spacing/borders. Inventory item is grouped with run context, conditional platform/priority/assignee controls are preserved, and filter query/output behavior, permissions, schema and backend contracts are unchanged. Regression coverage asserts rendered control grouping, submit association, printable/CSV placement and grid/action CSS. External verification 2026-12-18 passed: py_compile tests/test_tm_ui_execution.py; TM Jinja parse; fresh-SQLite alembic migration chain; memory-capped TM/module/workspace regression core 583 passed in 455.46s with 459 warnings only; SonarLint scanned 443 files with 0 diagnostics and 0 file errors, gate scope 1 changed Python file. Implementation focused checks had already passed: tests/test_tm_ui_execution.py 9 passed, tests/test_tm_template_lint.py 3 passed, tests/test_tm_delta_execution_view.py 8 passed. Caveats: layout is verified through server-rendered markup and static CSS contracts rather than a live browser visual runner, and migration verification used fresh SQLite rather than live PostgreSQL. No known functional gap in row scope. |
 | T50 | UI: consolidate secondary actions into Actions dropdown menus (specification page, plans page) next to primary create buttons | done | 2 | Done: shared tm/_actions_menu.html macro plus the CSP-safe ui-inline.js controller consolidate specification and plan-list secondary actions into permission-preserving ARIA Actions dropdowns immediately after Create suite and New test plan. Menu items remain server-rendered links with role/menuitem structure; click, ArrowDown/ArrowUp, Home/End, Tab dismissal, Escape focus return and outside-click close are implemented centrally without inline handlers, while token-based absolute menu styling lives in app.css. Existing copy/xml-exchange permission-conditioned rendering is unchanged and no schema migration or backend contract changed. External verification 2026-12-18 passed: py_compile tests/test_tm_ui_actions_menu.py; TM Jinja parse; fresh-SQLite alembic migration chain; memory-capped TM/module/workspace regression core 588 passed in 471.23s with 459 warnings only; SonarLint scanned 444 files with 0 diagnostics and 0 file errors, gate scope 1 changed Python file. Implementation focused checks had passed: tests/test_tm_ui_actions_menu.py 5 passed, tests/test_tm_template_lint.py 3 passed, tests/test_tm_ui_spec_dashboard.py 6 passed, tests/test_tm_plans.py 7 passed. Finalize made no substantive code correction; git diff --check passed. Caveats: menu keyboard behavior and placement are markup/shared-script/static-CSS contract-tested rather than browser-runner tested, and migration verification used fresh SQLite rather than live PostgreSQL. No known functional gap in row scope. |
 | T51 | UI: new test plan form layout redesign — broken floating grid, fields overlapping/misaligned | done | 2 | Done: shared new/edit test-plan form redesigned into Identity, Schedule, Options and Platforms cards on a token-based responsive two-column sectioned-form grid. Name and owner align together, dates form the schedule row, the Markdown description editor and server-rendered preview span the full form width, the auto-adopt explanation uses the full options row, platforms render in an aligned choice grid, and Save/Cancel share one sticky action row. Added tests/test_tm_ui_plan_form.py plus concise CHANGELOG and D20 tracker updates. External verification 2026-12-18 passed: py_compile tests/test_tm_ui_plan_form.py; TM Jinja parse; fresh-SQLite alembic migration chain; memory-capped TM/module/workspace regression core 591 passed in 451.24s with 461 warnings only; SonarLint scanned 445 files with 0 diagnostics and 0 file errors, gate scope 1 changed Python file. Implementation focused checks passed: tests/test_tm_ui_plan_form.py 3 passed, tests/test_tm_template_lint.py 3 passed, tests/test_tm_plans.py 7 passed, tests/test_tm_text_templates.py 5 passed. Finalize made no substantive code correction; git diff --check passed. Caveats: layout is verified through server-rendered markup and static CSS contracts rather than a browser-visual runner, and migration verification used fresh SQLite rather than live PostgreSQL. No known functional gap in row scope. |
-| T52 | UI: project header tab bar consistency — one row on every project page, no wrapped second row or clipped buttons | pending | 0 |  |
+| T52 | UI: project header tab bar consistency — one row on every project page, no wrapped second row or clipped buttons | in_progress | 1 |  |
 | T53 | UI: Arktos Drumlin module home dashboard comparable to the Arktos Firn dashboard | pending | 0 |  |
 | T54 | UI: settings restructure — General/Drumlin/Firn sections, TM admin links absorbed into settings hub, full-HD width | pending | 0 |  |
 | T55 | UI: modules settings page — buttons to design system, add brand-hero IT-Space header like licence page | pending | 0 |  |
@@ -71,6 +71,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T60 | UI: remove internal spec-requirement IDs (CF-01, VER-01…) from user-visible text, replace with plain-English explanations | pending | 0 |  |
 | T61 | UI: latest-executions tables — case titles link to the execution | pending | 0 |  |
 | T62 | UI: sidebar module label unreadable blue-on-dark + show selected project under the module section | pending | 0 |  |
+| T63 | UI: About tab in Settings after Licence — current version + Arktos Cryosphere product story | pending | 0 |  |
 
 ## Task details
 
@@ -970,3 +971,59 @@ Two sidebar defects in the Drumlin workspace:
    project name (and code), links to the project overview, and the
    project-scoped navigation reflects the selection. Behavior on pages
    with no project context stays clean (no empty artifacts).
+
+
+### T63 — UI: About tab in Settings
+
+User request: create an About tab under Settings, positioned after the
+Licence tab. It must display the current application version (read from
+the single version source of truth used elsewhere — do not hardcode) and
+the following user-supplied text, verbatim:
+
+About Arktos Cryosphere
+
+Arktos Cryosphere is the name of our complete test suite. It combines
+two words, and each one tells part of the story.
+
+Arktos is the ancient Greek word for "bear". It also came to mean
+"north", because the constellation of the Great Bear (Ursa Major)
+points toward the North Star. That is why our logo shows a polar bear,
+a globe and the North Star's light.
+
+Cryosphere (pronounced KRY-oh-sfeer) is the Earth science term for all
+the frozen parts of our planet: glaciers, ice sheets, sea ice, snow and
+permafrost. It comes from the Greek kryos, meaning "icy cold", and
+sphaira, meaning "sphere".
+
+Put together, the name means roughly "the bear's frozen world". Arktos
+Cryosphere is the one place where both of our products live. You can
+switch between them in Settings, and each one works on its own or
+together with the other.
+
+The two products
+
+The product names come from the same frozen landscape, and each one
+describes what the product does.
+
+Arktos Drumlin (DRUM-lin) is our test management product. A drumlin is
+a smooth hill that a moving glacier leaves behind. In the same way,
+Arktos Drumlin holds the lasting record of your testing: specifications,
+plans and results.
+
+Arktos Firn (pronounced like "fern") is our test orchestration product,
+also known as TestOrchestrator. Firn is the granular snow that
+gradually packs down into glacier ice. In the same way, Arktos Firn
+takes your work in motion, such as test runs and executions, and turns
+it into solid, reliable results.
+
+Both drumlins and firn are part of the cryosphere, so the product names
+fit naturally inside the suite name. Firn becomes ice, the ice moves,
+and the drumlin is what it leaves behind.
+
+Presentation requirements: render with the IT-Space brand-hero header
+consistent with the Licence page (T55-era design language); structure
+the two sections (suite story / the two products) with clear headings;
+the version display must reflect the running build's version. No spec-ID
+references anywhere (T60 rule). Regression-test that the tab renders in
+both workspace contexts and that the version string matches the package
+version source.
