@@ -73,7 +73,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T62 | UI: sidebar module label unreadable blue-on-dark + show selected project under the module section | pending | 0 |  |
 | T63 | UI: About tab in Settings after Licence — current version + Arktos Cryosphere product story | pending | 0 |  |
 | T64 | UI: sidebar navigation disappears in Settings — Home/Projects vanish until module re-clicked | pending | 0 |  |
-| T66 | UI: project settings page — misaligned area tiles + narrow width, match Firn wide layout | pending | 0 |  |
+| T65 | UI: project settings page — misaligned area tiles + narrow width, match Firn wide layout | pending | 0 |  |
 
 ## Task details
 
@@ -1068,7 +1068,7 @@ settings pages contains the same primary navigation entries as the
 module home page.
 
 
-### T66 — UI: project settings page alignment and width
+### T65 — UI: project settings page alignment and width
 
 User-reported with screenshot: the project settings page is misaligned.
 The "Areas and integrations" tile row renders with inconsistent tile
