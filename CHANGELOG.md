@@ -161,7 +161,10 @@
   project pages show the selected project name and code in the collapsible
   Current project group, linked to the project overview with the active
   project area preserved; no empty project artifact appears outside project
-  pages.
+  pages. Home, Projects and the other primary module entries keep fixed
+  leading positions across workspace, project and settings pages, while the
+  visually separated Current project group sits below them rather than
+  displacing them.
 - **Settings hub redesign:** System settings are grouped into General,
   Arktos Drumlin and Arktos Firn sections on the same wide layout as the
   other system pages. Suite-wide controls include modules, network/security,

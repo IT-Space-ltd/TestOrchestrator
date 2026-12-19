@@ -37,6 +37,12 @@
     <nav aria-label="Main navigation">
       <ul class="nav-list">
         {% if nav_workspace == 'tm' %}
+        <li><a class="{% if request.endpoint == 'tm.home' %}active{% endif %}" href="{{ url_for('tm.home') }}"{% if request.endpoint == 'tm.home' %} aria-current="page"{% endif %}>Home</a></li>
+        <li><a class="{% if request.endpoint == 'tm.projects' %}active{% endif %}" href="{{ url_for('tm.projects') }}"{% if request.endpoint == 'tm.projects' %} aria-current="page"{% endif %}>Projects</a></li>
+        <li><a class="{% if request.endpoint == 'tm.search' %}active{% endif %}" href="{{ url_for('tm.search') }}"{% if request.endpoint == 'tm.search' %} aria-current="page"{% endif %}>Search</a></li>
+        <li><a class="{% if request.endpoint == 'tm.my_executions' %}active{% endif %}" href="{{ url_for('tm.my_executions') }}"{% if request.endpoint == 'tm.my_executions' %} aria-current="page"{% endif %}>My executions</a></li>
+        <li><a class="{% if request.endpoint == 'tm.watched_changes' %}active{% endif %}" href="{{ url_for('tm.watched_changes') }}"{% if request.endpoint == 'tm.watched_changes' %} aria-current="page"{% endif %}>Watched changes{% if tm_watch_unread_count is defined and tm_watch_unread_count %} <span class="badge warning">{{ tm_watch_unread_count }}</span>{% endif %}</a></li>
+        <li><a class="{% if request.endpoint == 'tm.personal_text_templates' %}active{% endif %}" href="{{ url_for('tm.personal_text_templates') }}"{% if request.endpoint == 'tm.personal_text_templates' %} aria-current="page"{% endif %}>My templates</a></li>
         {% if tm_project_nav is defined and tm_project_nav %}
         {% set sidebar_project = tm_project_nav.project %}
         <li>
@@ -58,12 +64,6 @@
           </details>
         </li>
         {% endif %}
-        <li><a class="{% if request.endpoint == 'tm.home' %}active{% endif %}" href="{{ url_for('tm.home') }}"{% if request.endpoint == 'tm.home' %} aria-current="page"{% endif %}>Home</a></li>
-        <li><a class="{% if request.endpoint == 'tm.projects' %}active{% endif %}" href="{{ url_for('tm.projects') }}"{% if request.endpoint == 'tm.projects' %} aria-current="page"{% endif %}>Projects</a></li>
-        <li><a class="{% if request.endpoint == 'tm.search' %}active{% endif %}" href="{{ url_for('tm.search') }}"{% if request.endpoint == 'tm.search' %} aria-current="page"{% endif %}>Search</a></li>
-        <li><a class="{% if request.endpoint == 'tm.my_executions' %}active{% endif %}" href="{{ url_for('tm.my_executions') }}"{% if request.endpoint == 'tm.my_executions' %} aria-current="page"{% endif %}>My executions</a></li>
-        <li><a class="{% if request.endpoint == 'tm.watched_changes' %}active{% endif %}" href="{{ url_for('tm.watched_changes') }}"{% if request.endpoint == 'tm.watched_changes' %} aria-current="page"{% endif %}>Watched changes{% if tm_watch_unread_count is defined and tm_watch_unread_count %} <span class="badge warning">{{ tm_watch_unread_count }}</span>{% endif %}</a></li>
-        <li><a class="{% if request.endpoint == 'tm.personal_text_templates' %}active{% endif %}" href="{{ url_for('tm.personal_text_templates') }}"{% if request.endpoint == 'tm.personal_text_templates' %} aria-current="page"{% endif %}>My templates</a></li>
         {% elif nav_workspace == 'to' %}
         {% set to_projects_active = request.path == url_for('portal.projects') or request.path.startswith(url_for('portal.projects') + '/') %}
         {% set to_executions_active = request.path == url_for('portal.executions') or request.path.startswith(url_for('portal.executions') + '/') %}

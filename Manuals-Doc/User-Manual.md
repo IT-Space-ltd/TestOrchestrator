@@ -2333,12 +2333,15 @@ The sidebar brand identifies the active workspace. Use the workspace
 switcher to move between **Arktos Firn** (test orchestration) and
 **Arktos Drumlin** (test management).
 Inside Arktos Drumlin the sidebar contains the module navigation and a
-collapsible **Current project** section. Opening a project stores it as
-your current project for the workspace, so the project header and its
-four primary areas — Overview, Requirements, Test Plans, and Test Cases —
-remain in context as you move through the project. Executions, reports,
-and baselines open from Overview; Keywords, Platforms, Inventory, and
-Members are managed under Project settings.
+collapsible **Current project** section. The primary module entries keep
+the same order and position on module, project, and settings pages; the
+current project section is additional context below them rather than a
+replacement. Opening a project stores it as your current project for the
+workspace, so the project header and its four primary areas — Overview,
+Requirements, Test Plans, and Test Cases — remain in context as you move
+through the project. Executions, reports, and baselines open from
+Overview; Keywords, Platforms, Inventory, and Members are managed under
+Project settings.
 
 The current project is per user and per workspace. It is not a global
 selection and does not grant access by itself. Private projects are

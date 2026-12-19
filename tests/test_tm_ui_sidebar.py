@@ -38,6 +38,45 @@ def _current_project_group(text):
     return match.group("body")
 
 
+EXPECTED_DRUMLIN_PRIMARY_NAV = (
+    ("/tm/home", "Home"),
+    ("/tm/projects", "Projects"),
+    ("/tm/search", "Search"),
+    ("/tm/my-executions", "My executions"),
+    ("/tm/watched-changes", "Watched changes"),
+    ("/tm/templates/personal", "My templates"),
+)
+
+_SIDEBAR_LINK_RE = re.compile(
+    r'<li><a\s+class="[^\"]*"\s+href="(?P<href>[^\"]+)"[^>]*>'
+    r'(?P<label>.*?)</a>',
+    re.DOTALL)
+
+
+def _main_nav(text):
+    match = re.search(
+        r'<nav aria-label="Main navigation">(?P<nav>.*?)</nav>',
+        text, re.DOTALL)
+    assert match is not None
+    return match.group("nav")
+
+
+def _visible_link_label(markup):
+    return " ".join(re.sub(r"<[^>]+>", "", markup).split())
+
+
+def _primary_nav_entries(text):
+    entries = []
+    for match in _SIDEBAR_LINK_RE.finditer(_main_nav(text)):
+        entries.append((match.group("href"),
+                        _visible_link_label(match.group("label"))))
+    return entries[:len(EXPECTED_DRUMLIN_PRIMARY_NAV)]
+
+
+def _assert_stable_drumlin_primary_nav(text):
+    assert _primary_nav_entries(text) == list(EXPECTED_DRUMLIN_PRIMARY_NAV)
+
+
 def test_project_sidebar_shows_selected_project_under_module_section(client, app):
     with app.app_context():
         project_id = _create_project()
@@ -47,10 +86,14 @@ def test_project_sidebar_shows_selected_project_under_module_section(client, app
     assert page.status_code == 200
     text = page.get_data(as_text=True)
 
+    nav = _main_nav(text)
     badge_pos = text.index('class="workspace-badge"')
-    group_pos = text.index('class="nav-sub nav-current-project"')
-    home_pos = text.index('>Home</a>')
-    assert badge_pos < group_pos < home_pos
+    group_pos = nav.index('class="nav-sub nav-current-project"')
+    home_pos = nav.index('>Home</a>')
+    templates_pos = nav.index('>My templates</a>')
+    assert badge_pos < text.index('>Home</a>')
+    assert home_pos < templates_pos < group_pos
+    _assert_stable_drumlin_primary_nav(text)
 
     group = _current_project_group(text)
     assert "<summary>Current project</summary>" in group
@@ -66,6 +109,40 @@ def test_project_sidebar_shows_selected_project_under_module_section(client, app
     assert "SHOP" in body
     assert 'aria-current="page"' not in link.group("attrs")
     assert 'aria-current="page">Test Cases</a>' in group
+
+
+def test_primary_sidebar_entries_are_stable_across_contexts(client, app):
+    with app.app_context():
+        project_id = _create_project()
+    login(client, "admin")
+
+    project_paths = (
+        f"/tm/projects/{project_id}",
+        f"/tm/projects/{project_id}/requirements",
+        f"/tm/projects/{project_id}/plans",
+        f"/tm/projects/{project_id}/spec",
+        f"/tm/projects/{project_id}/settings",
+    )
+    paths = (
+        "/tm/home",
+        "/tm/projects",
+        "/tm/search",
+        "/tm/my-executions",
+        "/tm/watched-changes",
+        "/tm/templates/personal",
+        *project_paths,
+        "/system/settings",
+        "/tm/settings/review",
+    )
+    for path in paths:
+        page = client.get(path)
+        assert page.status_code == 200, path
+        text = page.get_data(as_text=True)
+        _assert_stable_drumlin_primary_nav(text)
+        if path in project_paths:
+            nav = _main_nav(text)
+            assert nav.index('>My templates</a>') < nav.index(
+                'class="nav-sub nav-current-project"'), path
 
 
 def test_project_overview_selection_uses_project_link_as_current_entry(client, app):
@@ -114,6 +191,18 @@ def test_legacy_module_off_firn_shell_stays_unbadged(client, app):
     text = page.get_data(as_text=True)
     assert "sidebar-brand-subtitle" not in text
     assert "workspace-badge" not in text
+
+
+def test_current_project_group_is_visually_separated_with_sidebar_tokens():
+    css = Path("testorchestrator/static/css/app.css").read_text(
+        encoding="utf-8")
+    rule = re.search(r"\.nav-current-project\s*\{(?P<body>.*?)\}", css,
+                     re.DOTALL)
+    assert rule is not None
+    body = rule.group("body")
+    assert "margin-top:" in body
+    assert "padding-top:" in body
+    assert "border-top: 1px solid var(--sidebar-section-border)" in body
 
 
 def _hex_luminance(value):
