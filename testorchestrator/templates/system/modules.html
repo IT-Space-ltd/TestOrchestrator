@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Modules · {{ product_display_name }}{% endblock %}
+{% block content_class %}wide{% endblock %}
 {% block content %}
-<h1>Modules</h1>
+<div class="brand-hero">
+  <h1>System &rarr; Modules</h1>
+</div>
 <p class="muted">The product consists of exactly two switchable modules.
   Switching a module off hides its navigation, pages, API and reports and
   stops its background work — <strong>no data is ever deleted</strong>;
@@ -11,31 +14,37 @@
   <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
   {% endfor %}
 {% endwith %}
-<table class="table">
+<table class="data-table">
   <thead>
-    <tr><th>Module</th><th>Description</th><th>Data</th><th>State</th><th></th></tr>
+    <tr>
+      <th scope="col">Module</th>
+      <th scope="col">Description</th>
+      <th scope="col">Data</th>
+      <th scope="col">State</th>
+      <th scope="col">Actions</th>
+    </tr>
   </thead>
   <tbody>
     {% for row in rows %}
     <tr>
-      <td><strong>{{ row.name }}</strong></td>
+      <th scope="row"><strong>{{ row.name }}</strong></th>
       <td class="muted">{{ row.description }}</td>
       <td class="muted">{{ row.summary }}</td>
       <td>
-        {% if row.enabled %}<span class="badge badge-pass">On</span>
+        {% if row.enabled %}<span class="badge success">On</span>
         {% else %}<span class="badge">Off</span>{% endif %}
       </td>
-      <td>
+      <td class="cell-actions">
         <form method="post" action="{{ url_for('system.module_toggle', module=row.id) }}"
-              class="module-toggle-form"
+              class="inline module-toggle-form"
               data-module-name="{{ row.name }}" data-module-id="{{ row.id }}"
               data-enable="{{ 0 if row.enabled else 1 }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="enable" value="{{ 0 if row.enabled else 1 }}">
           {% if row.enabled %}
-          <button type="submit" class="btn btn-secondary btn-sm">Switch off…</button>
+          <button type="submit" class="button secondary sm">Switch off…</button>
           {% else %}
-          <button type="submit" class="btn btn-primary btn-sm">Switch on…</button>
+          <button type="submit" class="button primary sm">Switch on…</button>
           {% endif %}
         </form>
       </td>
@@ -69,8 +78,8 @@
       </fieldset>
     </div>
     <div class="form-actions">
-      <button type="button" class="btn btn-primary" id="module-confirm-ok">Confirm</button>
-      <button type="button" class="btn btn-secondary" id="module-confirm-cancel">Cancel</button>
+      <button type="button" class="button primary" id="module-confirm-ok">Confirm</button>
+      <button type="button" class="button secondary" id="module-confirm-cancel">Cancel</button>
     </div>
   </div>
 </div>

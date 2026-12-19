@@ -151,6 +151,10 @@
   are grouped separately. Module sections disappear while the corresponding
   module is switched off, and the Drumlin home dashboard no longer duplicates
   the administration link list.
+- **Modules settings design conformance:** System → Modules now uses the
+  wide branded system header, standard data-table semantics and the shared
+  design-system buttons and state badges, including the confirmation-dialog
+  controls.
 - **Static-analysis release gate:** Python source and regression tests are
   covered by a versioned SonarLint language-server batch scan in external
   task verification. New Major-or-higher diagnostics in changed Python files
