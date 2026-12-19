@@ -99,11 +99,18 @@
   - Import/export: CSV round-trip with preview-confirm and atomic apply,
     doubling as the downloadable spreadsheet template.
   - Search: global case search with the full combinable criterion set —
-    text, status, importance, type, owner, keywords, requirement,
+    text, status, importance, type, owner, keywords, requirement, relations,
     custom-field values and copy origin — plus personal and project-shared
     saved filters.
   - REST API with self-service expiring tokens, stable external result
     intake, generated OpenAPI documentation and mandatory-dry-run copying.
+- **Version-scoped keyword data hardening.** Obsolete case-level keyword
+  assignments left by pre-versioned data or external seed scripts are copied
+  onto each case's current version during upgrade, after which their invisible
+  legacy storage is retired. Global case search is audited end to end across
+  text, metadata, keyword match modes, requirements, relations, custom fields
+  and copy origins, including saved-filter round-trips; choosing a custom
+  field without a value no longer masquerades as an active unfiltered search.
 - **Rich requirement authoring:** requirement and requirement-specification
   forms now use aligned sectioned layouts and a vendored offline rich Markdown
   editor with formatting, lists, tables, links, compact template insertion and

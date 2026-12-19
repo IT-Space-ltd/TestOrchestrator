@@ -483,23 +483,6 @@ class TMKeyword(db.Model):
     )
 
 
-class TMCaseKeyword(db.Model):
-    """Legacy case-level keyword assignment table (pre-Delta-2 KW-02).
-
-    KWV-03 copies these rows onto every existing case version during the
-    additive upgrade migration. Runtime keyword behaviour is version-scoped
-    through :class:`TMCaseVersionKeyword`; this table remains so upgrades can
-    read the pre-upgrade assignment source and downgrade chains stay intact.
-    """
-
-    __tablename__ = "tm_case_keywords"
-
-    keyword_id = db.Column(db.String(32), db.ForeignKey(TM_KEYWORDS_ID_FK),
-                           primary_key=True)
-    case_id = db.Column(db.String(32), db.ForeignKey(TM_TEST_CASES_ID_FK),
-                        primary_key=True, index=True)
-
-
 class TMCaseVersionKeyword(db.Model):
     """Many-to-many between keywords and test case versions (KWV-01)."""
 

@@ -42,7 +42,7 @@ from .copy_jobs import queue_copy_job, should_run_background, write_cancellation
 from .plan_copy import build_plan_copy_plan, execute_plan_copy
 from .requirement_copy import (build_requirement_copy_plan,
                                execute_requirement_copy)
-from .models import (PROJECT_OPTIONS, TMBuild, TMBuildState, TMCaseKeyword,
+from .models import (PROJECT_OPTIONS, TMBuild, TMBuildState,
                      TMCaseRelationType, TMCaseVersionKeyword, TMExecutionType,
                      TMImportance, TMInventoryItem, TMKeyword, TMMainStatus,
                      TMPlan, TMPlanEntry,
@@ -1608,8 +1608,6 @@ def api_case_delete(case_id):
         TMCaseVersionKeyword.query.filter(
             TMCaseVersionKeyword.version_id.in_(version_ids)).delete(
             synchronize_session=False)
-    TMCaseKeyword.query.filter_by(case_id=case.id).delete(
-        synchronize_session=False)
     for version in case.versions:
         db.session.delete(version)
     db.session.delete(case)

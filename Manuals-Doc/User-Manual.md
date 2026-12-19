@@ -2794,10 +2794,13 @@ are labelled as unsigned.
 ### 19.18 Search, saved filters, CSV, and REST API
 
 Case search combines identifier, exact current version, content text,
-keywords, requirement, status, importance, execution type, owner,
-custom-field values, and origin provenance. Independent criteria are
-combined conjunctively. Saved filters can be personal or shared in the
-project; loading a shared filter re-evaluates your current permissions.
+keywords, requirement, relation type, status, importance, execution type,
+owner, custom-field values, and origin provenance. Independent criteria are
+combined conjunctively. Keyword criteria use the current case version and
+can require any or all comma-separated names. Choosing a custom field alone
+does not run an unfiltered search; enter a value to make that criterion
+active. Saved filters can be personal or shared in the project; loading a
+shared filter re-evaluates your current permissions.
 
 CSV import/export is available for case and requirement interchange.
 Exports preserve portable Markdown source rather than rendered HTML so

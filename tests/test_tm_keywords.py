@@ -3,13 +3,15 @@
 import re
 from datetime import timedelta
 
+import sqlalchemy as sa
+
 from testorchestrator import modules
 from testorchestrator.extensions import db
 from testorchestrator.models import AuditEvent, User
 from testorchestrator.tm.api_models import TMAPIToken
 from testorchestrator.tm.exec_models import (TMExecution, TMResultStatus)
 from testorchestrator.tm.keyword_svc import keyword_ids_of_version
-from testorchestrator.tm.models import (TMBuild, TMCaseKeyword,
+from testorchestrator.tm.models import (TMBuild,
                                         TMCaseVersionKeyword, TMKeyword,
                                         TMPlan, TMPlanEntry, TMPlanStatus,
                                         TMProjectMember, TMProject, TMTestCase,
@@ -105,7 +107,6 @@ def test_assign_and_filter_tree_uses_current_version(client, app, project, case)
     with app.app_context():
         assert TMCaseVersionKeyword.query.filter_by(
             version_id=version_id).count() == 1
-        assert TMCaseKeyword.query.count() == 0
     page = client.get(f"/tm/projects/{project}/spec?keyword={kid}")
     assert b"Login with valid credentials" in page.data
     page2 = client.get(f"/tm/projects/{project}/spec?keyword=nope")
@@ -118,9 +119,6 @@ def test_delete_used_keyword_needs_confirmation(client, app, project, case):
         kid = TMKeyword.query.one().id
     client.post(f"/tm/projects/{project}/cases/{case}/keywords",
                 data={"keyword_ids": [kid]})
-    with app.app_context():
-        db.session.add(TMCaseKeyword(keyword_id=kid, case_id=case))
-        db.session.commit()
     client.post(f"/tm/projects/{project}/keywords", data={
         "action": "delete", "keyword_id": kid}, follow_redirects=True)
     with app.app_context():
@@ -131,7 +129,6 @@ def test_delete_used_keyword_needs_confirmation(client, app, project, case):
     with app.app_context():
         assert TMKeyword.query.count() == 0
         assert TMCaseVersionKeyword.query.count() == 0
-        assert TMCaseKeyword.query.count() == 0
 
 
 def test_merge_keywords(client, app, project, case):
@@ -359,6 +356,19 @@ def test_keyword_report_uses_pinned_version_keywords(
     assert identifier.encode() in execution.data
 
 
+def _create_legacy_case_keyword_table(connection):
+    metadata = sa.MetaData()
+    table = sa.Table(
+        "tm_case_keywords", metadata,
+        sa.Column("keyword_id", sa.String(32), primary_key=True),
+        sa.Column("case_id", sa.String(32), primary_key=True),
+        sa.Index("ix_tm_case_keywords_case_id", "case_id"),
+    )
+    connection.execute(sa.text("DROP TABLE IF EXISTS tm_case_keywords"))
+    metadata.create_all(connection)
+    return table
+
+
 def test_kwv03_migration_copy_preserves_pre_upgrade_keyword_report_bytes(
         client, app, project, case, monkeypatch):
     """KWV-03 regression proof: a keyword report rendered through the
@@ -395,13 +405,25 @@ def test_kwv03_migration_copy_preserves_pre_upgrade_keyword_report_bytes(
         plan_id = plan.id
         first_id = first.id
         second_id = second.id
-        # Pre-upgrade state: keywords existed only at case level.
-        db.session.add(TMCaseKeyword(
-            keyword_id=keyword.id, case_id=case_obj.id))
         db.session.commit()
-        pre_upgrade_case_keywords = {
-            row.case_id: {row.keyword_id}
-            for row in TMCaseKeyword.query.all()}
+        case_id = case_obj.id
+
+        # Re-create the pre-upgrade storage shape explicitly. Runtime metadata
+        # no longer carries the retired table, but the old migration still has
+        # to consume this shape when a pre-KWV database is upgraded.
+        connection = db.engine.connect()
+        try:
+            legacy_table = _create_legacy_case_keyword_table(connection)
+            connection.execute(legacy_table.insert(), [
+                {"keyword_id": keyword_id, "case_id": case_id}])
+            connection.commit()
+            pre_upgrade_case_keywords = {}
+            rows = connection.execute(sa.select(legacy_table)).mappings().all()
+            for row in rows:
+                pre_upgrade_case_keywords.setdefault(
+                    row["case_id"], set()).add(row["keyword_id"])
+        finally:
+            connection.close()
 
     login(client, "admin")
     from testorchestrator.tm import report_routes
@@ -409,17 +431,19 @@ def test_kwv03_migration_copy_preserves_pre_upgrade_keyword_report_bytes(
     def legacy_keyword_map(entries):
         case_ids = [row["case"].id for row in entries
                     if row["case"] is not None]
-        links = TMCaseKeyword.query.filter(
-            TMCaseKeyword.case_id.in_(case_ids)).all()
-        legacy_keyword_ids = {link.keyword_id for link in links}
+        rows = db.session.execute(sa.text(
+            "SELECT keyword_id, case_id FROM tm_case_keywords"
+        )).mappings().all()
+        links = [row for row in rows if row["case_id"] in case_ids]
+        legacy_keyword_ids = {link["keyword_id"] for link in links}
         legacy_keywords = {kw.id: kw for kw in TMKeyword.query.filter(
             TMKeyword.id.in_(legacy_keyword_ids)).all()} \
             if legacy_keyword_ids else {}
         out = {}
         for link in links:
-            kw = legacy_keywords.get(link.keyword_id)
+            kw = legacy_keywords.get(link["keyword_id"])
             if kw is not None:
-                out.setdefault(link.case_id, []).append(kw)
+                out.setdefault(link["case_id"], []).append(kw)
         for values in out.values():
             values.sort(key=lambda kw: kw.name.lower())
         return out
@@ -578,7 +602,6 @@ def test_version_keywords_removed_when_version_or_case_deleted(
     assert deleted.status_code == 200, deleted.get_json()
     with app.app_context():
         assert TMCaseVersionKeyword.query.count() == 0
-        assert TMCaseKeyword.query.count() == 0
 
 
 def test_api_serializes_and_replaces_version_keywords(client, app, project):

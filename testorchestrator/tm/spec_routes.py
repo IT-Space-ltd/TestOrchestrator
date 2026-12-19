@@ -20,8 +20,8 @@ from ..extensions import db
 from ..models import record_audit
 from ..settings import get as get_setting
 from . import tm_bp
-from .models import (TMCaseKeyword, TMCaseRelationType,
-                     TMCaseVersionKeyword, TMCustomFieldValue,
+from .models import (TMCaseRelationType, TMCaseVersionKeyword,
+                     TMCustomFieldValue,
                      TMExecutionType, TMImportance, TMKeyword, TMMainStatus,
                      TMReqCaseLink, TMRequirement, TMReviewComment, TMStep,
                      TMSuite, TMTestCase, TMTestCaseVersion,
@@ -1148,8 +1148,6 @@ def _delete_case_dependent_rows(case) -> int:
         TMCaseVersionKeyword.query.filter(
             TMCaseVersionKeyword.version_id.in_(version_ids)).delete(
             synchronize_session=False)
-    TMCaseKeyword.query.filter_by(case_id=case.id).delete(
-        synchronize_session=False)
     coverage_links = TMReqCaseLink.query.filter_by(case_id=case.id).all()
     if coverage_links:
         from .watch_svc import publish_bulk_req_case_link_removal

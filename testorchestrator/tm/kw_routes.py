@@ -8,7 +8,7 @@ from ..extensions import db
 from ..models import record_audit
 from . import tm_bp
 from .keyword_svc import keywords_of_version, replace_version_keywords
-from .models import (TMCaseKeyword, TMCaseRelationType, TMCaseVersionKeyword,
+from .models import (TMCaseRelationType, TMCaseVersionKeyword,
                      TMCustomField, TMKeyword, TMRequirement,
                      TMRequirementKeyword, TMSearchFilter, TMTestCase,
                      TMTestCaseRelation, TMProject, TMProjectStatus)
@@ -73,8 +73,6 @@ def _merge_case_keyword_links(source, target):
                 keyword_id=target.id, version_id=row.version_id))
             moved += 1
         db.session.delete(row)
-    for row in TMCaseKeyword.query.filter_by(keyword_id=source.id).all():
-        db.session.delete(row)
     return moved
 
 
@@ -120,8 +118,6 @@ def _delete_keyword(project):
               "from all of them.", "error")
         return
     for row in TMCaseVersionKeyword.query.filter_by(keyword_id=keyword.id).all():
-        db.session.delete(row)
-    for row in TMCaseKeyword.query.filter_by(keyword_id=keyword.id).all():
         db.session.delete(row)
     for row in TMRequirementKeyword.query.filter_by(keyword_id=keyword.id).all():
         db.session.delete(row)
@@ -273,7 +269,9 @@ SEARCH_CRITERIA_LIMITS = {
 def _clean_search_criteria(values):
     """Whitelist and size-limit SRC-03 criteria from a query string, form
     or saved JSON payload. Criteria are AND-combined; keyword_mode only has
-    meaning together with the keyword criterion."""
+    meaning together with the keyword criterion, and the custom-field selector
+    only scopes a non-empty custom-field value rather than forming a dead
+    criterion by itself."""
     out = {}
     for key in SEARCH_CRITERIA_KEYS:
         raw = values.get(key)
@@ -284,6 +282,8 @@ def _clean_search_criteria(values):
             out[key] = raw[:SEARCH_CRITERIA_LIMITS[key]]
     mode = out.get("keyword_mode", "any")
     out["keyword_mode"] = mode if mode in ("any", "all") else "any"
+    if not out.get("cf_value"):
+        out.pop("cf_field", None)
     return out
 
 
