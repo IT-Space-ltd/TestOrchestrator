@@ -1284,3 +1284,28 @@ Regression-test: form rendering alignment, markdown table rendering,
 image embedding round-trip, acceptance-criteria persistence across
 versions/edits, version comparison including the new field, and
 XML export/import preserving it.
+
+
+ADDITIONAL user report (same session, screenshot evidence): the "New
+requirement" authoring form has the SAME disease and gets the same
+treatment — it is explicitly in scope, not just covered by the general
+sibling-form audit. Visible defects: Description textarea floating in a
+middle column with the template-insertion controls stacked beneath it
+("Insert template" button, "Choose a template..." select, "At cursor"
+and "Replace" buttons, "No templates for this field." message — five
+stacked artifacts consuming the column), Markdown preview below that,
+while Title and Requirement specification sit in side columns and
+Group/Type/Priority/Owner/External reference scatter across the bottom
+in irregular positions. Requirements for this form: aligned
+sectioned-form layout; the template-insertion controls compacted into a
+single coherent inline action group attached to the editor toolbar
+area (or a popover), never a five-row stack; the description field gets
+the SAME rich capabilities as the specification scope description
+(bigger editing area, tables, embedded images, formatting, bullets —
+shared implementation); and the markdown preview is positioned
+sensibly relative to its editor. The acceptance-criteria field from
+the main row body applies to requirement specifications; do not add it
+to plain requirements unless the data model already distinguishes them
+as the same versioned entity — investigate and implement what the model
+actually is, documenting the decision.
+
