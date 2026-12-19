@@ -1492,6 +1492,11 @@ User requirements:
   — each a proper rich editor with its template action compactly
   integrated), steps section dominating the page. No overlapping
   elements ever; the not-automatable reason field fully visible.
+- USER EMPHASIS: the Summary/objective field specifically must be a
+  rich editor — not a plain textarea with a passive markdown preview.
+  Same for preconditions/postconditions: the editing experience itself
+  is rich (toolbar or inline formatting affordances, embedded images),
+  consistent across all case text fields.
 - Bulk-paste steps: keep the feature but integrate it sanely (a
   toggle/reveal or separate modal, never overlapping the step rows).
 - The edit-case form shares this — fix both in one pass.
