@@ -4144,6 +4144,194 @@ a.tm-home-coverage-row:focus-visible .mono {
   .rich-editor-toolbar .template-insert-panel select { max-width: 100%; }
 }
 
+/* Projects list page layout: wide directory composition, integrated filters,
+   fixed-column enriched table and token-based responsive empty states. */
+.projects-page {
+  width: 100%;
+}
+.projects-header {
+  align-items: flex-start;
+}
+.projects-header > div:first-child {
+  max-width: 58rem;
+}
+.projects-header .button {
+  flex: 0 0 auto;
+}
+.projects-filter-panel {
+  margin-bottom: var(--space-4);
+}
+.projects-filter {
+  grid-template-columns: minmax(16rem, 2fr) minmax(10rem, 1fr) minmax(10rem, 1fr);
+  align-items: end;
+  margin: 0;
+}
+.projects-filter-actions {
+  grid-column: 1 / -1;
+}
+.projects-search-field,
+.projects-status-field {
+  min-width: 0;
+}
+.projects-archived-field .check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.2rem;
+  font-weight: 600;
+}
+.projects-archived-field input[type="checkbox"] {
+  margin: 0;
+}
+.projects-results-card {
+  overflow: hidden;
+}
+.projects-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.projects-table {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 72rem;
+}
+.projects-table th:nth-child(1),
+.projects-table td:nth-child(1) { width: 23%; }
+.projects-table th:nth-child(2),
+.projects-table td:nth-child(2) { width: 14%; }
+.projects-table th:nth-child(3),
+.projects-table td:nth-child(3) { width: 8%; }
+.projects-table th:nth-child(4),
+.projects-table td:nth-child(4) { width: 15%; }
+.projects-table th:nth-child(5),
+.projects-table td:nth-child(5) { width: 9%; }
+.projects-table th:nth-child(6),
+.projects-table td:nth-child(6) { width: 14%; }
+.projects-table th:nth-child(7),
+.projects-table td:nth-child(7) { width: 17%; }
+.projects-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel);
+}
+.projects-table td {
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.projects-table tbody tr:hover {
+  background: var(--bg);
+}
+.projects-row {
+  transition: background-color 0.12s ease;
+}
+.projects-cell-identity {
+  min-width: 0;
+}
+.projects-sort-link {
+  color: inherit;
+  text-decoration: none;
+}
+.projects-sort-link:hover,
+.projects-sort-link:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.projects-identity {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.projects-code {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+.projects-name {
+  color: var(--accent);
+  font-weight: 700;
+  line-height: 1.35;
+  text-decoration: none;
+}
+.projects-name:hover,
+.projects-name:focus-visible {
+  text-decoration: underline;
+}
+.projects-created,
+.projects-count-label {
+  font-size: var(--fs-xs);
+}
+.projects-badge-stack,
+.projects-content-counts {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.projects-status-badge {
+  gap: 0.3rem;
+}
+.projects-status-badge::before {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+.projects-visibility-badge {
+  border-color: var(--border);
+}
+.projects-member-count,
+.projects-count-value,
+.projects-plan-count {
+  color: var(--text);
+  font-weight: 700;
+}
+.projects-content-counts {
+  color: var(--muted);
+  line-height: 1.45;
+}
+.projects-execution-time {
+  font-weight: 600;
+}
+.projects-no-execution {
+  font-size: var(--fs-xs);
+}
+.projects-owner {
+  font-weight: 600;
+}
+.projects-pagination {
+  justify-content: center;
+  padding-top: var(--space-2);
+}
+.projects-empty-state {
+  padding: var(--space-6);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  color: var(--muted);
+  text-align: center;
+}
+.projects-empty-state .empty-title {
+  margin: 0 0 var(--space-2);
+  color: var(--text);
+  font-weight: 700;
+}
+.projects-empty-state .button {
+  margin-top: var(--space-2);
+}
+@media (max-width: 44rem) {
+  .projects-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .projects-filter {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Inventory page layout: wide fixed table columns, dedicated detail metadata
    and token-based responsive empty/notes/history panels. */
 .inventory-page,

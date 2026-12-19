@@ -248,6 +248,13 @@
   preserve full multiline notes and show permission-filtered execution
   references with result, case, plan, build, executor and time while the
   existing deactivate/delete rules remain unchanged.
+- **Projects directory redesign:** the Drumlin projects list now uses the
+  wide layout with one quick search covering project names and short codes,
+  lifecycle and archived filters, design-system badges, sortable columns and
+  server-side pagination. Rows include member, test-case, requirement,
+  visible active-plan and latest-execution facts without weakening project
+  or plan visibility rules, and empty states keep the prominent New project
+  action.
 - **Drumlin administration form redesign:** the fifteen Arktos Drumlin
   administration destinations now use the same wide settings layout as the
   system settings hub. Attachment, storage, workflow, project-option, copy,

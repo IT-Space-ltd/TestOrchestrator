@@ -12,6 +12,7 @@ from datetime import datetime
 
 from flask import abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
+from sqlalchemy import case, false, func, or_, select
 
 from .. import settings as settings_mod
 from ..extensions import db
@@ -19,9 +20,10 @@ from ..models import User, record_audit
 from ..modules import effective_tm_access
 from . import tm_bp
 from .issue_models import TMIssueTrackerConnection
-from .models import (TMBuild, TMBuildState, TMInventoryItem, TMPlan, TMProject,
-                     TMProjectMember, TMProjectStatus,
-                     TMRequirement, TMRequirementSpecification,
+from .models import (TMBuild, TMBuildState, TMInventoryItem, TMMemberPlan,
+                     TMPlan, TMPlanStatus, TMProject, TMProjectMember,
+                     TMProjectStatus, TMRequirement,
+                     TMRequirementSpecification,
                      TMRequirementSpecificationStatus,
                      TMRequirementSpecificationType, TMSearchFilter, TMTestCase,
                      TMVisibility, plan_visible_to, tm_set_setting)
@@ -30,6 +32,14 @@ from .permissions import can, can_view_project, membership_role_choices
 TM_PROJECT_DETAIL_ENDPOINT = "tm.project_detail"
 TM_PROJECT_SETTINGS_ENDPOINT = "tm.project_settings"
 PROJECT_CREATE_PERMISSION = "project.create"
+PROJECT_LIST_PER_PAGE = 50
+PROJECT_LIST_SORTS = {"name", "code", "status", "owner"}
+_FILTER_INCLUDE_ARCHIVED = "include_archived"
+_FILTER_SEARCH = "search"
+_FILTER_STATUS = "status"
+_QUERY_ARCHIVED = "archived"
+_QUERY_SEARCH = "q"
+_QUERY_STATUS = "status"
 
 _FORM_DESCRIPTION = "description"
 _FORM_VISIBILITY = "visibility"
@@ -423,23 +433,198 @@ def home_settings():
 # ---------- projects ----------
 
 
+def _visible_project_list_query(user):
+    """SQL-side project sight gate for the list (ACC-05).
+
+    Keeping this predicate in the query is both a privacy boundary and the
+    reason text/search pagination counts cannot leak invisible rows.
+    """
+    if getattr(user, "is_admin", False):
+        return TMProject.query
+    member_projects = select(TMProjectMember.project_id).where(
+        TMProjectMember.user_id == user.id)
+    return TMProject.query.filter(or_(
+        TMProject.visibility == TMVisibility.INTERNAL,
+        TMProject.id.in_(member_projects)))
+
+
+def _contains_pattern(value):
+    escaped = (value.replace("\\", "\\\\").replace("%", "\\%")
+               .replace("_", "\\_"))
+    return f"%{escaped}%"
+
+
+def _project_list_filter_state(query):
+    search = (request.args.get(_QUERY_SEARCH) or "").strip()[:120]
+    requested_status = (request.args.get(_QUERY_STATUS) or "").strip()
+    valid_statuses = {status.value for status in TMProjectStatus}
+    status_filter = (requested_status if requested_status in valid_statuses
+                     else "")
+    include_archived = (request.args.get(_QUERY_ARCHIVED) == "1"
+                        or status_filter == TMProjectStatus.ARCHIVED.value)
+    if search:
+        pattern = _contains_pattern(search)
+        query = query.filter(or_(
+            TMProject.name.ilike(pattern, escape="\\"),
+            TMProject.code.ilike(pattern, escape="\\")))
+    if status_filter:
+        query = query.filter(
+            TMProject.status == TMProjectStatus(status_filter))
+    if not include_archived:
+        query = query.filter(TMProject.status != TMProjectStatus.ARCHIVED)
+    return query, {
+        _FILTER_SEARCH: search,
+        _FILTER_STATUS: status_filter,
+        _FILTER_INCLUDE_ARCHIVED: include_archived,
+    }
+
+
+def _project_list_sorting(sort, direction):
+    status_order = case(
+        (TMProject.status == TMProjectStatus.ACTIVE, 0),
+        (TMProject.status == TMProjectStatus.ON_HOLD, 1),
+        (TMProject.status == TMProjectStatus.CLOSED, 2),
+        (TMProject.status == TMProjectStatus.ARCHIVED, 3),
+        else_=4)
+    columns = {
+        "name": TMProject.name,
+        "code": TMProject.code,
+        "status": status_order,
+        "owner": TMProject.owner,
+    }
+    column = columns.get(sort, TMProject.name)
+    primary = column.desc() if direction == "desc" else column.asc()
+    return primary, TMProject.name.asc(), TMProject.id.asc()
+
+
+def _count_by_project(model, project_ids):
+    if not project_ids:
+        return {}
+    rows = db.session.query(
+        model.project_id, func.count(model.id)).filter(
+        model.project_id.in_(project_ids)).group_by(model.project_id).all()
+    return dict(rows)
+
+
+def _visible_plan_filter(user, project_ids):
+    unrestricted = set(project_ids)
+    selected_member_ids = []
+    if project_ids and not getattr(user, "is_admin", False):
+        memberships = TMProjectMember.query.filter(
+            TMProjectMember.project_id.in_(project_ids),
+            TMProjectMember.user_id == user.id).all()
+        restricted = [member for member in memberships
+                      if member.plan_access == "selected"]
+        unrestricted -= {member.project_id for member in restricted}
+        selected_member_ids = [member.id for member in restricted]
+
+    clauses = []
+    if unrestricted:
+        clauses.append(TMPlan.project_id.in_(sorted(unrestricted)))
+    if selected_member_ids:
+        assigned_plan_ids = select(TMMemberPlan.plan_id).where(
+            TMMemberPlan.member_id.in_(selected_member_ids))
+        clauses.append(TMPlan.id.in_(assigned_plan_ids))
+    return or_(*clauses) if clauses else false()
+
+
+def _active_plan_count_by_project(project_ids, plan_filter):
+    if not project_ids:
+        return {}
+    rows = db.session.query(
+        TMPlan.project_id, func.count(TMPlan.id)).filter(
+        TMPlan.project_id.in_(project_ids), plan_filter,
+        TMPlan.status == TMPlanStatus.ACTIVE).group_by(TMPlan.project_id).all()
+    return dict(rows)
+
+
+def _latest_execution_by_project(project_ids, plan_filter):
+    if not project_ids:
+        return {}
+    from .exec_models import TMExecution
+    rows = db.session.query(
+        TMPlan.project_id, func.max(TMExecution.recorded_at)).join(
+        TMExecution, TMExecution.plan_id == TMPlan.id).filter(
+        TMPlan.project_id.in_(project_ids), plan_filter).group_by(
+        TMPlan.project_id).all()
+    return dict(rows)
+
+
+def _project_list_rows(projects, user):
+    project_ids = [project.id for project in projects]
+    plan_filter = _visible_plan_filter(user, project_ids)
+    member_counts = _count_by_project(TMProjectMember, project_ids)
+    case_counts = _count_by_project(TMTestCase, project_ids)
+    requirement_counts = _count_by_project(TMRequirement, project_ids)
+    active_plan_counts = _active_plan_count_by_project(
+        project_ids, plan_filter)
+    latest_executions = _latest_execution_by_project(project_ids, plan_filter)
+    return [{
+        "project": project,
+        "member_count": member_counts.get(project.id, 0),
+        "case_count": case_counts.get(project.id, 0),
+        "requirement_count": requirement_counts.get(project.id, 0),
+        "active_plan_count": active_plan_counts.get(project.id, 0),
+        "latest_execution_at": latest_executions.get(project.id),
+    } for project in projects]
+
+
+def _requested_page():
+    try:
+        return max(1, int(request.args.get("page") or 1))
+    except (TypeError, ValueError):
+        return 1
+
+
 @tm_bp.route("/projects")
 @login_required
 def projects():
-    """Projects list (ACC-05): own projects plus internal-visibility
-    projects; archived hidden by default (PRJ-03)."""
-    show_archived = request.args.get("archived") == "1"
-    rows = []
-    for p in TMProject.query.order_by(TMProject.name).all():
-        if not can_view_project(current_user, p):
-            continue
-        if p.status == TMProjectStatus.ARCHIVED and not show_archived:
-            continue
-        rows.append(p)
-    return render_template("tm/projects.html", projects=rows,
-                           show_archived=show_archived,
-                           can_create=can(current_user, None,
-                                          PROJECT_CREATE_PERMISSION))
+    """Wide projects directory (ACC-05/PRJ-03) with server-side search,
+    lifecycle filtering, sorting, pagination and constant-query aggregate
+    project facts."""
+    base_query = _visible_project_list_query(current_user)
+    unfiltered_total = base_query.count()
+    query, filters = _project_list_filter_state(base_query)
+    total = query.count()
+
+    sort = request.args.get("sort") or "name"
+    if sort not in PROJECT_LIST_SORTS:
+        sort = "name"
+    direction = ("desc" if request.args.get("direction") == "desc" else "asc")
+    total_pages = max(1, (total + PROJECT_LIST_PER_PAGE - 1)
+                      // PROJECT_LIST_PER_PAGE)
+    page = min(_requested_page(), total_pages)
+    page_projects = query.order_by(
+        *_project_list_sorting(sort, direction)).offset(
+        (page - 1) * PROJECT_LIST_PER_PAGE).limit(
+        PROJECT_LIST_PER_PAGE).all()
+    rows = _project_list_rows(page_projects, current_user)
+
+    query_args = {}
+    if filters[_FILTER_SEARCH]:
+        query_args[_QUERY_SEARCH] = filters[_FILTER_SEARCH]
+    if filters[_FILTER_STATUS]:
+        query_args[_QUERY_STATUS] = filters[_FILTER_STATUS]
+    if filters[_FILTER_INCLUDE_ARCHIVED]:
+        query_args[_QUERY_ARCHIVED] = "1"
+    showing_start = ((page - 1) * PROJECT_LIST_PER_PAGE + 1) if rows else 0
+    pagination = {
+        "page": page,
+        "pages": total_pages,
+        "per_page": PROJECT_LIST_PER_PAGE,
+        "total": total,
+        "start": showing_start,
+        "end": showing_start + len(rows) - 1 if rows else 0,
+    }
+    return render_template(
+        "tm/projects.html", rows=rows,
+        status_choices=[(status.value, status.label)
+                        for status in TMProjectStatus],
+        search=filters[_FILTER_SEARCH], status_filter=filters[_FILTER_STATUS],
+        show_archived=filters[_FILTER_INCLUDE_ARCHIVED],
+        sort=sort, direction=direction, query_args=query_args,
+        pagination=pagination, unfiltered_total=unfiltered_total,
+        can_create=can(current_user, None, PROJECT_CREATE_PERMISSION))
 
 
 def _visible_plans_for_project(project):

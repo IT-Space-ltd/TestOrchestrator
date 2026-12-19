@@ -2390,6 +2390,14 @@ archived projects are read-only. Project deletion is administrative,
 requires the project to be archived, and is protected by an exact-code
 confirmation.
 
+Use the single **Search projects** field to filter the list by part of a
+project name or short code. The status filter and **Include archived**
+control combine with that search on the server, so large workspaces remain
+paginated without exposing private projects; archived projects stay hidden
+unless deliberately included. The directory also summarizes membership,
+test content, visible active plans and latest execution activity; plan
+counts and activity still respect per-plan access restrictions.
+
 Open a project to use its header and tab bar. Project settings include:
 
 - general metadata and lifecycle state;

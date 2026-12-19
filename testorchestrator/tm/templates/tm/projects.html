@@ -1,41 +1,148 @@
 {% extends "base.html" %}
 {% block title %}Projects · Arktos Drumlin{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>Projects</h1>
-  {% if can_create %}
-  <a class="button primary" href="{{ url_for('tm.project_new') }}">New project</a>
-  {% endif %}
-</div>
-{% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}
-  <p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>
-  {% endfor %}
-{% endwith %}
-{% if not projects %}
-<div class="empty-state">
-  <p class="muted">No Arktos Drumlin projects yet. Create your first
-    project to build test cases, plan tests and record results —
-    no automation connection is needed.</p>
-</div>
-{% else %}
-<table class="data-table">
-  <thead><tr><th>Code</th><th>Name</th><th>Status</th><th>Visibility</th><th>Owner</th></tr></thead>
-  <tbody>
-    {% for p in projects %}
-    <tr>
-      <td class="mono">{{ p.code }}</td>
-      <td><a href="{{ url_for('tm.project_detail', project_id=p.id) }}">{{ p.name }}</a></td>
-      <td>{{ p.status.label }}</td>
-      <td>{{ "Internal" if p.visibility.value == "internal" else "Private" }}</td>
-      <td class="muted">{{ p.owner }}</td>
-    </tr>
+<div class="projects-page">
+  <div class="page-head projects-header">
+    <div>
+      <h1>Projects</h1>
+      <p class="muted">Find and compare the test projects visible to you. Private projects remain visible only to their members.</p>
+    </div>
+    {% if can_create %}
+    <a class="button primary" href="{{ url_for('tm.project_new') }}">New project</a>
+    {% endif %}
+  </div>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+    <p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>
     {% endfor %}
-  </tbody>
-</table>
-{% endif %}
-<p class="muted">
-  {% if show_archived %}<a href="{{ url_for('tm.projects') }}">Hide archived</a>
-  {% else %}<a href="{{ url_for('tm.projects', archived=1) }}">Show archived</a>{% endif %}
-</p>
+  {% endwith %}
+
+  <section class="card projects-filter-panel" aria-labelledby="projects-filter-heading">
+    <h2 id="projects-filter-heading">Find projects</h2>
+    <form method="get" class="filter-bar projects-filter" role="search" aria-label="Project filters">
+      <div class="field projects-search-field">
+        <label for="project-search">Search projects</label>
+        <input type="search" id="project-search" name="q" value="{{ search }}" placeholder="Name or code" autocomplete="off">
+        <small class="muted">One search covers both project names and short codes.</small>
+      </div>
+      <div class="field projects-status-field">
+        <label for="project-status-filter">Status</label>
+        <select id="project-status-filter" name="status">
+          <option value=""{% if not status_filter %} selected{% endif %}>All statuses</option>
+          {% for value, label in status_choices %}
+          <option value="{{ value }}"{% if status_filter == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field checkbox-field projects-archived-field">
+        <label class="check" for="project-include-archived">
+          <input type="checkbox" id="project-include-archived" name="archived" value="1"{% if show_archived %} checked{% endif %}>
+          <span>Include archived</span>
+        </label>
+        <small class="muted">Archived projects stay hidden unless included.</small>
+      </div>
+      <div class="filter-actions projects-filter-actions">
+        <button type="submit" class="button primary">Apply filters</button>
+        <a class="button secondary" href="{{ url_for('tm.projects') }}">Clear filters</a>
+      </div>
+    </form>
+  </section>
+
+  <section class="card projects-results-card" aria-labelledby="projects-results-heading">
+    <div class="card-head">
+      <div>
+        <h2 id="projects-results-heading">Project directory</h2>
+        <p class="muted">
+          {% if pagination.total %}Showing {{ pagination.start }}–{{ pagination.end }} of {{ pagination.total }} matching projects{% else %}No matching projects{% endif %}
+        </p>
+      </div>
+      <span class="badge">{{ pagination.total }} project{{ 's' if pagination.total != 1 else '' }}</span>
+    </div>
+    {% if rows %}
+    <div class="projects-table-wrap">
+      <table class="data-table projects-table">
+        <thead>
+          <tr>
+            <th scope="col"><a class="projects-sort-link" href="{{ url_for('tm.projects', sort='name', direction='desc' if sort == 'name' and direction == 'asc' else 'asc', page=1, **query_args) }}">Project{% if sort == 'name' %}{% if direction == 'asc' %} ↑{% else %} ↓{% endif %}{% endif %}</a></th>
+            <th scope="col"><a class="projects-sort-link" href="{{ url_for('tm.projects', sort='status', direction='desc' if sort == 'status' and direction == 'asc' else 'asc', page=1, **query_args) }}">Lifecycle{% if sort == 'status' %}{% if direction == 'asc' %} ↑{% else %} ↓{% endif %}{% endif %}</a></th>
+            <th scope="col">Members</th>
+            <th scope="col">Content</th>
+            <th scope="col">Active plans</th>
+            <th scope="col">Latest execution</th>
+            <th scope="col"><a class="projects-sort-link" href="{{ url_for('tm.projects', sort='owner', direction='desc' if sort == 'owner' and direction == 'asc' else 'asc', page=1, **query_args) }}">Owner{% if sort == 'owner' %}{% if direction == 'asc' %} ↑{% else %} ↓{% endif %}{% endif %}</a></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+          {% set project = row.project %}
+          <tr class="projects-row">
+            <td class="projects-cell-identity">
+              <div class="projects-identity">
+                <span class="mono projects-code">{{ project.code }}</span>
+                <a class="projects-name" href="{{ url_for('tm.project_detail', project_id=project.id) }}">{{ project.name }}</a>
+                <span class="projects-created muted">Created {{ project.created_at|localdate }}</span>
+              </div>
+            </td>
+            <td>
+              <div class="projects-badge-stack">
+                <span class="badge projects-status-badge{% if project.status.value == 'active' %} success{% elif project.status.value == 'archived' %} danger{% else %} warning{% endif %}">{{ project.status.label }}</span>
+                <span class="badge projects-visibility-badge">{{ "Internal" if project.visibility.value == "internal" else "Private" }}</span>
+              </div>
+            </td>
+            <td><strong class="projects-member-count">{{ row.member_count }}</strong> <span class="projects-count-label">members</span></td>
+            <td>
+              <div class="projects-content-counts">
+                <span><strong class="projects-count-value">{{ row.case_count }}</strong> cases</span>
+                <span><strong class="projects-count-value">{{ row.requirement_count }}</strong> requirements</span>
+              </div>
+            </td>
+            <td><strong class="projects-plan-count">{{ row.active_plan_count }}</strong></td>
+            <td>
+              {% if row.latest_execution_at %}
+              <span class="projects-execution-time">{{ row.latest_execution_at|localtime_short }}</span>
+              {% else %}
+              <span class="muted projects-no-execution">No executions</span>
+              {% endif %}
+            </td>
+            <td class="projects-owner">{{ project.owner or '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <nav class="pagination projects-pagination" aria-label="Project list pages">
+      {% if pagination.page > 1 %}
+      <a class="button secondary sm" href="{{ url_for('tm.projects', page=pagination.page - 1, sort=sort, direction=direction, **query_args) }}">&larr; Previous</a>
+      {% endif %}
+      <span class="muted">Page {{ pagination.page }} of {{ pagination.pages }}</span>
+      {% if pagination.page < pagination.pages %}
+      <a class="button secondary sm" href="{{ url_for('tm.projects', page=pagination.page + 1, sort=sort, direction=direction, **query_args) }}">Next &rarr;</a>
+      {% endif %}
+    </nav>
+    {% else %}
+    <div class="empty-state projects-empty-state">
+      {% if unfiltered_total %}
+      {% if search or status_filter %}
+      <p class="empty-title">No projects match the current filters</p>
+      <p>Adjust the search text, status filter or archived inclusion, or clear the filters to return to the visible project directory.</p>
+      <a class="button secondary" href="{{ url_for('tm.projects') }}">Clear filters</a>
+      {% else %}
+      <p class="empty-title">No non-archived projects visible</p>
+      <p>Archived projects are hidden by default. Include them when you need to review or restore an archived project.</p>
+      <a class="button secondary" href="{{ url_for('tm.projects', archived=1) }}">Include archived projects</a>
+      {% endif %}
+      {% else %}
+      <p class="empty-title">No projects visible yet</p>
+      {% if can_create %}
+      <p>Create the first Arktos Drumlin project to build test cases, plan tests and record results — no automation connection is needed.</p>
+      <a class="button primary" href="{{ url_for('tm.project_new') }}">Create the first project</a>
+      {% else %}
+      <p>Ask a Test Manager to add you to a project or to make an internal project visible.</p>
+      {% endif %}
+      {% endif %}
+    </div>
+    {% endif %}
+  </section>
+</div>
 {% endblock %}
