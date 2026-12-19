@@ -181,6 +181,12 @@
   sections. Destination and lifecycle actions render as uniform responsive
   card grids with concise descriptions and permission/lifecycle-aware
   visibility instead of wrapping button rows.
+- **Search page redesign:** global test-case search now uses the wide
+  workspace layout with grouped, responsive criteria sections and aligned
+  controls. Keyword text and match-mode controls stay paired, concise help
+  text is consistently placed, saved filters use full-width rows with a
+  clear empty state, and results render in a wide table with a case type
+  chip and token-based light/dark styling.
 - **Drumlin administration form redesign:** the fifteen Arktos Drumlin
   administration destinations now use the same wide settings layout as the
   system settings hub. Attachment, storage, workflow, project-option, copy,

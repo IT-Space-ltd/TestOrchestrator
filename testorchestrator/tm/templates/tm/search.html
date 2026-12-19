@@ -1,130 +1,243 @@
 {% extends "base.html" %}
 {% block title %}Search · Arktos Drumlin{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
-<h1>Search</h1>
-<form method="get" class="filter-bar">
-  <div class="field"><label for="q">Quick search</label>
-    <input type="search" id="q" name="q" value="{{ q }}" autofocus>
-    <span class="muted">Identifier, title, content or origin</span></div>
-  <div class="field"><label for="identifier">Identifier</label>
-    <input type="text" id="identifier" name="identifier" value="{{ crit.get('identifier', '') }}" maxlength="64"></div>
-  <div class="field"><label for="version">Version number</label>
-    <input type="text" id="version" name="version" value="{{ crit.get('version', '') }}" maxlength="16"></div>
-  <div class="field"><label for="text">Content text</label>
-    <input type="search" id="text" name="text" value="{{ crit.get('text', '') }}" maxlength="512">
-    <span class="muted">Title, summary, preconditions, postconditions or steps</span></div>
-  <div class="field"><label for="status">Status</label>
-    <select id="status" name="status"><option value="">— any —</option>
-      {% for s in ['draft', 'ready_for_review', 'in_review', 'rework', 'approved', 'obsolete', 'future'] %}
-      <option value="{{ s }}"{% if crit.get('status') == s %} selected{% endif %}>{{ s.replace('_', ' ') }}</option>{% endfor %}
-    </select></div>
-  <div class="field"><label for="importance">Importance</label>
-    <select id="importance" name="importance"><option value="">— any —</option>
-      {% for s in ['high', 'medium', 'low'] %}
-      <option value="{{ s }}"{% if crit.get('importance') == s %} selected{% endif %}>{{ s }}</option>{% endfor %}
-    </select></div>
-  <div class="field"><label for="execution_type">Type</label>
-    <select id="execution_type" name="execution_type"><option value="">— any —</option>
-      {% for s in ['manual', 'automated', 'both'] %}
-      <option value="{{ s }}"{% if crit.get('execution_type') == s %} selected{% endif %}>{{ s }}</option>{% endfor %}
-    </select></div>
-  <div class="field"><label for="owner">Owner</label>
-    <input type="text" id="owner" name="owner" value="{{ crit.get('owner', '') }}" maxlength="64"></div>
-  <div class="field"><label for="keyword">Keywords (comma-separated)</label>
-    <input type="text" id="keyword" name="keyword" value="{{ crit.get('keyword', '') }}" maxlength="512">
-    <select name="keyword_mode" aria-label="keyword matching">
-      <option value="any"{% if crit.get('keyword_mode') == 'any' %} selected{% endif %}>any</option>
-      <option value="all"{% if crit.get('keyword_mode') == 'all' %} selected{% endif %}>all</option>
-    </select></div>
-  <div class="field"><label for="requirement">Requirement identifier</label>
-    <input type="text" id="requirement" name="requirement" value="{{ crit.get('requirement', '') }}" maxlength="64"></div>
-  <div class="field"><label for="relation_type">Has relation of type</label>
-    <select id="relation_type" name="relation_type"><option value="">— any —</option>
-      {% for rel_type, label in [('related_to', 'related to'), ('depends_on', 'depends on / required by'), ('blocks', 'blocks / blocked by'), ('duplicate_of', 'duplicate of / has duplicate')] %}
-      <option value="{{ rel_type }}"{% if crit.get('relation_type') == rel_type %} selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select></div>
-  {% if case_fields %}
-  <div class="field"><label for="cf_field">Custom field</label>
-    <select id="cf_field" name="cf_field">
-      <option value="">any case field</option>
-      {% for field in case_fields %}<option value="{{ field.id }}"{% if crit.get('cf_field') == field.id %} selected{% endif %}>{{ field.label }}</option>{% endfor %}
-    </select></div>
-  <div class="field"><label for="cf_value">Custom field value</label>
-    <input type="text" id="cf_value" name="cf_value" value="{{ crit.get('cf_value', '') }}" maxlength="512"></div>
-  {% endif %}
-  <div class="field"><label for="origin">Origin reference</label>
-    <input type="text" id="origin" name="origin" value="{{ crit.get('origin', '') }}" maxlength="255">
-    <span class="muted">Source project, identifier, version or copying user</span></div>
-  <div class="form-actions"><button type="submit" class="button primary">Search</button>
-    <a class="button secondary" href="{{ url_for('tm.search') }}">Reset</a></div>
+<div class="page-head">
+  <div>
+    <h1>Search</h1>
+    <p class="muted">Find test cases across the projects you can see. Criteria are combined, so each additional filter narrows the result.</p>
+  </div>
+</div>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+
+<form method="get" class="sectioned-form form-layout-wide search-form">
+  <section class="card form-section-card" aria-labelledby="search-text-heading">
+    <h2 id="search-text-heading">Text and identifiers</h2>
+    <p class="muted">Start broad with quick search or target exact identifiers, versions and copy origins.</p>
+    <div class="form-section-grid search-criteria-grid">
+      <div class="field search-span-2">
+        <label for="q">Quick search</label>
+        <input type="search" id="q" name="q" value="{{ q }}" autofocus aria-describedby="q-help">
+        <small class="hint" id="q-help">Matches identifier, title, content and copy origin.</small>
+      </div>
+      <div class="field">
+        <label for="identifier">Identifier</label>
+        <input type="text" id="identifier" name="identifier" value="{{ crit.get('identifier', '') }}" maxlength="64" aria-describedby="identifier-help">
+        <small class="hint" id="identifier-help">Part of a case identifier.</small>
+      </div>
+      <div class="field">
+        <label for="version">Version number</label>
+        <input type="text" id="version" name="version" value="{{ crit.get('version', '') }}" maxlength="16" inputmode="numeric" aria-describedby="version-help">
+        <small class="hint" id="version-help">Exact current version.</small>
+      </div>
+      <div class="field search-span-2">
+        <label for="text">Content text</label>
+        <input type="search" id="text" name="text" value="{{ crit.get('text', '') }}" maxlength="512" aria-describedby="text-help">
+        <small class="hint" id="text-help">Searches title, summary, preconditions, postconditions and steps.</small>
+      </div>
+      <div class="field search-span-2">
+        <label for="origin">Origin reference</label>
+        <input type="text" id="origin" name="origin" value="{{ crit.get('origin', '') }}" maxlength="255" aria-describedby="origin-help">
+        <small class="hint" id="origin-help">Source project, identifier, version or copying user.</small>
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="search-attributes-heading">
+    <h2 id="search-attributes-heading">Case attributes</h2>
+    <p class="muted">Narrow results by the current case metadata.</p>
+    <div class="form-section-grid search-criteria-grid">
+      <div class="field">
+        <label for="status">Status</label>
+        <select id="status" name="status" aria-describedby="status-help"><option value="">— any —</option>
+          {% for s in ['draft', 'ready_for_review', 'in_review', 'rework', 'approved', 'obsolete', 'future'] %}
+          <option value="{{ s }}"{% if crit.get('status') == s %} selected{% endif %}>{{ s.replace('_', ' ') }}</option>{% endfor %}
+        </select>
+        <small class="hint" id="status-help">Current workflow state.</small>
+      </div>
+      <div class="field">
+        <label for="importance">Importance</label>
+        <select id="importance" name="importance" aria-describedby="importance-help"><option value="">— any —</option>
+          {% for s in ['high', 'medium', 'low'] %}
+          <option value="{{ s }}"{% if crit.get('importance') == s %} selected{% endif %}>{{ s }}</option>{% endfor %}
+        </select>
+        <small class="hint" id="importance-help">Business or risk importance.</small>
+      </div>
+      <div class="field">
+        <label for="execution_type">Type</label>
+        <select id="execution_type" name="execution_type" aria-describedby="type-help"><option value="">— any —</option>
+          {% for s in ['manual', 'automated', 'both'] %}
+          <option value="{{ s }}"{% if crit.get('execution_type') == s %} selected{% endif %}>{{ s }}</option>{% endfor %}
+        </select>
+        <small class="hint" id="type-help">Execution method.</small>
+      </div>
+      <div class="field">
+        <label for="owner">Owner</label>
+        <input type="text" id="owner" name="owner" value="{{ crit.get('owner', '') }}" maxlength="64" aria-describedby="owner-help">
+        <small class="hint" id="owner-help">Username or owner text fragment.</small>
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="search-associations-heading">
+    <h2 id="search-associations-heading">Classification and associations</h2>
+    <p class="muted">Filter by keywords, linked requirements, case relations and enabled custom fields.</p>
+    <div class="form-section-grid search-criteria-grid">
+      <div class="field search-span-2 search-keyword-field">
+        <label for="keyword">Keywords</label>
+        <div class="search-control-pair">
+          <input type="text" id="keyword" name="keyword" value="{{ crit.get('keyword', '') }}" maxlength="512" aria-describedby="keyword-help">
+          <select id="keyword_mode" name="keyword_mode" aria-label="Keyword matching">
+            <option value="any"{% if crit.get('keyword_mode') == 'any' %} selected{% endif %}>Match any</option>
+            <option value="all"{% if crit.get('keyword_mode') == 'all' %} selected{% endif %}>Match all</option>
+          </select>
+        </div>
+        <small class="hint" id="keyword-help">Comma-separated keywords; choose whether any or all must match.</small>
+      </div>
+      <div class="field">
+        <label for="requirement">Requirement identifier</label>
+        <input type="text" id="requirement" name="requirement" value="{{ crit.get('requirement', '') }}" maxlength="64" aria-describedby="requirement-help">
+        <small class="hint" id="requirement-help">Linked requirement fragment.</small>
+      </div>
+      <div class="field">
+        <label for="relation_type">Relation type</label>
+        <select id="relation_type" name="relation_type" aria-describedby="relation-help"><option value="">— any —</option>
+          {% for rel_type, label in [('related_to', 'related to'), ('depends_on', 'depends on / required by'), ('blocks', 'blocks / blocked by'), ('duplicate_of', 'duplicate of / has duplicate')] %}
+          <option value="{{ rel_type }}"{% if crit.get('relation_type') == rel_type %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <small class="hint" id="relation-help">Either endpoint of the relation.</small>
+      </div>
+      {% if case_fields %}
+      <div class="field">
+        <label for="cf_field">Custom field</label>
+        <select id="cf_field" name="cf_field" aria-describedby="cf-field-help">
+          <option value="">any case field</option>
+          {% for field in case_fields %}<option value="{{ field.id }}"{% if crit.get('cf_field') == field.id %} selected{% endif %}>{{ field.label }}</option>{% endfor %}
+        </select>
+        <small class="hint" id="cf-field-help">One enabled field or all.</small>
+      </div>
+      <div class="field">
+        <label for="cf_value">Custom field value</label>
+        <input type="text" id="cf_value" name="cf_value" value="{{ crit.get('cf_value', '') }}" maxlength="512" aria-describedby="cf-value-help">
+        <small class="hint" id="cf-value-help">Value text, including defaults.</small>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+
+  <div class="form-actions">
+    <button type="submit" class="button primary">Search</button>
+    <a class="button secondary" href="{{ url_for('tm.search') }}">Reset</a>
+  </div>
 </form>
 
-<section class="card">
-  <h2>Saved search filters</h2>
-  {% if selected_filter %}<p class="muted">Loaded filter: <strong>{{ selected_filter.name }}</strong></p>{% endif %}
+<section class="card search-saved-panel" aria-labelledby="saved-filters-heading">
+  <div class="search-saved-head">
+    <div>
+      <h2 id="saved-filters-heading">Saved search filters</h2>
+      <p class="muted">Reusable criteria shared according to their personal or project scope.</p>
+    </div>
+    {% if selected_filter %}<p class="search-active-filter">Loaded filter: <strong>{{ selected_filter.name }}</strong></p>{% endif %}
+  </div>
   {% if saved_filters %}
-  <ul>
+  <ul class="saved-filter-list">
     {% for filter_row in saved_filters %}
-    <li>
-      <a href="{{ url_for('tm.search', filter_id=filter_row.id) }}">{{ filter_row.name }}</a>
-      {% if filter_row.shared %}
-      <span class="badge">shared{% if filter_projects.get(filter_row.id) %} · {{ filter_projects[filter_row.id].code }}{% endif %}</span>
-      {% else %}<span class="badge">personal</span>{% endif %}
-      <span class="muted">saved by {{ filter_row.created_by }}</span>
+    <li class="saved-filter-row">
+      <div class="saved-filter-main">
+        <a class="saved-filter-name" href="{{ url_for('tm.search', filter_id=filter_row.id) }}">{{ filter_row.name }}</a>
+        <div class="saved-filter-meta">
+          {% if filter_row.shared %}
+          <span class="badge">shared{% if filter_projects.get(filter_row.id) %} · {{ filter_projects[filter_row.id].code }}{% endif %}</span>
+          {% else %}<span class="badge">personal</span>{% endif %}
+          <span class="muted">saved by {{ filter_row.created_by }}</span>
+        </div>
+      </div>
       {% if filter_delete_allowed.get(filter_row.id) %}
-      <form method="post" action="{{ url_for('tm.search_filters') }}" class="inline">
+      <form method="post" action="{{ url_for('tm.search_filters') }}" class="saved-filter-delete">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="delete_filter">
         <input type="hidden" name="filter_id" value="{{ filter_row.id }}">
-        <button type="submit" class="button secondary">Delete</button>
+        <button type="submit" class="button ghost sm">Delete</button>
       </form>
       {% endif %}
     </li>
     {% endfor %}
   </ul>
-  {% else %}<p class="muted">No saved search filters are visible yet.</p>{% endif %}
+  {% else %}
+  <div class="search-empty-state">
+    <p class="empty-title">No saved filters yet</p>
+    <p>Run a search, then save its criteria here for yourself or for a project team.</p>
+  </div>
+  {% endif %}
   {% if active %}
-  <form method="post" action="{{ url_for('tm.search_filters') }}" class="filter-bar">
+  <form method="post" action="{{ url_for('tm.search_filters') }}" class="search-save-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="save_filter">
     {% for key in search_filter_keys %}
       {% if crit.get(key) %}<input type="hidden" name="{{ key }}" value="{{ crit.get(key) }}">{% endif %}
     {% endfor %}
-    <div class="field"><label for="filter_name">Save current criteria as</label>
-      <input id="filter_name" name="name" type="text" maxlength="128" required></div>
-    <div class="field"><label for="scope">Visibility</label>
-      <select id="scope" name="scope">
-        <option value="personal">personal</option>
-        {% if share_projects %}<option value="shared">shared in project</option>{% endif %}
-      </select></div>
-    {% if share_projects %}
-    <div class="field"><label for="project_id">Shared project</label>
-      <select id="project_id" name="project_id">
-        {% for project in share_projects %}<option value="{{ project.id }}">{{ project.code }} — {{ project.name }}</option>{% endfor %}
-      </select></div>
-    {% endif %}
-    <div class="form-actions"><button type="submit" class="button secondary">Save filter</button></div>
+    <div class="search-save-copy">
+      <h3 id="save-filter-heading">Save current criteria</h3>
+      <p class="muted">The filter stores criteria only and re-checks visibility every time it is opened.</p>
+    </div>
+    <div class="search-save-controls" aria-labelledby="save-filter-heading">
+      <div class="field">
+        <label for="filter_name">Name</label>
+        <input id="filter_name" name="name" type="text" maxlength="128" required>
+      </div>
+      <div class="field">
+        <label for="scope">Visibility</label>
+        <select id="scope" name="scope">
+          <option value="personal">personal</option>
+          {% if share_projects %}<option value="shared">shared in project</option>{% endif %}
+        </select>
+      </div>
+      {% if share_projects %}
+      <div class="field">
+        <label for="project_id">Shared project</label>
+        <select id="project_id" name="project_id">
+          {% for project in share_projects %}<option value="{{ project.id }}">{{ project.code }} — {{ project.name }}</option>{% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      <div class="form-actions"><button type="submit" class="button secondary">Save filter</button></div>
+    </div>
   </form>
   {% endif %}
 </section>
 
 {% if active %}
-<p class="muted">{{ results | length }} result{{ "s" if results | length != 1 }} in projects you can see.</p>
-{% if results %}
-<table class="data-table">
-  <thead><tr><th>Identifier</th><th>Title</th><th>Project</th><th>Status</th><th>Version</th></tr></thead>
-  <tbody>
-    {% for r in results %}
-    <tr>
-      <td class="mono">{{ r.case.identifier }}</td>
-      <td><a href="{{ url_for('tm.case_detail', project_id=r.project.id, case_id=r.case.id) }}">{{ r.version.title if r.version else '—' }}</a></td>
-      <td>{{ r.project.name }}</td>
-      <td>{{ r.case.status.label }}</td>
-      <td class="muted">{{ r.case.current_version }}</td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
-{% endif %}
+<section class="card search-results-panel" aria-labelledby="search-results-heading">
+  <div class="search-results-head">
+    <h2 id="search-results-heading">Results</h2>
+    <p class="muted">{{ results | length }} result{{ "s" if results | length != 1 }} in projects you can see.</p>
+  </div>
+  {% if results %}
+  <div class="search-results-table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Type</th><th>Identifier</th><th>Title</th><th>Project</th><th>Status</th><th>Version</th></tr></thead>
+      <tbody>
+        {% for r in results %}
+        <tr>
+          <td><span class="badge accent">test case</span></td>
+          <td class="mono">{{ r.case.identifier }}</td>
+          <td><a href="{{ url_for('tm.case_detail', project_id=r.project.id, case_id=r.case.id) }}">{{ r.version.title if r.version else '—' }}</a></td>
+          <td>{{ r.project.name }}</td>
+          <td>{{ r.case.status.label }}</td>
+          <td class="muted">{{ r.case.current_version }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="search-empty-state search-results-empty">
+    <p class="empty-title">No matching test cases</p>
+    <p>Adjust or clear one of the active criteria and search again.</p>
+  </div>
+  {% endif %}
+</section>
 {% endif %}
 {% endblock %}
