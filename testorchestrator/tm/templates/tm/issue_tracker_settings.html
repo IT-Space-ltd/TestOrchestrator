@@ -1,5 +1,105 @@
 {% extends "base.html" %}
 {% block title %}Issue trackers · Arktos Drumlin{% endblock %}
+{% macro connection_form(action, prefix, submit_label, tracker_types, secret_names, connection=none) %}
+{% set tls_verify = connection.tls_verify if connection else true %}
+<form method="post" class="sectioned-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="action" value="{{ action }}">
+  {% if connection %}<input type="hidden" name="connection_id" value="{{ connection.id }}">{% endif %}
+
+  <section class="card form-section-card" aria-labelledby="{{ prefix }}-identity-heading">
+    <h2 id="{{ prefix }}-identity-heading">Identity</h2>
+    <div class="form-section-grid">
+      <div class="field">
+        <label for="{{ prefix }}-name">Name <span class="req" aria-hidden="true">*</span></label>
+        <input id="{{ prefix }}-name" type="text" name="name" required maxlength="128" value="{{ connection.name if connection else '' }}">
+      </div>
+      <div class="field">
+        <label for="{{ prefix }}-type">Type</label>
+        <select id="{{ prefix }}-type" name="tracker_type">
+          {% for value, label in tracker_types %}<option value="{{ value }}"{% if connection and connection.tracker_type == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field form-span-2">
+        <label for="{{ prefix }}-base">Base URL <span class="req" aria-hidden="true">*</span></label>
+        <input id="{{ prefix }}-base" type="url" name="base_url" required maxlength="1024" value="{{ connection.base_url if connection else '' }}" placeholder="https://tracker.example" aria-describedby="{{ prefix }}-base-help">
+        <small class="muted" id="{{ prefix }}-base-help">Use the tracker installation or documented API root for the selected vendor.</small>
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="{{ prefix }}-credentials-heading">
+    <h2 id="{{ prefix }}-credentials-heading">Credentials</h2>
+    <div class="form-section-grid">
+      <div class="field form-span-2">
+        <label for="{{ prefix }}-credential">Credential reference</label>
+        <select id="{{ prefix }}-credential" name="credential_ref" aria-describedby="{{ prefix }}-credential-help">
+          <option value="">none</option>
+          {% for name in secret_names %}<option value="{{ name }}"{% if connection and connection.credential_ref == name %} selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+        <small class="muted" id="{{ prefix }}-credential-help">Name only. Store or rotate the value under System → Credentials. A <code>user:password</code> credential is sent as Basic auth; token-only values use the vendor's documented token header where applicable, otherwise Bearer auth.</small>
+      </div>
+      <div class="field checkbox-field">
+        <label class="check" for="{{ prefix }}-tls-verify">
+          <input id="{{ prefix }}-tls-verify" type="checkbox" name="tls_verify" value="1" aria-describedby="{{ prefix }}-tls-help"{% if tls_verify %} checked{% endif %}>
+          <span>Verify TLS certificates</span>
+        </label>
+        <input type="hidden" name="tls_verify" value="0">
+        <small class="muted" id="{{ prefix }}-tls-help">Enabled by default. Disable only for a controlled tracker with a certificate problem.</small>
+      </div>
+      <div class="field checkbox-field">
+        <label class="check" for="{{ prefix }}-allow-private-network">
+          <input id="{{ prefix }}-allow-private-network" type="checkbox" name="allow_private_network" value="1" aria-describedby="{{ prefix }}-private-network-help"{% if connection and connection.allow_private_network %} checked{% endif %}>
+          <span>Explicitly allow this private, loopback or link-local host</span>
+        </label>
+        <small class="muted" id="{{ prefix }}-private-network-help">Private network targets are refused unless an administrator deliberately enables this per connection.</small>
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="{{ prefix }}-url-patterns-heading">
+    <h2 id="{{ prefix }}-url-patterns-heading">URL patterns</h2>
+    <div class="form-section-grid">
+      <div class="field form-span-2">
+        <label for="{{ prefix }}-issue-url">Issue URL pattern</label>
+        <input id="{{ prefix }}-issue-url" type="text" name="issue_url_template" maxlength="1024" value="{{ connection.issue_url_template if connection else '' }}" placeholder="/browse/{issue_id}" aria-describedby="{{ prefix }}-issue-url-help">
+        <small class="muted" id="{{ prefix }}-issue-url-help">Required for link-only connections; optional override for native and REST connections.</small>
+      </div>
+      <div class="field">
+        <label for="{{ prefix }}-lookup">Lookup URL pattern (generic REST)</label>
+        <input id="{{ prefix }}-lookup" type="text" name="lookup_url_template" maxlength="1024" value="{{ connection.lookup_url_template if connection else '' }}" placeholder="/rest/api/2/issue/{issue_id}">
+      </div>
+      <div class="field">
+        <label for="{{ prefix }}-create">Create URL pattern (generic REST)</label>
+        <input id="{{ prefix }}-create" type="text" name="create_url_template" maxlength="1024" value="{{ connection.create_url_template if connection else '' }}" placeholder="/rest/api/2/issue">
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="{{ prefix }}-field-mapping-heading">
+    <h2 id="{{ prefix }}-field-mapping-heading">Field mapping</h2>
+    <div class="form-section-grid">
+      <div class="field form-span-2">
+        <label for="{{ prefix }}-mapping">Connection field mapping JSON (generic REST)</label>
+        <textarea id="{{ prefix }}-mapping" name="field_mapping_json" rows="8" class="mono" aria-describedby="{{ prefix }}-mapping-help">{% if connection %}{{ connection.field_mapping_json }}{% else %}{
+  "create": {
+    "summary": "{summary}",
+    "description": "{description}"
+  },
+  "response": {
+    "external_id": "key",
+    "summary": "fields.summary",
+    "status": "fields.status.name"
+  }
+}{% endif %}</textarea>
+        <small class="muted" id="{{ prefix }}-mapping-help">Native adapters use the per-project mapping screen instead. Generic REST create values are templates using execution context placeholders; response values are dotted JSON paths.</small>
+      </div>
+    </div>
+  </section>
+
+  <div class="form-actions"><button type="submit" class="button primary">{{ submit_label }}</button></div>
+</form>
+{% endmacro %}
 {% block content %}
 <h1>Issue tracker connections</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
@@ -43,27 +143,7 @@
       </tr>
       <tr><td colspan="8">
         <details><summary class="button secondary sm">Edit {{ connection.name }}</summary>
-          <form method="post" class="form-grid">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="action" value="update">
-            <input type="hidden" name="connection_id" value="{{ connection.id }}">
-            <div class="field"><label>Name *</label><input type="text" name="name" required maxlength="128" value="{{ connection.name }}"></div>
-            <div class="field"><label>Type</label><select name="tracker_type">
-              {% for value, label in tracker_types %}<option value="{{ value }}"{% if connection.tracker_type == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
-            </select></div>
-            <div class="field"><label>Base URL *</label><input type="url" name="base_url" required maxlength="1024" value="{{ connection.base_url }}"></div>
-            <div class="field"><label>Credential reference</label><select name="credential_ref">
-              <option value="">none</option>
-              {% for name in secret_names %}<option value="{{ name }}"{% if connection.credential_ref == name %} selected{% endif %}>{{ name }}</option>{% endfor %}
-            </select><small class="muted">A <code>user:password</code> credential is sent as Basic auth. Token-only values use the vendor's documented token header where applicable, otherwise Bearer auth.</small></div>
-            <div class="field"><label><input type="checkbox" name="tls_verify" value="1"{% if connection.tls_verify %} checked{% endif %}> Verify TLS certificates</label><input type="hidden" name="tls_verify" value="0"><small class="muted">Enabled by default. Disable only for a controlled tracker with a certificate problem.</small></div>
-            <div class="field"><label><input type="checkbox" name="allow_private_network" value="1"{% if connection.allow_private_network %} checked{% endif %}> Explicitly allow this private, loopback or link-local host</label><small class="muted">Private network targets are refused unless an administrator deliberately enables this per connection.</small></div>
-            <div class="field"><label>Issue URL pattern</label><input type="text" name="issue_url_template" maxlength="1024" value="{{ connection.issue_url_template }}" placeholder="/browse/{issue_id}"></div>
-            <div class="field"><label>Lookup URL pattern (generic REST)</label><input type="text" name="lookup_url_template" maxlength="1024" value="{{ connection.lookup_url_template }}" placeholder="/rest/api/2/issue/{issue_id}"></div>
-            <div class="field"><label>Create URL pattern (generic REST)</label><input type="text" name="create_url_template" maxlength="1024" value="{{ connection.create_url_template }}" placeholder="/rest/api/2/issue"></div>
-            <div class="field"><label>Connection field mapping JSON (generic REST)</label><textarea name="field_mapping_json" rows="5" class="mono">{{ connection.field_mapping_json }}</textarea></div>
-            <div class="form-actions"><button type="submit" class="button primary">Save connection</button></div>
-          </form>
+          {{ connection_form("update", "edit-" ~ connection.id, "Save connection", tracker_types, secret_names, connection) }}
         </details>
       </td></tr>
     {% endfor %}
@@ -86,37 +166,7 @@
   <h2>Create connection</h2>
   <details{% if not connections %} open{% endif %}>
     <summary class="button primary sm">New issue tracker connection</summary>
-    <form method="post" class="form-grid">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="action" value="create">
-      <div class="field"><label for="new-name">Name *</label><input id="new-name" type="text" name="name" required maxlength="128"></div>
-      <div class="field"><label for="new-type">Type</label><select id="new-type" name="tracker_type">
-        {% for value, label in tracker_types %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-      </select></div>
-      <div class="field"><label for="new-base">Base URL *</label><input id="new-base" type="url" name="base_url" required maxlength="1024" placeholder="https://tracker.example"><small class="muted">Use the tracker installation or documented API root for the selected vendor.</small></div>
-      <div class="field"><label for="new-cred">Credential reference</label><select id="new-cred" name="credential_ref">
-        <option value="">none</option>
-        {% for name in secret_names %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
-      </select><small class="muted">Name only. Store or rotate the value under System → Credentials.</small></div>
-      <div class="field"><label><input type="checkbox" name="tls_verify" value="1" checked> Verify TLS certificates</label><input type="hidden" name="tls_verify" value="0"></div>
-      <div class="field"><label><input type="checkbox" name="allow_private_network" value="1"> Explicitly allow this private, loopback or link-local host</label></div>
-      <div class="field"><label for="new-issue-url">Issue URL pattern</label><input id="new-issue-url" type="text" name="issue_url_template" maxlength="1024" placeholder="/browse/{issue_id}"><small class="muted">Required for link-only connections; optional override for native and REST connections.</small></div>
-      <div class="field"><label for="new-lookup">Lookup URL pattern (generic REST)</label><input id="new-lookup" type="text" name="lookup_url_template" maxlength="1024" placeholder="/rest/api/2/issue/{issue_id}"></div>
-      <div class="field"><label for="new-create">Create URL pattern (generic REST)</label><input id="new-create" type="text" name="create_url_template" maxlength="1024" placeholder="/rest/api/2/issue"></div>
-      <div class="field"><label for="new-mapping">Connection field mapping JSON (generic REST)</label><textarea id="new-mapping" name="field_mapping_json" rows="6" class="mono">{
-  "create": {
-    "summary": "{summary}",
-    "description": "{description}"
-  },
-  "response": {
-    "external_id": "key",
-    "summary": "fields.summary",
-    "status": "fields.status.name"
-  }
-}</textarea>
-      <small class="muted">Native adapters use the per-project mapping screen instead. Generic REST create values are templates using execution context placeholders; response values are dotted JSON paths.</small></div>
-      <div class="form-actions"><button type="submit" class="button primary">Create connection</button></div>
-    </form>
+    {{ connection_form("create", "new", "Create connection", tracker_types, secret_names) }}
   </details>
 </section>
 {% endblock %}

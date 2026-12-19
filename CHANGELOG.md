@@ -136,7 +136,9 @@
   keyboard-accessible Actions dropdowns consolidating secondary
   test-case and plan operations, sectioned two-column create/edit
   test-plan forms with full-width Markdown
-  descriptions and grouped platform/options controls, a responsive
+  descriptions and grouped platform/options controls, matching sectioned
+  issue-tracker connection and project-mapping forms with deliberate
+  identity, credential, URL-pattern and field-mapping groups, a responsive
   side-by-side action/expected-result step layout, semantic
   execution-result actions and status chips combining
   text, symbols and contrast-checked colour in light/dark themes, and a

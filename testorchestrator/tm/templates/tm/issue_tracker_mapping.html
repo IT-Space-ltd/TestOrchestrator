@@ -18,48 +18,64 @@
   {% else %}<p class="muted">No active connection is currently bound to this project.</p>{% endif %}
 </section>
 
-<section class="card">
-  <h2>Project binding and mapping</h2>
-  <form method="post" class="form-grid">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="field">
-      <label for="connection_id">Issue tracker connection *</label>
-      <select id="connection_id" name="connection_id" required>
-        {% if not connection %}<option value="">Choose a connection</option>{% endif %}
-        {% for row in connections %}<option value="{{ row.id }}"{% if connection and connection.id == row.id %} selected{% endif %}>{{ row.name }} — {{ row.type_label }}</option>{% endfor %}
-      </select>
+<form method="post" class="sectioned-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  <section class="card form-section-card" aria-labelledby="issue-connection-heading">
+    <h2 id="issue-connection-heading">Connection</h2>
+    <div class="form-section-grid">
+      <div class="field form-span-2">
+        <label for="connection_id">Issue tracker connection <span class="req" aria-hidden="true">*</span></label>
+        <select id="connection_id" name="connection_id" required>
+          {% if not connection %}<option value="">Choose a connection</option>{% endif %}
+          {% for row in connections %}<option value="{{ row.id }}"{% if connection and connection.id == row.id %} selected{% endif %}>{{ row.name }} — {{ row.type_label }}</option>{% endfor %}
+        </select>
+      </div>
     </div>
-    <div class="field">
-      <label for="tracker_project">Tracker project / key</label>
-      <input id="tracker_project" type="text" name="tracker_project" maxlength="255" class="mono" value="{{ mapping.tracker_project if mapping else '' }}" placeholder="PROJ, owner/repository, group/project, product or project id"{% if tracker_projects %} list="tracker-project-options"{% endif %}>
-      {% if tracker_projects %}
-      <datalist id="tracker-project-options">
-        {% for row in tracker_projects %}<option value="{{ row.key }}">{{ row.name }}</option>{% endfor %}
-      </datalist>
-      {% endif %}
-      <small class="muted">Meaning depends on the vendor: Jira project key, GitHub owner/repository, GitLab numeric id or URL-encoded path, Redmine identifier/id, MantisBT project name/id, Bugzilla product, or YouTrack project entity id.</small>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="remote-mapping-heading">
+    <h2 id="remote-mapping-heading">Remote mapping</h2>
+    <div class="form-section-grid">
+      <div class="field">
+        <label for="tracker_project">Tracker project / key</label>
+        <input id="tracker_project" type="text" name="tracker_project" maxlength="255" class="mono" value="{{ mapping.tracker_project if mapping else '' }}" placeholder="PROJ, owner/repository, group/project, product or project id" aria-describedby="tracker-project-help"{% if tracker_projects %} list="tracker-project-options"{% endif %}>
+        {% if tracker_projects %}
+        <datalist id="tracker-project-options">
+          {% for row in tracker_projects %}<option value="{{ row.key }}">{{ row.name }}</option>{% endfor %}
+        </datalist>
+        {% endif %}
+        <small class="muted" id="tracker-project-help">Meaning depends on the vendor: Jira project key, GitHub owner/repository, GitLab numeric id or URL-encoded path, Redmine identifier/id, MantisBT project name/id, Bugzilla product, or YouTrack project entity id.</small>
+      </div>
+      <div class="field">
+        <label for="issue_type">Issue type / tracker / component / category</label>
+        <input id="issue_type" type="text" name="issue_type" maxlength="128" value="{{ mapping.issue_type if mapping else '' }}" placeholder="Task, Bug, issue, tracker id or component" aria-describedby="issue-type-help"{% if tracker_issue_types %} list="tracker-issue-type-options"{% endif %}>
+        {% if tracker_issue_types %}
+        <datalist id="tracker-issue-type-options">
+          {% for row in tracker_issue_types %}<option value="{{ row.key }}">{{ row.name }}</option>{% endfor %}
+        </datalist>
+        {% endif %}
+        <small class="muted" id="issue-type-help">Optional where the vendor has no separate issue type. For Bugzilla this is the component; for MantisBT it is the category; for Redmine it is the tracker id. Use “Load tracker choices” after selecting the connection to inspect projects/types offered by adapters that support remote listing.</small>
+      </div>
     </div>
-    <div class="field">
-      <label for="issue_type">Issue type / tracker / component / category</label>
-      <input id="issue_type" type="text" name="issue_type" maxlength="128" value="{{ mapping.issue_type if mapping else '' }}" placeholder="Task, Bug, issue, tracker id or component"{% if tracker_issue_types %} list="tracker-issue-type-options"{% endif %}>
-      {% if tracker_issue_types %}
-      <datalist id="tracker-issue-type-options">
-        {% for row in tracker_issue_types %}<option value="{{ row.key }}">{{ row.name }}</option>{% endfor %}
-      </datalist>
-      {% endif %}
-      <small class="muted">Optional where the vendor has no separate issue type. For Bugzilla this is the component; for MantisBT it is the category; for Redmine it is the tracker id. Use “Load tracker choices” after selecting the connection to inspect projects/types offered by adapters that support remote listing.</small>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="project-field-mapping-heading">
+    <h2 id="project-field-mapping-heading">Field mapping</h2>
+    <div class="form-section-grid">
+      <div class="field form-span-2">
+        <label for="field_mapping_json">Additional field mapping JSON</label>
+        <textarea id="field_mapping_json" name="field_mapping_json" rows="8" class="mono" aria-describedby="field-mapping-help">{{ mapping.field_mapping_json if mapping else '{}' }}</textarea>
+        <small class="muted" id="field-mapping-help">Optional <code>{"fields": {...}}</code> object merged into the vendor create payload. String values may use execution placeholders such as <code>{case_identifier}</code>, <code>{case_version}</code>, <code>{build_name}</code>, <code>{platform_name}</code> and <code>{back_link}</code>. Credentials are never accepted here.</small>
+      </div>
     </div>
-    <div class="field">
-      <label for="field_mapping_json">Additional field mapping JSON</label>
-      <textarea id="field_mapping_json" name="field_mapping_json" rows="7" class="mono">{{ mapping.field_mapping_json if mapping else '{}' }}</textarea>
-      <small class="muted">Optional <code>{"fields": {...}}</code> object merged into the vendor create payload. String values may use execution placeholders such as <code>{case_identifier}</code>, <code>{case_version}</code>, <code>{build_name}</code>, <code>{platform_name}</code> and <code>{back_link}</code>. Credentials are never accepted here.</small>
-    </div>
-    <div class="form-actions">
-      <button type="submit" name="action" value="choices" class="button secondary">Load tracker choices</button>
-      <button type="submit" name="action" value="test" class="button secondary">Test mapping</button>
-      <button type="submit" name="action" value="save" class="button primary">Test and save mapping</button>
-      <a class="button secondary" href="{{ url_for('tm.project_settings', project_id=project.id) }}">Back to project settings</a>
-    </div>
-  </form>
-</section>
+  </section>
+
+  <div class="form-actions">
+    <button type="submit" name="action" value="choices" class="button secondary">Load tracker choices</button>
+    <button type="submit" name="action" value="test" class="button secondary">Test mapping</button>
+    <button type="submit" name="action" value="save" class="button primary">Test and save mapping</button>
+    <a class="button secondary" href="{{ url_for('tm.project_settings', project_id=project.id) }}">Back to project settings</a>
+  </div>
+</form>
 {% endblock %}
