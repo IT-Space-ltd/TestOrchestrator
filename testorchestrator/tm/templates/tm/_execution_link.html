@@ -1,0 +1,9 @@
+{% macro execution_object_link(project, row) %}
+{% set case_id = row.case.id if row.case else row.execution.case_id %}
+{% set build_id = row.build.id if row.build else row.execution.build_id %}
+{% set title = row.version.title if row.version else "Version unavailable" %}
+<a class="tm-execution-object-link" href="{{ url_for('tm.execute_view', project_id=project.id, plan_id=row.plan.id, build=build_id, platform=row.execution.platform_id or '', case=case_id) }}">
+  <span class="mono tm-nowrap tm-execution-object-identifier">{{ row.case.identifier if row.case else "deleted case" }}</span>
+  <span class="tm-execution-object-title" title="{{ title }}">{{ title }}</span>
+</a>
+{% endmacro %}

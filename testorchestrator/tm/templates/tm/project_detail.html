@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "tm/_execution_link.html" as execution_ui %}
 {% block title %}{{ project.name }} · Arktos Drumlin{% endblock %}
 {% block content_class %}content-wide{% endblock %}
 {% block content %}
@@ -183,10 +184,7 @@
       <tbody>
         {% for row in dashboard.latest_executions %}
         <tr>
-          <td>
-            {% if row.case %}<span class="mono">{{ row.case.identifier }}</span>{% endif %}
-            {{ row.version.title if row.version else "—" }}
-          </td>
+          <td>{{ execution_ui.execution_object_link(project, row) }}</td>
           <td><span class="result-chip result-{{ row.execution.status.value }}">{{ row.execution.status.label }}</span></td>
           <td><span class="badge">{{ row.execution.origin.label }}</span></td>
           <td>{% if row.build %}{{ row.build.name }}{% else %}—{% endif %}</td>

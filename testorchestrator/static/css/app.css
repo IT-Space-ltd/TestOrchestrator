@@ -2834,6 +2834,30 @@ html[data-theme="dark"] {
   margin-top: var(--space-1);
   overflow-wrap: anywhere;
 }
+
+.tm-execution-object-link {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0.12rem;
+  border-radius: var(--radius-sm);
+  text-decoration: none;
+}
+.tm-execution-object-identifier { color: var(--muted); }
+.tm-execution-object-title {
+  color: var(--accent);
+  text-decoration: underline;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tm-execution-object-link:hover .tm-execution-object-title {
+  text-decoration-thickness: 0.12em;
+}
+.tm-execution-object-link:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
 .execution-entry-check {
   margin-right: var(--space-1);
 }

@@ -144,6 +144,10 @@
   text, symbols and contrast-checked colour in light/dark themes, and a
   template conformance lint enforcing the design system in regression
   tests.
+- **Execution links in dashboard summaries:** latest/recent execution
+  tables on the project dashboard and Arktos Drumlin home link the case
+  title to the execution view in its exact plan, build, platform and case
+  context, with visible design-system link and keyboard-focus styling.
 - **Settings hub redesign:** System settings are grouped into General,
   Arktos Drumlin and Arktos Firn sections on the same wide layout as the
   other system pages. Suite-wide controls include modules, network/security,
