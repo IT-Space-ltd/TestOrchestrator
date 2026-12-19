@@ -1,41 +1,54 @@
 {% extends "base.html" %}
 {% block title %}Attachment settings · Arktos Drumlin{% endblock %}
+{% block content_class %}wide{% endblock %}
 {% block content %}
 <h1>Arktos Drumlin attachment settings</h1>
 <p><a href="{{ url_for('tm.storage_settings') }}">Storage destinations and migration</a></p>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
-<section class="card">
-  <h2>Upload policy</h2>
-  <form method="post" class="form-grid">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="action" value="settings">
-    <div class="field">
-      <label for="allowed_types">Allowed MIME types</label>
-      <textarea id="allowed_types" name="allowed_types" rows="5" required>{{ allowed_types }}</textarea>
-      <span class="muted">Comma-separated exact types or wildcards such as image/*. Executable and active browser content remains blocked.</span>
+
+<form method="post" class="sectioned-form form-layout-wide">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="action" value="settings">
+  <section class="card form-section-card" aria-labelledby="upload-policy-heading">
+    <h2 id="upload-policy-heading">Upload policy</h2>
+    <div class="form-section-grid">
+      <div class="field form-span-2">
+        <label for="allowed_types">Allowed MIME types</label>
+        <textarea id="allowed_types" name="allowed_types" rows="5" required aria-describedby="allowed-types-help">{{ allowed_types }}</textarea>
+        <small class="muted" id="allowed-types-help">Comma-separated exact types or wildcards such as image/*. Executable and active browser content remains blocked.</small>
+      </div>
+      <div class="field">
+        <label for="max_mib">Maximum file size (MiB)</label>
+        <input type="number" id="max_mib" name="max_mib" min="1" max="1024" required value="{{ max_mib }}">
+      </div>
+      <div class="field">
+        <label for="evidence_retention_days">Execution evidence retention (days)</label>
+        <input type="number" id="evidence_retention_days" name="evidence_retention_days" min="0" max="36500" required value="{{ evidence_retention_days }}" aria-describedby="evidence-retention-help">
+        <small class="muted" id="evidence-retention-help">0 keeps evidence forever. Pruning removes file bytes but keeps metadata rows.</small>
+      </div>
     </div>
-    <div class="field">
-      <label for="max_mib">Maximum file size (MiB)</label>
-      <input type="number" id="max_mib" name="max_mib" min="1" max="1024" required value="{{ max_mib }}">
+  </section>
+  <div class="form-actions"><button type="submit" class="button primary">Save settings</button></div>
+</form>
+
+<form method="post" class="sectioned-form form-layout-wide">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="action" value="prune">
+  <section class="card form-section-card" aria-labelledby="evidence-sweep-heading">
+    <h2 id="evidence-sweep-heading">Evidence retention sweep</h2>
+    <p><strong>{{ eligible_count }}</strong> stored execution-evidence files are currently older than the configured retention period.</p>
+    <div class="form-section-grid">
+      <div class="field checkbox-field form-span-2">
+        <label class="check" for="prune-confirm">
+          <input id="prune-confirm" type="checkbox" name="confirm" value="1" required aria-describedby="prune-confirm-help">
+          <span>I understand that file bytes will be removed permanently.</span>
+        </label>
+        <small class="muted" id="prune-confirm-help">Metadata will show “evidence removed by retention policy”.</small>
+      </div>
     </div>
-    <div class="field">
-      <label for="evidence_retention_days">Execution evidence retention (days)</label>
-      <input type="number" id="evidence_retention_days" name="evidence_retention_days" min="0" max="36500" required value="{{ evidence_retention_days }}">
-      <span class="muted">0 keeps evidence forever. Pruning removes file bytes but keeps metadata rows.</span>
-    </div>
-    <div class="form-actions"><button type="submit" class="button primary">Save settings</button></div>
-  </form>
-</section>
-<section class="card">
-  <h2>Evidence retention sweep</h2>
-  <p><strong>{{ eligible_count }}</strong> stored execution-evidence files are currently older than the configured retention period.</p>
-  <form method="post">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="action" value="prune">
-    <label><input type="checkbox" name="confirm" value="1" required> I understand that file bytes will be removed permanently and metadata will show “evidence removed by retention policy”.</label>
-    <div class="form-actions"><button type="submit" class="button danger">Prune expired evidence</button></div>
-  </form>
-</section>
+  </section>
+  <div class="form-actions"><button type="submit" class="button danger">Prune expired evidence</button></div>
+</form>
 {% endblock %}

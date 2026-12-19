@@ -1,5 +1,94 @@
 {% extends "base.html" %}
 {% block title %}Requirement sources · Arktos Drumlin{% endblock %}
+{% block content_class %}wide{% endblock %}
+{% macro source_connection_form(action, prefix, submit_label, source_types, secret_names, connection=none) %}
+{% set tls_verify = connection.tls_verify if connection else true %}
+<form method="post" class="sectioned-form form-layout-wide">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="action" value="{{ action }}">
+  {% if connection %}<input type="hidden" name="connection_id" value="{{ connection.id }}">{% endif %}
+
+  <section class="card form-section-card" aria-labelledby="{{ prefix }}-identity-heading">
+    <h2 id="{{ prefix }}-identity-heading">Identity</h2>
+    <div class="form-section-grid">
+      <div class="field">
+        <label for="{{ prefix }}-name">Name <span class="req" aria-hidden="true">*</span></label>
+        <input id="{{ prefix }}-name" type="text" name="name" required maxlength="128" value="{{ connection.name if connection else '' }}">
+      </div>
+      <div class="field">
+        <label for="{{ prefix }}-type">Type</label>
+        <select id="{{ prefix }}-type" name="source_type">
+          {% for value, label in source_types %}<option value="{{ value }}"{% if connection and connection.source_type == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field form-span-2">
+        <label for="{{ prefix }}-url">Base URL <span class="req" aria-hidden="true">*</span></label>
+        <input id="{{ prefix }}-url" type="url" name="base_url" required maxlength="1024" value="{{ connection.base_url if connection else '' }}" placeholder="https://requirements.example">
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="{{ prefix }}-credentials-heading">
+    <h2 id="{{ prefix }}-credentials-heading">Credentials</h2>
+    <div class="form-section-grid">
+      <div class="field form-span-2">
+        <label for="{{ prefix }}-credential">Credential reference</label>
+        <select id="{{ prefix }}-credential" name="credential_ref" aria-describedby="{{ prefix }}-credential-help">
+          <option value="">none</option>
+          {% for name in secret_names %}<option value="{{ name }}"{% if connection and connection.credential_ref == name %} selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+        <small class="muted" id="{{ prefix }}-credential-help">Name only. Secret values are never shown, copied or logged; an existing issue tracker credential reference may be reused.</small>
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="{{ prefix }}-mapping-heading">
+    <h2 id="{{ prefix }}-mapping-heading">Generic REST mapping</h2>
+    <div class="form-section-grid">
+      <div class="field form-span-2">
+        <label for="{{ prefix }}-list">List URL template</label>
+        <input id="{{ prefix }}-list" type="text" name="list_url_template" maxlength="1024" value="{{ connection.list_url_template if connection else '' }}" placeholder="/requirements?query={query}" aria-describedby="{{ prefix }}-list-help">
+        <small class="muted" id="{{ prefix }}-list-help">Required for generic REST. Absolute or base-relative http(s); <code>{query}</code> is URL-encoded.</small>
+      </div>
+      <div class="field form-span-2">
+        <label for="{{ prefix }}-map">Connection field-mapping profile (JSON)</label>
+        <textarea id="{{ prefix }}-map" name="field_mapping_json" rows="7" class="mono" aria-describedby="{{ prefix }}-map-help">{{ connection.field_mapping_json if connection else '{}' }}</textarea>
+        <small class="muted" id="{{ prefix }}-map-help">Optional default mapping. Do not put tokens, passwords or secret keys into mapping JSON. Generic REST example: {"items_path":"items","fields":{"identifier":"key","title":"summary","description":"description","status":"state","priority":"priority","type":"kind","url":"url"}}. Binding mappings override these defaults.</small>
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="{{ prefix }}-security-heading">
+    <h2 id="{{ prefix }}-security-heading">Security and state</h2>
+    <div class="checkbox-grid">
+      <div class="field checkbox-field">
+        <label class="check" for="{{ prefix }}-tls-verify">
+          <input id="{{ prefix }}-tls-verify" type="checkbox" name="tls_verify" value="1"{% if tls_verify %} checked{% endif %}>
+          <span>Verify TLS certificates</span>
+        </label>
+      </div>
+      <div class="field checkbox-field">
+        <label class="check" for="{{ prefix }}-allow-private-network">
+          <input id="{{ prefix }}-allow-private-network" type="checkbox" name="allow_private_network" value="1"{% if connection and connection.allow_private_network %} checked{% endif %}>
+          <span>Explicitly allow this private, loopback or link-local host</span>
+        </label>
+      </div>
+      {% if connection %}
+      <div class="field checkbox-field">
+        <label class="check" for="{{ prefix }}-active">
+          <input id="{{ prefix }}-active" type="checkbox" name="active" value="1"{% if connection.active %} checked{% endif %}>
+          <span>Active</span>
+        </label>
+      </div>
+      {% else %}
+      <input type="hidden" name="active" value="1">
+      {% endif %}
+    </div>
+  </section>
+
+  <div class="form-actions"><button type="submit" class="button primary">{{ submit_label }}</button></div>
+</form>
+{% endmacro %}
 {% block content %}
 <h1>External requirement source connections</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
@@ -9,54 +98,33 @@
 <section class="card">
   <h2>Configured connections</h2>
   {% if connections %}
-  <table class="data-table"><thead><tr><th>Name</th><th>Type</th><th>Base URL</th><th>Credential reference</th><th>Bindings</th><th>State</th><th></th></tr></thead><tbody>
-  {% for connection in connections %}
-    <tr>
-      <td><strong>{{ connection.name }}</strong></td><td>{{ connection.type_label }}</td>
-      <td class="mono">{{ connection.base_url }}</td>
-      <td>{% if connection.credential_ref %}<code>{{ connection.credential_ref }}</code>{% else %}<span class="muted">none</span>{% endif %}</td>
-      <td>{{ binding_counts.get(connection.id, 0) }}</td>
-      <td><span class="badge{% if connection.active %} success{% endif %}">{{ 'active' if connection.active else 'inactive' }}</span></td>
-      <td>
-        <form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="test"><input type="hidden" name="connection_id" value="{{ connection.id }}"><button type="submit" class="button secondary sm">Test</button></form>
-        <form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="connection_id" value="{{ connection.id }}"><button type="submit" class="button secondary sm">{{ 'Deactivate' if connection.active else 'Activate' }}</button></form>
-      </td>
-    </tr>
-    <tr><td colspan="7"><details><summary class="button secondary sm">Edit {{ connection.name }}</summary>
-      <form method="post" class="form-grid">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="update"><input type="hidden" name="connection_id" value="{{ connection.id }}">
-        <div class="field"><label>Name *</label><input type="text" name="name" required maxlength="128" value="{{ connection.name }}"></div>
-        <div class="field"><label>Type</label><select name="source_type">{% for value, label in source_types %}<option value="{{ value }}"{% if connection.source_type == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
-        <div class="field"><label>Base URL *</label><input type="url" name="base_url" required maxlength="1024" value="{{ connection.base_url }}"></div>
-        <div class="field"><label>Credential reference</label><select name="credential_ref"><option value="">none</option>{% for name in secret_names %}<option value="{{ name }}"{% if connection.credential_ref == name %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
-        <div class="field"><label>Generic REST list URL template</label><input type="text" name="list_url_template" maxlength="1024" value="{{ connection.list_url_template }}" placeholder="/requirements?query={query}"></div>
-        <div class="field"><label>Connection field-mapping profile (JSON)</label><textarea name="field_mapping_json" rows="5">{{ connection.field_mapping_json }}</textarea><small class="muted">Optional default mapping. Do not put tokens, passwords or secret keys into mapping JSON.</small></div>
-        <div class="field"><label><input type="checkbox" name="tls_verify" value="1"{% if connection.tls_verify %} checked{% endif %}> Verify TLS certificates</label></div>
-        <div class="field"><label><input type="checkbox" name="allow_private_network" value="1"{% if connection.allow_private_network %} checked{% endif %}> Explicitly allow this private, loopback or link-local host</label></div>
-        <div class="field"><label><input type="checkbox" name="active" value="1"{% if connection.active %} checked{% endif %}> Active</label></div>
-        <div class="form-actions"><button type="submit" class="button primary">Save connection</button></div>
-      </form>
-    </details></td></tr>
-  {% endfor %}
-  </tbody></table>
+  <table class="data-table">
+    <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Base URL</th><th scope="col">Credential reference</th><th scope="col">Bindings</th><th scope="col">State</th><th scope="col">Actions</th></tr></thead>
+    <tbody>
+    {% for connection in connections %}
+      <tr>
+        <th scope="row"><strong>{{ connection.name }}</strong></th><td>{{ connection.type_label }}</td>
+        <td class="mono">{{ connection.base_url }}</td>
+        <td>{% if connection.credential_ref %}<code>{{ connection.credential_ref }}</code>{% else %}<span class="muted">none</span>{% endif %}</td>
+        <td>{{ binding_counts.get(connection.id, 0) }}</td>
+        <td><span class="badge{% if connection.active %} success{% endif %}">{{ 'active' if connection.active else 'inactive' }}</span></td>
+        <td>
+          <form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="test"><input type="hidden" name="connection_id" value="{{ connection.id }}"><button type="submit" class="button secondary sm">Test</button></form>
+          <form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="connection_id" value="{{ connection.id }}"><button type="submit" class="button secondary sm">{{ 'Deactivate' if connection.active else 'Activate' }}</button></form>
+        </td>
+      </tr>
+      <tr><td colspan="7"><details><summary class="button secondary sm">Edit {{ connection.name }}</summary>
+        {{ source_connection_form('update', 'edit-' ~ connection.id, 'Save connection', source_types, secret_names, connection) }}
+      </details></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
   {% else %}<p class="muted">No requirement source connections configured.</p>{% endif %}
 </section>
 <section class="card">
   <h2>Create connection</h2>
   <details{% if not connections %} open{% endif %}><summary class="button primary sm">New requirement source connection</summary>
-    <form method="post" class="form-grid">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="create">
-      <div class="field"><label for="ers-name">Name *</label><input id="ers-name" type="text" name="name" required maxlength="128"></div>
-      <div class="field"><label for="ers-type">Type</label><select id="ers-type" name="source_type">{% for value, label in source_types %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
-      <div class="field"><label for="ers-url">Base URL *</label><input id="ers-url" type="url" name="base_url" required maxlength="1024" placeholder="https://requirements.example"></div>
-      <div class="field"><label for="ers-cred">Credential reference</label><select id="ers-cred" name="credential_ref"><option value="">none</option>{% for name in secret_names %}<option value="{{ name }}">{{ name }}</option>{% endfor %}</select><small class="muted">Name only. An existing issue tracker credential reference may be reused.</small></div>
-      <div class="field"><label for="ers-list">Generic REST list URL template</label><input id="ers-list" type="text" name="list_url_template" maxlength="1024" placeholder="/requirements?query={query}"><small class="muted">Required for generic REST. Absolute or base-relative http(s); <code>{query}</code> is URL-encoded.</small></div>
-      <div class="field"><label for="ers-map">Connection field-mapping profile (JSON)</label><textarea id="ers-map" name="field_mapping_json" rows="5">{}</textarea><small class="muted">Generic REST example: {"items_path":"items","fields":{"identifier":"key","title":"summary","description":"description","status":"state","priority":"priority","type":"kind","url":"url"}}. Binding mappings override these defaults.</small></div>
-      <div class="field"><label><input type="checkbox" name="tls_verify" value="1" checked> Verify TLS certificates</label></div>
-      <div class="field"><label><input type="checkbox" name="allow_private_network" value="1"> Explicitly allow this private, loopback or link-local host</label></div>
-      <input type="hidden" name="active" value="1">
-      <div class="form-actions"><button type="submit" class="button primary">Create connection</button></div>
-    </form>
+    {{ source_connection_form('create', 'new-source', 'Create connection', source_types, secret_names) }}
   </details>
 </section>
 {% endblock %}

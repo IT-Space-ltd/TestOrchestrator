@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Extensions · Arktos Drumlin{% endblock %}
+{% block content_class %}wide{% endblock %}
 {% block content %}
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
@@ -13,17 +14,23 @@
     <code>{{ 'arktos_cryosphere.extensions' }}</code> entry-point group.</p>
   <p class="muted">Enabling, disabling and configuring are administrator-only and audited. Python packaging does not provide a verifiable signature contract here; unsigned or unverified packages are labelled explicitly.</p>
 </section>
-<section class="card">
-  <h2>Fault isolation</h2>
-  <form method="post" class="filter-bar">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="action" value="threshold">
-    <div class="field"><label for="failure_threshold">Failures before automatic disable</label>
-      <input id="failure_threshold" name="failure_threshold" type="number" min="1" max="{{ max_failure_threshold }}" value="{{ failure_threshold }}" required></div>
-    <div class="form-actions"><button type="submit" class="button secondary">Save threshold</button></div>
-  </form>
-  <p class="muted">Extension errors are written to the operational log and shown below. At the threshold the extension is disabled automatically and the audit trail records the action.</p>
-</section>
+
+<form method="post" class="sectioned-form form-layout-wide">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="action" value="threshold">
+  <section class="card form-section-card" aria-labelledby="fault-isolation-heading">
+    <h2 id="fault-isolation-heading">Fault isolation</h2>
+    <div class="form-section-grid">
+      <div class="field">
+        <label for="failure_threshold">Failures before automatic disable</label>
+        <input id="failure_threshold" name="failure_threshold" type="number" min="1" max="{{ max_failure_threshold }}" value="{{ failure_threshold }}" required aria-describedby="failure-threshold-help">
+        <small class="muted" id="failure-threshold-help">Extension errors are written to the operational log and shown below. At the threshold the extension is disabled automatically and the audit trail records the action.</small>
+      </div>
+    </div>
+  </section>
+  <div class="form-actions"><button type="submit" class="button secondary">Save threshold</button></div>
+</form>
+
 {% if rows %}
 {% for row in rows %}
 <section class="card">
@@ -62,31 +69,44 @@
   {% set schema = row.settings_schema() %}
   {% if schema %}
   <details{% if row.last_error %} open{% endif %}><summary class="button secondary sm">Configuration</summary>
-    <form method="post" class="form-grid form-medium">
+    <form method="post" class="sectioned-form form-layout-wide">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="configure">
       <input type="hidden" name="extension_key" value="{{ row.key }}">
-      {% for item in schema %}
-      {% set value = configurations[row.key].get(item.key, item.default) %}
-      <div class="field">
-        <label for="cfg_{{ row.key }}_{{ item.key }}">{{ item.label }}</label>
-        {% if item.type == 'boolean' %}
-        <input id="cfg_{{ row.key }}_{{ item.key }}" name="cfg_{{ item.key }}" type="checkbox" value="1"{% if value %} checked{% endif %}>
-        {% elif item.type == 'secret_ref' %}
-        <select id="cfg_{{ row.key }}_{{ item.key }}" name="cfg_{{ item.key }}">
-          <option value="">not configured</option>
-          {% for secret in secret_names %}<option value="{{ secret }}"{% if value == secret %} selected{% endif %}>{{ secret }}</option>{% endfor %}
-        </select>
-        {% elif item.type == 'integer' %}
-        <input id="cfg_{{ row.key }}_{{ item.key }}" name="cfg_{{ item.key }}" type="number" value="{{ value }}">
-        {% elif item.type == 'text' %}
-        <textarea id="cfg_{{ row.key }}_{{ item.key }}" name="cfg_{{ item.key }}" rows="3">{{ value }}</textarea>
-        {% else %}
-        <input id="cfg_{{ row.key }}_{{ item.key }}" name="cfg_{{ item.key }}" type="text" value="{{ value }}" maxlength="4096">
-        {% endif %}
-        {% if item.description %}<small class="muted">{{ item.description }}</small>{% endif %}
-      </div>
-      {% endfor %}
+      <section class="card form-section-card" aria-labelledby="cfg-{{ row.key }}-heading">
+        <h2 id="cfg-{{ row.key }}-heading">Configuration values</h2>
+        <div class="form-section-grid">
+          {% for item in schema %}
+          {% set value = configurations[row.key].get(item.key, item.default) %}
+          {% if item.type == 'boolean' %}
+          <div class="field checkbox-field">
+            <label class="check" for="cfg_{{ row.key }}_{{ item.key }}">
+              <input id="cfg_{{ row.key }}_{{ item.key }}" name="cfg_{{ item.key }}" type="checkbox" value="1"{% if value %} checked{% endif %}>
+              <span>{{ item.label }}</span>
+            </label>
+          {% elif item.type == 'text' %}
+          <div class="field form-span-2">
+            <label for="cfg_{{ row.key }}_{{ item.key }}">{{ item.label }}</label>
+            <textarea id="cfg_{{ row.key }}_{{ item.key }}" name="cfg_{{ item.key }}" rows="3">{{ value }}</textarea>
+          {% else %}
+          <div class="field">
+            <label for="cfg_{{ row.key }}_{{ item.key }}">{{ item.label }}</label>
+            {% if item.type == 'secret_ref' %}
+            <select id="cfg_{{ row.key }}_{{ item.key }}" name="cfg_{{ item.key }}">
+              <option value="">not configured</option>
+              {% for secret in secret_names %}<option value="{{ secret }}"{% if value == secret %} selected{% endif %}>{{ secret }}</option>{% endfor %}
+            </select>
+            {% elif item.type == 'integer' %}
+            <input id="cfg_{{ row.key }}_{{ item.key }}" name="cfg_{{ item.key }}" type="number" value="{{ value }}">
+            {% else %}
+            <input id="cfg_{{ row.key }}_{{ item.key }}" name="cfg_{{ item.key }}" type="text" value="{{ value }}" maxlength="4096">
+            {% endif %}
+          {% endif %}
+            {% if item.description %}<small class="muted">{{ item.description }}</small>{% endif %}
+          </div>
+          {% endfor %}
+        </div>
+      </section>
       <div class="form-actions"><button type="submit" class="button primary">Save configuration</button></div>
     </form>
   </details>

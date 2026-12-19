@@ -1,47 +1,52 @@
 {% extends "base.html" %}
 {% block title %}Storage settings · Arktos Drumlin{% endblock %}
+{% block content_class %}wide{% endblock %}
 {% block content %}
 <h1>Arktos Drumlin storage destinations</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
-<section class="card">
-  <h2>Destination selection</h2>
-  <p class="muted">Destinations are defined and connection-tested in the existing Arktos Firn storage screens. Selecting one here affects <strong>new</strong> Arktos Drumlin files only; existing files remain readable because every file record stores its destination.</p>
-  <form method="post" class="form-grid">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="action" value="destinations">
-    <div class="field">
-      <label for="attachment_destination">Arktos Drumlin attachment storage</label>
-      <select id="attachment_destination" name="attachment_destination">
-        {% for destination in destinations if destination.selectable %}
-        <option value="{{ destination.id }}" {% if destination.id == attachment_destination %}selected{% endif %}>{{ destination.label }} — {{ destination.kind }}</option>
-        {% endfor %}
-      </select>
+
+<form method="post" class="sectioned-form form-layout-wide">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="action" value="destinations">
+  <section class="card form-section-card" aria-labelledby="destination-selection-heading">
+    <h2 id="destination-selection-heading">Destination selection</h2>
+    <p class="muted">Destinations are defined and connection-tested in the existing Arktos Firn storage screens. Selecting one here affects <strong>new</strong> Arktos Drumlin files only; existing files remain readable because every file record stores its destination.</p>
+    <div class="form-section-grid">
+      <div class="field form-span-2">
+        <label for="attachment_destination">Arktos Drumlin attachment storage</label>
+        <select id="attachment_destination" name="attachment_destination">
+          {% for destination in destinations if destination.selectable %}
+          <option value="{{ destination.id }}" {% if destination.id == attachment_destination %}selected{% endif %}>{{ destination.label }} — {{ destination.kind }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="document_destination">Generated documents and reports</label>
+        <select id="document_destination" name="document_destination" aria-describedby="document-destination-help">
+          <option value="" {% if not document_setting %}selected{% endif %}>Same as attachments (current: {{ attachment_destination if attachment_destination == 'local' else 'selected destination' }})</option>
+          {% for destination in destinations if destination.selectable %}
+          <option value="{{ destination.id }}" {% if destination.id == document_setting %}selected{% endif %}>{{ destination.label }} — {{ destination.kind }}</option>
+          {% endfor %}
+        </select>
+        <small class="muted" id="document-destination-help">Default: same destination as attachments.</small>
+      </div>
+      <div class="field">
+        <label for="baseline_destination">Immutable baselines</label>
+        <select id="baseline_destination" name="baseline_destination" aria-describedby="baseline-destination-help">
+          <option value="database" {% if baseline_destination == 'database' %}selected{% endif %}>Primary database (embedded compressed payload)</option>
+          {% for destination in destinations if destination.selectable %}
+          <option value="{{ destination.id }}" {% if destination.id == baseline_destination %}selected{% endif %}>{{ destination.label }} — {{ destination.kind }}</option>
+          {% endfor %}
+        </select>
+        <small class="muted" id="baseline-destination-help">Default: primary database. Existing baselines remain readable; migration jobs can move them to a tested object destination.</small>
+      </div>
     </div>
-    <div class="field">
-      <label for="document_destination">Generated documents and reports</label>
-      <select id="document_destination" name="document_destination">
-        <option value="" {% if not document_setting %}selected{% endif %}>Same as attachments (current: {{ attachment_destination if attachment_destination == 'local' else 'selected destination' }})</option>
-        {% for destination in destinations if destination.selectable %}
-        <option value="{{ destination.id }}" {% if destination.id == document_setting %}selected{% endif %}>{{ destination.label }} — {{ destination.kind }}</option>
-        {% endfor %}
-      </select>
-      <span class="muted">Default: same destination as attachments.</span>
-    </div>
-    <div class="field">
-      <label for="baseline_destination">Immutable baselines</label>
-      <select id="baseline_destination" name="baseline_destination">
-        <option value="database" {% if baseline_destination == 'database' %}selected{% endif %}>Primary database (embedded compressed payload)</option>
-        {% for destination in destinations if destination.selectable %}
-        <option value="{{ destination.id }}" {% if destination.id == baseline_destination %}selected{% endif %}>{{ destination.label }} — {{ destination.kind }}</option>
-        {% endfor %}
-      </select>
-      <span class="muted">Default: primary database. Existing baselines remain readable; migration jobs can move them to a tested object destination.</span>
-    </div>
-    <div class="form-actions"><button type="submit" class="button primary">Save destination settings</button></div>
-  </form>
-</section>
+  </section>
+  <div class="form-actions"><button type="submit" class="button primary">Save destination settings</button></div>
+</form>
+
 <section class="card">
   <h2>Available tested destinations</h2>
   <table class="audit-table">
@@ -77,27 +82,57 @@
   {% if last_storage_error %}<p class="form-error"><strong>Last storage error:</strong> {{ last_storage_error }}</p>{% endif %}
   <p class="muted">Live write/read/delete probing is shown in System → Health; this page uses the existing destination test evidence to avoid blocking ordinary settings rendering.</p>
 </section>
-<section class="card">
-  <h2>Start storage migration</h2>
-  <p class="muted">The background job moves files that are not already at the selected target. Every file is copied, read back and checksum-verified before its database record changes. interruption leaves files readable from their original location and the job can resume.</p>
-  <form method="post" class="form-grid">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="action" value="start_migration">
-    <div class="field">
-      <label for="target_destination">Target destination</label>
-      <select id="target_destination" name="target_destination">
-        {% for destination in destinations if destination.selectable %}
-        <option value="{{ destination.id }}">{{ destination.label }} — {{ destination.kind }}</option>
-        {% endfor %}
-      </select>
+
+<form method="post" class="sectioned-form form-layout-wide">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="action" value="start_migration">
+  <section class="card form-section-card" aria-labelledby="migration-target-heading">
+    <h2 id="migration-target-heading">Start storage migration</h2>
+    <p class="muted">The background job moves files that are not already at the selected target. Every file is copied, read back and checksum-verified before its database record changes. Interruption leaves files readable from their original location and the job can resume.</p>
+    <div class="form-section-grid">
+      <div class="field form-span-2">
+        <label for="target_destination">Target destination</label>
+        <select id="target_destination" name="target_destination">
+          {% for destination in destinations if destination.selectable %}
+          <option value="{{ destination.id }}">{{ destination.label }} — {{ destination.kind }}</option>
+          {% endfor %}
+        </select>
+      </div>
     </div>
-    <label><input type="checkbox" name="include_attachments" value="1" checked> Migrate attachments</label>
-    <label><input type="checkbox" name="include_documents" value="1"> Migrate retained generated documents/reports</label>
-    <label><input type="checkbox" name="include_baselines" value="1"> Migrate immutable baselines (including database-embedded payloads)</label>
-    <label><input type="checkbox" name="remove_after_verification" value="1"> Remove old copies after checksum verification</label>
-    <div class="form-actions"><button type="submit" class="button primary">Queue migration job</button></div>
-  </form>
-</section>
+  </section>
+  <section class="card form-section-card" aria-labelledby="migration-scope-heading">
+    <h2 id="migration-scope-heading">Migration scope</h2>
+    <div class="checkbox-grid">
+      <div class="field checkbox-field">
+        <label class="check" for="include_attachments">
+          <input id="include_attachments" type="checkbox" name="include_attachments" value="1" checked>
+          <span>Migrate attachments</span>
+        </label>
+      </div>
+      <div class="field checkbox-field">
+        <label class="check" for="include_documents">
+          <input id="include_documents" type="checkbox" name="include_documents" value="1">
+          <span>Migrate retained generated documents/reports</span>
+        </label>
+      </div>
+      <div class="field checkbox-field">
+        <label class="check" for="include_baselines">
+          <input id="include_baselines" type="checkbox" name="include_baselines" value="1">
+          <span>Migrate immutable baselines (including database-embedded payloads)</span>
+        </label>
+      </div>
+      <div class="field checkbox-field">
+        <label class="check" for="remove_after_verification">
+          <input id="remove_after_verification" type="checkbox" name="remove_after_verification" value="1" aria-describedby="remove-after-help">
+          <span>Remove old copies after checksum verification</span>
+        </label>
+        <small class="muted" id="remove-after-help">Old bytes are removed only after the read-back checksum succeeds.</small>
+      </div>
+    </div>
+  </section>
+  <div class="form-actions"><button type="submit" class="button primary">Queue migration job</button></div>
+</form>
+
 <section class="card">
   <h2>Migration jobs</h2>
   <table class="audit-table">

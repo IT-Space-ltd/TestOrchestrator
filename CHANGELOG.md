@@ -153,6 +153,14 @@
   are grouped separately. Module sections disappear while the corresponding
   module is switched off, and the Drumlin home dashboard no longer duplicates
   the administration link list.
+- **Drumlin administration form redesign:** the fifteen Arktos Drumlin
+  administration destinations now use the same wide settings layout as the
+  system settings hub. Attachment, storage, workflow, project-option, copy,
+  document, home-widget, watching, custom-field, tracker, repository,
+  requirement-source, template, API and extension forms use grouped
+  two-column design-system grids with full-width editors and one action row;
+  repeated connection/template/field editors open in full-width table rows
+  instead of compressed action-cell panels.
 - **Modules settings design conformance:** System → Modules now uses the
   wide branded system header, standard data-table semantics and the shared
   design-system buttons and state badges, including the confirmation-dialog

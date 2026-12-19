@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Issue trackers · Arktos Drumlin{% endblock %}
+{% block content_class %}wide{% endblock %}
 {% macro connection_form(action, prefix, submit_label, tracker_types, secret_names, connection=none) %}
 {% set tls_verify = connection.tls_verify if connection else true %}
-<form method="post" class="sectioned-form">
+<form method="post" class="sectioned-form form-layout-wide">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="action" value="{{ action }}">
   {% if connection %}<input type="hidden" name="connection_id" value="{{ connection.id }}">{% endif %}
@@ -154,10 +155,16 @@
 
 <section class="card">
   <h2>Status synchronisation</h2>
-  <form method="post" class="form-grid">
+  <form method="post" class="sectioned-form form-layout-wide">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="sync_settings">
-    <div class="field"><label for="sync-cache">Lookup cache seconds</label><input id="sync-cache" type="number" name="sync_cache_seconds" min="30" max="86400" value="{{ sync_cache_seconds }}"><small class="muted">The existing worker scheduler refreshes due links with exponential backoff, honours tracker rate-limit replies and reuses successful lookups for this period.</small></div>
+    <div class="form-section-grid">
+      <div class="field">
+        <label for="sync-cache">Lookup cache seconds</label>
+        <input id="sync-cache" type="number" name="sync_cache_seconds" min="30" max="86400" value="{{ sync_cache_seconds }}" aria-describedby="sync-cache-help">
+        <small class="muted" id="sync-cache-help">The existing worker scheduler refreshes due links with exponential backoff, honours tracker rate-limit replies and reuses successful lookups for this period.</small>
+      </div>
+    </div>
     <div class="form-actions"><button type="submit" class="button secondary">Save synchronisation settings</button></div>
   </form>
 </section>

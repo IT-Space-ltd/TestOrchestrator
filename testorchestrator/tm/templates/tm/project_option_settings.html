@@ -1,48 +1,70 @@
 {% extends "base.html" %}
 {% block title %}Project options · Arktos Drumlin{% endblock %}
-
+{% block content_class %}wide{% endblock %}
 {% block content %}
 <h1>Project options and priority</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
-<section class="card">
-  <h2>Execution result precedence (EXE-21)</h2>
-  <p class="muted">Used when a case has manual and automated results in the same build. A linked project may override this default in its link settings.</p>
-  <form method="post" class="form-grid form-compact">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="form" value="execution">
-    <div class="field"><label>Result precedence</label>
-      <select name="result_precedence">
-        {% for value, label in [('latest','Latest wins'),('manual','Manual wins'),('automated','Automated wins'),('worst','Worst wins')] %}
-        <option value="{{ value }}"{% if result_precedence == value %} selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-      </select></div>
-    <div class="form-actions"><button type="submit" class="button primary">Save precedence</button></div>
-  </form>
-</section>
-<section class="card">
-  <h2>Defaults for new projects (OPT-02)</h2>
-  <p class="muted">These switches only show or hide areas — no data is ever deleted. Existing projects are unaffected.</p>
-  <form method="post" class="form-grid form-compact">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="form" value="defaults">
-    {% for key, label in options %}
-    <div><input type="hidden" name="opt_{{ key }}" value="0">
-      <label><input type="checkbox" name="opt_{{ key }}" value="1"{% if defaults.get(key) %} checked{% endif %}> {{ label }}</label></div>
-    {% endfor %}
-    <div class="form-actions"><button type="submit" class="button primary">Save defaults</button></div>
-  </form>
-</section>
-<section class="card">
-  <h2>Priority class limits (PRI-02)</h2>
-  <p class="muted">Priority = importance weight × urgency weight (1–9). Changing the limits recalculates displayed priorities everywhere without altering stored data.</p>
-  <form method="post" class="form-grid form-compact">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="form" value="limits">
-    <div class="field"><label>High = value ≥ </label><input type="number" name="high_min" min="3" max="9" value="{{ high_min }}"></div>
-    <div class="field"><label>Medium = value ≥ </label><input type="number" name="medium_min" min="2" max="8" value="{{ medium_min }}"></div>
-    <div class="form-actions"><button type="submit" class="button primary">Save limits</button></div>
-  </form>
-</section>
+
+<form method="post" class="sectioned-form form-layout-wide">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="form" value="execution">
+  <section class="card form-section-card" aria-labelledby="result-precedence-heading">
+    <h2 id="result-precedence-heading">Execution result precedence (EXE-21)</h2>
+    <p class="muted">Used when a case has manual and automated results in the same build. A linked project may override this default in its link settings.</p>
+    <div class="form-section-grid">
+      <div class="field">
+        <label for="result_precedence">Result precedence</label>
+        <select id="result_precedence" name="result_precedence">
+          {% for value, label in [('latest','Latest wins'),('manual','Manual wins'),('automated','Automated wins'),('worst','Worst wins')] %}
+          <option value="{{ value }}"{% if result_precedence == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+  </section>
+  <div class="form-actions"><button type="submit" class="button primary">Save precedence</button></div>
+</form>
+
+<form method="post" class="sectioned-form form-layout-wide">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="form" value="defaults">
+  <section class="card form-section-card" aria-labelledby="project-defaults-heading">
+    <h2 id="project-defaults-heading">Defaults for new projects (OPT-02)</h2>
+    <p class="muted">These switches only show or hide areas — no data is ever deleted. Existing projects are unaffected.</p>
+    <div class="checkbox-grid">
+      {% for key, label in options %}
+      <div class="field checkbox-field">
+        <input type="hidden" name="opt_{{ key }}" value="0">
+        <label class="check" for="opt-{{ key }}">
+          <input id="opt-{{ key }}" type="checkbox" name="opt_{{ key }}" value="1"{% if defaults.get(key) %} checked{% endif %}>
+          <span>{{ label }}</span>
+        </label>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  <div class="form-actions"><button type="submit" class="button primary">Save defaults</button></div>
+</form>
+
+<form method="post" class="sectioned-form form-layout-wide">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="form" value="limits">
+  <section class="card form-section-card" aria-labelledby="priority-limits-heading">
+    <h2 id="priority-limits-heading">Priority class limits (PRI-02)</h2>
+    <p class="muted">Priority = importance weight × urgency weight (1–9). Changing the limits recalculates displayed priorities everywhere without altering stored data.</p>
+    <div class="form-section-grid">
+      <div class="field">
+        <label for="high_min">High = value ≥</label>
+        <input id="high_min" type="number" name="high_min" min="3" max="9" value="{{ high_min }}">
+      </div>
+      <div class="field">
+        <label for="medium_min">Medium = value ≥</label>
+        <input id="medium_min" type="number" name="medium_min" min="2" max="8" value="{{ medium_min }}">
+      </div>
+    </div>
+  </section>
+  <div class="form-actions"><button type="submit" class="button primary">Save limits</button></div>
+</form>
 {% endblock %}
