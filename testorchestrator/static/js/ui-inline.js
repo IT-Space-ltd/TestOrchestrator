@@ -695,7 +695,9 @@
     }
 
     if (area.form) {
-      area.form.addEventListener("submit", function () { syncTextarea(false); });
+      area.form.addEventListener("submit", function () {
+        if (area.isConnected) { syncTextarea(false); }
+      });
     }
     area.hidden = true;
     area.setAttribute("aria-hidden", "true");
@@ -778,11 +780,113 @@
     update();
   }
 
-  document.querySelectorAll("textarea[data-markdown-editor]").forEach(function (area) {
-    if (!initializeTiptapEditor(area)) {
-      attachMarkdownPreview(area);
+  function enhanceMarkdownTextarea(area) {
+    if (area.dataset.richEditorAttached === "1") { return; }
+    var richEditor = initializeTiptapEditor(area);
+    if (richEditor) {
+      area._tmTiptapEditor = richEditor.editor;
+      area.dataset.richEditorAttached = "1";
+      return;
     }
+    attachMarkdownPreview(area);
+    area.dataset.richEditorAttached = "1";
+  }
+
+  document.querySelectorAll("textarea[data-markdown-editor]").forEach(function (area) {
+    enhanceMarkdownTextarea(area);
   });
+
+  // Case-step authoring rows are ordinary server-submitted textarea arrays.
+  // The controls below only reorder, duplicate or append DOM rows; parsing
+  // and validation stay server-side. Without JavaScript the initial rows and
+  // the non-overlapping bulk-paste details panel remain usable.
+  function initializeCaseStepEditor() {
+    var list = document.querySelector("[data-case-step-list]");
+    var template = document.querySelector("[data-case-step-template]");
+    if (!list || !template) { return; }
+    var addButton = document.querySelector("[data-step-add]");
+    if (addButton) { addButton.hidden = false; }
+    list.querySelectorAll("[data-step-action]").forEach(function (control) {
+      control.hidden = false;
+    });
+
+    function textArea(row, name) {
+      return row.querySelector('textarea[name="' + name + '"]');
+    }
+
+    function focusRow(row) {
+      var surface = row.querySelector(".tiptap-editor-surface");
+      if (surface) {
+        surface.focus();
+        return;
+      }
+      var area = textArea(row, "step_action");
+      if (area) { area.focus(); }
+    }
+
+    function buildRow(action, expected) {
+      var fragment = template.content.cloneNode(true);
+      var row = fragment.querySelector("[data-case-step-row]");
+      var actionArea = textArea(row, "step_action");
+      var expectedArea = textArea(row, "step_expected");
+      if (actionArea) { actionArea.value = action || ""; }
+      if (expectedArea) { expectedArea.value = expected || ""; }
+      return row;
+    }
+
+    function insertRow(referenceRow, action, expected) {
+      var row = buildRow(action, expected);
+      if (referenceRow) {
+        list.insertBefore(row, referenceRow.nextSibling);
+      } else {
+        list.appendChild(row);
+      }
+      row.querySelectorAll("[data-step-action]").forEach(function (control) {
+        control.hidden = false;
+      });
+      row.querySelectorAll("textarea[data-markdown-editor]").forEach(function (area) {
+        enhanceMarkdownTextarea(area);
+      });
+      focusRow(row);
+      return row;
+    }
+
+    if (addButton) {
+      addButton.addEventListener("click", function () {
+        insertRow(null, "", "");
+      });
+    }
+
+    list.addEventListener("click", function (event) {
+      var button = event.target.closest("[data-step-action]");
+      if (!button || !list.contains(button)) { return; }
+      var row = button.closest("[data-case-step-row]");
+      if (!row) { return; }
+      event.preventDefault();
+      var action = button.getAttribute("data-step-action");
+      if (action === "move-up" && row.previousElementSibling) {
+        list.insertBefore(row, row.previousElementSibling);
+        button.focus();
+      } else if (action === "move-down" && row.nextElementSibling) {
+        list.insertBefore(row.nextElementSibling, row);
+        button.focus();
+      } else if (action === "duplicate") {
+        var actionArea = textArea(row, "step_action");
+        var expectedArea = textArea(row, "step_expected");
+        insertRow(row,
+          actionArea ? actionArea.value : "",
+          expectedArea ? expectedArea.value : "");
+      } else if (action === "remove") {
+        row.querySelectorAll("textarea[data-markdown-editor]").forEach(function (area) {
+          if (area._tmTiptapEditor && area._tmTiptapEditor.destroy) {
+            area._tmTiptapEditor.destroy();
+          }
+        });
+        row.remove();
+      }
+    });
+  }
+  initializeCaseStepEditor();
 
   // Template insertion is independent of rich editing: plain-text target
   // fields (notably execution notes) receive the same compact control without

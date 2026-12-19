@@ -2453,10 +2453,19 @@ same operations are available without a mouse from **Move test case** or
 than content editing: it does not create a new version, change workflow
 state, or alter execution history, and successful moves are audited.
 
-Case content fields use Markdown with a safe server-rendered preview.
-Raw HTML is escaped rather than executed. Attachment panels provide a
-copyable image reference that the Markdown renderer resolves through
-the permission-checked attachment download route.
+Case creation and editing use grouped sections for identity, ownership,
+narrative text and steps. The summary/objective, preconditions,
+postconditions and every step action/expected-result field use portable
+Markdown. In a JavaScript-capable browser they open in the embedded rich
+editor with formatting, lists, links, tables and attached images; without
+JavaScript the same fields remain plain Markdown text areas. Step action
+and expected-result editors stay side by side on wide screens, with add,
+remove, reorder and duplicate controls; bulk paste remains available in a
+separate collapsible panel. Raw HTML is escaped rather than executed.
+Attachment panels provide a copyable image reference that the Markdown
+renderer resolves through the permission-checked attachment download
+route; because attachments belong to saved objects, files are uploaded
+after the owning case or step exists.
 
 Test cases are versioned. Editing an approved or otherwise frozen case
 creates a new immutable version instead of rewriting history. Review

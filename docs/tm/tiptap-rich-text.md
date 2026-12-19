@@ -48,6 +48,19 @@ renderer does not have a corresponding portable rendering contract. External
 image URLs are not part of the contract; images are attachment references so
 permission and object-context checks remain enforceable.
 
+## Current authoring surfaces
+
+The shared editor is used by requirement specifications, requirement
+descriptions, external requirement-source text, test-case narrative fields
+and test-case step action/expected-result fields. Case authoring keeps the
+two step columns aligned in the browser while submitting ordinary indexed
+textarea arrays; dynamic add/remove/reorder/duplicate controls only alter
+DOM order and never bypass server-side parsing, validation or sanitisation.
+Attachment image insertion is available when the textarea is bound to an
+existing owning object. Unsaved new objects have no attachment owner yet,
+so files are uploaded after the first save and then embedded through the
+same permission-checked `attachment:<id>` contract.
+
 ## Acceptance-criteria model decision
 
 The current requirements data model has two distinct concepts:

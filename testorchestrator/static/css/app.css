@@ -2537,11 +2537,109 @@ html[data-theme="dark"] {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
 }
+.case-form { align-content: start; }
+.case-steps-section { min-width: 0; }
+.case-not-automatable-reason { min-width: 0; }
+.case-steps-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-3);
+}
+.case-steps-header h2 { margin: 0; font-size: 1.05rem; }
+.step-toolbar-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.case-step-editor-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: case-step;
+}
+.case-step-row {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  padding: var(--space-3);
+  counter-increment: case-step;
+}
+.case-step-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.case-step-row-label {
+  display: block;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.case-step-row-label::before { content: counter(case-step) ". "; }
+.case-step-row-actions { display: flex; align-items: center; gap: 0.25rem; flex-wrap: wrap; }
+.case-step-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+.case-step-fields .field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.case-step-row .case-step-fields .field textarea {
+  width: 100%;
+  min-height: 6rem;
+  resize: vertical;
+}
+.case-step-fields .rich-editor-shell { margin-top: 0; }
+.case-step-action-field,
+.case-step-expected-field { min-width: 0; }
+.case-step-row .rich-editor-host .tiptap-editor-surface {
+  min-height: 6rem;
+  max-height: 18rem;
+}
+.case-step-row .rich-editor-toolbar {
+  gap: 0.15rem;
+  padding: 0.25rem;
+}
+.case-step-row .rich-editor-toolbar .button {
+  padding: 0.16rem 0.42rem;
+  font-size: var(--fs-xs);
+}
+.case-step-attachments {
+  margin-top: var(--space-2);
+  font-size: var(--fs-sm);
+}
+.case-step-bulk {
+  margin-top: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  padding: var(--space-3);
+}
+.case-step-bulk > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.case-step-bulk textarea {
+  width: 100%;
+  min-height: 7rem;
+  resize: vertical;
+}
+.case-step-bulk-field { margin: var(--space-3) 0 0; }
 @media (max-width: 44rem) {
   .form-section-grid { grid-template-columns: 1fr; }
   .checkbox-grid { grid-template-columns: 1fr; }
   .form-span-2 { grid-column: auto; }
   .platform-choice-grid { grid-template-columns: 1fr; }
+  .case-step-fields { grid-template-columns: 1fr; }
 }
 .tab-bar .tab {
   padding: 0.45rem 0.6rem;

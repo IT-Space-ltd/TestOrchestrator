@@ -9,6 +9,7 @@ from .keyword_svc import (keyword_map_for_versions,
                           version_ids_with_keyword)  # noqa: E402
 from .kw_routes import keywords_of  # noqa: E402  (re-exported helper)
 
+import re
 from urllib.parse import urlencode
 
 from flask import (abort, flash, jsonify, redirect, render_template, request,
@@ -25,7 +26,7 @@ from .models import (TMCaseRelationType, TMCaseVersionKeyword,
                      TMExecutionType, TMImportance, TMKeyword, TMMainStatus,
                      TMReqCaseLink, TMRequirement, TMReviewComment, TMStep,
                      TMSuite, TMTestCase, TMTestCaseVersion,
-                     origin_reference_text)
+                     new_id, origin_reference_text)
 from .permissions import can, can_any_active_project
 from .relation_svc import delete_relations_for_case, relation_rows_for_case
 from .routes import _get_project_or_404
@@ -208,16 +209,33 @@ def _parse_bulk_steps(bulk: str) -> list[dict]:
     return steps
 
 
-def _parse_steps(form) -> list[dict]:
-    """Step rows from the editor (SPEC-11): indexed action/expected
-    inputs plus a bulk-paste block of tab/newline separated rows."""
+def _parse_step_row_inputs(form) -> list[dict]:
     steps = []
     actions = form.getlist("step_action")
     expecteds = form.getlist("step_expected")
-    for action, expected in zip(actions, expecteds):
+    step_ids = form.getlist("step_id")
+    for index, (action, expected) in enumerate(zip(actions, expecteds)):
         action, expected = action.strip(), expected.strip()
         if action or expected:
-            steps.append({"action": action, "expected": expected})
+            steps.append({
+                "action": action,
+                "expected": expected,
+                "step_id": (step_ids[index].strip()
+                            if index < len(step_ids) else ""),
+            })
+    return steps
+
+
+def _parse_steps(form) -> list[dict]:
+    """Step rows from the editor (SPEC-11): indexed action/expected
+    inputs plus a bulk-paste block of tab/newline separated rows.
+
+    Browser-authored rows optionally carry the persisted step row id purely as
+    editing context. It is never trusted without being resolved against the
+    version being edited, but preserving it lets draft edits keep attachment
+    ownership stable while reordering or rewording steps.
+    """
+    steps = _parse_step_row_inputs(form)
     bulk = (form.get("steps_bulk") or "").strip()
     if bulk:
         steps.extend(_parse_bulk_steps(bulk))
@@ -231,26 +249,36 @@ def _write_steps(version_row, steps):
                               expected=s["expected"][:4000]))
 
 
-def _case_form_errors(form) -> list[str]:
+def _case_form_validation(form) -> tuple[list[str], dict[str, str]]:
     errors = []
+    field_errors = {}
+
+    def add(field, message):
+        errors.append(message)
+        field_errors.setdefault(field, message)
+
     title = (form.get("title") or "").strip()
     if not title:
-        errors.append("Title is required.")
-    if len(title) > 255:
-        errors.append("Title must be at most 255 characters.")
+        add("title", "Title is required.")
+    elif len(title) > 255:
+        add("title", "Title must be at most 255 characters.")
     est = (form.get("estimated_minutes") or "").strip()
     if est:
         try:
             if int(est) < 0:
                 raise ValueError
         except ValueError:
-            errors.append("Estimated duration must be a positive number "
-                          "of minutes.")
+            add("estimated_minutes",
+                "Estimated duration must be a positive number of minutes.")
     if form.get("not_automatable") == "1" and not (
             form.get("not_automatable_reason") or "").strip():
-        errors.append("A reason is required when flagging a case as "
-                      "not automatable.")
-    return errors
+        add("not_automatable_reason",
+            "A reason is required when flagging a case as not automatable.")
+    return errors, field_errors
+
+
+def _case_form_errors(form) -> list[str]:
+    return _case_form_validation(form)[0]
 
 
 def _form_execution_type(form, version=None):
@@ -278,9 +306,144 @@ def _form_text_field(form, key, version=None):
 def _form_steps(form, version=None):
     editor_keys = {"step_action", "step_expected", "steps_bulk"}
     if version is not None and not any(key in form for key in editor_keys):
+        if form.get("steps_editor_present") == "1":
+            return []
         return [{"action": step.action, "expected": step.expected,
-                 "order": step.order} for step in version.steps]
+                 "order": step.order, "step_id": step.id}
+                for step in version.steps]
     return _parse_steps(form)
+
+
+def _case_form_value(form, key, default=""):
+    if form is not None and key in form:
+        return (form.get(key) or "").strip()
+    return default or ""
+
+
+def _version_text_default(version, defaults, key, default_key=""):
+    if version is not None:
+        return getattr(version, key, "") or ""
+    return defaults.get(default_key or key, "") or ""
+
+
+def _enum_value(value, default):
+    if value is None:
+        return default
+    return getattr(value, "value", value)
+
+
+def _version_enum_value(version, key, default):
+    if version is None:
+        return default
+    return _enum_value(getattr(version, key), default)
+
+
+def _case_field_value(case, key, default=""):
+    if case is None:
+        return default
+    return getattr(case, key) or default
+
+
+def _case_enum_field_value(case, key, default):
+    if case is None:
+        return default
+    return _enum_value(getattr(case, key), default)
+
+
+def _case_estimated_minutes_value(case):
+    if case is None or case.estimated_minutes is None:
+        return ""
+    return str(case.estimated_minutes)
+
+
+def _case_not_automatable_value(form, case):
+    if form is not None:
+        return form.get("not_automatable") == "1"
+    return bool(case and case.not_automatable)
+
+
+def _case_form_text_defaults(case, version, template_defaults) -> dict:
+    defaults = template_defaults or {}
+    return {
+        "title": _version_text_default(version, defaults, "title"),
+        "suite_id": _case_field_value(case, "suite_id"),
+        "status": _case_enum_field_value(case, "status", "draft"),
+        "execution_type": _version_enum_value(
+            version, "execution_type", "manual"),
+        "importance": _version_enum_value(version, "importance", "medium"),
+        "owner": _case_field_value(case, "owner"),
+        "estimated_minutes": _case_estimated_minutes_value(case),
+        "not_automatable_reason": _case_field_value(
+            case, "not_automatable_reason"),
+        "summary": _version_text_default(
+            version, defaults, "summary", "case_summary"),
+        "preconditions": _version_text_default(
+            version, defaults, "preconditions", "case_preconditions"),
+        "postconditions": _version_text_default(
+            version, defaults, "postconditions", "case_postconditions"),
+        "steps_bulk": "",
+        "change_note": "",
+    }
+
+
+def _case_form_values(form=None, case=None, version=None,
+                      template_defaults=None) -> dict:
+    values = {
+        key: _case_form_value(form, key, default)
+        for key, default in _case_form_text_defaults(
+            case, version, template_defaults).items()
+    }
+    values["not_automatable"] = _case_not_automatable_value(form, case)
+    return values
+
+
+def _case_form_render_steps(form=None, version=None,
+                            template_defaults=None) -> list[dict]:
+    if form is not None:
+        rows = _parse_step_row_inputs(form)
+    elif version is not None:
+        rows = [{"action": step.action, "expected": step.expected,
+                 "step_id": step.id} for step in version.steps]
+    else:
+        rows = []
+    if not rows:
+        defaults = (template_defaults or {}) if form is None else {}
+        rows = [{
+            "action": defaults.get("step_action", ""),
+            "expected": defaults.get("step_expected", ""),
+            "step_id": "",
+        }]
+    return rows
+
+
+def _replace_steps_preserving_identity(version_row, steps):
+    """Rewrite ordered draft-version steps while retaining matching row ids.
+
+    Step attachments are owned by concrete step rows. Reordering or editing a
+    draft must therefore not needlessly delete and recreate every row, or
+    permission-checked embedded images would lose their owning object even
+    though the logical step is still present.
+    """
+    existing = {step.id: step for step in version_row.steps}
+    used_ids = set()
+    used_steps = set()
+    for index, row in enumerate(steps):
+        step = None
+        requested_id = (row.get("step_id") or "").strip()
+        if requested_id and requested_id not in used_ids:
+            step = existing.get(requested_id)
+        if step is None:
+            step = TMStep(version_id=version_row.id)
+            db.session.add(step)
+        step.order = index
+        step.action = row["action"][:4000]
+        step.expected = row["expected"][:4000]
+        if step.id:
+            used_ids.add(step.id)
+        used_steps.add(step)
+    for step in version_row.steps[:]:
+        if step not in used_steps:
+            db.session.delete(step)
 
 
 def _apply_case_content_fields(case, version_row, form, source_version=None):
@@ -743,6 +906,32 @@ def suite_delete(project_id, suite_id):
 # ---------- test cases ----------
 
 
+def _render_case_form(project, case=None, version=None, form=None,
+                      errors=None, field_errors=None):
+    suites = TMSuite.query.filter_by(project_id=project.id).order_by(
+        TMSuite.name).all()
+    if case is None:
+        template_defaults = default_contents(
+            current_user, project,
+            ("case_summary", "case_preconditions", "case_postconditions",
+             "step_action", "step_expected"))
+    else:
+        template_defaults = {}
+    return render_template(
+        "tm/case_form.html", project=project, case=case, version=version,
+        include_tiptap=True,
+        suites=suites, statuses=list(TMMainStatus),
+        types=list(TMExecutionType), importances=list(TMImportance),
+        steps=_case_form_render_steps(form, version, template_defaults),
+        template_defaults=template_defaults,
+        values=_case_form_values(form, case, version, template_defaults),
+        errors=errors or [], field_errors=field_errors or {},
+        content_locked=case_version_locked(version),
+        content_copy_required=content_copy_required(
+            case, version, bool(get_setting("tm_always_version", False)))
+        if case is not None and version is not None else False)
+
+
 @tm_bp.route("/projects/<project_id>/cases/new", methods=["GET", "POST"])
 @login_required
 def case_new(project_id):
@@ -750,7 +939,7 @@ def case_new(project_id):
     if not _editable(project):
         abort(403)
     if request.method == "POST":
-        errors = _case_form_errors(request.form)
+        errors, field_errors = _case_form_validation(request.form)
         if not errors:
             suite_id = (request.form.get("suite_id") or "").strip() or None
             if suite_id and (db.session.get(TMSuite, suite_id) is None or
@@ -780,19 +969,10 @@ def case_new(project_id):
             flash(f"Test case {case.identifier} created.", "info")
             return redirect(url_for(TM_CASE_DETAIL_ENDPOINT, project_id=project.id,
                                     case_id=case.id))
-        for e in errors:
-            flash(e, "error")
-    suites = TMSuite.query.filter_by(project_id=project.id).order_by(
-        TMSuite.name).all()
-    template_defaults = default_contents(
-        current_user, project,
-        ("case_summary", "case_preconditions", "case_postconditions",
-         "step_action", "step_expected"))
-    return render_template("tm/case_form.html", project=project, case=None,
-                           suites=suites, statuses=list(TMMainStatus),
-                           types=list(TMExecutionType),
-                           importances=list(TMImportance), steps=[],
-                           template_defaults=template_defaults)
+        return _render_case_form(
+            project, form=request.form, errors=errors,
+            field_errors=field_errors), 400
+    return _render_case_form(project)
 
 
 def _requested_keyword_version(case):
@@ -931,7 +1111,7 @@ def case_compare(project_id, case_id):
 
 
 def _case_edit_validation(case, version, form):
-    errors = _case_form_errors(form)
+    errors, field_errors = _case_form_validation(form)
     content_changed = _case_content_changed(version, form)
     locked = case_version_locked(version)
     always_version = bool(get_setting("tm_always_version", False))
@@ -941,15 +1121,127 @@ def _case_edit_validation(case, version, form):
     if needs_new_version and not note:
         reason = "a version with execution results" if locked else \
             "a version covered by the project's versioning workflow"
-        errors.append("A change note is required when editing "
-                      f"{reason}.")
-    return errors, needs_new_version, note, content_changed, locked
+        message = ("A change note is required when editing "
+                   f"{reason}.")
+        errors.append(message)
+        field_errors.setdefault("change_note", message)
+    return errors, field_errors, needs_new_version, note, content_changed, locked
 
 
-def _copy_case_version_for_edit(case, version, form, note):
+_ATTACHMENT_REF_RE = re.compile(r"attachment:([A-Za-z0-9]+)")
+
+
+def _remap_step_attachment_references(text, id_map):
+    if not text or not id_map:
+        return text or ""
+
+    def replace(match):
+        old_id = match.group(1)
+        return f"attachment:{id_map.get(old_id, old_id)}"
+
+    return _ATTACHMENT_REF_RE.sub(replace, text)
+
+
+def _source_step_for_form_row(row, index, source_steps, source_by_id,
+                              used_source_ids, positional_fallback):
+    requested_id = (row.get("step_id") or "").strip()
+    source_step = source_by_id.get(requested_id)
+    if source_step is not None and source_step.id not in used_source_ids:
+        return source_step
+    if not positional_fallback or index >= len(source_steps):
+        return None
+    positional = source_steps[index]
+    if positional.id in used_source_ids:
+        return None
+    return positional
+
+
+def _copy_one_step_attachment(project, source_attachment, target_step):
+    from .attachment_models import (AttachmentValidationError, TMAttachment)
+    from .storage_svc import (PURPOSE_ATTACHMENT, TMStorageError,
+                              copy_attachment_file, object_exists)
+
+    if source_attachment.file_state != "stored":
+        return ""
+    copied_id = new_id()
+    try:
+        if not object_exists(source_attachment, PURPOSE_ATTACHMENT):
+            return ""
+        relative, destination = copy_attachment_file(
+            source_attachment, project.id, copied_id)
+    except (AttachmentValidationError, OSError, TMStorageError):
+        return ""
+    db.session.add(TMAttachment(
+        id=copied_id, project_id=project.id, object_type="step",
+        object_id=target_step.id,
+        filename=source_attachment.filename,
+        content_type=source_attachment.content_type,
+        size_bytes=source_attachment.size_bytes,
+        checksum_sha256=source_attachment.checksum_sha256,
+        storage_path=relative, storage_destination=destination,
+        description=source_attachment.description,
+        uploaded_by=current_user.username,
+        uploaded_by_id=getattr(current_user, "id", None)))
+    return copied_id
+
+
+def _copy_step_attachments(project, source_step, target_step):
+    from .attachment_models import TMAttachment
+
+    attachments = TMAttachment.query.filter_by(
+        project_id=project.id, object_type="step",
+        object_id=source_step.id).order_by(TMAttachment.created_at).all()
+    id_map = {}
+    for source_attachment in attachments:
+        copied_id = _copy_one_step_attachment(
+            project, source_attachment, target_step)
+        if copied_id:
+            id_map[source_attachment.id] = copied_id
+    if id_map:
+        target_step.action = _remap_step_attachment_references(
+            target_step.action, id_map)
+        target_step.expected = _remap_step_attachment_references(
+            target_step.expected, id_map)
+
+
+def _copy_step_attachments_for_version(project, source_version, new_version,
+                                       form_steps):
+    """Copy step-owned files onto their replacement rows in a copied version.
+
+    Step attachments are polymorphic by concrete step id, so creating a new
+    version (and therefore new step rows) would otherwise leave embedded
+    ``attachment:<id>`` images owned by the immutable old rows. The visible
+    editor rows carry source step ids as untrusted context; each id is
+    resolved only inside the source version. Once any posted id resolves,
+    the submission is identity-aware and blank rows are new steps; positional
+    matching is only a fallback for legacy posts with no usable step ids.
+    """
+    target_steps = sorted(new_version.steps, key=lambda row: row.order)
+    source_steps = sorted(source_version.steps, key=lambda row: row.order)
+    source_by_id = {row.id: row for row in source_steps}
+    positional_fallback = not any(
+        (row.get("step_id") or "").strip() in source_by_id
+        for row in form_steps)
+    used_source_ids = set()
+    for index, row in enumerate(form_steps):
+        if index >= len(target_steps):
+            break
+        source_step = _source_step_for_form_row(
+            row, index, source_steps, source_by_id, used_source_ids,
+            positional_fallback)
+        if source_step is None:
+            continue
+        used_source_ids.add(source_step.id)
+        _copy_step_attachments(project, source_step, target_steps[index])
+
+
+def _copy_case_version_for_edit(project, case, version, form, note):
+    form_steps = _form_steps(form, version)
     new_version = copy_case_version(
-        case, version, current_user.username, note,
-        steps=_form_steps(form, version))
+        case, version, current_user.username, note, steps=form_steps)
+    db.session.flush()
+    _copy_step_attachments_for_version(
+        project, version, new_version, form_steps)
     _apply_case_content_fields(case, new_version, form, source_version=version)
     return new_version
 
@@ -957,7 +1249,8 @@ def _copy_case_version_for_edit(case, version, form, note):
 def _write_case_edit_version(project, case, version, form, needs_new_version,
                              note, content_changed):
     if needs_new_version:
-        new_version = _copy_case_version_for_edit(case, version, form, note)
+        new_version = _copy_case_version_for_edit(
+            project, case, version, form, note)
         case.status = initial_status_for_copied_case_version(project)
         return new_version
     if content_changed:
@@ -965,10 +1258,9 @@ def _write_case_edit_version(project, case, version, form, needs_new_version,
         new_steps = _form_content_signature(form, version)["steps"]
         _apply_case_content_fields(case, version, form, source_version=version)
         if old_steps != new_steps:
-            for step in tuple(version.steps):
-                db.session.delete(step)
+            _replace_steps_preserving_identity(
+                version, _form_steps(form, version))
             db.session.flush()
-            _write_steps(version, _form_steps(form, version))
     return version
 
 
@@ -1027,27 +1319,15 @@ def case_edit(project_id, case_id):
         abort(403)
     version = case.version_row()
     if request.method == "POST":
-        errors, needs_new_version, note, content_changed, _locked = \
-            _case_edit_validation(case, version, request.form)
+        errors, field_errors, needs_new_version, note, content_changed, \
+            _locked = _case_edit_validation(case, version, request.form)
         if not errors:
             return _save_case_edit(project, case, version, request.form,
                                    needs_new_version, note, content_changed)
-        for e in errors:
-            flash(e, "error")
-    suites = TMSuite.query.filter_by(project_id=project.id).order_by(
-        TMSuite.name).all()
-    steps = [{"action": s.action, "expected": s.expected}
-             for s in version.steps] if version else []
-    return render_template("tm/case_form.html", project=project, case=case,
-                           version=version, suites=suites,
-                           statuses=list(TMMainStatus),
-                           types=list(TMExecutionType),
-                           importances=list(TMImportance), steps=steps,
-                           template_defaults={},
-                           content_locked=case_version_locked(version),
-                           content_copy_required=content_copy_required(
-                               case, version, bool(get_setting(
-                                   "tm_always_version", False))))
+        return _render_case_form(
+            project, case=case, version=version, form=request.form,
+            errors=errors, field_errors=field_errors), 400
+    return _render_case_form(project, case=case, version=version)
 
 
 @tm_bp.route("/projects/<project_id>/cases/<case_id>/versions/<int:version_number>/delete",

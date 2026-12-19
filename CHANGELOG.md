@@ -121,6 +121,16 @@
   document views and carried through the REST API, copying, baselines, XML
   exchange and requirement-copy filtering. External requirement-source forms
   use the same aligned form layout.
+- **Rich test-case authoring:** test-case create/edit forms now use a wide
+  grouped layout with browser-based rich editors for the objective,
+  preconditions, postconditions and every step, storing portable Markdown
+  with formatting, links, tables and attached images. Step action and
+  expected-result editors sit side by side with add, remove, reorder and
+  duplicate controls, while bulk paste remains available in a separate
+  collapsible panel. Validation errors preserve submitted content, reordered
+  draft steps keep their attachment ownership, and step attachments embedded
+  in copied immutable versions are duplicated onto the new steps so executed
+  history remains unchanged.
 - **Link Bridge:** reversible links between Arktos Drumlin and Arktos
   Firn projects with typed object links, permission-aware panels,
   link health, automated result intake with precedence rules and evidence
