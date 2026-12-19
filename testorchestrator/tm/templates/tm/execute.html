@@ -284,8 +284,8 @@
                 </div>
                 <div class="field execution-step-control">
                   <label for="step-actual-{{ s.id }}">Actual result</label>
-                  <textarea id="step-actual-{{ s.id }}" name="step_actual" rows="3" data-markdown-editor></textarea>
-                  <small class="muted">Markdown supported; the preview is rendered and sanitised on the server.</small>
+                  <textarea id="step-actual-{{ s.id }}" name="step_actual" rows="3" data-markdown-editor data-evidence-file-input="step-files-{{ s.id }}"></textarea>
+                  <small class="muted">Use the editor image control to attach and embed an image in this step's evidence. Markdown remains available without JavaScript and is sanitised on the server.</small>
                 </div>
                 <div class="field execution-step-control">
                   <label for="step-files-{{ s.id }}">Step evidence</label>

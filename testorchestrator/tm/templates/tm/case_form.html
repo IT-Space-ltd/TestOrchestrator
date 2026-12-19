@@ -18,12 +18,12 @@
   <div class="case-step-fields">
     <div class="field rich-editor-field case-step-action-field">
       <label>Action
-        <textarea name="step_action" rows="5" data-markdown-editor{% if step_id %} data-markdown-object-type="step" data-markdown-object-id="{{ step_id }}" data-attachment-manager-url="{{ url_for('tm.attachment_manager', project_id=project.id, object_type='step', object_id=step_id) }}"{% endif %} data-template-project="{{ project.id }}" data-template-target="step_action" data-template-identifier="{{ case.identifier if case else '' }}">{{ step.action if step else blank_action }}</textarea>
+        <textarea name="step_action" rows="5" data-markdown-editor{% if step_id %} data-attachment-manager-url="{{ url_for('tm.attachment_manager', project_id=project.id, object_type='step', object_id=step_id) }}"{% endif %} data-template-project="{{ project.id }}" data-template-target="step_action" data-template-identifier="{{ case.identifier if case else '' }}">{{ step.action if step else blank_action }}</textarea>
       </label>
     </div>
     <div class="field rich-editor-field case-step-expected-field">
       <label>Expected result
-        <textarea name="step_expected" rows="5" data-markdown-editor{% if step_id %} data-markdown-object-type="step" data-markdown-object-id="{{ step_id }}" data-attachment-manager-url="{{ url_for('tm.attachment_manager', project_id=project.id, object_type='step', object_id=step_id) }}"{% endif %} data-template-project="{{ project.id }}" data-template-target="step_expected" data-template-identifier="{{ case.identifier if case else '' }}">{{ step.expected if step else blank_expected }}</textarea>
+        <textarea name="step_expected" rows="5" data-markdown-editor{% if step_id %} data-attachment-manager-url="{{ url_for('tm.attachment_manager', project_id=project.id, object_type='step', object_id=step_id) }}"{% endif %} data-template-project="{{ project.id }}" data-template-target="step_expected" data-template-identifier="{{ case.identifier if case else '' }}">{{ step.expected if step else blank_expected }}</textarea>
       </label>
     </div>
   </div>
@@ -137,16 +137,16 @@
     <div class="form-section-grid">
       <div class="field form-span-2 rich-editor-field">
         <label for="summary">Summary / objective</label>
-        <textarea id="summary" name="summary" rows="7" data-markdown-editor{% if case %} data-markdown-object-type="case" data-markdown-object-id="{{ case.id }}" data-attachment-manager-url="{{ url_for('tm.attachment_manager', project_id=project.id, object_type='case', object_id=case.id) }}"{% endif %} data-template-project="{{ project.id }}" data-template-target="case_summary" data-template-identifier="{{ case.identifier if case else '' }}">{{ values.summary }}</textarea>
+        <textarea id="summary" name="summary" rows="7" data-markdown-editor{% if case %} data-attachment-manager-url="{{ url_for('tm.attachment_manager', project_id=project.id, object_type='case', object_id=case.id) }}"{% endif %} data-template-project="{{ project.id }}" data-template-target="case_summary" data-template-identifier="{{ case.identifier if case else '' }}">{{ values.summary }}</textarea>
         <small class="hint">Use the toolbar for formatted text, links, tables, images and templates. Without JavaScript this remains a plain Markdown text area.</small>
       </div>
       <div class="field form-span-2 rich-editor-field">
         <label for="preconditions">Preconditions</label>
-        <textarea id="preconditions" name="preconditions" rows="6" data-markdown-editor{% if case %} data-markdown-object-type="case" data-markdown-object-id="{{ case.id }}" data-attachment-manager-url="{{ url_for('tm.attachment_manager', project_id=project.id, object_type='case', object_id=case.id) }}"{% endif %} data-template-project="{{ project.id }}" data-template-target="case_preconditions" data-template-identifier="{{ case.identifier if case else '' }}">{{ values.preconditions }}</textarea>
+        <textarea id="preconditions" name="preconditions" rows="6" data-markdown-editor{% if case %} data-attachment-manager-url="{{ url_for('tm.attachment_manager', project_id=project.id, object_type='case', object_id=case.id) }}"{% endif %} data-template-project="{{ project.id }}" data-template-target="case_preconditions" data-template-identifier="{{ case.identifier if case else '' }}">{{ values.preconditions }}</textarea>
       </div>
       <div class="field form-span-2 rich-editor-field">
         <label for="postconditions">Postconditions / cleanup</label>
-        <textarea id="postconditions" name="postconditions" rows="6" data-markdown-editor{% if case %} data-markdown-object-type="case" data-markdown-object-id="{{ case.id }}" data-attachment-manager-url="{{ url_for('tm.attachment_manager', project_id=project.id, object_type='case', object_id=case.id) }}"{% endif %} data-template-project="{{ project.id }}" data-template-target="case_postconditions" data-template-identifier="{{ case.identifier if case else '' }}">{{ values.postconditions }}</textarea>
+        <textarea id="postconditions" name="postconditions" rows="6" data-markdown-editor{% if case %} data-attachment-manager-url="{{ url_for('tm.attachment_manager', project_id=project.id, object_type='case', object_id=case.id) }}"{% endif %} data-template-project="{{ project.id }}" data-template-target="case_postconditions" data-template-identifier="{{ case.identifier if case else '' }}">{{ values.postconditions }}</textarea>
       </div>
     </div>
   </section>

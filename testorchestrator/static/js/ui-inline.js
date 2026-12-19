@@ -560,6 +560,48 @@
     });
   }
 
+  function appendFileToInput(input, file) {
+    if (!input || typeof window.DataTransfer === "undefined") { return false; }
+    try {
+      var transfer = new window.DataTransfer();
+      Array.prototype.forEach.call(input.files || [], function (existing) {
+        transfer.items.add(existing);
+      });
+      transfer.items.add(file);
+      input.files = transfer.files;
+      input.dispatchEvent(new Event("change", {bubbles: true}));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function insertEvidenceImage(area, chain) {
+    var inputId = area.getAttribute("data-evidence-file-input") || "";
+    var evidenceInput = inputId ? document.getElementById(inputId) : null;
+    if (!evidenceInput) { return false; }
+    var picker = document.createElement("input");
+    picker.type = "file";
+    picker.accept = "image/*";
+    picker.addEventListener("change", function () {
+      var file = picker.files && picker.files[0];
+      if (!file) { return; }
+      var alt = window.prompt("Alternative text for the image", file.name || "image");
+      if (alt === null) { return; }
+      if (!appendFileToInput(evidenceInput, file)) {
+        window.alert("This browser cannot add the image to the evidence picker automatically. " +
+          "Choose it in the step evidence field before saving.");
+        return;
+      }
+      chain().setImage({
+        src: "upload:" + window.encodeURIComponent(file.name || "image"),
+        alt: alt || file.name || "image"
+      }).run();
+    });
+    picker.click();
+    return true;
+  }
+
   function initializeTiptapEditor(area) {
     if (!window.TmTiptap || area.disabled) { return null; }
     var shell = document.createElement("div");
@@ -646,7 +688,11 @@
       }
       chain().setLink({href: url}).run();
     });
+    var hasEvidenceInput = Boolean(
+      (area.getAttribute("data-evidence-file-input") || "") &&
+      document.getElementById(area.getAttribute("data-evidence-file-input")));
     var imageButton = richToolbarButton(toolbar, "Image", "Insert attached image", function () {
+      if (hasEvidenceInput && insertEvidenceImage(area, chain)) { return; }
       var reference = window.prompt(
         "Attachment image reference or attachment ID (visible in the attachment manager)",
         "attachment:");
@@ -660,6 +706,9 @@
       if (alt === null) { return; }
       chain().setImage({src: reference, alt: alt || "image"}).run();
     });
+    if (hasEvidenceInput) {
+      imageButton.title = "Attach an image as step evidence and insert it";
+    }
     var managerUrl = area.getAttribute("data-attachment-manager-url") || "";
     if (managerUrl) {
       var manage = document.createElement("a");
@@ -670,7 +719,7 @@
       manage.textContent = "Attachments";
       manage.title = "Upload or copy attachment image references";
       toolbar.appendChild(manage);
-    } else {
+    } else if (!hasEvidenceInput) {
       imageButton.title = "Attached images can be inserted after the object is created";
     }
 
@@ -706,78 +755,17 @@
     return {editor: editor, shell: shell, adapter: adapter};
   }
 
-  // Server-rendered live preview remains the no-Tiptap fallback for the
-  // other Markdown textareas in the module. When Tiptap is active the visual
-  // editor itself is the preview and no duplicate network preview is shown.
-  function attachMarkdownPreview(area) {
-    if (area.dataset.markdownPreviewAttached === "1") { return; }
-    area.dataset.markdownPreviewAttached = "1";
-
-    var wrap = document.createElement("div");
-    wrap.className = "markdown-live-preview";
-    var label = document.createElement("div");
-    label.className = "markdown-preview-label";
-    label.textContent = "Markdown preview";
-    var body = document.createElement("div");
-    body.className = "rich-text markdown-preview-body";
-    body.setAttribute("aria-live", "polite");
-    wrap.appendChild(label);
-    wrap.appendChild(body);
+  // When the vendored editor cannot initialize (for example JavaScript is
+  // enabled but the offline asset failed to load), the same portable-Markdown
+  // textarea remains usable. Template insertion is still offered in that
+  // degraded mode; there is no second client-side editor or preview system.
+  function attachPlainTextareaFallback(area) {
+    if (area.disabled) { return; }
     var templateControl = templateInsertControl(area, null);
     if (templateControl) {
       area.dataset.templateControlAttached = "1";
       area.insertAdjacentElement("afterend", templateControl);
-      templateControl.insertAdjacentElement("afterend", wrap);
-    } else {
-      area.insertAdjacentElement("afterend", wrap);
     }
-
-    var timer = null;
-    var sequence = 0;
-    function csrfToken() {
-      var form = area.form;
-      var input = form && form.querySelector('input[name="csrf_token"]');
-      return input ? input.value : "";
-    }
-    function plainFallback(text) {
-      body.textContent = text || "Nothing to preview.";
-    }
-    function update() {
-      var text = area.value;
-      if (!text.trim()) {
-        sequence += 1;
-        plainFallback("");
-        return;
-      }
-      var seq = ++sequence;
-      var params = new URLSearchParams();
-      params.set("text", text);
-      params.set("object_type", area.getAttribute("data-markdown-object-type") || "");
-      params.set("object_id", area.getAttribute("data-markdown-object-id") || "");
-      var token = csrfToken();
-      if (token) { params.set("csrf_token", token); }
-      fetch("/tm/rich-text-preview", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"},
-        body: params.toString()
-      }).then(function (response) {
-        if (!response.ok) { throw new Error("preview failed"); }
-        return response.json();
-      }).then(function (payload) {
-        if (seq !== sequence) { return; }
-        body.innerHTML = payload.html || "";
-      }).catch(function () {
-        if (seq !== sequence) { return; }
-        plainFallback(text);
-      });
-    }
-    function schedule() {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(update, 250);
-    }
-    area.addEventListener("input", schedule);
-    update();
   }
 
   function enhanceMarkdownTextarea(area) {
@@ -788,7 +776,7 @@
       area.dataset.richEditorAttached = "1";
       return;
     }
-    attachMarkdownPreview(area);
+    attachPlainTextareaFallback(area);
     area.dataset.richEditorAttached = "1";
   }
 

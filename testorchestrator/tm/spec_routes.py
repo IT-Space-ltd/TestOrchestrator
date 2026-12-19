@@ -606,6 +606,7 @@ def spec_tree(project_id):
         [row["suite"].id for row in tree])
     return render_template(
         "tm/spec_tree.html", project=project, tree=tree,
+        include_tiptap=True,
         display_nodes=display_nodes,
         spec_node_map=_spec_node_map(display_nodes),
         cases=all_cases, by_suite=by_suite, root_cases=root_cases_out,

@@ -1,4 +1,4 @@
-"""Delta 1 — D15: Markdown rich text with live server-rendered preview."""
+"""Delta 1 — D15: portable-Markdown rich text rendering and storage."""
 
 import pytest
 
@@ -58,15 +58,10 @@ def test_markdown_renderer_safe_subset_and_link_policy():
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
 
 
-def test_preview_endpoint_uses_same_server_side_sanitized_rendering(client, project):
-    source = "**preview** <script>alert(1)</script> [bad](javascript:alert(1))"
-    r = client.post("/tm/rich-text-preview", data={"text": source})
-    assert r.status_code == 200
-    html = r.get_json()["html"]
-    assert "<strong>preview</strong>" in html
-    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
-    assert "<script" not in html.lower()
-    assert 'href="javascript:' not in html
+def test_live_markdown_preview_endpoint_is_removed(client):
+    response = client.post("/tm/rich-text-preview",
+                           data={"text": "**preview**"})
+    assert response.status_code == 404
 
 
 def test_case_form_marks_rich_text_areas_and_detail_renders_markdown(client, app, project):
@@ -210,13 +205,13 @@ def test_inline_images_are_limited_to_same_object_attachments(client, app, proje
         db.session.commit()
         case_id, own_id, foreign_id = case.id, own.id, foreign.id
 
-    r = client.post("/tm/rich-text-preview", data={
-        "text": (f"![own](attachment:{own_id})\n\n"
-                 f"![foreign](attachment:{foreign_id})\n\n"
-                 "![external](https://example.test/x.png)"),
-        "object_type": "case", "object_id": case_id})
-    assert r.status_code == 200
-    html = r.get_json()["html"]
+    from testorchestrator.tm.rich_text import render_markdown
+    with app.test_request_context():
+        html = str(render_markdown(
+            f"![own](attachment:{own_id})\n\n"
+            f"![foreign](attachment:{foreign_id})\n\n"
+            "![external](https://example.test/x.png)",
+            "case", case_id))
     assert html.count('class="rich-text-image"') == 1
     assert f"/tm/projects/{project}/attachments/{own_id}/thumbnail" in html
     assert foreign_id not in html

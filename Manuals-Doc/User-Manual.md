@@ -2550,6 +2550,14 @@ arrow keys to move through the tree, `p`, `f`, `b`, and `s` for common
 result states, `n` for next-not-run, and `?` for the in-page help. Notes
 are kept as a local draft until the server confirms the save.
 
+Step actual results use the same embedded rich editor as test-case
+authoring, with formatted text, lists, links and tables stored as portable
+Markdown. The editor image control can choose a screenshot while recording:
+the file is added to that step's evidence input and, after the save passes
+the normal attachment checks, the temporary editor reference becomes the
+permanent permission-checked attachment image. Execution notes remain plain
+text rather than rich text.
+
 Execution records are immutable. Correcting a result creates a new
 record or an explicit audited correction rather than erasing the first
 observation. Latest-effective-result logic combines manual and linked

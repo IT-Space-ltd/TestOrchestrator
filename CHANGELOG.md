@@ -61,7 +61,8 @@
     with immutable identifiers, ordered steps, preconditions/postconditions
     and immutable versioning; a configurable review workflow (Draft →
     review → Approved/Rework, with obsolete-guarded planning); bulk
-    operations on selected cases; Markdown rich text with live preview.
+    operations on selected cases; portable-Markdown rich text with
+    server-side sanitised rendering.
   - Requirements organized in document-like requirement specifications
     with nested groups, typed relations and revisioned coverage links.
   - Keywords with rename/merge, platforms with execution-unit semantics,
@@ -73,9 +74,9 @@
     prioritization with configurable class limits; per-plan access
     restriction and role overrides.
   - Manual execution: build/platform-scoped execution view with suite
-    rollups and counter bars, a keyboard-operable run panel with Markdown
-    actual-result editing/live preview and direct multi-file execution or
-    step evidence upload, immutable result records with corrections and
+    rollups and counter bars, a keyboard-operable run panel with rich
+    actual-result editing and direct multi-file execution or step evidence
+    upload, immutable result records with corrections and
     grace periods, bulk result entry, and assignments with due dates and
     workload overview.
   - Reports: the REP report set (plan status, case overview, requirements
@@ -131,6 +132,15 @@
   draft steps keep their attachment ownership, and step attachments embedded
   in copied immutable versions are duplicated onto the new steps so executed
   history remains unchanged.
+- **Unified rich editing across test management:** execution-step actual
+  results, project and plan descriptions, suite details, build and milestone
+  descriptions, quick case creation and reusable text templates now use the
+  same offline rich editor as case and requirement authoring. Existing
+  Markdown content needs no migration; execution screenshots chosen in the
+  editor are attached as step evidence and embedded through permission-checked
+  attachment references, while multi-file evidence upload remains available.
+  The last-result CSV now preserves per-step actual results in portable
+  Markdown.
 - **Link Bridge:** reversible links between Arktos Drumlin and Arktos
   Firn projects with typed object links, permission-aware panels,
   link health, automated result intake with precedence rules and evidence

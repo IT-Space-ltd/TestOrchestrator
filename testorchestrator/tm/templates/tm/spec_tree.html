@@ -340,7 +340,7 @@
       <div class="field"><label for="quick-case-title">Title</label>
         <input type="text" id="quick-case-title" name="title" required></div>
       <div class="field"><label for="quick-case-summary">Summary</label>
-        <textarea id="quick-case-summary" name="summary" rows="3"></textarea></div>
+        <textarea id="quick-case-summary" name="summary" rows="3" data-markdown-editor data-template-project="{{ project.id }}" data-template-target="case_summary"></textarea></div>
       <div class="form-actions">
         <button type="submit" class="button primary">Create test case</button>
         <a class="button secondary" href="{{ url_for('tm.case_new', project_id=project.id) }}">Open full form</a>
@@ -416,9 +416,9 @@
           {% endif %}{% endfor %}
         </select></div>
       <div class="field"><label for="edit-suite-description">Description</label>
-        <textarea id="edit-suite-description" name="description" rows="2" data-markdown-editor data-markdown-object-type="suite" data-markdown-object-id="{{ selected_suite.id }}">{{ selected_suite.description }}</textarea></div>
+        <textarea id="edit-suite-description" name="description" rows="2" data-markdown-editor data-attachment-manager-url="{{ url_for('tm.attachment_manager', project_id=project.id, object_type='suite', object_id=selected_suite.id) }}">{{ selected_suite.description }}</textarea></div>
       <div class="field"><label for="edit-suite-details">Details</label>
-        <textarea id="edit-suite-details" name="details" rows="3" data-markdown-editor data-markdown-object-type="suite" data-markdown-object-id="{{ selected_suite.id }}">{{ selected_suite.details }}</textarea></div>
+        <textarea id="edit-suite-details" name="details" rows="3" data-markdown-editor data-attachment-manager-url="{{ url_for('tm.attachment_manager', project_id=project.id, object_type='suite', object_id=selected_suite.id) }}">{{ selected_suite.details }}</textarea></div>
       <div class="form-actions"><button type="submit" class="button primary">Save suite</button></div>
     </form>
   </div>

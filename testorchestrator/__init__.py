@@ -255,7 +255,6 @@ def _register_blueprints(app):
     from .tm import cf_routes as _tm_cf  # noqa: F401
     from .tm import inventory_routes as _tm_inventory  # noqa: F401
     from .tm import attachment_routes as _tm_attachments  # noqa: F401
-    from .tm import rte_routes as _tm_rte  # noqa: F401
     from .tm import copy_routes as _tm_copy  # noqa: F401
     from .tm import document_routes as _tm_documents  # noqa: F401
     from .tm import link_routes as _tm_links  # noqa: F401

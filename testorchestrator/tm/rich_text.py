@@ -1,7 +1,7 @@
 """Safe Markdown rendering for Test Management rich text (delta D15).
 
 The product stores portable Markdown source, never trusted HTML. Rendering is
-centralised here so the UI, live preview, printable output and generated HTML
+centralised here so the UI, printable output and generated HTML
 documents all use the same limited subset and the same sanitisation decision:
 raw HTML is inert text, links are protocol-filtered, and inline images are
 possible only through permission-checked attachments of the same object.

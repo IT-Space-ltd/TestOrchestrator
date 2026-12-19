@@ -373,7 +373,7 @@ def _token(block, name):
     return match.group(1)
 
 
-def test_project_form_css_is_wide_responsive_token_based_and_preview_safe():
+def test_project_form_css_is_wide_responsive_token_based_and_editor_safe():
     css = Path("testorchestrator/static/css/app.css").read_text(
         encoding="utf-8")
 
@@ -387,9 +387,8 @@ def test_project_form_css_is_wide_responsive_token_based_and_preview_safe():
     assert "min-height:" in description
     assert "resize: vertical" in description
     assert ".project-visibility-field { max-width: 44rem; }" in css
-    assert re.search(
-        r"\.project-description-field \.markdown-live-preview\s*\{[^}]*"
-        r"width:\s*100%", css, re.DOTALL)
+    assert ".rich-editor-shell" in css
+    assert ".markdown-live-preview" not in css
 
     summary = re.search(
         r"\.form-error-summary\s*\{(?P<body>.*?)\}", css, re.DOTALL)

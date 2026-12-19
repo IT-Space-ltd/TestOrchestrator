@@ -61,7 +61,7 @@
     <div class="form-section-grid">
       <div class="field form-span-2 rich-editor-field">
         <label for="description">Requirement description</label>
-        <textarea id="description" name="description" rows="12" data-markdown-editor data-markdown-object-type="{% if req %}requirement{% endif %}" data-markdown-object-id="{% if req %}{{ req.id }}{% endif %}"{% if req %} data-attachment-manager-url="{{ url_for('tm.attachment_manager', project_id=project.id, object_type='requirement', object_id=req.id) }}"{% endif %} data-template-project="{{ project.id }}" data-template-target="requirement_description" data-template-identifier="{{ req.identifier if req else '' }}"{% if source_link %} disabled{% endif %}>{{ version.description if version else template_defaults.requirement_description }}</textarea>
+        <textarea id="description" name="description" rows="12" data-markdown-editor{% if req %} data-attachment-manager-url="{{ url_for('tm.attachment_manager', project_id=project.id, object_type='requirement', object_id=req.id) }}"{% endif %} data-template-project="{{ project.id }}" data-template-target="requirement_description" data-template-identifier="{{ req.identifier if req else '' }}"{% if source_link %} disabled{% endif %}>{{ version.description if version else template_defaults.requirement_description }}</textarea>
         <small class="muted">Use the editor toolbar for formatted text, bullets, tables, links, images and template insertion. Without JavaScript this remains a plain Markdown text area.</small>
       </div>
     </div>

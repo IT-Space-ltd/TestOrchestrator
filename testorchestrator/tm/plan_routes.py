@@ -194,7 +194,7 @@ def plan_new(project_id):
     all_platforms = TMPlatform.query.filter_by(
         project_id=project.id, active=True).order_by(TMPlatform.name).all()
     return render_template("tm/plan_form.html", project=project, plan=None,
-                           all_platforms=all_platforms,
+                           include_tiptap=True, all_platforms=all_platforms,
                            template_defaults={
                                "plan_description": default_content(
                                    current_user, project, "plan_description")})
@@ -271,6 +271,7 @@ def plan_detail(project_id, plan_id):
         current_user)
     return render_template(
         "tm/plan_detail.html", project=project, plan=plan,
+        include_tiptap=True,
         extension_panels=extension_panels,
         link_panel=object_panel_tm(current_user, project, "plan", plan.id),
         entries=entries, progress=plan_progress(plan),
@@ -516,6 +517,7 @@ def plan_edit(project_id, plan_id):
     all_platforms = TMPlatform.query.filter_by(
         project_id=project.id).order_by(TMPlatform.name).all()
     return render_template("tm/plan_form.html", project=project, plan=plan,
+                           include_tiptap=True,
                            all_platforms=all_platforms, template_defaults={})
 
 

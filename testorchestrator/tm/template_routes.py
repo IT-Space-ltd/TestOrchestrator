@@ -128,6 +128,7 @@ def _template_admin_page(scope, project=None):
     }
     return render_template(
         TEMPLATE_ADMIN_TEMPLATE, rows=rows, scope=scope, project=project,
+        include_tiptap=True,
         title=titles[scope], scope_description=descriptions[scope],
         target_fields=sorted(TEMPLATE_TARGET_FIELDS.items()),
         placeholder_help=PLACEHOLDER_HELP)

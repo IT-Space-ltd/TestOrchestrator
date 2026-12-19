@@ -4,6 +4,7 @@ import csv
 import io
 import re
 from datetime import datetime, timezone
+from urllib.parse import unquote
 
 from flask import (Response, abort, flash, redirect, render_template,
                    request, url_for)
@@ -693,6 +694,7 @@ def execute_view(project_id, plan_id):
         current_user)
     return render_template(
         "tm/execute.html", project=project, plan=plan,
+        include_tiptap=True,
         extension_panels=extension_panels,
         cf_exec=cf_exec, inventory_items=inventory_items,
         execution_attachment_map=execution_attachment_map,
@@ -739,6 +741,53 @@ def _last_result_version(entry, execution):
     return version
 
 
+def _last_result_context_csv_values(case, version, suite_path, build,
+                                    result_build, platform_name):
+    return [
+        case.identifier,
+        version.title if version else "",
+        suite_path,
+        build.name,
+        result_build.name if result_build else "",
+        platform_name,
+    ]
+
+
+def _last_result_execution_csv_values(execution):
+    if execution is None:
+        return [NOT_RUN_STATUS, "", "", "", "", "", ""]
+    executed_at = ""
+    if execution.executed_at:
+        executed_at = execution.executed_at.isoformat(sep=" ")
+    duration = ""
+    if execution.duration_seconds is not None:
+        duration = execution.duration_seconds
+    inventory_name = ""
+    if execution.inventory_item:
+        inventory_name = execution.inventory_item.name
+    return [
+        execution.status.value,
+        execution.origin.label,
+        execution.executor,
+        executed_at,
+        duration,
+        inventory_name,
+        execution.notes,
+    ]
+
+
+def _last_result_step_csv_values(step):
+    return [
+        step.position + 1,
+        step.status.value if step.status else "",
+        step.actual,
+    ]
+
+
+def _write_csv_row(writer, values):
+    writer.writerow([_csv_cell(value) for value in values])
+
+
 def _last_result_csv_response(case, version, suite_path, build, result_build,
                               platform_name, execution):
     buf = io.StringIO()
@@ -746,25 +795,18 @@ def _last_result_csv_response(case, version, suite_path, build, result_build,
     writer.writerow([
         "identifier", "title", "suite", "context_build", "result_build",
         "platform", "result", "origin", "executor", "executed_at",
-        "duration_seconds", "inventory_item", "notes"])
-    writer.writerow([_csv_cell(value) for value in [
-        case.identifier,
-        version.title if version else "",
-        suite_path,
-        build.name,
-        result_build.name if result_build else "",
-        platform_name,
-        execution.status.value if execution else NOT_RUN_STATUS,
-        execution.origin.label if execution else "",
-        execution.executor if execution else "",
-        execution.executed_at.isoformat(sep=" ")
-        if execution and execution.executed_at else "",
-        execution.duration_seconds if execution
-        and execution.duration_seconds is not None else "",
-        execution.inventory_item.name if execution
-        and execution.inventory_item else "",
-        execution.notes if execution else "",
-    ]])
+        "duration_seconds", "inventory_item", "notes",
+        "step_position", "step_status", "step_actual"])
+    execution_values = (
+        _last_result_context_csv_values(
+            case, version, suite_path, build, result_build, platform_name)
+        + _last_result_execution_csv_values(execution))
+    step_rows = list(execution.step_results) if execution else []
+    if not step_rows:
+        _write_csv_row(writer, execution_values + ["", "", ""])
+    for step in step_rows:
+        _write_csv_row(
+            writer, execution_values + _last_result_step_csv_values(step))
     return Response(
         buf.getvalue(), content_type="text/csv; charset=utf-8",
         headers={"Content-Disposition":
@@ -954,25 +996,118 @@ def _display_filename(upload):
 def _save_evidence_files(project, object_type, object_id, obj, uploads,
                          label):
     """Store run-panel files through the central attachment permission and
-    validation gates, returning ``(saved_count, user-facing errors)``."""
+    validation gates.
+
+    Returns ``(saved_count, user-facing errors, attachment rows)``. The
+    attachment rows are needed by the same submission that created them so
+    editor-inserted pending image references can be canonicalized to their
+    permanent same-object ``attachment:<id>`` form.
+    """
     if not uploads:
-        return 0, []
+        return 0, [], []
     from .attachment_routes import (can_modify_attachment,
                                     save_attachment_upload)
     if not can_modify_attachment(current_user, project, object_type, obj):
         return 0, [
-            f"{label}: attachment permission checks rejected the upload."]
+            f"{label}: attachment permission checks rejected the upload."], []
     saved = 0
     errors = []
+    attachments = []
     for upload in uploads:
         filename = _display_filename(upload)
-        _, error = save_attachment_upload(
+        attachment, error = save_attachment_upload(
             project, object_type, object_id, upload)
         if error:
             errors.append(f"{label} {filename}: {error}")
         else:
             saved += 1
-    return saved, errors
+            attachments.append(attachment)
+    return saved, errors, attachments
+
+
+def _pending_upload_alt_end(text, start):
+    pos = start
+    while pos < len(text):
+        if text[pos] == "\\":
+            pos += 2
+            continue
+        if text[pos] == "]":
+            return pos
+        pos += 1
+    return None
+
+
+def _pending_upload_target_end(text, start):
+    end = start
+    while end < len(text) and text[end] != ")" \
+            and not text[end].isspace():
+        end += 1
+    if end == start or end >= len(text) or text[end] != ")":
+        return None
+    return end
+
+
+def _parse_pending_upload_image(text, start):
+    alt_start = start + 2
+    alt_end = _pending_upload_alt_end(text, alt_start)
+    target_marker = "](upload:"
+    if alt_end is None or not text.startswith(target_marker, alt_end):
+        return None
+    target_start = alt_end + len(target_marker)
+    target_end = _pending_upload_target_end(text, target_start)
+    if target_end is None:
+        return None
+    return (text[alt_start:alt_end], text[target_start:target_end],
+            target_end + 1)
+
+
+def _image_attachments_by_filename(attachments):
+    by_filename = {}
+    for attachment in attachments:
+        if attachment.is_image:
+            by_filename.setdefault(attachment.filename, attachment)
+    return by_filename
+
+
+def _canonicalize_pending_upload_images(text, attachments):
+    """Resolve editor-created ``upload:<filename>`` image references.
+
+    Execution-step rows do not exist before the result form is submitted, so
+    the browser editor cannot know a permanent attachment id while the user is
+    writing. It therefore inserts a same-submission pending reference when the
+    image picker adds a file to the step-evidence input. Only files that were
+    successfully validated and attached to that exact execution step are
+    substituted; unresolved references remain inert under the normal renderer
+    instead of becoming a path, URL or cross-object image.
+    """
+    if not text or "upload:" not in text or not attachments:
+        return text
+    by_filename = _image_attachments_by_filename(attachments)
+
+    parts = []
+    cursor = 0
+    pos = 0
+    while True:
+        start = text.find("![", pos)
+        if start < 0:
+            break
+        parsed = _parse_pending_upload_image(text, start)
+        if parsed is None:
+            pos = start + 2
+            continue
+        alt, encoded_filename, end = parsed
+        attachment = by_filename.get(unquote(encoded_filename))
+        if attachment is None:
+            pos = end
+            continue
+        parts.append(text[cursor:start])
+        parts.append(f"![{alt}](attachment:{attachment.id})")
+        cursor = end
+        pos = end
+    if cursor == 0:
+        return text
+    parts.append(text[cursor:])
+    return "".join(parts)
 
 
 def _store_run_panel_evidence(project, execution):
@@ -986,7 +1121,7 @@ def _store_run_panel_evidence(project, execution):
     """
     total = 0
     errors = []
-    saved, new_errors = _save_evidence_files(
+    saved, new_errors, _ = _save_evidence_files(
         project, "execution", execution.id, execution,
         _uploaded_files("execution_files"), "Execution evidence")
     total += saved
@@ -997,6 +1132,7 @@ def _store_run_panel_evidence(project, execution):
         if match and _uploaded_files(field_name):
             step_positions.add(int(match.group(1)))
     step_rows = {row.position: row for row in execution.step_results}
+    image_references_changed = False
     for position in sorted(step_positions):
         step = step_rows.get(position)
         label = f"Step {position + 1} evidence"
@@ -1006,11 +1142,18 @@ def _store_run_panel_evidence(project, execution):
                 "the file was not attached. Save without correction or "
                 "upload evidence after recording the step.")
             continue
-        saved, new_errors = _save_evidence_files(
+        saved, new_errors, step_attachments = _save_evidence_files(
             project, "execution_step", step.id, step,
             _uploaded_files(f"step_files_{position}"), label)
         total += saved
         errors.extend(new_errors)
+        canonical_actual = _canonicalize_pending_upload_images(
+            step.actual, step_attachments)
+        if canonical_actual != step.actual:
+            step.actual = canonical_actual
+            image_references_changed = True
+    if image_references_changed:
+        db.session.commit()
     if total:
         noun = "file" if total == 1 else "files"
         flash(f"{total} evidence {noun} attached.", "info")

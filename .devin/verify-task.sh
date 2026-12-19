@@ -46,7 +46,7 @@ run_step() {
 
 # 1. fast syntax gate on every changed python file
 mapfile -t changed_py < <({
-    git diff --name-only HEAD --
+    git diff --name-only --diff-filter=d HEAD --
     git ls-files --others --exclude-standard
 } | grep -E '\.py$' | sort -u)
 if [ "${#changed_py[@]}" -gt 0 ]; then

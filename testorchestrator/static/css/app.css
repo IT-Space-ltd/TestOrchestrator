@@ -2140,7 +2140,7 @@ h2[data-depth="10"] { margin-left: 10rem; }
 .printable-card { padding: 0.8rem 1rem; }
 
 /* Arktos Drumlin rich text (delta D15): server-rendered Markdown fragments
-   and their live previews use the same compact, token-based presentation. */
+   use the same compact, token-based presentation across detail and print. */
 .rich-text > :first-child { margin-top: 0; }
 .rich-text > :last-child { margin-bottom: 0; }
 .rich-text p { margin: 0 0 0.65rem; }
@@ -2185,22 +2185,6 @@ h2[data-depth="10"] { margin-left: 10rem; }
   border-radius: var(--radius-sm, 0.375rem);
   object-fit: contain;
 }
-.markdown-live-preview {
-  margin-top: 0.35rem;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-sm, 0.375rem);
-  background: var(--panel);
-}
-.markdown-preview-label {
-  padding: 0.25rem 0.5rem;
-  border-bottom: 1px solid var(--border);
-  color: var(--muted);
-  font-size: var(--fs-xs, 0.8rem);
-  font-weight: 600;
-}
-.markdown-preview-body { padding: 0.5rem; min-height: 2rem; }
-td .markdown-live-preview { min-width: 14rem; }
-
 .template-insert-control {
   display: flex;
   flex-wrap: wrap;
@@ -2477,12 +2461,10 @@ html[data-theme="dark"] {
   min-height: 8rem;
   resize: vertical;
 }
-.plan-description-field .markdown-live-preview { width: 100%; }
 .project-description-field textarea {
   min-height: 10rem;
   resize: vertical;
 }
-.project-description-field .markdown-live-preview { width: 100%; }
 .project-visibility-field { max-width: 44rem; }
 .form-error-summary {
   padding: var(--space-4);

@@ -36,12 +36,12 @@
     <div class="form-section-grid">
       <div class="field form-span-2 rich-editor-field">
         <label for="scope">Scope description</label>
-        <textarea id="scope" name="scope" rows="10" data-markdown-editor data-markdown-object-type="{% if spec %}requirement_specification{% endif %}" data-markdown-object-id="{% if spec %}{{ spec.id }}{% endif %}"{% if spec %} data-attachment-manager-url="{{ url_for('tm.attachment_manager', project_id=project.id, object_type='requirement_specification', object_id=spec.id) }}"{% endif %}>{{ spec.scope if spec else '' }}</textarea>
+        <textarea id="scope" name="scope" rows="10" data-markdown-editor{% if spec %} data-attachment-manager-url="{{ url_for('tm.attachment_manager', project_id=project.id, object_type='requirement_specification', object_id=spec.id) }}"{% endif %}>{{ spec.scope if spec else '' }}</textarea>
         <small class="muted">Use the editor toolbar for formatted text, bullets, tables, links and images. Without JavaScript this remains a plain Markdown text area.</small>
       </div>
       <div class="field form-span-2 rich-editor-field">
         <label for="acceptance_criteria">Acceptance criteria</label>
-        <textarea id="acceptance_criteria" name="acceptance_criteria" rows="10" data-markdown-editor data-markdown-object-type="{% if spec %}requirement_specification{% endif %}" data-markdown-object-id="{% if spec %}{{ spec.id }}{% endif %}"{% if spec %} data-attachment-manager-url="{{ url_for('tm.attachment_manager', project_id=project.id, object_type='requirement_specification', object_id=spec.id) }}"{% endif %}>{{ spec.acceptance_criteria if spec else '' }}</textarea>
+        <textarea id="acceptance_criteria" name="acceptance_criteria" rows="10" data-markdown-editor{% if spec %} data-attachment-manager-url="{{ url_for('tm.attachment_manager', project_id=project.id, object_type='requirement_specification', object_id=spec.id) }}"{% endif %}>{{ spec.acceptance_criteria if spec else '' }}</textarea>
         <small class="muted">Optional. Use it for the criteria that apply to this specification as a whole.</small>
       </div>
     </div>

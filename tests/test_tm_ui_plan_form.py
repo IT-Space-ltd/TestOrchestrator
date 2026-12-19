@@ -101,7 +101,8 @@ def test_new_plan_form_uses_sectioned_design_system_groups(
     assert 'rows="5"' in description_body
     assert "data-markdown-editor" in description_body
     assert 'data-template-target="plan_description"' in description_body
-    assert "Markdown supported" in description_body
+    assert "editor toolbar" in description_body
+    assert "plain Markdown text area" in description_body
 
     schedule = sections["Schedule"]
     assert schedule.index('id="planned_start"') < schedule.index(
@@ -177,7 +178,6 @@ def test_sectioned_plan_form_css_is_two_column_responsive_and_token_based():
     assert re.search(
         r"\.plan-description-field textarea\s*\{[^}]*resize:\s*vertical",
         css, re.DOTALL)
-    assert re.search(
-        r"\.plan-description-field \.markdown-live-preview\s*\{[^}]*"
-        r"width:\s*100%", css, re.DOTALL)
+    assert ".rich-editor-shell" in css
+    assert ".markdown-live-preview" not in css
     assert "platform-choice-grid" in css

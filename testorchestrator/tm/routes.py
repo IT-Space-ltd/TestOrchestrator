@@ -671,6 +671,7 @@ def _render_project_form(project=None, form=None, errors=None,
                          field_errors=None, status=200):
     return render_template(
         "tm/project_form.html", project=project,
+        include_tiptap=True,
         values=_project_form_values(project, form),
         errors=errors or [], field_errors=field_errors or {},
         project_options=_project_options_ctx(project, form),
