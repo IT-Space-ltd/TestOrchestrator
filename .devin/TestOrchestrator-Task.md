@@ -81,6 +81,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T70 | UI+feature: requirement specification form alignment + rich-formattable scope description + new Acceptance Criteria field | pending | 0 |  |
 | T71 | UI: test environment inventory page redesign — notes field breaks layout, modern section, notes viewing | pending | 0 |  |
 | T72 | UX: issue tracker mapping page broken empty state — no connections selectable, no guidance where to create them | pending | 0 |  |
+| T73 | UI: edit/new project form redesign — broken floating grid, clipped selects, scattered fields | pending | 0 |  |
 
 ## Task details
 
@@ -1373,3 +1374,35 @@ Required behavior — honest empty states and guidance:
 
 Regression-test all three states (none / inactive-only / active
 present) plus the role-dependent visibility of the administration link.
+
+
+### T73 — UI: edit/new project form redesign
+
+User-reported with screenshot: the Edit project form is very bad, ugly,
+not UI/UX friendly. Visible defects:
+
+1. Same broken floating-grid disease: Description textarea and its
+   markdown preview stack float in a middle column; Name, Short code,
+   Visibility, Issue tracker connection, Start/End date scatter around
+   it at inconsistent widths and positions with no logical grouping.
+2. The Visibility select is too narrow — its option text clips
+   mid-word ("Private — members onl…"), the same control-clipping
+   defect class as T59's copy settings.
+3. Help text wraps into tall narrow columns (the tracker-connection
+   explanation over six lines).
+4. The Project options fieldset below inherits the same incoherent
+   placement.
+
+Redesign with the T51 sectioned-form design language: logical sections
+(identity / description / scheduling / integration / options), aligned
+consistent field widths, controls sized to content (no clipped option
+text), concise help text placement, full use of the wide layout.
+CRITICAL: audit whether the New project form shares this template or
+duplicates the same layout — fix both in one pass. Also audit other
+project-lifecycle forms reached from the project settings
+administration actions (put on hold, close, archive confirmations) for
+the same disease.
+
+Regression-test: project edit round-trip preserves all fields, create
+flow works, validation errors render within the new layout, both
+themes.
