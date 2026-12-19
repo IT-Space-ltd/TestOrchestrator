@@ -31,6 +31,16 @@
       <img src="{{ url_for('static', filename='branding/iT-space-logo.png') }}"
            alt="IT-Space Kft. logo" class="brand-logo">
       <span class="sidebar-brand-text"><span>{{ product_display_name }}</span>{% if sidebar_workspace_label %}<span class="sidebar-brand-subtitle">{{ sidebar_workspace_label }}</span>{% endif %}</span></a>
+    {% set sidebar_project_nav = (tm_project_nav if (tm_project_nav is defined and tm_project_nav) else (to_project_nav if (to_project_nav is defined and to_project_nav) else none)) %}
+    {% if sidebar_project_nav and sidebar_workspace_label %}
+    <div class="sidebar-project-context">
+      <span class="sidebar-project-context-label">Current project</span>
+      <a class="sidebar-project-context-link" href="{{ sidebar_project_nav.overview_url }}"{% if sidebar_project_nav.overview_active %} aria-current="page"{% endif %}>
+        <span class="sidebar-project-context-name">{{ sidebar_project_nav.project.name }}</span>
+        {% if sidebar_project_nav.project_code %}<span class="sidebar-project-context-code">{{ sidebar_project_nav.project_code }}</span>{% endif %}
+      </a>
+    </div>
+    {% endif %}
     {% if sidebar_workspace_label %}
     <div class="workspace-badge" aria-label="Current workspace">{{ sidebar_workspace_label }}</div>
     {% endif %}

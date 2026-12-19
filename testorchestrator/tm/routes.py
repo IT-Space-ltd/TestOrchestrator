@@ -288,6 +288,9 @@ def _tm_project_navigation_context():
             "project": project,
             "active": active,
             "tabs": tabs,
+            "overview_url": url_for("tm.project_detail", project_id=project.id),
+            "project_code": project.code,
+            "overview_active": active == "overview",
             "settings_url": url_for(
                 TM_PROJECT_SETTINGS_ENDPOINT, project_id=project.id),
             "settings_active": active == "settings",

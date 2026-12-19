@@ -27,9 +27,9 @@ from sqlalchemy.exc import IntegrityError
 
 from .. import dispatch, gitsync
 from ..capture import CAPTURE_CATEGORIES
-from ..execution import (ApiToken, CiIntegration, Collection, ArtifactStore, DiscoveredItem, Execution,
+from ..execution import (ApiToken, Artifact, CiIntegration, Collection, ArtifactStore, DiscoveredItem, Execution,
                          ExecutionState, FrameworkProject,
-                         ReleaseItem, RuntimeConnection,
+                         ImportSession, ReleaseItem, RuntimeConnection,
                        GitBinding, OutboxEvent,
                          Outcome, Plan, Project, Release,
                          Schedule, Suite, SuiteEntry, utcnow)
@@ -97,6 +97,76 @@ def _dash_trend(qs, days: int = 14):
         out.append({"day": day, "passed": cp.get(day, 0),
                     "failed": cf.get(day, 0)})
     return out
+
+
+_SIDEBAR_PROJECT_MODEL_KEYS = (
+    ("suite_id", Suite),
+    ("coll_id", Collection),
+    ("release_id", Release),
+    ("execution_id", Execution),
+    ("schedule_id", Schedule),
+    ("binding_id", GitBinding),
+    ("store_id", ArtifactStore),
+    ("fp_id", FrameworkProject),
+    ("item_id", DiscoveredItem),
+    ("session_id", ImportSession),
+)
+
+
+def _sidebar_model_project(model, object_id):
+    obj = db.session.get(model, object_id) if object_id else None
+    if obj is None:
+        return None
+    project = getattr(obj, "project", None)
+    if project is not None:
+        return project
+    project_id = getattr(obj, "project_id", "")
+    return db.session.get(Project, project_id) if project_id else None
+
+
+def _to_sidebar_project_candidate(view_args):
+    """Resolve the owning Firn project for project-scoped browser routes."""
+    project_id = view_args.get("project_id")
+    if project_id:
+        return db.session.get(Project, project_id)
+    for key, model in _SIDEBAR_PROJECT_MODEL_KEYS:
+        project = _sidebar_model_project(model, view_args.get(key))
+        if project is not None:
+            return project
+    artifact_id = view_args.get("artifact_id")
+    if artifact_id:
+        artifact = db.session.get(Artifact, artifact_id)
+        if artifact is not None and artifact.execution is not None:
+            return artifact.execution.project
+    return None
+
+
+@portal_bp.app_context_processor
+def _to_project_sidebar_context():
+    """Selected Firn project identity for the shared sidebar header.
+
+    Resolution is deliberately permission-checked here as well because error
+    or module shell rendering must never expose project names before the
+    owning route's access gate has completed.
+    """
+    try:
+        endpoint = request.endpoint or ""
+        if not endpoint.startswith("portal."):
+            return {}
+        if not current_user.is_authenticated:
+            return {}
+        project = _to_sidebar_project_candidate(request.view_args or {})
+        if project is None or not current_user.project_allowed(project.id):
+            return {}
+        return {"to_project_nav": {
+            "project": project,
+            "overview_url": url_for(
+                PORTAL_PROJECT_DETAIL, project_id=project.id),
+            "project_code": "",
+            "overview_active": endpoint == PORTAL_PROJECT_DETAIL,
+        }}
+    except Exception:
+        return {}
 
 
 def _project_or_404(project_id) -> Project:

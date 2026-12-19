@@ -2331,7 +2331,9 @@ actions.
 
 The sidebar brand identifies the active workspace. Use the workspace
 switcher to move between **Arktos Firn** (test orchestration) and
-**Arktos Drumlin** (test management).
+**Arktos Drumlin** (test management). Whenever you open a project-scoped
+page, the sidebar header shows the current project directly under the
+module name and links it back to the project overview.
 Inside Arktos Drumlin the sidebar contains the module navigation and a
 collapsible **Current project** section. The primary module entries keep
 the same order and position on module, project, and settings pages; the

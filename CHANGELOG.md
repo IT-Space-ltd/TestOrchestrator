@@ -157,14 +157,15 @@
   title to the execution view in its exact plan, build, platform and case
   context, with visible design-system link and keyboard-focus styling.
 - **Workspace sidebar project context:** Drumlin and Firn module labels use
-  readable sidebar theme tokens in light, dark and system themes. Drumlin
-  project pages show the selected project name and code in the collapsible
-  Current project group, linked to the project overview with the active
-  project area preserved; no empty project artifact appears outside project
-  pages. Home, Projects and the other primary module entries keep fixed
-  leading positions across workspace, project and settings pages, while the
-  visually separated Current project group sits below them rather than
-  displacing them.
+  readable sidebar theme tokens in light, dark and system themes. Project-scoped
+  pages in both workspaces show the current project directly beneath the
+  module name in the sidebar header, linked to the project overview. Drumlin
+  project pages also show the project name and code in the collapsible Current
+  project group with the active project area preserved; no empty project
+  artifact appears outside project pages. Home, Projects and the other primary
+  module entries keep fixed leading positions across workspace, project and
+  settings pages, while the visually separated Current project group sits
+  below them rather than displacing them.
 - **Settings hub redesign:** System settings are grouped into General,
   Arktos Drumlin and Arktos Firn sections on the same wide layout as the
   other system pages. Suite-wide controls include modules, network/security,
