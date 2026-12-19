@@ -121,7 +121,7 @@ def test_secondary_areas_live_in_project_settings_and_keep_deep_links(client, sc
     assert 'aria-current="page"' not in tab_bar
     assert 'aria-current="page">Project settings</a>' in text
     for label in ("Keywords", "Platforms", "Inventory", "Members"):
-        assert f">{label}</a>" in text
+        assert f">{label}</h3>" in text
 
     for area in ("keywords", "platforms", "inventory", "members"):
         page = client.get(f"/tm/projects/{project_id}/{area}")
@@ -170,10 +170,10 @@ def test_moved_members_entry_keeps_permission_gate(client, app, scenario):
     settings = client.get(f"/tm/projects/{project_id}/settings")
     assert settings.status_code == 200
     text = settings.data.decode()
-    assert ">Keywords</a>" in text
-    assert ">Platforms</a>" in text
-    assert ">Inventory</a>" in text
-    assert ">Members</a>" not in text
+    assert ">Keywords</h3>" in text
+    assert ">Platforms</h3>" in text
+    assert ">Inventory</h3>" in text
+    assert ">Members</h3>" not in text
     for area in ("keywords", "platforms", "inventory"):
         assert client.get(f"/tm/projects/{project_id}/{area}").status_code == 200
     assert client.get(f"/tm/projects/{project_id}/members").status_code == 403

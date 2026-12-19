@@ -1,50 +1,99 @@
-{% if can_archive or can_delete %}
-<section class="card">
-  <h2>Administration</h2>
-  <div class="form-actions">
-    {% if can_edit %}<a class="button secondary" href="{{ url_for('tm.project_edit', project_id=project.id) }}">Edit project</a>{% endif %}
+{% if can_edit or can_archive or can_delete %}
+<section class="settings-hub-section project-settings-section" aria-labelledby="project-settings-administration-heading">
+  <div class="settings-hub-section-head">
+    <h2 id="project-settings-administration-heading">Administration</h2>
+    <p class="muted">Lifecycle actions are explicit and preserve project
+      history unless permanent deletion is offered for an archived project.</p>
+  </div>
+  <div class="project-settings-card-grid project-admin-grid">
+    {% if can_edit and not project.is_readonly %}
+    <a class="card link-card project-settings-tile project-admin-action" href="{{ url_for('tm.project_edit', project_id=project.id) }}">
+      <div class="project-settings-tile-content">
+        <h3>Edit project</h3>
+        <p class="muted">Change project details, ownership and feature options.</p>
+      </div>
+    </a>
+    {% endif %}
     {% if can_archive %}
     {% if project.status.value == "active" %}
-    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="card project-settings-tile project-admin-action">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="status" value="on_hold">
-      <button type="submit" class="button secondary">Put on hold</button>
+      <div class="project-settings-tile-content">
+        <h3>Put on hold</h3>
+        <p class="muted">Pause active work while keeping the project visible.</p>
+        <div class="project-admin-controls">
+          <button type="submit" class="button secondary">Put on hold</button>
+        </div>
+      </div>
     </form>
-    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="card project-settings-tile project-admin-action">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="status" value="closed">
-      <button type="submit" class="button secondary">Close (read-only)</button>
+      <div class="project-settings-tile-content">
+        <h3>Close (read-only)</h3>
+        <p class="muted">Preserve the project without further changes.</p>
+        <div class="project-admin-controls">
+          <button type="submit" class="button secondary">Close (read-only)</button>
+        </div>
+      </div>
     </form>
     {% endif %}
     {% if project.status.value == "on_hold" %}
-    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="card project-settings-tile project-admin-action">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="status" value="active">
-      <button type="submit" class="button secondary">Reactivate</button>
+      <div class="project-settings-tile-content">
+        <h3>Reactivate</h3>
+        <p class="muted">Return the project to active use.</p>
+        <div class="project-admin-controls">
+          <button type="submit" class="button secondary">Reactivate</button>
+        </div>
+      </div>
     </form>
     {% endif %}
     {% if project.status.value in ("active", "on_hold", "closed") %}
-    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="card project-settings-tile project-admin-action">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="status" value="archived">
-      <button type="submit" class="button secondary">Archive</button>
+      <div class="project-settings-tile-content">
+        <h3>Archive</h3>
+        <p class="muted">Hide the project from active lists while keeping it restorable.</p>
+        <div class="project-admin-controls">
+          <button type="submit" class="button secondary">Archive</button>
+        </div>
+      </div>
     </form>
     {% endif %}
     {% if project.status.value == "archived" %}
-    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="inline">
+    <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="card project-settings-tile project-admin-action">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="status" value="active">
-      <button type="submit" class="button secondary">Restore</button>
+      <div class="project-settings-tile-content">
+        <h3>Restore</h3>
+        <p class="muted">Return the archived project to active use.</p>
+        <div class="project-admin-controls">
+          <button type="submit" class="button secondary">Restore</button>
+        </div>
+      </div>
     </form>
     {% endif %}
     {% endif %}
     {% if can_delete and project.status.value == "archived" %}
-    <form method="post" action="{{ url_for('tm.project_delete', project_id=project.id) }}" class="inline"
+    <form method="post" action="{{ url_for('tm.project_delete', project_id=project.id) }}" class="card project-settings-tile project-admin-action project-admin-delete"
           data-confirm="Deletion is permanent and cannot be undone.">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label class="muted" for="confirm_code">Type <span class="mono">{{ project.code }}</span> to delete permanently:
-        <input type="text" id="confirm_code" name="confirm_code" class="mono" autocomplete="off"></label>
-      <button type="submit" class="button danger">Delete</button>
+      <div class="project-settings-tile-content">
+        <h3>Delete permanently</h3>
+        <p class="muted">Remove all project data after typing the project code.</p>
+        <div class="field project-admin-confirm">
+          <label for="confirm_code">Type <span class="mono">{{ project.code }}</span> to confirm</label>
+          <input type="text" id="confirm_code" name="confirm_code" class="mono" autocomplete="off">
+        </div>
+        <div class="project-admin-controls">
+          <button type="submit" class="button danger">Delete project</button>
+        </div>
+      </div>
     </form>
     {% endif %}
   </div>
