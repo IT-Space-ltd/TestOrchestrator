@@ -1,0 +1,315 @@
+"""Specification tree drag-and-drop move backend and UI contract tests."""
+
+from pathlib import Path
+
+import pytest
+
+from testorchestrator import modules
+from testorchestrator.extensions import db
+from testorchestrator.models import AuditEvent, User
+from testorchestrator.tm.exec_models import (TMExecution, TMResultOrigin,
+                                             TMResultStatus)
+from testorchestrator.tm.models import (TMBuild, TMMainStatus, TMPlan,
+                                        TMProject, TMProjectMember, TMSuite,
+                                        TMTestCase, TMTestCaseVersion)
+from testorchestrator.tm.versioning import case_version_locked
+from tests.conftest import login
+
+
+@pytest.fixture(autouse=True)
+def _tm_on(app):
+    with app.app_context():
+        modules.set_enabled(modules.MODULE_TM, True, "test")
+        modules.invalidate_cache()
+    yield
+    with app.app_context():
+        modules.set_enabled(modules.MODULE_TM, False, "teardown")
+        modules.invalidate_cache()
+
+
+@pytest.fixture
+def scenario(client, app):
+    with app.app_context():
+        project = TMProject(code="DND", name="Drag moves", owner="admin",
+                            created_by="admin")
+        db.session.add(project)
+        db.session.flush()
+        root = TMSuite(project_id=project.id, name="Root suite", order=1)
+        db.session.add(root)
+        db.session.flush()
+        child = TMSuite(project_id=project.id, parent_id=root.id,
+                        name="Child suite", order=1)
+        other = TMSuite(project_id=project.id, name="Other suite", order=2)
+        db.session.add_all((child, other))
+        db.session.flush()
+        made = {}
+        for key, title, suite_id, status in (
+                ("alpha", "Alpha approved", child.id, TMMainStatus.APPROVED),
+                ("beta", "Beta draft", child.id, TMMainStatus.DRAFT),
+                ("rootcase", "Root smoke", None, TMMainStatus.DRAFT)):
+            case = TMTestCase(project_id=project.id, suite_id=suite_id,
+                              status=status, created_by="admin")
+            case.identifier = project.next_identifier("TC")
+            db.session.add(case)
+            db.session.flush()
+            db.session.add(TMTestCaseVersion(
+                case_id=case.id, version=1, title=title, author="admin"))
+            db.session.flush()
+            made[key] = case.id
+        db.session.commit()
+        ids = {"project": project.id, "root_suite": root.id,
+               "child_suite": child.id, "other_suite": other.id,
+               "cases": made}
+    login(client, "admin")
+    return ids
+
+
+def _case(app, case_id):
+    return db.session.get(TMTestCase, case_id)
+
+
+def test_case_move_endpoint_moves_multiple_cases_and_audits_without_versioning(
+        client, app, scenario):
+    alpha = scenario["cases"]["alpha"]
+    beta = scenario["cases"]["beta"]
+    response = client.post(
+        f"/tm/projects/{scenario['project']}/spec/cases/move",
+        data={"case_ids": [alpha, beta],
+              "target_suite_id": scenario["root_suite"]},
+        headers={"X-Requested-With": "XMLHttpRequest"})
+    assert response.status_code == 200
+    assert response.json["ok"] is True
+    assert response.json["moved"] == 2
+    with app.app_context():
+        moved = [_case(app, alpha), _case(app, beta)]
+        assert all(case.suite_id == scenario["root_suite"] for case in moved)
+        approved = moved[0]
+        assert approved.status == TMMainStatus.APPROVED
+        assert approved.current_version == 1
+        assert len(approved.versions) == 1
+        audits = AuditEvent.query.filter_by(event="tm.case.moved").all()
+        assert len(audits) == 2
+        detail = "\n".join(row.detail for row in audits)
+        assert "admin moved the test case:" in detail
+        assert "DND-TC-0001" in detail
+        assert "DND-TC-0002" in detail
+        assert "Child suite -> Root suite" in detail
+
+    repeat_response = client.post(
+        f"/tm/projects/{scenario['project']}/spec/cases/move",
+        data={"case_ids": [alpha, beta],
+              "target_suite_id": scenario["root_suite"]},
+        headers={"X-Requested-With": "XMLHttpRequest"})
+    assert repeat_response.status_code == 200
+    assert repeat_response.json["moved"] == 0
+    with app.app_context():
+        assert AuditEvent.query.filter_by(event="tm.case.moved").count() == 2
+
+
+def test_executed_locked_case_move_preserves_exact_version_history(
+        client, app, scenario):
+    alpha = scenario["cases"]["alpha"]
+    with app.app_context():
+        project = db.session.get(TMProject, scenario["project"])
+        case = _case(app, alpha)
+        version = case.version_row()
+        plan = TMPlan(project_id=project.id,
+                      identifier=project.next_identifier("PLAN"),
+                      name="Move locking plan", created_by="admin")
+        db.session.add(plan)
+        db.session.flush()
+        build = TMBuild(plan_id=plan.id, name="locking build",
+                        created_by="admin")
+        db.session.add(build)
+        db.session.flush()
+        db.session.add(TMExecution(
+            plan_id=plan.id, case_id=case.id, build_id=build.id,
+            case_version_id=version.id, status=TMResultStatus.PASSED,
+            origin=TMResultOrigin.MANUAL, executor="admin"))
+        db.session.commit()
+        version_id = version.id
+
+    response = client.post(
+        f"/tm/projects/{scenario['project']}/spec/cases/move",
+        data={"case_ids": [alpha], "target_suite_id": scenario["root_suite"]},
+        headers={"X-Requested-With": "XMLHttpRequest"})
+    assert response.status_code == 200
+    with app.app_context():
+        case = _case(app, alpha)
+        version = db.session.get(TMTestCaseVersion, version_id)
+        assert case.suite_id == scenario["root_suite"]
+        assert case.current_version == 1
+        assert len(case.versions) == 1
+        assert case_version_locked(version)
+
+
+def test_case_move_endpoint_returns_case_to_specification_root(
+        client, app, scenario):
+    alpha = scenario["cases"]["alpha"]
+    response = client.post(
+        f"/tm/projects/{scenario['project']}/spec/cases/move",
+        data={"case_ids": [alpha], "target_suite_id": ""},
+        headers={"X-Requested-With": "XMLHttpRequest"})
+    assert response.status_code == 200
+    assert response.json["target_suite_id"] is None
+    with app.app_context():
+        assert _case(app, alpha).suite_id is None
+        audit = AuditEvent.query.filter_by(event="tm.case.moved").one()
+        assert "Child suite -> tree root" in audit.detail
+
+
+def test_move_endpoints_deny_tester_and_leave_tree_unchanged(client, app, scenario):
+    with app.app_context():
+        tester = User.query.filter_by(username="tester").first()
+        tester.tm_access = True
+        db.session.add(TMProjectMember(project_id=scenario["project"],
+                                       user_id=tester.id,
+                                       project_role="tester",
+                                       added_by="admin"))
+        db.session.commit()
+    login(client, "tester")
+    alpha = scenario["cases"]["alpha"]
+    response = client.post(
+        f"/tm/projects/{scenario['project']}/spec/cases/move",
+        data={"case_ids": [alpha], "target_suite_id": scenario["root_suite"]},
+        headers={"X-Requested-With": "XMLHttpRequest"})
+    assert response.status_code == 403
+    assert response.json["ok"] is False
+    direct_response = client.post(
+        f"/tm/projects/{scenario['project']}/spec/cases/move",
+        data={"case_ids": [alpha], "target_suite_id": scenario["root_suite"]})
+    assert direct_response.status_code == 403
+    suite_response = client.post(
+        f"/tm/projects/{scenario['project']}/suites/{scenario['child_suite']}/move",
+        data={"parent_id": scenario["other_suite"]},
+        headers={"X-Requested-With": "XMLHttpRequest"})
+    assert suite_response.status_code == 403
+    with app.app_context():
+        assert _case(app, alpha).suite_id == scenario["child_suite"]
+        assert db.session.get(TMSuite, scenario["child_suite"]).parent_id == scenario["root_suite"]
+
+
+def test_suite_move_endpoint_reparents_subtree_and_returns_to_root(
+        client, app, scenario):
+    child = scenario["child_suite"]
+    response = client.post(
+        f"/tm/projects/{scenario['project']}/suites/{child}/move",
+        data={"parent_id": scenario["other_suite"]},
+        headers={"X-Requested-With": "XMLHttpRequest"})
+    assert response.status_code == 200
+    assert response.json["moved"] == 1
+    with app.app_context():
+        assert db.session.get(TMSuite, child).parent_id == scenario["other_suite"]
+        assert db.session.get(TMSuite, scenario["root_suite"]).parent_id is None
+        audit = AuditEvent.query.filter_by(event="tm.suite.moved").one()
+        assert audit.detail.startswith("admin moved the test suite:")
+        assert "Child suite" in audit.detail
+        assert "Root suite -> Other suite" in audit.detail
+
+    root_response = client.post(
+        f"/tm/projects/{scenario['project']}/suites/{child}/move",
+        data={"parent_id": ""}, follow_redirects=True)
+    assert root_response.status_code == 200
+    assert b"Moved suite Child suite to tree root." in root_response.data
+    with app.app_context():
+        assert db.session.get(TMSuite, child).parent_id is None
+
+
+def test_suite_move_endpoint_rejects_self_and_descendant_cycles(
+        client, app, scenario):
+    root = scenario["root_suite"]
+    child = scenario["child_suite"]
+    for target in (root, child):
+        response = client.post(
+            f"/tm/projects/{scenario['project']}/suites/{root}/move",
+            data={"parent_id": target},
+            headers={"X-Requested-With": "XMLHttpRequest"})
+        assert response.status_code == 409
+        assert "descendant" in response.json["message"]
+    with app.app_context():
+        assert db.session.get(TMSuite, root).parent_id is None
+        assert AuditEvent.query.filter_by(event="tm.suite.moved").count() == 0
+
+
+def test_move_endpoints_reject_cross_project_targets(client, app, scenario):
+    with app.app_context():
+        other_project = TMProject(code="DND2", name="Other project",
+                                  owner="admin", created_by="admin")
+        db.session.add(other_project)
+        db.session.flush()
+        foreign_suite = TMSuite(project_id=other_project.id,
+                                name="Foreign suite")
+        db.session.add(foreign_suite)
+        db.session.commit()
+        foreign_id = foreign_suite.id
+    case_response = client.post(
+        f"/tm/projects/{scenario['project']}/spec/cases/move",
+        data={"case_ids": [scenario["cases"]["alpha"]],
+              "target_suite_id": foreign_id},
+        headers={"X-Requested-With": "XMLHttpRequest"})
+    assert case_response.status_code == 400
+    suite_response = client.post(
+        f"/tm/projects/{scenario['project']}/suites/{scenario['child_suite']}/move",
+        data={"parent_id": foreign_id},
+        headers={"X-Requested-With": "XMLHttpRequest"})
+    assert suite_response.status_code == 400
+    with app.app_context():
+        assert _case(app, scenario["cases"]["alpha"]).suite_id == scenario["child_suite"]
+        assert db.session.get(TMSuite, scenario["child_suite"]).parent_id == scenario["root_suite"]
+
+
+def test_non_drag_case_move_form_uses_same_endpoint(client, app, scenario):
+    rootcase = scenario["cases"]["rootcase"]
+    response = client.post(
+        f"/tm/projects/{scenario['project']}/spec/cases/move",
+        data={"case_ids": [rootcase],
+              "target_suite_id": scenario["other_suite"]},
+        follow_redirects=True)
+    assert response.status_code == 200
+    assert b"Moved 1 test case" in response.data
+    with app.app_context():
+        assert _case(app, rootcase).suite_id == scenario["other_suite"]
+
+
+def test_specification_tree_drag_affordances_create_button_and_keyboard_alternative(
+        client, scenario):
+    page = client.get(
+        f"/tm/projects/{scenario['project']}/spec?case={scenario['cases']['alpha']}")
+    assert page.status_code == 200
+    text = page.get_data(as_text=True)
+    assert "js/spec-tree-dnd.js" in text
+    assert "data-spec-dnd" in text
+    assert "data-case-move-url" in text
+    assert "data-drag-kind=\"case\"" in text
+    assert "data-drag-kind=\"suite\"" in text
+    assert "data-spec-drag-handle" in text
+    assert "data-drop-suite-id" in text
+    assert "data-spec-root-drop" in text
+    assert "data-spec-dnd-error" in text
+    assert 'id="move-case-dialog"' in text
+    assert 'data-dialog-open="move-case-dialog"' in text
+    assert "without changing its workflow status or version history" in text
+
+    suite_page = client.get(
+        f"/tm/projects/{scenario['project']}/spec?suite={scenario['child_suite']}")
+    assert suite_page.status_code == 200
+    suite_text = suite_page.get_data(as_text=True)
+    assert 'id="move-suite-dialog"' in suite_text
+    assert 'data-dialog-open="move-suite-dialog"' in suite_text
+    assert "together with its whole subtree" in suite_text
+    assert 'name="parent_id"' in suite_text
+
+    help_text = "Arrow keys move through the tree"
+    create_button = 'data-dialog-open="create-suite-dialog"'
+    assert text.count(create_button) == 1
+    assert text.index(help_text) < text.index(create_button)
+
+    script = Path("testorchestrator/static/js/spec-tree-dnd.js").read_text(
+        encoding="utf-8")
+    assert "dragstart" in script
+    assert "dragover" in script
+    assert "drop" in script
+    assert "fetch" in script
+    assert "spec-drop-target" in script
+    assert "spec-case-check:checked" in script
+    assert "window.location.reload" in script

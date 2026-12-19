@@ -2426,6 +2426,18 @@ Typical test-case work:
    keyword, move, or delete operations offered by your role. Every bulk
    operation confirms the affected count before it is applied.
 
+Users who may edit the specification can also reorganize it directly.
+Drag the **↕** handle of a case onto another suite row or onto the
+**Specification root** target. To move several cases at once, tick their
+checkboxes first and drag one of the selected cases. Dragging a suite
+handle re-parents that suite together with its whole subtree; the server
+refuses drops into the suite itself or one of its descendants. Drop
+targets are highlighted and failures are shown in the tree panel. The
+same operations are available without a mouse from **Move test case** or
+**Move suite** in the detail pane. Moving a case is organizational rather
+than content editing: it does not create a new version, change workflow
+state, or alter execution history, and successful moves are audited.
+
 Case content fields use Markdown with a safe server-rendered preview.
 Raw HTML is escaped rather than executed. Attachment panels provide a
 copyable image reference that the Markdown renderer resolves through

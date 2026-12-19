@@ -144,6 +144,14 @@
   text, symbols and contrast-checked colour in light/dark themes, and a
   template conformance lint enforcing the design system in regression
   tests.
+- **Specification tree drag-and-drop moves:** test cases, including a
+  checkbox-selected group, can be dragged between suites or back to the
+  specification root, and suites can be dragged to reparent their whole
+  subtree with server-side cycle protection and audited move history.
+  Keyboard-accessible move dialogs provide the same operations without a
+  mouse, drop targets are visually highlighted, failures are surfaced in
+  the tree panel, and the create-suite action now sits directly beneath
+  the tree filter guidance.
 - **Execution links in dashboard summaries:** latest/recent execution
   tables on the project dashboard and Arktos Drumlin home link the case
   title to the execution view in its exact plan, build, platform and case

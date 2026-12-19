@@ -11,7 +11,8 @@ from .kw_routes import keywords_of  # noqa: E402  (re-exported helper)
 
 from urllib.parse import urlencode
 
-from flask import abort, flash, redirect, render_template, request, url_for
+from flask import (abort, flash, jsonify, redirect, render_template, request,
+                   url_for)
 from flask_login import current_user, login_required
 from sqlalchemy.orm import selectinload
 
@@ -495,7 +496,9 @@ def suite_new(project_id):
 
 def _suite_parent_cycle(suite, new_parent) -> bool:
     cursor = new_parent
-    while cursor:
+    seen = set()
+    while cursor and cursor not in seen:
+        seen.add(cursor)
         if cursor == suite.id:
             return True
         row = db.session.get(TMSuite, cursor)
@@ -509,6 +512,151 @@ def _validate_suite_parent(project, new_parent):
     parent = db.session.get(TMSuite, new_parent)
     if parent is None or parent.project_id != project.id:
         abort(400)
+
+
+def _move_wants_json() -> bool:
+    return request.headers.get("X-Requested-With") == "XMLHttpRequest"
+
+
+def _move_response(project, message, status=200, extra=None):
+    if _move_wants_json():
+        payload = {"ok": status < 400, "message": message}
+        payload.update(extra or {})
+        return jsonify(payload), status
+    flash(message, "error" if status >= 400 else "info")
+    return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
+
+
+def _move_permission_denied(project, message):
+    if _move_wants_json():
+        return _move_response(project, message, 403)
+    abort(403)
+
+
+def _suite_location_labels(suite_ids):
+    labels = {None: "tree root"}
+    wanted = {suite_id for suite_id in suite_ids if suite_id}
+    if wanted:
+        for suite in TMSuite.query.filter(TMSuite.id.in_(wanted)).all():
+            labels[suite.id] = suite.name
+    return labels
+
+
+def _move_target_suite(project, raw_suite_id):
+    suite_id = (raw_suite_id or "").strip() or None
+    if suite_id is None:
+        return None, None
+    suite = db.session.get(TMSuite, suite_id)
+    if suite is None or suite.project_id != project.id:
+        return None, "Choose a suite in this project."
+    return suite, None
+
+
+@tm_bp.route("/projects/<project_id>/spec/cases/move", methods=["POST"])
+@login_required
+def spec_cases_move(project_id):
+    """Move one or more cases to a suite or the specification root.
+
+    Suite membership is organizational case-level metadata rather than version
+    content. Moving therefore never creates a version copy, needs no change
+    note and is valid for cases in every workflow state, including locked or
+    approved cases.
+    """
+    project = _get_project_or_404(project_id)
+    if not _editable(project):
+        return _move_permission_denied(
+            project, "You do not have permission to move test cases.")
+    case_ids = list(dict.fromkeys(
+        request.form.getlist("case_ids") + request.form.getlist("case_id")))
+    if not case_ids:
+        return _move_response(
+            project, "Choose at least one test case to move.", 400)
+    cases = []
+    for case_id in case_ids:
+        case = db.session.get(TMTestCase, case_id)
+        if case is None or case.project_id != project.id:
+            return _move_response(
+                project, "Every moved test case must belong to this project.",
+                400)
+        cases.append(case)
+    raw_target_suite = (request.form.get("target_suite_id")
+                        if "target_suite_id" in request.form
+                        else request.form.get("suite_id"))
+    target_suite, target_error = _move_target_suite(
+        project, raw_target_suite)
+    if target_error:
+        return _move_response(project, target_error, 400)
+    target_id = target_suite.id if target_suite is not None else None
+
+    moved = [(case, case.suite_id) for case in cases
+             if case.suite_id != target_id]
+    labels = _suite_location_labels(
+        [target_id] + [old_suite for _case, old_suite in moved])
+    for case, _old_suite in moved:
+        case.suite_id = target_id
+    db.session.commit()
+    for case, old_suite in moved:
+        record_audit(
+            current_user.username, "tm.case.moved",
+            f"{project.code}: {case.identifier}: "
+            f"{labels.get(old_suite, 'unknown suite')} -> "
+            f"{labels.get(target_id, 'unknown suite')}")
+    count = len(moved)
+    if count:
+        message = (f"Moved {count} test case{'s' if count != 1 else ''} "
+                   f"to {labels.get(target_id, 'the selected location')}.")
+    else:
+        message = "Selected test cases are already in that location."
+    return _move_response(project, message, 200,
+                          {"moved": count, "target_suite_id": target_id})
+
+
+@tm_bp.route("/projects/<project_id>/suites/<suite_id>/move", methods=["POST"])
+@login_required
+def suite_move(project_id, suite_id):
+    """Move a suite under another suite or back to the tree root.
+
+    The server is the authoritative cycle guard: a drop or form post can never
+    move a suite into itself or any suite already inside its subtree.
+    """
+    project = _get_project_or_404(project_id)
+    if not _editable(project):
+        return _move_permission_denied(
+            project, "You do not have permission to move suites.")
+    suite = db.session.get(TMSuite, suite_id)
+    if suite is None or suite.project_id != project.id:
+        return _move_response(project, "Suite not found in this project.", 404)
+    new_parent = (request.form.get("parent_id")
+                  or request.form.get("target_parent_id") or "").strip() or None
+    parent = None
+    if new_parent:
+        parent = db.session.get(TMSuite, new_parent)
+        if parent is None or parent.project_id != project.id:
+            return _move_response(
+                project, "Choose a parent suite in this project.", 400)
+    if _suite_parent_cycle(suite, new_parent):
+        return _move_response(
+            project,
+            "A suite cannot be moved into itself or its own descendant.",
+            409)
+    old_parent = suite.parent_id
+    if old_parent == new_parent:
+        return _move_response(
+            project, "The suite is already in that location.", 200,
+            {"moved": 0, "parent_id": new_parent})
+    labels = _suite_location_labels((old_parent, new_parent))
+    suite.parent_id = new_parent
+    db.session.commit()
+    record_audit(
+        current_user.username, "tm.suite.moved",
+        f"{project.code}: {suite.name}: "
+        f"{labels.get(old_parent, 'unknown suite')} -> "
+        f"{labels.get(new_parent, 'unknown suite')}")
+    return _move_response(
+        project,
+        f"Moved suite {suite.name} to "
+        f"{labels.get(new_parent, 'the selected location')}.",
+        200, {"moved": 1, "parent_id": new_parent})
 
 
 @tm_bp.route("/projects/<project_id>/suites/<suite_id>/edit", methods=["POST"])

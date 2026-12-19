@@ -3,12 +3,16 @@
 {% import "tm/_actions_menu.html" as actions_menu %}
 {% block title %}Test cases · {{ project.name }}{% endblock %}
 {% block content_class %}content-wide{% endblock %}
+{% block head_extra %}<script src="{{ url_for('static', filename='js/spec-tree-dnd.js') }}" defer></script>{% endblock %}
 
 {% macro case_leaf(case, level) -%}
-<li role="treeitem" aria-level="{{ level }}" data-spec-node
-    data-search="{{ case.identifier }} {{ case.version_row().title if case.version_row() else '' }}">
+<li role="treeitem" aria-level="{{ level }}" class="spec-case-node" data-spec-node
+    data-search="{{ case.identifier }} {{ case.version_row().title if case.version_row() else '' }}"
+    {% if editable %}data-drag-kind="case" data-case-id="{{ case.id }}"{% endif %}>
   {% if editable %}<input class="spec-case-check" type="checkbox" form="spec-bulk-form"
-         name="case_ids" value="{{ case.id }}" aria-label="select {{ case.identifier }}">{% endif %}
+         name="case_ids" value="{{ case.id }}" aria-label="select {{ case.identifier }}">
+  <span class="spec-drag-handle" draggable="true" data-spec-drag-handle
+        role="img" aria-label="Drag {{ case.identifier }} to another suite">↕</span>{% endif %}
   <a class="tree-leaf spec-case-link" tabindex="-1"
      href="{{ selection_url(case_id=case.id) }}"
      {% if selected_case and selected_case.id == case.id %}aria-current="true"{% endif %}>
@@ -22,14 +26,18 @@
 {% macro suite_tree_node(node, level) -%}
 <li role="treeitem" aria-level="{{ level }}" class="tree-node spec-tree-node"
     {% if node.children or node.cases %}aria-expanded="true"{% endif %}
-    data-spec-node data-search="{{ node.suite.name }}">
+    data-spec-node data-search="{{ node.suite.name }}"
+    {% if editable %}data-drag-kind="suite" data-suite-id="{{ node.suite.id }}"
+    data-move-url="{{ url_for('tm.suite_move', project_id=project.id, suite_id=node.suite.id) }}"{% endif %}>
   {% if node.children or node.cases %}
   <button type="button" class="tree-toggle" tabindex="-1"
           aria-label="Toggle suite {{ node.suite.name }}">▾</button>
   {% else %}
   <button type="button" class="tree-toggle" tabindex="-1" disabled aria-hidden="true">▸</button>
   {% endif %}
-  <div class="spec-tree-row">
+  <div class="spec-tree-row"{% if editable %} data-drop-suite-id="{{ node.suite.id }}"{% endif %}>
+    {% if editable %}<span class="spec-drag-handle" draggable="true" data-spec-drag-handle
+          role="img" aria-label="Drag suite {{ node.suite.name }}">↕</span>{% endif %}
     <a class="tree-name spec-suite-link" href="{{ selection_url(suite_id=node.suite.id) }}"
        {% if selected_suite and selected_suite.id == node.suite.id %}aria-current="true"{% endif %}>{{ node.suite.name }}</a>
     <span class="spec-count">{{ node.display_count }} case{{ 's' if node.display_count != 1 else '' }}</span>
@@ -55,20 +63,7 @@
   <div class="form-actions">
     {% if editable %}
     <button type="button" class="button primary" data-dialog-open="create-case-dialog">Create test case</button>
-    <button type="button" class="button secondary" data-dialog-open="create-suite-dialog">Create suite</button>
     {% endif %}
-    {% call actions_menu.actions_menu("specification-actions") %}
-      {{ actions_menu.action_item(url_for('tm.import_cases', project_id=project.id), 'Import CSV') }}
-      {{ actions_menu.action_item(url_for('tm.export_cases', project_id=project.id), 'Export CSV') }}
-      {% if xml_exchange_available %}{{ actions_menu.action_item(url_for('tm.xml_exchange', project_id=project.id), 'XML exchange') }}{% endif %}
-      {{ actions_menu.action_item(url_for('tm.test_specification_document', project_id=project.id), 'Generate document') }}
-      {{ actions_menu.action_item(url_for('tm.generated_documents', project_id=project.id), 'Generated documents') }}
-      {% if copy_available %}
-      {{ actions_menu.action_item(url_for('tm.copy_spec_wizard', project_id=project.id), 'Copy to project…') }}
-      {{ actions_menu.action_item(url_for('tm.copy_pull', project_id=project.id, kind='specification'), 'Copy from another project…') }}
-      {% endif %}
-      {% if copy_history_available %}{{ actions_menu.action_item(url_for('tm.copy_runs', project_id=project.id), 'Copy reports') }}{% endif %}
-    {% endcall %}
   </div>
 </div>
 {% with messages = get_flashed_messages(with_categories=true) %}
@@ -165,10 +160,34 @@
                  placeholder="Suite, case or identifier">
         </div>
         <p class="muted">Arrow keys move through the tree; left and right collapse or expand suites.</p>
+        <div class="spec-tree-create-actions">
+          {% if editable %}<button type="button" class="button secondary sm" data-dialog-open="create-suite-dialog">Create suite</button>{% endif %}
+          {% call actions_menu.actions_menu("specification-actions") %}
+            {{ actions_menu.action_item(url_for('tm.import_cases', project_id=project.id), 'Import CSV') }}
+            {{ actions_menu.action_item(url_for('tm.export_cases', project_id=project.id), 'Export CSV') }}
+            {% if xml_exchange_available %}{{ actions_menu.action_item(url_for('tm.xml_exchange', project_id=project.id), 'XML exchange') }}{% endif %}
+            {{ actions_menu.action_item(url_for('tm.test_specification_document', project_id=project.id), 'Generate document') }}
+            {{ actions_menu.action_item(url_for('tm.generated_documents', project_id=project.id), 'Generated documents') }}
+            {% if copy_available %}
+            {{ actions_menu.action_item(url_for('tm.copy_spec_wizard', project_id=project.id), 'Copy to project…') }}
+            {{ actions_menu.action_item(url_for('tm.copy_pull', project_id=project.id, kind='specification'), 'Copy from another project…') }}
+            {% endif %}
+            {% if copy_history_available %}{{ actions_menu.action_item(url_for('tm.copy_runs', project_id=project.id), 'Copy reports') }}{% endif %}
+          {% endcall %}
+        </div>
+        {% if editable %}<p class="flash flash-error spec-dnd-error" data-spec-dnd-error role="alert" hidden></p>{% endif %}
       </div>
       <div class="spec-tree-scroll">
+        {% if editable %}
+        <div class="spec-root-drop" data-spec-root-drop>
+          <strong>Specification root</strong>
+          <span class="muted">Drop cases or suites here to move them to the top level.</span>
+        </div>
+        {% endif %}
         {% if display_nodes or root_cases %}
-        <div class="test-tree spec-tree" role="tree" aria-label="Test case tree" data-test-tree>
+        <div class="test-tree spec-tree" role="tree" aria-label="Test case tree" data-test-tree
+             {% if editable %}data-spec-dnd data-case-move-url="{{ url_for('tm.spec_cases_move', project_id=project.id) }}"
+             data-csrf-token="{{ csrf_token() }}"{% endif %}>
           <ul role="presentation" class="tree-root">
             {% for node in display_nodes %}{{ suite_tree_node(node, 1) }}{% endfor %}
             {% for case in root_cases %}{{ case_leaf(case, 1) }}{% endfor %}
@@ -194,7 +213,8 @@
         <div class="form-actions">
           {% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, suite_id=selected_suite.id) }}">Copy to project…</a>{% endif %}
           {% if editable %}
-          <button type="button" class="button secondary sm" data-dialog-open="edit-suite-dialog">Edit or move suite</button>
+          <button type="button" class="button secondary sm" data-dialog-open="move-suite-dialog">Move suite</button>
+          <button type="button" class="button secondary sm" data-dialog-open="edit-suite-dialog">Edit suite</button>
           <button type="button" class="button danger sm" data-dialog-open="delete-suite-dialog">Delete suite</button>
           {% endif %}
         </div>
@@ -245,7 +265,8 @@
       </div>
       <div class="spec-detail-actions">
         <a class="button secondary sm" href="{{ url_for('tm.case_detail', project_id=project.id, case_id=selected_case.id) }}">Open full detail</a>
-        {% if editable %}<a class="button secondary sm" href="{{ url_for('tm.case_edit', project_id=project.id, case_id=selected_case.id) }}">Edit test case</a>{% endif %}
+        {% if editable %}<a class="button secondary sm" href="{{ url_for('tm.case_edit', project_id=project.id, case_id=selected_case.id) }}">Edit test case</a>
+        <button type="button" class="button secondary sm" data-dialog-open="move-case-dialog">Move test case</button>{% endif %}
         {% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, case_id=selected_case.id) }}">Copy to project…</a>{% endif %}
       </div>
       <dl class="about-facts">
@@ -328,7 +349,54 @@
   </div>
 </div>
 
+{% if selected_case %}
+<div class="dialog-backdrop" id="move-case-dialog" role="dialog" aria-modal="true"
+     aria-labelledby="move-case-title" hidden>
+  <div class="dialog-panel">
+    <div class="page-head">
+      <h2 id="move-case-title">Move test case</h2>
+      <button type="button" class="button ghost sm" data-dialog-close aria-label="Close move test case dialog">×</button>
+    </div>
+    <p>Move <span class="mono">{{ selected_case.identifier }}</span> without changing its workflow status or version history.</p>
+    <form method="post" action="{{ url_for('tm.spec_cases_move', project_id=project.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="case_ids" value="{{ selected_case.id }}">
+      <div class="field"><label for="move-case-target">Move to</label>
+        <select id="move-case-target" name="target_suite_id">
+          <option value="">— specification root —</option>
+          {% for row in tree %}
+          <option value="{{ row.suite.id }}"{% if selected_case.suite_id == row.suite.id %} selected{% endif %}>{{ "—" * row.depth }} {{ row.suite.name }}</option>
+          {% endfor %}
+        </select></div>
+      <div class="form-actions"><button type="submit" class="button primary">Move test case</button></div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
 {% if selected_suite %}
+<div class="dialog-backdrop" id="move-suite-dialog" role="dialog" aria-modal="true"
+     aria-labelledby="move-suite-title" hidden>
+  <div class="dialog-panel">
+    <div class="page-head">
+      <h2 id="move-suite-title">Move suite</h2>
+      <button type="button" class="button ghost sm" data-dialog-close aria-label="Close move suite dialog">×</button>
+    </div>
+    <p>Move <strong>{{ selected_suite.name }}</strong> together with its whole subtree.</p>
+    <form method="post" action="{{ url_for('tm.suite_move', project_id=project.id, suite_id=selected_suite.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="move-suite-parent">Move under</label>
+        <select id="move-suite-parent" name="parent_id">
+          <option value="">— specification root —</option>
+          {% for row in tree %}{% if row.suite.id != selected_suite.id %}
+          <option value="{{ row.suite.id }}"{% if selected_suite.parent_id == row.suite.id %} selected{% endif %}>{{ "—" * row.depth }} {{ row.suite.name }}</option>
+          {% endif %}{% endfor %}
+        </select></div>
+      <div class="form-actions"><button type="submit" class="button primary">Move suite</button></div>
+    </form>
+  </div>
+</div>
+
 <div class="dialog-backdrop" id="edit-suite-dialog" role="dialog" aria-modal="true"
      aria-labelledby="edit-suite-title" hidden>
   <div class="dialog-panel">

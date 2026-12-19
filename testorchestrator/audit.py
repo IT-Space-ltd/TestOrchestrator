@@ -213,6 +213,7 @@ _ACTION_WORDS = {
     "issued": "issued",
     "linked": "linked",
     "merged": "merged",
+    "moved": "moved",
     "opened": "opened",
     "passed": "passed",
     "preview": "previewed",
