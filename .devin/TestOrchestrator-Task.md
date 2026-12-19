@@ -78,6 +78,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T67 | UI: search page too narrow + broken form grid — orphaned select, uneven widths, redesign to wide layout | pending | 0 |  |
 | T68 | UI: sidebar Home/Projects menu entries switch or move when entering a project — navigation must be stable | pending | 0 |  |
 | T69 | UI: selected project name missing under module name in sidebar header — T62 requirement not actually satisfied | pending | 0 |  |
+| T70 | UI+feature: requirement specification form alignment + rich-formattable scope description + new Acceptance Criteria field | pending | 0 |  |
 
 ## Task details
 
@@ -1236,3 +1237,50 @@ execution screens — any page with project context in both workspaces.
 Contrast rules from T62 apply (readable in both themes).
 Regression-test presence/absence of the project line in the sidebar
 header for project-context versus module-level pages.
+
+
+### T70 — requirement specification form: alignment, rich description, Acceptance Criteria
+
+User-reported with screenshot — three distinct asks:
+
+1. ALIGNMENT BUG: the "New requirement specification" form is not
+   aligned — the same broken floating-grid disease as the swept admin
+   forms: the Scope description textarea floats in a middle column,
+   Title sits isolated bottom-left, Type bottom-right, Status
+   bottom-left, fields scattered at inconsistent widths. This form was
+   evidently missed by the T59 sweep (it is project-scoped authoring,
+   not an admin settings form). Apply the T51 sectioned-form design
+   language: logical grouping, aligned full-width-capable layout.
+   AUDIT sibling authoring/edit forms in the requirements area (edit
+   version, requirement detail edit, external source forms) for the
+   same disease and fix in one pass.
+
+2. RICH SCOPE DESCRIPTION: the description field must be bigger and
+   properly formattable — user explicitly wants tables, embedded
+   screenshots/images, formatted text, bullet points. Investigate what
+   T47 built for rich-text actual results with multi-file attachments
+   and reuse that infrastructure rather than inventing a parallel one.
+   Markdown already exists here (there is a server-rendered markdown
+   preview) — determine honestly what the current renderer supports
+   (tables? images?) and extend: at minimum markdown tables must render,
+   images/attachments must be embeddable and display inline, and the
+   editing experience must be comfortable for long text (larger input
+   area). Sanitisation rules stay strict — server-side rendered and
+   sanitised as now.
+
+3. NEW FIELD "Acceptance Criteria": a new rich-text field on
+   requirement specifications, editable with the same capabilities
+   (screenshots, tables, formatted text, bullets). IMPORTANT: examine
+   the requirement versioning model first — requirement specifications
+   are versioned, so the field almost certainly belongs on the version
+   record, must participate in version comparison (T31), copy/adoption
+   semantics, XML exchange payload (T41), and search content indexing
+   where description content is already indexed. Schema migration must
+   be additive-only per project rules. The field is optional (empty
+   allowed) and displays on the requirement detail view with proper
+   rich rendering.
+
+Regression-test: form rendering alignment, markdown table rendering,
+image embedding round-trip, acceptance-criteria persistence across
+versions/edits, version comparison including the new field, and
+XML export/import preserving it.
