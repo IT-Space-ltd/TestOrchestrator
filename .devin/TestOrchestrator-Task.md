@@ -84,6 +84,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T73 | UI: edit/new project form redesign — broken floating grid, clipped selects, scattered fields | pending | 0 |  |
 | T74 | FIX: search verification — keyword search blind to legacy rows, dead TMCaseKeyword table still writable, end-to-end audit | pending | 0 |  |
 | T75 | UI+feature: test case creation/edit form redesign — side-by-side steps with rich editor (links, images, formatting) | pending | 0 |  |
+| T76 | UI: migrate execution actual-result editing to the shared Tiptap rich editor — one editor system product-wide | pending | 0 |  |
 
 ## Task details
 
@@ -1529,3 +1530,37 @@ User requirements:
 Regression-test: create/edit round-trip with formatted step content,
 step ordering, template insertion, bulk paste parsing, execution-time
 rendering of rich step content, both themes.
+
+
+### T76 — migrate actual-result editing to shared Tiptap editor
+
+User decision: the execution actual-result rich editing built in T47
+must migrate to the shared Tiptap integration (see T75 detail for the
+full constraint set: vanilla-JS mode, exact pinned vendored offline
+assets, server-side sanitisation authoritative, no-JS fallback,
+deliberate extension set) — the product must end with exactly ONE rich
+editor system, not markdown in some places and Tiptap in others.
+
+Depends on the Tiptap integration existing (T70/T75, whichever lands
+first). Scope:
+1. Replace the execution actual-result editor with the shared Tiptap
+   surface, keeping multi-file attachment support from T47 intact.
+2. Content migration: existing stored actual-result content (whatever
+   markdown/HTML form T47 used) must render correctly after the
+   migration — evaluate whether a storage migration is needed or the
+   Tiptap surface can consume the existing format losslessly; never
+   silently corrupt or drop existing result content. Write a migration
+   test with realistic pre-upgrade content.
+3. Audit every other rich-text editing surface in the product by
+   inventory (execution notes, comment fields, template editing,
+   custom-field text inputs, firn-side text areas if any share the
+   pattern) and migrate all user-facing rich editing to the same shared
+   integration — document each surface as migrated or explicitly
+   excluded with reason (e.g. plain-text-only by design).
+4. Remove the superseded markdown-editor-only UI code paths once
+   nothing uses them; server-side markdown rendering may stay where
+   stored legacy content needs it.
+
+Regression-test: actual-result round-trip with formatted content,
+links, embedded images; pre-upgrade content rendering; attachment
+behavior unchanged; execution report/export rendering of rich results.
