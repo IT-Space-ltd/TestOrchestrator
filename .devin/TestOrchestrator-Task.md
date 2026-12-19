@@ -80,6 +80,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T69 | UI: selected project name missing under module name in sidebar header — T62 requirement not actually satisfied | pending | 0 |  |
 | T70 | UI+feature: requirement specification form alignment + rich-formattable scope description + new Acceptance Criteria field | pending | 0 |  |
 | T71 | UI: test environment inventory page redesign — notes field breaks layout, modern section, notes viewing | pending | 0 |  |
+| T72 | UX: issue tracker mapping page broken empty state — no connections selectable, no guidance where to create them | pending | 0 |  |
 
 ## Task details
 
@@ -1338,3 +1339,37 @@ is not good. Defects and requirements:
 
 Regression-test: create/edit/deactivate flows, notes round-trip with
 long content, execution-reference display, both themes.
+
+
+### T72 — UX: issue tracker mapping empty-connection state
+
+User-reported with screenshot: on the project Issue tracker mapping
+page, the required "Issue tracker connection" dropdown contains no
+selectable predefined connections — the user is stuck with a browser
+validation popup ("Please select an item in the list") and no path
+forward.
+
+Root cause context: tracker connections are global Drumlin
+administration objects (T37) that must be created before a project can
+bind one. The page currently assumes connections exist and degenerates
+into an unusable form when none do.
+
+Required behavior — honest empty states and guidance:
+1. When no active tracker connections exist at all, the mapping form
+   must NOT render as a dead required dropdown. Instead the page
+   explains plainly that no tracker connections exist yet and links
+   directly to the administration area where they are created (link
+   visible only to roles that may administer them; others see whom to
+   ask). The adapter-capabilities panel wording should likewise reflect
+   reality.
+2. When connections exist but none are active/bindable, say so
+   distinctly from the no-connections case.
+3. When connections do exist, the flow works as designed — verify the
+   end-to-end bind path with a configured connection in tests.
+4. While in this area, audit the sibling integration pages for the same
+   dead-empty-form pattern (external requirement sources, repository
+   connections, XML exchange import where they depend on pre-created
+   global objects) and apply the same honest-empty-state principle.
+
+Regression-test all three states (none / inactive-only / active
+present) plus the role-dependent visibility of the administration link.
