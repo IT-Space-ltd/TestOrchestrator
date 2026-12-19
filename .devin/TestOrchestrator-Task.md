@@ -73,12 +73,13 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T62 | UI: sidebar module label unreadable blue-on-dark + show selected project under the module section | done | 2 | Done: shared sidebar module labels now identify Arktos Drumlin/Firn while the workspace system is active and the legacy module-off Firn shell remains unbadged; label text/borders use contrast-checked sidebar theme tokens in explicit and system light/dark themes instead of accent blue. Drumlin project pages show the selected project name/code in the collapsible Current project group directly under the module badge, linking the project overview and preserving active-area current semantics without empty artifacts outside project context. Added tests/test_tm_ui_sidebar.py plus concise CHANGELOG and D20 tracker updates. No schema migration. External verification 2026-12-19 passed with no finalize-phase behavioral correction: py_compile of tests/test_tm_ui_sidebar.py; TM Jinja parse; fresh-SQLite alembic migration chain; memory-capped TM/module/workspace regression core 640 passed in 532.09s with 477 warnings only consisting of pre-existing deprecation/test-collection notices; SonarLint scanned 455 files with 0 diagnostics, 0 file errors and 0 gate findings across the 1 changed Python file. Caveats: visual contrast and layout are static CSS/server-rendered markup contract-tested rather than browser-runner or pixel verified; migration-chain evidence used fresh SQLite rather than live PostgreSQL. No known functional gap in row scope. |
 | T63 | UI: About tab in Settings after Licence — current version + Arktos Cryosphere product story | done | 3 | Done: admin-only Settings About destination implemented immediately after Licence in the General settings hub. The wide page uses the shared IT-Space brand hero, reads version/build dynamically from bundled release metadata rather than hardcoding them, and renders the owner-supplied Arktos Cryosphere suite story plus the Arktos Drumlin/Firn product story in clear sections without internal requirement identifiers. testorchestrator/system/routes.py adds the admin-gated endpoint, templates/system/settings.html adds the ordered card/icon, templates/system/about.html is new, and tests/test_tm_ui_settings_about.py adds 5 regressions for card ordering, dynamic version, exact rendered copy, both workspace entry contexts and non-admin denial. CHANGELOG, the D20 tracker and the Admin Manual are updated. No schema migration. External verification 2026-12-19 passed after repair of the centralized-branding template lint failure: py_compile of the 2 changed Python files; TM Jinja parse; fresh-SQLite alembic migration chain; memory-capped TM/module/workspace regression core 645 passed in 519.64s with 477 warnings only, consisting of pre-existing deprecation/test-collection notices; SonarLint scanned 456 files with 0 diagnostics, 0 file errors and 0 gate findings across the 2 changed Python files. Caveats: layout/copy evidence is server-rendered markup and static regression contracts rather than browser-runner or pixel verification; migration evidence used fresh SQLite rather than live PostgreSQL. No known functional gap in row scope. |
 | T64 | UI: sidebar navigation disappears in Settings — Home/Projects vanish until module re-clicked | done | 2 | Done: settings/administration navigation continuity implemented by treating /system and descendants as workspace-neutral shell pages that still render the access-aware continuity workspace primary navigation; workspace-owned /tm/settings pages continue using owning-workspace navigation. Drumlin/Firn settings hub, module settings and system administration regression tests now compare primary sidebar entries with each module home, and disabled/inaccessible remembered workspaces cannot be resurrected; legacy enabled-module expectations in tests/test_modules.py were updated. No schema migration. External verification 2026-12-19 passed with no finalize-phase code correction: py_compile of 4 changed Python files; TM Jinja parse; fresh-SQLite alembic migration chain; memory-capped TM/module/workspace regression core 648 passed in 517.08s with 479 warnings only, consisting of pre-existing deprecation/test-collection notices; SonarLint scanned 456 files with 0 diagnostics, 0 file errors and 0 findings in the 4-file changed-Python gate scope. Caveats: behavior/layout evidence is server-rendered markup/static regression coverage rather than browser-runner or pixel verification; migration-chain evidence used fresh SQLite rather than live PostgreSQL. No known functional gap in row scope. |
-| T65 | UI: project settings page — misaligned area tiles + narrow width, match Firn wide layout | in_progress | 1 |  |
+| T65 | UI: project settings page — misaligned area tiles + narrow width, match Firn wide layout | verify | 1 | Implemented wide project-settings landing page: grouped Areas and integrations plus Administration sections, deliberate responsive uniform card grids, concise tile descriptions, token-based light/dark styling, permission gates preserved, and read-only projects no longer offer the dead edit action. Added tests/test_tm_ui_project_settings.py and adjusted existing navigation markup assertions. Implementation feedback: py_compile of the 2 changed Python regression files; focused layout tests 4 passed; template lint 5 passed; UI execution regressions 14 passed; project lifecycle regressions 11 passed. No schema migration. External heavyweight verification and browser/pixel theme review not run in this phase. |
 | T66 | UI: specification tree drag-and-drop — cases between suites, suites re-parenting, create-suite button placement | pending | 0 |  |
 | T67 | UI: search page too narrow + broken form grid — orphaned select, uneven widths, redesign to wide layout | pending | 0 |  |
 | T68 | UI: sidebar Home/Projects menu entries switch or move when entering a project — navigation must be stable | pending | 0 |  |
 | T69 | UI: selected project name missing under module name in sidebar header — T62 requirement not actually satisfied | pending | 0 |  |
 | T70 | UI+feature: requirement specification form alignment + rich-formattable scope description + new Acceptance Criteria field | pending | 0 |  |
+| T71 | UI: test environment inventory page redesign — notes field breaks layout, modern section, notes viewing | pending | 0 |  |
 
 ## Task details
 
@@ -1309,3 +1310,31 @@ to plain requirements unless the data model already distinguishes them
 as the same versioned entity — investigate and implement what the model
 actually is, documenting the decision.
 
+
+### T71 — UI: test environment inventory page redesign
+
+User-reported with screenshot: the Test environment inventory section
+is not good. Defects and requirements:
+
+1. The "New inventory item" inline form crams Name/Address/Purpose/
+   Hardware/Owner into one undersized row while the Notes textarea
+   (max 2,000 characters) floats oversized at the right, breaking the
+   row's visual fit — fields are too small for their content, the notes
+   area dominates. Redesign the create/edit experience: either a proper
+   sectioned form layout within the page or a dedicated create/edit
+   view, using the T51 design language.
+2. Make the entire section modern and better: the item table (currently
+   bare columns) should present items with the design-system table
+   vocabulary — state badges for active/inactive, sensible column
+   widths, empty state consistent with other redesigned pages.
+3. Notes viewing: user wants to be able to VIEW more about the notes —
+   2,000 characters of notes cannot be read in a table cell. Provide a
+   proper detail view or expandable display per inventory item showing
+   the full notes (rendered, respecting whatever formatting the notes
+   support), along with the item's execution-reference history which
+   the table currently compresses into a count.
+4. Keep all existing behavior: inactive items keep history but cannot
+   be selected for new executions; permission checks unchanged.
+
+Regression-test: create/edit/deactivate flows, notes round-trip with
+long content, execution-reference display, both themes.
