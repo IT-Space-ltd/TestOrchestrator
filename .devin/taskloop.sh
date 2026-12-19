@@ -339,8 +339,11 @@ MSG
 
 bounced=0
 while :; do
-    run_one
-    rc=$?
+    # errexit is active: run_one must be invoked in a no-exit context or a
+    # nonzero return kills the shell before rc is ever captured. The `||`
+    # form exempts it, which is what the bounce-continue logic below needs.
+    rc=0
+    run_one || rc=$?
     if [ "$rc" -eq 0 ]; then
         bounced=0
     elif [ "$rc" -eq 3 ]; then
