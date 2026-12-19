@@ -106,6 +106,7 @@ def _check_attachment_total(archive_total):
 
 def _append_export_attachment(container, row, data, mode, archive_files):
     attrs = _attachment_export_attrs(row, mode)
+    attrs["key"] = row.id
     if mode == ATTACHMENT_ARCHIVE:
         href = _safe_archive_name(row)
         attrs["href"] = href
@@ -478,6 +479,10 @@ def _add_requirement_specification(parent, specification, project, mode,
     element.set("status", specification.status.value)
     element.set("order", str(specification.order or 0))
     _sub(element, "scope", specification.scope)
+    _sub(element, "acceptance-criteria", specification.acceptance_criteria)
+    archive_total = _add_attachments(
+        element, "requirement_specification", specification.id, mode,
+        archive_files, archive_total)
     _add_specification_groups(element, specification)
     requirements = TMRequirement.query.filter_by(
         specification_id=specification.id).order_by(

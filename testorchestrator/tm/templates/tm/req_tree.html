@@ -222,7 +222,8 @@
         <dt>Uncovered</dt><dd>{{ st.counts.uncovered }}</dd>
         <dt>Not testable</dt><dd>{{ st.counts.not_testable }}</dd>
       </dl>
-      {% if selected_spec.scope %}<section class="card"><h3>Scope</h3><div class="rich-text">{{ selected_spec.scope | rich_text }}</div></section>{% endif %}
+      {% if selected_spec.scope %}<section class="card"><h3>Scope</h3><div class="rich-text">{{ selected_spec.scope | rich_text('requirement_specification', selected_spec.id) }}</div></section>{% endif %}
+      {% if selected_spec.acceptance_criteria %}<section class="card"><h3>Acceptance criteria</h3><div class="rich-text">{{ selected_spec.acceptance_criteria | rich_text('requirement_specification', selected_spec.id) }}</div></section>{% endif %}
       {% if editable %}
       <section class="card">
         <details><summary class="button secondary sm">Create group in {{ selected_spec.title }}</summary>

@@ -172,6 +172,13 @@ def _inline_token_at(text, i, recurse, object_type, object_id):
             or _inline_formatting_at(text, i, recurse))
 
 
+def _escaped_character_at(text: str, index: int, escapable: str):
+    if text.startswith("\\", index) and index + 1 < len(text) \
+            and text[index + 1] in escapable:
+        return text[index + 1], index + 2
+    return None
+
+
 def _render_inline(text: str, object_type: str | None = None,
                    object_id: str | None = None, depth: int = 0) -> str:
     """Render the small inline subset after escaping every ordinary character.
@@ -186,12 +193,18 @@ def _render_inline(text: str, object_type: str | None = None,
         return _escape(text)
     out: list[str] = []
     i = 0
-    specials = "`*_~[!"
+    specials = "\\`*_~[!"
+    escapable = "\\`*{}_[]<>()#+-.!|~"
 
     def recurse(value: str) -> str:
         return _render_inline(value, object_type, object_id, depth + 1)
 
     while i < len(text):
+        escaped = _escaped_character_at(text, i, escapable)
+        if escaped:
+            out.append(_escape(escaped[0]))
+            i = escaped[1]
+            continue
         parsed = _inline_token_at(text, i, recurse, object_type, object_id)
         if parsed:
             rendered, end = parsed
@@ -205,7 +218,11 @@ def _render_inline(text: str, object_type: str | None = None,
             pos = text.find(token, i + 1)
             if pos >= 0:
                 nxt = min(nxt, pos)
-        out.append(_escape(text[i:nxt]))
+        # CommonMark-style entity references are decoded exactly once in
+        # ordinary inline text and then escaped again for output. This keeps
+        # the result inert while preserving the characters produced by the
+        # Tiptap Markdown serializer (for example ``&amp;`` and ``&lt;``).
+        out.append(_escape(html.unescape(text[i:nxt])))
         i = nxt
     return "".join(out)
 
@@ -253,6 +270,89 @@ def _ordered_item_text(line: str):
     content = line[pos:].lstrip()
     return content or None
 _HR_RE = re.compile(r"^\s*(?:-{3,}|\*{3,}|_{3,})\s*$")
+_TABLE_DELIMITER_RE = re.compile(r"^:?-+:?$")
+
+
+def _table_row_value(line: str) -> str:
+    value = line.strip()
+    if value.startswith("|"):
+        value = value[1:]
+    if value.endswith("|") and not value.endswith("\\|"):
+        value = value[:-1]
+    return value
+
+
+def _escaped_table_pair(value: str, pos: int, unescape: bool):
+    if value[pos] != "\\" or pos + 1 >= len(value):
+        return None
+    nxt = value[pos + 1]
+    if nxt not in "|\\":
+        return None
+    if unescape:
+        return nxt, pos + 2
+    return "\\" + nxt, pos + 2
+
+
+def _split_table_row(line: str, unescape: bool = True) -> list[str]:
+    """Split one pipe-table row while preserving escaped pipe characters."""
+    value = _table_row_value(line)
+    cells: list[str] = []
+    current: list[str] = []
+    pos = 0
+    while pos < len(value):
+        escaped_pair = _escaped_table_pair(value, pos, unescape)
+        if escaped_pair:
+            chars, pos = escaped_pair
+            current.extend(chars)
+            continue
+        ch = value[pos]
+        if ch == "|":
+            cells.append("".join(current).strip())
+            current = []
+        else:
+            current.append(ch)
+        pos += 1
+    cells.append("".join(current).strip())
+    return cells
+
+
+def _table_delimiter_cells(line: str):
+    if "|" not in line:
+        return None
+    cells = _split_table_row(line, unescape=False)
+    if not cells or not all(_TABLE_DELIMITER_RE.fullmatch(cell or "")
+                            for cell in cells):
+        return None
+    return cells
+
+
+def _is_table_start(lines, i: int) -> bool:
+    if i + 1 >= len(lines) or "|" not in lines[i]:
+        return False
+    delimiter = _table_delimiter_cells(lines[i + 1])
+    if delimiter is None:
+        return False
+    return bool(_split_table_row(lines[i]))
+
+
+def _consume_table_block(lines, i, inline):
+    header = _split_table_row(lines[i])
+    column_count = len(header)
+    i += 2  # header plus delimiter row
+    body_rows = []
+    while i < len(lines) and lines[i].strip() and "|" in lines[i]:
+        row = _split_table_row(lines[i])
+        if len(row) < column_count:
+            row.extend([""] * (column_count - len(row)))
+        body_rows.append(row[:column_count])
+        i += 1
+    head_html = "".join(f"<th>{inline(cell)}</th>" for cell in header)
+    body_html = "".join(
+        "<tr>" + "".join(f"<td>{inline(cell)}</td>" for cell in row) + "</tr>"
+        for row in body_rows)
+    tbody = f"<tbody>{body_html}</tbody>" if body_rows else ""
+    return ('<table class="rich-text-table"><thead><tr>' + head_html +
+            "</tr></thead>" + tbody + "</table>"), i
 
 
 def _is_block_start(line: str) -> bool:
@@ -302,7 +402,8 @@ def _consume_quote_block(lines, i, object_type, object_id):
 
 def _consume_paragraph_block(lines, i, inline):
     paragraph = []
-    while i < len(lines) and not _is_block_start(lines[i]):
+    while i < len(lines) and not _is_block_start(lines[i]) \
+            and not _is_table_start(lines, i):
         paragraph.append(lines[i])
         i += 1
     if not paragraph:
@@ -328,6 +429,8 @@ def _markdown_block_at(lines, i, inline, object_type, object_id):
         return _consume_list_block(lines, i, inline)
     if stripped.startswith(">"):
         return _consume_quote_block(lines, i, object_type, object_id)
+    if _is_table_start(lines, i):
+        return _consume_table_block(lines, i, inline)
     return _consume_paragraph_block(lines, i, inline)
 
 
@@ -336,7 +439,8 @@ def render_markdown(text: str | None, object_type: str | None = None,
     """Render Markdown source as a safe HTML fragment.
 
     Supported block formatting: headings, paragraphs, unordered and ordered
-    lists, block quotes, fenced code blocks and horizontal rules. Supported
+    lists, block quotes, fenced code blocks, pipe tables and horizontal rules.
+    Supported
     inline formatting: emphasis, strong emphasis, strikethrough, inline code
     and links restricted to http/https/mailto, same-application absolute paths
     and anchors. Raw HTML is always escaped. ``attachment:<id>`` images render

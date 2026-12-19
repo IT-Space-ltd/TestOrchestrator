@@ -363,6 +363,7 @@ def _decode_attachment_data(element, ctx):
 
 def _import_attachments(parent, object_type, object_id, ctx):
     container = _first(parent, "attachments")
+    attachment_map = {}
     for element in _child_elements(container, "attachment"):
         filename = (element.get("filename") or "attachment").split("\\")[-1]
         filename = filename.split("/")[-1].strip()[:255] or "attachment"
@@ -393,8 +394,11 @@ def _import_attachments(parent, object_type, object_id, ctx):
         db.session.add(attachment)
         db.session.flush()
         ctx.created_attachments.append(attachment)
+        if element.get("key"):
+            attachment_map[element.get("key")] = attachment.id
         ctx.row("attachment", "created", filename, filename,
                 f"{object_type} attachment")
+    return attachment_map
 
 
 def _import_custom_values(parent, object_type, object_id, ctx, source_key):
@@ -760,6 +764,7 @@ def _import_req_spec(element, ctx, policy):
     spec = TMRequirementSpecification(
         project_id=ctx.project.id, title=target_title,
         scope=child_text(element, "scope"),
+        acceptance_criteria=child_text(element, "acceptance-criteria"),
         type=_enum(TMRequirementSpecificationType,
                    require_attr(element, "type"), element,
                    "requirement specification type"),
@@ -770,6 +775,13 @@ def _import_req_spec(element, ctx, policy):
         created_by=ctx.actor_name)
     db.session.add(spec)
     db.session.flush()
+    attachment_map = _import_attachments(
+        element, "requirement_specification", spec.id, ctx)
+    if attachment_map:
+        from .copy_engine import _remap_attachment_refs
+        spec.scope = _remap_attachment_refs(spec.scope, attachment_map)
+        spec.acceptance_criteria = _remap_attachment_refs(
+            spec.acceptance_criteria, attachment_map)
     ctx.spec_keys[key] = spec
     ctx.row(OBJECT_REQUIREMENT_SPECIFICATION,
             "created" if existing is None else "renamed", key, spec.title)

@@ -116,6 +116,11 @@ The API exposes versioned JSON representations of the core TM objects:
 - administrator extension discovery, health state, enablement, configuration
   references and fault-threshold management.
 
+Requirement-specification JSON includes the portable-Markdown `scope` and
+optional specification-level `acceptance_criteria` fields. Create and update
+payloads accept both fields; they are optional and empty acceptance criteria
+are valid.
+
 Hard deletes enforce the same product invariants as the browser UI. For
 example, projects must be archived and confirmed by code, executed or
 planned cases are not hard-deleted, covered requirements are retired through
@@ -418,9 +423,10 @@ Archive mode produces a zip containing `exchange.xml` plus files under
 and SHA-256 metadata. `none` omits attachment payload references. Exported
 documents include suites/cases with versions, steps, per-version keywords,
 custom fields, requirement links, case relations, script links and
-attachments; requirement specifications with groups, versions and links;
-plans with pinned entries, platforms, builds, assignments and milestones;
-and execution results depending on the selected kind.
+attachments; requirement specifications with scope, acceptance criteria,
+specification attachments, groups, versions and links; plans with pinned
+entries, platforms, builds, assignments and milestones; and execution results
+depending on the selected kind.
 
 `GET /xml-exchange/schema` returns the published versioned XSD as a JSON
 string. Every XML root carries `version="1"`; imports are validated against

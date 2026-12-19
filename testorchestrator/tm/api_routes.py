@@ -552,7 +552,9 @@ def case_json(row, detail=False):
 
 def requirement_specification_json(row):
     return {"id": row.id, "project_id": row.project_id, "title": row.title,
-            "scope": row.scope, "type": row.type.value,
+            "scope": row.scope,
+            "acceptance_criteria": row.acceptance_criteria,
+            "type": row.type.value,
             "status": row.status.value, "order": row.order,
             "created_by": row.created_by, "created_at": iso(row.created_at)}
 
@@ -1758,6 +1760,7 @@ def api_req_spec_create(project_id):
         raise APIError(400, "validation", TITLE_REQUIRED_MESSAGE)
     row = TMRequirementSpecification(
         project_id=project.id, title=title, scope=_text(data, "scope"),
+        acceptance_criteria=_text(data, "acceptance_criteria"),
         type=_enum(TMRequirementSpecificationType,
                    data.get("type", "functional"), "type"),
         status=_enum(TMRequirementSpecificationStatus,
@@ -1800,6 +1803,8 @@ def api_req_spec_update(spec_id):
         row.title = title
     if "scope" in data:
         row.scope = _text(data, "scope")
+    if "acceptance_criteria" in data:
+        row.acceptance_criteria = _text(data, "acceptance_criteria")
     if "type" in data:
         row.type = _enum(TMRequirementSpecificationType, data["type"], "type")
     if "status" in data:

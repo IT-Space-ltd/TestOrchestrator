@@ -3921,3 +3921,114 @@ a.tm-home-coverage-row:focus-visible .mono {
   .saved-filter-row { grid-template-columns: 1fr; }
   .saved-filter-delete { justify-self: start; }
 }
+
+/* Rich Markdown editing: the vendored Tiptap surface uses the same tokens
+   and compact control language as server-rendered forms. The hidden textarea
+   remains the submitted portable-Markdown representation. */
+.rich-text table, .rich-text-table, .tiptap-editor-surface table {
+  width: 100%;
+  margin: 0.5rem 0 0.8rem;
+  border-collapse: collapse;
+  font-size: var(--fs-sm, 0.875rem);
+}
+.rich-text th, .rich-text td,
+.rich-text-table th, .rich-text-table td,
+.tiptap-editor-surface th, .tiptap-editor-surface td {
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--border);
+  vertical-align: top;
+  text-align: left;
+}
+.rich-text th, .rich-text-table th, .tiptap-editor-surface th {
+  background: var(--panel);
+  font-weight: 600;
+}
+.rich-editor-shell {
+  margin-top: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 0.375rem);
+  background: var(--bg);
+}
+.rich-editor-shell:focus-within {
+  border-color: var(--accent, #356dd9);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #356dd9) 18%, transparent);
+}
+.rich-editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  align-items: center;
+  padding: 0.35rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  border-radius: var(--radius-sm, 0.375rem) var(--radius-sm, 0.375rem) 0 0;
+}
+.rich-editor-toolbar .template-insert-control {
+  display: inline-flex;
+  margin-top: 0;
+  margin-left: auto;
+  font-size: inherit;
+}
+.rich-editor-toolbar .template-insert-panel {
+  max-width: min(100%, 46rem);
+}
+.rich-editor-toolbar .template-insert-panel select {
+  width: 12rem;
+  max-width: 34vw;
+}
+.rich-editor-tool.is-active {
+  border-color: var(--accent, #356dd9);
+  background: color-mix(in srgb, var(--accent, #356dd9) 14%, var(--panel));
+}
+.rich-editor-host .tiptap-editor-surface {
+  min-height: 12rem;
+  max-height: 34rem;
+  overflow-y: auto;
+  padding: 0.7rem 0.8rem;
+  outline: none;
+  line-height: 1.45;
+}
+.rich-editor-host .tiptap-editor-surface p { margin: 0 0 0.65rem; }
+.rich-editor-host .tiptap-editor-surface > :first-child { margin-top: 0; }
+.rich-editor-host .tiptap-editor-surface > :last-child { margin-bottom: 0; }
+.rich-editor-host .tiptap-editor-surface img {
+  display: block;
+  max-width: min(100%, 32rem);
+  max-height: 24rem;
+  margin: 0.35rem 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 0.375rem);
+  object-fit: contain;
+}
+.rich-editor-host .tiptap-editor-surface ul,
+.rich-editor-host .tiptap-editor-surface ol { margin: 0.35rem 0 0.65rem 1.35rem; padding: 0; }
+.rich-editor-host .tiptap-editor-surface blockquote {
+  margin: 0.5rem 0;
+  padding: 0.25rem 0 0.25rem 0.75rem;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+.rich-editor-host .tiptap-editor-surface pre {
+  overflow-x: auto;
+  padding: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 0.375rem);
+  background: var(--panel);
+}
+.rich-editor-host .tiptap-editor-surface code {
+  padding: 0.05rem 0.22rem;
+  border: 1px solid var(--border);
+  border-radius: 0.25rem;
+  background: var(--panel);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.92em;
+}
+.rich-editor-host .tiptap-editor-surface pre code { padding: 0; border: 0; background: transparent; }
+.rich-editor-field textarea[data-markdown-editor] {
+  min-height: 12rem;
+  resize: vertical;
+}
+@media (max-width: 44rem) {
+  .rich-editor-toolbar .template-insert-control { margin-left: 0; }
+  .rich-editor-toolbar .template-insert-panel select { max-width: 100%; }
+}

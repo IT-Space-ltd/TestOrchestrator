@@ -751,6 +751,8 @@ class TMRequirementSpecification(db.Model):
                            nullable=False, index=True)
     title = db.Column(db.String(255), nullable=False)
     scope = db.Column(db.Text, nullable=False, default="")
+    acceptance_criteria = db.Column(db.Text, nullable=False, default="",
+                                   server_default="")
     type = db.Column(tm_enum(TMRequirementSpecificationType),
                      nullable=False,
                      default=TMRequirementSpecificationType.FUNCTIONAL)
@@ -780,7 +782,7 @@ class TMRequirementSpecification(db.Model):
         primaryjoin="TMRequirementSpecification.id == "
                     "TMRequirement.specification_id")
 
-    @validates("scope")
+    @validates("scope", "acceptance_criteria")
     def _sanitize_requirement_spec_markdown(self, _key, value):
         return sanitize_markdown_source(value)
 

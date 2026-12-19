@@ -31,8 +31,8 @@ from .storage_svc import (LOCAL_DESTINATION, PURPOSE_ATTACHMENT,
 OCTET_STREAM_MIME = "application/octet-stream"
 
 OBJECT_TYPES = (
-    "suite", "case", "step", "requirement", "plan", "build",
-    "execution", "execution_step",
+    "suite", "case", "step", "requirement", "requirement_specification",
+    "plan", "build", "execution", "execution_step",
 )
 EVIDENCE_OBJECT_TYPES = ("execution", "execution_step")
 

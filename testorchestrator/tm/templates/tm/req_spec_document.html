@@ -16,7 +16,8 @@
 <article class="card printable-document">
   <h1>Requirement specification document — {{ spec.title }}</h1>
   <p><strong>Project:</strong> {{ project.name }} · <strong>Status:</strong> {{ spec.status.label }} · <strong>Type:</strong> {{ spec.type.label }}</p>
-  {% if spec.scope %}<section><h2>Scope</h2><div class="rich-text">{{ spec.scope | rich_text }}</div></section>{% endif %}
+  {% if spec.scope %}<section><h2>Scope</h2><div class="rich-text">{{ spec.scope | rich_text('requirement_specification', spec.id) }}</div></section>{% endif %}
+  {% if spec.acceptance_criteria %}<section><h2>Acceptance criteria</h2><div class="rich-text">{{ spec.acceptance_criteria | rich_text('requirement_specification', spec.id) }}</div></section>{% endif %}
   <p><strong>Coverage:</strong> {{ stats.counts.covered }} covered, {{ stats.counts.uncovered }} uncovered,
     {{ stats.counts.not_testable }} not testable ({{ stats.coverage_percent }}% of testable requirements covered).</p>
   {% macro requirement_row(r) -%}

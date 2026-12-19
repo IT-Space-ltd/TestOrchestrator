@@ -2,6 +2,7 @@
 
 import csv
 import hashlib
+import html
 import io
 import json
 
@@ -421,6 +422,13 @@ def _req_fingerprint(project, user, specification_ids, group_ids,
         payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def _searchable_markdown_text(value) -> str:
+    # Tiptap's portable Markdown serializer represents ordinary ampersands and
+    # angle brackets as HTML entities. Decode them for substring search so the
+    # filter follows the user-visible text rather than that storage spelling.
+    return html.unescape(value or "").lower()
+
+
 def _copy_requirement_matches(req, filter_status, keyword_req_ids,
                               filter_text):
     if filter_status and req.status.value != filter_status:
@@ -432,7 +440,7 @@ def _copy_requirement_matches(req, filter_status, keyword_req_ids,
         haystack = " ".join([
             req.identifier,
             version.title if version else "",
-            version.description if version else "",
+            _searchable_markdown_text(version.description if version else ""),
             req.external_ref or "",
         ]).lower()
         if filter_text not in haystack:
@@ -463,7 +471,9 @@ def _filtered_requirement_spec_row(spec_row, filter_text, requirement_matches):
     spec_text_match = bool(
         filter_text and
         (filter_text in spec_row["spec"].title.lower()
-         or filter_text in (spec_row["spec"].scope or "").lower()))
+         or filter_text in _searchable_markdown_text(spec_row["spec"].scope)
+         or filter_text in _searchable_markdown_text(
+             spec_row["spec"].acceptance_criteria)))
     new_tree = []
     for item in items:
         if item["group"].id in keep_group_ids:

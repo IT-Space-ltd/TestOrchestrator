@@ -521,6 +521,7 @@ def _requirement_section(ctx, export_rows, req, group_name, depth):
     return {"heading": f"{req.identifier} — {title_text}",
             "level": min(4, depth + 2), "anchor": f"req-{req.id}",
             "paragraphs": paragraphs,
+            "object_type": "requirement", "object_id": req.id,
             "tables": [{"headers": ["Attribute", "Value"], "rows": rows}]}
 
 
@@ -564,7 +565,14 @@ def build_requirement_specification_content(project, spec: TMRequirementSpecific
     if spec.scope:
         content["sections"].append({
             "heading": labels["scope"], "level": 1, "anchor": "scope",
-            "paragraphs": [spec.scope], "tables": []})
+            "paragraphs": [spec.scope], "tables": [],
+            "object_type": "requirement_specification", "object_id": spec.id})
+    if spec.acceptance_criteria:
+        content["sections"].append({
+            "heading": labels["acceptance_criteria"], "level": 1,
+            "anchor": "acceptance-criteria",
+            "paragraphs": [spec.acceptance_criteria], "tables": [],
+            "object_type": "requirement_specification", "object_id": spec.id})
     _append_requirement_tree_sections(content, ctx, tree, export_rows)
     _append_ungrouped_requirement_sections(
         content, ctx, labels, ungrouped, export_rows)

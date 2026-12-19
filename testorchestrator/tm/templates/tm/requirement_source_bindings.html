@@ -20,14 +20,29 @@
       <button type="submit" class="button primary sm"{% if not binding.active or project.is_readonly %} disabled{% endif %}>Synchronise now</button>
     </form>
     {% if not project.is_readonly %}<details><summary class="button secondary sm">Edit binding</summary>
-      <form method="post" class="form-grid">
+      <form method="post" class="sectioned-form form-layout-wide">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="update"><input type="hidden" name="binding_id" value="{{ binding.id }}">
-        <div class="field"><label>Connection</label><select name="connection_id">{% for connection in connections %}<option value="{{ connection.id }}"{% if binding.connection_id == connection.id %} selected{% endif %}>{{ connection.name }} — {{ connection.type_label }}{% if not connection.active %} (inactive){% endif %}</option>{% endfor %}</select></div>
-        <div class="field"><label>Source query *</label><input type="text" name="query" required maxlength="1024" value="{{ binding.source_query }}"><small class="muted">Jira: project key or JQL. GitHub/GitLab: project followed optionally by labels. Redmine: project identifier. JSON objects may use project/filter/label keys.</small></div>
-        <div class="field"><label>Binding field mapping (JSON)</label><textarea name="field_mapping_json" rows="5">{{ binding.field_mapping_json }}</textarea><small class="muted">Mapped fields: identifier, title, description, status, priority and type. The external source is the master for these fields.</small></div>
-        <div class="field"><label>Schedule interval minutes (0 = on demand only)</label><input type="number" name="schedule_interval_minutes" min="0" max="10080" value="{{ binding.schedule_interval_minutes }}"></div>
-        <div class="field"><label><input type="checkbox" name="active" value="1"{% if binding.active %} checked{% endif %}> Active</label></div>
-        {% if not binding.preview_required %}<div class="field"><label><input type="checkbox" name="unattended" value="1"{% if binding.unattended %} checked{% endif %}> Allow unattended synchronization</label><small class="muted">When off, every run remains preview-and-confirm.</small></div>{% endif %}
+        <section class="card form-section-card" aria-labelledby="binding-{{ binding.id }}-source-heading">
+          <h2 id="binding-{{ binding.id }}-source-heading">Source</h2>
+          <div class="form-section-grid">
+            <div class="field"><label for="binding-{{ binding.id }}-connection">Connection</label><select id="binding-{{ binding.id }}-connection" name="connection_id">{% for connection in connections %}<option value="{{ connection.id }}"{% if binding.connection_id == connection.id %} selected{% endif %}>{{ connection.name }} — {{ connection.type_label }}{% if not connection.active %} (inactive){% endif %}</option>{% endfor %}</select></div>
+            <div class="field"><label for="binding-{{ binding.id }}-query">Source query <span class="req" aria-hidden="true">*</span></label><input id="binding-{{ binding.id }}-query" type="text" name="query" required maxlength="1024" value="{{ binding.source_query }}"><small class="muted">Jira: project key or JQL. GitHub/GitLab: project followed optionally by labels. Redmine: project identifier. JSON objects may use project/filter/label keys.</small></div>
+          </div>
+        </section>
+        <section class="card form-section-card" aria-labelledby="binding-{{ binding.id }}-mapping-heading">
+          <h2 id="binding-{{ binding.id }}-mapping-heading">Mapping</h2>
+          <div class="form-section-grid">
+            <div class="field form-span-2"><label for="binding-{{ binding.id }}-map">Binding field mapping (JSON)</label><textarea id="binding-{{ binding.id }}-map" name="field_mapping_json" rows="5" class="mono">{{ binding.field_mapping_json }}</textarea><small class="muted">Mapped fields: identifier, title, description, status, priority and type. The external source is the master for these fields.</small></div>
+          </div>
+        </section>
+        <section class="card form-section-card" aria-labelledby="binding-{{ binding.id }}-schedule-heading">
+          <h2 id="binding-{{ binding.id }}-schedule-heading">Schedule and state</h2>
+          <div class="form-section-grid">
+            <div class="field"><label for="binding-{{ binding.id }}-interval">Schedule interval minutes (0 = on demand only)</label><input id="binding-{{ binding.id }}-interval" type="number" name="schedule_interval_minutes" min="0" max="10080" value="{{ binding.schedule_interval_minutes }}"></div>
+            <div class="field checkbox-field"><label class="check"><input type="checkbox" name="active" value="1"{% if binding.active %} checked{% endif %}> <span>Active</span></label></div>
+            {% if not binding.preview_required %}<div class="field checkbox-field form-span-2"><label class="check"><input type="checkbox" name="unattended" value="1"{% if binding.unattended %} checked{% endif %}> <span>Allow unattended synchronization</span></label><small class="muted">When off, every run remains preview-and-confirm.</small></div>{% endif %}
+          </div>
+        </section>
         <div class="form-actions"><button type="submit" class="button primary">Save binding</button></div>
       </form>
     </details>{% endif %}
@@ -43,12 +58,27 @@
 <section class="card">
   <h2>Create binding</h2>
   {% if project.is_readonly %}<p class="muted">The project is read-only; bindings cannot be changed.</p>{% elif connections %}
-  <form method="post" class="form-grid">
+  <form method="post" class="sectioned-form form-layout-wide">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="create">
-    <div class="field"><label for="ers-bind-connection">Connection</label><select id="ers-bind-connection" name="connection_id">{% for connection in connections %}<option value="{{ connection.id }}">{{ connection.name }} — {{ connection.type_label }}{% if not connection.active %} (inactive){% endif %}</option>{% endfor %}</select></div>
-    <div class="field"><label for="ers-bind-query">Source query *</label><input id="ers-bind-query" type="text" name="query" required maxlength="1024" placeholder="PROJECT or owner/repository"><small class="muted">Project, filter or label query understood by the selected source.</small></div>
-    <div class="field"><label for="ers-bind-map">Binding field mapping (JSON)</label><textarea id="ers-bind-map" name="field_mapping_json" rows="5">{}</textarea><small class="muted">Overrides the connection mapping for identifier, title, description, status, priority, type and status/priority/type value mappings.</small></div>
-    <div class="field"><label for="ers-bind-interval">Schedule interval minutes (0 = on demand only)</label><input id="ers-bind-interval" type="number" name="schedule_interval_minutes" min="0" max="10080" value="0"></div>
+    <section class="card form-section-card" aria-labelledby="ers-create-source-heading">
+      <h2 id="ers-create-source-heading">Source</h2>
+      <div class="form-section-grid">
+        <div class="field"><label for="ers-bind-connection">Connection</label><select id="ers-bind-connection" name="connection_id">{% for connection in connections %}<option value="{{ connection.id }}">{{ connection.name }} — {{ connection.type_label }}{% if not connection.active %} (inactive){% endif %}</option>{% endfor %}</select></div>
+        <div class="field"><label for="ers-bind-query">Source query <span class="req" aria-hidden="true">*</span></label><input id="ers-bind-query" type="text" name="query" required maxlength="1024" placeholder="PROJECT or owner/repository"><small class="muted">Project, filter or label query understood by the selected source.</small></div>
+      </div>
+    </section>
+    <section class="card form-section-card" aria-labelledby="ers-create-mapping-heading">
+      <h2 id="ers-create-mapping-heading">Mapping</h2>
+      <div class="form-section-grid">
+        <div class="field form-span-2"><label for="ers-bind-map">Binding field mapping (JSON)</label><textarea id="ers-bind-map" name="field_mapping_json" rows="5" class="mono">{}</textarea><small class="muted">Overrides the connection mapping for identifier, title, description, status, priority, type and status/priority/type value mappings.</small></div>
+      </div>
+    </section>
+    <section class="card form-section-card" aria-labelledby="ers-create-schedule-heading">
+      <h2 id="ers-create-schedule-heading">Schedule</h2>
+      <div class="form-section-grid">
+        <div class="field"><label for="ers-bind-interval">Schedule interval minutes (0 = on demand only)</label><input id="ers-bind-interval" type="number" name="schedule_interval_minutes" min="0" max="10080" value="0"></div>
+      </div>
+    </section>
     <input type="hidden" name="active" value="1">
     <div class="form-actions"><button type="submit" class="button primary">Bind source</button></div>
   </form>

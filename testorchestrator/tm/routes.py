@@ -173,7 +173,7 @@ _TM_NAV_ENDPOINT_AREAS = (
 def _tm_attachment_nav_area(object_type):
     if object_type in {"suite", "case", "step"}:
         return "specification"
-    if object_type == "requirement":
+    if object_type in {"requirement", "requirement_specification"}:
         return "requirements"
     if object_type in {"plan", "build"}:
         return "plans"

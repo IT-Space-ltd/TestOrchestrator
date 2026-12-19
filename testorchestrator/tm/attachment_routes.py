@@ -22,9 +22,9 @@ from .storage_svc import (PURPOSE_ATTACHMENT, TMStorageError,
                           record_storage_failure)
 from .exec_models import TMExecution, TMExecutionStep
 from .models import (TMBuild, TMBuildState, TMPlan, TMPlanEntry,
-                     TMRequirement, TMStep, TMSuite, TMTestCase,
-                     TMTestCaseVersion, plan_visible_to, role_in_plan,
-                     tm_set_setting)
+                     TMRequirement, TMRequirementSpecification, TMStep,
+                     TMSuite, TMTestCase, TMTestCaseVersion, plan_visible_to,
+                     role_in_plan, tm_set_setting)
 from .permissions import MATRIX, can, role_in_project
 from .routes import _get_project_or_404
 
@@ -35,6 +35,7 @@ OBJECT_CAPABILITIES = {
     "case": SPEC_EDIT_PERMISSION,
     "step": SPEC_EDIT_PERMISSION,
     "requirement": "requirements.manage",
+    "requirement_specification": "requirements.manage",
     "plan": "plans.edit",
     "build": "plans.edit",
     "execution": "execute",
@@ -45,6 +46,7 @@ OBJECT_LABELS = {
     "case": "test case",
     "step": "test case step",
     "requirement": "requirement",
+    "requirement_specification": "requirement specification",
     "plan": "test plan",
     "build": "build",
     "execution": "execution",
@@ -86,6 +88,13 @@ def _resolve_requirement_attachment(project, object_id):
     return None, "requirement"
 
 
+def _resolve_requirement_specification_attachment(project, object_id):
+    obj = db.session.get(TMRequirementSpecification, object_id)
+    if obj is not None and obj.project_id == project.id:
+        return obj, f"Requirement specification {obj.title}"
+    return None, "requirement specification"
+
+
 def _resolve_plan_attachment(project, object_id):
     obj = db.session.get(TMPlan, object_id)
     if obj is not None and obj.project_id == project.id:
@@ -125,6 +134,7 @@ ATTACHMENT_OBJECT_RESOLVERS = {
     "case": _resolve_case_attachment,
     "step": _resolve_step_attachment,
     "requirement": _resolve_requirement_attachment,
+    "requirement_specification": _resolve_requirement_specification_attachment,
     "plan": _resolve_plan_attachment,
     "build": _resolve_build_attachment,
     "execution": _resolve_execution_attachment,

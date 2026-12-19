@@ -293,6 +293,7 @@ def _specification_rows(project) -> list[dict]:
         "id": spec.id,
         "title": spec.title,
         "scope": spec.scope,
+        "acceptance_criteria": spec.acceptance_criteria,
         "type": _enum_value(spec.type),
         "status": _enum_value(spec.status),
         "order": int(spec.order or 0),
@@ -967,7 +968,8 @@ def compare_specification_snapshots(left: dict, right: dict) -> dict:
     _compare_collection(left.get("requirement_specifications", []),
                         right.get("requirement_specifications", []),
                         "Requirement specifications", "requirement specification",
-                        ("title", "scope", "type", "status", "order"), rows)
+                        ("title", "scope", "acceptance_criteria", "type",
+                         "status", "order"), rows)
     _compare_collection(left.get("requirement_groups", []),
                         right.get("requirement_groups", []),
                         "Requirement tree", "requirement group",

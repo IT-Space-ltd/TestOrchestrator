@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "tm/_attachments.html" as att %}
 {% import "tm/_watch_button.html" as watch_ui with context %}
 {% block title %}{{ spec.title }} · {{ project.name }}{% endblock %}
 {% block content %}
@@ -8,7 +9,10 @@
   {% if sources_manage %} · <a class="button secondary sm" href="{{ url_for('tm.requirement_source_bindings', project_id=project.id, spec_id=spec.id) }}">External sources</a>{% endif %}
   · <a class="button secondary sm" href="{{ url_for('tm.req_spec_document', project_id=project.id, spec_id=spec.id) }}">Printable document</a>{% if copy_available %} · <a class="button secondary sm" href="{{ url_for('tm.copy_req_wizard', project_id=project.id, specification_id=spec.id) }}">Copy to…</a>{% endif %} · {{ watch_ui.watch_button(project, 'requirement_specification', spec.id) }}</p>
 {% if origin_text %}<p class="muted">{{ origin_text }} (read-only; no live synchronisation)</p>{% endif %}
-{% if spec.scope %}<div class="rich-text">{{ spec.scope | rich_text }}</div>{% endif %}
+{% if spec.scope %}<section class="card"><h2>Scope</h2><div class="rich-text">{{ spec.scope | rich_text('requirement_specification', spec.id) }}</div></section>{% endif %}
+{% if spec.acceptance_criteria %}<section class="card"><h2>Acceptance criteria</h2><div class="rich-text">{{ spec.acceptance_criteria | rich_text('requirement_specification', spec.id) }}</div></section>{% endif %}
+{{ att.attachment_panel(project, 'requirement_specification', spec.id, spec_attachments,
+                        editable, 'Specification attachments', request.path) }}
 <section class="card">
   <h2>Specification statistics</h2>
   <h3>Counts by status</h3>

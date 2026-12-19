@@ -404,9 +404,23 @@ def compare_requirement_versions(project, requirement, left, right) -> dict:
     specs = [
         ("title", "Title", left.title, right.title),
         ("description", "Description", left.description, right.description),
+    ]
+    specification = requirement.specification
+    if specification is not None:
+        # Requirement specifications are containers in the real data model,
+        # not version rows. Their acceptance criteria therefore appear in
+        # requirement-version comparison as explicit current specification
+        # context rather than pretending either requirement version owns a
+        # historical copy of the field.
+        specs.append((
+            "specification_acceptance_criteria",
+            "Specification acceptance criteria (current)",
+            specification.acceptance_criteria,
+            specification.acceptance_criteria))
+    specs.extend([
         ("keywords", "Keywords", keyword_text, keyword_text),
         ("change_note", "Change note", left.change_note, right.change_note),
-    ]
+    ])
     specs.extend(_custom_field_diffs(project, "requirement", requirement.id))
     fields = _field_rows(specs)
     return {

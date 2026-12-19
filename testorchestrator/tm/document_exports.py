@@ -46,6 +46,7 @@ DOCUMENT_LANGUAGES = {
         "cases_without_suite": "Cases without suite",
         "ungrouped_requirements": "Ungrouped requirements",
         "scope": "Scope",
+        "acceptance_criteria": "Acceptance criteria",
         "coverage": "Coverage",
         "generated": "Generated",
         "project": "Project",
@@ -67,6 +68,7 @@ DOCUMENT_LANGUAGES = {
         "cases_without_suite": "Fälle ohne Suite",
         "ungrouped_requirements": "Nicht gruppierte Anforderungen",
         "scope": "Umfang",
+        "acceptance_criteria": "Akzeptanzkriterien",
         "coverage": "Abdeckung",
         "generated": "Erstellt",
         "project": "Projekt",
@@ -88,6 +90,7 @@ DOCUMENT_LANGUAGES = {
         "cases_without_suite": "Csomag nélküli tesztek",
         "ungrouped_requirements": "Csoportosítatlan követelmények",
         "scope": "Hatókör",
+        "acceptance_criteria": "Elfogadási kritériumok",
         "coverage": "Lefedettség",
         "generated": "Létrehozva",
         "project": "Projekt",
@@ -235,7 +238,8 @@ def _render_html_table(table, mailable=False) -> str:
 def _render_section_paragraphs(section, mailable=False) -> list[str]:
     out = []
     for paragraph in section.get("paragraphs", []):
-        rendered = str(render_markdown(paragraph))
+        rendered = str(render_markdown(
+            paragraph, section.get("object_type"), section.get("object_id")))
         if mailable:
             out.append(f'<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.45">{rendered}</div>')
         else:

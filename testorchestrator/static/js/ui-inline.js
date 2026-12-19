@@ -372,9 +372,10 @@
   // --- Test Management text-template insertion (TPL-03/04) ---
   // Controls are generated only for server-rendered textareas carrying a
   // project and target-field marker. Template content itself is resolved and
-  // sanitised by the server at insertion time; the client only performs the
-  // cursor-position edit and notifies the ordinary input listeners.
-  function templateInsertControl(area) {
+  // sanitised by the server at insertion time. The same compact inline group
+  // is attached either inside the Tiptap toolbar or directly after a plain
+  // textarea fallback; it never becomes a stacked column of controls.
+  function templateInsertControl(area, adapter) {
     var projectId = area.getAttribute("data-template-project");
     var targetField = area.getAttribute("data-template-target");
     if (!projectId || !targetField) { return null; }
@@ -455,7 +456,14 @@
       }
     });
 
+    function currentValue() {
+      return adapter ? adapter.getMarkdown() : area.value;
+    }
     function insertText(text) {
+      if (adapter) {
+        adapter.insertMarkdown(text);
+        return;
+      }
       var start = typeof area.selectionStart === "number" ?
         area.selectionStart : area.value.length;
       var end = typeof area.selectionEnd === "number" ?
@@ -471,7 +479,7 @@
         setStatus("Choose a template first.");
         return;
       }
-      if (mode === "replace" && area.value.trim() &&
+      if (mode === "replace" && currentValue().trim() &&
           !window.confirm("Replace the entire field content with the selected template?")) {
         return;
       }
@@ -489,12 +497,18 @@
         return response.json();
       }).then(function (payload) {
         if (mode === "replace") {
-          area.value = payload.content || "";
-          area.focus();
+          if (adapter) {
+            adapter.replaceMarkdown(payload.content || "");
+          } else {
+            area.value = payload.content || "";
+            area.focus();
+          }
         } else {
           insertText(payload.content || "");
         }
-        area.dispatchEvent(new Event("input", {bubbles: true}));
+        if (!adapter) {
+          area.dispatchEvent(new Event("input", {bubbles: true}));
+        }
         setStatus("Inserted " + (payload.name || "template") + ".");
       }).catch(function () {
         setStatus("Template could not be inserted.");
@@ -508,11 +522,192 @@
     return wrap;
   }
 
-  // --- Test Management Markdown live preview (delta D15) ---
-  // The preview HTML is produced by the server-side renderer, not by a
-  // second client-side Markdown implementation. This keeps sanitisation in
-  // exactly one place and lets the editor work without inline scripts.
-  document.querySelectorAll("textarea[data-markdown-editor]").forEach(function (area) {
+  // --- Test Management rich Markdown editing ---
+  // Tiptap is a client-side editing veneer only. The textarea remains the
+  // submitted field and stores portable Markdown; rendering and sanitisation
+  // stay server-side. If the vendored bundle or JavaScript is unavailable the
+  // server-rendered textarea remains fully functional.
+  function tmProjectIdFromPath() {
+    var match = window.location.pathname.match(/^\/tm\/projects\/([^/]+)/);
+    return match ? decodeURIComponent(match[1]) : "";
+  }
+
+  function richToolbarButton(toolbar, label, title, action) {
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "button secondary sm rich-editor-tool";
+    button.textContent = label;
+    button.title = title;
+    button.setAttribute("aria-label", title);
+    button.addEventListener("click", function (event) {
+      event.preventDefault();
+      action();
+    });
+    toolbar.appendChild(button);
+    return button;
+  }
+
+  function updateRichButtonStates(editor, stateButtons) {
+    Object.keys(stateButtons).forEach(function (name) {
+      var item = stateButtons[name];
+      var active = false;
+      try {
+        active = item.kind === "heading" ?
+          editor.isActive("heading", {level: item.level}) : editor.isActive(name);
+      } catch (e) { active = false; }
+      item.button.classList.toggle("is-active", active);
+      item.button.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+
+  function initializeTiptapEditor(area) {
+    if (!window.TmTiptap || area.disabled) { return null; }
+    var shell = document.createElement("div");
+    shell.className = "rich-editor-shell";
+    var toolbar = document.createElement("div");
+    toolbar.className = "rich-editor-toolbar";
+    toolbar.setAttribute("role", "toolbar");
+    toolbar.setAttribute("aria-label", "Rich text formatting");
+    var host = document.createElement("div");
+    host.className = "rich-editor-host";
+    shell.appendChild(toolbar);
+    shell.appendChild(host);
+    area.insertAdjacentElement("afterend", shell);
+
+    var projectId = tmProjectIdFromPath();
+    var attachmentBaseUrl = projectId ?
+      "/tm/projects/" + encodeURIComponent(projectId) + "/attachments/" : "";
+    var editor;
+    var stateButtons = {};
+    function syncTextarea(notify) {
+      try {
+        area.value = editor.getMarkdown();
+      } catch (e) {
+        area.value = editor.getMarkdown ? editor.getMarkdown() : area.value;
+      }
+      if (notify !== false) {
+        area.dispatchEvent(new Event("input", {bubbles: true}));
+      }
+    }
+    try {
+      editor = window.TmTiptap.createMarkdownEditor({
+        element: host,
+        content: area.value,
+        attachmentBaseUrl: attachmentBaseUrl,
+        onUpdate: function () { syncTextarea(true); },
+        onSelectionUpdate: function () {
+          updateRichButtonStates(editor, stateButtons);
+        }
+      });
+    } catch (e) {
+      shell.remove();
+      return null;
+    }
+
+    function chain() { return editor.chain().focus(); }
+    stateButtons.bold = {button: richToolbarButton(toolbar, "B", "Bold", function () {
+      chain().toggleBold().run();
+    })};
+    stateButtons.italic = {button: richToolbarButton(toolbar, "I", "Italic", function () {
+      chain().toggleItalic().run();
+    })};
+    stateButtons.strike = {button: richToolbarButton(toolbar, "S", "Strikethrough", function () {
+      chain().toggleStrike().run();
+    })};
+    stateButtons.code = {button: richToolbarButton(toolbar, "</>", "Inline code", function () {
+      chain().toggleCode().run();
+    })};
+    stateButtons.heading = {button: richToolbarButton(toolbar, "H2", "Heading level 2", function () {
+      chain().toggleHeading({level: 2}).run();
+    }), kind: "heading", level: 2};
+    stateButtons.bulletList = {button: richToolbarButton(toolbar, "• List", "Bulleted list", function () {
+      chain().toggleBulletList().run();
+    })};
+    stateButtons.orderedList = {button: richToolbarButton(toolbar, "1. List", "Numbered list", function () {
+      chain().toggleOrderedList().run();
+    })};
+    stateButtons.blockquote = {button: richToolbarButton(toolbar, "Quote", "Block quote", function () {
+      chain().toggleBlockquote().run();
+    })};
+    stateButtons.codeBlock = {button: richToolbarButton(toolbar, "Code block", "Code block", function () {
+      chain().toggleCodeBlock().run();
+    })};
+    richToolbarButton(toolbar, "Table", "Insert table", function () {
+      chain().insertTable({rows: 3, cols: 2, withHeaderRow: true}).run();
+    });
+    richToolbarButton(toolbar, "Link", "Insert or edit link", function () {
+      var previous = editor.getAttributes("link").href || "";
+      var url = window.prompt("Link URL (http, https, mailto, same-application path or anchor)", previous);
+      if (url === null) { return; }
+      url = url.trim();
+      if (!url) {
+        chain().unsetLink().run();
+        return;
+      }
+      chain().setLink({href: url}).run();
+    });
+    var imageButton = richToolbarButton(toolbar, "Image", "Insert attached image", function () {
+      var reference = window.prompt(
+        "Attachment image reference or attachment ID (visible in the attachment manager)",
+        "attachment:");
+      if (reference === null) { return; }
+      reference = reference.trim();
+      if (reference && !reference.toLowerCase().startsWith("attachment:")) {
+        reference = "attachment:" + reference;
+      }
+      if (reference === "attachment:") { return; }
+      var alt = window.prompt("Alternative text for the image", "image");
+      if (alt === null) { return; }
+      chain().setImage({src: reference, alt: alt || "image"}).run();
+    });
+    var managerUrl = area.getAttribute("data-attachment-manager-url") || "";
+    if (managerUrl) {
+      var manage = document.createElement("a");
+      manage.className = "button secondary sm rich-editor-attachments-link";
+      manage.href = managerUrl;
+      manage.target = "_blank";
+      manage.rel = "noopener noreferrer";
+      manage.textContent = "Attachments";
+      manage.title = "Upload or copy attachment image references";
+      toolbar.appendChild(manage);
+    } else {
+      imageButton.title = "Attached images can be inserted after the object is created";
+    }
+
+    var adapter = {
+      getMarkdown: function () {
+        syncTextarea(false);
+        return area.value;
+      },
+      insertMarkdown: function (text) {
+        editor.chain().focus().insertContent(text || "", {contentType: "markdown"}).run();
+        syncTextarea(true);
+      },
+      replaceMarkdown: function (text) {
+        editor.commands.setContent(text || "", {contentType: "markdown"});
+        syncTextarea(true);
+      }
+    };
+    var templateControl = templateInsertControl(area, adapter);
+    if (templateControl) {
+      area.dataset.templateControlAttached = "1";
+      toolbar.appendChild(templateControl);
+    }
+
+    if (area.form) {
+      area.form.addEventListener("submit", function () { syncTextarea(false); });
+    }
+    area.hidden = true;
+    area.setAttribute("aria-hidden", "true");
+    syncTextarea(false);
+    updateRichButtonStates(editor, stateButtons);
+    return {editor: editor, shell: shell, adapter: adapter};
+  }
+
+  // Server-rendered live preview remains the no-Tiptap fallback for the
+  // other Markdown textareas in the module. When Tiptap is active the visual
+  // editor itself is the preview and no duplicate network preview is shown.
+  function attachMarkdownPreview(area) {
     if (area.dataset.markdownPreviewAttached === "1") { return; }
     area.dataset.markdownPreviewAttached = "1";
 
@@ -526,7 +721,7 @@
     body.setAttribute("aria-live", "polite");
     wrap.appendChild(label);
     wrap.appendChild(body);
-    var templateControl = templateInsertControl(area);
+    var templateControl = templateInsertControl(area, null);
     if (templateControl) {
       area.dataset.templateControlAttached = "1";
       area.insertAdjacentElement("afterend", templateControl);
@@ -581,14 +776,20 @@
     }
     area.addEventListener("input", schedule);
     update();
+  }
+
+  document.querySelectorAll("textarea[data-markdown-editor]").forEach(function (area) {
+    if (!initializeTiptapEditor(area)) {
+      attachMarkdownPreview(area);
+    }
   });
 
-  // Template insertion is independent of Markdown preview: plain-text target
-  // fields (notably execution notes) receive the same control without gaining
-  // a preview or changing how existing content is rendered.
+  // Template insertion is independent of rich editing: plain-text target
+  // fields (notably execution notes) receive the same compact control without
+  // gaining a preview or changing how existing content is rendered.
   document.querySelectorAll("textarea[data-template-target]").forEach(function (area) {
     if (area.dataset.templateControlAttached === "1") { return; }
-    var control = templateInsertControl(area);
+    var control = templateInsertControl(area, null);
     if (!control) { return; }
     area.dataset.templateControlAttached = "1";
     area.insertAdjacentElement("afterend", control);

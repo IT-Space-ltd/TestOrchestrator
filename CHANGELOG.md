@@ -104,6 +104,16 @@
     saved filters.
   - REST API with self-service expiring tokens, stable external result
     intake, generated OpenAPI documentation and mandatory-dry-run copying.
+- **Rich requirement authoring:** requirement and requirement-specification
+  forms now use aligned sectioned layouts and a vendored offline rich Markdown
+  editor with formatting, lists, tables, links, compact template insertion and
+  permission-checked attached-image embedding. Markdown remains the portable
+  stored format and is sanitised during server-side rendering; the plain
+  textarea remains available without JavaScript. Requirement specifications
+  also gain optional acceptance criteria shown in detail, tree and printable
+  document views and carried through the REST API, copying, baselines, XML
+  exchange and requirement-copy filtering. External requirement-source forms
+  use the same aligned form layout.
 - **Link Bridge:** reversible links between Arktos Drumlin and Arktos
   Firn projects with typed object links, permission-aware panels,
   link health, automated result intake with precedence rules and evidence

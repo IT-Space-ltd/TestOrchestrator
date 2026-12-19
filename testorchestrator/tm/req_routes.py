@@ -288,6 +288,7 @@ def _spec_form_values(_spec):
     return {
         "title": (request.form.get("title") or "").strip(),
         "scope": request.form.get("scope") or "",
+        "acceptance_criteria": request.form.get("acceptance_criteria") or "",
         "type_raw": request.form.get("type") or "functional",
         "status_raw": request.form.get("status") or "draft",
     }
@@ -296,12 +297,13 @@ def _spec_form_values(_spec):
 def _apply_spec_form(spec, values):
     spec.title = values["title"][:255]
     spec.scope = values["scope"]
+    spec.acceptance_criteria = values["acceptance_criteria"]
     spec.type = TMRequirementSpecificationType(values["type_raw"])
     spec.status = TMRequirementSpecificationStatus(values["status_raw"])
 
 
 def _spec_form_context(project, spec=None):
-    return {"project": project, "spec": spec,
+    return {"project": project, "spec": spec, "include_tiptap": True,
             "types": list(TMRequirementSpecificationType),
             "statuses": list(TMRequirementSpecificationStatus)}
 
@@ -422,9 +424,13 @@ def req_spec_detail(project_id, spec_id):
     reqs = TMRequirement.query.filter_by(specification_id=spec.id).all()
     versions = {r.id: r.version_row() for r in reqs}
     stats = requirement_specification_stats(project, spec)
+    from .attachment_routes import attachment_rows
+    spec_attachments = attachment_rows(
+        current_user, project, "requirement_specification", spec.id)
     return render_template(
         "tm/req_spec_detail.html", project=project, spec=spec, tree=tree,
         ungrouped=ungrouped, versions=versions, stats=stats,
+        spec_attachments=spec_attachments,
         editable=_editable(project),
         sources_manage=can(current_user, project, "connections.bind"),
         copy_available=can_any_active_project(
@@ -521,6 +527,7 @@ def req_new(project_id):
     specs = _specs_for_form(project)
     groups = TMRequirementGroup.query.filter_by(project_id=project.id).all()
     return render_template("tm/req_form.html", project=project, req=None,
+                           include_tiptap=True,
                            version=None, groups=groups, specs=specs,
                            types=list(TMRequirementType),
                            statuses=list(TMRequirementStatus),
@@ -671,6 +678,7 @@ def req_edit(project_id, req_id):
     specs = _specs_for_form(project)
     groups = TMRequirementGroup.query.filter_by(project_id=project.id).all()
     return render_template("tm/req_form.html", project=project, req=req,
+                           include_tiptap=True,
                            version=version, groups=groups, specs=specs,
                            types=list(TMRequirementType),
                            statuses=list(TMRequirementStatus),

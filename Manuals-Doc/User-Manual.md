@@ -2462,6 +2462,17 @@ Requirement specifications contain groups and requirements. A group can
 contain further groups, while requirements carry status, importance,
 text, attachments, and typed relations to other requirements.
 
+Specification scope descriptions, requirement descriptions and optional
+specification-level acceptance criteria use portable Markdown. In a
+JavaScript-capable browser they are edited in an embedded rich editor with
+formatted text, lists, links, tables and attached images; without JavaScript
+the same fields remain plain Markdown text areas. Requirement descriptions
+also offer compact reusable-template insertion in the editor toolbar. Raw
+HTML is escaped during server-side rendering, and attached images resolve
+only in their owning object context. Acceptance criteria appear in
+specification detail, tree, printable and generated-document output and are
+carried by copying, baselines, XML exchange and the REST API.
+
 Coverage links connect requirements to test cases and store the
 requirement revision that was linked. Later edits therefore do not
 silently change what an old coverage statement meant. Coverage views

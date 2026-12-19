@@ -8,46 +8,86 @@
 {% if source_link %}
 <p class="flash flash-warning" role="alert">Identifier, title, description, status, priority and type are mastered by external source <strong>{{ source_link.binding.connection.name if source_link.binding and source_link.binding.connection else 'unknown' }}</strong> ({% if source_link.external_url %}<a href="{{ source_link.external_url }}" rel="noopener noreferrer" target="_blank" class="mono">{{ source_link.external_id }}</a>{% else %}<span class="mono">{{ source_link.external_id }}</span>{% endif %}) and cannot be edited locally. Owner, external reference, links, keywords and custom fields remain local.</p>
 {% endif %}
-<form method="post" class="form-grid form-wide">
+<form method="post" class="sectioned-form form-layout-wide">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <div class="field"><label for="title">Title</label>
-    <input type="text" id="title" name="title" required maxlength="255" value="{{ version.title if version else '' }}"{% if source_link %} disabled{% endif %}></div>
-  <div class="field"><label for="description">Description</label>
-    <textarea id="description" name="description" rows="4" data-markdown-editor data-markdown-object-type="{% if req %}requirement{% endif %}" data-markdown-object-id="{% if req %}{{ req.id }}{% endif %}" data-template-project="{{ project.id }}" data-template-target="requirement_description" data-template-identifier="{{ req.identifier if req else '' }}"{% if source_link %} disabled{% endif %}>{{ version.description if version else template_defaults.requirement_description }}</textarea>
-    <small class="muted">Markdown supported; the preview is rendered and sanitised on the server.</small></div>
-  {% if not req %}
-  <div class="field"><label for="specification_id">Requirement specification</label>
-    <select id="specification_id" name="specification_id">
-      {% for spec in specs %}<option value="{{ spec.id }}">{{ spec.title }}</option>{% endfor %}
-    </select></div>
-  <div class="field"><label for="group_id">Group</label>
-    <select id="group_id" name="group_id"><option value="">— ungrouped —</option>
-      {% for g in groups %}<option value="{{ g.id }}">{{ g.name }}{% if g.specification %} — {{ g.specification.title }}{% endif %}</option>{% endfor %}
-    </select></div>
-  {% endif %}
-  <div class="field"><label for="type">Type</label>
-    <select id="type" name="type"{% if source_link %} disabled{% endif %}>
-      {% for t in types %}<option value="{{ t.value }}"{% if req and req.type == t %} selected{% endif %}>{{ t.label }}</option>{% endfor %}
-    </select></div>
-  {% if req %}
-  <div class="field"><label for="status">Status</label>
-    <select id="status" name="status"{% if source_link %} disabled{% endif %}>
-      {% for s in statuses %}<option value="{{ s.value }}"{% if req.status == s %} selected{% endif %}>{{ s.label }}</option>{% endfor %}
-    </select></div>
-  {% endif %}
-  <div class="field"><label for="priority">Priority</label>
-    <select id="priority" name="priority"{% if source_link %} disabled{% endif %}>
-      {% for p in ['low', 'medium', 'high', 'critical'] %}<option value="{{ p }}"{% if req and req.priority == p %} selected{% endif %}>{{ p }}</option>{% endfor %}
-    </select></div>
-  <div class="field"><label for="owner">Owner</label>
-    <input type="text" id="owner" name="owner" maxlength="64" value="{{ req.owner if req else '' }}"></div>
-  <div class="field"><label for="external_ref">External reference (URL or free text)</label>
-    <input type="text" id="external_ref" name="external_ref" maxlength="512" value="{{ req.external_ref if req else '' }}"></div>
-  {% if req %}
-  <div class="field"><label for="change_note">Change note (mandatory once not Draft or covered)</label>
-    <input type="text" id="change_note" name="change_note" maxlength="512">
-    {% if content_locked %}<small class="muted">This version is locked by coverage. Changing its content creates the next version as a copy.</small>{% elif req.status.value != 'draft' %}<small class="muted">Required — editing creates a new immutable version.</small>{% endif %}</div>
-  {% endif %}
+
+  <section class="card form-section-card" aria-labelledby="requirement-identity-heading">
+    <h2 id="requirement-identity-heading">Identity and placement</h2>
+    <div class="form-section-grid">
+      <div class="field form-span-2">
+        <label for="title">Title <span class="req" aria-hidden="true">*</span></label>
+        <input type="text" id="title" name="title" required maxlength="255" value="{{ version.title if version else '' }}"{% if source_link %} disabled{% endif %}>
+      </div>
+      {% if not req %}
+      <div class="field">
+        <label for="specification_id">Requirement specification</label>
+        <select id="specification_id" name="specification_id">
+          {% for spec in specs %}<option value="{{ spec.id }}">{{ spec.title }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="group_id">Group</label>
+        <select id="group_id" name="group_id"><option value="">— ungrouped —</option>
+          {% for g in groups %}<option value="{{ g.id }}">{{ g.name }}{% if g.specification %} — {{ g.specification.title }}{% endif %}</option>{% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      <div class="field">
+        <label for="type">Type</label>
+        <select id="type" name="type"{% if source_link %} disabled{% endif %}>
+          {% for t in types %}<option value="{{ t.value }}"{% if req and req.type == t %} selected{% endif %}>{{ t.label }}</option>{% endfor %}
+        </select>
+      </div>
+      {% if req %}
+      <div class="field">
+        <label for="status">Status</label>
+        <select id="status" name="status"{% if source_link %} disabled{% endif %}>
+          {% for s in statuses %}<option value="{{ s.value }}"{% if req.status == s %} selected{% endif %}>{{ s.label }}</option>{% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      <div class="field">
+        <label for="priority">Priority</label>
+        <select id="priority" name="priority"{% if source_link %} disabled{% endif %}>
+          {% for p in ['low', 'medium', 'high', 'critical'] %}<option value="{{ p }}"{% if req and req.priority == p %} selected{% endif %}>{{ p }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="requirement-description-heading">
+    <h2 id="requirement-description-heading">Description</h2>
+    <p class="muted">Formatting, lists, links, tables and attached images are stored as portable Markdown and rendered again through the server-side sanitiser.</p>
+    <div class="form-section-grid">
+      <div class="field form-span-2 rich-editor-field">
+        <label for="description">Requirement description</label>
+        <textarea id="description" name="description" rows="12" data-markdown-editor data-markdown-object-type="{% if req %}requirement{% endif %}" data-markdown-object-id="{% if req %}{{ req.id }}{% endif %}"{% if req %} data-attachment-manager-url="{{ url_for('tm.attachment_manager', project_id=project.id, object_type='requirement', object_id=req.id) }}"{% endif %} data-template-project="{{ project.id }}" data-template-target="requirement_description" data-template-identifier="{{ req.identifier if req else '' }}"{% if source_link %} disabled{% endif %}>{{ version.description if version else template_defaults.requirement_description }}</textarea>
+        <small class="muted">Use the editor toolbar for formatted text, bullets, tables, links, images and template insertion. Without JavaScript this remains a plain Markdown text area.</small>
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="requirement-tracking-heading">
+    <h2 id="requirement-tracking-heading">Ownership and tracking</h2>
+    <div class="form-section-grid">
+      <div class="field">
+        <label for="owner">Owner</label>
+        <input type="text" id="owner" name="owner" maxlength="64" value="{{ req.owner if req else '' }}">
+      </div>
+      <div class="field">
+        <label for="external_ref">External reference (URL or free text)</label>
+        <input type="text" id="external_ref" name="external_ref" maxlength="512" value="{{ req.external_ref if req else '' }}">
+      </div>
+      {% if req %}
+      <div class="field form-span-2">
+        <label for="change_note">Change note{% if content_locked or req.status.value != 'draft' %} <span class="req" aria-hidden="true">*</span>{% endif %}</label>
+        <input type="text" id="change_note" name="change_note" maxlength="512">
+        {% if content_locked %}<small class="muted">This version is locked by coverage. Changing its content creates the next version as a copy.</small>{% elif req.status.value != 'draft' %}<small class="muted">Required — editing creates a new immutable version.</small>{% endif %}
+      </div>
+      {% endif %}
+    </div>
+  </section>
+
   <div class="form-actions">
     <button type="submit" class="button primary">{% if req %}Save{% else %}Create requirement{% endif %}</button>
     <a class="button secondary" href="{{ url_for('tm.req_tree', project_id=project.id) }}">Cancel</a>

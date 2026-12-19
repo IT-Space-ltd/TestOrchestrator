@@ -387,6 +387,7 @@ class RequirementCopyPlanner:
             "note": "default target specification created for project-root copy",
             "existing_target_id": "", "existing_target_identifier": "",
             "title": "Requirements", "scope": "Default requirement specification.",
+            "acceptance_criteria": "",
             "spec_type": TMRequirementSpecificationType.FUNCTIONAL,
             "status": TMRequirementSpecificationStatus.VALID,
             "order": 0, "dependencies": [], "wrapper": True,
@@ -432,9 +433,15 @@ class RequirementCopyPlanner:
             "existing_target_id": existing.id if existing else "",
             "existing_target_identifier": existing.id if existing else "",
             "title": title if outcome == "copied" else spec.title,
-            "scope": spec.scope, "spec_type": spec.type,
+            "scope": spec.scope,
+            "acceptance_criteria": spec.acceptance_criteria,
+            "spec_type": spec.type,
             "status": spec.status, "order": spec.order,
-            "dependencies": [], "wrapper": False,
+            "dependencies": (_attachment_dependencies(
+                "requirement_specification", spec.id,
+                self.options.copy_attachments)
+                if outcome == "copied" else []),
+            "wrapper": False,
         }
         if outcome == "reused":
             item["title"] = existing.title
@@ -926,7 +933,8 @@ def _execute_copied_specification_item(item, ctx, specification_map):
     source = item["source"]
     spec = TMRequirementSpecification(
         project_id=ctx["target_project"].id, title=item["title"][:255],
-        scope=item["scope"], type=item["spec_type"],
+        scope=item["scope"], acceptance_criteria=item["acceptance_criteria"],
+        type=item["spec_type"],
         status=(item["status"] if ctx["options"].status_mode == "keep"
                 or source is None
                 else TMRequirementSpecificationStatus.DRAFT),
@@ -934,6 +942,14 @@ def _execute_copied_specification_item(item, ctx, specification_map):
     db.session.add(spec)
     db.session.flush()
     ctx["created_spec_keys"][item["key"]] = spec.id
+    attachment_map = {}
+    _process_dependencies(
+        item["dependencies"], ctx["target_project"],
+        "requirement_specification", spec.id, ctx["user"], ctx["run"],
+        ctx["written_files"], ctx["keyword_map"], attachment_map)
+    spec.scope = _remap_attachment_refs(spec.scope, attachment_map)
+    spec.acceptance_criteria = _remap_attachment_refs(
+        spec.acceptance_criteria, attachment_map)
     if source is not None:
         specification_map[source.id] = spec
         if ctx["options"].keep_origin:
