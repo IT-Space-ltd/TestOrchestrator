@@ -15,9 +15,16 @@
   <span class="badge{% if capability.supported %} success{% endif %}">{{ capability.label }}{% if not capability.supported %} — degraded to link-only{% endif %}</span>
   {% endfor %}
   {% if not native_type %}<p class="muted">The selected adapter is not a native project-mapped tracker. It keeps its configured link-only or generic REST behaviour; the fields below are useful only after switching to a native adapter.</p>{% endif %}
-  {% else %}<p class="muted">No active connection is currently bound to this project.</p>{% endif %}
+  {% elif connections %}
+  <p class="muted">No active connection is currently bound to this project. Choose one of the available active connections below.</p>
+  {% elif total_connection_count %}
+  <p class="muted">Issue tracker connections exist, but none are active, so there is no adapter capability to show.</p>
+  {% else %}
+  <p class="muted">No issue tracker connections exist yet, so there is no adapter capability to show.</p>
+  {% endif %}
 </section>
 
+{% if connections %}
 <form method="post" class="sectioned-form">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
@@ -78,4 +85,23 @@
     <a class="button secondary" href="{{ url_for('tm.project_settings', project_id=project.id) }}">Back to project settings</a>
   </div>
 </form>
+{% else %}
+<section class="card" aria-labelledby="issue-connection-empty-heading">
+  <h2 id="issue-connection-empty-heading">Connection required</h2>
+  <div class="empty-state">
+    {% if total_connection_count %}
+    <p class="empty-title">No active issue tracker connections</p>
+    <p>Issue tracker connections exist, but every one is inactive. Activate a connection before binding this project.</p>
+    {% else %}
+    <p class="empty-title">No issue tracker connections yet</p>
+    <p>A reusable issue tracker connection must be created centrally before this project can map a tracker. The mapping form is hidden because there is nothing valid to select.</p>
+    {% endif %}
+    {% if can_define_connections %}
+    <p><a class="button primary" href="{{ url_for('tm.issue_tracker_settings') }}">Open issue tracker administration</a></p>
+    {% else %}
+    <p>Ask a system administrator to create or activate a connection in Arktos Drumlin administration.</p>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
 {% endblock %}

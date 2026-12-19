@@ -129,6 +129,14 @@
   synchronization uses the worker scheduler with caching, backoff and
   rate-limit handling, and outbound calls use credential-store references,
   TLS verification, timeouts and private-target refusal by default.
+- **Integration binding empty states:** project issue-tracker mapping,
+  external requirement-source binding and repository binding pages now
+  distinguish missing reusable connections from inactive or already-bound
+  connections. Instead of dead required selectors, they explain the next
+  step; administrators receive direct links to the relevant Drumlin
+  administration page, while other project managers are told to ask an
+  administrator. XML exchange continues to offer canonical imports without
+  requiring a foreign mapping profile.
 - **UI overhaul:** wide two-pane test-case and requirements trees
   (verified against 5,000-case projects), unified project navigation with
   compact single-row project tab bars (horizontal scrolling on narrow

@@ -342,6 +342,9 @@ def _render_mapping_page(project, connection=None, mapping=None, probe=None,
         "tm/issue_tracker_mapping.html", project=project,
         connection=connection, mapping=mapping_or_probe,
         connections=_active_issue_connections(),
+        total_connection_count=TMIssueTrackerConnection.query.count(),
+        can_define_connections=can(
+            current_user, None, "connections.define"),
         capabilities=adapter_capabilities(connection) if connection else [],
         native_type=bool(connection and
                          _native_tracker_type(connection.tracker_type)),

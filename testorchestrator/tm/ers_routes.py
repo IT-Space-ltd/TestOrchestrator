@@ -2,7 +2,7 @@
 
 from flask import abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
-from sqlalchemy import func, or_
+from sqlalchemy import func
 
 from ..execution import SecretRef
 from ..extensions import db
@@ -246,14 +246,19 @@ def requirement_source_bindings(project_id, spec_id):
         .order_by(TMRequirementSyncRun.created_at.desc()).limit(8).all()
         for row in bindings
     }
-    bound_connection_ids = [row.connection_id for row in bindings]
-    connections = TMRequirementSourceConnection.query.filter(or_(
-        TMRequirementSourceConnection.active.is_(True),
-        TMRequirementSourceConnection.id.in_(bound_connection_ids))).order_by(
+    bound_connection_ids = {row.connection_id for row in bindings}
+    all_connections = TMRequirementSourceConnection.query.order_by(
         TMRequirementSourceConnection.name).all()
+    connections = [row for row in all_connections
+                   if row.active or row.id in bound_connection_ids]
+    active_connections = [row for row in all_connections if row.active]
     return render_template(
         "tm/requirement_source_bindings.html", project=project, spec=spec,
         bindings=bindings, connections=connections,
+        active_connections=active_connections,
+        total_connection_count=len(all_connections),
+        can_define_connections=can(
+            current_user, None, "connections.define"),
         runs_by_binding=runs_by_binding)
 
 

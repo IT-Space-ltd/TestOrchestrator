@@ -190,10 +190,18 @@ def _repository_binding_context(project):
         project_id=project.id).order_by(
         TMRepositoryProjectBinding.created_at).all()
     bound_ids = {row.connection_id for row in bindings}
-    available = [row for row in TMRepositoryConnection.query.filter_by(active=True)
-                 .order_by(TMRepositoryConnection.name).all()
-                 if row.id not in bound_ids]
-    return {"project": project, "bindings": bindings, "available": available}
+    all_connections = TMRepositoryConnection.query.order_by(
+        TMRepositoryConnection.name).all()
+    available = [row for row in all_connections
+                 if row.active and row.id not in bound_ids]
+    return {
+        "project": project, "bindings": bindings, "available": available,
+        "total_connection_count": len(all_connections),
+        "active_connection_count": sum(
+            1 for row in all_connections if row.active),
+        "can_define_connections": can(
+            current_user, None, "connections.define"),
+    }
 
 
 @tm_bp.route("/projects/<project_id>/repository-connections", methods=["GET", "POST"])

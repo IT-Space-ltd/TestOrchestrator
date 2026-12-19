@@ -22,6 +22,24 @@
     <div class="field"><label for="connection_id">Repository connection</label><select id="connection_id" name="connection_id" required>{% for connection in available %}<option value="{{ connection.id }}">{{ connection.name }} — {{ connection.type_label }}</option>{% endfor %}</select></div>
     <div class="form-actions"><button type="submit" class="button primary">Bind to project</button></div>
   </form>
-  {% else %}<p class="muted">No additional active connections are available. Administrators configure connections under Arktos Drumlin administration.</p>{% endif %}
+  {% else %}
+  <div class="empty-state">
+    {% if not total_connection_count %}
+    <p class="empty-title">No repository connections yet</p>
+    <p>A reusable repository connection must be created centrally before this project can bind repository automation links. The binding form is hidden because there is nothing valid to select.</p>
+    {% elif not active_connection_count %}
+    <p class="empty-title">No active repository connections</p>
+    <p>Repository connections exist, but every one is inactive. Activate a connection before binding it to this project.</p>
+    {% else %}
+    <p class="empty-title">All active repository connections are already bound</p>
+    <p>Every active reusable repository connection is already available to this project. Create or activate another connection only when a different repository is needed.</p>
+    {% endif %}
+    {% if can_define_connections %}
+    <p><a class="button primary" href="{{ url_for('tm.repository_settings') }}">Open repository administration</a></p>
+    {% else %}
+    <p>Ask a system administrator to create or activate a repository connection in Arktos Drumlin administration.</p>
+    {% endif %}
+  </div>
+  {% endif %}
 </section>
 {% endblock %}

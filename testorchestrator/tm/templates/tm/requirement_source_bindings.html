@@ -57,13 +57,13 @@
 </section>
 <section class="card">
   <h2>Create binding</h2>
-  {% if project.is_readonly %}<p class="muted">The project is read-only; bindings cannot be changed.</p>{% elif connections %}
+  {% if project.is_readonly %}<p class="muted">The project is read-only; bindings cannot be changed.</p>{% elif active_connections %}
   <form method="post" class="sectioned-form form-layout-wide">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="create">
     <section class="card form-section-card" aria-labelledby="ers-create-source-heading">
       <h2 id="ers-create-source-heading">Source</h2>
       <div class="form-section-grid">
-        <div class="field"><label for="ers-bind-connection">Connection</label><select id="ers-bind-connection" name="connection_id">{% for connection in connections %}<option value="{{ connection.id }}">{{ connection.name }} — {{ connection.type_label }}{% if not connection.active %} (inactive){% endif %}</option>{% endfor %}</select></div>
+        <div class="field"><label for="ers-bind-connection">Connection</label><select id="ers-bind-connection" name="connection_id">{% for connection in active_connections %}<option value="{{ connection.id }}">{{ connection.name }} — {{ connection.type_label }}</option>{% endfor %}</select></div>
         <div class="field"><label for="ers-bind-query">Source query <span class="req" aria-hidden="true">*</span></label><input id="ers-bind-query" type="text" name="query" required maxlength="1024" placeholder="PROJECT or owner/repository"><small class="muted">Project, filter or label query understood by the selected source.</small></div>
       </div>
     </section>
@@ -82,6 +82,21 @@
     <input type="hidden" name="active" value="1">
     <div class="form-actions"><button type="submit" class="button primary">Bind source</button></div>
   </form>
-  {% else %}<p class="muted">No active requirement source connections exist. An administrator can create one under Settings → Requirement sources.</p>{% endif %}
+  {% else %}
+  <div class="empty-state">
+    {% if total_connection_count %}
+    <p class="empty-title">No active requirement source connections</p>
+    <p>Requirement source connections exist, but every one is inactive. Activate a connection before creating a new binding.</p>
+    {% else %}
+    <p class="empty-title">No requirement source connections yet</p>
+    <p>A reusable requirement source connection must be created centrally before this specification can synchronize external requirements. The binding form is hidden because there is nothing valid to select.</p>
+    {% endif %}
+    {% if can_define_connections %}
+    <p><a class="button primary" href="{{ url_for('tm.requirement_source_settings') }}">Open requirement source administration</a></p>
+    {% else %}
+    <p>Ask a system administrator to create or activate a requirement source connection in Arktos Drumlin administration.</p>
+    {% endif %}
+  </div>
+  {% endif %}
 </section>
 {% endblock %}

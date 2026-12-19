@@ -2737,6 +2737,17 @@ Credentials remain in the central credential store. Outbound integration
 calls use TLS verification and timeouts and refuse private, loopback and
 link-local targets unless an administrator explicitly allows the host.
 
+Project tracker mappings, repository bindings and requirement-source bindings
+all depend on reusable connections created centrally in Arktos Drumlin
+administration. If no connection exists yet, or every connection is inactive,
+the binding page says so instead of showing an empty required selector. Users
+with connection-administration rights receive a direct link to the relevant
+administration page; other project managers are told to ask a system
+administrator. The repository page also distinguishes the case where every
+active connection is already bound. XML exchange has no such prerequisite:
+canonical Arktos Drumlin XML import remains available without a reusable
+foreign-system connection or a project-local mapping profile.
+
 ### 19.16 Baselines and XML exchange
 
 A baseline is an immutable checksum-protected snapshot. A test-case
