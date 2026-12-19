@@ -74,7 +74,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T63 | UI: About tab in Settings after Licence — current version + Arktos Cryosphere product story | done | 3 | Done: admin-only Settings About destination implemented immediately after Licence in the General settings hub. The wide page uses the shared IT-Space brand hero, reads version/build dynamically from bundled release metadata rather than hardcoding them, and renders the owner-supplied Arktos Cryosphere suite story plus the Arktos Drumlin/Firn product story in clear sections without internal requirement identifiers. testorchestrator/system/routes.py adds the admin-gated endpoint, templates/system/settings.html adds the ordered card/icon, templates/system/about.html is new, and tests/test_tm_ui_settings_about.py adds 5 regressions for card ordering, dynamic version, exact rendered copy, both workspace entry contexts and non-admin denial. CHANGELOG, the D20 tracker and the Admin Manual are updated. No schema migration. External verification 2026-12-19 passed after repair of the centralized-branding template lint failure: py_compile of the 2 changed Python files; TM Jinja parse; fresh-SQLite alembic migration chain; memory-capped TM/module/workspace regression core 645 passed in 519.64s with 477 warnings only, consisting of pre-existing deprecation/test-collection notices; SonarLint scanned 456 files with 0 diagnostics, 0 file errors and 0 gate findings across the 2 changed Python files. Caveats: layout/copy evidence is server-rendered markup and static regression contracts rather than browser-runner or pixel verification; migration evidence used fresh SQLite rather than live PostgreSQL. No known functional gap in row scope. |
 | T64 | UI: sidebar navigation disappears in Settings — Home/Projects vanish until module re-clicked | done | 2 | Done: settings/administration navigation continuity implemented by treating /system and descendants as workspace-neutral shell pages that still render the access-aware continuity workspace primary navigation; workspace-owned /tm/settings pages continue using owning-workspace navigation. Drumlin/Firn settings hub, module settings and system administration regression tests now compare primary sidebar entries with each module home, and disabled/inaccessible remembered workspaces cannot be resurrected; legacy enabled-module expectations in tests/test_modules.py were updated. No schema migration. External verification 2026-12-19 passed with no finalize-phase code correction: py_compile of 4 changed Python files; TM Jinja parse; fresh-SQLite alembic migration chain; memory-capped TM/module/workspace regression core 648 passed in 517.08s with 479 warnings only, consisting of pre-existing deprecation/test-collection notices; SonarLint scanned 456 files with 0 diagnostics, 0 file errors and 0 findings in the 4-file changed-Python gate scope. Caveats: behavior/layout evidence is server-rendered markup/static regression coverage rather than browser-runner or pixel verification; migration-chain evidence used fresh SQLite rather than live PostgreSQL. No known functional gap in row scope. |
 | T65 | UI: project settings page — misaligned area tiles + narrow width, match Firn wide layout | done | 2 | Done: project settings landing page redesigned on the wide workspace layout with grouped Areas and integrations and Administration sections; destinations and lifecycle actions are deliberate responsive four/three/two/one-column uniform card grids with concise descriptions, no-wrap full-HD labels, token-based light/dark styling and unchanged permission/feature gates. Read-only projects no longer offer the dead edit action; permanent deletion confirmation is preserved. Added tests/test_tm_ui_project_settings.py and updated existing navigation assertions. No schema migration. External verification 2026-12-19 passed: py_compile of 2 changed Python files; TM Jinja parse; fresh-SQLite alembic migration chain; memory-capped TM/module/workspace regression core 652 passed in 552.81s with 479 warnings only, consisting of pre-existing deprecation/test-collection notices; SonarLint scanned 457 files with 0 diagnostics, 0 file errors and 0 gate findings across the 2 changed Python files. Caveats: both themes are covered structurally through shared design tokens and static CSS/markup contracts, not browser-runner or pixel verification; migration evidence used fresh SQLite rather than live PostgreSQL. No known functional gap in row scope. |
-| T66 | UI: specification tree drag-and-drop — cases between suites, suites re-parenting, create-suite button placement | pending | 0 |  |
+| T66 | UI: specification tree drag-and-drop — cases between suites, suites re-parenting, create-suite button placement | in_progress | 1 |  |
 | T67 | UI: search page too narrow + broken form grid — orphaned select, uneven widths, redesign to wide layout | pending | 0 |  |
 | T68 | UI: sidebar Home/Projects menu entries switch or move when entering a project — navigation must be stable | pending | 0 |  |
 | T69 | UI: selected project name missing under module name in sidebar header — T62 requirement not actually satisfied | pending | 0 |  |
@@ -85,6 +85,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T74 | FIX: search verification — keyword search blind to legacy rows, dead TMCaseKeyword table still writable, end-to-end audit | pending | 0 |  |
 | T75 | UI+feature: test case creation/edit form redesign — side-by-side steps with rich editor (links, images, formatting) | pending | 0 |  |
 | T76 | UI: migrate execution actual-result editing to the shared Tiptap rich editor — one editor system product-wide | pending | 0 |  |
+| T77 | UI: projects list page redesign — narrow bare table, not modern; wide layout with richer project presentation | pending | 0 |  |
 
 ## Task details
 
@@ -1564,3 +1565,34 @@ first). Scope:
 Regression-test: actual-result round-trip with formatted content,
 links, embedded images; pre-upgrade content rendering; attachment
 behavior unchanged; execution report/export rendering of rich results.
+
+
+### T77 — UI: projects list page redesign
+
+User-reported with screenshot: the Projects page is not wide enough and
+not modern enough. Current state: a narrow bare five-column table
+(Code, Name, Status, Visibility, Owner) stranded in mostly empty
+viewport, plain text status/visibility values, a lone "Show archived"
+link.
+
+Redesign requirements:
+1. Wide full-HD-proportional layout consistent with the post-sweep
+   design language.
+2. Modern project presentation: design-system status/visibility badges
+   instead of bare text; richer per-project information — useful-at-a-
+   glance facts such as member count, case/requirement counts, last
+   activity or lifecycle state (choose what is honestly cheap to
+   compute; never N+1-query the list into a performance problem —
+   aggregate in the query). Evaluate a card grid versus an enriched
+   table and pick deliberately; either way the result must feel
+   designed rather than accidental.
+3. Archived visibility control integrated properly (a filter control
+   or toggle in the page header area, not a lone dangling link).
+4. Empty state consistent with other redesigned pages; the New project
+   action stays prominent.
+5. Permission/visibility rules unchanged: users only ever see projects
+   they may see — verify private-project hiding still holds.
+
+Regression-test: list renders with multiple projects in mixed
+lifecycle states, archived toggle behavior, private-project invisibility
+for non-members, both themes.
