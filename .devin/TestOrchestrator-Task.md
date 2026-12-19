@@ -82,6 +82,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T71 | UI: test environment inventory page redesign — notes field breaks layout, modern section, notes viewing | pending | 0 |  |
 | T72 | UX: issue tracker mapping page broken empty state — no connections selectable, no guidance where to create them | pending | 0 |  |
 | T73 | UI: edit/new project form redesign — broken floating grid, clipped selects, scattered fields | pending | 0 |  |
+| T74 | FIX: search verification — keyword search blind to legacy rows, dead TMCaseKeyword table still writable, end-to-end audit | pending | 0 |  |
 
 ## Task details
 
@@ -1406,3 +1407,49 @@ the same disease.
 Regression-test: project edit round-trip preserves all fields, create
 flow works, validation errors render within the new layout, both
 themes.
+
+
+### T74 — FIX: search end-to-end verification + legacy keyword trap
+
+User-reported "the search menu looks like not working". Investigation
+evidence gathered live against the demo instance (already fixed there):
+
+- Quick search (q), content text, identifier, status, importance
+  criteria all return correct results — the basic search works.
+- KEYWORD SEARCH appeared broken in the demo: keyword=smoke returned
+  zero results even though cases visibly carried the smoke keyword.
+  Root cause: the demo seed (pre-T33 vintage) wrote keyword assignments
+  into the LEGACY case-level TMCaseKeyword table, while post-T33
+  keyword search correctly reads only per-version keywords
+  (TMCaseVersionKeyword via keywords_of_version). Once assignments
+  exist at version level, keyword search returns correct results —
+  the product search itself is NOT broken.
+
+The real product defect this exposes: the legacy TMCaseKeyword table
+still exists in the model, still accepts writes, and rows written to it
+are completely invisible to search, usage counts and UI — a silent
+data-loss trap. T33's migration converted pre-upgrade rows, but the
+table was never retired.
+
+Required work:
+1. Investigate every remaining reader/writer of TMCaseKeyword. If it
+   is truly dead post-T33, retire it properly: additive-safe migration
+   that first copies any straggler rows into per-version assignments
+   (mapping each case-level assignment onto the case's current version,
+   deduplicating), then drops the table; remove the model. If some
+   legitimate reader exists, document why the table must stay and make
+   the semantics explicit in search.
+2. End-to-end search audit: verify every criteria field on the search
+   page actually filters (q, identifier, version, text, status,
+   importance, type, owner, keyword + match mode, requirement,
+   relation type, origin, execution type) with positive AND negative
+   cases, and that saved filters round-trip. Any field that does not
+   actually filter is a bug — fix it.
+3. Regression tests for keyword search specifically covering
+   version-scoped semantics: keyword on version 1 only vs. all
+   versions, match-mode any/all behavior.
+
+The demo seed script drift that surfaced this is out of repo scope,
+but note in the commit body that seed/demo data written in pre-T33
+shape will appear invisible — migration of stragglers in (1) is the
+product-side answer.
