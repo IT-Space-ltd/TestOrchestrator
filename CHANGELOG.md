@@ -155,6 +155,10 @@
   wide branded system header, standard data-table semantics and the shared
   design-system buttons and state badges, including the confirmation-dialog
   controls.
+- **User access workspace naming:** the suite-wide workspace access and
+  defaults section on the user-access page is labeled Arktos Cryosphere,
+  while its individual access and role controls continue to distinguish
+  Arktos Drumlin from Arktos Firn.
 - **Static-analysis release gate:** Python source and regression tests are
   covered by a versioned SonarLint language-server batch scan in external
   task verification. New Major-or-higher diagnostics in changed Python files

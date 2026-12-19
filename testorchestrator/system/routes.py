@@ -14,6 +14,7 @@ from flask import (Response, abort, current_app, flash, redirect,
                    render_template, request, send_file, url_for)
 from flask_login import current_user
 
+from ..branding import PRODUCT_DISPLAY_NAME
 from ..extensions import db
 from ..install_identity import (
     LINUX_RESTART_HELPER_PREFIX, LINUX_SERVICE_FILES,
@@ -3372,5 +3373,5 @@ def save_user_tm_settings(user_id):
              user.default_workspace, user.notify_assignments)
     record_audit(current_user.username, "user.tm_settings",
                  f"{user.username}: {before} -> {after}")
-    flash(f"Arktos Drumlin settings for {user.username} saved.", "info")
+    flash(f"{PRODUCT_DISPLAY_NAME} settings for {user.username} saved.", "info")
     return redirect(url_for(SYSTEM_USER_ACCESS, user_id=user.id))

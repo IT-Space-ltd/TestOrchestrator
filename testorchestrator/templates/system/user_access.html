@@ -59,11 +59,12 @@
 </section>
 {% endif %}
 {% if module_states.tm %}
-<section class="card" aria-label="Arktos Drumlin settings">
-  <h2>Arktos Drumlin</h2>
-  <p class="muted">Workspace access and the default Arktos Drumlin
-    role. Administrators always have full access to both workspaces
-    through their role — the flags below never restrict them.</p>
+<section class="card" aria-label="{{ product_display_name }} settings">
+  <h2>{{ product_display_name }}</h2>
+  <p class="muted">Suite-wide workspace access and defaults, including
+    the default Arktos Drumlin role. Administrators always have full
+    access to both workspaces through their role — the flags below never
+    restrict them.</p>
   <form method="post" action="{{ url_for('system.save_user_tm_settings', user_id=u.id) }}">
     {{ apply_form.csrf_token }}
     <div class="field">
@@ -101,7 +102,7 @@
         {% endfor %}
       </select>
     </div>
-    <button type="submit" class="button">Save Arktos Drumlin settings</button>
+    <button type="submit" class="button">Save {{ product_display_name }} settings</button>
   </form>
 </section>
 {% endif %}
