@@ -159,6 +159,14 @@
   defaults section on the user-access page is labeled Arktos Cryosphere,
   while its individual access and role controls continue to distinguish
   Arktos Drumlin from Arktos Firn.
+- **Plain-English audit trail details:** newly recorded audit events now
+  store sentence-form details — administration page views, user and project
+  membership changes, and test-management object actions name the actor and
+  meaningful object instead of exposing raw routes or terse machine fragments.
+  The machine event key remains available for filtering, CSV export carries
+  the same plain-English detail. This is a record-time behavior change only:
+  no database migration or backfill is required, and historical audit rows
+  are intentionally not rewritten.
 - **Static-analysis release gate:** Python source and regression tests are
   covered by a versioned SonarLint language-server batch scan in external
   task verification. New Major-or-higher diagnostics in changed Python files

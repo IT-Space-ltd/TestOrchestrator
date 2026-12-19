@@ -14,6 +14,7 @@ from flask import (Response, abort, current_app, flash, redirect,
                    render_template, request, send_file, url_for)
 from flask_login import current_user
 
+from ..audit import record_page_view
 from ..branding import PRODUCT_DISPLAY_NAME
 from ..extensions import db
 from ..install_identity import (
@@ -162,7 +163,7 @@ def _apply_and_report():
 @system_bp.route("/network")
 @role_required(Role.ADMIN)
 def network():
-    record_audit(current_user.username, "page.network")
+    record_page_view(current_user.username, "network")
     ctx = _context()
     ctx["generate_form"].san_hosts.choices = _san_choices(ctx["settings"])
     ctx["generate_form"].san_hosts.data = [
@@ -978,7 +979,7 @@ def log_export_download(job_id):
 def users():
     from ..models import User
     from ..execution import Project
-    record_audit(current_user.username, "page.users")
+    record_page_view(current_user.username, "users")
     from ..usertz import tz_choice_groups
     return render_template(
         "system/users.html",
@@ -1177,7 +1178,7 @@ def save_user_timezone(user_id):
 @role_required(Role.ADMIN)
 def secrets():
     from ..secrets_store import list_secret_meta
-    record_audit(current_user.username, "page.secrets")
+    record_page_view(current_user.username, "secrets")
     return render_template("system/secrets.html",
                            secrets=list_secret_meta(), form=SecretForm())
 
@@ -1780,7 +1781,7 @@ def _launch_restart_helper(helper_path, scope: str) -> "bool | str":
 @system_bp.route("/infrastructure")
 @role_required(Role.ADMIN)
 def infrastructure():
-    record_audit(current_user.username, "page.infrastructure")
+    record_page_view(current_user.username, "infrastructure")
     runner_form = RunnerForm()
     runtime_form = RuntimeForm()
     return _render_infrastructure(runner_form, runtime_form)

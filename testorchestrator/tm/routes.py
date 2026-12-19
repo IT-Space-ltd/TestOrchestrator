@@ -29,6 +29,7 @@ from .permissions import can, can_view_project, membership_role_choices
 
 TM_PROJECT_DETAIL_ENDPOINT = "tm.project_detail"
 TM_PROJECT_SETTINGS_ENDPOINT = "tm.project_settings"
+PROJECT_CREATE_PERMISSION = "project.create"
 
 
 def _tm_forbidden(user) -> bool:
@@ -352,7 +353,7 @@ def home():
     return render_template(
         "tm/home.html", projects=projects,
         visible_project_count=len(visible_projects),
-        can_create=can(current_user, None, "project.create"),
+        can_create=can(current_user, None, PROJECT_CREATE_PERMISSION),
         show_api_tokens=api_enabled() and can_use_tm_api(current_user),
         home_widgets=widgets,
         tester_widget=(tester_widget_context(current_user)
@@ -406,7 +407,7 @@ def projects():
     return render_template("tm/projects.html", projects=rows,
                            show_archived=show_archived,
                            can_create=can(current_user, None,
-                                          "project.create"))
+                                          PROJECT_CREATE_PERMISSION))
 
 
 def _visible_plans_for_project(project):
@@ -589,7 +590,7 @@ def project_new():
     """PRJ-01: create a TM project directly in the Test Management
     workspace — no TO project, no automation questions. This is the
     default path."""
-    if not can(current_user, None, "project.create"):
+    if not can(current_user, None, PROJECT_CREATE_PERMISSION):
         abort(403)
     if request.method == "POST":
         errors, issue_connection_id = _validate_new_project_form(request.form)
@@ -812,14 +813,21 @@ def _member_action_add(project, form):
         flash("Already a member.", "error")
         return
     role = (form.get("project_role") or "").strip()
-    valid_roles = {r for r, _ in membership_role_choices()}
+    role_choices = dict(membership_role_choices())
+    valid_roles = set(role_choices)
+    assigned_role = role if role in valid_roles else ""
     db.session.add(TMProjectMember(
         project_id=project.id, user_id=user.id,
-        project_role=role if role in valid_roles else "",
+        project_role=assigned_role,
         added_by=current_user.username))
     db.session.commit()
-    record_audit(current_user.username, "tm.member.added",
-                 f"{project.code}: {username}")
+    if assigned_role:
+        audit_detail = (f"{user.username} added to project {project.code} "
+                        f"as {role_choices[assigned_role]}.")
+    else:
+        audit_detail = (f"{user.username} added to project {project.code} "
+                        "with their default role.")
+    record_audit(current_user.username, "tm.member.added", audit_detail)
     flash(f"{username} added to the project.", "info")
 
 
@@ -838,9 +846,9 @@ def _member_action_remove(project, form):
     uname = db.session.get(User, row.user_id)
     db.session.delete(row)
     db.session.commit()
+    member_name = uname.username if uname else str(row.user_id)
     record_audit(current_user.username, "tm.member.removed",
-                 f"{project.code}: "
-                 f"{uname.username if uname else row.user_id}")
+                 f"{member_name} removed from project {project.code}.")
     flash("Member removed.", "info")
 
 
@@ -853,10 +861,15 @@ def _member_action_role(project, form):
     row.project_role = role
     db.session.commit()
     uname = db.session.get(User, row.user_id)
-    record_audit(current_user.username, "tm.member.role",
-                 f"{project.code}: "
-                 f"{uname.username if uname else row.user_id} "
-                 f"-> {role or 'default'}")
+    member_name = uname.username if uname else str(row.user_id)
+    if role:
+        role_label = dict(membership_role_choices())[role]
+        audit_detail = (f"{member_name} project role in {project.code} "
+                        f"changed to {role_label}.")
+    else:
+        audit_detail = (f"{member_name} project role in {project.code} "
+                        "reset to their default role.")
+    record_audit(current_user.username, "tm.member.role", audit_detail)
 
 
 def _save_member_plan_rows(row, form):
@@ -884,11 +897,13 @@ def _member_action_plan_access(project, form):
     _save_member_plan_rows(row, form)
     db.session.commit()
     uname = db.session.get(User, row.user_id)
+    member_name = uname.username if uname else str(row.user_id)
+    access_label = ("selected test plans" if row.plan_access == "selected"
+                    else "all test plans")
     record_audit(
         current_user.username, "tm.member.plan_access",
-        f"{project.code}: "
-        f"{uname.username if uname else row.user_id} -> "
-        f"{row.plan_access}")
+        f"{member_name} plan access in {project.code} changed to "
+        f"{access_label}.")
     flash("Plan access saved.", "info")
     flash("Project role updated.", "info")
 

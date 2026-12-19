@@ -143,9 +143,11 @@ class AuditEvent(db.Model):
 def record_audit(username: str, event: str, detail: str = "") -> None:
     # Secrets are redacted before persistence — local rows, CSV exports
     # and the optional structured output all share the same redaction.
+    from .audit import plain_audit_detail
     from .logs import redact
-    row = AuditEvent(username=username, event=event,
-                     detail=redact(detail)[:256])
+    row = AuditEvent(
+        username=username, event=event,
+        detail=redact(plain_audit_detail(username, event, detail))[:256])
     db.session.add(row)
     db.session.commit()
     # Optional structured output — fail-open, never weakens the DB row.

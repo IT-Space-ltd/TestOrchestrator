@@ -9,6 +9,7 @@ from flask import (Response, current_app, flash, redirect,
 from flask_login import current_user, login_required
 
 from .. import settings as settings_mod
+from ..audit import record_page_view
 from ..branding import PRODUCT_DISPLAY_NAME
 from ..config import BASE_DIR
 from ..extensions import db
@@ -231,7 +232,7 @@ def changelog():
     """Admin-only: System -> Changelog (v1.7: may be linked from About for
     Admin, must not be exposed to other roles)."""
 
-    record_audit(current_user.username, "page.changelog", request.path)
+    record_page_view(current_user.username, "changelog")
     changelog_path = Path(BASE_DIR) / "CHANGELOG.md"
     try:
         changelog_text = changelog_path.read_text(encoding="utf-8")
@@ -367,7 +368,7 @@ def audit():
     Free-text search never touches stored secrets (none are stored in
     audit rows by design)."""
 
-    record_audit(current_user.username, "page.audit", request.path)
+    record_page_view(current_user.username, "audit")
     filters = _audit_filters()
     # Same query object contract as the export — the page count and the
     # export count can never disagree.
