@@ -1588,6 +1588,16 @@ Redesign requirements:
    designed rather than accidental.
 3. Archived visibility control integrated properly (a filter control
    or toggle in the page header area, not a lone dangling link).
+3.5. USER REQUIREMENT — quick search on the projects list: a search
+   field that filters projects by name or by code/identifier (the user
+   explicitly wants this for many-project environments). Filtering must
+   be fast and correct: implement server-side or client-side filtering
+   deliberately (client-side filtering is acceptable only if project
+   counts per user are realistically small; if pagination exists or is
+   added, filtering must be server-side — investigate and decide).
+   The search combines correctly with the archived-visibility control:
+   searching never leaks projects the user may not see, and archived
+   items only appear in results when the archived filter includes them.
 4. Empty state consistent with other redesigned pages; the New project
    action stays prominent.
 5. Permission/visibility rules unchanged: users only ever see projects
