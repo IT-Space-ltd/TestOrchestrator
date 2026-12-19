@@ -76,6 +76,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T65 | UI: project settings page — misaligned area tiles + narrow width, match Firn wide layout | in_progress | 1 |  |
 | T66 | UI: specification tree drag-and-drop — cases between suites, suites re-parenting, create-suite button placement | pending | 0 |  |
 | T67 | UI: search page too narrow + broken form grid — orphaned select, uneven widths, redesign to wide layout | pending | 0 |  |
+| T68 | UI: sidebar Home/Projects menu entries switch or move when entering a project — navigation must be stable | pending | 0 |  |
 
 ## Task details
 
@@ -1177,3 +1178,33 @@ introduced in T51 rather than ad-hoc layout. Verify search still
 submits every filter correctly (no functional regression — the filter
 combination logic is covered by existing tests, extend if needed) and
 regression-test rendering in both themes.
+
+
+### T68 — UI: sidebar navigation instability entering a project
+
+User-reported: the Home and Projects menu entries in the sidebar
+switch/change when navigating into a project. Navigation must be
+stable: primary module entries never move, disappear, rename, or
+reorder depending on context — users build spatial memory and jumping
+navigation is disorienting.
+
+Investigate exactly what changes: likely the sidebar renders a
+different entry set or ordering on project-scoped pages versus
+module-level pages (project-scoped entries may be inserted in a way
+that displaces or replaces Home/Projects, or the active-state handling
+reorders entries). Cross-reference T62 (selected project display under
+the module section) and T64 (navigation must persist in Settings) —
+this is the third defect in the same navigation-stability family;
+consider whether they share a root cause in how the sidebar builds its
+entry list per context.
+
+Required behavior: the primary module navigation entries (Home,
+Projects, and the other module-level entries) render identically in
+content, order and position on every page of the workspace — module
+home, project-scoped pages, settings pages. Project-scoped additions
+(e.g. the current-project section from T62) appear in their own
+clearly separated area without displacing primary entries. Active
+state is communicated by highlighting only, never by reordering.
+Regression-test the sidebar entry list (names and order) on: module
+home, project overview, each project tab, settings hub, module
+settings — asserting identical primary entries everywhere.
