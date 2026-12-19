@@ -1402,6 +1402,15 @@ def settings_home():
     return render_template("system/settings.html")
 
 
+@system_bp.route("/about")
+@role_required(Role.ADMIN)
+def settings_about():
+    """Settings About page: release identity and suite/product naming story."""
+    return render_template(
+        "system/about.html",
+        release=current_app.config["RELEASE_METADATA"])
+
+
 # ---------- system health & application-managed services ----------
 
 _DEFAULT_UNITS = LINUX_SERVICE_FILES

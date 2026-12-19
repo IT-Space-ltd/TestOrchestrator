@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}About · Settings · {{ product_display_name }}{% endblock %}
+{% block content_class %}wide{% endblock %}
+{% block content %}
+<div class="brand-hero">
+  <h1>System &rarr; About</h1>
+</div>
+
+<section class="card settings-about-version" aria-labelledby="settings-about-version-heading">
+  <h2 id="settings-about-version-heading">Current version</h2>
+  <dl class="about-facts">
+    <dt>Version</dt>
+    <dd>{{ release.version }}</dd>
+    <dt>Build</dt>
+    <dd><code>{{ release.build }}</code></dd>
+  </dl>
+</section>
+
+<section class="card settings-about-story" aria-labelledby="settings-about-suite-story">
+  <h2 id="settings-about-suite-story">About {{ product_display_name }}</h2>
+  <p>{{ product_display_name }} is the name of our complete test suite. It combines two words, and each one tells part of the story.</p>
+  <p>Arktos is the ancient Greek word for "bear". It also came to mean "north", because the constellation of the Great Bear (Ursa Major) points toward the North Star. That is why our logo shows a polar bear, a globe and the North Star's light.</p>
+  <p>Cryosphere (pronounced KRY-oh-sfeer) is the Earth science term for all the frozen parts of our planet: glaciers, ice sheets, sea ice, snow and permafrost. It comes from the Greek kryos, meaning "icy cold", and sphaira, meaning "sphere".</p>
+  <p>Put together, the name means roughly "the bear's frozen world". {{ product_display_name }} is the one place where both of our products live. You can switch between them in Settings, and each one works on its own or together with the other.</p>
+</section>
+
+<section class="card settings-about-products" aria-labelledby="settings-about-products-heading">
+  <h2 id="settings-about-products-heading">The two products</h2>
+  <p>The product names come from the same frozen landscape, and each one describes what the product does.</p>
+  <p>{{ tm_display_name }} (DRUM-lin) is our test management product. A drumlin is a smooth hill that a moving glacier leaves behind. In the same way, {{ tm_display_name }} holds the lasting record of your testing: specifications, plans and results.</p>
+  <p>{{ to_display_name }} (pronounced like "fern") is our test orchestration product, also known as TestOrchestrator. Firn is the granular snow that gradually packs down into glacier ice. In the same way, {{ to_display_name }} takes your work in motion, such as test runs and executions, and turns it into solid, reliable results.</p>
+  <p>Both drumlins and firn are part of the cryosphere, so the product names fit naturally inside the suite name. Firn becomes ice, the ice moves, and the drumlin is what it leaves behind.</p>
+</section>
+
+<footer class="credit-footer">
+  <img src="{{ url_for('static', filename='branding/iT-space-logo.png') }}"
+       alt="IT-Space Ltd." class="credit-logo">
+  <div class="credit-text">
+    <span class="credit-label">Created by</span>
+    <strong>IT-Space Ltd</strong>
+  </div>
+  <div class="credit-links">
+    <a href="mailto:info@it-space.info">info@it-space.info</a>
+    <a href="https://it-space.info" target="_blank"
+       rel="noopener noreferrer">it-space.info</a>
+  </div>
+</footer>
+{% endblock %}

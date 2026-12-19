@@ -13,6 +13,8 @@
   <rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9"/><path d="M10 13h4"/>
   {% elif kind == "licence" %}
   <path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M9 8h6M9 12h6M9 16h3"/>
+  {% elif kind == "info" %}
+  <circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/>
   {% elif kind == "users" %}
   <circle cx="9" cy="8" r="3.5"/><path d="M3.5 20c.5-3.5 2.8-5.5 5.5-5.5s5 2 5.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.6c2.4.3 3.6 2 4 4.4"/>
   {% elif kind == "lock" %}
@@ -97,6 +99,9 @@
     {{ settings_card("system.licence_admin", "Licence",
         "Licence status, activation and customer validity information.",
         "licence") }}
+    {{ settings_card("system.settings_about", "About",
+        "Current version and the story behind the suite and product names.",
+        "info") }}
     {{ settings_card("system.users", "Users & access",
         "Accounts, roles, activation, project access and module defaults.",
         "users") }}

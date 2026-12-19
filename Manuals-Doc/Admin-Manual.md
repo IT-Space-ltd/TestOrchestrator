@@ -2817,6 +2817,16 @@ verification. **Run verification** re-checks the step's requirements
 and reports exactly what is missing — a green verification per step
 is required before the system serves traffic.
 
+### 25.8 Settings About
+
+The **About** card in the **General** section of **Administration →
+Settings** opens an administrator-only information page directly after
+**Licence** in the hub ordering. It renders the running version and build
+from the bundled release metadata and presents the suite/product naming
+background in the sections **About Arktos Cryosphere** and **The two
+products**. The page is informational only and does not alter licensing or
+module availability.
+
 ---
 
 ## 26. Quick-start — first installation in thirty minutes

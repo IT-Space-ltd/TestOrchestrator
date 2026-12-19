@@ -163,6 +163,11 @@
   are grouped separately. Module sections disappear while the corresponding
   module is switched off, and the Drumlin home dashboard no longer duplicates
   the administration link list.
+- **Settings About page:** System settings include an About destination
+  directly after Licence. The wide branded page reads the running version
+  and build from the bundled release metadata and explains the Arktos
+  Cryosphere, Drumlin and Firn naming story in clear suite and product
+  sections.
 - **Drumlin administration form redesign:** the fifteen Arktos Drumlin
   administration destinations now use the same wide settings layout as the
   system settings hub. Attachment, storage, workflow, project-option, copy,
