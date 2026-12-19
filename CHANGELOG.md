@@ -94,7 +94,7 @@
     checksum-verified migration, outage-safe deletion and health-panel
     visibility.
   - Document generation: specification documents and branded report
-    exports in the REP-20 output formats (browser, Office, PDF, mailable),
+    exports in the full output formats (browser, Office, PDF, mailable),
     with worker-backed generation of large artifacts.
   - Import/export: CSV round-trip with preview-confirm and atomic apply,
     doubling as the downloadable spreadsheet template.
@@ -107,8 +107,8 @@
 - **Link Bridge:** reversible links between Arktos Drumlin and Arktos
   Firn projects with typed object links, permission-aware panels,
   link health, automated result intake with precedence rules and evidence
-  provenance, and automation coverage (REP-12) plus release readiness
-  (REP-13) reporting.
+  provenance, and automation coverage plus release readiness
+  reporting.
 - **Issue tracker integration:** administrator-managed reusable tracker
   connections for link-only/generic REST trackers and native Jira Cloud/Data
   Center, GitHub Issues, GitLab Issues, Redmine, MantisBT, Bugzilla and
@@ -168,6 +168,11 @@
   and build from the bundled release metadata and explains the Arktos
   Cryosphere, Drumlin and Firn naming story in clear suite and product
   sections.
+- **Project settings layout:** Drumlin project settings now use the wide
+  workspace layout with grouped Areas and integrations and Administration
+  sections. Destination and lifecycle actions render as uniform responsive
+  card grids with concise descriptions and permission/lifecycle-aware
+  visibility instead of wrapping button rows.
 - **Drumlin administration form redesign:** the fifteen Arktos Drumlin
   administration destinations now use the same wide settings layout as the
   system settings hub. Attachment, storage, workflow, project-option, copy,
@@ -219,7 +224,7 @@
   execution timestamp without jumping ahead of later-ingested records, and
   administrator-only result deletion is audited and immediately recalculates
   all figures.
-- **Delta-2 build semantics:** reports include inactive builds unless the
+- **Build semantics:** reports include inactive builds unless the
   new filter-out control is selected, execution pickers hide inactive
   builds, and automated-intake target pickers offer only active open builds.
   “Latest build” consistently means the most recently created active build
@@ -227,14 +232,14 @@
   reports. Plan build tables explain Open/Closed separately from
   Active/Inactive, and browser or REST flag changes are audited with
   before/after values.
-- **Delta-2 review workflow completion:** test-case workflow transitions
+- **Review workflow completion:** test-case workflow transitions
   now follow the exact WFL state/actor table in browser, bulk and REST API
   paths. Projects can require review before planning and can prevent authors
   from approving their own version; approved-version edits then copy to a
   new Draft even without results. Transitions carry optional version-attached
   comments and audit entries, Obsolete cases revive as new Draft versions,
   and plan addition/API result intake enforce the same state eligibility.
-- **Delta-2 version comparison:** case and requirement history pages provide
+- **Version comparison:** case and requirement history pages provide
   read-only comparisons for any two versions with word-level inline
   highlights. Case comparisons cover the versioned fields, keywords,
   visible custom-field values and change notes, and match steps as added,
@@ -242,7 +247,7 @@
   fields. The two-column view switches to a unified view in one click, plan
   entries link pinned versions to the newest version, and the same comparison
   is exposed through the REST API and OpenAPI document.
-- **Delta-2 plan version adoption:** plans, plan lists and execution screens
+- **Plan version adoption:** plans, plan lists and execution screens
   now flag entries whose pinned case version has a newer eligible successor,
   including a per-plan count and a plan-health list for obsolete pins. Users
   with the new adoption permission can update one entry, a selection, a suite
@@ -256,7 +261,7 @@
   adoption of newly approved versions, off by default; the same indicators,
   preview/confirm adoption operation and plan option are exposed through the
   REST API and OpenAPI document.
-- **Delta-2 keywords per version:** test-case keywords now belong to the
+- **Keywords per version:** test-case keywords now belong to the
   exact case version. New versions inherit their source version's keywords,
   upgrades copy every existing case-level assignment onto every existing
   version so keyword reports do not change, and specification/search,
@@ -265,7 +270,7 @@
   version appropriate to the surface. Keyword retagging remains allowed on
   content-locked versions and is audited; the REST API also exposes exact
   version keyword replacement.
-- **Delta-2 test case relations:** cases can be linked in either direction
+- **Test case relations:** cases can be linked in either direction
   as related-to, depends-on/required-by, blocks/blocked-by or
   duplicate-of/has-duplicate, with same-project, duplicate and dependency
   cycle validation. Case pages show both directions with obsolete markers,
@@ -274,7 +279,7 @@
   override comment. Plan addition offers dependencies for individual
   selection; copying, CSV import/export, search and the REST API carry or
   filter the relation graph, and deleting a case removes its relations.
-- **Delta-2 in-app watching:** users with view rights can watch test cases,
+- **In-app watching:** users with view rights can watch test cases,
   requirements and requirement specifications from their detail pages.
   New versions, workflow/status changes, traceability link and coverage
   changes, review comments, case relations and removals produce a personal
@@ -285,7 +290,7 @@
   have configurable 90-day default retention cleaned by the worker, each
   user is capped at 1,000 watches, and the watch/feed/preference/retention
   surface is available through the REST API and OpenAPI document.
-- **Delta-2 text templates:** reusable rich-text templates cover the nine
+- **Text templates:** reusable rich-text templates cover the nine
   case, step, requirement, plan, build and execution-note target fields in
   global, project and personal scopes. One default per field and scope owner
   is enforced, personal defaults override project defaults and project
@@ -297,22 +302,22 @@
   templates can be copied with copy preview/report reuse semantics, and the
   scoped template surface is available through the REST API and OpenAPI
   document.
-- **Delta-2 code repository links:** administrators define reusable GitHub,
+- **Code repository links:** administrators define reusable GitHub,
   GitLab, Bitbucket and generic Git-web repository connections that can
   reuse existing Arktos Firn repository bindings and their credential-store
   references without ever exposing secret material; test managers bind
   connections to projects. Test-case versions carry script links
   (connection, path, branch/tag/commit) that are rendered as repository
   file URLs on the case page, support an on-demand existence check using
-  the ITG-06 credential/TLS/private-target rules, and automated cases can
+  the shared credential, TLS and private-target rules, and automated cases can
   reference Firn-discovered items through the link layer. Script links are
   copied to new versions — including locked-version copy-on-edit with
   change notes — carried through CSV import/export, project copying with
   automation-link reconnection, and the REST API and OpenAPI document.
-- **Delta-2 external requirement sources:** administrators define reusable
+- **External requirement sources:** administrators define reusable
   Jira, GitHub Issues, GitLab Issues, Redmine and generic HTTP/JSON
-  requirement-source connections using credential-store references and the
-  ITG-06 TLS/private-target rules; test managers bind them to requirement
+  requirement-source connections using credential-store references and
+  the shared TLS and private-target rules; test managers bind them to requirement
   specifications with queries and field mappings. One-way synchronization
   starts with a mandatory preview/confirm step before unattended operation,
   logs per-item create/change/obsolete/unchanged/error outcomes, applies
@@ -324,7 +329,7 @@
   Obsolete and are never deleted. Imported requirements are
   source-mastered: local content edits and deletion are blocked, external
   source links are visible in the UI and API, and operations are audited.
-- **Delta-2 immutable baselines:** specification and test-plan snapshots
+- **Immutable baselines:** specification and test-plan snapshots
   capture the complete frozen state (case/requirement versions with steps
   and links, plan entries with pinned versions, platforms, builds, results,
   assignments and coverage) as compressed canonical JSON with SHA-256
@@ -339,7 +344,7 @@
   backends (database or object destinations, migration included), while
   baseline management and structured comparisons are available through
   the REST API with OpenAPI documentation.
-- **Delta-2 XML exchange:** projects can be exported as schema-versioned
+- **XML exchange:** projects can be exported as schema-versioned
   XML for specification, requirements, plans, results or complete project
   content, including versions, per-version keywords, relations, script
   links, assignments and results. Attachments can be embedded as base64,
@@ -354,7 +359,7 @@
   import sessions, the published XSD and mapping profiles with OpenAPI
   documentation.
 
-- **Delta-2 extensions:** server-installed Python extension packages can
+- **Extensions:** server-installed Python extension packages can
   contribute report kinds, issue tracker and requirement-source adapters,
   import/export formats, read-only case/requirement/plan/execution panels
   and after-save/after-result observers through the documented service
@@ -375,15 +380,15 @@
   be managed per user in administration.
 - The User and Administrator Manuals are now 2.9.0 manuals covering the
   Arktos Drumlin workspace, rollout order, permission boundaries, copy
-  jobs, storage migration, REST API tokens, Delta-2 integrations,
+  jobs, storage migration, REST API tokens, tracker and requirement-source integrations,
   baselines, XML exchange, watching, templates and extensions.
 - Delta acceptance evidence for release review (role/theme screenshot set,
   large-tree timing measurement, acceptance matrices) is versioned under
-  `evidence/acceptance-2.9.0/` and `docs/tm/`; the Delta-2 matrix traces
+  `evidence/acceptance-2.9.0/` and `docs/tm/`; the acceptance matrix traces
   every acceptance, cross-cutting and interface rule to its release
   evidence.
 - Arktos Drumlin assignment preferences no longer offer an e-mail choice:
-  Delta-2 keeps these notifications in-app only, and legacy stored
+  these notifications are in-app only, and legacy stored
   in-app-plus-e-mail preferences are presented as in-app until saved.
 - Newly projected automated evidence uses the current **Arktos Firn**
   product name as its system actor/uploader rather than the pre-rename

@@ -58,7 +58,9 @@
   mandatory, but entries must be concise release-note style: a few lines
   per feature area, like the 2.8.x sections. Test counts, verification
   logs, migration revision names and implementation caveats belong in the
-  commit body, never in the changelog. Update
+  commit body, never in the changelog. Never use internal milestone/spec
+  names (Delta-1, Delta-2, or requirement IDs like REP-20/ITG-06) in
+  changelog entries — write plain feature names users understand. Update
   docs/tm/DELTA1-IMPLEMENTATION-TRACKER.md statuses.
 - Start the loop with `.devin/taskloop.sh --all` (sequential; stops when
   no runnable row remains).
