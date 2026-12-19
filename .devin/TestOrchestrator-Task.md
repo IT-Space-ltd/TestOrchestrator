@@ -77,6 +77,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T66 | UI: specification tree drag-and-drop — cases between suites, suites re-parenting, create-suite button placement | pending | 0 |  |
 | T67 | UI: search page too narrow + broken form grid — orphaned select, uneven widths, redesign to wide layout | pending | 0 |  |
 | T68 | UI: sidebar Home/Projects menu entries switch or move when entering a project — navigation must be stable | pending | 0 |  |
+| T69 | UI: selected project name missing under module name in sidebar header — T62 requirement not actually satisfied | pending | 0 |  |
 
 ## Task details
 
@@ -1208,3 +1209,30 @@ state is communicated by highlighting only, never by reordering.
 Regression-test the sidebar entry list (names and order) on: module
 home, project overview, each project tab, settings hub, module
 settings — asserting identical primary entries everywhere.
+
+
+### T69 — UI: project name under module name in sidebar header
+
+User-reported with screenshot after T62 landed: the requirement is still
+not satisfied. The sidebar header shows "Arktos Cryosphere / Arktos
+Drumlin" and a boxed "ARKTOS DRUMLIN" label beneath — but when the user
+is inside a project, the project name does NOT appear under the module
+name. The user's exact words: put the project name under the module
+name, to show which project we are in.
+
+T62 supposedly implemented selected-project display in the sidebar —
+investigate what it actually built (perhaps a "Current project"
+collapsible group further down the sidebar, or nothing in the header
+area) and why the user's requirement is not met in practice. The
+required behavior is precise: in the sidebar header area, directly
+under the module name (Arktos Drumlin / Arktos Firn), the selected
+project's name must be displayed whenever a project is selected —
+visible at a glance, styled as a subordinate context line consistent
+with the design system, linking to the project overview. When no
+project is selected nothing renders there (no empty artifacts).
+
+Verify on: project overview, every project tab, project settings,
+execution screens — any page with project context in both workspaces.
+Contrast rules from T62 apply (readable in both themes).
+Regression-test presence/absence of the project line in the sidebar
+header for project-context versus module-level pages.
