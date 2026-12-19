@@ -292,20 +292,13 @@ def test_home_dashboard_renders_core_panels_when_optional_widgets_disabled(clien
     assert "Beta home execution" in text
 
 
-def test_home_dashboard_preserves_compact_admin_navigation(client, dashboard_scenario):
+def test_home_dashboard_does_not_duplicate_settings_administration(client, dashboard_scenario):
     login(client, "admin")
     text = client.get("/tm/home").get_data(as_text=True)
 
-    assert "Drumlin administration" in text
-    assert "tm-home-admin-links" in text
+    assert "Drumlin administration" not in text
+    assert "tm-home-admin-links" not in text
     assert ">New project</a>" in text
-    for label in (
-            "Attachment settings", "Storage destinations",
-            "Review workflow", "Project option defaults", "Copy settings",
-            "Document settings", "Home page widgets", "Watching",
-            "Custom fields", "Issue trackers", "Code repositories",
-            "Requirement sources", "REST API settings", "Extensions"):
-        assert label in text
 
 
 def test_home_dashboard_css_sizes_wide_grid_tables_and_nonwrapping_identifiers():

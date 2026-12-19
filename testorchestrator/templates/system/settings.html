@@ -1,126 +1,208 @@
 {% extends "base.html" %}
 {% block title %}Settings · {{ product_display_name }}{% endblock %}
+{% block content_class %}wide{% endblock %}
+{% macro hub_icon(kind) %}
+<svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  {% if kind == "modules" %}
+  <rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>
+  {% elif kind == "shield" %}
+  <path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/>
+  {% elif kind == "database" %}
+  <ellipse cx="12" cy="5.5" rx="8" ry="2.8"/><path d="M4 5.5v13c0 1.6 3.6 2.9 8 2.9s8-1.3 8-2.9v-13"/><path d="M4 12c0 1.6 3.6 2.9 8 2.9s8-1.3 8-2.9"/>
+  {% elif kind == "archive" %}
+  <rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9"/><path d="M10 13h4"/>
+  {% elif kind == "licence" %}
+  <path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M9 8h6M9 12h6M9 16h3"/>
+  {% elif kind == "users" %}
+  <circle cx="9" cy="8" r="3.5"/><path d="M3.5 20c.5-3.5 2.8-5.5 5.5-5.5s5 2 5.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.6c2.4.3 3.6 2 4 4.4"/>
+  {% elif kind == "lock" %}
+  <rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1.6"/>
+  {% elif kind == "key" %}
+  <circle cx="8" cy="14" r="4"/><path d="M10.8 11.2L19 3m-3 3l2.5 2.5M15 8l2.5 2.5"/>
+  {% elif kind == "health" %}
+  <path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>
+  {% elif kind == "workers" %}
+  <rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/>
+  {% elif kind == "report" %}
+  <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 15v-3M12 15v-5M15 15v-2"/>
+  {% elif kind == "plug" %}
+  <path d="M8 7V3M16 7V3"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v4"/>
+  {% elif kind == "attachment" %}
+  <path d="M21 12.5l-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l9-9a3.8 3.8 0 0 1 5.4 5.4l-8.8 8.8a2.1 2.1 0 0 1-3-3l8-8"/>
+  {% elif kind == "workflow" %}
+  <circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><path d="M7 6h10M5 8v4l5 4M19 8v4l-5 4"/>
+  {% elif kind == "wrench" %}
+  <path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L4 17l3 3 4.7-4.7a4.5 4.5 0 0 0 6-6l-2.6 2.6-2.5-.6-.6-2.5z"/>
+  {% elif kind == "copy" %}
+  <rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/>
+  {% elif kind == "home" %}
+  <path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>
+  {% elif kind == "watch" %}
+  <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/>
+  {% elif kind == "fields" %}
+  <path d="M4 5h16M4 12h16M4 19h16"/><circle cx="8" cy="5" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="10" cy="19" r="1.4"/>
+  {% elif kind == "issue" %}
+  <circle cx="12" cy="12" r="8"/><path d="M12 8v5M12 16h.01"/>
+  {% elif kind == "repo" %}
+  <circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 8v8M18 10c0 4-5 3-8 6"/>
+  {% elif kind == "api" %}
+  <path d="M8 9l-4 3 4 3M16 9l4 3-4 3M13 6l-2 12"/>
+  {% elif kind == "extensions" %}
+  <path d="M10 3h4v4h4v4h-4v4h-4v-4H6V7h4z"/>
+  {% else %}
+  <circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>
+  {% endif %}
+</svg>
+{% endmacro %}
+{% macro settings_card(endpoint, title, description, icon) %}
+<a class="card link-card hub" href="{{ url_for(endpoint) }}">
+  {{ hub_icon(icon) }}
+  <div class="hub-text">
+    <h3>{{ title }}</h3>
+    <p class="muted">{{ description }}</p>
+  </div>
+</a>
+{% endmacro %}
 {% block content %}
 <h1>Settings</h1>
-<p class="muted">Task-oriented configuration. Bundled components (Buildbot,
-  Java, dispatch internals) are configured and verified by
-  {{ product_display_name }} itself — no separate component setup is required.
-  Low-level component overrides live under each area's own page and
-  under Integrations.</p>
+<p class="muted">Task-oriented configuration grouped by scope. Bundled
+  components (Buildbot, Java, dispatch internals) are configured and verified
+  by {{ product_display_name }} itself — no separate component setup is
+  required. Low-level component overrides live under each area's own page.</p>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}
   <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
   {% endfor %}
 {% endwith %}
-<div class="card-grid">
-  <a class="card link-card hub" href="{{ url_for('system.modules_page') }}">
-    <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>
-    </svg>
-    <span class="hub-text">
-      <h2>Modules</h2>
-      <p class="muted">Switch the Arktos Drumlin and Arktos Firn
-      modules on or off — data is always retained.</p></span></a>
-  <a class="card link-card hub" href="{{ url_for('system.network') }}">
-    <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/>
-    </svg>
-    <span class="hub-text">
-      <h2>Server &amp; security</h2>
-      <p class="muted">Reachable address, HTTPS certificate, and ports —
-      validated before apply.</p></span></a>
-  <a class="card link-card hub" href="{{ url_for('system.database_status') }}">
-    <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <ellipse cx="12" cy="5.5" rx="8" ry="2.8"/><path d="M4 5.5v13c0 1.6 3.6 2.9 8 2.9s8-1.3 8-2.9v-13"/><path d="M4 12c0 1.6 3.6 2.9 8 2.9s8-1.3 8-2.9"/>
-    </svg>
-    <span class="hub-text">
-      <h2>Database</h2>
-      <p class="muted">Active backend status, PostgreSQL connection and
-      migration — validated before any data moves.</p></span></a>
-  <a class="card link-card hub" href="{{ url_for('system.infrastructure') }}">
-    <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/>
-    </svg>
-    <span class="hub-text">
-      <h2>Workers &amp; Test Framework Runtimes</h2>
-      <p class="muted">Local and remote workers, agentless SSH targets,
-      KRE and framework runtime registrations, installer downloads,
-      status.</p></span></a>
-  <a class="card link-card hub" href="{{ url_for('system.secrets') }}">
-    <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <circle cx="8" cy="14" r="4"/><path d="M10.8 11.2L19 3m-3 3l2.5 2.5M15 8l2.5 2.5"/>
-    </svg>
-    <span class="hub-text">
-      <h2>Source control &amp; credentials</h2>
-      <p class="muted">Named secrets referenced by bindings and runtimes —
-      values never shown.</p></span></a>
-  {% if module_states.tm %}
-  <a class="card link-card hub" href="{{ url_for('tm.storage_settings') }}">
-    <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M4 7a8 3 0 0 1 16 0v10a8 3 0 0 1-16 0z"/><path d="M4 7a8 3 0 0 0 16 0"/><path d="M4 12a8 3 0 0 0 16 0"/>
-    </svg>
-    <span class="hub-text">
-      <h2>Arktos Drumlin storage</h2>
-      <p class="muted">Attachment and generated-document destinations,
-      migration jobs, connection-test state.</p></span></a>
-  <a class="card link-card hub" href="{{ url_for('tm.global_text_templates') }}">
-    <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/>
-    </svg>
-    <span class="hub-text">
-      <h2>Arktos Drumlin text templates</h2>
-      <p class="muted">Global reusable rich-text templates and per-field
-      defaults.</p></span></a>
-  {% endif %}
-  <a class="card link-card hub" href="{{ url_for('system.reporting_page') }}">
-    <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 15v-3M12 15v-5M15 15v-2"/>
-    </svg>
-    <span class="hub-text">
-      <h2>Reports, storage &amp; retention</h2>
-      <p class="muted">Report generation (bundled JRE auto-detected),
-      publication, storage, retention.</p></span></a>
-  <a class="card link-card hub" href="{{ url_for('system.users') }}">
-    <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <circle cx="9" cy="8" r="3.5"/><path d="M3.5 20c.5-3.5 2.8-5.5 5.5-5.5s5 2 5.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.6c2.4.3 3.6 2 4 4.4"/>
-    </svg>
-    <span class="hub-text">
-      <h2>Users &amp; access</h2>
-      <p class="muted">Accounts, roles, activation.</p></span></a>
-  <a class="card link-card hub" href="{{ url_for('sso_admin.providers') }}">
-    <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1.6"/>
-    </svg>
-    <span class="hub-text">
-      <h2>SSO &amp; authentication</h2>
-      <p class="muted">OIDC, SAML 2.0, and LDAP/Active Directory
-      providers, group-to-role mapping, directory import.</p></span></a>
-  <a class="card link-card hub" href="{{ url_for('system.system_health') }}">
-    <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>
-    </svg>
-    <span class="hub-text">
-      <h2>System health &amp; services</h2>
-      <p class="muted">Status of application services, guarded restart,
-      recovery guidance.</p></span></a>
-  <details class="card adv-card">
-    <summary>
-      <svg class="card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L4 17l3 3 4.7-4.7a4.5 4.5 0 0 0 6-6l-2.6 2.6-2.5-.6-.6-2.5z"/>
-      </svg>
-      <span class="hub-text">
-        <h2>Advanced / diagnostics</h2>
-        <p class="muted">Component-level overrides, integrations, audit
-        &amp; notices.</p></span></summary>
-    <ul>
-      <li><a href="{{ url_for('system.integrations_page') }}">Integrations
-        (git export)</a> — Arktos Firn settings are managed
-        here; defaults are derived automatically.</li>
-      <li><a href="{{ url_for('main.audit') }}">Audit</a>,
-          <a href="{{ url_for('main.changelog') }}">Changelog</a>,
-          <a href="{{ url_for('main.notices') }}">Notices &amp;
-          licences</a></li>
-    </ul>
-  </details>
-</div>
+
+<section class="settings-hub-section" aria-labelledby="settings-section-general">
+  <div class="settings-hub-section-head">
+    <h2 id="settings-section-general">General</h2>
+    <p class="muted">Suite-wide platform configuration, access, protection
+      and diagnostics.</p>
+  </div>
+  <div class="card-grid">
+    {{ settings_card("system.modules_page", "Modules",
+        "Switch the Arktos Drumlin and Arktos Firn modules on or off — data is always retained.",
+        "modules") }}
+    {{ settings_card("system.network", "Server & security",
+        "Reachable address, HTTPS certificate, and ports — validated before apply.",
+        "shield") }}
+    {{ settings_card("system.database_status", "Database",
+        "Active backend status, PostgreSQL connection and migration — validated before any data moves.",
+        "database") }}
+    {{ settings_card("system.backup_page", "Backup & restore",
+        "Encrypted settings backups, restore validation and recovery reports.",
+        "archive") }}
+    {{ settings_card("system.licence_admin", "Licence",
+        "Licence status, activation and customer validity information.",
+        "licence") }}
+    {{ settings_card("system.users", "Users & access",
+        "Accounts, roles, activation, project access and module defaults.",
+        "users") }}
+    {{ settings_card("sso_admin.providers", "SSO & authentication",
+        "OIDC, SAML 2.0, and LDAP/Active Directory providers, group-to-role mapping, directory import.",
+        "lock") }}
+    {{ settings_card("system.secrets", "Credentials & secrets",
+        "Named encrypted secrets referenced by source-control bindings, module integrations and runtimes — values never shown.",
+        "key") }}
+    {{ settings_card("system.system_health", "System health & services",
+        "Status of application services, guarded restart, recovery guidance.",
+        "health") }}
+    <details class="card adv-card">
+      <summary>
+        {{ hub_icon("wrench") }}
+        <span class="hub-text">
+          <h3>Advanced / diagnostics</h3>
+          <p class="muted">Audit, operational logs, changelog and third-party
+            notices.</p>
+        </span>
+      </summary>
+      <ul>
+        <li><a href="{{ url_for('main.audit') }}">Audit</a></li>
+        <li><a href="{{ url_for('system.operational_logs') }}">Operational logs</a></li>
+        <li><a href="{{ url_for('main.changelog') }}">Changelog</a></li>
+        <li><a href="{{ url_for('main.notices') }}">Notices &amp; licences</a></li>
+      </ul>
+    </details>
+  </div>
+</section>
+
+{% if module_states.tm %}
+<section class="settings-hub-section" aria-labelledby="settings-section-drumlin">
+  <div class="settings-hub-section-head">
+    <h2 id="settings-section-drumlin">Arktos Drumlin</h2>
+    <p class="muted">Test-management module configuration, integrations and
+      administrator defaults.</p>
+  </div>
+  <div class="card-grid">
+    {{ settings_card("tm.attachment_settings", "Attachment settings",
+        "Allowed attachment types and sizes, evidence retention and explicit pruning controls.",
+        "attachment") }}
+    {{ settings_card("tm.storage_settings", "Storage destinations",
+        "Attachment and generated-document destinations, migration jobs and connection-test state.",
+        "database") }}
+    {{ settings_card("tm.review_settings", "Review workflow",
+        "Case review transitions, actor permissions and approved-only planning controls.",
+        "workflow") }}
+    {{ settings_card("tm.project_option_settings", "Project option defaults",
+        "Feature defaults for new projects and priority-class limits.",
+        "modules") }}
+    {{ settings_card("tm.copy_settings", "Copy settings",
+        "Copy limits, background-job thresholds and administrator defaults.",
+        "copy") }}
+    {{ settings_card("tm.document_settings", "Document settings",
+        "Generated-document branding, header and footer text, confidentiality markings.",
+        "report") }}
+    {{ settings_card("tm.home_settings", "Home page widgets",
+        "Optional assignment and plan-progress widgets on the Arktos Drumlin home dashboard.",
+        "home") }}
+    {{ settings_card("tm.watch_settings", "Watching",
+        "Retention of in-app watched-change feed entries.",
+        "watch") }}
+    {{ settings_card("tm.cf_admin", "Custom fields",
+        "System-level custom-field definitions, validation and visibility rules.",
+        "fields") }}
+    {{ settings_card("tm.issue_tracker_settings", "Issue trackers",
+        "Reusable tracker connections, capability checks and credential references.",
+        "issue") }}
+    {{ settings_card("tm.repository_settings", "Code repositories",
+        "Reusable repository connections used by test-management automation links.",
+        "repo") }}
+    {{ settings_card("tm.requirement_source_settings", "Requirement sources",
+        "External requirement-source connections and synchronisation credentials.",
+        "plug") }}
+    {{ settings_card("tm.global_text_templates", "Text templates",
+        "Global reusable rich-text templates and per-field defaults.",
+        "report") }}
+    {{ settings_card("tm.api_settings", "REST API settings",
+        "API enablement, token expiry defaults and per-token rate limits.",
+        "api") }}
+    {{ settings_card("tm.extension_settings", "Extensions",
+        "Installed extensions, compatibility state and administrator-controlled lifecycle.",
+        "extensions") }}
+  </div>
+</section>
+{% endif %}
+
+{% if module_states.to %}
+<section class="settings-hub-section" aria-labelledby="settings-section-firn">
+  <div class="settings-hub-section-head">
+    <h2 id="settings-section-firn">Arktos Firn</h2>
+    <p class="muted">Automation-orchestration runtime, integration and
+      reporting configuration.</p>
+  </div>
+  <div class="card-grid">
+    {{ settings_card("system.infrastructure", "Workers & Test Framework Runtimes",
+        "Local and remote workers, agentless SSH targets, KRE and framework runtime registrations, installer downloads, status.",
+        "workers") }}
+    {{ settings_card("system.integrations_page", "Orchestrator integrations",
+        "Git evidence export, CI API tokens and execution-notification webhooks.",
+        "plug") }}
+    {{ settings_card("system.reporting_page", "Reports, storage & retention",
+        "Report generation (bundled JRE auto-detected), publication, storage and retention.",
+        "report") }}
+  </div>
+</section>
+{% endif %}
 {% endblock %}

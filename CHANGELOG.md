@@ -142,6 +142,15 @@
   text, symbols and contrast-checked colour in light/dark themes, and a
   template conformance lint enforcing the design system in regression
   tests.
+- **Settings hub redesign:** System settings are grouped into General,
+  Arktos Drumlin and Arktos Firn sections on the same wide layout as the
+  other system pages. Suite-wide controls include modules, network/security,
+  database, backup, licence, users, SSO, credentials and health; Drumlin
+  administration destinations are proper settings cards rather than a bare
+  link list, and Firn automation runtime, integration and reporting settings
+  are grouped separately. Module sections disappear while the corresponding
+  module is switched off, and the Drumlin home dashboard no longer duplicates
+  the administration link list.
 - **Static-analysis release gate:** Python source and regression tests are
   covered by a versioned SonarLint language-server batch scan in external
   task verification. New Major-or-higher diagnostics in changed Python files

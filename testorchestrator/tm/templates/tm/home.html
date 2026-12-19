@@ -275,32 +275,6 @@
       {% endif %}
     </section>
 
-    {% if current_user.is_admin %}
-    <details class="card adv-card tm-home-card tm-home-admin">
-      <summary>
-        <span class="hub-text">
-          <h2>Drumlin administration</h2>
-          <p class="muted">Module configuration, integrations and optional home widgets.</p>
-        </span>
-      </summary>
-      <ul class="tm-home-admin-links">
-        <li><a href="{{ url_for('tm.attachment_settings') }}">Attachment settings</a></li>
-        <li><a href="{{ url_for('tm.storage_settings') }}">Storage destinations</a></li>
-        <li><a href="{{ url_for('tm.review_settings') }}">Review workflow</a></li>
-        <li><a href="{{ url_for('tm.project_option_settings') }}">Project option defaults</a></li>
-        <li><a href="{{ url_for('tm.copy_settings') }}">Copy settings</a></li>
-        <li><a href="{{ url_for('tm.document_settings') }}">Document settings</a></li>
-        <li><a href="{{ url_for('tm.home_settings') }}">Home page widgets</a></li>
-        <li><a href="{{ url_for('tm.watch_settings') }}">Watching</a></li>
-        <li><a href="{{ url_for('tm.cf_admin') }}">Custom fields</a></li>
-        <li><a href="{{ url_for('tm.issue_tracker_settings') }}">Issue trackers</a></li>
-        <li><a href="{{ url_for('tm.repository_settings') }}">Code repositories</a></li>
-        <li><a href="{{ url_for('tm.requirement_source_settings') }}">Requirement sources</a></li>
-        <li><a href="{{ url_for('tm.api_settings') }}">REST API settings</a></li>
-        <li><a href="{{ url_for('tm.extension_settings') }}">Extensions</a></li>
-      </ul>
-    </details>
-    {% endif %}
   </aside>
 </div>
 {% endblock %}

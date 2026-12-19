@@ -3377,6 +3377,13 @@ is saved again.
 
 ### 33.3 Module settings reference
 
+Open **Administration → Settings** and use the **Arktos Drumlin** section
+for every row in this table. The settings overview groups suite-wide controls
+under **General**, test-management controls under **Arktos Drumlin**, and
+automation controls under **Arktos Firn**; a module section disappears while
+that module is switched off. The Drumlin home dashboard is operational and
+does not duplicate the administration link list.
+
 | Settings page | What it controls | Operational note |
 |---|---|---|
 | **Project options and priority** | Result precedence for manual vs automated evidence, defaults for new-project feature switches, and priority-class thresholds. | Changing priority thresholds recalculates displayed classes without rewriting stored importance/urgency. |

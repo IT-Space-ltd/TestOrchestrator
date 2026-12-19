@@ -155,8 +155,8 @@ def test_delta2_module_off_invisibility_and_route_gate(client, app):
     settings = client.get("/system/settings")
     assert settings.status_code == 200
     settings_text = settings.get_data(as_text=True)
-    assert "Arktos Drumlin storage" not in settings_text
-    assert "Arktos Drumlin text templates" not in settings_text
+    assert "/tm/settings/storage" not in settings_text
+    assert "/tm/settings/templates" not in settings_text
 
     browser = client.get("/tm/home")
     assert browser.status_code == 403
@@ -170,8 +170,8 @@ def test_delta2_module_off_invisibility_and_route_gate(client, app):
         modules.invalidate_cache()
     assert client.get("/tm/home").status_code == 200
     enabled_settings = client.get("/system/settings").get_data(as_text=True)
-    assert "Arktos Drumlin storage" in enabled_settings
-    assert "Arktos Drumlin text templates" in enabled_settings
+    assert "/tm/settings/storage" in enabled_settings
+    assert "/tm/settings/templates" in enabled_settings
 
 
 def test_delta2_interface_controls_keep_keyboard_accessible_native_shape():

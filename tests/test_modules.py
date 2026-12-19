@@ -134,7 +134,7 @@ def test_tm_storage_surfaces_follow_module_visibility(client, app):
     login(client, "admin")
     settings = client.get("/system/settings")
     assert settings.status_code == 200
-    assert b"Arktos Drumlin storage" not in settings.data
+    assert b"/tm/settings/storage" not in settings.data
     health = client.get("/system/health")
     assert health.status_code == 200
     assert b"Arktos Drumlin storage" not in health.data
@@ -142,7 +142,7 @@ def test_tm_storage_surfaces_follow_module_visibility(client, app):
         modules.set_enabled(modules.MODULE_TM, True, "admin")
         modules.invalidate_cache()
     settings = client.get("/system/settings")
-    assert b"Arktos Drumlin storage" in settings.data
+    assert b"/tm/settings/storage" in settings.data
     health = client.get("/system/health")
     assert b"Arktos Drumlin storage" in health.data
 

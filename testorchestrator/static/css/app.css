@@ -923,8 +923,8 @@ a.link-card {
 }
 a.link-card:hover { border-color: var(--accent);
   box-shadow: var(--shadow-md); }
-a.link-card h2 { color: var(--accent); }
-a.link-card h2::after { content: " →"; }
+a.link-card h2, a.link-card h3 { color: var(--accent); }
+a.link-card h2::after, a.link-card h3::after { content: " →"; }
 
 /* --- dialogs --- */
 .dialog-panel { border-radius: var(--radius-lg);
@@ -1413,9 +1413,9 @@ tr:has(.reset-toggle:checked) label.button.secondary.sm { outline: 2px solid var
 /* Settings hub: Advanced card styled like the link-cards */
 details.adv-card summary { list-style: none; cursor: pointer; }
 details.adv-card summary::-webkit-details-marker { display: none; }
-details.adv-card summary h2 { color: var(--accent); }
-details.adv-card summary h2::after { content: " →"; }
-details.adv-card[open] summary h2::after { content: " ↓"; }
+details.adv-card summary h2, details.adv-card summary h3 { color: var(--accent); }
+details.adv-card summary h2::after, details.adv-card summary h3::after { content: " →"; }
+details.adv-card[open] summary h2::after, details.adv-card[open] summary h3::after { content: " ↓"; }
 details.adv-card:hover { border-color: var(--accent);
   box-shadow: var(--shadow-md); }
 details.adv-card ul { margin-top: .6rem; }
@@ -1536,8 +1536,29 @@ details.adv-card ul { margin-top: .6rem; }
   flex: 0 0 auto; width: 2.2rem; height: 2.2rem; color: var(--accent);
 }
 .link-card.hub .hub-text, details.adv-card .hub-text { flex: 1 1 auto; }
-.link-card.hub .hub-text h2, details.adv-card .hub-text h2 { margin-top: 0; }
+.link-card.hub .hub-text h2, .link-card.hub .hub-text h3,
+details.adv-card .hub-text h2, details.adv-card .hub-text h3 { margin-top: 0; }
 .link-card.hub .hub-text p, details.adv-card .hub-text p { margin-bottom: 0; }
+
+/* Settings hub module sections: full-width grouped card grids. */
+.settings-hub-section {
+  margin: 0 0 var(--space-6);
+}
+.settings-hub-section-head {
+  margin: 0 0 var(--space-3);
+}
+.settings-hub-section-head h2 {
+  margin: 0 0 var(--space-1);
+  font-size: 1.25rem;
+}
+.settings-hub-section-head p {
+  margin: 0;
+}
+.settings-hub-section .link-card h3,
+.settings-hub-section .adv-card h3 {
+  font-size: 1.05rem;
+  margin-bottom: var(--space-1);
+}
 
 /* --- log-table / audit-events: fit viewport, wrap long text --- */
 /* System → Audit: the shared audit-table rule nowraps the last cell
@@ -3497,15 +3518,6 @@ a.tm-home-coverage-row:focus-visible .mono {
   text-decoration: underline;
 }
 .tm-home-coverage-row .tm-progress-combo { flex: 0 0 9rem; }
-.tm-home-admin { border-style: dashed; }
-.tm-home-admin-links {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-1) var(--space-3);
-  padding-left: 0;
-  list-style: none;
-}
-.tm-home-admin-links a { overflow-wrap: anywhere; }
 @media(max-width: 70rem) {
   .tm-home-dashboard-grid { grid-template-columns: 1fr; }
   .tm-home-span-5,
