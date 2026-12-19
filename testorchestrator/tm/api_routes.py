@@ -1337,7 +1337,7 @@ def api_case_relations_list(case_id):
 @tm_api_bp.post("/cases/<case_id>/relations")
 @tm_api_required
 def api_case_relation_create(case_id):
-    """Create a same-project typed test-case relation (REL-01..03)."""
+    """Create a same-project typed test-case relation."""
     case = case_or_404(case_id)
     project = project_or_404(case.project_id)
     require_project_write(project, "relations.manage")
@@ -1622,7 +1622,7 @@ def api_case_delete(case_id):
 @tm_api_bp.put("/cases/<case_id>/versions/<int:version_number>/keywords")
 @tm_api_required
 def api_case_version_keywords_put(case_id, version_number):
-    """Replace the keyword set of one case version (Delta2 KWV-01/05).
+    """Replace the keyword set of one case version.
 
     Keyword assignment is version-scoped metadata rather than content and is
     therefore allowed on content-locked versions; every replacement is
@@ -1651,7 +1651,7 @@ def api_case_version_keywords_put(case_id, version_number):
 @tm_api_bp.get("/cases/<case_id>/versions/compare")
 @tm_api_required
 def api_case_version_compare(case_id):
-    """Compare two test-case versions (VER-10/11).
+    """Compare two test-case versions.
 
     Query parameters ``from`` and ``to`` select version numbers. The JSON
     response contains per-field word-diff token lists, step matching states
@@ -1666,7 +1666,7 @@ def api_case_version_compare(case_id):
 @tm_api_bp.delete("/cases/<case_id>/versions/<int:version_number>")
 @tm_api_required
 def api_case_version_delete(case_id, version_number):
-    """Delete the newest result-free, plan-unreferenced test case version (VER-04)."""
+    """Delete the newest result-free, plan-unreferenced test case version."""
     case = case_or_404(case_id)
     project = project_or_404(case.project_id)
     require_project_write(project, SPEC_EDIT_PERMISSION)
@@ -2050,7 +2050,7 @@ def api_requirement_get(req_id):
 @tm_api_bp.get("/requirements/<req_id>/versions/compare")
 @tm_api_required
 def api_requirement_version_compare(req_id):
-    """Compare two requirement versions (VER-12).
+    """Compare two requirement versions.
 
     Query parameters ``from`` and ``to`` select version numbers. The JSON
     response uses the same word-diff token and safe-highlight representation
@@ -2262,7 +2262,7 @@ def api_requirement_delete(req_id):
 @tm_api_bp.delete("/requirements/<req_id>/versions/<int:version_number>")
 @tm_api_required
 def api_requirement_version_delete(req_id, version_number):
-    """Delete the newest uncovered requirement version (VER-04/VER-06)."""
+    """Delete the newest uncovered requirement version."""
     row = requirement_or_404(req_id)
     project = project_or_404(row.project_id)
     _requirements_enabled(project)
@@ -2926,7 +2926,7 @@ def _api_dependency_override(project, plan, case, build, platform_id, data):
 @tm_api_bp.post("/plans/<plan_id>/executions")
 @tm_api_required
 def api_execution_create(plan_id):
-    """API-05 stable integration contract for external/manual results.
+    """Stable integration contract for external and manual results.
 
     Required JSON: ``case_id``, ``build_id`` and ``status``. Optional:
     ``platform_id``, ``inventory_item_id``, ``origin`` (``manual`` or
@@ -3101,7 +3101,7 @@ def _audit_api_execution_correction(user, plan, row, old, dependency_comment):
 @tm_api_bp.patch("/executions/<execution_id>")
 @tm_api_required
 def api_execution_correct(execution_id):
-    """EXE-08 audited correction of a latest execution record.
+    """Audited correction of a latest execution record.
 
     This is intentionally not general mutable execution content: correction
     rights and history semantics are identical to the browser surface.
@@ -3236,7 +3236,7 @@ def api_reports_list(project_id, plan_id):
 @tm_api_bp.get("/projects/<project_id>/plans/<plan_id>/reports/<kind>")
 @tm_api_required
 def api_report_get(project_id, plan_id, kind):
-    """REP server-side computation as machine-readable JSON (API-01/06).
+    """Compute a report server-side as machine-readable JSON.
 
     Filters are ordinary query parameters. The response always includes the
     CSV-equivalent ``headers``/``rows`` pair plus the structured computation
@@ -3807,7 +3807,7 @@ def api_watch_settings_put():
 @tm_api_bp.post("/projects/<project_id>/copy")
 @tm_api_required(write_optional=True)
 def api_copy(project_id):
-    """CPY-13 copy operation with explicit dry-run flag.
+    """Copy project content with an explicit dry-run flag.
 
     ``dry_run=true`` returns the unchanged-target preview and a stateless
     ``confirm_token``. A mutating call must repeat the identical selection
@@ -4041,7 +4041,7 @@ def api_repository_connections_list():
 @tm_api_bp.post("/repository-connections")
 @tm_api_required
 def api_repository_connection_create():
-    """Create a reusable code repository connection (CTR-01)."""
+    """Create a reusable code repository connection."""
     _require_connection_define()
     values = _api_connection_values(json_body())
     row = TMRepositoryConnection(created_by=current_api_user().username)
@@ -4110,7 +4110,7 @@ def api_repository_bindings_list(project_id):
 @tm_api_bp.post("/projects/<project_id>/repository-connections")
 @tm_api_required
 def api_repository_binding_create(project_id):
-    """Bind a repository connection to a project (CTR-02)."""
+    """Bind a repository connection to a project."""
     project = project_or_404(project_id)
     require_project_write(project, CONNECTIONS_BIND_PERMISSION)
     data = json_body()
@@ -4379,7 +4379,7 @@ def api_requirement_source_connections_list():
 @tm_api_bp.post("/requirement-source-connections")
 @tm_api_required
 def api_requirement_source_connection_create():
-    """Create a reusable external requirement source connection (ERS-01)."""
+    """Create a reusable external requirement source connection."""
     _require_connection_define()
     values = _api_source_connection_values(json_body())
     row = TMRequirementSourceConnection(created_by=current_api_user().username)
@@ -4488,7 +4488,7 @@ def api_requirement_source_bindings_list(project_id, specification_id):
 @tm_api_bp.post("/projects/<project_id>/requirement-specifications/<specification_id>/requirement-sources")
 @tm_api_required
 def api_requirement_source_binding_create(project_id, specification_id):
-    """Bind a requirement source to a specification (ERS-02)."""
+    """Bind a requirement source to a specification."""
     project = project_or_404(project_id)
     _requirements_enabled(project)
     require_project_write(project, CONNECTIONS_BIND_PERMISSION)
@@ -4664,7 +4664,7 @@ def api_extension_get(key):
 @tm_api_bp.post("/extensions/<key>/state")
 @tm_api_required
 def api_extension_state(key):
-    """Enable or disable an extension without restart (PLG-02/08)."""
+    """Enable or disable an extension without restart."""
     _require_extension_admin()
     from .extension_models import STATE_DISABLED, STATE_ENABLED, STATE_INCOMPATIBLE
     from .extension_svc import active_extensions, reset_extension_runtime

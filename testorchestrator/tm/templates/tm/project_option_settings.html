@@ -11,7 +11,7 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="form" value="execution">
   <section class="card form-section-card" aria-labelledby="result-precedence-heading">
-    <h2 id="result-precedence-heading">Execution result precedence (EXE-21)</h2>
+    <h2 id="result-precedence-heading">Execution result precedence</h2>
     <p class="muted">Used when a case has manual and automated results in the same build. A linked project may override this default in its link settings.</p>
     <div class="form-section-grid">
       <div class="field">
@@ -31,7 +31,7 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="form" value="defaults">
   <section class="card form-section-card" aria-labelledby="project-defaults-heading">
-    <h2 id="project-defaults-heading">Defaults for new projects (OPT-02)</h2>
+    <h2 id="project-defaults-heading">Defaults for new projects</h2>
     <p class="muted">These switches only show or hide areas — no data is ever deleted. Existing projects are unaffected.</p>
     <div class="checkbox-grid">
       {% for key, label in options %}
@@ -52,7 +52,7 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="form" value="limits">
   <section class="card form-section-card" aria-labelledby="priority-limits-heading">
-    <h2 id="priority-limits-heading">Priority class limits (PRI-02)</h2>
+    <h2 id="priority-limits-heading">Priority class limits</h2>
     <p class="muted">Priority = importance weight × urgency weight (1–9). Changing the limits recalculates displayed priorities everywhere without altering stored data.</p>
     <div class="form-section-grid">
       <div class="field">

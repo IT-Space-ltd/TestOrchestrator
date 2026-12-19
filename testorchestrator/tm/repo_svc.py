@@ -457,7 +457,7 @@ def _script_link_edit_target(project, case, version, actor, change_note=""):
     if not note:
         raise RepositoryError(
             "A change note is required because this version's content is locked "
-            "or covered by the project's versioning workflow (VER-02).")
+            "or covered by the project's versioning workflow.")
     from .versioning import (copy_case_version,
                              initial_status_for_copied_case_version)
     target = copy_case_version(case, version, actor, note)

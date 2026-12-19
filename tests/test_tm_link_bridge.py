@@ -156,7 +156,7 @@ def test_object_link_requires_linked_project_pair(client, app):
         db.session.commit()
         foreign_id = foreign.id
     resp = _link_case(client, tm_id, foreign_id, case_id)
-    assert b"LNK-14" in resp.data
+    assert b"Object links are only allowed inside the linked project pair." in resp.data
     with app.app_context():
         assert TMObjectLink.query.filter_by(to_object_id=foreign_id).count() == 0
 

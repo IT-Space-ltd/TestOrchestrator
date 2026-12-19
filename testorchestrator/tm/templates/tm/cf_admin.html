@@ -121,7 +121,7 @@
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
-<p class="muted">System-level definitions (CF-01). Enable fields per project under the project's settings. Type changes are blocked once values exist — retire and recreate instead (CF-05).</p>
+<p class="muted">System-level definitions. Enable fields per project under the project's settings. Type changes are blocked once values exist — retire and recreate instead.</p>
 <table class="data-table">
   <thead><tr><th scope="col">Name</th><th scope="col">Label</th><th scope="col">Type</th><th scope="col">Applies to</th><th scope="col">Required</th><th scope="col">Values</th><th scope="col">Projects</th><th scope="col">Actions</th></tr></thead>
   <tbody>

@@ -385,7 +385,7 @@ def _resolved_object_pair(project_link, kind, tm_ref, to_ref):
         raise LinkError("Stale or removed Arktos Firn inventory items cannot be linked.")
     if tm_obj.project_id != project_link.tm_project_id or \
             to_obj.project_id != project_link.to_project_id:
-        raise LinkError("Object links are only allowed inside the linked project pair (LNK-14).")
+        raise LinkError("Object links are only allowed inside the linked project pair.")
     return tm_type, tm_id, tm_obj, to_type, to_id, to_obj
 
 

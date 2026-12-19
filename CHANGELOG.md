@@ -177,6 +177,12 @@
   the same plain-English detail. This is a record-time behavior change only:
   no database migration or backfill is required, and historical audit rows
   are intentionally not rewritten.
+- **Plain-English Drumlin copy without specification IDs:** internal
+  requirement identifiers no longer appear in test-management administration
+  and help text, validation and flash/error messages, report names and
+  exports, or generated REST API operation summaries. The affected wording
+  now explains the behavior directly, and regression linting rejects those
+  identifiers in rendered templates and user-facing Python strings.
 - **Static-analysis release gate:** Python source and regression tests are
   covered by a versioned SonarLint language-server batch scan in external
   task verification. New Major-or-higher diagnostics in changed Python files

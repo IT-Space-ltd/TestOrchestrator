@@ -168,7 +168,7 @@
 {% if history_rows %}
 <section class="card">
   <h2>Detached object-link history</h2>
-  <p class="muted">Detached links are retained as history; the underlying Arktos Drumlin and Arktos Firn objects are unchanged (LNK-12).</p>
+  <p class="muted">Detached links are retained as history; the underlying Arktos Drumlin and Arktos Firn objects are unchanged.</p>
   <table class="data-table"><thead><tr><th>Kind</th><th>Arktos Drumlin object</th><th>Arktos Firn object</th><th>Created</th><th>Detached</th></tr></thead><tbody>
     {% for row in history_rows %}
     <tr>
@@ -189,7 +189,7 @@
   {% if not choices %}
   <p class="muted">Object pickers are hidden because you do not currently have Arktos Firn access to the linked counterpart project.</p>
   {% else %}
-  <p class="muted">Only objects inside this linked project pair can be selected (LNK-14).</p>
+  <p class="muted">Only objects inside this linked project pair can be selected.</p>
   <div class="card-grid">
   {% for kind in ['release','plan','case','suite'] %}
     <form method="post" action="{{ url_for('tm.object_link_create', project_id=project.id) }}" class="card">

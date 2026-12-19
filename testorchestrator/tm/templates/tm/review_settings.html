@@ -17,13 +17,13 @@
           <input id="require_approved" type="checkbox" name="require_approved" value="1"{% if require_approved %} checked{% endif %} aria-describedby="require-approved-help">
           <span>Require review in every project (installation-wide legacy override)</span>
         </label>
-        <small class="muted" id="require-approved-help">Only Approved cases may be added to a test plan, and editing an Approved version creates a new Draft (WFL-03/04). Projects can individually enable “Review required before planning” in their project options even when this installation-wide override is off. When the override is on it stays enforced for every project.</small>
+        <small class="muted" id="require-approved-help">When review is required, only Approved cases may be added to a test plan, and editing an Approved version creates a new Draft. Projects can individually enable “Review required before planning” in their project options even when this installation-wide override is off. When the override is on it stays enforced for every project.</small>
       </div>
     </div>
   </section>
   <section class="card form-section-card" aria-labelledby="review-transitions-heading">
-    <h2 id="review-transitions-heading">Transition roles (REV-01)</h2>
-    <p class="muted">Which of the roles allowed by the fixed WFL-01 table may perform each transition. Overrides can only narrow the table; empty selection keeps the default. Transition paths and Tester/Viewer exclusions are not configurable.</p>
+    <h2 id="review-transitions-heading">Transition roles</h2>
+    <p class="muted">Which roles may perform each transition. The fixed workflow already limits each transition to specific roles; overrides can only narrow that set. Empty selection keeps the default. Transition paths and Tester/Viewer exclusions are not configurable.</p>
     <table class="data-table">
       <thead><tr><th scope="col">Transition</th><th scope="col">Roles</th></tr></thead>
       <tbody>

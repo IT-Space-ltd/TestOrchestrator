@@ -403,6 +403,7 @@ def test_openapi_rate_limit_and_module_disabled_shape(client, app):
     assert document["openapi"].startswith("3.")
     assert "/projects" in document["paths"]
     assert "/plans/{plan_id}/executions" in document["paths"]
+    assert not re.search(r"\b[A-Z][A-Z0-9]{1,7}-\d+\b", repr(document))
 
     with app.app_context():
         limited, _ = _token(name="limited")

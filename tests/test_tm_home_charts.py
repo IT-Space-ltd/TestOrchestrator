@@ -164,7 +164,7 @@ def test_home_widgets_default_off_and_admin_settings_enable_them(client, app, sc
 
     settings_page = client.get("/tm/settings/home-page")
     assert settings_page.status_code == 200
-    assert b"REP-41 optional widgets" in settings_page.data
+    assert b"Optional Home-page widgets" in settings_page.data
 
     saved = client.post("/tm/settings/home-page", data={
         "tester_metrics": "1", "plan_metrics": "1"}, follow_redirects=True)

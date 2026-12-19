@@ -9,7 +9,7 @@
   <h2>CSV format</h2>
   <p class="muted">Columns: <code>{{ columns }}</code>. {{ template_note }}
     Data from other test-management tools is imported through this generic
-    format — map the tool's export columns accordingly (IMP-09).</p>
+    format — map the tool's export columns accordingly.</p>
   <p><a class="button secondary sm" href="{{ url_for('tm.export_cases', project_id=project.id) }}">Download current cases as a template</a></p>
   {% if extension_exports %}
   <p>Extension export formats:

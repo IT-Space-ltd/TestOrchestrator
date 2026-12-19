@@ -850,7 +850,7 @@ def _validate_recordable(project, plan, build):
     if build is None or build.plan_id != plan.id:
         abort(404)
     if build.state != TMBuildState.OPEN:
-        flash("Only Open builds accept new executions (BLD-02).", "error")
+        flash("Only Open builds accept new executions.", "error")
         return False
     if not can(current_user, project, "execute"):
         abort(403)

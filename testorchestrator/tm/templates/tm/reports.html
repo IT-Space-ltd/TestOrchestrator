@@ -267,7 +267,7 @@
 </tbody></table>
 
 {% elif kind == 'charts' %}
-<p class="muted">REP-36 charts use the same latest-result-per-case/build/platform aggregation as the metric tables. Every chart is paired with its underlying data table and a server-rendered PNG export.</p>
+<p class="muted">Charts use the same latest-result-per-case/build/platform aggregation as the metric tables. Every chart is paired with its underlying data table and a server-rendered PNG export.</p>
 {% for chart in data.charts %}
 <section class="card tm-chart-card" id="chart-{{ chart.key }}">
   <div class="tm-chart-header">

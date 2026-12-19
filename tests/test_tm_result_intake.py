@@ -456,7 +456,7 @@ def test_rep12_automation_coverage_report(client, app):
     resp = client.get(
         f"/tm/projects/{ids['tm']}/plans/{ids['plan']}/reports?report=automation_coverage")
     assert resp.status_code == 200
-    assert b"REP-12" in resp.data or b"Automation coverage" in resp.data
+    assert b"Automation coverage" in resp.data
     assert b"50%" in resp.data
     assert b"INT-TC-0001" in resp.data
     assert b"tests/test_login.py" in resp.data
@@ -562,4 +562,4 @@ def test_link_reports_hidden_for_manual_only_project(client, app):
         f"/tm/projects/{ids['tm']}/plans/{ids['plan']}/reports?report=automation_coverage")
     assert resp.status_code == 404
     resp = client.get(f"/tm/projects/{ids['tm']}/plans/{ids['plan']}/reports")
-    assert b"REP-12 Automation coverage" not in resp.data
+    assert b"Automation coverage" not in resp.data

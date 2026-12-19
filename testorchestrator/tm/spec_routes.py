@@ -248,7 +248,7 @@ def _case_form_errors(form) -> list[str]:
     if form.get("not_automatable") == "1" and not (
             form.get("not_automatable_reason") or "").strip():
         errors.append("A reason is required when flagging a case as "
-                      "not automatable (LNK-27).")
+                      "not automatable.")
     return errors
 
 
@@ -794,7 +794,7 @@ def _case_edit_validation(case, version, form):
         reason = "a version with execution results" if locked else \
             "a version covered by the project's versioning workflow"
         errors.append("A change note is required when editing "
-                      f"{reason} (VER-02).")
+                      f"{reason}.")
     return errors, needs_new_version, note, content_changed, locked
 
 

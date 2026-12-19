@@ -487,7 +487,7 @@ def _execution_issue_context(project_id, execution_id, *, write=False):
     _enforce_execution_issue_visibility(project, execution)
     if execution.status not in (TMResultStatus.FAILED, TMResultStatus.BLOCKED):
         if write:
-            flash("Issues can be linked only from Failed or Blocked results (EXE-12).",
+            flash("Issues can be linked only from Failed or Blocked results.",
                   "error")
             return None
         abort(404)

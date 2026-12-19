@@ -376,7 +376,7 @@ def test_report_exports_all_rep20_formats_with_branding(client, app, scenario):
         header_xml = "".join(
             archive.read(name).decode("utf-8") for name in archive.namelist()
             if name.startswith("word/header") and name.endswith(".xml"))
-    assert "REP-02 Test case overview" in document_xml
+    assert "Test case overview" in document_xml
     assert "Example Corp" in header_xml
     assert "Internal use only" in header_xml
 

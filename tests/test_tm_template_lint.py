@@ -1,5 +1,6 @@
 """Delta 1 — D20/UIX-23: static template conformance lint."""
 
+import ast
 import re
 from pathlib import Path
 
@@ -12,6 +13,22 @@ JINJA_EXPR_RE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 JINJA_STMT_RE = re.compile(r"\{%.*?%\}", re.DOTALL)
 CLASS_TOKEN_RE = re.compile(r"[A-Za-z_-][A-Za-z0-9_-]*\Z")
 DYNAMIC_PREFIX_RE = re.compile(r"([A-Za-z_-][A-Za-z0-9_-]*-)\s*\{\{.*?\}\}", re.DOTALL)
+
+# Internal requirement identifiers are useful in specifications and
+# implementation comments, but they are meaningless as product copy. Keep
+# the family explicit so legitimate user-facing examples such as SHA-256,
+# TC-0001 or PROJ-123 are not rejected.
+SPEC_REQUIREMENT_PREFIXES = (
+    "ACC", "API", "ARC", "ASG", "ATT", "BLD", "BSL", "CF", "CMP",
+    "CPY", "CTR", "DOC", "ERS", "EXE", "HOME", "IMP", "INF", "INV",
+    "ISS", "ITG", "KW", "KWV", "LNK", "MIL", "MOD", "MON", "OBS",
+    "OPT", "PLAN", "PLAT", "PLG", "PRI", "PRJ", "REL", "REP", "REQ",
+    "RES", "REV", "RTE", "SEC", "SET", "SPEC", "SRC", "STA", "STO",
+    "SYN", "TIM", "TPL", "UI", "UIX", "UX", "VER", "WFL", "WS", "XCH",
+)
+SPEC_REQUIREMENT_ID_RE = re.compile(
+    r"\b(?:" + "|".join(SPEC_REQUIREMENT_PREFIXES) + r")-\d+\b")
+JINJA_COMMENT_RE = re.compile(r"\{#.*?#\}", re.DOTALL)
 
 DYNAMIC_CLASS_PREFIXES = {
     "milestone-": {
@@ -157,3 +174,60 @@ def test_tm_data_driven_behaviour_is_implemented_in_shared_script():
     assert 'data-confirm="Delete this test case?"' in case_detail
     plan_detail = (TM_TEMPLATE_DIR / "plan_detail.html").read_text(encoding="utf-8")
     assert 'name="urgency" data-submit-on-change' in plan_detail
+
+
+def test_tm_templates_do_not_expose_specification_requirement_ids():
+    violations = []
+    for path in _template_files():
+        # Server-side Jinja comments never reach the user and are internal
+        # implementation notes. HTML comments are not stripped: they are
+        # delivered in the rendered page source.
+        text = JINJA_COMMENT_RE.sub("", path.read_text(encoding="utf-8"))
+        lines = text.splitlines()
+        for match in SPEC_REQUIREMENT_ID_RE.finditer(text):
+            line_number = text.count("\n", 0, match.start()) + 1
+            line = lines[line_number - 1] if line_number <= len(lines) else ""
+            violations.append(
+                f"{path.name}:{line_number}: {match.group(0)}: {line.strip()}")
+    assert not violations, (
+        "Specification requirement IDs must not appear in rendered templates:\n"
+        + "\n".join(violations))
+
+
+def _docstring_constant_ids(tree):
+    constants = set()
+    for node in ast.walk(tree):
+        body = getattr(node, "body", None)
+        if not isinstance(body, list) or not body:
+            continue
+        first = body[0]
+        if (isinstance(first, ast.Expr)
+                and isinstance(first.value, ast.Constant)
+                and isinstance(first.value.value, str)):
+            constants.add(id(first.value))
+    return constants
+
+
+def test_user_facing_python_strings_do_not_expose_specification_requirement_ids():
+    violations = []
+    package_root = ROOT / "testorchestrator"
+    for path in sorted(package_root.rglob("*.py")):
+        if "__pycache__" in path.parts:
+            continue
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except SyntaxError:
+            continue
+        docstrings = _docstring_constant_ids(tree)
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Constant)
+                    and isinstance(node.value, str)) or id(node) in docstrings:
+                continue
+            for match in SPEC_REQUIREMENT_ID_RE.finditer(node.value):
+                compact = " ".join(node.value.split())
+                violations.append(
+                    f"{path.relative_to(ROOT)}:{node.lineno}: "
+                    f"{match.group(0)}: {compact[:140]}")
+    assert not violations, (
+        "Specification requirement IDs must not appear in user-facing Python "
+        "strings:\n" + "\n".join(violations))
