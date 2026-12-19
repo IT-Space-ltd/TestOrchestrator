@@ -1315,6 +1315,15 @@ as the same versioned entity — investigate and implement what the model
 actually is, documenting the decision.
 
 
+USER TECHNOLOGY DECISION (applies to this row's rich-text work): the
+rich editor is Tiptap — see the T75 detail for the full constraint set
+(framework-agnostic vanilla mode, exact pinned version, vendored
+offline assets, license recorded, server-side sanitisation
+authoritative, no-JS fallback, deliberate extension set). The scope
+description, requirement description and the new Acceptance Criteria
+field all use the same shared Tiptap integration — build it once in
+whichever of T70/T75 lands first and reuse it in the other.
+
 ### T71 — UI: test environment inventory page redesign
 
 User-reported with screenshot: the Test environment inventory section
@@ -1492,6 +1501,22 @@ User requirements:
   — each a proper rich editor with its template action compactly
   integrated), steps section dominating the page. No overlapping
   elements ever; the not-automatable reason field fully visible.
+- USER TECHNOLOGY DECISION: the rich editor is Tiptap. Use the Tiptap
+  core in framework-agnostic vanilla-JS mode (no React/Vue — this is a
+  server-rendered Jinja product). Implementation constraints: pin an
+  exact Tiptap version published at least 7 days before integration;
+  vendor/bundle the editor assets into the product's static files so
+  the product works fully offline — absolutely no CDN runtime loading;
+  verify the license (Tiptap core is MIT) and record it with the
+  third-party inventory; keep server-side sanitisation authoritative —
+  Tiptap output is untrusted HTML/JSON that must be sanitised on render
+  regardless of client-side behavior; the editor must degrade honestly
+  when JavaScript is unavailable (plain textarea fallback). Configure
+  the extension set deliberately: formatting, lists, links, tables,
+  images/embedded attachments — nothing more without justification.
+  Store content in a form that round-trips losslessly (evaluate HTML
+  vs Tiptap JSON document — decide and document; whatever is stored
+  must render identically at execution time and in reports/exports).
 - USER EMPHASIS: the Summary/objective field specifically must be a
   rich editor — not a plain textarea with a passive markdown preview.
   Same for preconditions/postconditions: the editing experience itself
