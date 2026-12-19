@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}{% if item %}Edit {{ item.name }}{% else %}New inventory item{% endif %} · {{ project.name }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
+{% block content %}
+<h1>{% if item %}Edit inventory item{% else %}New inventory item{% endif %} — {{ project.name }}</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<form method="post" class="sectioned-form form-layout-wide inventory-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  {% if errors %}
+  <div class="inventory-form-errors" role="alert">
+    <p class="empty-title">The inventory item could not be saved</p>
+    <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+
+  <section class="card form-section-card" aria-labelledby="inventory-identity-heading">
+    <h2 id="inventory-identity-heading">Identity and connectivity</h2>
+    <p class="muted">Use a short unique name and enough connection detail for testers to recognize the environment.</p>
+    <div class="form-section-grid">
+      <div class="field form-span-2">
+        <label for="inventory-name">Name <span class="req" aria-hidden="true">*</span></label>
+        <input type="text" id="inventory-name" name="name" required maxlength="128" value="{{ values.name }}">
+        <small class="hint">Unique within this project.</small>
+      </div>
+      <div class="field">
+        <label for="inventory-address">Address</label>
+        <input type="text" id="inventory-address" name="address" maxlength="255" value="{{ values.address }}">
+        <small class="hint">Host name, IP address, device location or other connection reference.</small>
+      </div>
+      <div class="field">
+        <label for="inventory-purpose">Purpose</label>
+        <input type="text" id="inventory-purpose" name="purpose" maxlength="255" value="{{ values.purpose }}">
+        <small class="hint">For example nightly regression, certification or exploratory testing.</small>
+      </div>
+      <div class="field form-span-2">
+        <label for="inventory-hardware">Hardware description</label>
+        <input type="text" id="inventory-hardware" name="hardware" maxlength="512" value="{{ values.hardware }}">
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="inventory-ownership-heading">
+    <h2 id="inventory-ownership-heading">Ownership</h2>
+    <div class="form-section-grid">
+      <div class="field">
+        <label for="inventory-owner">Owner</label>
+        <select id="inventory-owner" name="owner_user_id">
+          <option value="">—</option>
+          {% for user in users %}<option value="{{ user.id }}"{% if values.owner_user_id == user.id %} selected{% endif %}>{{ user.username }}</option>{% endfor %}
+        </select>
+        <small class="hint">Optional active user responsible for the environment.</small>
+      </div>
+      {% if item %}
+      <div class="field">
+        <span class="inventory-state-label">Current state</span>
+        <div class="inventory-current-state">{% if item.active %}<span class="badge success">active</span>{% else %}<span class="badge warning">inactive</span>{% endif %}</div>
+        <small class="hint">Change the state from the inventory item detail page.</small>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="inventory-notes-heading">
+    <h2 id="inventory-notes-heading">Notes</h2>
+    <div class="form-section-grid">
+      <div class="field form-span-2 inventory-notes-field">
+        <label for="inventory-notes">Notes</label>
+        <textarea id="inventory-notes" name="notes" rows="10" maxlength="2000">{{ values.notes }}</textarea>
+        <small class="hint">Optional, up to 2,000 characters. Line breaks are preserved on the detail page.</small>
+      </div>
+    </div>
+  </section>
+
+  <div class="form-actions">
+    <button type="submit" class="button primary">{% if item %}Save inventory item{% else %}Create inventory item{% endif %}</button>
+    <a class="button secondary" href="{% if item %}{{ url_for('tm.inventory_detail', project_id=project.id, item_id=item.id) }}{% else %}{{ url_for('tm.inventory', project_id=project.id) }}{% endif %}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

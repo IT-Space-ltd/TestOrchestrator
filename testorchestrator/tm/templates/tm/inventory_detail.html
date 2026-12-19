@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}{{ item.name }} · Inventory · {{ project.name }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
+{% block content %}
+<div class="inventory-detail-page">
+  <div class="inventory-detail-header">
+    <div>
+      <h1>{{ item.name }}</h1>
+      <p class="muted">Test environment inventory item in {{ project.name }}</p>
+    </div>
+    <div class="inventory-detail-actions">
+      {% if item.active %}<span class="badge success">active</span>{% else %}<span class="badge warning">inactive</span>{% endif %}
+      {% if editable %}
+      <a class="button secondary" href="{{ url_for('tm.inventory_edit', project_id=project.id, item_id=item.id) }}">Edit</a>
+      <form method="post" action="{{ url_for('tm.inventory_toggle', project_id=project.id, item_id=item.id) }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="button secondary">{% if item.active %}Deactivate{% else %}Reactivate{% endif %}</button>
+      </form>
+      <form method="post" action="{{ url_for('tm.inventory_delete', project_id=project.id, item_id=item.id) }}" class="inline" data-confirm="Delete this inventory item?">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="button danger">Delete</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+  {% endwith %}
+
+  <section class="card" aria-labelledby="inventory-details-heading">
+    <h2 id="inventory-details-heading">Item details</h2>
+    <dl class="inventory-detail-grid">
+      <div class="inventory-detail-field"><dt>Address</dt><dd>{{ item.address or '—' }}</dd></div>
+      <div class="inventory-detail-field"><dt>Purpose</dt><dd>{{ item.purpose or '—' }}</dd></div>
+      <div class="inventory-detail-field"><dt>Hardware</dt><dd>{{ item.hardware or '—' }}</dd></div>
+      <div class="inventory-detail-field"><dt>Owner</dt><dd>{{ item.owner.username if item.owner else '—' }}</dd></div>
+      <div class="inventory-detail-field"><dt>Created by</dt><dd>{{ item.created_by or '—' }}</dd></div>
+      <div class="inventory-detail-field"><dt>Execution references</dt><dd>{{ uses }}</dd></div>
+    </dl>
+  </section>
+
+  <section class="card" aria-labelledby="inventory-notes-heading">
+    <h2 id="inventory-notes-heading">Notes</h2>
+    {% if item.notes %}
+    <div class="inventory-notes-full">{{ item.notes }}</div>
+    {% else %}
+    <div class="inventory-notes-empty"><p class="muted">No notes recorded for this item.</p></div>
+    {% endif %}
+  </section>
+
+  <section class="card" aria-labelledby="inventory-history-heading">
+    <h2 id="inventory-history-heading">Execution-reference history</h2>
+    <p class="muted">Newest records first. Historical references remain visible after the item is deactivated.</p>
+    {% if history %}
+    <div class="inventory-history-table-wrap">
+      <table class="data-table inventory-history-table">
+        <thead><tr><th>Result</th><th>Test case</th><th>Plan</th><th>Build</th><th>Executor</th><th>Executed</th></tr></thead>
+        <tbody>
+          {% for row in history %}
+          <tr>
+            <td><span class="badge result-{{ row.execution.status.value }}">{{ row.execution.status.label }}</span></td>
+            <td>
+              {% if row.case %}<span class="mono">{{ row.case.identifier }}</span>{% endif %}
+              {% if row.version %}<br>{{ row.version.title }}{% endif %}
+              {% if not row.case and not row.version %}—{% endif %}
+            </td>
+            <td>{% if row.plan %}<span class="mono">{{ row.plan.identifier }}</span> — {{ row.plan.name }}{% else %}—{% endif %}</td>
+            <td>{{ row.build.name if row.build else '—' }}</td>
+            <td>{{ row.execution.executor }}</td>
+            <td class="muted">{{ row.execution.executed_at }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="inventory-history-empty">
+      <p class="empty-title">No execution references</p>
+      <p>No executions reference this item yet.</p>
+    </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

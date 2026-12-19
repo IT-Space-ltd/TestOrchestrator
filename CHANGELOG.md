@@ -201,6 +201,12 @@
   text is consistently placed, saved filters use full-width rows with a
   clear empty state, and results render in a wide table with a case type
   chip and token-based light/dark styling.
+- **Test environment inventory redesign:** inventory items now use dedicated
+  sectioned create/edit pages, a wide fixed-column table with state badges,
+  concise notes previews and token-based empty states. Item detail pages
+  preserve full multiline notes and show permission-filtered execution
+  references with result, case, plan, build, executor and time while the
+  existing deactivate/delete rules remain unchanged.
 - **Drumlin administration form redesign:** the fifteen Arktos Drumlin
   administration destinations now use the same wide settings layout as the
   system settings hub. Attachment, storage, workflow, project-option, copy,

@@ -19,8 +19,8 @@ from ..models import User, record_audit
 from ..modules import effective_tm_access
 from . import tm_bp
 from .issue_models import TMIssueTrackerConnection
-from .models import (TMBuild, TMBuildState, TMPlan, TMProject, TMProjectMember,
-                     TMProjectStatus,
+from .models import (TMBuild, TMBuildState, TMInventoryItem, TMPlan, TMProject,
+                     TMProjectMember, TMProjectStatus,
                      TMRequirement, TMRequirementSpecification,
                      TMRequirementSpecificationStatus,
                      TMRequirementSpecificationType, TMSearchFilter, TMTestCase,
@@ -66,6 +66,8 @@ _PAGE_LABELS = {
     "keywords": "Keywords",
     "platforms": "Platforms",
     "inventory": "Inventory",
+    "inventory_new": "Create inventory item",
+    "inventory_edit": "Edit inventory item",
     "project_members": "Members",
     "project_text_templates": "Text templates",
     "issue_tracker_project_mapping": "Issue tracker mapping",
@@ -162,7 +164,9 @@ _TM_NAV_ENDPOINT_AREAS = (
         "xml_mapping_profiles", "xml_mapping_profile_edit",
         "xml_mapping_profile_delete",
         "keywords", "case_keywords", "requirement_keywords",
-        "platforms", "inventory", "project_members",
+        "platforms", "inventory", "inventory_new", "inventory_detail",
+        "inventory_edit", "inventory_toggle", "inventory_delete",
+        "project_members",
         "project_text_templates", "issue_tracker_project_mapping",
         "project_delete", "project_status", "xml_export", "xml_import",
         "xml_import_confirm", "xml_schema_download",
@@ -217,6 +221,7 @@ def _tm_breadcrumb_object_label(project, view_args):
         ("case_id", TMTestCase, "identifier"),
         ("req_id", TMRequirement, "identifier"),
         ("spec_id", TMRequirementSpecification, "title"),
+        ("item_id", TMInventoryItem, "name"),
     )
     label = ""
     for arg_name, model, attr in lookups:
@@ -249,6 +254,9 @@ def _tm_project_breadcrumbs(project, endpoint, view_args, tabs, active):
     if endpoint not in _AREA_INDEX_ENDPOINTS and area_url:
         crumbs.append({"label": area_label, "url": area_url})
     view_args = view_args or {}
+    if endpoint.startswith("inventory") and endpoint != "inventory":
+        crumbs.append({"label": "Inventory",
+                       "url": url_for("tm.inventory", project_id=project.id)})
     object_label = _tm_breadcrumb_object_label(project, view_args)
     _append_tm_page_crumbs(
         crumbs, object_label, _PAGE_LABELS.get(endpoint, ""), area_label)

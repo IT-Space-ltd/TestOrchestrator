@@ -2,86 +2,58 @@
 {% block title %}Inventory · {{ project.name }}{% endblock %}
 {% block content_class %}content-wide{% endblock %}
 {% block content %}
-<h1>Test environment inventory — {{ project.name }}</h1>
-{% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
-{% endwith %}
-<p class="muted">Hosts, devices and other test environment items that executions can reference as “run on”. Inactive items keep their history but cannot be selected for new executions.</p>
-<table class="data-table">
-  <thead><tr>
-    <th><a href="{{ url_for('tm.inventory', project_id=project.id, sort='name', direction='desc' if sort == 'name' and direction == 'asc' else 'asc') }}">Name</a></th>
-    <th><a href="{{ url_for('tm.inventory', project_id=project.id, sort='address', direction='desc' if sort == 'address' and direction == 'asc' else 'asc') }}">Address</a></th>
-    <th><a href="{{ url_for('tm.inventory', project_id=project.id, sort='purpose', direction='desc' if sort == 'purpose' and direction == 'asc' else 'asc') }}">Purpose</a></th>
-    <th><a href="{{ url_for('tm.inventory', project_id=project.id, sort='hardware', direction='desc' if sort == 'hardware' and direction == 'asc' else 'asc') }}">Hardware</a></th>
-    <th><a href="{{ url_for('tm.inventory', project_id=project.id, sort='owner', direction='desc' if sort == 'owner' and direction == 'asc' else 'asc') }}">Owner</a></th>
-    <th><a href="{{ url_for('tm.inventory', project_id=project.id, sort='state', direction='desc' if sort == 'state' and direction == 'asc' else 'asc') }}">State</a></th>
-    <th>Executions</th>
-    {% if editable %}<th>Actions</th>{% endif %}
-  </tr></thead>
-  <tbody>
-    {% for row in rows %}
-    {% set item = row.item %}
-    <tr>
-      <td><strong>{{ item.name }}</strong>{% if item.notes %}<br><span class="muted">{{ item.notes }}</span>{% endif %}</td>
-      <td>{{ item.address or '—' }}</td>
-      <td>{{ item.purpose or '—' }}</td>
-      <td class="muted">{{ item.hardware or '—' }}</td>
-      <td>{{ item.owner.username if item.owner else '—' }}</td>
-      <td>{% if item.active %}<span class="badge">active</span>{% else %}<span class="badge">inactive</span>{% endif %}</td>
-      <td>{{ row.uses }}</td>
-      {% if editable %}
-      <td>
-        <details class="inline-details"><summary class="button secondary sm">Edit</summary>
-          <form method="post" class="form-grid">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="action" value="edit">
-            <input type="hidden" name="item_id" value="{{ item.id }}">
-            <div class="field"><label>Name</label><input type="text" name="name" value="{{ item.name }}" required maxlength="128"></div>
-            <div class="field"><label>Address</label><input type="text" name="address" value="{{ item.address }}" maxlength="255"></div>
-            <div class="field"><label>Purpose</label><input type="text" name="purpose" value="{{ item.purpose }}" maxlength="255"></div>
-            <div class="field"><label>Hardware</label><input type="text" name="hardware" value="{{ item.hardware }}" maxlength="512"></div>
-            <div class="field"><label>Owner</label><select name="owner_user_id"><option value="">—</option>
-              {% for u in users %}<option value="{{ u.id }}"{% if item.owner_user_id == u.id %} selected{% endif %}>{{ u.username }}</option>{% endfor %}
-            </select></div>
-            <div class="field"><label>Notes (max 2,000)</label><textarea name="notes" rows="3" maxlength="2000">{{ item.notes }}</textarea></div>
-            <div class="form-actions"><button type="submit" class="button secondary sm">Save</button></div>
-          </form>
-          <form method="post" class="inline">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="action" value="toggle">
-            <input type="hidden" name="item_id" value="{{ item.id }}">
-            <button type="submit" class="button secondary sm">{% if item.active %}Deactivate{% else %}Reactivate{% endif %}</button>
-          </form>
-          <form method="post" class="inline">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="action" value="delete">
-            <input type="hidden" name="item_id" value="{{ item.id }}">
-            <button type="submit" class="button danger sm">Delete</button>
-          </form>
-        </details>
-      </td>
-      {% endif %}
-    </tr>
-    {% endfor %}
-    {% if not rows %}<tr><td colspan="8" class="muted">No inventory items defined.</td></tr>{% endif %}
-  </tbody>
-</table>
-{% if editable %}
-<section class="card">
-  <h2>New inventory item</h2>
-  <form method="post" class="form-grid">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="action" value="create">
-    <div class="field"><label for="inv-name">Name (unique, required)</label><input type="text" id="inv-name" name="name" required maxlength="128"></div>
-    <div class="field"><label for="inv-address">Address</label><input type="text" id="inv-address" name="address" maxlength="255"></div>
-    <div class="field"><label for="inv-purpose">Purpose</label><input type="text" id="inv-purpose" name="purpose" maxlength="255"></div>
-    <div class="field"><label for="inv-hardware">Hardware description</label><input type="text" id="inv-hardware" name="hardware" maxlength="512"></div>
-    <div class="field"><label for="inv-owner">Owner</label><select id="inv-owner" name="owner_user_id"><option value="">—</option>
-      {% for u in users %}<option value="{{ u.id }}">{{ u.username }}</option>{% endfor %}
-    </select></div>
-    <div class="field"><label for="inv-notes">Notes (max 2,000 characters)</label><textarea id="inv-notes" name="notes" rows="3" maxlength="2000"></textarea></div>
-    <div class="form-actions"><button type="submit" class="button primary">Create</button></div>
-  </form>
-</section>
-{% endif %}
+<div class="inventory-page">
+  <div class="inventory-header">
+    <div>
+      <h1>Test environment inventory — {{ project.name }}</h1>
+      <p class="muted">Hosts, devices and other test environment items that executions can reference as “run on”. Inactive items keep their history but cannot be selected for new executions.</p>
+    </div>
+    {% if editable %}<a class="button primary" href="{{ url_for('tm.inventory_new', project_id=project.id) }}">New inventory item</a>{% endif %}
+  </div>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+  {% endwith %}
+
+  <section class="card inventory-list-card" aria-labelledby="inventory-list-heading">
+    <h2 id="inventory-list-heading">Inventory items</h2>
+    {% if rows %}
+    <div class="inventory-table-wrap">
+      <table class="data-table inventory-table">
+        <thead><tr>
+          <th><a href="{{ url_for('tm.inventory', project_id=project.id, sort='name', direction='desc' if sort == 'name' and direction == 'asc' else 'asc') }}">Name{% if sort == 'name' %}{% if direction == 'asc' %} ↑{% else %} ↓{% endif %}{% endif %}</a></th>
+          <th><a href="{{ url_for('tm.inventory', project_id=project.id, sort='address', direction='desc' if sort == 'address' and direction == 'asc' else 'asc') }}">Address{% if sort == 'address' %}{% if direction == 'asc' %} ↑{% else %} ↓{% endif %}{% endif %}</a></th>
+          <th><a href="{{ url_for('tm.inventory', project_id=project.id, sort='purpose', direction='desc' if sort == 'purpose' and direction == 'asc' else 'asc') }}">Purpose{% if sort == 'purpose' %}{% if direction == 'asc' %} ↑{% else %} ↓{% endif %}{% endif %}</a></th>
+          <th><a href="{{ url_for('tm.inventory', project_id=project.id, sort='hardware', direction='desc' if sort == 'hardware' and direction == 'asc' else 'asc') }}">Hardware{% if sort == 'hardware' %}{% if direction == 'asc' %} ↑{% else %} ↓{% endif %}{% endif %}</a></th>
+          <th><a href="{{ url_for('tm.inventory', project_id=project.id, sort='owner', direction='desc' if sort == 'owner' and direction == 'asc' else 'asc') }}">Owner{% if sort == 'owner' %}{% if direction == 'asc' %} ↑{% else %} ↓{% endif %}{% endif %}</a></th>
+          <th><a href="{{ url_for('tm.inventory', project_id=project.id, sort='state', direction='desc' if sort == 'state' and direction == 'asc' else 'asc') }}">State{% if sort == 'state' %}{% if direction == 'asc' %} ↑{% else %} ↓{% endif %}{% endif %}</a></th>
+          <th>Notes</th>
+          <th>Executions</th>
+        </tr></thead>
+        <tbody>
+          {% for row in rows %}
+          {% set item = row.item %}
+          {% set detail_url = url_for('tm.inventory_detail', project_id=project.id, item_id=item.id) %}
+          <tr>
+            <td><a class="inventory-item-link" href="{{ detail_url }}"><strong>{{ item.name }}</strong></a></td>
+            <td>{{ item.address or '—' }}</td>
+            <td>{{ item.purpose or '—' }}</td>
+            <td class="muted">{{ item.hardware or '—' }}</td>
+            <td>{{ item.owner.username if item.owner else '—' }}</td>
+            <td>{% if item.active %}<span class="badge success">active</span>{% else %}<span class="badge warning">inactive</span>{% endif %}</td>
+            <td>{% if row.notes_preview %}<a class="inventory-notes-preview" href="{{ detail_url }}">{{ row.notes_preview }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td><a class="inventory-use-count" href="{{ detail_url }}">{{ row.uses }}</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="inventory-empty-state">
+      <p class="empty-title">No inventory items yet</p>
+      <p>Define the hosts, devices and other environments available when recording executions.</p>
+      {% if editable %}<a class="button primary" href="{{ url_for('tm.inventory_new', project_id=project.id) }}">Create the first inventory item</a>{% endif %}
+    </div>
+    {% endif %}
+  </section>
+</div>
 {% endblock %}

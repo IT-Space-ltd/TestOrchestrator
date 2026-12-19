@@ -2402,6 +2402,16 @@ Open a project to use its header and tab bar. Project settings include:
 Feature switches hide or show areas only. They never delete existing
 data. Turning an option back on reveals the previously stored records.
 
+When the inventory option is enabled, **Inventory** lists the hosts,
+devices, and other environments that can be selected as the execution
+“run on” target. Managers create and edit items on dedicated sectioned
+forms; the list itself stays compact and shows state, owner, a short
+notes preview, and the visible execution-reference count. Open an item
+to read its complete notes with line breaks preserved and to review the
+execution-reference history. References from test plans you cannot see
+remain hidden. Deactivating an item preserves that history but removes
+it from new execution choices; referenced items cannot be deleted.
+
 ### 19.4 Test cases and the test-case tree
 
 **Test Cases** is the project repository for suites and cases. It uses
