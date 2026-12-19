@@ -396,6 +396,10 @@
   instead of falling back to Arktos Firn. Deep links still open in their
   owning workspace, and stale selections are ignored when module access or
   workspace rights no longer allow them.
+- **Settings pages no longer hide workspace navigation.** The settings hub,
+  module settings and system settings keep the same primary Drumlin or Firn
+  sidebar entries the user had before entering Settings, with access-aware
+  workspace continuity and disabled-module entries still hidden.
 - **Migrated Arktos Drumlin requirement trees and coverage pages no longer
   fail on legacy enum storage.** Existing databases normalize mixed
   uppercase, lowercase and display-format enum values across projects,

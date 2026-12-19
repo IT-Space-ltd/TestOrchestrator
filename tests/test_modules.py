@@ -7,6 +7,8 @@ validated toggling with last-module protection (SET-03), audit entries
 navigation hiding (OFF-01).
 """
 
+import re
+
 import pytest
 
 from testorchestrator import modules
@@ -115,17 +117,31 @@ def test_disabled_module_blocks_api_with_json(client, app):
 
 def test_navigation_hides_disabled_module_entries(client, app):
     """OFF-01: navigation entries of a switched-off module are not
-    rendered anywhere."""
+    rendered anywhere; settings continuity may still show the enabled
+    module's navigation."""
     login(client, "admin")
     resp = client.get("/system/modules")
-    assert b">Dashboard</a>" in resp.data
+    nav = re.search(
+        rb'<nav aria-label="Main navigation">(?P<nav>.*?)</nav>',
+        resp.data, re.DOTALL)
+    assert nav is not None
+    assert b'href="/projects"' in nav.group("nav")
+    assert b'href="/tm/projects"' not in nav.group("nav")
     with app.app_context():
         modules.set_enabled(modules.MODULE_TM, True, "admin")
         modules.set_enabled(modules.MODULE_TO, False, "admin")
         modules.invalidate_cache()
     resp = client.get("/system/modules")
-    assert b">Dashboard</a>" not in resp.data
-    assert b">Projects</a>" not in resp.data
+    nav = re.search(
+        rb'<nav aria-label="Main navigation">(?P<nav>.*?)</nav>',
+        resp.data, re.DOTALL)
+    assert nav is not None
+    nav_html = nav.group("nav")
+    assert b">Dashboard</a>" not in nav_html
+    assert b'href="/projects"' not in nav_html
+    assert b'href="/executions"' not in nav_html
+    assert b'href="/reports"' not in nav_html
+    assert b'href="/tm/projects"' in nav_html
 
 
 def test_tm_storage_surfaces_follow_module_visibility(client, app):

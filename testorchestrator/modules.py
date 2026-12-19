@@ -384,15 +384,29 @@ def continuity_workspace(user) -> str | None:
     return _preferred_workspace(user)
 
 
+def _settings_navigation_path(path: str) -> bool:
+    """Whether a platform path belongs to the settings/administration area.
+
+    System settings are suite-wide rather than workspace-owned, but entering
+    them is not a workspace switch: their sidebar continues showing the
+    workspace navigation the user came from. Workspace-owned module settings
+    (notably ``/tm/settings/...``) are already classified by
+    ``workspace_for_path`` and do not need this neutral-page rule.
+    """
+    return path == "/system" or path.startswith("/system/")
+
+
 def navigation_workspace_for_path(user, path: str) -> str | None:
     """Workspace whose module navigation is rendered for a request.
 
     Workspace-owned pages render their own navigation only when that
-    module is enabled and accessible. Neutral platform pages render no
-    workspace-owned navigation while the workspace system is active; when
-    Test Management is off they retain the pre-workspace Test
-    Orchestrator navigation exactly as upgraded installations expect
-    (CMP-01/WS-02).
+    module is enabled and accessible. Settings/administration pages remain
+    workspace-neutral for identity and deep-link ownership, but keep the
+    access-aware continuity workspace's navigation so primary entries never
+    vanish while configuring the product. Other neutral platform pages render
+    no workspace-owned navigation while the workspace system is active; when
+    Test Management is off they retain the pre-workspace Test Orchestrator
+    navigation exactly as upgraded installations expect (CMP-01/WS-02).
     """
     if not getattr(user, "is_authenticated", False):
         return None
@@ -400,6 +414,8 @@ def navigation_workspace_for_path(user, path: str) -> str | None:
     owned = workspace_for_path(path)
     if owned:
         return owned if owned in usable else None
+    if _settings_navigation_path(path):
+        return continuity_workspace(user)
     if not states().get(MODULE_TM) and MODULE_TO in usable:
         return MODULE_TO
     return None
