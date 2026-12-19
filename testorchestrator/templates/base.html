@@ -26,34 +26,44 @@
 <div class="layout{% if workspace_switch_visible %} layout-with-workspace-bar{% endif %}">
   {% if current_user.is_authenticated %}
   <aside class="sidebar">
+    {% set sidebar_workspace_label = 'Arktos Drumlin' if current_workspace == 'tm' else ('Arktos Firn' if current_workspace == 'to' and module_states.tm else '') %}
     <a class="sidebar-brand" href="{{ url_for('tm.home') if home_workspace == 'tm' else url_for('main.dashboard') }}">
       <img src="{{ url_for('static', filename='branding/iT-space-logo.png') }}"
            alt="IT-Space Kft. logo" class="brand-logo">
-      <span class="sidebar-brand-text"><span>{{ product_display_name }}</span>{% if current_workspace == 'tm' %}<span class="sidebar-brand-subtitle">Arktos Drumlin</span>{% endif %}</span></a>
-    {% if current_workspace == 'tm' %}
-    <div class="workspace-badge" aria-label="Current workspace">Arktos Drumlin</div>
+      <span class="sidebar-brand-text"><span>{{ product_display_name }}</span>{% if sidebar_workspace_label %}<span class="sidebar-brand-subtitle">{{ sidebar_workspace_label }}</span>{% endif %}</span></a>
+    {% if sidebar_workspace_label %}
+    <div class="workspace-badge" aria-label="Current workspace">{{ sidebar_workspace_label }}</div>
     {% endif %}
     <nav aria-label="Main navigation">
       <ul class="nav-list">
         {% if nav_workspace == 'tm' %}
+        {% if tm_project_nav is defined and tm_project_nav %}
+        {% set sidebar_project = tm_project_nav.project %}
+        <li>
+          <details class="nav-sub nav-current-project" open>
+            <summary>Current project</summary>
+            <ul class="nav-sub-list">
+              <li>
+                <a class="nav-current-project-link{% if tm_project_nav.active == 'overview' %} active{% endif %}" href="{{ url_for('tm.project_detail', project_id=sidebar_project.id) }}"{% if tm_project_nav.active == 'overview' %} aria-current="page"{% endif %}>
+                  <span class="nav-current-project-name">{{ sidebar_project.name }}</span>
+                  <span class="nav-current-project-code">{{ sidebar_project.code }}</span>
+                </a>
+              </li>
+              {% for tab in tm_project_nav.tabs %}
+              {% if tab.key != 'overview' %}
+              <li><a class="{% if tab.active %}active{% endif %}" href="{{ tab.url }}"{% if tab.active %} aria-current="page"{% endif %}>{{ tab.label }}</a></li>
+              {% endif %}
+              {% endfor %}
+            </ul>
+          </details>
+        </li>
+        {% endif %}
         <li><a class="{% if request.endpoint == 'tm.home' %}active{% endif %}" href="{{ url_for('tm.home') }}"{% if request.endpoint == 'tm.home' %} aria-current="page"{% endif %}>Home</a></li>
         <li><a class="{% if request.endpoint == 'tm.projects' %}active{% endif %}" href="{{ url_for('tm.projects') }}"{% if request.endpoint == 'tm.projects' %} aria-current="page"{% endif %}>Projects</a></li>
         <li><a class="{% if request.endpoint == 'tm.search' %}active{% endif %}" href="{{ url_for('tm.search') }}"{% if request.endpoint == 'tm.search' %} aria-current="page"{% endif %}>Search</a></li>
         <li><a class="{% if request.endpoint == 'tm.my_executions' %}active{% endif %}" href="{{ url_for('tm.my_executions') }}"{% if request.endpoint == 'tm.my_executions' %} aria-current="page"{% endif %}>My executions</a></li>
         <li><a class="{% if request.endpoint == 'tm.watched_changes' %}active{% endif %}" href="{{ url_for('tm.watched_changes') }}"{% if request.endpoint == 'tm.watched_changes' %} aria-current="page"{% endif %}>Watched changes{% if tm_watch_unread_count is defined and tm_watch_unread_count %} <span class="badge warning">{{ tm_watch_unread_count }}</span>{% endif %}</a></li>
         <li><a class="{% if request.endpoint == 'tm.personal_text_templates' %}active{% endif %}" href="{{ url_for('tm.personal_text_templates') }}"{% if request.endpoint == 'tm.personal_text_templates' %} aria-current="page"{% endif %}>My templates</a></li>
-        {% if tm_project_nav is defined and tm_project_nav %}
-        <li>
-          <details class="nav-sub nav-current-project" open>
-            <summary>Current project</summary>
-            <ul class="nav-sub-list">
-              {% for tab in tm_project_nav.tabs %}
-              <li><a class="{% if tab.active %}active{% endif %}" href="{{ tab.url }}"{% if tab.active %} aria-current="page"{% endif %}>{{ tab.label }}</a></li>
-              {% endfor %}
-            </ul>
-          </details>
-        </li>
-        {% endif %}
         {% elif nav_workspace == 'to' %}
         {% set to_projects_active = request.path == url_for('portal.projects') or request.path.startswith(url_for('portal.projects') + '/') %}
         {% set to_executions_active = request.path == url_for('portal.executions') or request.path.startswith(url_for('portal.executions') + '/') %}

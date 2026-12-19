@@ -5,6 +5,8 @@
   --panel: #ffffff;
   --sidebar-bg: #1f2a37;
   --sidebar-fg: #e5e9f0;
+  --sidebar-section-fg: #aab7c7;
+  --sidebar-section-border: #71839b;
   --text: #1a202c;
   --muted: #5a6472;
   --accent: #1a56db;
@@ -19,6 +21,8 @@
     --panel: #182029;
     --sidebar-bg: #0d1218;
     --sidebar-fg: #d8dee7;
+    --sidebar-section-fg: #bac5d3;
+    --sidebar-section-border: #7d8ea3;
     --text: #e6eaf0;
     --muted: #98a2b1;
     --accent: #6d9bf5;
@@ -72,7 +76,7 @@ body {
   font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  opacity: 0.6;
+  color: var(--sidebar-section-fg);
 }
 
 .sidebar-footer {
@@ -712,6 +716,22 @@ pre.example {
 .nav-sub-nested > summary { padding-left: 2.4rem; font-weight: 400; }
 .nav-sub-list-deep a { padding-left: 3.2rem; }
 
+.nav-current-project-link {
+  padding-top: 0.45rem;
+  padding-bottom: 0.45rem;
+}
+.nav-current-project-name, .nav-current-project-code { display: block; }
+.nav-current-project-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.nav-current-project-code {
+  font-size: var(--fs-xs);
+  letter-spacing: 0.04em;
+  opacity: 0.78;
+}
+.nav-current-project-link.active .nav-current-project-code { opacity: 0.9; }
+
 
 /* --- project-page tabs --- */
 .tab-input { position: absolute; opacity: 0; pointer-events: none; }
@@ -1012,14 +1032,16 @@ a.link-card h2::after, a.link-card h3::after { content: " →"; }
 /* --- explicit theme overrides (data-theme on <html>) --- */
 html[data-theme="light"] {
   --bg: #f7f8fa; --panel: #ffffff; --sidebar-bg: #1f2a37;
-  --sidebar-fg: #e5e9f0; --text: #1a202c; --muted: #5a6472;
+  --sidebar-fg: #e5e9f0; --sidebar-section-fg: #aab7c7;
+  --sidebar-section-border: #71839b; --text: #1a202c; --muted: #5a6472;
   --accent: #1a56db; --accent-fg: #ffffff; --border: #d7dce3;
   --danger-bg: #fdecec; --success-bg: #e6f4ec; --warn-bg: #fff8e1;
   --dialog-backdrop: rgba(15, 23, 42, 0.55);
 }
 html[data-theme="dark"] {
   --bg: #10151c; --panel: #182029; --sidebar-bg: #0d1218;
-  --sidebar-fg: #d8dee7; --text: #e6eaf0; --muted: #98a2b1;
+  --sidebar-fg: #d8dee7; --sidebar-section-fg: #bac5d3;
+  --sidebar-section-border: #7d8ea3; --text: #e6eaf0; --muted: #98a2b1;
   --accent: #6d9bf5; --accent-fg: #0d1218; --border: #2c3644;
   --danger-bg: #3a1b1b; --success-bg: #12331f; --warn-bg: #33260e;
   --dialog-backdrop: rgba(0, 0, 0, 0.65);
@@ -1813,14 +1835,14 @@ details.adv-card .hub-text h2, details.adv-card .hub-text h3 { margin-top: 0; }
 }
 .workspace-segment:not(.active):hover { background: var(--hover, rgba(0,0,0,0.06)); }
 .workspace-badge {
-  margin: 0.5rem 0 0.25rem;
+  margin: 0.5rem 1.25rem 0.25rem;
   padding: 0.25rem 0.6rem;
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--accent);
-  border: 1px solid var(--accent);
+  color: var(--sidebar-section-fg);
+  border: 1px solid var(--sidebar-section-border);
   border-radius: 0.375rem;
   display: inline-block;
 }

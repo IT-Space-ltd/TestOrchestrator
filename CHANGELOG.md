@@ -148,6 +148,12 @@
   tables on the project dashboard and Arktos Drumlin home link the case
   title to the execution view in its exact plan, build, platform and case
   context, with visible design-system link and keyboard-focus styling.
+- **Workspace sidebar project context:** Drumlin and Firn module labels use
+  readable sidebar theme tokens in light, dark and system themes. Drumlin
+  project pages show the selected project name and code in the collapsible
+  Current project group, linked to the project overview with the active
+  project area preserved; no empty project artifact appears outside project
+  pages.
 - **Settings hub redesign:** System settings are grouped into General,
   Arktos Drumlin and Arktos Firn sections on the same wide layout as the
   other system pages. Suite-wide controls include modules, network/security,
