@@ -83,6 +83,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T72 | UX: issue tracker mapping page broken empty state — no connections selectable, no guidance where to create them | pending | 0 |  |
 | T73 | UI: edit/new project form redesign — broken floating grid, clipped selects, scattered fields | pending | 0 |  |
 | T74 | FIX: search verification — keyword search blind to legacy rows, dead TMCaseKeyword table still writable, end-to-end audit | pending | 0 |  |
+| T75 | UI+feature: test case creation/edit form redesign — side-by-side steps with rich editor (links, images, formatting) | pending | 0 |  |
 
 ## Task details
 
@@ -1453,3 +1454,48 @@ The demo seed script drift that surfaced this is out of repo scope,
 but note in the commit body that seed/demo data written in pre-T33
 shape will appear invisible — migration of stragglers in (1) is the
 product-side answer.
+
+
+### T75 — test case form redesign + rich side-by-side step editor
+
+User-reported with screenshot — the test case creation form is bad.
+This is the most important authoring form in the product; treat it
+accordingly. Visible defects:
+
+1. Broken floating layout: Summary/objective textarea floats top-middle
+   with its insert-template button and markdown preview stacked
+   awkwardly; preconditions mid-right; title and suite small at left;
+   postconditions bottom-left; execution type/importance/status mid-row;
+   the "Not automatable" checkbox reason field clipped ("reason
+   (required when fla…"); fields scattered with no logical grouping.
+2. The Steps editor — the heart of the form — is the worst part:
+   action and expected-result inputs are NOT side by side (they stack
+   and overlap), the bulk-paste textarea overlaps the step rows, an
+   insert-template button renders ON TOP of other controls, rows look
+   broken.
+
+User requirements:
+- Steps action and expected result MUST be side by side — one row per
+  step, two aligned columns, matching how T46 displays them at
+  execution time.
+- Rich editing capability: steps (and the case text fields: summary,
+  preconditions, postconditions) must support formatted text, links,
+  embedded screenshots/pictures. Reuse the shared rich-text/attachment
+  infrastructure from T47/T70 — one system everywhere, strict
+  server-side sanitisation. Investigate how step content is stored and
+  rendered at execution time (T46 layout) so formatting round-trips
+  from authoring through execution display — plain-text-only execution
+  rendering would make rich authoring pointless.
+- Redesign the whole form with the T51 sectioned-form language:
+  identity section (title, suite, importance, type, status, owner,
+  duration), narrative section (summary, preconditions, postconditions
+  — each a proper rich editor with its template action compactly
+  integrated), steps section dominating the page. No overlapping
+  elements ever; the not-automatable reason field fully visible.
+- Bulk-paste steps: keep the feature but integrate it sanely (a
+  toggle/reveal or separate modal, never overlapping the step rows).
+- The edit-case form shares this — fix both in one pass.
+
+Regression-test: create/edit round-trip with formatted step content,
+step ordering, template insertion, bulk paste parsing, execution-time
+rendering of rich step content, both themes.
