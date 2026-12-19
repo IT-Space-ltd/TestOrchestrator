@@ -86,6 +86,15 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T75 | UI+feature: test case creation/edit form redesign — side-by-side steps with rich editor (links, images, formatting) | pending | 0 |  |
 | T76 | UI: migrate execution actual-result editing to the shared Tiptap rich editor — one editor system product-wide | pending | 0 |  |
 | T77 | UI: projects list page redesign — narrow bare table, not modern; wide layout with richer project presentation | pending | 0 |  |
+| T78 | GX: audit record foundation — rich schema, event catalogue, identity table, mandatory reasons, atomic concurrent-safe writes | pending | 0 |  |
+| T79 | GX: integrity chain — SHA-256 hash chain, seals with external anchoring, database barriers, verification engine | pending | 0 |  |
+| T80 | GX: time handling — UTC discipline, local-time display with zone, clock drift monitoring | pending | 0 |  |
+| T81 | GX: operational log — enriched entries, category chaining, retention floors, verified archive-before-removal, legal hold, store-and-forward | pending | 0 |  |
+| T82 | GX: alarms — condition detection, health page + admin banner, audited acknowledgement with re-raise | pending | 0 |  |
+| T83 | GX: electronic signatures — fresh re-authentication, bound signature records, per-action project options, printout display | pending | 0 |  |
+| T84 | GX: audit review — scoped reviews, exceptions register, coverage tracking, record history tabs, fast audit search, exports | pending | 0 |  |
+| T85 | GX: validation support — validation pack, ALCOA+ mapping, system information page, install verification, configuration baseline, periodic review report | pending | 0 |  |
+| T86 | GX: Delta-3 final acceptance pass — all section-12 criteria including performance evidence | pending | 0 |  |
 
 ## Task details
 
@@ -1610,3 +1619,204 @@ Redesign requirements:
 Regression-test: list renders with multiple projects in mixed
 lifecycle states, archived toggle behavior, private-project invisibility
 for non-members, both themes.
+
+
+### T78 — GX: audit record foundation (GX-AUD + GX-ATM + GX-MIG baseline)
+
+Implement the Delta-3 audit record foundation exactly per spec sections
+1, 2 and the GX-MIG baseline marking (read
+docs/tm/TestManagement_Specification_Delta_3.md sections 0-2 and 10 in
+full before designing). Key content:
+
+- New audit schema: gap-free sequence number, UTC timestamp, stable
+  actor user id, fixed-catalogue event code, object type/id, project
+  id, outcome, source, request id, session/token id (GX-AUD-01).
+  Changed fields with old/new values; never truncated — oversize values
+  go to a linked record with the row holding its hash; versioned
+  content referenced by reference+hash rather than copied (GX-AUD-02).
+- Mandatory reasons (min 10 chars, action refused without one) for the
+  exact spec list in GX-AUD-03; administrator-extensible in Settings,
+  never reducible below the spec list.
+- Secrets never stored; redaction in force (GX-AUD-04).
+- Separate identity table for display names; deletion-with-footprint
+  becomes deactivation; pseudonymisation support that is itself audited
+  (GX-AUD-06).
+- The complete event catalogue of GX-AUD-07 as stable documented codes.
+- Atomicity: audit write in the SAME database transaction as the change
+  (GX-ATM-01); audit-write failure refuses the action with a clear
+  message and raises an alarm (GX-ATM-02, alarm wiring may land fully
+  in T82 — raise the condition either way); concurrent-safe gap-free
+  sequence numbering that cannot fork (GX-ATM-04 — investigate the
+  database's serialization options honestly, e.g. a dedicated sequence
+  table row lock); background/scheduled work audited identically
+  (GX-ATM-05).
+- Migration: existing audit entries preserved unchanged, marked legacy;
+  legacy entries display with the visible "legacy, pre-chain" marker
+  (GX-MIG-01/03 baseline; the chain-start seal record itself belongs to
+  T79).
+- Investigate the existing audit machinery thoroughly first: the
+  product already has record_audit with a 256-char truncation defect
+  class fixed once in T32 — this row replaces that machinery's limits
+  wholesale, migrating call sites to the new model. This is the
+  foundational row for all of Delta 3: design for the hash chain
+  (T79) even though hashing itself lands there.
+- GX-G04: REST API parity with identical permissions + OpenAPI update.
+  GX-G02: no interface may modify or delete audit rows, ever.
+
+### T79 — GX: integrity chain, seals, barriers, verification (GX-INT + GX-MIG chain start)
+
+Per spec section 3: SHA-256 hash chain over canonical content plus
+previous-record hash, documented starting record; hash covers stable
+ids not display names (GX-INT-01/02). Daily + on-demand seal records
+(last sequence, hash, timestamp, count) written to the database AND an
+administrator-configured external location — object storage with object
+lock where available, separate file path, or external log receiver
+(GX-INT-03); health page honestly shows "external anchoring not
+configured" when absent (GX-INT-04). Database barriers: SQLite triggers
+reject UPDATE/DELETE on audit tables; PostgreSQL role rights plus
+triggers as second barrier; only removal path is the archive procedure
+(GX-INT-05/GX-LOG-05). Verification engine recomputing chain + checking
+seals: scheduled daily, on demand, automatic after every restore and
+upgrade, background non-blocking (GX-INT-06); result reports verified
+or exact first-failing sequence + failure nature (GX-INT-07). Restore
+continues chain with restore event + auto-verification (GX-INT-08).
+Clock-never-backwards with anomaly event + alarm condition (GX-INT-09).
+Export integrity status + file hash recorded in trail (GX-INT-10).
+Migration: starting record seals the legacy range with a hash over its
+content, chain begins after it (GX-MIG-01). REST parity + OpenAPI.
+
+### T80 — GX: time handling (GX-TIM)
+
+Per spec section 4: audit all timestamp handling — everything stored in
+UTC from server clock, users never set/edit (GX-TIM-01); screens and
+exports show local time WITH the time zone name next to UTC, printouts
+show both (GX-TIM-02 — this is a sweep across the product's display
+surfaces, both modules); health page clock-drift comparison against a
+configurable time source, default alarm threshold 5 seconds adjustable,
+honest "time not monitored" state when unconfigured (GX-TIM-03, alarm
+wiring shared with T82).
+
+### T81 — GX: operational log (GX-LOG)
+
+Per spec section 7: enriched entries (instance id, product version,
+event code, outcome, request id, actor user id; 4,000-char messages
+with truncation marker + full-text hash). Categories auth/config/
+storage/audit-system plus every critical entry join a hash chain under
+the T79 rules. Per-category retention: new-install default 365 days;
+security categories floored at 365 days, never below audit retention;
+audit trail itself defaults to no automatic removal (GX-LOG-03).
+Upgrade continuity: existing retention kept, health warning until an
+administrator reviews+confirms with audited reason (GX-LOG-04).
+Archive-before-removal: export to configured archive destination with
+checksum, VERIFY BY READING BACK, only then remove; removal records
+counts/sequence range/archive reference in the audit trail; legal hold
+flag (admin, with reason) blocks all removal (GX-LOG-05). Open archive
+format: JSON lines + manifest + checksums, readable without the product
+(GX-LOG-06). External structured output carries sequence numbers for
+gap detection (GX-LOG-07); store-and-forward buffer with retry,
+undeliverable counts + last-success on health page (GX-LOG-08). Stable
+event-code catalogue for both logs (GX-LOG-09, shared with T78's
+catalogue — coordinate, one catalogue). REST parity + OpenAPI.
+
+### T82 — GX: alarms (GX-ALM)
+
+Per spec section 8: all ten alarm conditions of GX-ALM-01 detected
+(audit write failure, integrity failure, seal failure, external seal
+destination unreachable beyond configurable duration default 24h, clock
+drift over threshold, clock anomaly, log storage nearly full, external
+log output failing, archive/retention failure, unreviewed entries older
+than the limit). Presentation: Settings health page + banner for
+administrators + critical operational-log entry + existing webhook
+mechanism if configured — NEVER email or new outbound channels
+(GX-ALM-02, spec section 0 out-of-scope is explicit). Acknowledgement
+requires a comment and is audited; persistent conditions re-raise after
+the acknowledgement period (GX-ALM-03). Permission wiring per spec
+section 9 matrix. REST parity + OpenAPI.
+
+### T83 — GX: electronic signatures (GX-SIG)
+
+Per spec section 6: re-authentication at signing moment — local
+accounts re-enter password; SSO fresh IdP login with max auth age 5
+minutes; if the IdP cannot force fresh login, signing is UNAVAILABLE
+for that user with an on-screen explanation and the action is refused
+rather than performed unsigned (GX-SIG-01). Signature records: signer
+id + printed name at time, UTC timestamp, meaning, optional comment,
+exact signed record (type/id/version) + content hash (GX-SIG-02).
+Fixed meanings Authored/Reviewed/Approved/Verified (GX-SIG-03). The
+signable-action list of GX-SIG-04 with per-action project options;
+audit review completion + exception resolution ALWAYS require
+signature. Binding: content change creates new version, signature stays
+with the old one, never copied/moved/removed (GX-LOG-05 version
+integrity interaction — coordinate with T28 semantics). Display on
+record + history tab + every printout/export (GX-SIG-06). Failed
+attempts count toward lockout and are audited (GX-SIG-07/08). Signed
+results never altered: correction creates new record with mandatory
+reason, original+signature stay visible (GX-SIG-09). REST parity +
+OpenAPI.
+
+### T84 — GX: audit review + record history + search + exports (GX-REV)
+
+Per spec section 5: scoped reviews (date range, optional project/plan/
+build/category narrowing) with the critical-events filter of GX-REV-01;
+exception flagging with comments; three-valued review result
+(GX-REV-02); completion by electronic signature meaning "Reviewed",
+completed reviews immutable (GX-REV-03, depends on T83); self-review
+prohibition — own entries stay open for another reviewer (GX-REV-04);
+coverage tracking with unreviewed periods/scopes + oldest-unreviewed
+age + configurable-limit alarm default 35 days (GX-REV-05, feeds T82);
+exceptions register with status/owner/resolution comment, resolution
+audited+signed (GX-REV-06); review settings page with procedure
+reference text, alarm limit, saved critical filters, audited with
+reason (GX-REV-07); plan/build unreviewed-count display + off-by-
+default project option requiring completed review before build close
+(GX-REV-08); "history of this record" tab on every test case,
+requirement, plan, build and result — object + children entries in time
+order with filters, visible to project members with view rights, system
+audit data capability-gated (GX-REV-09); audit search/sort by all
+listed dimensions with the 5-second-on-5-million-rows performance
+requirement (GX-REV-10 — index design matters, test with realistic
+volume); exports PDF/CSV/JSON through the existing export mechanism
+with the specified header/footer content including integrity status +
+file hash (GX-REV-11). REST parity + OpenAPI.
+
+### T85 — GX: validation support (GX-VAL)
+
+Per spec section 11: validation pack contents per GX-VAL-01 (intended
+use, risk assessment pre-filled for audit/signature/log functions,
+installation + operational verification scripts for EVERY GX
+requirement with expected results, traceability matrix, release notes
+with change-impact classification, known issues, third-party
+components, supplier statement, event catalogue); one-page ALCOA+
+mapping per GX-VAL-02; system information page (version+build, database
+type/version, runtime version, enabled modules, configuration baseline
+hash — GX-VAL-03); installation verification checking package checksums
+against the release manifest with pass/fail written to the audit trail
+(GX-VAL-04); exportable configuration baseline + post-upgrade
+comparison listing every difference, audited (GX-VAL-05); periodic
+review report per GX-VAL-06, printable and signable; restore evidence
+report (GX-VAL-07); automated GX tests listed by requirement id in the
+pack (GX-VAL-08). REST parity where meaningful + OpenAPI.
+
+### T86 — GX: Delta-3 final acceptance pass
+
+Verify every acceptance criterion of spec section 12 with direct
+evidence: (1) direct database manipulation detected with exact first-
+failing sequence; (2) concurrent-write test proving no duplicate
+sequence/forked chain; (3) forced audit-write failure refuses the
+action with zero change; (4) restore preserves history + auto-
+verification passes; (5) every mandatory-reason action refused without
+reason — enumerate them; (6) signature requires fresh auth + shows on
+printouts; (7) self-review impossible + coverage gaps listed; (8)
+retention floor enforced + no removal before verified archive; (9)
+legacy database upgrade preserves+marks entries — test with a real
+pre-upgrade database; (10) pseudonymisation does not break
+verification; (11) PERFORMANCE evidence: audit write p95 <= 50 ms,
+1-million-row verification < 10 minutes background without user impact,
+audit search < 5 s on 5M rows — measured on realistic generated
+volumes, numbers in the acceptance matrix. Produce the Delta-3
+acceptance matrix in docs/tm/, update both manuals and the changelog
+(plain user-facing language, no internal spec IDs per the changelog
+rule — the GX- codes may appear ONLY in the validation pack and
+technical docs, not release notes), negative-proof: no outbound
+email/notification channel added, no custom roles/permission editor,
+no certification claim anywhere in product copy.
