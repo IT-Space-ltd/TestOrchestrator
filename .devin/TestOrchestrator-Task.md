@@ -1598,6 +1598,10 @@ Redesign requirements:
    The search combines correctly with the archived-visibility control:
    searching never leaks projects the user may not see, and archived
    items only appear in results when the archived filter includes them.
+   USER CLARIFICATION: exactly ONE search field at the top of the page —
+   no scattered or duplicated search inputs elsewhere. The single field
+   covers both name and code/identifier matching.
+
 4. Empty state consistent with other redesigned pages; the New project
    action stays prominent.
 5. Permission/visibility rules unchanged: users only ever see projects
