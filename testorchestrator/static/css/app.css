@@ -834,12 +834,14 @@ pre.example {
   --shadow-md: 0 4px 12px rgba(0,0,0,0.10);
   --focus-ring: 0 0 0 3px rgba(26,86,219,0.25);
   --danger: #c81e1e; --danger-bg: #fdecec;
+  --danger-text: #b91c1c;
   --success: #0e7a3d; --success-bg: #e6f4ec;
   --warn: #9a6700; --warn-bg: #fff8e1;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --danger-bg: #3a1b1b; --success-bg: #12331f;
+    --danger-bg: #3a1b1b; --danger-text: #fca5a5;
+    --success-bg: #12331f;
     --warn-bg: #33260e;
     --focus-ring: 0 0 0 3px rgba(109,155,245,0.35);
   }
@@ -868,13 +870,13 @@ pre.example {
   opacity: .55; cursor: not-allowed; background: var(--bg);
 }
 .field input.invalid, .field select.invalid, .field textarea.invalid {
-  border-color: var(--danger);
+  border-color: var(--danger-text);
 }
 .field input.invalid:focus-visible { box-shadow: 0 0 0 3px rgba(200,30,30,.22); }
 .field .hint { display: block; font-size: var(--fs-xs);
   color: var(--muted); margin-top: 0.2rem; }
 .field .error-text { display: block; font-size: var(--fs-xs);
-  color: var(--danger); margin-top: 0.2rem; font-weight: 600; }
+  color: var(--danger-text); margin-top: 0.2rem; font-weight: 600; }
 .field label { font-size: var(--fs-sm); font-weight: 600;
   margin-bottom: 0.3rem; display: block; }
 .field label .req { color: var(--danger); margin-left: 2px; }
@@ -1083,7 +1085,8 @@ html[data-theme="light"] {
   --sidebar-fg: #e5e9f0; --sidebar-section-fg: #aab7c7;
   --sidebar-section-border: #71839b; --text: #1a202c; --muted: #5a6472;
   --accent: #1a56db; --accent-fg: #ffffff; --border: #d7dce3;
-  --danger-bg: #fdecec; --success-bg: #e6f4ec; --warn-bg: #fff8e1;
+  --danger-bg: #fdecec; --danger-text: #b91c1c;
+  --success-bg: #e6f4ec; --warn-bg: #fff8e1;
   --dialog-backdrop: rgba(15, 23, 42, 0.55);
 }
 html[data-theme="dark"] {
@@ -1091,7 +1094,8 @@ html[data-theme="dark"] {
   --sidebar-fg: #d8dee7; --sidebar-section-fg: #bac5d3;
   --sidebar-section-border: #7d8ea3; --text: #e6eaf0; --muted: #98a2b1;
   --accent: #6d9bf5; --accent-fg: #0d1218; --border: #2c3644;
-  --danger-bg: #3a1b1b; --success-bg: #12331f; --warn-bg: #33260e;
+  --danger-bg: #3a1b1b; --danger-text: #fca5a5;
+  --success-bg: #12331f; --warn-bg: #33260e;
   --dialog-backdrop: rgba(0, 0, 0, 0.65);
 }
 /* theme select styling */
@@ -2474,6 +2478,33 @@ html[data-theme="dark"] {
   resize: vertical;
 }
 .plan-description-field .markdown-live-preview { width: 100%; }
+.project-description-field textarea {
+  min-height: 10rem;
+  resize: vertical;
+}
+.project-description-field .markdown-live-preview { width: 100%; }
+.project-visibility-field { max-width: 44rem; }
+.form-error-summary {
+  padding: var(--space-4);
+  border: 1px solid var(--danger-text);
+  border-radius: var(--radius-lg);
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.form-error-summary h2 {
+  margin: 0 0 var(--space-1);
+  font-size: 1.05rem;
+}
+.form-error-summary p { margin: 0 0 var(--space-2); }
+.form-error-summary ul { margin: 0; }
+.project-form .checkbox-field .check {
+  display: flex;
+  align-items: flex-start;
+  margin-bottom: 0;
+  font-size: var(--fs-md);
+  font-weight: 400;
+}
+.project-form .checkbox-field .check input[type="checkbox"] { margin-top: 0.2rem; }
 .platform-choice-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));

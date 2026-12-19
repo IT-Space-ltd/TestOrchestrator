@@ -1,74 +1,140 @@
 {% extends "base.html" %}
 {% block title %}{{ "Edit" if project else "New" }} project · Arktos Drumlin{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
-<h1>{{ "Edit project" if project else "New project" }}</h1>
+<div class="page-head">
+  <div>
+    <h1>{{ "Edit project" if project else "New project" }}</h1>
+    <p class="muted">A project needs no automation connection — no Git,
+      runtimes or targets. You can always link it later.</p>
+  </div>
+</div>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}
   <p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>
   {% endfor %}
 {% endwith %}
-<p class="muted">An Arktos Drumlin project needs no connection to
-  automation — no Git, no runtimes, no targets. You can always link it
-  later.</p>
-<form method="post" class="form-grid">
+<form method="post" class="sectioned-form form-layout-wide project-form">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <div class="field">
-    <label for="name">Name *</label>
-    <input type="text" id="name" name="name" required maxlength="255"
-           value="{{ project.name if project else '' }}">
+
+  {% if errors %}
+  <div class="form-error-summary" role="alert">
+    <h2>The project could not be saved</h2>
+    <p>Correct the highlighted fields and try again.</p>
+    <ul>
+      {% for error in errors %}<li>{{ error }}</li>{% endfor %}
+    </ul>
   </div>
-  <div class="field">
-    <label for="code">Short code * <span class="muted">(prefix for identifiers, e.g. SHOP-TC-0007)</span></label>
-    <input type="text" id="code" name="code" required maxlength="16"
-           class="mono text-uppercase"
-           value="{{ project.code if project else '' }}">
-  </div>
-  <div class="field">
-    <label for="description">Description</label>
-    <textarea id="description" name="description" rows="3" data-markdown-editor>{{ project.description if project else '' }}</textarea>
-    <small class="muted">Markdown supported; the preview is rendered and sanitised on the server.</small>
-  </div>
-  <div class="field">
-    <label for="visibility">Visibility</label>
-    <select id="visibility" name="visibility">
-      <option value="private"{% if not project or project.visibility.value == "private" %} selected{% endif %}>Private — members only</option>
-      <option value="internal"{% if project and project.visibility.value == "internal" %} selected{% endif %}>Internal — read-only for all Arktos Drumlin users</option>
-    </select>
-  </div>
-  <div class="field">
-    <label for="issue_tracker_connection_id">Issue tracker connection</label>
-    <select id="issue_tracker_connection_id" name="issue_tracker_connection_id">
-      <option value="">None</option>
-      {% for connection in issue_connections %}
-      <option value="{{ connection.id }}"{% if project and project.issue_tracker_connection_id == connection.id %} selected{% endif %}>{{ connection.name }} — {{ connection.type_label }}{% if not connection.active %} (inactive){% endif %}</option>
-      {% endfor %}
-    </select>
-    <small class="muted">Optional; used only when the project option “Issue tracker” is on. Administrators configure connections under Arktos Drumlin administration.</small>
-  </div>
-  <div class="field">
-    <label for="start_date">Start date</label>
-    <input type="date" id="start_date" name="start_date"
-           value="{{ project.start_date.isoformat() if project and project.start_date else '' }}">
-  </div>
-  <div class="field">
-    <label for="end_date">End date</label>
-    <input type="date" id="end_date" name="end_date"
-           value="{{ project.end_date.isoformat() if project and project.end_date else '' }}">
-  </div>
-  <fieldset class="field"><legend>Project options</legend>
-    <p class="muted">Feature switches only hide their areas; workflow switches change validation. No data is deleted by either kind of option.</p>
-    {% for key, label, default in project_options %}
-    <div><input type="hidden" name="optform_{{ key }}" value="0">
-      <label><input type="checkbox" name="optform_{{ key }}" value="1"
-        {% if project %}{% if project[key] %} checked{% endif %}{% elif default %} checked{% endif %}> {{ label }}</label></div>
-    {% endfor %}
-    <div><input type="hidden" name="optform_tester_assigned" value="0">
-      <label><input type="checkbox" name="optform_tester_assigned" value="1"
-        {% if project and project.opt_tester_assigned_only %} checked{% endif %}> Testers see only executions assigned to them</label></div>
-  </fieldset>
+  {% endif %}
+
+  <section class="card form-section-card" aria-labelledby="project-identity-heading">
+    <h2 id="project-identity-heading">Identity</h2>
+    <p class="muted">The name is shown throughout the workspace. The short
+      code prefixes case, requirement and plan identifiers.</p>
+    <div class="form-section-grid">
+      <div class="field">
+        <label for="name">Name <span class="req" aria-hidden="true">*</span></label>
+        <input type="text" id="name" name="name" required maxlength="255"
+               value="{{ values.name }}"{% if field_errors.name %} class="invalid" aria-invalid="true" aria-describedby="name-error"{% endif %}>
+        {% if field_errors.name %}<span class="error-text" id="name-error">{{ field_errors.name }}</span>{% endif %}
+      </div>
+      <div class="field">
+        <label for="code">Short code <span class="req" aria-hidden="true">*</span></label>
+        <input type="text" id="code" name="code" required maxlength="16"
+               class="mono text-uppercase{% if field_errors.code %} invalid{% endif %}"
+               value="{{ values.code }}"{% if field_errors.code %} aria-invalid="true" aria-describedby="code-error"{% endif %}>
+        <small class="hint">Uppercase letters and digits by default, for example SHOP.</small>
+        {% if field_errors.code %}<span class="error-text" id="code-error">{{ field_errors.code }}</span>{% endif %}
+      </div>
+      <div class="field form-span-2 project-visibility-field">
+        <label for="visibility">Visibility</label>
+        <select id="visibility" name="visibility"{% if field_errors.visibility %} class="invalid" aria-invalid="true" aria-describedby="visibility-error"{% endif %}>
+          <option value="private"{% if values.visibility == "private" %} selected{% endif %}>Private — members only</option>
+          <option value="internal"{% if values.visibility == "internal" %} selected{% endif %}>Internal — read-only for all Arktos Drumlin users</option>
+        </select>
+        <small class="hint">Internal visibility is read-only for users who are not project members.</small>
+        {% if field_errors.visibility %}<span class="error-text" id="visibility-error">{{ field_errors.visibility }}</span>{% endif %}
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="project-description-heading">
+    <h2 id="project-description-heading">Description</h2>
+    <p class="muted">Describe the product or testing scope for people opening the project.</p>
+    <div class="form-section-grid">
+      <div class="field form-span-2 project-description-field">
+        <label for="description">Project description</label>
+        <textarea id="description" name="description" rows="6" data-markdown-editor>{{ values.description }}</textarea>
+        <small class="hint">Markdown is rendered and sanitised on the server; without JavaScript this remains a plain Markdown text area.</small>
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="project-scheduling-heading">
+    <h2 id="project-scheduling-heading">Scheduling</h2>
+    <div class="form-section-grid">
+      <div class="field">
+        <label for="start_date">Start date</label>
+        <input type="date" id="start_date" name="start_date"
+               value="{{ values.start_date }}"{% if field_errors.start_date %} class="invalid" aria-invalid="true" aria-describedby="start-date-error"{% endif %}>
+        {% if field_errors.start_date %}<span class="error-text" id="start-date-error">{{ field_errors.start_date }}</span>{% endif %}
+      </div>
+      <div class="field">
+        <label for="end_date">End date</label>
+        <input type="date" id="end_date" name="end_date"
+               value="{{ values.end_date }}"{% if field_errors.end_date %} class="invalid" aria-invalid="true" aria-describedby="end-date-error"{% endif %}>
+        {% if field_errors.end_date %}<span class="error-text" id="end-date-error">{{ field_errors.end_date }}</span>{% endif %}
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="project-integration-heading">
+    <h2 id="project-integration-heading">Integration</h2>
+    <div class="form-section-grid">
+      <div class="field form-span-2">
+        <label for="issue_tracker_connection_id">Issue tracker connection</label>
+        <select id="issue_tracker_connection_id" name="issue_tracker_connection_id"{% if field_errors.issue_tracker_connection_id %} class="invalid" aria-invalid="true" aria-describedby="issue-tracker-error"{% endif %}>
+          <option value="">None</option>
+          {% for connection in issue_connections %}
+          <option value="{{ connection.id }}"{% if values.issue_tracker_connection_id == connection.id|string %} selected{% endif %}>{{ connection.name }} — {{ connection.type_label }}{% if not connection.active %} (inactive){% endif %}</option>
+          {% endfor %}
+        </select>
+        <small class="hint">Optional. Used when the Issue tracker project option is on. Administrators configure connections under Arktos Drumlin administration.</small>
+        {% if field_errors.issue_tracker_connection_id %}<span class="error-text" id="issue-tracker-error">{{ field_errors.issue_tracker_connection_id }}</span>{% endif %}
+      </div>
+    </div>
+  </section>
+
+  <section class="card form-section-card" aria-labelledby="project-options-heading">
+    <h2 id="project-options-heading">Project options</h2>
+    <p class="muted">Feature switches hide or show areas without deleting
+      data. Workflow switches change validation for future work.</p>
+    <div class="form-section-grid">
+      <div class="checkbox-grid">
+        {% for key, label, enabled in project_options %}
+        <div class="field checkbox-field">
+          <input type="hidden" name="optform_{{ key }}" value="0">
+          <label class="check" for="{{ key }}">
+            <input type="checkbox" id="{{ key }}" name="optform_{{ key }}" value="1"{% if enabled %} checked{% endif %}>
+            <span>{{ label }}</span>
+          </label>
+        </div>
+        {% endfor %}
+        <div class="field checkbox-field form-span-2">
+          <input type="hidden" name="optform_tester_assigned" value="0">
+          <label class="check" for="opt-tester-assigned">
+            <input type="checkbox" id="opt-tester-assigned" name="optform_tester_assigned" value="1"{% if values.tester_assigned %} checked{% endif %}>
+            <span>Testers see only executions assigned to them</span>
+          </label>
+          <small class="hint">Other roles continue to see every execution they can access.</small>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <div class="form-actions">
-    <button type="submit" class="button primary">{{ "Save" if project else "Create project" }}</button>
-    <a class="button secondary" href="{{ url_for('tm.projects') }}">Cancel</a>
+    <button type="submit" class="button primary">{{ "Save project" if project else "Create project" }}</button>
+    <a class="button secondary" href="{% if project %}{{ url_for('tm.project_detail', project_id=project.id) }}{% else %}{{ url_for('tm.projects') }}{% endif %}">Cancel</a>
   </div>
 </form>
 {% endblock %}

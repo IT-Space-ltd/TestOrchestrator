@@ -31,6 +31,15 @@ TM_PROJECT_DETAIL_ENDPOINT = "tm.project_detail"
 TM_PROJECT_SETTINGS_ENDPOINT = "tm.project_settings"
 PROJECT_CREATE_PERMISSION = "project.create"
 
+_FORM_DESCRIPTION = "description"
+_FORM_VISIBILITY = "visibility"
+_FORM_ISSUE_CONNECTION = "issue_tracker_connection_id"
+_FORM_START_DATE = "start_date"
+_FORM_END_DATE = "end_date"
+_FORM_TESTER_ASSIGNED = "optform_tester_assigned"
+_FORM_DATE_FORMAT = "%Y-%m-%d"
+_VISIBILITY_PRIVATE = "private"
+
 
 def _tm_forbidden(user) -> bool:
     return not effective_tm_access(user)
@@ -317,28 +326,40 @@ def _code_pattern() -> re.Pattern:
         return re.compile(r"^[A-Z0-9]{2,10}$")
 
 
-def _validate_project_form(form) -> list[str]:
+def _add_field_error(errors, field_errors, field, message):
+    errors.append(message)
+    field_errors.setdefault(field, message)
+
+
+def _validate_project_form(form) -> tuple[list[str], dict[str, str]]:
     errors = []
+    field_errors = {}
     name = (form.get("name") or "").strip()
     code = (form.get("code") or "").strip().upper()
     if not name:
-        errors.append("Name is required.")
+        _add_field_error(errors, field_errors, "name", "Name is required.")
     if len(name) > 255:
-        errors.append("Name must be at most 255 characters.")
+        _add_field_error(errors, field_errors, "name",
+                         "Name must be at most 255 characters.")
     if not code:
-        errors.append("Short code is required.")
+        _add_field_error(errors, field_errors, "code",
+                         "Short code is required.")
     elif not _code_pattern().match(code):
-        errors.append("Short code does not match the configured format "
-                      f"({_code_pattern().pattern}).")
-    start = (form.get("start_date") or "").strip()
-    end = (form.get("end_date") or "").strip()
-    for label, value in (("Start date", start), ("End date", end)):
+        _add_field_error(
+            errors, field_errors, "code",
+            "Short code does not match the configured format "
+            f"({_code_pattern().pattern}).")
+    start = (form.get(_FORM_START_DATE) or "").strip()
+    end = (form.get(_FORM_END_DATE) or "").strip()
+    for label, field, value in (("Start date", _FORM_START_DATE, start),
+                                ("End date", _FORM_END_DATE, end)):
         if value:
             try:
-                datetime.strptime(value, "%Y-%m-%d")
+                datetime.strptime(value, _FORM_DATE_FORMAT)
             except ValueError:
-                errors.append(f"{label} must be YYYY-MM-DD.")
-    return errors
+                _add_field_error(errors, field_errors, field,
+                                 f"{label} must be YYYY-MM-DD.")
+    return errors, field_errors
 
 
 # ---------- home ----------
@@ -483,12 +504,25 @@ def project_settings(project_id):
         link_panel=project_panel_tm(current_user, project))
 
 
-def _project_options_ctx(project):
-    """(key, label, current/default) triples for the project form."""
+def _posted_checkbox(form, field):
+    posted = form.getlist(field)
+    return bool(posted) and posted[-1] == "1"
+
+
+def _project_options_ctx(project, form=None):
+    """(key, label, enabled) triples for the project form."""
     from .models import PROJECT_OPTIONS, option_defaults
     defaults = option_defaults()
-    return [(k, label, getattr(project, k) if project is not None
-             else defaults.get(k, True)) for k, label in PROJECT_OPTIONS]
+    rows = []
+    for key, label in PROJECT_OPTIONS:
+        if form is not None:
+            enabled = _posted_checkbox(form, f"optform_{key}")
+        elif project is not None:
+            enabled = bool(getattr(project, key))
+        else:
+            enabled = defaults.get(key, True)
+        rows.append((key, label, enabled))
+    return rows
 
 
 def _issue_connection_choices(project=None):
@@ -496,7 +530,7 @@ def _issue_connection_choices(project=None):
     when it has since been deactivated so the form never silently drops it."""
     rows = TMIssueTrackerConnection.query.filter_by(active=True).order_by(
         TMIssueTrackerConnection.name).all()
-    current_id = getattr(project, "issue_tracker_connection_id", None) \
+    current_id = getattr(project, _FORM_ISSUE_CONNECTION, None) \
         if project is not None else None
     if current_id and all(row.id != current_id for row in rows):
         current = db.session.get(TMIssueTrackerConnection, current_id)
@@ -508,7 +542,7 @@ def _issue_connection_choices(project=None):
 def _validate_issue_connection_assignment(form, project=None) \
         -> tuple[str, str]:
     """Return (connection_id, error) for the optional project assignment."""
-    raw = (form.get("issue_tracker_connection_id") or "").strip()
+    raw = (form.get(_FORM_ISSUE_CONNECTION) or "").strip()
     if not raw:
         return "", ""
     connection = db.session.get(TMIssueTrackerConnection, raw)
@@ -520,7 +554,7 @@ def _validate_issue_connection_assignment(form, project=None) \
 
 
 def _validate_new_project_form(form):
-    errors = _validate_project_form(form)
+    errors, field_errors = _validate_project_form(form)
     name = (form.get("name") or "").strip()
     code = (form.get("code") or "").strip().upper()
     # PRJ-02: name unique among active projects, code unique overall.
@@ -529,15 +563,18 @@ def _validate_new_project_form(form):
         TMProject.status.in_([TMProjectStatus.ACTIVE,
                               TMProjectStatus.ON_HOLD])).first()
     if clash:
-        errors.append("A project with this name already exists.")
+        _add_field_error(errors, field_errors, "name",
+                         "A project with this name already exists.")
     if TMProject.query.filter_by(code=code).first():
-        errors.append("This short code is already in use — codes are "
-                      "never reused because identifiers embed them.")
+        _add_field_error(errors, field_errors, "code",
+                         "This short code is already in use — codes are "
+                         "never reused because identifiers embed them.")
     issue_connection_id, issue_error = \
         _validate_issue_connection_assignment(form)
     if issue_error:
-        errors.append(issue_error)
-    return errors, issue_connection_id
+        _add_field_error(errors, field_errors,
+                         _FORM_ISSUE_CONNECTION, issue_error)
+    return errors, issue_connection_id, field_errors
 
 
 def _apply_new_project_options(project, form):
@@ -551,15 +588,18 @@ def _apply_new_project_options(project, form):
             setattr(project, key, posted[-1] == "1")
         else:
             setattr(project, key, defaults.get(key, True))
+    tester_assigned = form.getlist(_FORM_TESTER_ASSIGNED)
+    if tester_assigned:
+        project.opt_tester_assigned_only = tester_assigned[-1] == "1"
 
 
 def _create_project_from_form(form, issue_connection_id):
     name = (form.get("name") or "").strip()
     code = (form.get("code") or "").strip().upper()
-    vis = (form.get("visibility") or "private")
+    vis = (form.get(_FORM_VISIBILITY) or _VISIBILITY_PRIVATE)
     project = TMProject(
         code=code, name=name,
-        description=(form.get("description") or "").strip(),
+        description=(form.get(_FORM_DESCRIPTION) or "").strip(),
         visibility=(TMVisibility.INTERNAL if vis == "internal"
                     else TMVisibility.PRIVATE),
         owner=current_user.username,
@@ -567,11 +607,11 @@ def _create_project_from_form(form, issue_connection_id):
         issue_tracker_connection_id=issue_connection_id or None,
     )
     _apply_new_project_options(project, form)
-    for field in ("start_date", "end_date"):
+    for field in (_FORM_START_DATE, _FORM_END_DATE):
         raw = (form.get(field) or "").strip()
         if raw:
             setattr(project, field,
-                    datetime.strptime(raw, "%Y-%m-%d").date())
+                    datetime.strptime(raw, _FORM_DATE_FORMAT).date())
     db.session.add(project)
     db.session.flush()
     # REQ-01 (delta): every project starts with a usable default
@@ -595,6 +635,48 @@ def _create_project_from_form(form, issue_connection_id):
                             project_id=project.id))
 
 
+def _project_form_values(project=None, form=None):
+    fields = ("name", "code", _FORM_DESCRIPTION, _FORM_VISIBILITY,
+              _FORM_ISSUE_CONNECTION, _FORM_START_DATE, _FORM_END_DATE)
+    if form is not None:
+        values = {field: (form.get(field) or "") for field in fields}
+        values[_FORM_VISIBILITY] = (
+            values[_FORM_VISIBILITY] or _VISIBILITY_PRIVATE).strip()
+        values[_FORM_ISSUE_CONNECTION] = \
+            values[_FORM_ISSUE_CONNECTION].strip()
+        values["tester_assigned"] = _posted_checkbox(
+            form, _FORM_TESTER_ASSIGNED)
+        return values
+    if project is None:
+        return dict.fromkeys(fields, "") | {
+            _FORM_VISIBILITY: _VISIBILITY_PRIVATE,
+            "tester_assigned": False}
+    visibility = getattr(project.visibility, "value", project.visibility)
+    return {
+        "name": project.name,
+        "code": project.code,
+        _FORM_DESCRIPTION: project.description,
+        _FORM_VISIBILITY: visibility or _VISIBILITY_PRIVATE,
+        _FORM_ISSUE_CONNECTION:
+            str(project.issue_tracker_connection_id or ""),
+        _FORM_START_DATE: project.start_date.isoformat()
+        if project.start_date else "",
+        _FORM_END_DATE: project.end_date.isoformat()
+        if project.end_date else "",
+        "tester_assigned": bool(project.opt_tester_assigned_only),
+    }
+
+
+def _render_project_form(project=None, form=None, errors=None,
+                         field_errors=None, status=200):
+    return render_template(
+        "tm/project_form.html", project=project,
+        values=_project_form_values(project, form),
+        errors=errors or [], field_errors=field_errors or {},
+        project_options=_project_options_ctx(project, form),
+        issue_connections=_issue_connection_choices(project)), status
+
+
 @tm_bp.route("/projects/new", methods=["GET", "POST"])
 @login_required
 def project_new():
@@ -604,14 +686,14 @@ def project_new():
     if not can(current_user, None, PROJECT_CREATE_PERMISSION):
         abort(403)
     if request.method == "POST":
-        errors, issue_connection_id = _validate_new_project_form(request.form)
+        errors, issue_connection_id, field_errors = \
+            _validate_new_project_form(request.form)
         if not errors:
             return _create_project_from_form(request.form, issue_connection_id)
-        for e in errors:
-            flash(e, "error")
-    return render_template("tm/project_form.html", project=None,
-                           project_options=_project_options_ctx(None),
-                           issue_connections=_issue_connection_choices(None))
+        return _render_project_form(
+            form=request.form, errors=errors, field_errors=field_errors,
+            status=400)
+    return _render_project_form()
 
 
 @tm_bp.route("/projects/<project_id>")
@@ -636,20 +718,22 @@ def project_detail(project_id):
 
 
 def _validate_project_edit_form(project, form):
-    errors = _validate_project_form(form)
+    errors, field_errors = _validate_project_form(form)
     name = (form.get("name") or "").strip()
     clash = TMProject.query.filter(
         TMProject.name == name, TMProject.id != project.id,
         TMProject.status.in_([TMProjectStatus.ACTIVE,
                               TMProjectStatus.ON_HOLD])).first()
     if clash:
-        errors.append("A project with this name already exists.")
+        _add_field_error(errors, field_errors, "name",
+                         "A project with this name already exists.")
     issue_connection_id, issue_error = \
         _validate_issue_connection_assignment(form, project)
     if issue_error:
-        errors.append(issue_error)
+        _add_field_error(errors, field_errors,
+                         _FORM_ISSUE_CONNECTION, issue_error)
     new_code = (form.get("code") or "").strip().upper()
-    return errors, new_code, issue_connection_id
+    return errors, new_code, issue_connection_id, field_errors
 
 
 def _project_code_locked(project, new_code) -> bool:
@@ -670,8 +754,8 @@ def _apply_project_edit_form(project, form, name, new_code,
                              issue_connection_id):
     project.code = new_code
     project.name = name
-    project.description = (form.get("description") or "").strip()
-    vis = (form.get("visibility") or "private")
+    project.description = (form.get(_FORM_DESCRIPTION) or "").strip()
+    vis = (form.get(_FORM_VISIBILITY) or _VISIBILITY_PRIVATE)
     project.visibility = (TMVisibility.INTERNAL if vis == "internal"
                           else TMVisibility.PRIVATE)
     # OPT-01: project owner or Test Manager may toggle the options — nothing
@@ -681,14 +765,14 @@ def _apply_project_edit_form(project, form, name, new_code,
         vals = form.getlist(f"optform_{key}")
         if vals:
             setattr(project, key, vals[-1] == "1")
-    vals = form.getlist("optform_tester_assigned")
+    vals = form.getlist(_FORM_TESTER_ASSIGNED)
     if vals:
         project.opt_tester_assigned_only = vals[-1] == "1"
     project.issue_tracker_connection_id = issue_connection_id or None
-    for field in ("start_date", "end_date"):
+    for field in (_FORM_START_DATE, _FORM_END_DATE):
         raw = (form.get(field) or "").strip()
         setattr(project, field,
-                datetime.strptime(raw, "%Y-%m-%d").date() if raw else None)
+                datetime.strptime(raw, _FORM_DATE_FORMAT).date() if raw else None)
     db.session.commit()
     record_audit(current_user.username, "tm.project.updated", project.code)
     flash("Project saved.", "info")
@@ -707,7 +791,7 @@ def project_edit(project_id):
               "restore them first.", "error")
         return redirect(url_for(TM_PROJECT_DETAIL_ENDPOINT, project_id=project.id))
     if request.method == "POST":
-        errors, new_code, issue_connection_id = \
+        errors, new_code, issue_connection_id, field_errors = \
             _validate_project_edit_form(project, request.form)
         if not errors and _project_code_locked(project, new_code):
             flash("The short code cannot change once identifiers "
@@ -715,17 +799,16 @@ def project_edit(project_id):
             return redirect(url_for("tm.project_edit",
                                     project_id=project.id))
         if not errors:
-            errors.extend(_project_edit_code_errors(project, new_code))
+            for error in _project_edit_code_errors(project, new_code):
+                _add_field_error(errors, field_errors, "code", error)
         if not errors:
             return _apply_project_edit_form(
                 project, request.form,
                 (request.form.get("name") or "").strip(), new_code,
                 issue_connection_id)
-        for e in errors:
-            flash(e, "error")
-    return render_template("tm/project_form.html", project=project,
-                           project_options=_project_options_ctx(project),
-                           issue_connections=_issue_connection_choices(project))
+        return _render_project_form(
+            project, request.form, errors, field_errors, 400)
+    return _render_project_form(project)
 
 
 @tm_bp.route("/projects/<project_id>/status", methods=["POST"])

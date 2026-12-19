@@ -137,6 +137,12 @@
   administration page, while other project managers are told to ask an
   administrator. XML exchange continues to offer canonical imports without
   requiring a foreign mapping profile.
+- **Aligned project create/edit forms:** Drumlin project creation and
+  editing now use a wide grouped form with clear identity, description,
+  scheduling, integration and project-option sections. Validation errors
+  preserve the submitted values and appear beside the affected fields with
+  theme-aware contrast, while visibility and tracker controls have
+  deliberate widths instead of clipping long choices.
 - **UI overhaul:** wide two-pane test-case and requirements trees
   (verified against 5,000-case projects), unified project navigation with
   compact single-row project tab bars (horizontal scrolling on narrow
@@ -437,6 +443,8 @@
   legacy label; historical records are not rewritten.
 
 ### Fixed
+- Project creation now applies the selected “Testers see only executions
+  assigned to them” project option instead of silently discarding it.
 - **Workspace-neutral administration pages no longer lose the Arktos
   Drumlin context.** Settings and other platform pages remain neutral while
   preserving the last accessible workspace as the shell return target
