@@ -179,23 +179,21 @@ def _expire_file(run, reason):
     except OSError as exc:
         run.status = "complete"
         run.error_text = f"retention delete failed (will retry): {exc}"[:1000]
-        db.session.commit()
         return False
     run.file_path = ""
     run.status = "expired"
     run.error_text = reason
-    db.session.commit()
     return True
 
 
 def _claim_for_expiry(run_id):
-    """Atomically move complete -> expiring and commit, so overlapping ticks
-    cannot both delete the same file. True only for the winning tick."""
+    """Atomically move complete -> expiring. The row write lock is retained
+    until the caller's audit transaction commits, so overlapping ticks cannot
+    both delete the same file. True only for the winning tick."""
     updated = db.session.query(ReportRun).filter(
         ReportRun.id == run_id,
         ReportRun.status == "complete").update(
-            {"status": "expiring"}, synchronize_session=False)
-    db.session.commit()
+            {"status": "expiring"}, synchronize_session="evaluate")
     return bool(updated)
 
 
@@ -226,9 +224,16 @@ def _prune_schedule_runs(sched, limits, cutoff, now):
         label = "+".join(reasons)
         if _expire_file(run, f"retention pruning: {label} limit"):
             record_audit("system", "report_schedule.retention_pruned",
-                         f"schedule={sched.id} file={fname} reason={label}")
+                         f"schedule={sched.id} file={fname} reason={label}",
+                         event_code="system.retention_swept",
+                         object_type="generated_report", object_id=str(run.id),
+                         reason="scheduled report retention policy execution",
+                         changes={"file_state": {"old": "stored", "new": "expired"}},
+                         enforce_reason=True)
             db.session.commit()
             pruned += 1
+        else:
+            db.session.commit()
     return pruned
 
 
@@ -239,10 +244,10 @@ def _update_cap_warning() -> None:
     state = report_files_cap_state()
     warned = bool(settings_mod.get("report_files_cap_warned", False))
     if state["capped"] and not warned:
+        settings_mod.set("report_files_cap_warned", True)
         record_audit("system", "report_schedule.retention_cap_warning",
                      f"generated reports use {state['use_bytes']} bytes, "
                      f"cap {state['cap_bytes']} — scheduled generation paused")
-        settings_mod.set("report_files_cap_warned", True)
         db.session.commit()
     elif not state["capped"] and warned:
         settings_mod.set("report_files_cap_warned", False)
@@ -310,12 +315,13 @@ def fire_due_report_schedules(now=None):
                     "to make room")
             _generate_output(definition, owner, run, sched.format or "csv")
             run.status = "complete"
+            run.completed_at = now
             record_audit("system", "report_schedule.generated", run.id)
         except Exception as exc:  # durable per-run failure, retried next interval
             run.status = "failed"
             run.error_text = str(exc)[:1000]
+            run.completed_at = now
             record_audit("system", "report_schedule.failed", run.id)
-        run.completed_at = now
         db.session.commit()
         fired += 1
     prune_generated_report_files(now=now)

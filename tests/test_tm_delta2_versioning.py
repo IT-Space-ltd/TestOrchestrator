@@ -181,7 +181,7 @@ def test_case_version_deletion_rules_and_numbers_are_never_reused(
 
     response = client.post(
         f"/tm/projects/{project}/cases/{ids['case']}/versions/2/delete",
-        follow_redirects=True)
+        data={"reason": "test coverage deletion"}, follow_redirects=True)
     assert b"plan entry reference" in response.data
     with app.app_context():
         assert db.session.get(TMTestCaseVersion, v2_id) is not None
@@ -191,7 +191,7 @@ def test_case_version_deletion_rules_and_numbers_are_never_reused(
 
     response = client.post(
         f"/tm/projects/{project}/cases/{ids['case']}/versions/2/delete",
-        follow_redirects=True)
+        data={"reason": "test coverage deletion"}, follow_redirects=True)
     assert b"number is never reused" in response.data
     with app.app_context():
         case = db.session.get(TMTestCase, ids["case"])
@@ -267,7 +267,7 @@ def test_requirement_coverage_locks_exact_version_and_delete_never_reuses(
     assert b"coverage links" in response.data
     response = client.post(
         f"/tm/projects/{project}/requirements/{req_id}/versions/2/delete",
-        follow_redirects=True)
+        data={"reason": "test coverage deletion"}, follow_redirects=True)
     assert b"number is never reused" in response.data
     with app.app_context():
         req = db.session.get(TMRequirement, req_id)
@@ -320,7 +320,8 @@ def test_api_locked_copy_unlocked_metadata_and_version_delete_parity(
     for action in ("submit", "start_review", "approve"):
         response = client.post(
             f"/tm/api/v1/cases/{ids['case']}/transition",
-            headers=headers, json={"action": action})
+            headers=headers, json={"action": action,
+                                   "reason": "api workflow test reason"})
         assert response.status_code == 200, response.get_json()
     response = client.get(f"/tm/api/v1/cases/{ids['case']}",
                           headers=headers)
@@ -343,7 +344,8 @@ def test_api_locked_copy_unlocked_metadata_and_version_delete_parity(
         db.session.delete(entry)
         db.session.commit()
     response = client.delete(
-        f"/tm/api/v1/cases/{ids['case']}/versions/2", headers=headers)
+        f"/tm/api/v1/cases/{ids['case']}/versions/2", headers=headers,
+        json={"reason": "test coverage deletion"})
     assert response.status_code == 200
     assert response.get_json()["version_seq"] == 2
 
@@ -388,7 +390,8 @@ def test_api_requirement_lock_copy_and_version_delete_parity(
     assert response.status_code == 409
     assert "coverage links" in response.get_json()["error"]["message"]
     response = client.delete(
-        f"/tm/api/v1/requirements/{req_id}/versions/2", headers=headers)
+        f"/tm/api/v1/requirements/{req_id}/versions/2", headers=headers,
+        json={"reason": "test coverage deletion"})
     assert response.status_code == 200, response.get_json()
     assert response.get_json()["current_version"] == 1
     assert response.get_json()["version_seq"] == 2

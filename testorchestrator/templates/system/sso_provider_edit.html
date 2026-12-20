@@ -52,6 +52,7 @@
 </form>
 <form method="post" action="{{ url_for('sso_admin.toggle', provider_id=p.id) }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field"><label for="provider-state-reason">Mandatory reason</label><input type="text" name="reason" id="provider-state-reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason"></div>
   <div class="btn-row">
   {% if p.enabled %}
     <button type="submit" class="button secondary sm">Disable provider</button>

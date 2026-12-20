@@ -226,8 +226,15 @@ def test_requirement_relations_are_typed_bidirectional_and_removable(
         f"/tm/projects/{project}/requirements/{second_id}")
     assert b"parent of" in forward.data
     assert b"child of" in inverse.data
+    refused = client.post(
+        f"/tm/projects/{project}/requirements/relations/{rel_id}/delete",
+        follow_redirects=True)
+    assert refused.status_code == 400
+    with app.app_context():
+        assert TMRequirementRelation.query.count() == 1
     client.post(
         f"/tm/projects/{project}/requirements/relations/{rel_id}/delete",
+        data={"reason": "obsolete requirement relation"},
         follow_redirects=True)
     with app.app_context():
         assert TMRequirementRelation.query.count() == 0

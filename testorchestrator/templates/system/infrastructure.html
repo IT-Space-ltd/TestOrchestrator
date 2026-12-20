@@ -127,6 +127,7 @@ license them.</p>
           </form>
           <form method="post" action="{{ url_for('system.toggle_runner', runner_id=r.id) }}" class="inline">
             {{ runner_form.csrf_token }}
+            <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
             <button type="submit" class="button secondary sm"
               title="Disabled targets take no new assignments; bound queued/running work is never retargeted">
               {{ "Enable" if not r.enabled else "Disable" }}</button>
@@ -134,6 +135,7 @@ license them.</p>
           <form method="post" action="{{ url_for('system.remove_runner', runner_id=r.id) }}" class="inline"
             data-confirm="Remove target {{ r.name }}? Queued/running work bound to it is never retargeted.">
             {{ runner_form.csrf_token }}
+            <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
             <button type="submit" class="button danger sm">Remove</button>
           </form>
             </span>
@@ -364,6 +366,7 @@ license them.</p>
               </form></details>
             <form method="post" action="{{ url_for('system.toggle_runtime', runtime_id=rt.id) }}" class="inline">
               {{ runtime_form.csrf_token }}
+              <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
               <button type="submit" class="button secondary sm">{{ "Disable" if rt.enabled else "Enable" }}</button></form>
             <details class="inline-details">
               <summary class="button secondary sm">Edit</summary>

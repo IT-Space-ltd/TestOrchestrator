@@ -53,7 +53,7 @@ def test_create_enable_and_save_value(client, app, scenario):
     # enable in project
     client.post(
         f"/tm/projects/{scenario['project']}/settings/custom-fields",
-        data={"field_ids": [f.id]}, follow_redirects=True)
+        data={"field_ids": [f.id], "reason": "test configuration change"}, follow_redirects=True)
     with app.app_context():
         assert TMCustomFieldProject.query.count() == 1
     # save value on the case
@@ -78,13 +78,14 @@ def test_type_change_blocked_once_values_exist(client, app, scenario):
         fid = f.id
     client.post(
         f"/tm/projects/{scenario['project']}/settings/custom-fields",
-        data={"field_ids": [fid]}, follow_redirects=True)
+        data={"field_ids": [fid], "reason": "test configuration change"}, follow_redirects=True)
     client.post(
         f"/tm/projects/{scenario['project']}/cases/{scenario['case']}"
         "/custom-fields",
         data={f"cf_{fid}": "x"}, follow_redirects=True)
     # try changing type → blocked (CF-05)
     client.post("/tm/settings/custom-fields", data={
+        "reason": "test configuration change",
         "action": "edit", "field_id": fid, "label": "Severity note",
         "type": "number"}, follow_redirects=True)
     with app.app_context():
@@ -94,6 +95,7 @@ def test_type_change_blocked_once_values_exist(client, app, scenario):
     with app.app_context():
         f2 = TMCustomField.query.filter_by(name="second_field").one()
     client.post("/tm/settings/custom-fields", data={
+        "reason": "test configuration change",
         "action": "edit", "field_id": f2.id, "label": "x",
         "type": "number"}, follow_redirects=True)
     with app.app_context():
@@ -106,12 +108,13 @@ def test_retire_hides_from_project_but_keeps_values(client, app, scenario):
         fid = TMCustomField.query.one().id
     client.post(
         f"/tm/projects/{scenario['project']}/settings/custom-fields",
-        data={"field_ids": [fid]}, follow_redirects=True)
+        data={"field_ids": [fid], "reason": "test configuration change"}, follow_redirects=True)
     client.post(
         f"/tm/projects/{scenario['project']}/cases/{scenario['case']}"
         "/custom-fields",
         data={f"cf_{fid}": "kept"}, follow_redirects=True)
     client.post("/tm/settings/custom-fields", data={
+        "reason": "test configuration change",
         "action": "retire", "field_id": fid}, follow_redirects=True)
     with app.app_context():
         assert db.session.get(TMCustomField, fid).retired is True
@@ -131,7 +134,7 @@ def test_required_and_number_validation(client, app, scenario):
         fid = f.id
     client.post(
         f"/tm/projects/{scenario['project']}/settings/custom-fields",
-        data={"field_ids": [fid]}, follow_redirects=True)
+        data={"field_ids": [fid], "reason": "test configuration change"}, follow_redirects=True)
     # empty required → rejected
     client.post(
         f"/tm/projects/{scenario['project']}/cases/{scenario['case']}"
@@ -155,5 +158,6 @@ def test_required_and_number_validation(client, app, scenario):
 def test_non_admin_cannot_define_fields(client, app, scenario):
     login(client, "tester")
     resp = client.post("/tm/settings/custom-fields", data={
+        "reason": "test configuration change",
         "action": "create", "name": "x", "type": "text"})
     assert resp.status_code == 403

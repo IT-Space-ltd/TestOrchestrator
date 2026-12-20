@@ -403,7 +403,7 @@ def expired_evidence(now=None) -> list[TMAttachment]:
     return [row for row in rows if (_evidence_clock(row) or now) < cutoff]
 
 
-def prune_expired_evidence(now=None) -> dict:
+def prune_expired_evidence(now=None, *, commit: bool = True) -> dict:
     """ATT-06 operator-invoked evidence retention pass.
 
     Bytes are removed, but metadata remains and renders as "evidence
@@ -438,5 +438,6 @@ def prune_expired_evidence(now=None) -> dict:
             out["pruned"] += 1
         else:
             out["errors"] += 1
-    db.session.commit()
+    if commit:
+        db.session.commit()
     return out

@@ -9,7 +9,6 @@ import json
 from flask import (Response, abort, flash, redirect, render_template,
                    request, session, url_for)
 from flask_login import current_user, login_required
-from sqlalchemy.exc import OperationalError
 
 from ..extensions import db
 from ..logs import emit as emit_operational
@@ -53,6 +52,12 @@ COPY_REQ_WIZARD_ENDPOINT = "tm.copy_req_wizard"
 PLANS_EDIT_PERMISSION = "plans.edit"
 COPY_PLAN_WIZARD_TEMPLATE = "tm/copy_plan_wizard.html"
 COPY_PLAN_WIZARD_ENDPOINT = "tm.copy_plan_wizard"
+COPY_SETTINGS_ENDPOINT = "tm.copy_settings"
+COPY_BACKGROUND_THRESHOLD_SETTING = "copy.background_threshold"
+COPY_MAX_OBJECTS_SETTING = "copy.max_objects"
+COPY_DEFAULT_NAME_CONFLICT_SETTING = "copy.default_name_conflict"
+COPY_DEFAULT_RESET_STATUS_SETTING = "copy.default_reset_status"
+TM_COPY_DOMAIN = "tm.copy"
 
 _PREVIEW_SESSION_KEY = "tm_copy_spec_preview"
 _REQ_PREVIEW_SESSION_KEY = "tm_copy_req_preview"
@@ -775,20 +780,42 @@ def _save_copy_settings():
     except (TypeError, ValueError):
         flash("Copy limits must be whole numbers with "
               "1 ≤ background threshold ≤ maximum ≤ 1,000,000.", "error")
-        return redirect(url_for("tm.copy_settings"))
+        return redirect(url_for(COPY_SETTINGS_ENDPOINT))
     conflict = request.form.get("default_name_conflict") or "suffix"
     if conflict not in ("suffix", "skip", "allow"):
         conflict = "suffix"
-    tm_set_setting("copy.background_threshold", str(background))
-    tm_set_setting("copy.max_objects", str(maximum))
-    tm_set_setting("copy.default_name_conflict", conflict)
-    tm_set_setting(
-        "copy.default_reset_status",
-        "1" if request.form.get("default_reset_status") == "1" else "0")
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason,
+                                    write_audit_record)
+    try:
+        reason = require_submitted_reason("settings.changed")
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(COPY_SETTINGS_ENDPOINT))
+    before = {
+        "background_threshold": tm_setting(COPY_BACKGROUND_THRESHOLD_SETTING, "200"),
+        "max_objects": tm_setting(COPY_MAX_OBJECTS_SETTING, "10000"),
+        "default_name_conflict": tm_setting(COPY_DEFAULT_NAME_CONFLICT_SETTING, "suffix"),
+        "default_reset_status": tm_setting(COPY_DEFAULT_RESET_STATUS_SETTING, "1"),
+    }
+    tm_set_setting(COPY_BACKGROUND_THRESHOLD_SETTING, str(background))
+    tm_set_setting(COPY_MAX_OBJECTS_SETTING, str(maximum))
+    tm_set_setting(COPY_DEFAULT_NAME_CONFLICT_SETTING, conflict)
+    reset_status = "1" if request.form.get("default_reset_status") == "1" else "0"
+    tm_set_setting(COPY_DEFAULT_RESET_STATUS_SETTING, reset_status)
+    write_audit_record(
+        current_user.username, "tm.settings.copy", "updated",
+        event_code="settings.changed", object_type="settings",
+        object_id=TM_COPY_DOMAIN, reason=reason,
+        changes={
+            "background_threshold": {"old": before["background_threshold"], "new": str(background)},
+            "max_objects": {"old": before["max_objects"], "new": str(maximum)},
+            "default_name_conflict": {"old": before["default_name_conflict"], "new": conflict},
+            "default_reset_status": {"old": before["default_reset_status"], "new": reset_status},
+        }, enforce_reason=True)
     db.session.commit()
-    record_audit(current_user.username, "tm.settings.copy", "updated")
     flash("Copy settings saved.", "info")
-    return redirect(url_for("tm.copy_settings"))
+    return redirect(url_for(COPY_SETTINGS_ENDPOINT))
 
 
 @tm_bp.route("/settings/copy", methods=["GET", "POST"])
@@ -803,10 +830,10 @@ def copy_settings():
         return _save_copy_settings()
     return render_template(
         "tm/copy_settings.html",
-        background_threshold=tm_setting("copy.background_threshold", "200") or "200",
-        max_objects=tm_setting("copy.max_objects", "10000") or "10000",
-        default_name_conflict=tm_setting("copy.default_name_conflict", "suffix") or "suffix",
-        default_reset_status=(tm_setting("copy.default_reset_status", "1") or "1") == "1")
+        background_threshold=tm_setting(COPY_BACKGROUND_THRESHOLD_SETTING, "200") or "200",
+        max_objects=tm_setting(COPY_MAX_OBJECTS_SETTING, "10000") or "10000",
+        default_name_conflict=tm_setting(COPY_DEFAULT_NAME_CONFLICT_SETTING, "suffix") or "suffix",
+        default_reset_status=(tm_setting(COPY_DEFAULT_RESET_STATUS_SETTING, "1") or "1") == "1")
 
 
 def _copy_plan_get(project):
@@ -1080,16 +1107,15 @@ def copy_run_cancel(project_id, run_id):
             (target_project is None or
              not can(current_user, target_project, "copy.cancel")):
         abort(403)
+    queued_cancelled = False
     if run.status == "queued":
+        # Do not commit or emit here: both would commit the cancellation state
+        # before its audit row. record_audit below is the single owner commit.
         run.status = "cancelled"
         run.cancel_requested = True
         run.progress_message = "cancelled before the worker claimed it"
         run.finished_at = utcnow()
-        db.session.commit()
-        emit_operational(
-            "tm.copy", "queued copy cancelled before worker claim",
-            severity="warning", category="system",
-            project_id=run.target_project_id)
+        queued_cancelled = True
     elif run.status == "running":
         # SQLite may already be write-locked by the atomic copy transaction.
         # The instance-local marker is therefore written before the optional
@@ -1097,20 +1123,21 @@ def copy_run_cancel(project_id, run_id):
         write_cancellation_marker(run.id)
         run.cancel_requested = True
         run.progress_message = "cancellation requested; rollback occurs before commit"
-        try:
-            db.session.commit()
-        except OperationalError:
-            db.session.rollback()
     else:
         flash("This copy operation cannot be cancelled in its current state.",
               "error")
         return redirect(url_for(COPY_REPORT_ENDPOINT, project_id=project.id,
                                 run_id=run.id))
-    emit_operational(
-        "tm.copy", f"copy cancellation requested for run {run.id}",
-        severity="warning", category="system", project_id=project.id)
     record_audit(current_user.username, "tm.copy.cancel_requested",
                  f"{project.code}: copy run {run.id}")
+    if queued_cancelled:
+        emit_operational(
+            TM_COPY_DOMAIN, "queued copy cancelled before worker claim",
+            severity="warning", category="system",
+            project_id=run.target_project_id)
+    emit_operational(
+        TM_COPY_DOMAIN, f"copy cancellation requested for run {run.id}",
+        severity="warning", category="system", project_id=project.id)
     flash("Cancellation requested — a queued job is stopped and a running "
           "job rolls back before commit, leaving no partial result.", "info")
     return redirect(url_for(COPY_REPORT_ENDPOINT, project_id=project.id,

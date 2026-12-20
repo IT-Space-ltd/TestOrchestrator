@@ -735,28 +735,26 @@ def artifact_key(project_id: str, exec_id: str, attempt: int,
     return f"{project_id}/{exec_id}/{int(attempt or 1)}/{safe}"
 
 
-def store_execution_artifacts(ex, report_dir) -> dict:
-    """Transfer registered artifacts to the project's ACTIVE store.
-    Executions without a configured store stay `staged` — local
-    workspace is the default historical behavior and stays valid.
-    Returns {"stored": n, "failed": n, "skipped": n}."""
-    from .extensions import db
+def _prepare_artifact_transfers(ex, report_dir):
+    """Collect primitive transfer work while applying source-state rows in
+    the caller's ORM session. Worker threads receive only paths/keys, never
+    the request-scoped session."""
     from .execution import Artifact, ArtifactStore
     store = ArtifactStore.query.filter_by(
         project_id=ex.project_id, active=True).first()
     counts = {"stored": 0, "failed": 0, "skipped": 0}
     if store is None:
-        return counts
+        return None, None, [], counts
     try:
         backend = backend_for(store)
     except StoreError as exc:
         store.last_error = str(exc)
-        db.session.commit()
-        return counts
+        return store, None, [], counts
     snap = ex.snapshot()
     attempt = len(snap.get("bb_attempts") or []) or 1
     rows = Artifact.query.filter_by(execution_id=ex.id).all()
     root = Path(report_dir).resolve()
+    transfers = []
     for a in rows:
         src = (root / a.rel_path).resolve()
         # Source containment: a rel_path must never reach outside the
@@ -774,20 +772,86 @@ def store_execution_artifacts(ex, report_dir) -> dict:
             counts["skipped"] += 1
             continue
         a.storage_state = "uploading"
+        transfers.append({
+            "artifact_id": a.id, "source": str(src), "attempt": attempt,
+            "key": artifact_key(ex.project_id, ex.id, attempt, a.rel_path),
+        })
+    return store, backend, transfers, counts
+
+
+def _transfer_artifact_files(backend, transfers):
+    results = {}
+    for item in transfers:
         try:
-            ref = backend.put(
-                src, artifact_key(ex.project_id, ex.id,
-                                  attempt, a.rel_path))
-            a.store_id = store.id
-            a.storage_ref = ref
-            a.storage_state = "stored"
-            a.attempt = attempt
-            from .execution import utcnow
-            a.stored_at = utcnow()
-            counts["stored"] += 1
+            results[item["artifact_id"]] = (
+                True, backend.put(Path(item["source"]), item["key"]), "")
         except Exception as exc:                    # noqa: BLE001
-            a.storage_state = "failed"
-            store.last_error = str(exc)[:512]
+            results[item["artifact_id"]] = (False, "", str(exc)[:512])
+    return results
+
+
+def _finish_artifact_transfers(store, transfers, results, counts,
+                               *, commit=True):
+    from .extensions import db
+    from .execution import Artifact, utcnow
+    rows = {row.id: row for row in Artifact.query.filter(
+        Artifact.id.in_([item["artifact_id"] for item in transfers] or [""]))}
+    for item in transfers:
+        row = rows.get(item["artifact_id"])
+        if row is None:
+            continue
+        ok, ref, error = results.get(
+            item["artifact_id"], (False, "", "transfer result missing"))
+        if ok:
+            row.store_id = store.id
+            row.storage_ref = ref
+            row.storage_state = "stored"
+            row.attempt = item["attempt"]
+            row.stored_at = utcnow()
+            counts["stored"] += 1
+        else:
+            row.storage_state = "failed"
+            store.last_error = error[:512]
             counts["failed"] += 1
-    db.session.commit()
+    if commit:
+        db.session.commit()
     return counts
+
+
+def store_execution_artifacts(ex, report_dir, *, commit: bool = True) -> dict:
+    """Transfer registered artifacts to the project's ACTIVE store.
+    Executions without a configured store stay `staged` — local
+    workspace is the default historical behavior and stays valid.
+    Returns {"stored": n, "failed": n, "skipped": n}."""
+    from .extensions import db
+    store, backend, transfers, counts = _prepare_artifact_transfers(
+        ex, report_dir)
+    if store is None:
+        return counts
+    if backend is None:
+        if commit:
+            db.session.commit()
+        return counts
+    results = _transfer_artifact_files(backend, transfers)
+    return _finish_artifact_transfers(
+        store, transfers, results, counts, commit=commit)
+
+
+def store_execution_artifacts_bounded(ex, report_dir,
+                                      timeout=STORE_IO_TIMEOUT_S,
+                                      *, commit: bool = True) -> dict:
+    """Bounded variant whose worker performs byte I/O only. All ORM state
+    changes are applied back in the caller's session/transaction."""
+    from .extensions import db
+    store, backend, transfers, counts = _prepare_artifact_transfers(
+        ex, report_dir)
+    if store is None:
+        return counts
+    if backend is None:
+        if commit:
+            db.session.commit()
+        return counts
+    results = run_bounded(
+        lambda: _transfer_artifact_files(backend, transfers), timeout=timeout)
+    return _finish_artifact_transfers(
+        store, transfers, results, counts, commit=commit)

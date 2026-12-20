@@ -121,10 +121,16 @@ class User(UserMixin, db.Model):
 
 
 class AuditEvent(db.Model):
-    """Minimal page-access/security audit seam.
+    """Installation-wide audit record.
 
-    v1.7 requires that About never leaks audit/changelog/admin data to
-    non-admin roles; audit details themselves remain an Admin concern.
+    The original ``username``/``event``/``detail`` columns remain as the
+    compatibility projection consumed by pre-Delta-3 screens and exports.
+    Delta-3 rows are authoritative in the structured columns below: a
+    transaction-allocated gap-free sequence number, stable actor id,
+    fixed-catalogue event code, object/outcome/source correlation fields,
+    structured changes and a linked immutable identity snapshot. Rows
+    migrated from the original schema are marked ``is_legacy`` and are
+    never rewritten.
     """
 
     __tablename__ = "audit_events"
@@ -138,24 +144,188 @@ class AuditEvent(db.Model):
     username = db.Column(db.String(64), nullable=False)
     event = db.Column(db.String(64), nullable=False)
     detail = db.Column(db.String(256), nullable=False, default="")
+    # Authoritative untruncated human detail. ``detail`` remains the short
+    # compatibility projection for pre-Delta-3 consumers; this text column is
+    # the complete redacted record content used by current UI, exports and REST.
+    detail_full = db.Column(db.Text, nullable=False, default="",
+                            server_default="")
+
+    sequence_no = db.Column(db.Integer, nullable=True, unique=True, index=True)
+    actor_user_id = db.Column(db.Integer, db.ForeignKey("users.id"),
+                              nullable=True, index=True)
+    actor_key = db.Column(db.String(64), nullable=False, default="",
+                          server_default="")
+    event_code = db.Column(db.String(96), nullable=False, default="",
+                           server_default="", index=True)
+    object_type = db.Column(db.String(64), nullable=False, default="",
+                            server_default="")
+    object_id = db.Column(db.String(128), nullable=False, default="",
+                          server_default="", index=True)
+    project_id = db.Column(db.String(64), nullable=False, default="",
+                           server_default="", index=True)
+    outcome = db.Column(db.String(16), nullable=False, default="success",
+                        server_default="success", index=True)
+    source = db.Column(db.String(16), nullable=False, default="system",
+                       server_default="system", index=True)
+    request_id = db.Column(db.String(64), nullable=False, default="",
+                           server_default="", index=True)
+    session_id = db.Column(db.String(64), nullable=False, default="",
+                           server_default="")
+    token_id = db.Column(db.String(64), nullable=False, default="",
+                         server_default="")
+    reason = db.Column(db.Text, nullable=False, default="", server_default="")
+    changes_json = db.Column(db.Text, nullable=False, default="{}",
+                             server_default="{}")
+    content_reference = db.Column(db.String(256), nullable=False, default="",
+                                  server_default="")
+    content_hash = db.Column(db.String(64), nullable=False, default="",
+                             server_default="")
+    is_legacy = db.Column(db.Boolean, nullable=False, default=False,
+                          server_default="0", index=True)
+    # Reserved for the Delta-3 integrity-chain row (T79). They are present
+    # now so the chain design does not need another shape-changing migration.
+    previous_hash = db.Column(db.String(64), nullable=False, default="",
+                              server_default="")
+    record_hash = db.Column(db.String(64), nullable=False, default="",
+                            server_default="")
+
+    identity = db.relationship("AuditActorIdentity", backref="audit_event",
+                               cascade="all, delete-orphan",
+                               uselist=False)
+    oversize_values = db.relationship(
+        "AuditEventValue", backref="audit_event",
+        cascade="all, delete-orphan", lazy="select")
 
 
-def record_audit(username: str, event: str, detail: str = "") -> None:
-    # Secrets are redacted before persistence — local rows, CSV exports
-    # and the optional structured output all share the same redaction.
-    from .audit import plain_audit_detail
-    from .logs import redact
-    row = AuditEvent(
-        username=username, event=event,
-        detail=redact(plain_audit_detail(username, event, detail))[:256])
-    db.session.add(row)
-    db.session.commit()
-    # Optional structured output — fail-open, never weakens the DB row.
+class AuditEventValue(db.Model):
+    """Linked full-value storage for oversize changed-field values.
+
+    The parent audit row always carries the SHA-256 hash. ``value_text`` is
+    unbounded text precisely so no audited old/new value is ever truncated;
+    secret-shaped input is redacted before it reaches this table.
+    """
+
+    __tablename__ = "audit_event_values"
+
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    audit_event_id = db.Column(db.Integer, db.ForeignKey("audit_events.id"),
+                               nullable=False, index=True)
+    field_name = db.Column(db.String(128), nullable=False)
+    value_side = db.Column(db.String(8), nullable=False)  # old | new
+    value_hash = db.Column(db.String(64), nullable=False)
+    value_text = db.Column(db.Text, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))
+
+
+class AuditActorIdentity(db.Model):
+    """Display identity snapshot for one audit event.
+
+    Audit rows themselves carry the stable user id. This separate table holds
+    the username/display name as they were when the event was written, so a
+    lawful-erasure pseudonymisation can update presentation without touching
+    the audit record or the future hash chain.
+    """
+
+    __tablename__ = "audit_actor_identities"
+
+    id = db.Column(db.Integer, primary_key=True)
+    audit_event_id = db.Column(db.Integer, db.ForeignKey("audit_events.id"),
+                               nullable=False, unique=True, index=True)
+    user_id = db.Column(db.Integer, nullable=True, index=True)
+    actor_key = db.Column(db.String(64), nullable=False, default="")
+    username = db.Column(db.String(64), nullable=False, default="")
+    display_name = db.Column(db.String(128), nullable=False, default="")
+    pseudonymised = db.Column(db.Boolean, nullable=False, default=False,
+                              server_default="0")
+
+
+class AuditReasonPolicy(db.Model):
+    """Administrator-added mandatory-reason catalogue entries.
+
+    The fixed GX-AUD-03 baseline lives in code and is never represented here,
+    so deleting a custom row can never reduce the product below the mandated
+    list. Rows in this table are only additions chosen by an administrator.
+    """
+
+    __tablename__ = "audit_reason_policies"
+
+    event_code = db.Column(db.String(96), primary_key=True)
+    created_by_user_id = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))
+
+
+class AuditSequenceState(db.Model):
+    """Single-row counter protecting gap-free audit sequence allocation.
+
+    Allocation atomically increments and reads this row inside the same
+    transaction as the audited change. PostgreSQL therefore serializes
+    allocators on the row write lock; SQLite serializes writers database-wide.
+    A rollback rolls the increment back too, so failed actions cannot burn
+    sequence numbers.
+    """
+
+    __tablename__ = "audit_sequence_state"
+
+    id = db.Column(db.Integer, primary_key=True)
+    next_sequence = db.Column(db.Integer, nullable=False, default=1,
+                              server_default="1")
+
+
+def publish_audit_output(row: AuditEvent) -> None:
+    """Best-effort structured-output projection of an already-written row."""
     try:
         from . import log_output, logschema
         log_output.publish(logschema.audit_event(row))
     except Exception:
         pass
+
+
+def commit_audit_records(rows: list[AuditEvent]) -> None:
+    """Commit deferred audit rows plus their business transaction, then publish.
+
+    Commit failure is an audit-write failure for GX-ATM purposes because the
+    audit row and the business change are deliberately inseparable here.
+    """
+    try:
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        from .audit_foundation import audit_write_failed
+        audit_write_failed(rows[-1] if rows else None, exc)
+        raise
+    for row in rows:
+        publish_audit_output(row)
+
+
+def record_audit(username: str, event: str, detail: str = "", **kwargs) -> AuditEvent:
+    """Compatibility entry point used by existing product code.
+
+    It writes the rich Delta-3 record shape and commits by default, preserving
+    the historical transaction ownership of existing call sites. Because the
+    commit includes any already-pending model changes, call sites that audit
+    before their commit automatically get the required same-transaction
+    behaviour. ``commit=False`` is reserved for multi-row actions that need
+    one explicit shared commit; new code should otherwise prefer
+    ``audit_foundation.write_audit_record`` and leave transaction ownership
+    explicit.
+    """
+    from flask import has_request_context
+    from .audit_foundation import write_audit_record
+    # HTTP mutations are the product boundary governed by GX-AUD-03. The
+    # catalogue itself decides whether a reason is mandatory; compatibility
+    # call sites therefore cannot accidentally bypass the refusal rule while
+    # they are progressively migrated to explicit structured writes. Internal
+    # non-request callers keep legacy behaviour unless they opt in explicitly
+    # (background mandatory actions pass their own system reason).
+    commit = kwargs.pop("commit", True)
+    kwargs.setdefault("enforce_reason", has_request_context())
+    row = write_audit_record(username, event, detail, **kwargs)
+    if commit:
+        commit_audit_records([row])
+    return row
 
 
 class SavedReportFilter(db.Model):

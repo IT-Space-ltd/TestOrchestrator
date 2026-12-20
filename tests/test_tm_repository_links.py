@@ -117,6 +117,7 @@ def test_admin_connection_form_reuses_firn_values_without_secret_material(
         binding_id = binding.id
     login(client, "admin")
     response = client.post("/tm/settings/repositories", data={
+        "reason": "test configuration change",
         "action": "create", "name": "Reused Firn repo",
         "repository_type": "github", "repository_url": "",
         "default_ref": "", "credential_ref": "",
@@ -597,6 +598,7 @@ def test_rest_api_connection_binding_script_link_and_openapi(client, app):
     # Replace the directly-created fixture connection through the API so the
     # administrator write path itself is covered.
     response = client.post("/tm/api/v1/repository-connections", json={
+        "reason": "test configuration change",
         "name": "API repo", "repository_type": "gitlab",
         "repository_url": "https://gitlab.example/acme/api",
         "default_ref": "main", "tls_verify": True,
@@ -638,9 +640,14 @@ def test_rest_api_connection_binding_script_link_and_openapi(client, app):
         json=payload, headers=headers)
     assert response.status_code == 201
     link_id = response.get_json()["id"]
-    response = client.delete(
+    refused = client.delete(
         f"/tm/api/v1/cases/{ids['case']}/versions/1/script-links/{link_id}",
         headers=headers)
+    assert refused.status_code == 400
+    assert refused.get_json()["error"]["kind"] == "audit_reason_required"
+    response = client.delete(
+        f"/tm/api/v1/cases/{ids['case']}/versions/1/script-links/{link_id}",
+        headers=headers, json={"reason": "test script link removal"})
     assert response.status_code == 200
     response = client.delete(
         f"/tm/api/v1/projects/{ids['project']}/repository-connections/{binding_id}",
@@ -657,6 +664,7 @@ def test_rest_api_connection_binding_script_link_and_openapi(client, app):
     with app.app_context():
         readonly = _api_headers(read_only=True, name="repository-readonly")
     response = client.post("/tm/api/v1/repository-connections", json={
+        "reason": "test configuration change",
         "name": "Forbidden", "repository_type": "github",
         "repository_url": "https://repo.example/x/y"}, headers=readonly)
     assert response.status_code == 403

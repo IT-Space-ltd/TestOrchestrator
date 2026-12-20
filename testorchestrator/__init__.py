@@ -348,8 +348,20 @@ def _healthz():
     })
 
 
+def _assign_audit_request_context():
+    """Allocate correlation ids used by every structured audit row."""
+    import uuid
+    from flask import g, session
+    from flask_login import current_user as _cu
+    if not getattr(g, "audit_request_id", ""):
+        g.audit_request_id = uuid.uuid4().hex
+    if _cu.is_authenticated and not session.get("audit_session_id"):
+        session["audit_session_id"] = uuid.uuid4().hex
+
+
 def _register_module_and_workspace_hooks(app):
     """Register module gates, workspace context and the health probe."""
+    app.before_request(_assign_audit_request_context)
     app.before_request(_module_gate)
     app.context_processor(_module_context)
     app.after_request(_remember_workspace)
@@ -399,6 +411,31 @@ def create_app(config_object=Config) -> Flask:
     app.after_request(security_headers)
 
     _register_blueprints(app)
+
+    from .audit_foundation import (AuditReasonRequired, AuditWriteError,
+                                   install_audit_change_tracking)
+    install_audit_change_tracking()
+
+    @app.errorhandler(AuditWriteError)
+    def _audit_write_failed(exc):
+        from flask import jsonify, request
+        db.session.rollback()
+        message = str(exc) or "Action refused because the audit record could not be written."
+        if request.path.startswith("/tm/api/"):
+            return jsonify({"error": {
+                "kind": "audit_write_failed", "message": message,
+                "details": {}}}), 500, {}
+        return message, 500, {"Content-Type": "text/plain; charset=utf-8"}
+
+    @app.errorhandler(AuditReasonRequired)
+    def _audit_reason_required(exc):
+        from flask import jsonify, request
+        db.session.rollback()
+        if request.path.startswith("/tm/api/"):
+            return jsonify({"error": {
+                "kind": "validation", "message": str(exc),
+                "details": {"code": "audit_reason_required"}}}), 400, {}
+        return str(exc), 400, {"Content-Type": "text/plain; charset=utf-8"}
 
     # Module registry gate (OFF-02): any endpoint owned by a switched-off
     # module answers with a clear "module disabled" response — never a

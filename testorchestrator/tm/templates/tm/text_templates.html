@@ -62,6 +62,7 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="delete">
           <input type="hidden" name="template_id" value="{{ row.id }}">
+          <label class="muted">Reason <input type="text" name="reason" required minlength="10" maxlength="512" size="18" placeholder="10+ characters"></label>
           <button type="submit" class="button danger sm">Delete</button>
         </form>
       </td>

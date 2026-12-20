@@ -65,13 +65,27 @@
           {% if u.is_active %}
           <form method="post" action="{{ url_for('system.deactivate_user', user_id=u.id) }}" class="inline">
             {{ apply_form.csrf_token }}
+            <input type="text" name="reason" required minlength="10" maxlength="500"
+                   aria-label="Reason for deactivating {{ u.username }}"
+                   placeholder="Reason (min. 10 chars)">
             <button type="submit" class="button secondary sm">Deactivate</button>
           </form>
           {% endif %}
           <form method="post" action="{{ url_for('system.delete_user', user_id=u.id) }}" class="inline"
-                data-confirm="Delete user {{ u.username }}? This cannot be undone.">
+                data-confirm="Delete user {{ u.username }}? Users with an audit footprint are deactivated instead.">
             {{ apply_form.csrf_token }}
+            <input type="text" name="reason" required minlength="10" maxlength="500"
+                   aria-label="Reason for deleting {{ u.username }}"
+                   placeholder="Reason (min. 10 chars)">
             <button type="submit" class="button danger sm">Delete</button>
+          </form>
+          <form method="post" action="{{ url_for('system.pseudonymise_user', user_id=u.id) }}" class="inline"
+                data-confirm="Pseudonymise audit identity entries for {{ u.username }} and deactivate the account?">
+            {{ apply_form.csrf_token }}
+            <input type="text" name="reason" required minlength="10" maxlength="500"
+                   aria-label="Reason for pseudonymising {{ u.username }}"
+                   placeholder="Erasure reason">
+            <button type="submit" class="button secondary sm">Pseudonymise</button>
           </form>
           </div>
         </td>

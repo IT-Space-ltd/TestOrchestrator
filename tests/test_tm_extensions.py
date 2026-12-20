@@ -175,6 +175,7 @@ def test_extension_management_is_admin_only_and_audited(client, app,
 
     login(client, "admin")
     response = client.post("/tm/settings/extensions", data={
+        "reason": "test configuration change",
         "action": "disable", "extension_key": "example"})
     assert response.status_code == 302
     with app.app_context():
@@ -185,6 +186,7 @@ def test_extension_management_is_admin_only_and_audited(client, app,
             event="tm.extension.disabled").count() == 1
 
     response = client.post("/tm/settings/extensions", data={
+        "reason": "test configuration change",
         "action": "enable", "extension_key": "example"})
     assert response.status_code == 302
     with app.app_context():
@@ -223,6 +225,7 @@ def test_extension_configuration_uses_settings_store(client, app,
     ids = _world(app)
     login(client, "admin")
     response = client.post("/tm/settings/extensions", data={
+        "reason": "test configuration change",
         "action": "configure", "extension_key": "example",
         "cfg_heading": "Configured example heading"})
     assert response.status_code == 302
@@ -263,6 +266,7 @@ def test_incompatible_extension_is_refused_with_reason(client, app,
 
     login(client, "admin")
     response = client.post("/tm/settings/extensions", data={
+        "reason": "test configuration change",
         "action": "enable", "extension_key": "example"})
     assert response.status_code == 302
     with app.app_context():
@@ -316,18 +320,18 @@ def test_rest_extension_management_and_threshold_api(client, app,
     assert item["signature_state"] == "unsigned"
 
     response = client.put("/tm/api/v1/extensions/example/configuration",
-                          json={"values": {"heading": "API heading"}},
+                          json={"values": {"heading": "API heading"}, "reason": "test configuration change"},
                           headers=headers)
     assert response.status_code == 200
     assert response.get_json()["configuration"]["heading"] == "API heading"
 
     response = client.post("/tm/api/v1/extensions/example/state",
-                           json={"enabled": False}, headers=headers)
+                           json={"enabled": False, "reason": "test configuration change"}, headers=headers)
     assert response.status_code == 200
     assert response.get_json()["state"] == STATE_DISABLED
 
     response = client.put("/tm/api/v1/extension-management/failure-threshold",
-                          json={"failure_threshold": 4}, headers=headers)
+                          json={"failure_threshold": 4, "reason": "test configuration change"}, headers=headers)
     assert response.status_code == 200
     assert response.get_json()["failure_threshold"] == 4
 
@@ -546,7 +550,7 @@ def test_execution_page_has_defined_extension_panel_slot(client, app,
         f"/tm/projects/{project_id}/plans/{ids['plan']}/entries/add",
         data={"case_ids": [ids["case"]]}, follow_redirects=True)
     client.post(f"/tm/projects/{project_id}/plans/{ids['plan']}/state",
-                data={"action": "activate"}, follow_redirects=True)
+                data={"action": "activate", "reason": "test lifecycle reason"}, follow_redirects=True)
     client.post(f"/tm/projects/{project_id}/plans/{ids['plan']}/builds/new",
                 data={"name": "panel build"}, follow_redirects=True)
 
@@ -584,7 +588,7 @@ def test_after_result_observer_receives_manual_result_event(client, app,
         f"/tm/projects/{project_id}/plans/{ids['plan']}/entries/add",
         data={"case_ids": [ids["case"]]}, follow_redirects=True)
     client.post(f"/tm/projects/{project_id}/plans/{ids['plan']}/state",
-                data={"action": "activate"}, follow_redirects=True)
+                data={"action": "activate", "reason": "test lifecycle reason"}, follow_redirects=True)
     client.post(f"/tm/projects/{project_id}/plans/{ids['plan']}/builds/new",
                 data={"name": "observed build"}, follow_redirects=True)
     with app.app_context():
@@ -629,7 +633,7 @@ def test_after_result_observer_receives_manual_result_event(client, app,
         f"/tm/projects/{project_id}/plans/{ids['plan']}/execute/"
         f"{ids['case']}/record",
         data={"build_id": build.id, "status": "failed", "correct": "1",
-              "notes": "observed correction"})
+              "notes": "observed correction", "reason": "test correction reason"})
     assert response.status_code == 302
     assert len(events) == 3
     assert events[-1]["status"] == "failed"
@@ -644,7 +648,7 @@ def test_after_result_observer_receives_manual_result_event(client, app,
         execution_id = execution.id
     response = client.patch(
         f"/tm/api/v1/executions/{execution_id}",
-        json={"status": "skipped"},
+        json={"status": "skipped", "reason": "test correction reason"},
         headers={"Authorization": f"Bearer {secret}"})
     assert response.status_code == 200
     assert len(events) == 4
@@ -753,6 +757,7 @@ def test_disabled_extension_tracker_connection_degrades_without_core_error(
     login(client, "admin")
     assert client.get("/tm/settings/issue-trackers").status_code == 200
     response = client.post("/tm/settings/extensions", data={
+        "reason": "test configuration change",
         "action": "disable", "extension_key": "example"})
     assert response.status_code == 302
 

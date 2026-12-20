@@ -273,7 +273,6 @@ def ci_integration_new(project_id):
                         token_id=token_row.id, target_suite_id=target_suite,
                         created_by=current_user.username)
     db.session.add(row)
-    db.session.commit()
     record_audit(current_user.username, "ci.integration.created",
                  f"{project.name}: {system}/{name}")
     flash(f"Connection {name!r} created. Bearer token — store it now, it "
@@ -297,7 +296,6 @@ def ci_integration_rotate(project_id, integration_id):
     db.session.add(token_row)
     db.session.flush()
     row.token_id = token_row.id
-    db.session.commit()
     record_audit(current_user.username, "ci.integration.rotated",
                  f"{project.name}: {row.system}/{row.name}")
     flash(f"Token rotated — store the new token now, it will never be "
@@ -317,9 +315,9 @@ def ci_integration_delete(project_id, integration_id):
     tok = db.session.get(ApiToken, row.token_id)
     if tok is not None and tok.revoked_at is None:
         tok.revoked_at = utcnow()
+    db.session.delete(row)
     record_audit(current_user.username, "ci.integration.deleted",
                  f"{project.name}: {row.system}/{row.name} — credential revoked")
-    db.session.delete(row)
     db.session.commit()
     flash(f"Connection {row.name!r} deleted and its credential revoked.",
           "info")

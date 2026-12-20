@@ -3,6 +3,7 @@
 from flask import abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
+from .. import audit_catalogue as audit_events
 from ..extensions import db
 from ..models import record_audit
 from . import tm_bp
@@ -17,6 +18,7 @@ from .watch_svc import (WatchError, active_watch_for, feed_query,
                         watch_object_row, watch_retention_days)
 
 WATCHED_CHANGES_ENDPOINT = "tm.watched_changes"
+WATCH_SETTINGS_ENDPOINT = "tm.watch_settings"
 PROJECT_DETAIL_ENDPOINT = "tm.project_detail"
 FILTER_KEYS = ("object_type", "object", "event_type", "unread")
 
@@ -60,7 +62,6 @@ def watched_change_read(entry_id):
     entry = db.session.get(TMWatchFeedEntry, entry_id or "")
     if entry is None or not mark_entry_read(current_user, entry):
         abort(404)
-    db.session.commit()
     record_audit(current_user.username, "tm.watch.feed_read",
                  f"{entry.object_type}:{entry.object_identifier}")
     return redirect(_safe_return_to())
@@ -74,7 +75,6 @@ def watched_changes_read_all():
         for key in FILTER_KEYS
     }
     count = mark_all_read(current_user, filters)
-    db.session.commit()
     record_audit(current_user.username, "tm.watch.feed_read_all",
                  f"{count} entries")
     flash(f"Marked {count} watched change{'s' if count != 1 else ''} as read.",
@@ -97,14 +97,14 @@ def watch_object_route(project_id, object_type, object_id):
     obj = _object_in_project_or_404(project, object_type, object_id)
     try:
         _row, changed = watch_object(current_user, object_type, obj.id, obj=obj)
-        db.session.commit()
+        if changed:
+            record_audit(current_user.username, "tm.watch.created",
+                         f"{object_type}:{object_id}")
     except WatchError as exc:
         db.session.rollback()
         flash(exc.message, "error")
         return redirect(_safe_return_to(PROJECT_DETAIL_ENDPOINT, project_id=project.id))
     if changed:
-        record_audit(current_user.username, "tm.watch.created",
-                     f"{object_type}:{object_id}")
         flash("Watching this object. Changes will appear in Watched changes.",
               "info")
     else:
@@ -120,7 +120,6 @@ def unwatch_object_route(project_id, object_type, object_id):
     obj = _object_in_project_or_404(project, object_type, object_id)
     row = active_watch_for(current_user, object_type, obj.id)
     if unwatch_row(current_user, row):
-        db.session.commit()
         record_audit(current_user.username, "tm.watch.removed",
                      f"{object_type}:{object_id}")
         flash("Stopped watching this object.", "info")
@@ -143,14 +142,27 @@ def watch_settings():
         if not 1 <= days <= 3650:
             flash("Watched-change retention must be between 1 and 3650 days.",
                   "error")
-            return redirect(url_for("tm.watch_settings"))
+            return redirect(url_for(WATCH_SETTINGS_ENDPOINT))
+        from ..audit_foundation import (AuditReasonRequired,
+                                        require_submitted_reason,
+                                        write_audit_record)
+        try:
+            reason = require_submitted_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+        except AuditReasonRequired as exc:
+            flash(str(exc), "error")
+            return redirect(url_for(WATCH_SETTINGS_ENDPOINT))
         before = watch_retention_days()
         tm_set_setting("watch.retention_days", str(days))
+        write_audit_record(
+            current_user.username, "tm.settings.watching",
+            f"retention {before} -> {days} days",
+            event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED, object_type="settings",
+            object_id="tm.watching", reason=reason,
+            changes={"retention_days": {"old": str(before), "new": str(days)}},
+            enforce_reason=True)
         db.session.commit()
-        record_audit(current_user.username, "tm.settings.watching",
-                     f"retention {before} -> {days} days")
         flash("Watched-change settings saved.", "info")
-        return redirect(url_for("tm.watch_settings"))
+        return redirect(url_for(WATCH_SETTINGS_ENDPOINT))
     return render_template(
         "tm/watch_settings.html", retention_days=watch_retention_days(),
         default_retention_days=DEFAULT_RETENTION_DAYS)

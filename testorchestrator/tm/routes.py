@@ -26,7 +26,7 @@ from .models import (TMBuild, TMBuildState, TMInventoryItem, TMMemberPlan,
                      TMRequirementSpecification,
                      TMRequirementSpecificationStatus,
                      TMRequirementSpecificationType, TMSearchFilter, TMTestCase,
-                     TMVisibility, plan_visible_to, tm_set_setting)
+                     TMVisibility, plan_visible_to, tm_set_setting, tm_setting)
 from .permissions import can, can_view_project, membership_role_choices
 
 TM_PROJECT_DETAIL_ENDPOINT = "tm.project_detail"
@@ -417,12 +417,31 @@ def home_settings():
     if not getattr(current_user, "is_admin", False):
         abort(403)
     if request.method == "POST":
-        tm_set_setting("home.tester_metrics",
-                       "1" if request.form.get("tester_metrics") == "1" else "0")
-        tm_set_setting("home.plan_metrics",
-                       "1" if request.form.get("plan_metrics") == "1" else "0")
+        from ..audit_foundation import (AuditReasonRequired,
+                                        require_submitted_reason,
+                                        write_audit_record)
+        try:
+            reason = require_submitted_reason("settings.changed")
+        except AuditReasonRequired as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("tm.home_settings"))
+        before = {
+            "tester_metrics": tm_setting("home.tester_metrics", "1"),
+            "plan_metrics": tm_setting("home.plan_metrics", "1"),
+        }
+        tester_metrics = "1" if request.form.get("tester_metrics") == "1" else "0"
+        plan_metrics = "1" if request.form.get("plan_metrics") == "1" else "0"
+        tm_set_setting("home.tester_metrics", tester_metrics)
+        tm_set_setting("home.plan_metrics", plan_metrics)
+        write_audit_record(
+            current_user.username, "tm.settings.home", "updated",
+            event_code="settings.changed", object_type="settings",
+            object_id="tm.home", reason=reason,
+            changes={
+                "tester_metrics": {"old": before["tester_metrics"], "new": tester_metrics},
+                "plan_metrics": {"old": before["plan_metrics"], "new": plan_metrics},
+            }, enforce_reason=True)
         db.session.commit()
-        record_audit(current_user.username, "tm.settings.home", "updated")
         flash("Home page widget settings saved.", "info")
         return redirect(url_for("tm.home_settings"))
     from .home_widgets import home_widget_settings
@@ -812,7 +831,6 @@ def _create_project_from_form(form, issue_connection_id):
         project_id=project.id, user_id=current_user.id,
         project_role="test_manager",
         added_by=current_user.username))
-    db.session.commit()
     record_audit(current_user.username, "tm.project.created",
                  f"{project.code} {project.name}")
     flash(f"Project {project.name} created.", "info")
@@ -959,7 +977,6 @@ def _apply_project_edit_form(project, form, name, new_code,
         raw = (form.get(field) or "").strip()
         setattr(project, field,
                 datetime.strptime(raw, _FORM_DATE_FORMAT).date() if raw else None)
-    db.session.commit()
     record_audit(current_user.username, "tm.project.updated", project.code)
     flash("Project saved.", "info")
     return redirect(url_for(TM_PROJECT_DETAIL_ENDPOINT,
@@ -1012,11 +1029,24 @@ def project_status(project_id):
                "archived": TMProjectStatus.ARCHIVED}
     if target not in mapping:
         abort(400)
+    from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
+                                    write_audit_record)
+    try:
+        reason = require_valid_reason(
+            "tm.object_status_changed", request.form.get("reason"))
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(TM_PROJECT_SETTINGS_ENDPOINT, project_id=project.id))
     old = project.status
     project.status = mapping[target]
+    write_audit_record(
+        current_user.username, "tm.project.status",
+        f"{project.code}: {old.value} -> {target}", actor_user=current_user,
+        object_type="project", object_id=project.id, project_id=project.id,
+        reason=reason,
+        changes={"status": {"old": old.value, "new": target}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_user.username, "tm.project.status",
-                 f"{project.code}: {old.value} -> {target}")
     flash(f"Project is now {mapping[target].label}.", "info")
     return redirect(url_for(TM_PROJECT_SETTINGS_ENDPOINT, project_id=project.id))
 
@@ -1035,6 +1065,14 @@ def project_delete(project_id):
     typed = (request.form.get("confirm_code") or "").strip().upper()
     if typed != project.code:
         flash("Type the project code exactly to confirm deletion.", "error")
+        return redirect(url_for(TM_PROJECT_SETTINGS_ENDPOINT, project_id=project.id))
+    from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
+                                    write_audit_record)
+    try:
+        audit_reason = require_valid_reason(
+            "tm.object_deleted", request.form.get("reason"))
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
         return redirect(url_for(TM_PROJECT_SETTINGS_ENDPOINT, project_id=project.id))
     code, name = project.code, project.name
     members = len(project.members)
@@ -1067,9 +1105,14 @@ def project_delete(project_id):
     from .ers_svc import delete_requirement_source_state
     delete_requirement_source_state(project_id=project.id)
     db.session.delete(project)
+    write_audit_record(
+        current_user.username, "tm.project.deleted",
+        f"{code} {name} ({members} members removed)", actor_user=current_user,
+        object_type="project", object_id=project_id, project_id=project_id,
+        reason=audit_reason,
+        changes={"project": {"old": {"code": code, "name": name}, "new": ""}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_user.username, "tm.project.deleted",
-                 f"{code} {name} ({members} members removed)")
     flash(f"Project {name} deleted permanently.", "info")
     return redirect(url_for("tm.projects"))
 
@@ -1100,14 +1143,21 @@ def _member_action_add(project, form):
         project_id=project.id, user_id=user.id,
         project_role=assigned_role,
         added_by=current_user.username))
-    db.session.commit()
     if assigned_role:
         audit_detail = (f"{user.username} added to project {project.code} "
                         f"as {role_choices[assigned_role]}.")
     else:
         audit_detail = (f"{user.username} added to project {project.code} "
                         "with their default role.")
-    record_audit(current_user.username, "tm.member.added", audit_detail)
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_user.username, "tm.member.added", audit_detail,
+        actor_user=current_user, object_type="project_membership",
+        object_id=f"{project.id}:{user.id}", project_id=project.id,
+        reason=form.get("reason"),
+        changes={"member": {"old": "", "new": user.username}},
+        enforce_reason=True)
+    db.session.commit()
     flash(f"{username} added to the project.", "info")
 
 
@@ -1124,11 +1174,18 @@ def _member_action_remove(project, form):
     if row is None:
         return
     uname = db.session.get(User, row.user_id)
-    db.session.delete(row)
-    db.session.commit()
     member_name = uname.username if uname else str(row.user_id)
-    record_audit(current_user.username, "tm.member.removed",
-                 f"{member_name} removed from project {project.code}.")
+    db.session.delete(row)
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_user.username, "tm.member.removed",
+        f"{member_name} removed from project {project.code}.",
+        actor_user=current_user, object_type="project_membership",
+        object_id=f"{project.id}:{row.user_id}", project_id=project.id,
+        reason=form.get("reason"),
+        changes={"member": {"old": member_name, "new": ""}},
+        enforce_reason=True)
+    db.session.commit()
     flash("Member removed.", "info")
 
 
@@ -1138,8 +1195,8 @@ def _member_action_role(project, form):
     valid_roles = {r for r, _ in membership_role_choices()}
     if row is None or (role not in valid_roles and role != ""):
         return
+    old_role = row.project_role or ""
     row.project_role = role
-    db.session.commit()
     uname = db.session.get(User, row.user_id)
     member_name = uname.username if uname else str(row.user_id)
     if role:
@@ -1149,7 +1206,15 @@ def _member_action_role(project, form):
     else:
         audit_detail = (f"{member_name} project role in {project.code} "
                         "reset to their default role.")
-    record_audit(current_user.username, "tm.member.role", audit_detail)
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_user.username, "tm.member.role", audit_detail,
+        actor_user=current_user, object_type="project_membership",
+        object_id=f"{project.id}:{row.user_id}", project_id=project.id,
+        reason=form.get("reason"),
+        changes={"project_role": {"old": old_role, "new": role}},
+        enforce_reason=True)
+    db.session.commit()
 
 
 def _save_member_plan_rows(row, form):
@@ -1173,17 +1238,24 @@ def _member_action_plan_access(project, form):
     if row is None:
         return
     access = form.get("plan_access") or "all"
+    old_access = row.plan_access
     row.plan_access = "selected" if access == "selected" else "all"
     _save_member_plan_rows(row, form)
-    db.session.commit()
     uname = db.session.get(User, row.user_id)
     member_name = uname.username if uname else str(row.user_id)
     access_label = ("selected test plans" if row.plan_access == "selected"
                     else "all test plans")
-    record_audit(
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
         current_user.username, "tm.member.plan_access",
         f"{member_name} plan access in {project.code} changed to "
-        f"{access_label}.")
+        f"{access_label}.",
+        actor_user=current_user, object_type="project_membership",
+        object_id=f"{project.id}:{row.user_id}", project_id=project.id,
+        reason=form.get("reason"),
+        changes={"plan_access": {"old": old_access, "new": row.plan_access}},
+        enforce_reason=True)
+    db.session.commit()
     flash("Plan access saved.", "info")
     flash("Project role updated.", "info")
 
@@ -1221,6 +1293,22 @@ def project_members(project_id):
         }
         handler = handlers.get(request.form.get("action"))
         if handler is not None:
+            action_event = {
+                "add": "tm.member.added",
+                "remove": "tm.member.removed",
+                "role": "tm.member.role",
+                "plan_access": "tm.member.plan_access",
+            }[request.form.get("action")]
+            from ..audit_catalogue import canonical_event_code
+            from ..audit_foundation import AuditReasonRequired, require_valid_reason
+            try:
+                require_valid_reason(canonical_event_code(action_event),
+                                     request.form.get("reason"))
+            except AuditReasonRequired:
+                flash("A reason of at least 10 characters is required for "
+                      "membership and role changes.", "error")
+                return redirect(url_for("tm.project_members",
+                                        project_id=project.id))
             handler(project, request.form)
         return redirect(url_for("tm.project_members",
                                 project_id=project.id))

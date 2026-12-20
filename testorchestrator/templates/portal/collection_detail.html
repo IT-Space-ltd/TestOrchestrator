@@ -24,7 +24,7 @@
           {% if not loop.last %}<form method="post" class="inline"
             action="{{ url_for('portal.collection_move_entry', coll_id=coll.id, entry_id=r.entry.id) }}">{{ plain_form.csrf_token }}<input type="hidden" name="direction" value="down"><button class="button ghost sm" type="submit" aria-label="Move down">&darr;</button></form>{% endif %}
           <form method="post" class="inline"
-            action="{{ url_for('portal.collection_remove_entry', coll_id=coll.id, entry_id=r.entry.id) }}">{{ plain_form.csrf_token }}<button class="button ghost sm danger" type="submit">Remove</button></form>
+            action="{{ url_for('portal.collection_remove_entry', coll_id=coll.id, entry_id=r.entry.id) }}">{{ plain_form.csrf_token }}<input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason"><button class="button ghost sm danger" type="submit">Remove</button></form>
         </td>
         {% endif %}
       </tr>
@@ -87,6 +87,7 @@
   <form method="post" action="{{ url_for('portal.collection_delete', coll_id=coll.id) }}"
         data-confirm="Delete this collection? Membership is lost; past executions are kept.">
     {{ plain_form.csrf_token }}
+    <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
     <button type="submit" class="button danger">Delete collection</button>
   </form>
 </details>

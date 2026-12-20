@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Audit settings · {{ product_display_name }}{% endblock %}
+{% block content_class %}wide{% endblock %}
+{% block content %}
+<h1>Settings &rarr; Audit settings</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+
+<section class="card">
+  <h2>Mandatory audit reasons</h2>
+  <p class="muted">Actions in the fixed baseline always require a free-text
+    reason of at least 10 characters. Administrators may extend the list;
+    baseline entries cannot be removed or weakened.</p>
+  <table class="audit-table">
+    <thead><tr><th>Event code</th><th>Description</th><th>Reason required</th><th>Source</th></tr></thead>
+    <tbody>
+    {% for row in catalogue %}
+      <tr>
+        <td><code>{{ row.code }}</code></td>
+        <td>{{ row.description }}</td>
+        <td>{% if row.effective_mandatory %}<span class="badge danger">mandatory</span>{% else %}<span class="muted">optional</span>{% endif %}</td>
+        <td>{% if row.base_mandatory %}<span class="badge accent">fixed baseline</span>{% elif row.custom_mandatory %}<span class="badge warn">administrator added</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <h2>Extend mandatory reasons</h2>
+  <form method="post" action="{{ url_for('system.audit_reason_policy_save') }}" class="add-form">
+    {{ form.csrf_token }}
+    <input type="hidden" name="action" value="add">
+    <div class="field"><label for="event_code">Catalogue event code</label>
+      <select id="event_code" name="event_code" required>
+        {% for row in catalogue if not row.effective_mandatory %}
+        <option value="{{ row.code }}">{{ row.code }} — {{ row.description }}</option>
+        {% endfor %}
+      </select></div>
+    <div class="field"><label for="reason">Configuration-change reason</label>
+      <input type="text" id="reason" name="reason" required minlength="10" maxlength="500">
+      <p class="muted">At least 10 characters; written to the audit record.</p></div>
+    <button type="submit" class="button">Require a reason</button>
+  </form>
+</section>
+
+{% if custom_codes %}
+<section class="card">
+  <h2>Remove administrator additions</h2>
+  <p class="muted">Only additions can be removed. The fixed baseline is not
+    listed here and can never be reduced.</p>
+  {% for code in custom_codes %}
+  <form method="post" action="{{ url_for('system.audit_reason_policy_save') }}" class="inline-form">
+    {{ form.csrf_token }}
+    <input type="hidden" name="action" value="remove">
+    <input type="hidden" name="event_code" value="{{ code }}">
+    <div class="field"><label for="remove-reason-{{ loop.index }}">Reason for removing <code>{{ code }}</code></label>
+      <input type="text" id="remove-reason-{{ loop.index }}" name="reason" required minlength="10" maxlength="500"></div>
+    <button type="submit" class="button danger">Remove addition</button>
+  </form>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

@@ -41,7 +41,8 @@ def scenario(client, app):
 def _trans(client, ids, action):
     return client.post(
         f"/tm/projects/{ids['project']}/cases/{ids['case']}/transition",
-        data={"action": action}, follow_redirects=True)
+        data={"action": action, "reason": "review workflow test reason"},
+        follow_redirects=True)
 
 
 def test_happy_path_draft_to_approved(client, app, scenario):

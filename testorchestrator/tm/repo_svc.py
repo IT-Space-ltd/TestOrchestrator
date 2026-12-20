@@ -287,12 +287,17 @@ def check_script_link(link) -> tuple[str, str]:
     link.last_check_message = message[:255]
     from .models import utcnow
     link.last_checked_at = utcnow()
+    return state, message
+
+
+def emit_script_link_check(link, state: str) -> None:
+    """Write the operational-log projection after the caller's audit commit."""
+    connection = link.connection
     emit_operational(
         "tm.repository",
         f"script-link existence check connection={connection.name if connection else 'missing'} outcome={state}",
         severity="info" if state in (CHECK_PRESENT, CHECK_MISSING) else "warning",
         category="integration", project_id=link.project_id)
-    return state, message
 
 
 def test_connection(connection) -> tuple[bool, str]:
@@ -427,7 +432,7 @@ def _row_key(row):
 
 def _new_script_link_row(project, version, values, actor):
     row = TMCaseScriptLink(
-        project_id=project.id, version_id=version.id,
+        project_id=project.id, version=version,
         connection_id=values["connection_id"], path=values["path"],
         ref_type=values["ref_type"], ref_value=values["ref_value"],
         automation_link_id=values.get("automation_link_id") or None,

@@ -16,6 +16,7 @@ from flask_login import current_user
 
 from ..audit import record_page_view
 from ..branding import PRODUCT_DISPLAY_NAME
+from .. import audit_catalogue as audit_events
 from ..extensions import db
 from ..install_identity import (
     LINUX_RESTART_HELPER_PREFIX, LINUX_SERVICE_FILES,
@@ -46,6 +47,7 @@ RUNNER_CREATED = 'runner.created'
 SYSTEM_NETWORK = 'system.network'
 SYSTEM_SECRETS = 'system.secrets'
 SYSTEM_USERS = 'system.users'
+SYSTEM_AUDIT_SETTINGS = 'system.audit_settings'
 
 
 def _runtime_cred_ref_error(ref: str):
@@ -145,10 +147,34 @@ def _san_choices(settings):
     return out
 
 
+def _submitted_configuration_reason():
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason)
+    try:
+        return require_submitted_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return None
+
+
+def _write_network_settings_change(event, detail, before: dict, updates: dict,
+                                   reason: str) -> None:
+    """Commit network settings and their mandatory audit row atomically."""
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_user.username, event, detail, event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED,
+        object_type="settings", object_id="network", reason=reason,
+        changes={key: {"old": before.get(key), "new": value}
+                 for key, value in updates.items()},
+        enforce_reason=True)
+    db.session.commit()
+
+
 def _apply_and_report():
     """Stage + validate + apply rendered Caddy config; flash the result."""
     try:
-        result = apply_config(current_app, settings_mod.all_settings())
+        result = apply_config(current_app, settings_mod.all_settings(),
+                              commit=False)
     except NetApplyError as exc:
         flash(f"Configuration NOT applied: {exc}. {exc.stderr}", "error")
         record_audit(
@@ -190,12 +216,16 @@ def save_address():
         except ValidationError as exc:
             flash(f"External address rejected: {exc}", "error")
             return redirect(url_for(SYSTEM_NETWORK))
-    settings_mod.update(updates)
-    record_audit(
-        current_user.username, "network.address",
+    reason = _submitted_configuration_reason()
+    if reason is None:
+        return redirect(url_for(SYSTEM_NETWORK))
+    before = {key: settings_mod.get(key) for key in updates}
+    settings_mod.update(updates, commit=False)
+    _write_network_settings_change(
+        "network.address",
         f"external_enabled={updates['external_enabled']} "
         f"external_host={updates.get('external_host', '')}",
-    )
+        before, updates, reason)
     _apply_and_report()
     return redirect(url_for(SYSTEM_NETWORK))
 
@@ -231,12 +261,17 @@ def save_ports():
         if name == "internal_app_port":
             continue
 
-    settings_mod.update({**ports, "http_mode": form.http_mode.data})
-    record_audit(
-        current_user.username, "network.ports",
+    updates = {**ports, "http_mode": form.http_mode.data}
+    reason = _submitted_configuration_reason()
+    if reason is None:
+        return redirect(url_for(SYSTEM_NETWORK))
+    before = {key: settings_mod.get(key) for key in updates}
+    settings_mod.update(updates, commit=False)
+    _write_network_settings_change(
+        "network.ports",
         f"https={ports['https_port']} http={ports['http_port']} "
         f"internal={ports['internal_app_port']} mode={form.http_mode.data}",
-    )
+        before, updates, reason)
     _apply_and_report()
     return redirect(url_for(SYSTEM_NETWORK))
 
@@ -250,6 +285,9 @@ def generate_certificate():
     if not form.validate_on_submit():
         flash("Select at least one hostname/IP for SAN coverage.", "error")
         return redirect(url_for(SYSTEM_NETWORK))
+    reason = _submitted_configuration_reason()
+    if reason is None:
+        return redirect(url_for(SYSTEM_NETWORK))
 
     try:
         meta = generate_local(
@@ -259,18 +297,18 @@ def generate_certificate():
         flash(str(exc), "error")
         return redirect(url_for(SYSTEM_NETWORK))
 
-    settings_mod.update(
-        {
-            "certificate_mode": "local",
-            "certificate_reference": "certs/fullchain.pem",
-            "certificate_public_metadata": meta,
-        }
-    )
+    updates = {
+        "certificate_mode": "local",
+        "certificate_reference": "certs/fullchain.pem",
+        "certificate_public_metadata": meta,
+    }
+    before = {key: settings_mod.get(key) for key in updates}
+    settings_mod.update(updates, commit=False)
     # Sanitized audit: fingerprints/paths only, never key material.
-    record_audit(
-        current_user.username, "cert.generated",
+    _write_network_settings_change(
+        "cert.generated",
         f"fingerprint={meta['fingerprint_sha256']} sans={','.join(meta['sans'])}",
-    )
+        before, updates, reason)
     _apply_and_report()
     flash(
         "Local CA generated. Browsers must trust the local CA certificate "
@@ -294,6 +332,9 @@ def import_certificate():
     if not form.validate_on_submit():
         flash("Certificate and matching private key files are required.", "error")
         return redirect(url_for(SYSTEM_NETWORK))
+    reason = _submitted_configuration_reason()
+    if reason is None:
+        return redirect(url_for(SYSTEM_NETWORK))
 
     cert_pem = form.certificate.data.read()
     key_pem = form.private_key.data.read()
@@ -311,17 +352,17 @@ def import_certificate():
         flash(f"Certificate rejected: {exc}", "error")
         return redirect(url_for(SYSTEM_NETWORK))
 
-    settings_mod.update(
-        {
-            "certificate_mode": "imported",
-            "certificate_reference": "certs/fullchain.pem",
-            "certificate_public_metadata": meta,
-        }
-    )
-    record_audit(
-        current_user.username, "cert.imported",
+    updates = {
+        "certificate_mode": "imported",
+        "certificate_reference": "certs/fullchain.pem",
+        "certificate_public_metadata": meta,
+    }
+    before = {key: settings_mod.get(key) for key in updates}
+    settings_mod.update(updates, commit=False)
+    _write_network_settings_change(
+        "cert.imported",
         f"fingerprint={meta['fingerprint_sha256']} subject={meta['subject']}",
-    )
+        before, updates, reason)
     _apply_and_report()
     flash(
         "Certificate stored. Trust still cannot be guaranteed for every "
@@ -344,7 +385,7 @@ def apply():
 def rollback():
     ApplyForm().validate_on_submit()
     try:
-        rollback_config(current_app)
+        rollback_config(current_app, commit=False)
     except NetApplyError as exc:
         flash(str(exc), "error")
         return redirect(url_for(SYSTEM_NETWORK))
@@ -367,6 +408,79 @@ def download_ca():
         return redirect(url_for(SYSTEM_NETWORK))
     return send_file(ca_path, as_attachment=True,
                      download_name="testorchestrator-local-ca.pem")
+
+
+# ---------- audit foundation settings (GX-AUD-03) ----------
+
+def _audit_catalogue_context():
+    from ..audit_catalogue import BASE_MANDATORY_REASON_CODES, catalogue_rows
+    from ..models import AuditReasonPolicy
+    custom = {row.event_code for row in AuditReasonPolicy.query.all()}
+    rows = []
+    for row in catalogue_rows():
+        base = row["code"] in BASE_MANDATORY_REASON_CODES
+        added = row["code"] in custom
+        rows.append(dict(row, base_mandatory=base, custom_mandatory=added,
+                         effective_mandatory=base or added))
+    return rows, sorted(custom)
+
+
+@system_bp.route("/audit-settings")
+@role_required(Role.ADMIN)
+def audit_settings():
+    rows, custom_codes = _audit_catalogue_context()
+    return render_template("system/audit_settings.html", catalogue=rows,
+                           custom_codes=custom_codes, form=ApplyForm())
+
+
+@system_bp.route("/audit-settings/reasons", methods=["POST"])
+@role_required(Role.ADMIN)
+def audit_reason_policy_save():
+    """Atomically change the administrator-extension reason policy.
+
+    The configuration row and its audit record share one commit. A missing or
+    short reason is refused before either is written; fixed-baseline rows are
+    not represented in the table and therefore can never be removed.
+    """
+    from ..audit_catalogue import valid_catalogue_code
+    from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
+                                    write_audit_record)
+    from ..models import AuditReasonPolicy
+    ApplyForm().validate_on_submit()
+    action = (request.form.get("action") or "").strip()
+    code = (request.form.get("event_code") or "").strip()
+    reason = (request.form.get("reason") or "").strip()
+    if action not in {"add", "remove"} or not valid_catalogue_code(code):
+        flash("Choose a valid audit-catalogue event code.", "error")
+        return redirect(url_for(SYSTEM_AUDIT_SETTINGS))
+    try:
+        reason = require_valid_reason("audit.configuration_changed", reason)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(SYSTEM_AUDIT_SETTINGS))
+    row = db.session.get(AuditReasonPolicy, code)
+    if action == "add":
+        if row is None:
+            row = AuditReasonPolicy(event_code=code,
+                                    created_by_user_id=current_user.id)
+            db.session.add(row)
+        change = {"event_code": {"old": "", "new": code}}
+        detail = f"mandatory reason added for {code}"
+    else:
+        if row is None:
+            flash("That event code is not an administrator-added policy.", "error")
+            return redirect(url_for(SYSTEM_AUDIT_SETTINGS))
+        db.session.delete(row)
+        change = {"event_code": {"old": code, "new": ""}}
+        detail = f"mandatory reason addition removed for {code}"
+    write_audit_record(
+        current_user.username, "audit.configuration", detail,
+        event_code="audit.configuration_changed",
+        object_type="audit_configuration", object_id="mandatory-reasons",
+        reason=reason, changes=change, enforce_reason=True)
+    db.session.commit()
+    flash("Audit reason configuration saved.", "info")
+    return redirect(url_for(SYSTEM_AUDIT_SETTINGS))
 
 
 # ---------- users (§16) ----------
@@ -448,7 +562,6 @@ def create_api_token():
                    created_by=current_user.username,
                    expires_at=expires_at)
     db.session.add(row)
-    db.session.commit()
     record_audit(current_user.username, "api.token.created",
                  f"{name} scope={scope} {expiry_note}")
     flash(f"API token for {name!r} ({expiry_note}) — store it now, "
@@ -466,7 +579,6 @@ def revoke_api_token(token_id):
         abort(404)
     if row.revoked_at is None:
         row.revoked_at = utcnow()
-        db.session.commit()
         record_audit(current_user.username, "api.token.revoked", row.name)
         flash(f"Token {row.name!r} revoked.", "info")
     return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
@@ -499,9 +611,8 @@ def create_webhook():
     if request.form.get("sign"):
         ref = f"webhook-{ep.id[:12]}"
         secrets_store.store_secret(current_app, ref, "webhook",
-                                   _secrets.token_hex(32))
+                                   _secrets.token_hex(32), commit=False)
         ep.secret_ref = ref
-    db.session.commit()
     record_audit(current_user.username, "webhook.endpoint.created",
                  f"{name} -> {url} events={events}")
     flash(f"Webhook {name!r} created.", "info")
@@ -517,7 +628,6 @@ def toggle_webhook(endpoint_id):
     if ep is None:
         abort(404)
     ep.enabled = not ep.enabled
-    db.session.commit()
     record_audit(current_user.username,
                  "webhook.endpoint." + ("enabled" if ep.enabled
                                         else "disabled"), ep.name)
@@ -534,9 +644,8 @@ def delete_webhook(endpoint_id):
     if ep is None:
         abort(404)
     if ep.secret_ref:
-        secrets_store.delete_secret(ep.secret_ref)
+        secrets_store.delete_secret(ep.secret_ref, commit=False)
     db.session.delete(ep)
-    db.session.commit()
     record_audit(current_user.username, "webhook.endpoint.deleted",
                  ep.name)
     flash(f"Webhook {ep.name!r} deleted.", "info")
@@ -570,14 +679,30 @@ def integrations_save():
                      ",".join(sorted(hidden)))
         flash("Coordinator settings are managed internally and were "
               "not changed.", "warn")
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason,
+                                    write_audit_record)
     try:
-        settings_mod.update(updates)
+        reason = require_submitted_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
+    before = {key: settings_mod.get(key) for key in updates}
+    try:
+        settings_mod.update(updates, commit=False)
     except KeyError as exc:
         flash(f"Integration field {exc} rejected — expected format "
               "per its section.", "error")
         return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
-    record_audit(current_user.username, "integrations.config.saved",
-                 "integration settings updated (no values)")
+    write_audit_record(
+        current_user.username, "integrations.config.saved",
+        "integration settings updated (no values)",
+        event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED, object_type="settings",
+        object_id="integrations", reason=reason,
+        changes={key: {"old": before[key], "new": updates[key]}
+                 for key in updates},
+        enforce_reason=True)
+    db.session.commit()
     flash("Integration settings saved.", "info")
     return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
 
@@ -612,9 +737,24 @@ def reporting_save():
     except ValueError:
         flash("report_files_keep_count must be a whole number ≥ 1.", "error")
         return redirect(url_for(SYSTEM_REPORTING_PAGE))
-    settings_mod.update(upd)
-    record_audit(current_user.username, "reporting.config.saved",
-                 "reporting settings updated (no values)")
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason,
+                                    write_audit_record)
+    try:
+        reason = require_submitted_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(SYSTEM_REPORTING_PAGE))
+    before = {key: settings_mod.get(key) for key in upd}
+    settings_mod.update(upd, commit=False)
+    write_audit_record(
+        current_user.username, "reporting.config.saved",
+        "reporting settings updated (no values)",
+        event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED, object_type="settings",
+        object_id="reporting", reason=reason,
+        changes={key: {"old": before[key], "new": upd[key]} for key in upd},
+        enforce_reason=True)
+    db.session.commit()
     flash("Reporting settings saved. No runs were published and "
           "no records were deleted — retention runs are a separate "
           "explicit action.", "info")
@@ -720,7 +860,8 @@ def _pg_redirect(message, category="info"):
 def database_pg_save():
     from .. import pgmigrate
     try:
-        pgmigrate.save_target_config(current_app._get_current_object(), request.form)
+        pgmigrate.save_target_config(current_app._get_current_object(), request.form,
+                                     commit=False)
         record_audit(current_user.username, "database.postgresql_configured",
                      pgmigrate.redacted_target(current_app._get_current_object()))
         return _pg_redirect("PostgreSQL connection configuration saved.", "success")
@@ -900,7 +1041,7 @@ def operational_logs_export():
     try:
         mode, job, count, cutoff, max_id = logexport.request_export(
             "operational", filters, current_user.username,
-            tz_name=_utz.request_tz_name())
+            tz_name=_utz.request_tz_name(), commit=False)
     except logexport.TooManyRowsError as exc:
         record_audit(current_user.username, "logs.export.denied",
                      f"operational export refused: {exc}")
@@ -918,6 +1059,7 @@ def operational_logs_export():
         f"{cutoff.isoformat()}, filters {json.dumps(filters, default=str)}"
         + (f", job {job.id}" if job else ""))
     if mode == "job":
+        logexport.start_export_job(job.id)
         return redirect(url_for("system.log_export_status",
                                 job_id=job.id))
     fname = logexport.export_filename("operational", "inline", cutoff)
@@ -1015,7 +1157,6 @@ def create_user():
                 {pid for pid in request.form.getlist("project_ids")
                  if pid in valid})
         db.session.add(user)
-        db.session.commit()
         record_audit(current_user.username, "user.created",
                      f"{username} ({len(user.assigned_project_ids())} "
                      "projects assigned)")
@@ -1036,7 +1177,6 @@ def reset_user(user_id):
         user.set_password(form.temporary_password.data)
         user.must_change_password = True
         user.session_version += 1  # reset revokes sessions (§16)
-        db.session.commit()
         record_audit(current_user.username, "user.reset", user.username)
         flash(f"Password reset for {user.username}; their sessions were "
               "revoked.", "info")
@@ -1059,19 +1199,38 @@ def deactivate_user(user_id):
         if others == 0:
             flash("Cannot deactivate the last active Admin.", "error")
             return redirect(url_for(SYSTEM_USERS))
+    from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
+                                    write_audit_record)
+    try:
+        reason = require_valid_reason(
+            audit_events.AUDIT_EVENT_USER_DEACTIVATED, request.form.get("reason"))
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(SYSTEM_USERS))
     user.is_active = False
     user.session_version += 1
+    write_audit_record(
+        current_user.username, audit_events.AUDIT_EVENT_USER_DEACTIVATED, user.username,
+        actor_user=current_user, object_type="user", object_id=str(user.id),
+        reason=reason,
+        changes={"is_active": {"old": True, "new": False}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_user.username, "user.deactivated", user.username)
     return redirect(url_for(SYSTEM_USERS))
 
 
 @system_bp.route("/users/<int:user_id>/delete", methods=["POST"])
 @role_required(Role.ADMIN)
 def delete_user(user_id):
-    """Remove the account row. Executions/audit refer to usernames, not
-    user ids, so history stays intact. Guards: never your own account,
-    never the last active Admin."""
+    """Delete only footprint-free accounts; otherwise deactivate.
+
+    GX-AUD-06 makes the audit footprint authoritative: once a user appears in
+    the trail the account row is retained and deactivated so the stable actor
+    id remains resolvable. The action, reason and audit row share one commit.
+    """
+    from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
+                                    user_has_audit_footprint,
+                                    write_audit_record)
     from ..models import User
     ApplyForm().validate_on_submit()
     user = db.session.get(User, user_id)
@@ -1087,11 +1246,60 @@ def delete_user(user_id):
         if others == 0:
             flash("Cannot delete the last active Admin.", "error")
             return redirect(url_for(SYSTEM_USERS))
+    try:
+        reason = require_valid_reason(
+            "user.deleted", request.form.get("reason"))
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(SYSTEM_USERS))
     name = user.username
-    db.session.delete(user)
+    footprint = user_has_audit_footprint(user.id)
+    if footprint:
+        user.is_active = False
+        user.session_version += 1
+        write_audit_record(
+            current_user.username, audit_events.AUDIT_EVENT_USER_DEACTIVATED,
+            f"{name}: deletion requested; retained and deactivated because the user has an audit footprint",
+            object_type="user", object_id=str(user.id), reason=reason,
+            changes={"is_active": {"old": True, "new": False}},
+            enforce_reason=True)
+        message = (f"User {name} has an audit footprint and was deactivated "
+                   "instead of hard-deleted.")
+    else:
+        db.session.delete(user)
+        write_audit_record(
+            current_user.username, "user.deleted", name,
+            object_type="user", object_id=str(user_id), reason=reason,
+            changes={"user": {"old": name, "new": ""}},
+            enforce_reason=True)
+        message = f"User {name} deleted."
     db.session.commit()
-    record_audit(current_user.username, "user.deleted", name)
-    flash(f"User {name} deleted.", "info")
+    flash(message, "info")
+    return redirect(url_for(SYSTEM_USERS))
+
+
+@system_bp.route("/users/<int:user_id>/pseudonymise", methods=["POST"])
+@role_required(Role.ADMIN)
+def pseudonymise_user(user_id):
+    """Lawful-erasure pseudonymisation of audit identity snapshots."""
+    from ..audit_foundation import (AuditReasonRequired,
+                                    pseudonymise_audit_identity)
+    from ..models import User
+    ApplyForm().validate_on_submit()
+    user = db.session.get(User, user_id)
+    if user is None:
+        abort(404)
+    try:
+        updated = pseudonymise_audit_identity(
+            user, actor_username=current_user.username,
+            reason=request.form.get("reason") or "")
+    except AuditReasonRequired as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for(SYSTEM_USERS))
+    db.session.commit()
+    flash(f"Pseudonymised {updated} audit identity snapshot(s); the user was deactivated.",
+          "info")
     return redirect(url_for(SYSTEM_USERS))
 
 
@@ -1126,16 +1334,27 @@ def save_user_access(user_id):
         flash("Administrators access all projects through the role "
               "— nothing to assign.", "info")
         return redirect(url_for(SYSTEM_USER_ACCESS, user_id=user.id))
+    from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
+                                    write_audit_record)
+    try:
+        reason = require_valid_reason(
+            "user.membership_changed", request.form.get("reason"))
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(SYSTEM_USER_ACCESS, user_id=user.id))
     before = set(user.assigned_project_ids())
     valid = {p.id for p in Project.query.with_entities(
         Project.id).all()}
     after = {pid for pid in
              request.form.getlist("project_ids") if pid in valid}
     user.set_assigned_projects(after)
-    db.session.commit()
-    record_audit(
+    write_audit_record(
         current_user.username, "user.project_access",
-        f"{user.username}: {sorted(before)} -> {sorted(after)}")
+        f"{user.username}: {sorted(before)} -> {sorted(after)}",
+        object_type="user", object_id=str(user.id), reason=reason,
+        changes={"project_access": {"old": sorted(before), "new": sorted(after)}},
+        enforce_reason=True)
+    db.session.commit()
     flash(f"Project access for {user.username} saved "
           f"({len(after)} assigned).", "info")
     if request.form.get("next") == "users":
@@ -1158,7 +1377,6 @@ def save_user_timezone(user_id):
         old = user.timezone or "UTC"
         if new != old:
             user.timezone = new
-            db.session.commit()
             record_audit(current_user.username, "user.timezone",
                          f"{user.username}: {old} -> {new}")
             flash(f"Display time zone for {user.username} set to "
@@ -1183,30 +1401,55 @@ def secrets():
                            secrets=list_secret_meta(), form=SecretForm())
 
 
+def _store_valid_secret(form):
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason,
+                                    write_audit_record)
+    from ..execution import SecretRef
+    from ..secrets_store import store_secret
+    try:
+        reason = require_submitted_reason(audit_events.AUDIT_EVENT_SETTINGS_SECRET_CHANGED)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return
+    name = form.name.data.strip()
+    existed = SecretRef.query.filter_by(name=name).first() is not None
+    store_secret(
+        current_app, name, form.kind.data,
+        form.value.data, {"description": form.description.data or ""},
+        commit=False,
+    )
+    # Metadata only — never the value (§12/GX-AUD-04).
+    write_audit_record(
+        current_user.username, "secret.stored", f"{name} ({form.kind.data})",
+        event_code=audit_events.AUDIT_EVENT_SETTINGS_SECRET_CHANGED, object_type="secret",
+        object_id=name, reason=reason,
+        changes={"secret": {"old": "present" if existed else "", "new": "present"}},
+        enforce_reason=True)
+    db.session.commit()
+    flash(f"Credential {name} stored.", "info")
+
+
+def _flash_secret_form_errors(form):
+    valid_kinds = {choice[0] for choice in form.kind.choices}
+    if form.kind.data not in valid_kinds:
+        flash("Credential kind must be one of: "
+              + ", ".join(sorted(valid_kinds)) + ".", "error")
+    for field, errs in form.errors.items():
+        if field == "kind" and form.kind.data not in valid_kinds:
+            continue
+        for error in errs:
+            flash(str(error), "error")
+
+
 @system_bp.route("/secrets", methods=["POST"])
 @role_required(Role.ADMIN)
 def create_secret():
-    from ..secrets_store import store_secret
     form = SecretForm()
     if form.validate_on_submit():
-        store_secret(
-            current_app, form.name.data.strip(), form.kind.data,
-            form.value.data, {"description": form.description.data or ""},
-        )
-        # Metadata only — never the value (§12).
-        record_audit(current_user.username, "secret.stored",
-                     f"{form.name.data.strip()} ({form.kind.data})")
-        flash(f"Credential {form.name.data.strip()} stored.", "info")
+        _store_valid_secret(form)
     else:
-        valid_kinds = {choice[0] for choice in form.kind.choices}
-        if form.kind.data not in valid_kinds:
-            flash("Credential kind must be one of: "
-                  + ", ".join(sorted(valid_kinds)) + ".", "error")
-        for field, errs in form.errors.items():
-            if field == "kind" and form.kind.data not in valid_kinds:
-                continue
-            for e in errs:
-                flash(str(e), "error")
+        _flash_secret_form_errors(form)
     return redirect(url_for(SYSTEM_SECRETS))
 
 
@@ -1235,12 +1478,27 @@ def update_secret_scope_route(name):
     except ValueError:
         flash("Scope must be valid JSON — not saved.", "error")
         return redirect(url_for(SYSTEM_SECRETS))
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason,
+                                    write_audit_record)
     try:
-        update_secret_scope(name, scope)
+        reason = require_submitted_reason(audit_events.AUDIT_EVENT_SETTINGS_SECRET_CHANGED)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(SYSTEM_SECRETS))
+    old_scope = sec.scope_json or "{}"
+    try:
+        update_secret_scope(name, scope, commit=False)
     except SecretError as exc:
         flash(f"Scope rejected — {exc}", "error")
         return redirect(url_for(SYSTEM_SECRETS))
-    record_audit(current_user.username, "secret.scope_updated", name)
+    write_audit_record(
+        current_user.username, "secret.scope_updated", name,
+        event_code=audit_events.AUDIT_EVENT_SETTINGS_SECRET_CHANGED, object_type="secret",
+        object_id=name, reason=reason,
+        changes={"scope": {"old": old_scope, "new": sec.scope_json}},
+        enforce_reason=True)
+    db.session.commit()
     flash(f"Authorization scope for {name!r} updated.", "info")
     return redirect(url_for(SYSTEM_SECRETS))
 
@@ -1257,8 +1515,22 @@ def delete_secret(name):
               "they are provisioned by orchestration/worker "
               "enrollment.", "error")
         return redirect(url_for(SYSTEM_SECRETS))
-    if delete_secret(name):
-        record_audit(current_user.username, "secret.deleted", name)
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason,
+                                    write_audit_record)
+    try:
+        reason = require_submitted_reason(audit_events.AUDIT_EVENT_SETTINGS_SECRET_CHANGED)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(SYSTEM_SECRETS))
+    if delete_secret(name, commit=False):
+        write_audit_record(
+            current_user.username, "secret.deleted", name,
+            event_code=audit_events.AUDIT_EVENT_SETTINGS_SECRET_CHANGED, object_type="secret",
+            object_id=name, reason=reason,
+            changes={"secret": {"old": "present", "new": ""}},
+            enforce_reason=True)
+        db.session.commit()
     return redirect(url_for(SYSTEM_SECRETS))
 
 
@@ -1933,15 +2205,14 @@ def _create_buildbot_runner(runner):
     try:
         store_secret(current_app._get_current_object(), ref,
                      "buildbot", password,
-                     {"purpose": "pb worker password"})
+                     {"purpose": "pb worker password"}, commit=False)
     except SecretError as exc:
         db.session.rollback()
         flash(f"Worker credential could not be stored — {exc}", "error")
         return redirect(url_for(SYSTEM_INFRASTRUCTURE))
     runner.bb_credential_ref = ref
-    db.session.commit()
-    buildbot_cfg.sync()
     record_audit(current_user.username, RUNNER_CREATED, runner.name)
+    buildbot_cfg.sync()
     flash(
         f"Buildbot worker credentials for {runner.name} — "
         f"copy now, never shown again. workername: {worker} · "
@@ -1955,7 +2226,7 @@ def _store_ssh_key_text(runner, key_text):
     try:
         store_secret(current_app._get_current_object(),
                      ref, "ssh", key_text,
-                     {"purpose": "ssh target private key"})
+                     {"purpose": "ssh target private key"}, commit=False)
     except SecretError as exc:
         db.session.rollback()
         flash(f"SSH key could not be stored — {exc}", "error")
@@ -1986,9 +2257,8 @@ def _create_ssh_runner(runner, form):
         return redirect(url_for(SYSTEM_INFRASTRUCTURE))
     runner.ssh_credential_ref = ref
     db.session.add(runner)
-    db.session.commit()
-    buildbot_cfg.sync()
     record_audit(current_user.username, RUNNER_CREATED, runner.name)
+    buildbot_cfg.sync()
     flash("SSH target saved — run Test Connection and approve "
           "the host key before dispatch.", "info")
     return redirect(url_for(SYSTEM_INFRASTRUCTURE))
@@ -2015,9 +2285,8 @@ def create_runner():
         if kind == "ssh":
             return _create_ssh_runner(runner, form)
         db.session.add(runner)
-        db.session.commit()
-        buildbot_cfg.sync()
         record_audit(current_user.username, RUNNER_CREATED, runner.name)
+        buildbot_cfg.sync()
     return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
@@ -2034,7 +2303,6 @@ def toggle_runner(runner_id):
     if runner is None:
         abort(404)
     runner.enabled = not runner.enabled
-    db.session.commit()
     record_audit(current_user.username, "runner.toggle", runner.name)
     return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
@@ -2076,7 +2344,6 @@ def remove_runner(runner_id):
     Execution.query.filter_by(runner_id=runner.id).update(
         {"runner_id": None}, synchronize_session=False)
     db.session.delete(runner)
-    db.session.commit()
     record_audit(current_user.username, "runner.removed", name)
     flash(f"Target {name} removed.", "info")
     return redirect(url_for(SYSTEM_INFRASTRUCTURE))
@@ -2162,7 +2429,6 @@ def test_runner(runner_id):
         _test_buildbot_worker(runner, utcnow)
     elif runner.target_type == "ssh":
         _test_ssh_runner(runner, RuntimeConnection, utcnow)
-    db.session.commit()
     record_audit(current_user.username, "runner.test", runner.name)
     return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
@@ -2196,7 +2462,6 @@ def approve_hostkey(runner_id):
     runner.ssh_host_key_fingerprint = fp
     runner.check_status, runner.check_error = "", ""
     runner.check_at = utcnow()
-    db.session.commit()
     record_audit(current_user.username, "runner.hostkey_approved",
                  runner.name)
     flash(f"Host key pinned: {alg} {fp}", "info")
@@ -2222,12 +2487,11 @@ def issue_bb_secret(runner_id):
     password = _secrets.token_urlsafe(24)
     store_secret(current_app._get_current_object(), ref, "buildbot",
                  password, {"purpose": "pb worker password"},
-                 internal=True)
+                 internal=True, commit=False)
     runner.bb_credential_ref = ref
-    db.session.commit()
-    buildbot_cfg.sync()
     record_audit(current_user.username, "runner.bb_secret_issued",
                  runner.name)
+    buildbot_cfg.sync()
     flash(f"New Buildbot worker password for {runner.name} — copy "
           f"now: {password}", "info")
     return redirect(url_for(SYSTEM_INFRASTRUCTURE))
@@ -2315,10 +2579,11 @@ def _record_runtime_secret_associations(runtime):
     from ..secrets_store import record_pending_association
     if runtime.credential_ref:
         record_pending_association(
-            runtime.credential_ref, runtime.id, runtime.runner_id)
+            runtime.credential_ref, runtime.id, runtime.runner_id,
+            commit=False)
     for license_ref in runtime.license_ref_names():
         record_pending_association(
-            license_ref, runtime.id, runtime.runner_id)
+            license_ref, runtime.id, runtime.runner_id, commit=False)
 
 
 def _flash_runtime_form_errors(form, kre_missing_path, pyfamily_err,
@@ -2382,7 +2647,7 @@ def create_runtime():
             form, runner, is_remote, kind, licensing_mode,
             license_refs_json, license_server_url, license_org_id)
         db.session.add(runtime)
-        db.session.commit()
+        db.session.flush()
         _record_runtime_secret_associations(runtime)
         record_audit(current_user.username, "runtime.registered",
                      form.name.data.strip())
@@ -2416,7 +2681,7 @@ def probe_runtime(runtime_id):
         version = probe_version(rt.executable_path)
         rt.detected_version = version
         from ..readiness import record_verified, _engine_fp
-        record_verified(f"engine_{rt.id}", _engine_fp(rt))
+        record_verified(f"engine_{rt.id}", _engine_fp(rt), commit=False)
         from ..execution import utcnow
         rt.last_check_at = utcnow()
         rt.last_diagnostic = f"probe ok: version {version}"
@@ -2427,7 +2692,6 @@ def probe_runtime(runtime_id):
         rt.last_check_at = utcnow()
         rt.last_diagnostic = str(exc)
         flash(f"Probe failed: {exc}", "error")
-    db.session.commit()
     record_audit(current_user.username, "runtime.probe", rt.name)
     return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
@@ -2457,7 +2721,7 @@ def runtime_readiness(runtime_id):
         return redirect(url_for(SYSTEM_INFRASTRUCTURE))
     ok, msg = runner_readiness.submit(
         rt, request.form.get("app_url", ""),
-        required_libs=request.form.get("required_libs", ""))
+        required_libs=request.form.get("required_libs", ""), commit=False)
     flash(f"Readiness check submitted (run {msg}) — the result "
           "appears here once the probe completes."
           if ok else f"Readiness check failed to submit: {msg}",
@@ -2495,7 +2759,7 @@ def _edit_ssh_credentials(runner):
         new_ref = f"ssh-{runner.name[:24]}-{runner.id[:8]}"
         store_secret(current_app._get_current_object(), new_ref,
                      "ssh", key_text,
-                     {"purpose": "ssh target private key"})
+                     {"purpose": "ssh target private key"}, commit=False)
         runner.ssh_credential_ref = new_ref
 
 
@@ -2553,10 +2817,9 @@ def edit_runner(runner_id):
         runner.license_slots = int(license_slots) if license_slots.strip() else None
     _edit_ssh_runner_fields(runner)
     _invalidate_runner_runtime_checks(runner, old_arch, old_ws)
-    db.session.commit()
+    record_audit(current_user.username, "runner.edited", runner.name)
     from .. import buildbot_cfg
     buildbot_cfg.sync()
-    record_audit(current_user.username, "runner.edited", runner.name)
     return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
 
@@ -2607,7 +2870,8 @@ def _edit_runtime_credential(rt):
     rt.credential_ref = credential_ref.strip()
     if credential_ref.strip():
         from ..secrets_store import record_pending_association
-        record_pending_association(credential_ref.strip(), rt.id, rt.runner_id)
+        record_pending_association(credential_ref.strip(), rt.id, rt.runner_id,
+                                   commit=False)
     return True
 
 
@@ -2635,7 +2899,7 @@ def _edit_runtime_license_refs(rt, probe_changed):
         probe_changed = True
         for ref in rt.license_ref_names():
             from ..secrets_store import record_pending_association
-            record_pending_association(ref, rt.id, rt.runner_id)
+            record_pending_association(ref, rt.id, rt.runner_id, commit=False)
     return probe_changed, True
 
 
@@ -2719,7 +2983,6 @@ def edit_runtime(runtime_id):
         rt.runner_id = runner_id
     if probe_changed:
         _invalidate_runtime_probe(rt)
-    db.session.commit()
     record_audit(current_user.username, "runtime.edited", rt.name)
     return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
@@ -2735,7 +2998,6 @@ def toggle_runtime(runtime_id):
     if rt is None:
         abort(404)
     rt.enabled = not rt.enabled
-    db.session.commit()
     record_audit(current_user.username, "runtime.toggle", rt.name)
     return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
@@ -2751,7 +3013,6 @@ def drain_runner(runner_id):
     if runner is None:
         abort(404)
     runner.draining = not runner.draining
-    db.session.commit()
     record_audit(current_user.username, "runner.drain", runner.name)
     return redirect(url_for(SYSTEM_INFRASTRUCTURE))
 
@@ -3122,7 +3383,6 @@ def add_runtime_create():
             SYSTEM_ADD_RUNTIME_WIZARD, framework=framework))
     rt = _runtime_from_wizard_form(runner, framework, cfg)
     db.session.add(rt)
-    db.session.commit()
     record_audit(current_user.username, "runtime.wizard_created",
                  f"{rt.id} {framework} on {runner.name}")
     flash(f"Runtime {rt.name!r} saved — status: not checked. "
@@ -3183,10 +3443,11 @@ def _add_runtime_create_kre(request, runner):
         runtime_kind="kre",
         readiness_state="not-checked")
     db.session.add(rt)
-    db.session.commit()
+    db.session.flush()
     if cred_ref:
         from ..secrets_store import record_pending_association
-        record_pending_association(cred_ref, rt.id, rt.runner_id)
+        record_pending_association(cred_ref, rt.id, rt.runner_id,
+                                   commit=False)
     record_audit(current_user.username, "runtime.wizard_created",
                  f"{rt.id} katalon on {runner.name}")
     flash(f"KRE runtime {rt.name!r} saved — run its Check to probe "
@@ -3214,7 +3475,6 @@ def runtime_projects(runtime_id):
         [s for s in selected if s in known])
     from .. import execution_readiness
     execution_readiness.prune_projects(rt)
-    db.session.commit()
     record_audit(current_user.username, "runtime.projects_set",
                  f"{rt.id} -> {len(selected)} project(s)")
     flash("Project associations updated.", "info")
@@ -3297,6 +3557,13 @@ def module_toggle(module):
         flash("No change — the module is already "
               f"{'on' if enable else 'off'}.", "info")
         return redirect(url_for(SYSTEM_MODULES_PAGE_ENDPOINT))
+    from ..audit_foundation import AuditReasonRequired, require_valid_reason
+    try:
+        reason = require_valid_reason(
+            "settings.module_switched", request.form.get("reason"))
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(SYSTEM_MODULES_PAGE_ENDPOINT))
     if module == MODULE_TO and not enable:
         counts = to_active_run_counts()
         choice = request.form.get("active_runs", "")
@@ -3311,7 +3578,7 @@ def module_toggle(module):
                          f"cancelled {cancelled} active executions on "
                          "module switch-off")
     try:
-        set_enabled(module, enable, current_user.username)
+        set_enabled(module, enable, current_user.username, reason=reason)
     except ValueError as exc:
         flash(str(exc), "error")
         return redirect(url_for(SYSTEM_MODULES_PAGE_ENDPOINT))
@@ -3333,8 +3600,6 @@ def _cancel_active_executions() -> int:
         for ex in rows:
             ex.state = ExecutionState.CANCELED
             count += 1
-    if count:
-        db.session.commit()
     return count
 
 
@@ -3357,6 +3622,14 @@ def save_user_tm_settings(user_id):
               "hidden and cannot be edited.", "error")
         return redirect(url_for(SYSTEM_USER_ACCESS, user_id=user.id))
     ApplyForm().validate_on_submit()
+    from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
+                                    write_audit_record)
+    try:
+        reason = require_valid_reason(
+            "user.membership_changed", request.form.get("reason"))
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(SYSTEM_USER_ACCESS, user_id=user.id))
     before = (user.tm_access, user.to_access, user.tm_role,
               user.default_workspace, user.notify_assignments)
     user.tm_access = request.form.get("tm_access") == "1"
@@ -3378,10 +3651,14 @@ def save_user_tm_settings(user_id):
               "error")
         db.session.rollback()
         return redirect(url_for(SYSTEM_USER_ACCESS, user_id=user.id))
-    db.session.commit()
     after = (user.tm_access, user.to_access, user.tm_role,
              user.default_workspace, user.notify_assignments)
-    record_audit(current_user.username, "user.tm_settings",
-                 f"{user.username}: {before} -> {after}")
+    write_audit_record(
+        current_user.username, "user.tm_settings",
+        f"{user.username}: {before} -> {after}",
+        object_type="user", object_id=str(user.id), reason=reason,
+        changes={"workspace_access": {"old": list(before), "new": list(after)}},
+        enforce_reason=True)
+    db.session.commit()
     flash(f"{PRODUCT_DISPLAY_NAME} settings for {user.username} saved.", "info")
     return redirect(url_for(SYSTEM_USER_ACCESS, user_id=user.id))

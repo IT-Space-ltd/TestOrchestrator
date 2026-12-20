@@ -103,7 +103,6 @@ def ensure_bootstrap_admin() -> bool:
             admin.set_password(BOOTSTRAP_PASSWORD)
             admin.must_change_password = True
         db.session.add(admin)
-        db.session.commit()
         record_audit(BOOTSTRAP_USERNAME, "bootstrap.admin_provisioned")
         return True
     except SQLAlchemyError:

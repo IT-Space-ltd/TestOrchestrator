@@ -143,11 +143,12 @@ def _validated_target_fields(form):
     return host, database, username, sslmode, sslrootcert, port
 
 
-def _store_target_password(app, password):
+def _store_target_password(app, password, *, commit: bool = True):
     if password:
         from .secrets_store import store_secret
         store_secret(app, SECRET_REF, "database", password,
-                     {"purpose": "PostgreSQL migration target"}, internal=True)
+                     {"purpose": "PostgreSQL migration target"}, internal=True,
+                     commit=commit)
         return
     # Saving connection metadata must not silently erase the credential.
     from .execution import SecretRef
@@ -156,7 +157,7 @@ def _store_target_password(app, password):
             "password is required the first time the target is saved")
 
 
-def save_target_config(app, form) -> None:
+def save_target_config(app, form, *, commit: bool = True) -> None:
     # Reconfiguring the target while a migration operation is unresolved
     # would rewrite the recovery state (operation id, progress, target
     # fingerprint) that interruption recovery, retry and abandon depend on
@@ -171,7 +172,7 @@ def save_target_config(app, form) -> None:
             "or abandon it explicitly to return to SQLite.")
     host, database, username, sslmode, sslrootcert, port = \
         _validated_target_fields(form)
-    _store_target_password(app, form.get("password") or "")
+    _store_target_password(app, form.get("password") or "", commit=commit)
     settings_mod.update({
         "pg_target_host": host,
         "pg_target_port": port,
@@ -179,7 +180,7 @@ def save_target_config(app, form) -> None:
         "pg_target_username": username,
         "pg_target_sslmode": sslmode,
         "pg_target_sslrootcert": sslrootcert,
-    })
+    }, commit=commit)
     fp = target_fingerprint(app)
     write_state(app, phase="configured", target=redacted_target(app),
                 target_fingerprint=fp, error="")

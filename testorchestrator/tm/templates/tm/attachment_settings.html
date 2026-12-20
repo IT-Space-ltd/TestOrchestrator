@@ -30,6 +30,8 @@
       </div>
     </div>
   </section>
+  <div class="field"><label for="attachment-settings-reason">Configuration-change reason</label>
+    <input id="attachment-settings-reason" type="text" name="reason" required minlength="10" maxlength="500" size="42" placeholder="At least 10 characters"></div>
   <div class="form-actions"><button type="submit" class="button primary">Save settings</button></div>
 </form>
 
@@ -49,6 +51,8 @@
       </div>
     </div>
   </section>
+  <div class="field"><label for="evidence-prune-reason">Retention-action reason</label>
+    <input id="evidence-prune-reason" type="text" name="reason" required minlength="10" maxlength="500" size="42" placeholder="At least 10 characters"></div>
   <div class="form-actions"><button type="submit" class="button danger">Prune expired evidence</button></div>
 </form>
 {% endblock %}

@@ -118,7 +118,8 @@ def _create_project_link_branch(project):
         link, restored, restored_count = create_project_link(
             current_user, project, request.form.get("to_project_id"),
             restore_detached=request.form.get("restore_detached") == "1")
-        db.session.commit()
+        record_audit(current_user.username, "tm.link.project.created",
+                     f"{project.code} -> TO {link.to_project_id[:8]}")
     except LinkError as exc:
         db.session.rollback()
         flash(str(exc), "error")
@@ -129,8 +130,6 @@ def _create_project_link_branch(project):
         db.session.rollback()
         flash("One of these projects is already linked.", "error")
         return redirect(url_for(TM_PROJECT_LINKS_ENDPOINT, project_id=project.id))
-    record_audit(current_user.username, "tm.link.project.created",
-                 f"{project.code} -> TO {link.to_project_id[:8]}")
     _emit_link_change(
         f"Project link created for {project.code}"
         + (f"; {restored_count} object links resumed" if restored else ""),
@@ -156,13 +155,12 @@ def _unlink_project_link_branch(project):
         return redirect(url_for(TM_PROJECT_LINKS_ENDPOINT, project_id=project.id))
     try:
         count = detach_project_link(current_user, link)
-        db.session.commit()
+        record_audit(current_user.username, "tm.link.project.detached",
+                     f"{project.code}: {count} object links detached")
     except LinkError as exc:
         db.session.rollback()
         flash(str(exc), "error")
         return redirect(url_for(TM_PROJECT_LINKS_ENDPOINT, project_id=project.id))
-    record_audit(current_user.username, "tm.link.project.detached",
-                 f"{project.code}: {count} object links detached")
     _emit_link_change(
         f"Project link detached for {project.code}; {count} object links detached",
         severity="warning", to_project_id=link.to_project_id)
@@ -177,11 +175,27 @@ def _save_project_link_settings_branch(project):
     if project.is_readonly or not user_can_access_to_project(
             current_user, link.to_project_id):
         abort(403)
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason,
+                                    write_audit_record)
+    try:
+        reason = require_submitted_reason("settings.changed")
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return None
+    before = dict(link.settings())
     update_project_link_settings(link, request.form,
                                  actor=current_user.username)
+    after = link.settings()
+    write_audit_record(
+        current_user.username, "tm.link.project.settings", project.code,
+        event_code="settings.changed", object_type="project_link",
+        object_id=link.id, project_id=project.id, reason=reason,
+        changes={key: {"old": before.get(key), "new": after.get(key)}
+                 for key in sorted(set(before) | set(after))
+                 if before.get(key) != after.get(key)},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_user.username, "tm.link.project.settings",
-                 project.code)
     _emit_link_change(f"Link settings updated for {project.code}",
                       to_project_id=link.to_project_id)
     flash("Link settings saved.", "info")
@@ -224,13 +238,12 @@ def object_link_create(project_id):
         obj = create_object_link(
             current_user, link, request.form.get("kind"),
             request.form.get("tm_ref"), request.form.get("to_ref"))
-        db.session.commit()
+        record_audit(current_user.username, "tm.link.object.created",
+                     f"{project.code}: {obj.kind} {obj.id[:8]}")
     except LinkError as exc:
         db.session.rollback()
         flash(str(exc), "error")
         return redirect(url_for(TM_PROJECT_LINKS_ENDPOINT, project_id=project.id))
-    record_audit(current_user.username, "tm.link.object.created",
-                 f"{project.code}: {obj.kind} {obj.id[:8]}")
     _emit_link_change(f"Object link created in {project.code}: {obj.kind}",
                       to_project_id=link.to_project_id)
     flash("Object link created.", "info")
@@ -249,7 +262,6 @@ def object_link_detach(project_id, object_link_id):
     project_link = _link_or_404(project)
     obj = _object_link_or_404(project_link, object_link_id)
     detach_object_link(current_user, obj)
-    db.session.commit()
     record_audit(current_user.username, "tm.link.object.detached",
                  f"{project.code}: {obj.kind} {obj.id[:8]}")
     _emit_link_change(f"Object link detached in {project.code}: {obj.kind}",
@@ -270,7 +282,6 @@ def project_link_check(project_id):
         abort(403)
     link = _link_or_404(project)
     counts = check_project_link_health(link, actor=current_user.username)
-    db.session.commit()
     record_audit(current_user.username, "tm.link.health.checked",
                  f"{project.code}: {counts['broken']} broken of {counts['checked']}")
     emit("tm-links",
@@ -320,7 +331,6 @@ def link_health(project_id):
         for object_link_id in ids:
             obj = _object_link_or_404(link, object_link_id)
             changed += 1 if _apply_link_health_action(project, obj, action) else 0
-        db.session.commit()
         record_audit(current_user.username, f"tm.link.health.{action or 'unknown'}",
                      f"{project.code}: {changed} links")
         _emit_link_change(

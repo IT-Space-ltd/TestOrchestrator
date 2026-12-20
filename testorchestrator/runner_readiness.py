@@ -142,7 +142,7 @@ def _local_probe_spec(runner, kind, kfw, pyfw, probe_env):
 
 
 def submit(runtime, app_url: str = "",
-           required_libs: str = "") -> tuple:
+           required_libs: str = "", *, commit: bool = True) -> tuple:
     """Stage + submit the probe. Returns (ok, message)."""
     original_kind = runtime.runtime_kind or "kre"
     kfw = original_kind == "kre"
@@ -181,7 +181,8 @@ def submit(runtime, app_url: str = "",
         runtime.readiness_state = "checking"
     from .execution import utcnow
     runtime.last_check_at = utcnow()
-    db.session.commit()
+    if commit:
+        db.session.commit()
     return True, rid
 
 

@@ -52,6 +52,8 @@ git_export_credential_ref:            # none needed for a local path
 git_export_ref: main</pre></details>
   </section>
 
+  <div class="field"><label for="integrations-reason">Configuration-change reason</label><br>
+    <input id="integrations-reason" type="text" name="reason" required minlength="10" maxlength="500" size="52" placeholder="At least 10 characters"></div>
   <p><button class="button" type="submit">Save integration settings</button></p>
 </form>
 
@@ -141,12 +143,14 @@ git_export_ref: main</pre></details>
         <form method="post" style="display:inline"
               action="{{ url_for('system.toggle_webhook', endpoint_id=w.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
           <button class="button secondary" type="submit">
             {{ 'Disable' if w.enabled else 'Enable' }}</button>
         </form>
         <form method="post" style="display:inline"
               action="{{ url_for('system.delete_webhook', endpoint_id=w.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
           <button class="button secondary" type="submit">Delete</button>
         </form>
       </td>

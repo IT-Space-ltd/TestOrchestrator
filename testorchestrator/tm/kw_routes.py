@@ -34,7 +34,6 @@ def _create_keyword(project):
     db.session.add(TMKeyword(
         project_id=project.id, name=name[:128],
         description=(request.form.get("description") or "").strip()[:512]))
-    db.session.commit()
     record_audit(current_user.username, "tm.keyword.created",
                  f"{project.code}: {name}")
     flash(f"Keyword {name} created.", "info")
@@ -58,7 +57,6 @@ def _rename_keyword(project):
     old_name = keyword.name
     keyword.name = name[:128]
     keyword.description = (request.form.get("description") or "").strip()[:512]
-    db.session.commit()
     record_audit(current_user.username, "tm.keyword.renamed",
                  f"{project.code}: {old_name} -> {name}")
     flash("Keyword renamed — all uses follow automatically.", "info")
@@ -101,7 +99,6 @@ def _merge_keywords(project):
     moved = (_merge_case_keyword_links(source, target)
              + _merge_requirement_keyword_links(source, target))
     db.session.delete(source)
-    db.session.commit()
     record_audit(current_user.username, "tm.keyword.merged",
                  f"{project.code}: {source.name} into {target.name} "
                  f"({moved} assignments moved)")
@@ -122,7 +119,6 @@ def _delete_keyword(project):
     for row in TMRequirementKeyword.query.filter_by(keyword_id=keyword.id).all():
         db.session.delete(row)
     db.session.delete(keyword)
-    db.session.commit()
     record_audit(current_user.username, "tm.keyword.deleted",
                  f"{project.code}: {keyword.name} ({uses} uses)")
     flash("Keyword deleted.", "info")
@@ -202,7 +198,6 @@ def case_keywords(project_id, case_id):
     version = _posted_keyword_version(case)
     added, removed, remaining = replace_version_keywords(
         project, version, request.form.getlist("keyword_ids"))
-    db.session.commit()
     record_audit(current_user.username, "tm.case.keywords_updated",
                  _keyword_audit_detail(case, version, added, removed,
                                        remaining))
@@ -237,7 +232,6 @@ def requirement_keywords(project_id, req_id):
             TMRequirementKeyword.query.filter_by(requirement_id=req.id).all()}
     for kid in want - have:
         db.session.add(TMRequirementKeyword(keyword_id=kid, requirement_id=req.id))
-    db.session.commit()
     record_audit(current_user.username, "tm.requirement.keywords_updated",
                  f"{req.identifier}: {len(want)} keywords")
     flash("Keywords updated.", "info")
@@ -383,7 +377,6 @@ def search_filters():
         name, criteria, shared, project_id)
     if conflict_response is not None:
         return conflict_response
-    db.session.commit()
     scope = f"shared in {project.code}" if project is not None else "personal"
     record_audit(current_user.username, "tm.search_filter.saved",
                  f"{name} ({scope})")
@@ -397,7 +390,6 @@ def _delete_search_filter():
         abort(404)
     name = row.name
     db.session.delete(row)
-    db.session.commit()
     record_audit(current_user.username, "tm.search_filter.deleted", name)
     flash(f"Search filter '{name}' deleted.", "info")
     return redirect(url_for(TM_SEARCH_ENDPOINT))

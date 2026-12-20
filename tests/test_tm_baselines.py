@@ -423,11 +423,11 @@ def test_automatic_baselines_on_build_close_and_plan_completion(client, app):
     login(client, "admin")
     response = client.post(
         f"/tm/projects/{project_id}/plans/{plan_id}/builds/{build_id}/state",
-        data={"action": "close"})
+        data={"action": "close", "reason": "test lifecycle reason"})
     assert response.status_code == 302
     response = client.post(
         f"/tm/projects/{project_id}/plans/{plan_id}/state",
-        data={"action": "complete"})
+        data={"action": "complete", "reason": "test lifecycle reason"})
     assert response.status_code == 302
     with app.app_context():
         rows = TMBaseline.query.filter_by(plan_id=plan_id).order_by(

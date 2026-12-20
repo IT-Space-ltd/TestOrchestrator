@@ -5,6 +5,7 @@ from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
 
 from ..execution import SecretRef
+from .. import audit_catalogue as audit_events
 from ..extensions import db
 from ..models import record_audit
 from . import tm_bp
@@ -30,15 +31,34 @@ from .issue_svc import (TrackerConfigError, TrackerSyncError,
                         sync_issue_link, tracker_type_choices,
                         test_tracker_connection, test_tracker_mapping,
                         validate_http_url, validate_mapping_json,
-                        validate_url_pattern)
+                        validate_url_pattern,
+                        ISSUE_TRACKER_LOG_COMPONENT)
 from .issue_adapter_base import assert_url_target_allowed
-from .models import TMBuild, TMProject, TMTestCase, tm_set_setting
+from .models import TMBuild, TMProject, TMTestCase, tm_set_setting, tm_setting
 from .permissions import can, can_in_plan
 from .plan_routes import _get_plan_or_404
 from .routes import _get_project_or_404
 
 ISSUES_LINK_PERMISSION = "issues.link"
 ISSUE_TRACKER_SETTINGS_ENDPOINT = "tm.issue_tracker_settings"
+
+
+def _emit_issue_sync_outcome(link, ok):
+    from ..logs import emit
+    if ok:
+        if not link.sync_attempts:
+            return
+        message = (f"Issue sync retry succeeded for {link.external_id} "
+                   f"after {link.sync_attempts} attempts"
+                   if link.sync_attempts > 1 else
+                   f"Issue sync succeeded for {link.external_id}")
+        severity = "info"
+    else:
+        message = f"Issue sync failed for {link.external_id}: {link.sync_error}"
+        severity = "warning"
+    emit(ISSUE_TRACKER_LOG_COMPONENT, message, severity=severity,
+         category="system", project_id=link.project_id,
+         execution_id=link.execution_id)
 NATIVE_TRACKER_TYPES = {
     TRACKER_JIRA_CLOUD, TRACKER_JIRA_DC, TRACKER_GITHUB, TRACKER_GITLAB,
     TRACKER_REDMINE, TRACKER_MANTIS, TRACKER_BUGZILLA, TRACKER_YOUTRACK,
@@ -156,10 +176,24 @@ def _toggle_issue_tracker_connection():
         TMIssueTrackerConnection, request.form.get("connection_id"))
     if connection is None:
         abort(404)
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason,
+                                    write_audit_record)
+    try:
+        reason = require_submitted_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(ISSUE_TRACKER_SETTINGS_ENDPOINT))
+    before = connection.active
     connection.active = not connection.active
+    write_audit_record(
+        current_user.username, "tm.issue_tracker.toggled",
+        f"{connection.name} -> {'active' if connection.active else 'inactive'}",
+        event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED, object_type="issue_tracker_connection",
+        object_id=connection.id, reason=reason,
+        changes={"active": {"old": before, "new": connection.active}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_user.username, "tm.issue_tracker.toggled",
-                 f"{connection.name} -> {'active' if connection.active else 'inactive'}")
     flash(f"Connection {connection.name} "
           f"{'activated' if connection.active else 'deactivated'}.", "info")
     return redirect(url_for(ISSUE_TRACKER_SETTINGS_ENDPOINT))
@@ -187,41 +221,87 @@ def _save_issue_sync_settings():
     if not 30 <= seconds <= 86400:
         flash("Lookup cache must be between 30 and 86400 seconds.", "error")
     else:
+        from ..audit_foundation import (AuditReasonRequired,
+                                        require_submitted_reason,
+                                        write_audit_record)
+        try:
+            reason = require_submitted_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+        except AuditReasonRequired as exc:
+            flash(str(exc), "error")
+            return redirect(url_for(ISSUE_TRACKER_SETTINGS_ENDPOINT))
+        before = tm_setting("issue.sync_cache_seconds", "300")
         tm_set_setting("issue.sync_cache_seconds", str(seconds))
+        write_audit_record(
+            current_user.username, "tm.issue_tracker.sync_settings",
+            f"lookup cache -> {seconds} seconds",
+            event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED, object_type="settings",
+            object_id="tm.issue_tracker.sync", reason=reason,
+            changes={"sync_cache_seconds": {"old": before, "new": str(seconds)}},
+            enforce_reason=True)
         db.session.commit()
-        record_audit(current_user.username, "tm.issue_tracker.sync_settings",
-                     f"lookup cache -> {seconds} seconds")
         flash("Issue tracker synchronisation settings saved.", "info")
     return redirect(url_for(ISSUE_TRACKER_SETTINGS_ENDPOINT))
 
 
+def _issue_connection_action_row(action):
+    if action == "create":
+        return None
+    if action != "update":
+        abort(400)
+    row = db.session.get(
+        TMIssueTrackerConnection, request.form.get("connection_id"))
+    if row is None:
+        abort(404)
+    return row
+
+
+def _issue_connection_reason():
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason)
+    try:
+        return require_submitted_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return None
+
+
+def _persist_issue_tracker_connection(existing, values, reason):
+    from ..audit_foundation import write_audit_record
+    before = {}
+    if existing is None:
+        existing = TMIssueTrackerConnection(
+            created_by=current_user.username)
+        db.session.add(existing)
+        audit_event = "tm.issue_tracker.created"
+    else:
+        before = {key: getattr(existing, key) for key in values}
+        audit_event = "tm.issue_tracker.updated"
+    for key, value in values.items():
+        setattr(existing, key, value)
+    db.session.flush()
+    write_audit_record(
+        current_user.username, audit_event, existing.name,
+        event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED,
+        object_type="issue_tracker_connection", object_id=existing.id or "",
+        reason=reason,
+        changes={key: {"old": before.get(key), "new": value}
+                 for key, value in values.items()},
+        enforce_reason=True)
+    db.session.commit()
+    flash(f"Issue tracker connection {existing.name} saved.", "info")
+
+
 def _save_issue_tracker_connection(action):
     """Create or update a reusable tracker connection from the posted form."""
-    existing = None
-    if action == "update":
-        existing = db.session.get(
-            TMIssueTrackerConnection, request.form.get("connection_id"))
-        if existing is None:
-            abort(404)
-    elif action != "create":
-        abort(400)
+    existing = _issue_connection_action_row(action)
     values, errors = _validate_connection_form(request.form, existing)
     if errors:
         for error in errors:
             flash(error, "error")
-    else:
-        if existing is None:
-            existing = TMIssueTrackerConnection(
-                created_by=current_user.username)
-            db.session.add(existing)
-            audit_event = "tm.issue_tracker.created"
-        else:
-            audit_event = "tm.issue_tracker.updated"
-        for key, value in values.items():
-            setattr(existing, key, value)
-        db.session.commit()
-        record_audit(current_user.username, audit_event, existing.name)
-        flash(f"Issue tracker connection {existing.name} saved.", "info")
+        return redirect(url_for(ISSUE_TRACKER_SETTINGS_ENDPOINT))
+    reason = _issue_connection_reason()
+    if reason is not None:
+        _persist_issue_tracker_connection(existing, values, reason)
     return redirect(url_for(ISSUE_TRACKER_SETTINGS_ENDPOINT))
 
 
@@ -390,6 +470,13 @@ def _save_project_mapping(project, connection, values):
     project_id = project.id
     project_code = project.code
     before_conn = project.issue_tracker_connection_id or "none"
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason)
+    try:
+        reason = require_submitted_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return False
     if native_type and _run_mapping_test(project, connection, values) is None:
         flash("The mapping was not saved because the test call failed.", "error")
         return False
@@ -409,10 +496,17 @@ def _save_project_mapping(project, connection, values):
         mapping.issue_type = values["issue_type"]
         mapping.field_mapping_json = values["field_mapping_json"]
     project.issue_tracker_connection_id = connection_id
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_user.username, "tm.issue_tracker.project_mapping",
+        f"{project_code}: connection {before_conn or 'none'} -> {connection_name}; "
+        "remote project set",
+        event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED, object_type="project_configuration",
+        object_id=project_id, project_id=project_id, reason=reason,
+        changes={"issue_tracker_connection": {
+            "old": before_conn or "none", "new": connection_name}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_user.username, "tm.issue_tracker.project_mapping",
-                 f"{project_code}: connection {before_conn or 'none'} -> {connection_name}; "
-                 "remote project set")
     flash("Issue tracker project mapping saved after a successful test call."
           if native_type else
           "Issue tracker connection binding saved.", "info")
@@ -560,9 +654,10 @@ def _link_existing_issue(project, plan, build, execution, case, connection,
         flash(f"Issue {external_id} is already linked to this execution.",
               "error")
         return redirect(return_to)
-    ok = sync_issue_link(link)
+    ok = sync_issue_link(link, commit=False)
     record_audit(current_user.username, "tm.issue.linked",
                  f"{project.code}/{case.identifier}: {external_id}")
+    _emit_issue_sync_outcome(link, ok)
     if ok:
         flash(f"Issue {external_id} linked.", "info")
     else:
@@ -620,9 +715,10 @@ def _create_issue_and_link(project, plan, build, execution, case, connection,
         flash(f"The tracker created {external_id}, and it is already linked "
               "to this execution.", "info")
         return redirect(return_to)
-    ok = sync_issue_link(link)
+    ok = sync_issue_link(link, commit=False)
     record_audit(current_user.username, "tm.issue.created_linked",
                  f"{project.code}/{case.identifier}: {external_id}")
+    _emit_issue_sync_outcome(link, ok)
     if ok:
         flash(f"Issue {external_id} created and linked.", "info")
     else:
@@ -681,12 +777,17 @@ def issue_link_retry(project_id, link_id):
     if project.is_readonly or not can_in_plan(
             current_user, project, plan, ISSUES_LINK_PERMISSION):
         abort(403)
-    ok = sync_issue_link(link)
+    ok = sync_issue_link(link, commit=False)
     if ok:
         record_audit(current_user.username, "tm.issue.synced",
                      f"{project.code}: {link.external_id}")
+        _emit_issue_sync_outcome(link, ok)
         flash(f"Issue {link.external_id} synchronised.", "info")
     else:
+        record_audit(current_user.username, "tm.issue.synced",
+                     f"{project.code}: {link.external_id}: {link.sync_error}",
+                     outcome="failed")
+        _emit_issue_sync_outcome(link, ok)
         flash(f"Issue {link.external_id} is still unavailable: {link.sync_error}",
               "error")
     return_to = _safe_return_to(request.form.get("return_to", ""), project.id)
@@ -712,7 +813,6 @@ def issue_link_unlink(project_id, link_id):
     external_id = link.external_id
     case_identifier = link.case.identifier if link.case else ""
     db.session.delete(link)
-    db.session.commit()
     record_audit(current_user.username, "tm.issue.unlinked",
                  f"{project.code}/{case_identifier}: {external_id}")
     flash(f"Issue {external_id} unlinked.", "info")

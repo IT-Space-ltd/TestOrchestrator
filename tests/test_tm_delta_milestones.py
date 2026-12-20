@@ -327,7 +327,8 @@ def test_milestone_crud_validation_permissions_and_audit(client, app,
     login(client, "admin")
     delete_url = (f"/tm/projects/{project}/plans/{ids['plan']}"
                   f"/milestones/{mid}/delete")
-    client.post(delete_url, follow_redirects=True)
+    client.post(delete_url, data={"reason": "test coverage deletion"},
+           follow_redirects=True)
     with app.app_context():
         assert db.session.get(TMMilestone, mid) is None
         events = [row.event for row in AuditEvent.query.filter(

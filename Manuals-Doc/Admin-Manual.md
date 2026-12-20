@@ -1306,6 +1306,102 @@ licence keys, client secrets, credentials, authorization/cookie/
 bearer values). Audit events record administrative actions (logins,
 config changes, deletions) without payloads.
 
+**Structured audit records and mandatory reasons (2.9.0)** — every new
+audit row carries a gap-free sequence number, UTC time, stable actor id
+with a display-identity snapshot, a fixed event-catalogue code, object and
+project correlation, outcome/source, and request/session or API-token
+identifiers. Changed-field values are retained without truncation; oversize
+values are linked by hash and secret-shaped values are redacted before
+persistence. The audit page and CSV export visibly mark pre-upgrade rows as
+**legacy, pre-chain**; those rows are preserved unchanged. Audit rows are
+read-only through the product interfaces, and opening or exporting the audit
+trail is itself audited.
+
+Deletions, result corrections, workflow status changes, role and membership
+changes, module switches, configuration changes, retention actions, baseline
+deletion and administrator overrides require a reason of at least ten
+characters. **Administration → Settings → Audit settings** shows the fixed
+catalogue and lets an administrator require reasons for additional events;
+fixed baseline entries cannot be removed. Users who already appear in the
+audit trail are deactivated rather than hard-deleted. A lawful-erasure
+pseudonymisation action is available for those users and is itself audited;
+the same administrator-only operation is exposed as
+`POST /tm/api/v1/users/{user_id}/pseudonymise` with a mandatory reason.
+Audit rows made through legacy automation API or ingestion tokens retain
+the token id and, where the token has a user owner, the owning individual's
+stable actor id in addition to the token label.
+
+### Fixed audit-event catalogue
+
+The event code is stable integration and validation evidence; legacy event
+labels remain only as compatibility detail. The fixed mandatory-reason column
+is the non-reducible baseline. Administrators may additionally require a
+reason for any other catalogue code, but cannot remove or weaken a baseline
+entry. Some catalogue entries are reserved for audit-system capabilities specified
+for the same release series; they are fixed now so incremental implementation
+does not need incompatible event renames.
+
+| Event code | Audited event | Fixed mandatory reason |
+|---|---|---|
+| `audit.alarm_acknowledged` | audit or log alarm acknowledged | — |
+| `audit.configuration_changed` | audit configuration changed | yes |
+| `audit.exported` | audit trail exported | — |
+| `audit.integrity_verified` | audit integrity verification performed | — |
+| `audit.operational_log_read` | operational log read | — |
+| `audit.reviewed` | audit review performed | — |
+| `audit.sealed` | audit seal written | — |
+| `audit.signature_applied` | electronic-signature event recorded | — |
+| `audit.signed_printout_read` | signed-record printout read | — |
+| `audit.trail_read` | audit trail read | — |
+| `auth.lockout` | sign-in was refused by lockout or rate limiting | — |
+| `auth.password_changed` | password or bootstrap password changed | — |
+| `auth.session_timeout` | session expired or timed out | — |
+| `auth.signin.failure` | interactive or SSO sign-in failed | — |
+| `auth.signin.success` | interactive or SSO sign-in succeeded | — |
+| `auth.signout` | user signed out | — |
+| `auth.sso_linked` | SSO identity linked | — |
+| `auth.sso_unlinked` | SSO identity unlinked | — |
+| `result.corrected` | execution result corrected | yes |
+| `result.deleted` | execution result deleted | yes |
+| `result.imported` | execution result imported | — |
+| `result.recorded` | execution result recorded | — |
+| `security.admin_override` | administrator override performed | yes |
+| `settings.changed` | configuration or settings changed | yes |
+| `settings.module_switched` | module switched on or off | yes |
+| `settings.retention_changed` | retention configuration changed | yes |
+| `settings.secret_changed` | secret metadata or value changed without storing the secret | yes |
+| `settings.storage_changed` | storage or destination configuration changed | yes |
+| `system.backup_created` | backup created or validated | — |
+| `system.backup_restored` | backup restore attempted or applied | — |
+| `system.operation` | other audited system operation | — |
+| `system.retention_swept` | retention sweep or removal action performed | yes |
+| `system.storage_migrated` | storage migration performed | — |
+| `tm.attachment_deleted` | attachment deleted | yes |
+| `tm.attachment_uploaded` | attachment uploaded | — |
+| `tm.baseline_created` | baseline created | — |
+| `tm.baseline_deleted` | baseline deleted | yes |
+| `tm.link_changed` | external object link created, changed or removed | — |
+| `tm.object_changed` | test-management object edited or otherwise changed | — |
+| `tm.object_copied` | test-management object copied | — |
+| `tm.object_created` | test-management object created | — |
+| `tm.object_deleted` | test-management object deleted | yes |
+| `tm.object_exported` | test-management object exported | — |
+| `tm.object_imported` | test-management object imported | — |
+| `tm.object_status_changed` | workflow or lifecycle status changed | yes |
+| `tm.relation_changed` | object relation created or removed | — |
+| `tm.version_adopted` | newer object version adopted | — |
+| `tm.version_created` | immutable object version created | — |
+| `tm.version_locked` | immutable object version locked | — |
+| `user.api_token_created` | API token created | — |
+| `user.api_token_revoked` | API token revoked | — |
+| `user.changed` | user account or profile changed | — |
+| `user.created` | user account created | — |
+| `user.deactivated` | user account deactivated | yes |
+| `user.deleted` | user account without audit footprint hard-deleted | yes |
+| `user.membership_changed` | project or module membership changed | yes |
+| `user.pseudonymised` | audit identity pseudonymised for lawful erasure | yes |
+| `user.role_changed` | user role changed | yes |
+
 **CSV export** — both **Administration → Audit** and **Administration → Operational
 Logs** offer *Export CSV* covering **all records matching the current
 filters** (never just the rendered page), against a fixed UTC cutoff,

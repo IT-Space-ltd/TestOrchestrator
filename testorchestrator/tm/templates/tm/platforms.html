@@ -31,6 +31,7 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="toggle">
             <input type="hidden" name="platform_id" value="{{ row.plat.id }}">
+            <input type="text" name="reason" required minlength="10" maxlength="512" size="14" placeholder="Reason (10+)" aria-label="Mandatory platform state reason">
             <button type="submit" class="button secondary sm">{% if row.plat.active %}Deactivate{% else %}Reactivate{% endif %}</button>
           </form>
           {% if row.uses == 0 %}
@@ -38,6 +39,7 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="delete">
             <input type="hidden" name="platform_id" value="{{ row.plat.id }}">
+            <label class="muted">Reason <input type="text" name="reason" required minlength="10" maxlength="512" size="16" placeholder="10+ characters"></label>
             <button type="submit" class="button danger sm">Delete</button>
           </form>
           {% endif %}

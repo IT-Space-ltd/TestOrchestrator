@@ -51,24 +51,24 @@ def _create_platform(project):
             project_id=project.id, name=name[:128],
             description=(request.form.get("description") or "")
             .strip()[:512]))
-        db.session.commit()
         record_audit(current_user.username, "tm.platform.created",
                      f"{project.code}: {name}")
         flash(f"Platform {name} created.", "info")
 
 
 def _rename_platform(plat):
+    before = plat.name
     plat.name = (request.form.get("name") or "").strip()[:128] \
         or plat.name
     plat.description = (
         request.form.get("description") or "").strip()[:512]
-    db.session.commit()
+    record_audit(current_user.username, "tm.platform.renamed",
+                 f"{before} -> {plat.name}")
     flash("Platform updated.", "info")
 
 
 def _toggle_platform(project, plat):
     plat.active = not plat.active
-    db.session.commit()
     record_audit(current_user.username, "tm.platform.toggled",
                  f"{project.code}: {plat.name} -> "
                  f"{'active' if plat.active else 'inactive'}")
@@ -85,7 +85,7 @@ def _delete_platform(plat):
               "deactivate it instead.", "error")
         return
     db.session.delete(plat)
-    db.session.commit()
+    record_audit(current_user.username, "tm.platform.deleted", plat.name)
     flash("Platform deleted.", "info")
 
 
@@ -177,17 +177,16 @@ def plan_new(project_id):
                     request.form.get("auto_adopt_newer_versions") == "1"),
                 created_by=current_user.username)
             db.session.add(plan)
-            db.session.commit()
+            db.session.flush()
             for plat_id in request.form.getlist("platform_ids"):
                 db.session.add(TMPlanPlatform(plan_id=plan.id,
                                               platform_id=plat_id))
-            db.session.commit()
+            record_audit(current_user.username, "tm.plan.created",
+                         plan.identifier)
             from .extension_svc import notify_after_save
             notify_after_save("plan", project.id, plan.id,
                               actor_username=current_user.username,
                               summary=f"created {plan.identifier}")
-            record_audit(current_user.username, "tm.plan.created",
-                         plan.identifier)
             flash(f"Test plan {plan.identifier} created.", "info")
             return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                                     plan_id=plan.id))
@@ -409,7 +408,6 @@ def milestone_new(project_id, plan_id):
     milestone = TMMilestone(plan_id=plan.id, position=top + 1,
                             created_by=current_user.username, **values)
     db.session.add(milestone)
-    db.session.commit()
     record_audit(current_user.username, "tm.milestone.created",
                  f"{plan.identifier}: {milestone.name}")
     flash(f"Milestone {milestone.name} created.", "info")
@@ -436,7 +434,6 @@ def milestone_edit(project_id, plan_id, milestone_id):
         if getattr(milestone, key) != value:
             changed.append(key)
             setattr(milestone, key, value)
-    db.session.commit()
     record_audit(current_user.username, "tm.milestone.updated",
                  f"{plan.identifier}: {milestone.name} "
                  f"({', '.join(changed) if changed else 'no changes'})")
@@ -454,11 +451,24 @@ def milestone_delete(project_id, plan_id, milestone_id):
     if not _milestone_editable(project, plan):
         abort(403)
     milestone = _milestone_or_404(plan, milestone_id)
+    from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
+                                    write_audit_record)
+    try:
+        reason = require_valid_reason(
+            "tm.object_deleted", request.form.get("reason"))
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return _milestones_redirect(project, plan)
     name = milestone.name
     db.session.delete(milestone)
+    write_audit_record(
+        current_user.username, "tm.milestone.deleted",
+        f"{plan.identifier}: {name}", actor_user=current_user,
+        object_type="milestone", object_id=milestone_id,
+        project_id=project.id, reason=reason,
+        changes={"milestone": {"old": name, "new": ""}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_user.username, "tm.milestone.deleted",
-                 f"{plan.identifier}: {name}")
     flash(f"Milestone {name} deleted.", "info")
     return _milestones_redirect(project, plan)
 
@@ -492,13 +502,12 @@ def _update_plan_from_form(project, plan):
                     TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                     plan_id=plan.id))
             db.session.delete(row)
-    db.session.commit()
+    record_audit(current_user.username, "tm.plan.edited",
+                 plan.identifier)
     from .extension_svc import notify_after_save
     notify_after_save("plan", project.id, plan.id,
                       actor_username=current_user.username,
                       summary=f"saved {plan.identifier}")
-    record_audit(current_user.username, "tm.plan.edited",
-                 plan.identifier)
     flash("Plan updated.", "info")
     return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                             plan_id=plan.id))
@@ -559,6 +568,16 @@ def plan_state(project_id, plan_id):
         flash(f"Cannot {action} a plan in state {plan.status.label}.",
               "error")
     else:
+        from ..audit_foundation import (AuditReasonRequired,
+                                        require_valid_reason,
+                                        write_audit_record)
+        try:
+            reason = require_valid_reason(
+                "tm.object_status_changed", request.form.get("reason"))
+        except AuditReasonRequired as exc:
+            flash(str(exc), "error")
+            return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT,
+                                    project_id=project.id, plan_id=plan.id))
         old = plan.status
         plan.status = dst
         baseline = None
@@ -567,6 +586,19 @@ def plan_state(project_id, plan_id):
                 from .baseline_svc import automatic_plan_baseline
                 baseline = automatic_plan_baseline(
                     current_user, plan, "plan_completion")
+            write_audit_record(
+                current_user.username, f"tm.plan.{action}",
+                f"{plan.identifier}: {old.value} -> {dst.value}",
+                actor_user=current_user, object_type="test_plan",
+                object_id=plan.id, project_id=project.id, reason=reason,
+                changes={"status": {"old": old.value, "new": dst.value}},
+                enforce_reason=True)
+            if baseline is not None:
+                write_audit_record(
+                    current_user.username, "tm.baseline.created",
+                    f"{project.code}: automatic plan baseline {baseline.name}",
+                    actor_user=current_user, object_type="baseline",
+                    object_id=baseline.id, project_id=project.id)
             db.session.commit()
         except _baseline_write_errors() as exc:
             db.session.rollback()
@@ -574,11 +606,6 @@ def plan_state(project_id, plan_id):
                   f"automatic baseline could not be written: {exc}", "error")
             return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT,
                                     project_id=project.id, plan_id=plan.id))
-        record_audit(current_user.username, f"tm.plan.{action}",
-                     f"{plan.identifier}: {old.value} -> {dst.value}")
-        if baseline is not None:
-            record_audit(current_user.username, "tm.baseline.created",
-                         f"{project.code}: automatic plan baseline {baseline.name}")
         flash(f"Plan {dst.label.lower()}.", "info")
     return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                             plan_id=plan.id))
@@ -737,7 +764,6 @@ def _add_selected_plan_entries(project, plan, chosen, urgency) -> int:
             plan_id=plan.id, case_id=case.id, pinned_version_id=version.id,
             position=top, urgency=urgency))
         added += 1
-    db.session.commit()
     return added
 
 
@@ -855,7 +881,6 @@ def plan_urgency_bulk(project_id, plan_id):
         if e.id in ids and not e.detached:
             e.urgency = urg
             count += 1
-    db.session.commit()
     record_audit(current_user.username, "tm.plan.urgency_bulk",
                  f"{plan.identifier}: {count} -> {urg}")
     flash(f"Urgency set to {urg} for {count} entries.", "info")
@@ -881,7 +906,6 @@ def plan_entry_remove(project_id, plan_id, entry_id):
         if request.form.get("detach") == "1" and role_in_project(
                 current_user, project.id) in ("admin", "test_manager"):
             entry.detached = True
-            db.session.commit()
             record_audit(current_user.username,
                          "tm.plan.entry_detached",
                          f"{plan.identifier}: entry {entry.id}")
@@ -892,7 +916,9 @@ def plan_entry_remove(project_id, plan_id, entry_id):
                   "keep-history choice and Test Manager rights.", "error")
     else:
         db.session.delete(entry)
-        db.session.commit()
+        record_audit(current_user.username,
+                     "tm.plan.entry_removed",
+                     f"{plan.identifier}: entry {entry.id}")
         flash("Case removed from the plan.", "info")
     return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                             plan_id=plan.id))
@@ -997,7 +1023,6 @@ def plan_copy(project_id, plan_id):
             copy_assignments(plan.id, id_map)
         except ImportError:
             pass  # assignments land with the execution commit
-    db.session.commit()
     record_audit(current_user.username, "tm.plan.copied",
                  f"{plan.identifier} -> {new_plan.identifier} ({mode})")
     flash(f"Plan copied as {new_plan.identifier} — results are never "
@@ -1036,7 +1061,6 @@ def build_new(project_id, plan_id):
             product_version=(request.form.get("product_version") or "")
             .strip()[:128],
             carry_forward=carry, created_by=current_user.username))
-        db.session.commit()
         record_audit(current_user.username, "tm.build.created",
                      f"{plan.identifier}: {name}"
                      f"{' (carry-forward)' if carry else ''}")
@@ -1060,37 +1084,55 @@ def build_state(project_id, plan_id, build_id):
     action = request.form.get("action")
     before = build.state
     baseline = None
-    if action == "close" and build.state == TMBuildState.OPEN:
+    valid_close = action == "close" and build.state == TMBuildState.OPEN
+    valid_reopen = action == "reopen" and build.state == TMBuildState.CLOSED
+    if not (valid_close or valid_reopen):
+        flash(f"Cannot {action} a build in state {build.state.label}.",
+              "error")
+        return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
+                                plan_id=plan.id))
+    if valid_reopen and role_in_project(current_user, project.id) not in \
+            ("admin", "test_manager"):
+        abort(403)
+    from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
+                                    write_audit_record)
+    try:
+        reason = require_valid_reason(
+            "tm.object_status_changed", request.form.get("reason"))
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
+                                plan_id=plan.id))
+    if valid_close:
         build.state = TMBuildState.CLOSED
         try:
             from .baseline_svc import automatic_plan_baseline
             baseline = automatic_plan_baseline(
                 current_user, plan, "build_close")
-            db.session.commit()
         except _baseline_write_errors() as exc:
             db.session.rollback()
             flash(f"Build close was not applied because the automatic "
                   f"baseline could not be written: {exc}", "error")
             return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT,
                                     project_id=project.id, plan_id=plan.id))
-    elif action == "reopen" and build.state == TMBuildState.CLOSED:
-        if role_in_project(current_user, project.id) not in \
-                ("admin", "test_manager"):
-            abort(403)
-        build.state = TMBuildState.OPEN
-        db.session.commit()
     else:
-        flash(f"Cannot {action} a build in state {build.state.label}.",
-              "error")
-        return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
-                                plan_id=plan.id))
+        build.state = TMBuildState.OPEN
     after = build.state
-    record_audit(current_user.username, f"tm.build.{action}",
-                 f"{plan.identifier}: {build.name} state "
-                 f"{before.value} -> {after.value}")
+    write_audit_record(
+        current_user.username, f"tm.build.{action}",
+        f"{plan.identifier}: {build.name} state "
+        f"{before.value} -> {after.value}", actor_user=current_user,
+        object_type="build", object_id=build.id, project_id=project.id,
+        reason=reason,
+        changes={"state": {"old": before.value, "new": after.value}},
+        enforce_reason=True)
     if baseline is not None:
-        record_audit(current_user.username, "tm.baseline.created",
-                     f"{project.code}: automatic plan baseline {baseline.name}")
+        write_audit_record(
+            current_user.username, "tm.baseline.created",
+            f"{project.code}: automatic plan baseline {baseline.name}",
+            actor_user=current_user, object_type="baseline",
+            object_id=baseline.id, project_id=project.id)
+    db.session.commit()
     flash(f"Build {build.state.label.lower()}.", "info")
     return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
                             plan_id=plan.id))
@@ -1111,7 +1153,6 @@ def build_active(project_id, plan_id, build_id):
         abort(403)
     before = build.active
     build.active = not build.active
-    db.session.commit()
     record_audit(current_user.username,
                  "tm.build." + ("activated" if build.active else "deactivated"),
                  f"{plan.identifier}: {build.name} active "

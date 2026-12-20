@@ -56,7 +56,7 @@ def scenario(client, app):
     client.post(f"/tm/projects/{project_id}/plans/{plan.id}/entries/add",
                 data={"case_ids": [case.id]}, follow_redirects=True)
     client.post(f"/tm/projects/{project_id}/plans/{plan.id}/state",
-                data={"action": "activate"}, follow_redirects=True)
+                data={"action": "activate", "reason": "test lifecycle reason"}, follow_redirects=True)
     client.post(f"/tm/projects/{project_id}/plans/{plan.id}/builds/new",
                 data={"name": "rich-build"}, follow_redirects=True)
     with app.app_context():

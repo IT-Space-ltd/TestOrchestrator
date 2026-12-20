@@ -75,7 +75,6 @@ def _handle_template_post(scope, project=None):
                 current_user, scope, project,
                 request.form.get("name"), request.form.get("target_field"),
                 request.form.get("content"), _form_bool("is_default"))
-            db.session.commit()
             record_audit(current_user.username, "tm.template.created",
                          _audit_detail(row))
             flash(f"Template {row.name} created.", "info")
@@ -94,14 +93,12 @@ def _handle_template_post(scope, project=None):
                 "content": request.form.get("content"),
                 "is_default": _form_bool("is_default"),
             })
-            db.session.commit()
             record_audit(current_user.username, "tm.template.updated",
                          f"{before} -> {_audit_detail(row)}")
             flash(f"Template {row.name} updated.", "info")
         elif action == "delete":
             detail = _audit_detail(row)
             db.session.delete(row)
-            db.session.commit()
             record_audit(current_user.username, "tm.template.deleted", detail)
             flash("Template deleted. Text already inserted from it is unchanged.",
                   "info")

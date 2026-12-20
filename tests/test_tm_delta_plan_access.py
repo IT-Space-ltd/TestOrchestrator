@@ -41,7 +41,8 @@ def scenario(client, app):
                     follow_redirects=True)
     # tester becomes a member
     client.post(f"/tm/projects/{pid}/members", data={
-        "action": "add", "username": "tester", "project_role": "tester"},
+        "action": "add", "username": "tester", "project_role": "tester",
+        "reason": "test coverage membership"},
         follow_redirects=True)
     with app.app_context():
         plans = TMPlan.query.filter_by(project_id=pid).order_by(
@@ -57,7 +58,8 @@ def test_restricted_member_cannot_see_other_plans(client, app, scenario):
     # restrict tester to plan1 only
     client.post(f"/tm/projects/{scenario['project']}/members", data={
         "action": "plan_access", "member_id": scenario["member"],
-        "plan_access": "selected", "plan_ids": [scenario["plan1"]]},
+        "plan_access": "selected", "plan_ids": [scenario["plan1"]],
+        "reason": "test coverage restriction"},
         follow_redirects=True)
     with app.app_context():
         m = db.session.get(TMProjectMember, scenario["member"])
@@ -81,7 +83,8 @@ def test_plan_role_override(client, app, scenario):
     client.post(f"/tm/projects/{scenario['project']}/members", data={
         "action": "plan_access", "member_id": scenario["member"],
         "plan_access": "selected", "plan_ids": [scenario["plan1"]],
-        f"override_{scenario['plan1']}": "test_manager"},
+        f"override_{scenario['plan1']}": "test_manager",
+        "reason": "test coverage override"},
         follow_redirects=True)
     with app.app_context():
         tester = db.session.get(User, scenario["tester_id"])

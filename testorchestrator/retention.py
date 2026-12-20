@@ -210,7 +210,7 @@ def _sweep_execution(ex, now, out):
         _remove_execution_metadata(ex, out)
 
 
-def sweep(project_id=None, actor="system") -> dict:
+def sweep(project_id=None, actor="system", reason: str | None = None) -> dict:
     """Authorized, audited retention pass. Per-file errors are
     isolated — a partial failure reports counts and leaves the row
     in its prior state for a later retry."""
@@ -219,14 +219,20 @@ def sweep(project_id=None, actor="system") -> dict:
            "executions_removed": 0, "skipped_inflight": 0}
     for ex in _eligible_executions(project_id):
         _sweep_execution(ex, now, out)
-    db.session.commit()
     from .models import record_audit
     record_audit(actor, "retention.sweep",
                  f"project={project_id or 'all'} "
                  f"expired={out['artifacts_expired']} "
                  f"errors={out['artifact_errors']} "
                  f"executions_removed={out['executions_removed']} "
-                 f"skipped_inflight={out['skipped_inflight']}")
+                 f"skipped_inflight={out['skipped_inflight']}",
+                 reason=reason or "scheduled retention policy execution",
+                 event_code="system.retention_swept",
+                 object_type="retention_scope", object_id=str(project_id or "all"),
+                 changes={
+                     "artifacts_expired": {"old": 0, "new": out["artifacts_expired"]},
+                     "executions_removed": {"old": 0, "new": out["executions_removed"]},
+                 }, enforce_reason=True)
     return out
 
 

@@ -138,7 +138,8 @@ def test_issue_mapping_active_connection_binds_end_to_end(
         _issue_mapping_path(project_id), data={
             "action": "save", "connection_id": connection_id,
             "tracker_project": "", "issue_type": "",
-            "field_mapping_json": EMPTY_MAPPING_JSON}, follow_redirects=True)
+            "field_mapping_json": EMPTY_MAPPING_JSON,
+            "reason": "tracker binding review"}, follow_redirects=True)
     assert response.status_code == 200
     assert "Issue tracker connection binding saved." in response.get_data(as_text=True)
     with app.app_context():

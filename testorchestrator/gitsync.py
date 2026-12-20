@@ -622,12 +622,14 @@ def discover_project(binding, sha: str = "") -> dict:
         binding = db.session.get(type(binding), binding.id)
         binding.discovery_status = "failed"
         binding.discovery_error = str(exc)[:512]
-        db.session.commit()
+        if commit:
+            db.session.commit()
         out["error"] = str(exc)[:512]
         return out
 
 
-def sync_framework_project(fp, binding, sha: str = "") -> dict:
+def sync_framework_project(fp, binding, sha: str = "", *,
+                           commit: bool = True) -> dict:
     """Run the framework adapter for one FrameworkProject and
     persist its inventory atomically. Item rows are keyed on
     (framework_project_id, kind, path, name, granularity) — unchanged
@@ -650,7 +652,8 @@ def sync_framework_project(fp, binding, sha: str = "") -> dict:
             fp.discovery_error = "; ".join(res.warnings)[:512]
             fp.discovery_warnings_json = json.dumps(
                 res.warnings)[:4096]
-            db.session.commit()
+            if commit:
+                db.session.commit()
             out["error"] = fp.discovery_error
             return out
 
@@ -703,7 +706,8 @@ def sync_framework_project(fp, binding, sha: str = "") -> dict:
         fp.discovery_warnings_json = json.dumps(res.warnings)[:4096]
         fp.discovery_at = utcnow()
         fp.discovered_sha = sha
-        db.session.commit()
+        if commit:
+            db.session.commit()
         out["items"] = len(rows)
         out["method"] = res.method
         out["needs_native"] = res.needs_native
@@ -715,13 +719,14 @@ def sync_framework_project(fp, binding, sha: str = "") -> dict:
         fp.discovery_status = "failed"
         fp.discovery_error = str(exc)[:512]
         fp.discovery_warnings_json = json.dumps([str(exc)])[:4096]
-        db.session.commit()
+        if commit:
+            db.session.commit()
         out["error"] = str(exc)[:512]
         return out
 
 
 def request_native_collection(fp, binding, runtime,
-                              username: str = "") -> object:
+                              username: str = "", commit: bool = True) -> object:
     """Queue an isolated native-collection run: the framework's own
     collector executes on the chosen worker/SSH target inside the
     staged checkout and returns Reports/collect.json. This is the
@@ -755,7 +760,7 @@ def request_native_collection(fp, binding, runtime,
     ex = create_execution(
         username or "system", binding=binding,
         source_sha=binding.last_synced_sha or "",
-        run_config=rc)
+        run_config=rc, commit=commit)
     return ex
 
 

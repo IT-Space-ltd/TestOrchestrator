@@ -218,14 +218,16 @@ def test_requirement_plan_and_build_writes(client, app):
     plan = resp.get_json()
     assert plan["identifier"] == "RAP-PLAN-0001"
     resp = client.patch(f"/tm/api/v1/plans/{plan['id']}",
-                        headers=_auth(secret), json={"status": "completed"})
+                        headers=_auth(secret), json={"status": "completed",
+                                      "reason": "release testing complete"})
     assert resp.status_code == 200
     locked = client.patch(f"/tm/api/v1/plans/{plan['id']}",
                           headers=_auth(secret), json={"name": "locked"})
     assert locked.status_code == 409
     assert locked.get_json()["error"]["kind"] == "read_only_plan"
     resp = client.patch(f"/tm/api/v1/plans/{plan['id']}",
-                        headers=_auth(secret), json={"status": "active"})
+                        headers=_auth(secret), json={"status": "active",
+                                      "reason": "reopen release testing"})
     assert resp.status_code == 200
     resp = client.post(f"/tm/api/v1/plans/{plan['id']}/builds",
                        headers=_auth(secret), json={"name": "rc1"})
@@ -272,7 +274,7 @@ def test_execution_intake_contract_correction_and_reports(client, app):
         assert row.case_version_id == ids["version"]
 
     resp = client.patch(f"/tm/api/v1/executions/{execution['id']}",
-                        headers=_auth(secret), json={"status": "passed"})
+                        headers=_auth(secret), json={"status": "passed", "reason": "automated result correction"})
     assert resp.status_code == 200
     assert resp.get_json()["corrections"] == 1
     with app.app_context():

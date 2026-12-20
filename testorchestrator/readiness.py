@@ -42,11 +42,12 @@ def _verified_fp(key: str, current_fp: str) -> bool:
     return _get(f"verified_fp_{key}", "") == current_fp
 
 
-def record_verified(key: str, fp: str) -> None:
+def record_verified(key: str, fp: str, *, commit: bool = True) -> None:
     """Write verification evidence bound to the config fingerprint —
     call ONLY after a real check passes."""
     _set(f"verified_fp_{key}", fp)
-    db.session.commit()
+    if commit:
+        db.session.commit()
 
 
 def _admin_set() -> bool:

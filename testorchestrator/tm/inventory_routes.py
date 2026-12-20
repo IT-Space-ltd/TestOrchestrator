@@ -84,7 +84,6 @@ def _save_inventory_item(project, current=None):
         setattr(item, key, value)
     if creating:
         db.session.add(item)
-    db.session.commit()
     action = "created" if creating else "updated"
     record_audit(current_user.username, f"tm.inventory.{action}",
                  f"{project.code}: {item.name}")
@@ -115,7 +114,6 @@ def _edit_inventory_item(project):
 
 def _set_inventory_item_active(project, item):
     item.active = not item.active
-    db.session.commit()
     state = "reactivated" if item.active else "deactivated"
     record_audit(current_user.username, f"tm.inventory.{state}",
                  f"{project.code}: {item.name}")
@@ -132,17 +130,30 @@ def _delete_inventory_row(project, item):
     uses = TMExecution.query.filter_by(inventory_item_id=item.id).count()
     if uses:
         return None
+    from ..audit_foundation import require_valid_reason, write_audit_record
+    reason = require_valid_reason(
+        "tm.object_deleted", request.form.get("reason"))
     name = item.name
     db.session.delete(item)
+    write_audit_record(
+        current_user.username, "tm.inventory.deleted",
+        f"{project.code}: {name}", actor_user=current_user,
+        object_type="inventory_item", object_id=item.id,
+        project_id=project.id, reason=reason,
+        changes={"inventory_item": {"old": name, "new": ""}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_user.username, "tm.inventory.deleted",
-                 f"{project.code}: {name}")
     return name
 
 
 def _delete_inventory_item(project):
     item = _item_or_404(project, request.form.get("item_id"))
-    name = _delete_inventory_row(project, item)
+    from ..audit_foundation import AuditReasonRequired
+    try:
+        name = _delete_inventory_row(project, item)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return
     if name is None:
         flash("Inventory item is referenced by executions and cannot "
               "be deleted; deactivate it instead.", "error")
@@ -367,7 +378,13 @@ def inventory_delete(project_id, item_id):
     item = _item_or_404(project, item_id)
     if not _editable(project):
         abort(403)
-    name = _delete_inventory_row(project, item)
+    from ..audit_foundation import AuditReasonRequired
+    try:
+        name = _delete_inventory_row(project, item)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(INVENTORY_DETAIL_ENDPOINT, project_id=project.id,
+                                item_id=item.id))
     if name is None:
         flash("Inventory item is referenced by executions and cannot "
               "be deleted; deactivate it instead.", "error")

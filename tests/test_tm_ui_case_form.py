@@ -229,7 +229,7 @@ def test_create_roundtrip_stores_formatted_steps_and_renders_execution(
     client.post(f"/tm/projects/{project}/plans/{plan_id}/entries/add",
                 data={"case_ids": [case_id]}, follow_redirects=True)
     client.post(f"/tm/projects/{project}/plans/{plan_id}/state",
-                data={"action": "activate"}, follow_redirects=True)
+                data={"action": "activate", "reason": "test lifecycle reason"}, follow_redirects=True)
     client.post(f"/tm/projects/{project}/plans/{plan_id}/builds/new",
                 data={"name": "rich build"}, follow_redirects=True)
     with app.app_context():

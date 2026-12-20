@@ -117,6 +117,7 @@ def test_relation_inverse_display_validation_and_case_delete(client, app):
         assert TMTestCaseRelation.query.count() == 1
 
     client.post(f"/tm/projects/{pid}/cases/{second_id}/delete",
+                data={"reason": "test relation cleanup reason"},
                 follow_redirects=True)
     with app.app_context():
         assert TMTestCaseRelation.query.count() == 0
@@ -181,7 +182,7 @@ def test_suite_delete_with_contents_removes_case_relations(client, app):
         pid, suite_id = project.id, suite.id
 
     client.post(f"/tm/projects/{pid}/suites/{suite_id}/delete",
-                data={"with_contents": "1"}, follow_redirects=True)
+                data={"with_contents": "1", "reason": "test coverage deletion"}, follow_redirects=True)
     with app.app_context():
         assert TMTestCaseRelation.query.count() == 0
         audit = AuditEvent.query.filter_by(event="tm.suite.deleted").one()
@@ -444,7 +445,8 @@ def test_search_and_rest_relation_crud_filter_and_validation(client, app):
 
     response = client.delete(
         f"/tm/api/v1/cases/{first_id}/relations/{relation['id']}",
-        headers=_auth(secret))
+        headers=_auth(secret),
+        json={"reason": "test relation cleanup reason"})
     assert response.status_code == 200
     with app.app_context():
         assert TMTestCaseRelation.query.count() == 0

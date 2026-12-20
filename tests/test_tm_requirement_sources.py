@@ -131,7 +131,9 @@ def sync_and_confirm(client, app, ids, binding_id, unattended=False):
         run = TMRequirementSyncRun.query.order_by(
             TMRequirementSyncRun.created_at.desc()).first()
         run_id = run.id
-    data = {"unattended": "1"} if unattended else {}
+    data = {"reason": "test synchronization reason"}
+    if unattended:
+        data["unattended"] = "1"
     return client.post(
         f"/tm/projects/{ids['project']}/requirements/source-runs/{run_id}/confirm",
         data=data, follow_redirects=True), run_id
@@ -144,6 +146,7 @@ def test_admin_connection_settings_and_manager_binding_permissions(client, app):
 
     login(client, "admin")
     response = client.post("/tm/settings/requirement-sources", data={
+        "reason": "test configuration change",
         "action": "create", "name": "External requirements",
         "source_type": "generic_rest", "base_url": "https://ers.example",
         "credential_ref": "", "list_url_template": "/requirements?query={query}",
@@ -191,7 +194,7 @@ def test_first_sync_requires_preview_then_creates_backlinked_mastered_requiremen
 
     response = client.post(
         f"/tm/projects/{ids['project']}/requirements/source-runs/{run_id}/confirm",
-        data={"unattended": "1"}, follow_redirects=True)
+        data={"unattended": "1", "reason": "test synchronization reason"}, follow_redirects=True)
     assert response.status_code == 200
     with app.app_context():
         req = TMRequirement.query.one()
@@ -264,7 +267,7 @@ def test_configuration_change_invalidates_unconfirmed_preview(client, app, monke
 
     response = client.post(
         f"/tm/projects/{ids['project']}/requirements/source-runs/{run_id}/confirm",
-        follow_redirects=True)
+        data={"reason": "test synchronization reason"}, follow_redirects=True)
     assert response.status_code == 200
     assert b"changed after this preview" in response.data
     assert b"Run synchronization again" in response.data
@@ -542,6 +545,7 @@ def test_rest_api_connection_binding_sync_and_openapi(client, app, monkeypatch):
         secret = _token()
     headers = {"Authorization": f"Bearer {secret}"}
     response = client.post("/tm/api/v1/requirement-source-connections", json={
+        "reason": "test configuration change",
         "name": "API source", "source_type": "generic_rest",
         "base_url": "https://api-ers.example",
         "list_url_template": "/requirements?query={query}",
@@ -576,7 +580,7 @@ def test_rest_api_connection_binding_sync_and_openapi(client, app, monkeypatch):
     assert payload["counts"][OUTCOME_CREATE] == 1
     response = client.post(
         f"/tm/api/v1/projects/{ids['project']}/requirement-source-runs/{payload['id']}/confirm",
-        json={"unattended": True}, headers=headers)
+        json={"unattended": True, "reason": "test synchronization reason"}, headers=headers)
     assert response.status_code == 200
     assert response.get_json()["status"] == RUN_COMPLETED
     with app.app_context():
@@ -635,7 +639,7 @@ def test_rest_api_connection_binding_sync_and_openapi(client, app, monkeypatch):
 
     response = client.patch(
         f"/tm/api/v1/requirement-source-connections/{connection_id}",
-        json={"base_url": "https://api-ers-v2.example"}, headers=headers)
+        json={"base_url": "https://api-ers-v2.example", "reason": "test configuration change"}, headers=headers)
     assert response.status_code == 200
     with app.app_context():
         binding = db.session.get(TMRequirementSourceBinding, binding_id)
@@ -652,6 +656,7 @@ def test_rest_api_connection_binding_sync_and_openapi(client, app, monkeypatch):
 def test_private_target_refused_without_explicit_admin_allowance(client, app):
     login(client, "admin")
     response = client.post("/tm/settings/requirement-sources", data={
+        "reason": "test configuration change",
         "action": "create", "name": "Loopback", "source_type": "generic_rest",
         "base_url": "http://127.0.0.1:9", "credential_ref": "",
         "list_url_template": "/items", "field_mapping_json": "{}",
@@ -662,6 +667,7 @@ def test_private_target_refused_without_explicit_admin_allowance(client, app):
         assert TMRequirementSourceConnection.query.filter_by(name="Loopback").first() is None
 
     response = client.post("/tm/settings/requirement-sources", data={
+        "reason": "test configuration change",
         "action": "create", "name": "Secret in URL", "source_type": "generic_rest",
         "base_url": "https://ers.example", "credential_ref": "",
         "list_url_template": "/items?access_token=abc", "field_mapping_json": "{}",
@@ -712,7 +718,8 @@ def test_specification_delete_removes_source_bindings_and_run_logs(client, app, 
         assert TMRequirementSyncRun.query.count() == 1
 
     response = client.delete(
-        f"/tm/api/v1/requirement-specifications/{ids['spec']}", headers=headers)
+        f"/tm/api/v1/requirement-specifications/{ids['spec']}?reason=test%20deletion%20reason",
+        headers=headers)
     assert response.status_code == 200
     with app.app_context():
         assert TMRequirementSourceBinding.query.count() == 0

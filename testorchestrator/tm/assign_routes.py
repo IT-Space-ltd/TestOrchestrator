@@ -51,7 +51,6 @@ def assign(project_id, plan_id):
     platform_id = request.form.get("platform_id") or None
     due = (request.form.get("due_date") or "").strip()[:10]
     count, action = _apply_assignments(plan, build, platform_id, user, due)
-    db.session.commit()
     if count:
         record_audit(current_user.username, f"tm.assign.{action}",
                      f"{plan.identifier}: {count} entries -> "
@@ -99,7 +98,6 @@ def unassign(project_id, plan_id):
         if entry is None or entry.plan_id != plan.id:
             abort(404)
         db.session.delete(row)
-        db.session.commit()
         record_audit(current_user.username, "tm.assign.removed",
                      f"{plan.identifier}: entry {row.entry_id[:8]}")
         flash("Assignment removed.", "info")

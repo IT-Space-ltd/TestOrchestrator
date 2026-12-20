@@ -168,7 +168,7 @@ def test_sidebar_header_project_line_across_project_pages_and_execution(client, 
     client.post(f"/tm/projects/{project_id}/plans/{ids['plan']}/entries/add",
                 data={"case_ids": [ids["case"]]}, follow_redirects=True)
     client.post(f"/tm/projects/{project_id}/plans/{ids['plan']}/state",
-                data={"action": "activate"}, follow_redirects=True)
+                data={"action": "activate", "reason": "test lifecycle reason"}, follow_redirects=True)
     client.post(f"/tm/projects/{project_id}/plans/{ids['plan']}/builds/new",
                 data={"name": "sidebar build"}, follow_redirects=True)
     with app.app_context():

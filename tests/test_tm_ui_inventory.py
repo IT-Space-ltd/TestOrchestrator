@@ -178,7 +178,7 @@ def execution_scenario(client, app, project):
     client.post(f"/tm/projects/{project}/plans/{ids['plan']}/entries/add",
                 data={"case_ids": [ids["case"]]}, follow_redirects=True)
     client.post(f"/tm/projects/{project}/plans/{ids['plan']}/state",
-                data={"action": "activate"}, follow_redirects=True)
+                data={"action": "activate", "reason": "test lifecycle reason"}, follow_redirects=True)
     client.post(f"/tm/projects/{project}/plans/{ids['plan']}/builds/new",
                 data={"name": "b1"}, follow_redirects=True)
     with app.app_context():
@@ -233,13 +233,14 @@ def test_detail_empty_execution_history_and_readonly_actions(client, app,
         action_id = action_item.id
     response = client.post(
         f"/tm/projects/{project}/inventory/{action_id}/toggle",
+        data={"reason": "equipment temporarily retired"},
         follow_redirects=True)
     assert response.status_code == 200
     with app.app_context():
         assert db.session.get(TMInventoryItem, action_id).active is False
     response = client.post(
         f"/tm/projects/{project}/inventory/{action_id}/delete",
-        follow_redirects=True)
+        data={"reason": "test coverage deletion"}, follow_redirects=True)
     assert response.status_code == 200
     with app.app_context():
         assert db.session.get(TMInventoryItem, action_id) is None

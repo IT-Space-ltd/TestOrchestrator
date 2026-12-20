@@ -112,7 +112,7 @@ def _execution_scenario(client, app, project):
     client.post(f"/tm/projects/{project}/plans/{ids['plan']}/entries/add",
                 data={"case_ids": [ids["case"]]}, follow_redirects=True)
     client.post(f"/tm/projects/{project}/plans/{ids['plan']}/state",
-                data={"action": "activate"}, follow_redirects=True)
+                data={"action": "activate", "reason": "test lifecycle reason"}, follow_redirects=True)
     client.post(f"/tm/projects/{project}/plans/{ids['plan']}/builds/new",
                 data={"name": "b1"}, follow_redirects=True)
     with app.app_context():

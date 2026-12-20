@@ -142,7 +142,7 @@ def execution_scenario(client, app, project):
     client.post(f"/tm/projects/{project}/plans/{ids['plan']}/entries/add",
                 data={"case_ids": [ids["case"]]}, follow_redirects=True)
     client.post(f"/tm/projects/{project}/plans/{ids['plan']}/state",
-                data={"action": "activate"}, follow_redirects=True)
+                data={"action": "activate", "reason": "test lifecycle reason"}, follow_redirects=True)
     client.post(f"/tm/projects/{project}/plans/{ids['plan']}/builds/new",
                 data={"name": "b1"}, follow_redirects=True)
     with app.app_context():
@@ -186,12 +186,14 @@ def test_execution_references_inventory_item_and_delete_blocked(
     # referenced items cannot be deleted; deactivation keeps history but
     # removes the item from the selectable run-on choices
     resp = client.post(f"/tm/projects/{project}/inventory", data={
-        "action": "delete", "item_id": iid}, follow_redirects=True)
+        "action": "delete", "item_id": iid,
+        "reason": "test coverage deletion"}, follow_redirects=True)
     assert "cannot be deleted" in resp.get_data(as_text=True)
     with app.app_context():
         assert db.session.get(TMInventoryItem, iid) is not None
     client.post(f"/tm/projects/{project}/inventory", data={
-        "action": "toggle", "item_id": iid}, follow_redirects=True)
+        "action": "toggle", "item_id": iid,
+        "reason": "environment temporarily retired"}, follow_redirects=True)
     with app.app_context():
         assert db.session.get(TMInventoryItem, iid).active is False
     page = client.get(
@@ -247,7 +249,8 @@ def test_unreferenced_inventory_item_can_be_deleted(client, app, project):
         item = TMInventoryItem.query.filter_by(name="Temporary rig").one()
         iid = item.id
     resp = client.post(f"/tm/projects/{project}/inventory", data={
-        "action": "delete", "item_id": iid}, follow_redirects=True)
+        "action": "delete", "item_id": iid,
+        "reason": "test coverage deletion"}, follow_redirects=True)
     assert resp.status_code == 200
     with app.app_context():
         assert db.session.get(TMInventoryItem, iid) is None

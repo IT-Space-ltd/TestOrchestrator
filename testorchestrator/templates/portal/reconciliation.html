@@ -76,6 +76,7 @@ audited operator action.
         action="{{ url_for('portal.prune_orphan_evidence') }}"
         data-confirm="Remove {{ orphan_dirs|length }} orphaned evidence dir(s)? Only unreferenced application-owned dirs are deleted.">
     {{ plain_form.hidden_tag() }}
+    <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
     <button type="submit" class="button danger">Prune orphans
       ({{ orphan_dirs|length }})</button>
   </form>

@@ -130,7 +130,6 @@ def import_users(provider: SsoProvider, entries: list, role: Role,
         db.session.rollback()
         raise ImportFailure("import refused — resolve every blocked entry: "
                            + "; ".join(errors))
-    db.session.commit()
     record_audit(actor, "user.directory_import",
                  f"provider {provider.name}: {len(created)} imported "
                  f"({', '.join(created) or 'none'}), role {role.value}, "

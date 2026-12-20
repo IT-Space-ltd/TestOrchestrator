@@ -6,7 +6,6 @@ from flask_login import current_user, login_required
 from ..execution import Execution, TestResult
 from ..extensions import db
 from ..logs import emit
-from ..models import record_audit
 from . import tm_bp
 from .intake_models import TMResultIntakeItem, TMResultIntakeRun
 from .intake_svc import (IntakeError, preview_execution, project_to_execution,
@@ -72,14 +71,23 @@ def _parse_target(project, raw: str):
 
 
 def _finish_manual_publish(project, link, execution, plan, build, run):
+    from ..audit_foundation import write_audit_record
+    detail = (f"{project.code}: TO execution {execution.id[:8]} -> "
+              f"{plan.identifier}/{build.name}; "
+              f"projected={run.projected_count} updated={run.updated_count} "
+              f"unmapped={run.unmapped_count} errors={run.error_count}")
+    write_audit_record(
+        current_user.username, "tm.intake.published", detail,
+        actor_user=current_user, event_code="result.imported",
+        object_type="result_intake_run", object_id=run.id,
+        project_id=project.id,
+        changes={"projected_count": {"old": 0, "new": run.projected_count},
+                 "updated_count": {"old": 0, "new": run.updated_count},
+                 "unmapped_count": {"old": 0, "new": run.unmapped_count},
+                 "error_count": {"old": 0, "new": run.error_count}})
     db.session.commit()
     from .intake_svc import notify_created_intake_results
     notify_created_intake_results(run, actor_username=current_user.username)
-    record_audit(current_user.username, "tm.intake.published",
-                 f"{project.code}: TO execution {execution.id[:8]} -> "
-                 f"{plan.identifier}/{build.name}; "
-                 f"projected={run.projected_count} updated={run.updated_count} "
-                 f"unmapped={run.unmapped_count} errors={run.error_count}")
     emit("tm-links",
          f"Result intake for {project.code}: {run.projected_count} projected, "
          f"{run.updated_count} updated, {run.skipped_count} skipped, "

@@ -92,7 +92,7 @@ def test_project_link_is_one_to_one_and_audited(client, app):
         "action": "settings", "link_releases": "1", "link_plans": "1",
         "link_executions": "1", "result_precedence": "manual",
         "user_mapping": "triggering_user", "verdict_rule": "thresholds",
-        "error_status": "failed",
+        "error_status": "failed", "reason": "test configuration change",
     }, follow_redirects=True)
     assert b"Link settings saved" in resp.data
     with app.app_context():

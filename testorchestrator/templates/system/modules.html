@@ -41,6 +41,9 @@
               data-enable="{{ 0 if row.enabled else 1 }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="enable" value="{{ 0 if row.enabled else 1 }}">
+          <input type="text" name="reason" required minlength="10" maxlength="500"
+                 aria-label="Reason for switching {{ row.name }}"
+                 placeholder="Reason (min. 10 chars)">
           {% if row.enabled %}
           <button type="submit" class="button secondary sm">Switch off…</button>
           {% else %}

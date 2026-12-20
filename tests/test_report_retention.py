@@ -257,6 +257,7 @@ class TestAdminConfiguration:
     def test_settings_persist_and_validate(self, app, client, login_as):
         login_as("admin")
         resp = client.post("/system/reporting/save", data={
+        "reason": "test configuration change",
             "retention_artifact_days": "0", "retention_metadata_days": "0",
             "report_files_keep_count": "12", "report_files_max_age_days": "45",
             "report_files_total_cap_bytes": "1073741824"}, follow_redirects=True)

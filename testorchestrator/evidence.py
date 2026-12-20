@@ -143,7 +143,7 @@ def find_orphans() -> list[Path]:
     return sorted(orphans)
 
 
-def prune_orphans(dry_run: bool = True) -> dict:
+def prune_orphans(dry_run: bool = True, *, commit: bool = True) -> dict:
     """Report (and optionally remove) orphan evidence dirs.
     dry_run=True only reports — the caller decides. Only top-level
     dirs of managed roots are ever touched."""
@@ -163,7 +163,7 @@ def prune_orphans(dry_run: bool = True) -> dict:
         tm_storage["available"] = True
         tm_storage["downloaded_document_cleanup"] = (
             {"skipped": "dry-run"} if dry_run else
-            retry_downloaded_document_cleanup())
+            retry_downloaded_document_cleanup(commit=commit))
     except Exception as exc:
         tm_storage = {"available": False, "error": str(exc)[:500]}
     return {

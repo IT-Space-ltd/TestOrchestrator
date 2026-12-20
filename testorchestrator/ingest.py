@@ -16,11 +16,11 @@ import json
 import time
 from collections import deque
 
-from flask import Blueprint, abort, jsonify, request
+from flask import Blueprint, abort, g, jsonify, request
 
 from .execution import (ApiToken, Artifact, CiIntegration, Execution, ExecutionState, Outcome, TestResult, utcnow)
 from .extensions import db
-from .models import record_audit
+from .models import User, record_audit
 from .results import JunitParseError, parse_junit
 
 INGEST_REJECTED = 'ingest.rejected'
@@ -57,6 +57,14 @@ def _rate_limited(key: str) -> bool:
     return False
 
 
+def _set_audit_token_context(row):
+    """Expose token id and owning individual to structured audit writes."""
+    created_by = (row.created_by or "").strip()
+    g.api_token = row
+    g.api_token_owner = (User.query.filter_by(username=created_by).first()
+                         if created_by else None)
+
+
 def _auth():
     """Bearer ingest-scope gate. Returns (token_row, error_response)."""
     auth = request.headers.get("Authorization", "")
@@ -65,6 +73,8 @@ def _auth():
         return None, _error(401, "auth", "invalid or revoked token")
     row = ApiToken.query.filter_by(
         token_hash=hashlib.sha256(token.encode()).hexdigest()).first()
+    if row is not None:
+        _set_audit_token_context(row)
     if row is None or row.revoked_at is not None:
         return None, _error(401, "auth", "invalid or revoked token")
     if row.expires_at is not None and row.expires_at < utcnow():
@@ -114,7 +124,7 @@ def _same_envelope(a: dict, b: dict) -> bool:
             else str(a.get(k) or "") == str(b.get(k) or "") for k in keys)
 
 
-def _record_receipt(binding, meta, verdict):
+def _record_receipt(binding, meta, verdict, *, commit: bool = True):
     """Best-effort ingestion status on the owning integration row —
     never lets status bookkeeping break the ingestion itself."""
     if binding is None:
@@ -124,9 +134,11 @@ def _record_receipt(binding, meta, verdict):
         binding.last_job = str(meta.get("job") or "")[:256]
         binding.last_build = str(meta.get("build_number") or "")[:128]
         binding.last_verdict = verdict
-        db.session.commit()
+        if commit:
+            db.session.commit()
     except Exception:
-        db.session.rollback()
+        if commit:
+            db.session.rollback()
 
 
 def _ingest_project(row):
@@ -326,9 +338,9 @@ def ingest_results():
     content_hash = hashlib.sha256(xml_bytes).hexdigest()
     if prior is not None:
         if prior.content_hash == content_hash:
+            _record_receipt(binding, meta, "duplicate", commit=False)
             record_audit("api", "ingest.duplicate",
                          f"{meta['system']}/{meta['job']}#{meta['build_number']}")
-            _record_receipt(binding, meta, "duplicate")
             return jsonify(verdict="duplicate", execution_id=prior.id)
         return _error(409, "ambiguous",
                       "same identity with different content — ambiguous, "
@@ -356,14 +368,13 @@ def ingest_results():
     db.session.flush()
     try:
         from . import reporting
-        reporting.refresh_report_status(ex)
+        reporting.refresh_report_status(ex, commit=False)
     except Exception:
         pass
-    db.session.commit()
+    _record_receipt(binding, meta, "accepted", commit=False)
     record_audit("api", "ingest.accepted",
                  f"{meta['system']}/{meta['job']}#{meta['build_number']} "
                  f"attempt {envelope['attempt']} -> {ex.id}")
-    _record_receipt(binding, meta, "accepted")
     return jsonify(verdict="new", execution_id=ex.id)
 
 

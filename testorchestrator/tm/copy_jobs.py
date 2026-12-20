@@ -57,7 +57,8 @@ def should_run_background(plan) -> bool:
     return copy_operation_size(plan) > copy_background_threshold()
 
 
-def queue_copy_job(kind: str, plan, selection: dict) -> TMCopyRun:
+def queue_copy_job(kind: str, plan, selection: dict,
+                   *, commit: bool = True) -> TMCopyRun:
     """Persist a confirmed operation for the existing worker loop."""
     user = plan["user"]
     source_project = plan["source_project"]
@@ -83,7 +84,8 @@ def queue_copy_job(kind: str, plan, selection: dict) -> TMCopyRun:
         progress_total=progress_total, progress_done=0,
         progress_message="queued for the background worker")
     db.session.add(run)
-    db.session.commit()
+    if commit:
+        db.session.commit()
     return run
 
 

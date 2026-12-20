@@ -118,7 +118,8 @@ def _create_baseline_from_form(project):
             current_user, project, kind,
             name=request.form.get("name") or "",
             description=request.form.get("description") or "", plan=plan)
-        db.session.commit()
+        record_audit(current_user.username, "tm.baseline.created",
+                     f"{project.code}: {baseline.kind} {baseline.name}")
     except (BaselineError, TMStorageError) as exc:
         db.session.rollback()
         flash(str(exc), "error")
@@ -128,8 +129,6 @@ def _create_baseline_from_form(project):
         flash(f"Baseline creation failed without changing the project: {exc}",
               "error")
         return None
-    record_audit(current_user.username, "tm.baseline.created",
-                 f"{project.code}: {baseline.kind} {baseline.name}")
     flash("Immutable baseline created and checksum-verified.", "info")
     return redirect(url_for(TM_BASELINE_DETAIL_ENDPOINT,
                             project_id=project.id, baseline_id=baseline.id))
@@ -183,22 +182,31 @@ def baseline_delete(project_id, baseline_id):
     if not can(current_user, project, "baselines.delete"):
         abort(403)
     reason = (request.form.get("reason") or "").strip()
-    if not reason:
-        flash("A deletion reason is mandatory and is written to the audit log.",
+    from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
+                                     write_audit_record)
+    try:
+        reason = require_valid_reason("tm.baseline_deleted", reason)
+    except AuditReasonRequired:
+        flash("A deletion reason of at least 10 characters is mandatory and is written to the audit log.",
               "error")
         return redirect(url_for(TM_BASELINE_DETAIL_ENDPOINT,
                                 project_id=project.id, baseline_id=baseline.id))
     label = f"{project.code}: {baseline.kind} {baseline.name}"
     try:
         delete_baseline(baseline)
+        write_audit_record(
+            current_user.username, "tm.baseline.deleted",
+            f"{label}; reason: {reason}",
+            object_type="baseline", object_id=baseline_id,
+            project_id=project.id, reason=reason,
+            changes={"baseline": {"old": label, "new": ""}},
+            enforce_reason=True)
         db.session.commit()
     except BaselineError as exc:
         db.session.rollback()
         flash(str(exc), "error")
         return redirect(url_for(TM_BASELINE_DETAIL_ENDPOINT,
                                 project_id=project.id, baseline_id=baseline.id))
-    record_audit(current_user.username, "tm.baseline.deleted",
-                 f"{label}; reason: {reason}"[:256])
     flash("Baseline deleted; the audited reason is retained.", "info")
     return redirect(url_for(TM_BASELINES_ENDPOINT, project_id=project.id))
 

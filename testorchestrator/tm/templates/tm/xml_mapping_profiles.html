@@ -56,6 +56,7 @@
         <a class="button secondary sm" href="{{ url_for('tm.xml_mapping_profile_edit', project_id=project.id, profile_id=row.id) }}">Edit</a>
         <form method="post" action="{{ url_for('tm.xml_mapping_profile_delete', project_id=project.id, profile_id=row.id) }}" data-confirm="Delete mapping profile {{ row.name }}?">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
           <button type="submit" class="button danger sm">Delete</button>
         </form>
       </td>

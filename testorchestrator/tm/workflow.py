@@ -11,7 +11,6 @@ import json
 from dataclasses import dataclass, field
 
 from ..extensions import db
-from ..models import record_audit
 from ..modules import effective_tm_access
 from .models import (TMMainStatus, TMProject, TMReviewComment,
                      TMTestCase, tm_setting)
@@ -276,12 +275,25 @@ def apply_case_transition(user, project, case, action, comment=""):
         adoption_runs=adoption_runs)
 
 
-def perform_case_transition(user, project, case, action, comment=""):
-    """Apply, commit and audit one workflow transition."""
+def perform_case_transition(user, project, case, action, comment="", reason=None):
+    """Apply, commit and atomically audit one workflow transition."""
+    from ..audit_foundation import require_valid_reason, write_audit_record
+    validate_case_transition(user, project, case, action)
+    reason_text = require_valid_reason(
+        "tm.object_status_changed", reason if reason is not None else comment)
     outcome = apply_case_transition(user, project, case, action, comment)
-    db.session.commit()
-    record_audit(user.username, "tm.case.transition", outcome.audit_detail)
+    write_audit_record(
+        user.username, "tm.case.transition", outcome.audit_detail,
+        actor_user=user, object_type="test_case", object_id=case.id,
+        project_id=project.id, reason=reason_text,
+        changes={"status": {"old": outcome.old_status.value,
+                            "new": outcome.new_status.value}},
+        enforce_reason=True)
     for run in outcome.adoption_runs:
-        record_audit(user.username, "tm.plan.version_adoption",
-                     run["audit_detail"])
+        write_audit_record(user.username, "tm.plan.version_adoption",
+                           run["audit_detail"], actor_user=user,
+                           object_type="test_plan",
+                           object_id=run["plan"].id if run.get("plan") is not None else "",
+                           project_id=project.id)
+    db.session.commit()
     return outcome

@@ -658,6 +658,15 @@ def prune_expired_watch_entries(now=None) -> int:
         TMWatchFeedEntry.created_at < cutoff).delete(
         synchronize_session=False)
     if count:
+        from ..audit_foundation import write_audit_record
+        write_audit_record(
+            "system", "tm.watch.retention_pruned",
+            f"pruned {count} watched-change entries",
+            event_code="system.retention_swept",
+            object_type="watch_feed", object_id="expired",
+            reason="scheduled watched-change retention policy execution",
+            changes={"entries_pruned": {"old": 0, "new": int(count)}},
+            enforce_reason=True)
         db.session.commit()
     return int(count or 0)
 

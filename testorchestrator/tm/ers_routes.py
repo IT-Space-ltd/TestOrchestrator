@@ -5,6 +5,7 @@ from flask_login import current_user, login_required
 from sqlalchemy import func
 
 from ..execution import SecretRef
+from .. import audit_catalogue as audit_events
 from ..extensions import db
 from ..models import record_audit
 from . import tm_bp
@@ -60,53 +61,115 @@ def _form_connection_payload(existing=None):
     return validate_connection_payload(raw, existing=existing)
 
 
-def _save_connection(action):
-    existing = _posted_connection()
-    if action in {"update", "toggle", "test"} and existing is None:
-        flash("Choose an existing requirement source connection.", "error")
-        return
-    if action == "toggle":
-        before = existing.active
-        existing.active = not existing.active
-        db.session.commit()
-        record_audit(current_user.username,
-                     "tm.requirement_source.connection_toggled",
-                     f"{existing.name}: {before} -> {existing.active}")
-        state = "activated" if existing.active else "deactivated"
-        flash(f"Requirement source {existing.name} {state}.", "info")
-        return
-    if action == "test":
-        try:
-            result = test_source_connection(existing)
-            flash(result.get("message") or "Connection test succeeded.", "info")
-        except (TrackerConfigError, TrackerSyncError) as exc:
-            flash(f"Connection test failed: {exc}", "error")
-        return
+def _connection_snapshot(row):
+    keys = ("name", "source_type", "base_url", "credential_ref",
+            "list_url_template", "field_mapping_json", "tls_verify",
+            "allow_private_network", "active")
+    return {key: getattr(row, key) for key in keys}
+
+
+def _require_connection_reason():
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason)
     try:
-        values = _form_connection_payload(existing)
+        return require_submitted_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return None
+
+
+def _connection_changes(before, after):
+    return {key: {"old": before.get(key), "new": after.get(key)}
+            for key in sorted(set(before) | set(after))
+            if before.get(key) != after.get(key)}
+
+
+def _toggle_connection(existing, reason):
+    before = existing.active
+    existing.active = not existing.active
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_user.username,
+        "tm.requirement_source.connection_toggled",
+        f"{existing.name}: {before} -> {existing.active}",
+        event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED,
+        object_type="requirement_source_connection",
+        object_id=existing.id, reason=reason,
+        changes={"active": {"old": before, "new": existing.active}},
+        enforce_reason=True)
+    db.session.commit()
+    state = "activated" if existing.active else "deactivated"
+    flash(f"Requirement source {existing.name} {state}.", "info")
+
+
+def _test_connection(existing):
+    try:
+        result = test_source_connection(existing)
+        flash(result.get("message") or "Connection test succeeded.", "info")
+    except (TrackerConfigError, TrackerSyncError) as exc:
+        flash(f"Connection test failed: {exc}", "error")
+
+
+def _posted_connection_values(existing):
+    try:
+        return _form_connection_payload(existing)
     except RequirementSourceError as exc:
         flash(exc.message, "error")
-        return
+        return None
+
+
+def _persist_connection(action, existing, values, reason):
     preview_resets = 0
     if action == "create":
         row = TMRequirementSourceConnection(created_by=current_user.username)
+        before = _connection_snapshot(row)
         apply_connection_values(row, values)
         db.session.add(row)
+        db.session.flush()
         event = "tm.requirement_source.connection_created"
     elif action == "update":
         row = existing
+        before = _connection_snapshot(row)
         before_shape = connection_shape(row)
         apply_connection_values(row, values)
         preview_resets = reset_binding_previews_for_source_change(row, before_shape)
         event = "tm.requirement_source.connection_updated"
     else:
         return
-    db.session.commit()
     detail = row.name
     if preview_resets:
         detail += f"; source shape changed, {preview_resets} binding(s) require preview"
-    record_audit(current_user.username, event, detail)
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_user.username, event, detail,
+        event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED,
+        object_type="requirement_source_connection", object_id=row.id,
+        reason=reason,
+        changes=_connection_changes(before, _connection_snapshot(row)),
+        enforce_reason=True)
+    db.session.commit()
     flash(f"Requirement source connection {row.name} saved.", "info")
+
+
+def _save_connection(action):
+    existing = _posted_connection()
+    if action in {"update", "toggle", "test"} and existing is None:
+        flash("Choose an existing requirement source connection.", "error")
+        return
+    reason = None
+    if action in {"create", "update", "toggle"}:
+        reason = _require_connection_reason()
+        if reason is None:
+            return
+    if action == "toggle":
+        _toggle_connection(existing, reason)
+        return
+    if action == "test":
+        _test_connection(existing)
+        return
+    values = _posted_connection_values(existing)
+    if values is not None:
+        _persist_connection(action, existing, values, reason)
 
 
 @tm_bp.route("/settings/requirement-sources", methods=["GET", "POST"])
@@ -178,7 +241,6 @@ def _create_binding(project, spec):
         created_by=current_user.username)
     schedule_next(row)
     db.session.add(row)
-    db.session.commit()
     record_audit(current_user.username, "tm.requirement_source.binding_created",
                  f"{project.code}/{spec.title}: {values['connection'].name}")
     flash("Requirement source binding created. The first synchronization "
@@ -210,7 +272,6 @@ def _update_binding(project, spec):
         row.unattended = False
         row.source_revision = int(row.source_revision or 0) + 1
     schedule_next(row)
-    db.session.commit()
     record_audit(current_user.username, "tm.requirement_source.binding_updated",
                  f"{project.code}/{spec.title}: {values['connection'].name}"
                  + (" (source query/mapping changed; preview required)" if source_changed else ""))
@@ -278,9 +339,13 @@ def requirement_source_sync(project_id, binding_id):
                                 spec_id=binding.specification_id))
     try:
         run = create_sync_preview(binding, trigger="manual",
-                                  actor=current_user.username)
+                                  actor=current_user.username, commit=False)
+        record_audit(current_user.username, "tm.requirement_source.sync_started",
+                     f"{binding.connection.name} -> {binding.specification.title}: run {run.id[:8]}")
         if run.status == RUN_PREVIEW and binding.unattended and not binding.preview_required:
-            apply_sync_run(run, actor=current_user.username)
+            apply_sync_run(
+                run, actor=current_user.username,
+                reason="Unattended synchronization authorized by binding confirmation")
             flash("Requirement synchronization completed unattended because "
                   "the binding allows it.", "info")
         elif run.status == RUN_FAILED:
@@ -293,8 +358,6 @@ def requirement_source_sync(project_id, binding_id):
         return redirect(url_for(REQUIREMENT_SOURCE_BINDINGS_ENDPOINT,
                                 project_id=project.id,
                                 spec_id=binding.specification_id))
-    record_audit(current_user.username, "tm.requirement_source.sync_started",
-                 f"{binding.connection.name} -> {binding.specification.title}: run {run.id[:8]}")
     return redirect(url_for(REQUIREMENT_SOURCE_RUN_ENDPOINT,
                             project_id=project.id, run_id=run.id))
 
@@ -334,9 +397,18 @@ def requirement_source_run_confirm(project_id, run_id):
         flash(READONLY_PROJECT_MESSAGE, "error")
         return redirect(url_for(REQUIREMENT_SOURCE_RUN_ENDPOINT,
                                 project_id=project.id, run_id=run.id))
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason)
+    try:
+        reason = require_submitted_reason(audit_events.AUDIT_EVENT_TM_OBJECT_STATUS_CHANGED)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(REQUIREMENT_SOURCE_RUN_ENDPOINT,
+                                project_id=project.id, run_id=run.id))
     try:
         apply_sync_run(run, actor=current_user.username,
-                       choose_unattended=request.form.get("unattended") == "1")
+                       choose_unattended=request.form.get("unattended") == "1",
+                       reason=reason)
         flash("Requirement synchronization applied.", "info")
     except RequirementSourceError as exc:
         flash(exc.message, "error")

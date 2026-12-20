@@ -645,7 +645,9 @@ def _import_confirm_response(project):
         created = report["created"]
         updated = report["updated"]
         skipped = report["skipped"]
-        db.session.commit()
+        record_audit(current_user.username, "tm.spec.imported",
+                     f"{project.code}: +{created} ~{updated} ={skipped}; "
+                     f"{report['relations']} relations")
     except RelationError as exc:
         db.session.rollback()
         flash("Import failed — nothing was imported (atomic): "
@@ -655,9 +657,6 @@ def _import_confirm_response(project):
         db.session.rollback()
         flash("Import failed — nothing was imported (atomic).", "error")
         return redirect(url_for(TM_IMPORT_CASES_ENDPOINT, project_id=project.id))
-    record_audit(current_user.username, "tm.spec.imported",
-                 f"{project.code}: +{created} ~{updated} ={skipped}; "
-                 f"{report['relations']} relations")
     message = (f"Import complete: {created} created, {updated} "
                f"updated, {skipped} skipped")
     if report["relations"]:

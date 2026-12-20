@@ -92,6 +92,7 @@ def _tested_local_store(app, name="tm-ext"):
 
 def _select_destinations(client, attachment_id, document_id=""):
     return client.post("/tm/settings/storage", data={
+        "reason": "test configuration change",
         "action": "destinations",
         "attachment_destination": attachment_id,
         "document_destination": document_id,
@@ -209,6 +210,7 @@ def test_migration_verifies_checksums_removes_source_and_reports(
         checksum = attachment.checksum_sha256
 
     response = client.post("/tm/settings/storage", data={
+        "reason": "test configuration change",
         "action": "start_migration", "target_destination": store_id,
         "include_attachments": "1", "remove_after_verification": "1",
     }, follow_redirects=True)
@@ -310,6 +312,7 @@ def test_generated_documents_use_optional_destination_and_migrate(
         assert document.storage_destination == "local"
 
     response = client.post("/tm/settings/storage", data={
+        "reason": "test configuration change",
         "action": "start_migration", "target_destination": store_id,
         "include_documents": "1", "remove_after_verification": "1",
     }, follow_redirects=True)
@@ -429,7 +432,7 @@ def test_attachment_delete_uses_retryable_byte_deletion_queue(
 
     response = client.post(
         f"/tm/projects/{project}/attachments/{aid}/delete",
-        follow_redirects=True)
+        data={"reason": "test coverage deletion"}, follow_redirects=True)
     assert response.status_code == 200
     with app.app_context():
         assert db.session.get(TMAttachment, aid) is None
@@ -588,7 +591,7 @@ def test_project_delete_queues_attachment_and_document_byte_cleanup(
         assert document_path.is_file()
 
     response = client.post(f"/tm/projects/{project}/delete",
-                           data={"confirm_code": "STO"},
+                           data={"confirm_code": "STO", "reason": "test lifecycle reason"},
                            follow_redirects=True)
     assert response.status_code == 200
     with app.app_context():

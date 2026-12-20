@@ -43,7 +43,7 @@ def scenario(client, app):
     client.post(f"/tm/projects/{pid}/plans/{ids['plan']}/entries/add",
                 data={"case_ids": [ids["case"]]}, follow_redirects=True)
     client.post(f"/tm/projects/{pid}/plans/{ids['plan']}/state",
-                data={"action": "activate"}, follow_redirects=True)
+                data={"action": "activate", "reason": "test lifecycle reason"}, follow_redirects=True)
     client.post(f"/tm/projects/{pid}/plans/{ids['plan']}/builds/new",
                 data={"name": "b1"}, follow_redirects=True)
     with app.app_context():
@@ -101,7 +101,8 @@ def test_unassign(client, app, scenario):
     client.post(
         f"/tm/projects/{scenario['project']}/plans/{scenario['plan']}"
         "/unassign",
-        data={"assignment_id": aid, "build_id": scenario["build"]},
+        data={"assignment_id": aid, "build_id": scenario["build"],
+              "reason": "assignment no longer valid"},
         follow_redirects=True)
     with app.app_context():
         assert TMAssignment.query.count() == 0

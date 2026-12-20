@@ -80,19 +80,21 @@ def assess(ex: Execution) -> dict:
     return {"status": "partial" if has_any else "missing", "entry": ""}
 
 
-def refresh_report_status(ex: Execution) -> str:
+def refresh_report_status(ex: Execution, *, commit: bool = True) -> str:
     """Re-assess and persist. Never touches state/outcome."""
     a = assess(ex)
     ex.report_status = a["status"]
     ex.report_path = a["entry"]
-    db.session.commit()
+    if commit:
+        db.session.commit()
     return ex.report_status
 
 
-def refresh_failed(ex: Execution, _exc: Exception) -> None:
+def refresh_failed(ex: Execution, _exc: Exception, *, commit: bool = True) -> None:
     ex.report_status = "failed"
     ex.report_path = ""
-    db.session.commit()
+    if commit:
+        db.session.commit()
 
 
 def register_missing_artifacts(ex: Execution) -> int:

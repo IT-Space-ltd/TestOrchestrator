@@ -32,6 +32,8 @@
           <form method="post" action="{{ url_for('tm.attachment_delete', project_id=project.id, attachment_id=a.id) }}" class="inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="next" value="{{ redirect_to or request.path }}">
+            <input type="text" name="reason" required minlength="10" maxlength="512"
+                   placeholder="Reason" aria-label="Reason for attachment deletion">
             <button type="submit" class="button danger sm">Delete</button>
           </form>
           {% endif %}

@@ -16,9 +16,76 @@ from .document_jobs import (deliver_document, read_generated_document,
                             remove_generated_file, safe_document_response,
                             validate_format)
 from .document_models import TMGeneratedDocument
-from .storage_svc import TMStorageError, record_storage_failure
+from .storage_svc import (PURPOSE_DOCUMENT, TMStorageError,
+                          record_storage_failure)
 from .models import TMPlan, plan_visible_to, tm_set_setting, tm_setting, utcnow
 from .routes import _get_project_or_404
+
+
+DOCUMENT_SETTINGS_ENDPOINT = "tm.document_settings"
+DOCUMENT_COMPANY_NAME_SETTING = "document.company_name"
+DOCUMENT_COPYRIGHT_TEXT_SETTING = "document.copyright_text"
+DOCUMENT_CONFIDENTIALITY_SETTING = "document.confidentiality_statement"
+DOCUMENT_KEEP_GENERATED_SETTING = "document.keep_generated"
+DOCUMENT_BACKGROUND_THRESHOLD_SETTING = "document.background_threshold"
+
+
+def _document_background_threshold():
+    try:
+        threshold = int(request.form.get("background_threshold") or 200)
+    except (TypeError, ValueError):
+        threshold = 0
+    if not 1 <= threshold <= 1000000:
+        flash("The background threshold must be a whole number between 1 and 1,000,000.", "error")
+        return None
+    return threshold
+
+
+def _document_settings_reason():
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason)
+    try:
+        return require_submitted_reason("settings.changed")
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return None
+
+
+def _save_document_settings():
+    company = (request.form.get("company_name") or "").strip()[:128]
+    copyright_text = (request.form.get("copyright_text") or "").strip()[:256]
+    confidentiality = (request.form.get("confidentiality_statement") or "").strip()[:256]
+    threshold = _document_background_threshold()
+    if threshold is None:
+        return redirect(url_for(DOCUMENT_SETTINGS_ENDPOINT))
+    reason = _document_settings_reason()
+    if reason is None:
+        return redirect(url_for(DOCUMENT_SETTINGS_ENDPOINT))
+    keys = (DOCUMENT_COMPANY_NAME_SETTING, DOCUMENT_COPYRIGHT_TEXT_SETTING,
+            DOCUMENT_CONFIDENTIALITY_SETTING, DOCUMENT_KEEP_GENERATED_SETTING,
+            DOCUMENT_BACKGROUND_THRESHOLD_SETTING)
+    before = {key: tm_setting(key, "") for key in keys}
+    keep_generated = "1" if request.form.get("keep_generated") == "1" else "0"
+    tm_set_setting(DOCUMENT_COMPANY_NAME_SETTING, company)
+    tm_set_setting(DOCUMENT_COPYRIGHT_TEXT_SETTING, copyright_text)
+    tm_set_setting(DOCUMENT_CONFIDENTIALITY_SETTING, confidentiality)
+    tm_set_setting(DOCUMENT_KEEP_GENERATED_SETTING, keep_generated)
+    tm_set_setting(DOCUMENT_BACKGROUND_THRESHOLD_SETTING, str(threshold))
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_user.username, "tm.settings.documents", "updated",
+        event_code="settings.changed", object_type="settings",
+        object_id="tm.documents", reason=reason,
+        changes={
+            "company_name": {"old": before[DOCUMENT_COMPANY_NAME_SETTING], "new": company},
+            "copyright_text": {"old": before[DOCUMENT_COPYRIGHT_TEXT_SETTING], "new": copyright_text},
+            "confidentiality_statement": {"old": before[DOCUMENT_CONFIDENTIALITY_SETTING], "new": confidentiality},
+            "keep_generated": {"old": before[DOCUMENT_KEEP_GENERATED_SETTING], "new": keep_generated},
+            "background_threshold": {"old": before[DOCUMENT_BACKGROUND_THRESHOLD_SETTING], "new": str(threshold)},
+        }, enforce_reason=True)
+    db.session.commit()
+    flash("Document settings saved.", "info")
+    return redirect(url_for(DOCUMENT_SETTINGS_ENDPOINT))
 
 
 @tm_bp.route("/settings/documents", methods=["GET", "POST"])
@@ -27,33 +94,14 @@ def document_settings():
     if not getattr(current_user, "is_admin", False):
         abort(403)
     if request.method == "POST":
-        company = (request.form.get("company_name") or "").strip()[:128]
-        copyright_text = (request.form.get("copyright_text") or "").strip()[:256]
-        confidentiality = (request.form.get("confidentiality_statement") or "").strip()[:256]
-        try:
-            threshold = int(request.form.get("background_threshold") or 200)
-            if not 1 <= threshold <= 1000000:
-                raise ValueError
-        except (TypeError, ValueError):
-            flash("The background threshold must be a whole number between 1 and 1,000,000.", "error")
-            return redirect(url_for("tm.document_settings"))
-        tm_set_setting("document.company_name", company)
-        tm_set_setting("document.copyright_text", copyright_text)
-        tm_set_setting("document.confidentiality_statement", confidentiality)
-        tm_set_setting("document.keep_generated",
-                       "1" if request.form.get("keep_generated") == "1" else "0")
-        tm_set_setting("document.background_threshold", str(threshold))
-        db.session.commit()
-        record_audit(current_user.username, "tm.settings.documents", "updated")
-        flash("Document settings saved.", "info")
-        return redirect(url_for("tm.document_settings"))
+        return _save_document_settings()
     return render_template(
         "tm/document_settings.html",
-        company_name=tm_setting("document.company_name", ""),
-        copyright_text=tm_setting("document.copyright_text", ""),
-        confidentiality_statement=tm_setting("document.confidentiality_statement", ""),
-        keep_generated=(tm_setting("document.keep_generated", "0") or "0") == "1",
-        background_threshold=tm_setting("document.background_threshold", "200") or "200")
+        company_name=tm_setting(DOCUMENT_COMPANY_NAME_SETTING, ""),
+        copyright_text=tm_setting(DOCUMENT_COPYRIGHT_TEXT_SETTING, ""),
+        confidentiality_statement=tm_setting(DOCUMENT_CONFIDENTIALITY_SETTING, ""),
+        keep_generated=(tm_setting(DOCUMENT_KEEP_GENERATED_SETTING, "0") or "0") == "1",
+        background_threshold=tm_setting(DOCUMENT_BACKGROUND_THRESHOLD_SETTING, "200") or "200")
 
 
 @tm_bp.route("/projects/<project_id>/specification-document", methods=["GET", "POST"])
@@ -143,7 +191,7 @@ def generated_document_download(project_id, document_id):
     document.downloaded_at = utcnow()
     if not document.keep_file:
         document.status = "downloaded"
-        if remove_generated_file(document):
+        if remove_generated_file(document, report_failure=False):
             # The byte object is gone, while key/checksum metadata stays
             # available for audit and diagnostics. file_deleted is the
             # explicit tombstone used by migration and integrity checks.
@@ -151,9 +199,13 @@ def generated_document_download(project_id, document_id):
         else:
             document.error = ("downloaded; byte removal failed and will be "
                               "retried by storage cleanup")
-    db.session.commit()
     record_audit(current_user.username, "tm.document.downloaded",
                  f"{project.code}: {document.title} [{document.format}]")
+    delete_error = getattr(document, "_storage_delete_error", None)
+    if delete_error is not None:
+        record_storage_failure(
+            "generated-file-delete", document.storage_destination,
+            PURPOSE_DOCUMENT, delete_error)
     return safe_document_response(
         data, document.filename or "document",
         document.content_type or "application/octet-stream")

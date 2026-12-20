@@ -45,7 +45,8 @@ def _load_fernet(app) -> Fernet:
 
 
 def store_secret(app, name: str, kind: str, value: str,
-                 meta: dict = None, internal: bool = False) -> None:
+                 meta: dict = None, internal: bool = False, *,
+                 commit: bool = True) -> None:
     """Create or rotate a named credential. The plaintext is accepted,
     encrypted, and never persisted anywhere else."""
     if kind == "ssh":
@@ -73,7 +74,8 @@ def store_secret(app, name: str, kind: str, value: str,
     row.kind = kind
     row.encrypted = fernet.encrypt(value.encode("utf-8"))
     row.meta_json = json.dumps(meta or {})
-    db.session.commit()
+    if commit:
+        db.session.commit()
 
 
 def read_secret(app, name: str) -> str:
@@ -106,12 +108,13 @@ def read_secret(app, name: str) -> str:
         ) from exc
 
 
-def delete_secret(name: str) -> bool:
+def delete_secret(name: str, *, commit: bool = True) -> bool:
     row = SecretRef.query.filter_by(name=name).first()
     if row is None:
         return False
     db.session.delete(row)
-    db.session.commit()
+    if commit:
+        db.session.commit()
     return True
 
 
@@ -153,7 +156,7 @@ def scope_allows(name: str, *, project_id: str = "",
 
 
 def record_pending_association(name: str, runtime_id: str,
-                               runner_id: str) -> None:
+                               runner_id: str, *, commit: bool = True) -> None:
     """Persist a runtime-credential association awaiting admin grant —
     enforcement still denies delivery until the grant exists."""
     row = SecretRef.query.filter_by(name=name).first()
@@ -166,10 +169,11 @@ def record_pending_association(name: str, runtime_id: str,
     scope["pending"].append({"runtime_id": runtime_id,
                              "runner_id": runner_id})
     row.scope_json = json.dumps(scope)
-    db.session.commit()
+    if commit:
+        db.session.commit()
 
 
-def update_secret_scope(name: str, scope: dict) -> None:
+def update_secret_scope(name: str, scope: dict, *, commit: bool = True) -> None:
     """Administrator action: replace the scope document (grants, pending)
     and clear the migration-review flag. Scope contains ids only —
     never secret material."""
@@ -189,7 +193,8 @@ def update_secret_scope(name: str, scope: dict) -> None:
     row.scope_json = json.dumps(
         {"grants": grants, "pending": pending})
     row.migration_pending = False
-    db.session.commit()
+    if commit:
+        db.session.commit()
 
 
 def list_secret_meta() -> list:

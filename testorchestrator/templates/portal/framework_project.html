@@ -99,6 +99,7 @@
         action="{{ url_for('portal.fp_delete', fp_id=fp.id) }}"
         data-confirm="Delete this framework project and its inventory?">
     {{ plain_form.csrf_token }}
+    <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
     <button class="button danger">Delete</button>
   </form>
   {% endif %}

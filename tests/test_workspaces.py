@@ -147,7 +147,8 @@ def test_save_tm_settings_validates_and_audits(client, app):
                        data={"tm_access": "1", "to_access": "1",
                              "tm_role": "test_designer",
                              "default_workspace": "tm",
-                             "notify_assignments": "none"},
+                             "notify_assignments": "none",
+                             "reason": "workspace access review"},
                        follow_redirects=True)
     assert resp.status_code == 200
     with app.app_context():
@@ -168,7 +169,8 @@ def test_tm_settings_reject_invalid_values(client, app):
         uid = User.query.filter_by(username="tester").first().id
     client.post(f"/system/users/{uid}/tm-settings",
                 data={"tm_role": "superuser", "default_workspace": "moon",
-                      "notify_assignments": "pigeon"},
+                      "notify_assignments": "pigeon",
+                      "reason": "workspace access review"},
                 follow_redirects=True)
     with app.app_context():
         tester = db.session.get(User, uid)
@@ -184,7 +186,8 @@ def test_tm_settings_blocked_when_module_off(client, app):
     with app.app_context():
         uid = User.query.filter_by(username="tester").first().id
     resp = client.post(f"/system/users/{uid}/tm-settings",
-                       data={"tm_access": "1", "to_access": "1"},
+                       data={"tm_access": "1", "to_access": "1",
+                             "reason": "workspace access review"},
                        follow_redirects=True)
     assert b"module is off" in resp.data
     with app.app_context():
@@ -197,7 +200,8 @@ def test_cannot_remove_both_workspace_accesses(client, app):
     with app.app_context():
         uid = User.query.filter_by(username="tester").first().id
     resp = client.post(f"/system/users/{uid}/tm-settings",
-                       data={}, follow_redirects=True)
+                       data={"reason": "workspace access review"},
+                       follow_redirects=True)
     assert b"both workspaces" in resp.data
     with app.app_context():
         assert db.session.get(User, uid).to_access is True

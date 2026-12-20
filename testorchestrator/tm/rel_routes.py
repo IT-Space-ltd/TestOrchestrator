@@ -40,14 +40,13 @@ def case_relation_new(project_id, case_id):
         relation_type = relation_type_value(request.form.get("relation_type"))
         create_relation(project, case, other, relation_type,
                         current_user.username)
-        db.session.commit()
+        record_audit(current_user.username, "tm.case_relation.created",
+                     f"{case.identifier} {relation_type.value} {other.identifier}")
     except RelationError as exc:
         db.session.rollback()
         flash(exc.message, "error")
         return redirect(url_for(TM_CASE_DETAIL_ENDPOINT,
                                 project_id=project.id, case_id=case.id))
-    record_audit(current_user.username, "tm.case_relation.created",
-                 f"{case.identifier} {relation_type.value} {other.identifier}")
     flash(f"Relation added: {case.identifier} "
           f"{relation_type.forward_label} {other.identifier}.", "info")
     return redirect(url_for(TM_CASE_DETAIL_ENDPOINT,
@@ -72,7 +71,6 @@ def case_relation_delete(project_id, case_id, relation_id):
     target = row.related_case.identifier if row.related_case else row.related_case_id[:8]
     detail = f"{source} {row.relation_type.value} {target}"
     db.session.delete(row)
-    db.session.commit()
     record_audit(current_user.username, "tm.case_relation.deleted", detail)
     flash("Test case relation removed.", "info")
     return redirect(url_for(TM_CASE_DETAIL_ENDPOINT,

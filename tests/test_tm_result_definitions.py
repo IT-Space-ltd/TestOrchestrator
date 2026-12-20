@@ -157,6 +157,11 @@ def test_admin_delete_recalculates_and_is_audited(client, app):
     response = client.post(delete_url)
     assert response.status_code == 302
     with app.app_context():
+        assert db.session.get(TMExecution, failed_id) is not None
+    response = client.post(delete_url, data={
+        "reason": "duplicate result recorded during test"})
+    assert response.status_code == 302
+    with app.app_context():
         assert db.session.get(TMExecution, failed_id) is None
         assert db.session.get(TMExecution, passed_id) is not None
         effective = effective_execution(plan_id, case_id, build_id, None)

@@ -6,6 +6,8 @@ import json
 from flask import abort, flash, redirect, request, url_for
 from flask_login import current_user, login_required
 
+from ..audit_foundation import AuditReasonRequired
+from .. import audit_catalogue as audit_events
 from ..extensions import db
 from ..models import record_audit
 from . import tm_bp
@@ -15,6 +17,8 @@ from .permissions import can, role_in_project
 from .routes import _get_project_or_404
 
 TM_PROJECT_OPTION_SETTINGS_ENDPOINT = "tm.project_option_settings"
+TM_CASE_DETAIL_ENDPOINT = "tm.case_detail"
+EXECUTION_RESULT_PRECEDENCE_SETTING = "execution.result_precedence"
 
 # WFL-01 transition rules live in workflow.py so browser, bulk and API
 # paths share exactly the same graph. Delta-1 role customization may narrow
@@ -44,12 +48,18 @@ def transition(project_id, case_id):
     try:
         outcome = perform_case_transition(
             current_user, project, case, action,
-            request.form.get("comment") or "")
+            request.form.get("comment") or "",
+            reason=request.form.get("reason"))
     except WorkflowError as exc:
         abort(exc.status_code)
+    except AuditReasonRequired as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for(TM_CASE_DETAIL_ENDPOINT, project_id=project.id,
+                                case_id=case.id))
     flash(f"{case.identifier}: {ACTION_LABELS[action]} — now "
           f"{outcome.new_status.label}.", "info")
-    return redirect(url_for("tm.case_detail", project_id=project.id,
+    return redirect(url_for(TM_CASE_DETAIL_ENDPOINT, project_id=project.id,
                             case_id=case.id))
 
 
@@ -73,11 +83,10 @@ def review_comment(project_id, case_id):
         db.session.add(TMReviewComment(
             case_id=case.id, version_id=v.id if v else "",
             author=current_user.username, text=text[:4000]))
-        db.session.commit()
         record_audit(current_user.username, "tm.case.review_comment_added",
                      f"{case.identifier} v{v.version if v else '?'}")
         flash("Review comment added.", "info")
-    return redirect(url_for("tm.case_detail", project_id=project.id,
+    return redirect(url_for(TM_CASE_DETAIL_ENDPOINT, project_id=project.id,
                             case_id=case.id))
 
 
@@ -99,6 +108,18 @@ def review_settings():
 
 
 def _save_review_settings():
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason,
+                                    write_audit_record)
+    try:
+        reason = require_submitted_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("tm.review_settings"))
+    before = {
+        "require_approved": tm_setting("review.require_approved", ""),
+        "rules": tm_setting("review.rules", ""),
+    }
     if request.form.get("require_approved") is not None or \
             request.form.get("form") == "general":
         tm_set_setting(
@@ -111,9 +132,19 @@ def _save_review_settings():
         if roles and roles != sorted(DEFAULT_RULES[action]["roles"]):
             custom[action] = dict(DEFAULT_RULES[action])
             custom[action]["roles"] = roles
-    tm_set_setting("review.rules", json.dumps(custom) if custom else "")
+    rules_value = json.dumps(custom) if custom else ""
+    tm_set_setting("review.rules", rules_value)
+    approved_value = "1" if request.form.get("require_approved") == "1" else "0"
+    write_audit_record(
+        current_user.username, "tm.settings.review", "updated",
+        event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED, object_type="settings",
+        object_id="tm.review", reason=reason,
+        changes={
+            "require_approved": {"old": before["require_approved"],
+                                 "new": approved_value},
+            "rules": {"old": before["rules"], "new": rules_value},
+        }, enforce_reason=True)
     db.session.commit()
-    record_audit(current_user.username, "tm.settings.review", "updated")
     flash("Review workflow settings saved.", "info")
     return redirect(url_for("tm.review_settings"))
 
@@ -136,16 +167,36 @@ def project_option_settings():
         options=[(k, label) for k, label in PROJECT_OPTIONS],
         defaults=option_defaults(), high_min=high_min,
         medium_min=medium_min,
-        result_precedence=tm_setting("execution.result_precedence", "latest"))
+        result_precedence=tm_setting(EXECUTION_RESULT_PRECEDENCE_SETTING, "latest"))
 
 
 def _save_project_option_settings():
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason,
+                                    write_audit_record)
+    try:
+        reason = require_submitted_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(TM_PROJECT_OPTION_SETTINGS_ENDPOINT))
+    keys = ("project.option_defaults", "priority.class_limits",
+            EXECUTION_RESULT_PRECEDENCE_SETTING)
+    before = {key: tm_setting(key, "") for key in keys}
     form_response = _apply_project_option_form()
     if form_response is not None:
         return form_response
+    db.session.flush()
+    changes = {
+        key: {"old": before[key], "new": tm_setting(key, "")}
+        for key in keys
+        if tm_setting(key, "") != before[key]
+    }
+    write_audit_record(
+        current_user.username, "tm.settings.project_options", "updated",
+        event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED, object_type="settings",
+        object_id="tm.project_options", reason=reason, changes=changes,
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_user.username, "tm.settings.project_options",
-                 "updated")
     flash("Settings saved.", "info")
     return redirect(url_for(TM_PROJECT_OPTION_SETTINGS_ENDPOINT))
 
@@ -191,5 +242,5 @@ def _apply_result_precedence():
     if precedence not in {"latest", "manual", "automated", "worst"}:
         flash("Choose a valid result precedence rule.", "error")
         return redirect(url_for(TM_PROJECT_OPTION_SETTINGS_ENDPOINT))
-    tm_set_setting("execution.result_precedence", precedence)
+    tm_set_setting(EXECUTION_RESULT_PRECEDENCE_SETTING, precedence)
     return None

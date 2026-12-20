@@ -97,6 +97,7 @@ def _audit_text_filters(query, filters, audit_event):
         like = f"%{v}%"
         query = query.filter(db.or_(audit_event.event.like(like),
                                     audit_event.detail.like(like),
+                                    audit_event.detail_full.like(like),
                                     audit_event.username.like(like)))
     if v := (filters.get("event") or "").strip():
         query = query.filter(audit_event.event == v)
@@ -138,10 +139,26 @@ def audit_query(filters: dict):
 def _audit_row(r, tz=None, tz_name="UTC") -> list:
     from .logschema import redact_text
     from . import usertz as _utz
-    return [f"audit-{r.id}", _utc_iso(r.occurred_at), "audit", "info",
-            "audit", r.event, "", r.username, "", "", "", "", "", "",
-            "", "", redact_text(r.detail),
-            json.dumps({"detail": redact_text(r.detail)},
+    legacy = bool(getattr(r, "is_legacy", False))
+    detail = redact_text(getattr(r, "detail_full", "") or r.detail)
+    if legacy:
+        detail = f"[legacy, pre-chain] {detail}"
+    identity = getattr(r, "identity", None)
+    actor_name = identity.display_name if identity is not None else r.username
+    details = {"detail": redact_text(getattr(r, "detail_full", "") or r.detail),
+               "legacy_pre_chain": legacy,
+               "event_code": getattr(r, "event_code", ""),
+               "object_type": getattr(r, "object_type", ""),
+               "object_id": getattr(r, "object_id", ""),
+               "reason": getattr(r, "reason", "")}
+    return [f"audit-{r.sequence_no}" if getattr(r, "sequence_no", None)
+            else f"audit-legacy-{r.id}", _utc_iso(r.occurred_at),
+            "audit", "info", "audit", r.event,
+            str(getattr(r, "actor_user_id", "") or ""), actor_name,
+            getattr(r, "project_id", "") or "", "", "", "", "", "",
+            getattr(r, "request_id", "") or "",
+            getattr(r, "outcome", "") or "", detail,
+            json.dumps({k: v for k, v in details.items() if v not in ("", None)},
                        ensure_ascii=False) if r.detail else "",
             _utz.fmt_local(r.occurred_at, tz or _utz.UTC), tz_name]
 
@@ -360,8 +377,15 @@ def purge_expired() -> None:
     _remove_orphan_export_files()
 
 
+def start_export_job(job_id: str) -> None:
+    from flask import current_app
+    app = current_app._get_current_object()
+    threading.Thread(target=_run_job, args=(app, job_id),
+                     name=f"log-export-{job_id[:8]}", daemon=True).start()
+
+
 def request_export(kind: str, filters: dict, username: str,
-                 tz_name: str = "UTC"):
+                 tz_name: str = "UTC", *, commit: bool = True):
     """Decide inline-stream vs background job. Returns
     (mode, job_or_None, count, cutoff, max_id) — raises
     TooManyRowsError over the hard cap so the caller fails loudly
@@ -393,11 +417,9 @@ def request_export(kind: str, filters: dict, username: str,
         file_name=export_filename(kind, uuid.uuid4().hex[:8], cutoff),
         expires_at=cutoff + timedelta(minutes=limits["ttl_minutes"]))
     db.session.add(job)
-    db.session.commit()
-    from flask import current_app
-    app = current_app._get_current_object()
-    threading.Thread(target=_run_job, args=(app, job.id),
-                     name=f"log-export-{job.id[:8]}", daemon=True).start()
+    if commit:
+        db.session.commit()
+        start_export_job(job.id)
     return "job", job, count, cutoff, max_id
 
 
@@ -464,7 +486,6 @@ def _run_job(app, job_id: str) -> None:
                 written = _write_job_export(job, q, job_tz)
                 job.status = "done"
                 job.row_count = written - 1  # minus header chunk
-                db.session.commit()
                 from .models import record_audit
                 record_audit(
                     job.created_by, "logs.export.done",
@@ -476,7 +497,6 @@ def _run_job(app, job_id: str) -> None:
                 if job is not None:
                     job.status = "failed"
                     job.error = str(exc)[:256]
-                    db.session.commit()
                     try:
                         (_export_dir() / (job.file_name + PARTIAL_FILE_SUFFIX)
                          ).unlink(missing_ok=True)

@@ -176,7 +176,15 @@ def test_modules_page_admin_only(client):
 
 def test_toggle_route_validates_and_audits(client, app):
     login(client, "admin")
-    resp = client.post("/system/modules/tm/toggle", data={"enable": "1"},
+    refused = client.post("/system/modules/tm/toggle", data={"enable": "1"},
+                          follow_redirects=True)
+    assert b"at least 10 characters" in refused.data
+    with app.app_context():
+        modules.invalidate_cache()
+        assert modules.is_enabled(modules.MODULE_TM) is False
+    resp = client.post("/system/modules/tm/toggle",
+                       data={"enable": "1",
+                             "reason": "validation module activation"},
                        follow_redirects=True)
     assert resp.status_code == 200
     with app.app_context():
@@ -191,7 +199,9 @@ def test_toggle_route_validates_and_audits(client, app):
 
 def test_last_module_protection_through_route(client, app):
     login(client, "admin")
-    resp = client.post("/system/modules/to/toggle", data={"enable": "0"},
+    resp = client.post("/system/modules/to/toggle",
+                       data={"enable": "0",
+                             "reason": "validation module shutdown"},
                        follow_redirects=True)
     assert b"last active module" in resp.data
     with app.app_context():
@@ -211,9 +221,13 @@ def test_to_off_with_active_executions_requires_choice(client, app):
         db.session.add(ex)
         db.session.commit()
     login(client, "admin")
-    client.post("/system/modules/tm/toggle", data={"enable": "1"},
+    client.post("/system/modules/tm/toggle",
+                data={"enable": "1",
+                      "reason": "validation module activation"},
                 follow_redirects=True)
-    resp = client.post("/system/modules/to/toggle", data={"enable": "0"},
+    resp = client.post("/system/modules/to/toggle",
+                       data={"enable": "0",
+                             "reason": "validation module shutdown"},
                        follow_redirects=True)
     assert b"choose explicitly" in resp.data
     with app.app_context():
@@ -221,7 +235,8 @@ def test_to_off_with_active_executions_requires_choice(client, app):
         assert modules.is_enabled(modules.MODULE_TO) is True
     # Explicit finish choice performs the switch.
     resp = client.post("/system/modules/to/toggle",
-                       data={"enable": "0", "active_runs": "finish"},
+                       data={"enable": "0", "active_runs": "finish",
+                             "reason": "validation module shutdown"},
                        follow_redirects=True)
     assert b"switched off" in resp.data
     with app.app_context():

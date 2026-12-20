@@ -79,6 +79,41 @@ Collection responses contain `items` and a `pagination` object with `page`,
 object URLs and never see those objects in collections. Internal projects
 remain read-only for non-members regardless of their default TM role.
 
+## Audit trail and mandatory reasons
+
+Audit endpoints have the same administrator-only permission as the system
+audit screens. `GET /audit/events` returns the installation-wide trail in
+reverse sequence order and supports text search `q` plus equality filters for
+`event_code`, `project_id`, `outcome`, `source`, `request_id`, `object_type`,
+`object_id` and `actor`, date bounds `from`/`to`, and normal pagination.
+Responses expose the gap-free `sequence_no` when present, stable actor id and
+snapshot display identity, canonical `event_code`, object/project correlation,
+outcome/source, request/session/token identifiers, mandatory reason,
+content reference/hash, untruncated detail and the `legacy_pre_chain` marker.
+`GET /audit/events/{event_id}` returns one event with expanded old/new change
+values. Legacy rows remain unchanged and are explicitly marked
+`legacy_pre_chain:true`. Reading the audit trail through these endpoints is
+itself audited; audit rows are read-only through every interface.
+
+`GET /audit/catalogue` returns the fixed documented event catalogue. `GET
+/audit/reason-policies` returns the non-removable mandatory-reason baseline
+and administrator additions. `POST /audit/reason-policies` accepts
+`{"action":"add"|"remove", "event_code":"...", "reason":"..."}`; the reason
+is at least 10 characters, removal applies only to administrator-added rows,
+and the configuration change is audited atomically.
+
+`POST /users/{user_id}/pseudonymise` is the administrator-only REST parity
+for the browser lawful-erasure action. It accepts `{"reason":"..."}` with
+at least 10 characters, pseudonymises every audit identity snapshot for the
+user, deactivates the account and audits `user.pseudonymised` atomically.
+Audit events and their future hash-chain content are never rewritten.
+
+Delete, correction, workflow-status, role/membership, module-switch,
+configuration, retention, baseline-deletion and administrator-override
+operations require a free-text `reason` of at least 10 characters in their
+JSON body (or the documented query parameter for baseline deletion). Missing
+or short reasons fail validation before the business change is attempted.
+
 ## Object surface
 
 The API exposes versioned JSON representations of the core TM objects:
@@ -114,7 +149,10 @@ The API exposes versioned JSON representations of the core TM objects:
 - schema-validated XML exchange exports, two-phase XML imports and
   project-scoped foreign-XML mapping profiles;
 - administrator extension discovery, health state, enablement, configuration
-  references and fault-threshold management.
+  references and fault-threshold management;
+- administrator audit-trail reads, the fixed audit-event catalogue,
+  administrator-added mandatory-reason policies and lawful-erasure audit
+  identity pseudonymisation.
 
 Requirement-specification JSON includes the portable-Markdown `scope` and
 optional specification-level `acceptance_criteria` fields. Create and update

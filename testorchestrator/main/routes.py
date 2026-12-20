@@ -433,7 +433,7 @@ def audit_export():
         from .. import usertz as _utz
         mode, job, count, cutoff, max_id = logexport.request_export(
             "audit", filters, current_user.username,
-            tz_name=_utz.request_tz_name())
+            tz_name=_utz.request_tz_name(), commit=False)
     except logexport.TooManyRowsError as exc:
         record_audit(current_user.username, "logs.export.denied",
                      f"audit export refused: {exc}")
@@ -449,6 +449,7 @@ def audit_export():
         f"{cutoff.isoformat()}, filters {json.dumps(filters)}"
         + (f", job {job.id}" if job else ""))
     if mode == "job":
+        logexport.start_export_job(job.id)
         return redirect(url_for("system.log_export_status",
                                 job_id=job.id))
     fname = logexport.export_filename("audit", "inline", cutoff)

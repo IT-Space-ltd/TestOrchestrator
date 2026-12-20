@@ -119,7 +119,8 @@ def queue_storage_migration(user, to_destination: str, *,
                             include_attachments: bool = True,
                             include_documents: bool = False,
                             include_baselines: bool = False,
-                            remove_after_verification: bool = False) -> TMStorageMigration:
+                            remove_after_verification: bool = False,
+                            commit: bool = True) -> TMStorageMigration:
     """Validate and persist a migration job. Creation itself never moves a
     byte; the existing worker performs the resumable transfer."""
     error = validate_destination_choice(to_destination)
@@ -137,11 +138,12 @@ def queue_storage_migration(user, to_destination: str, *,
         started_by=user.username,
         started_by_id=getattr(user, "id", None))
     db.session.add(migration)
-    db.session.commit()
-    emit_operational(
-        TM_STORAGE_ENDPOINT,
-        f"storage migration {migration.id} queued to {destination_label(to_destination)}",
-        severity="info", category="storage")
+    if commit:
+        db.session.commit()
+        emit_operational(
+            TM_STORAGE_ENDPOINT,
+            f"storage migration {migration.id} queued to {destination_label(to_destination)}",
+            severity="info", category="storage")
     return migration
 
 

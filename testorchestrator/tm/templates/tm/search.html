@@ -158,7 +158,8 @@
       <form method="post" action="{{ url_for('tm.search_filters') }}" class="saved-filter-delete">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="delete_filter">
-        <input type="hidden" name="filter_id" value="{{ filter_row.id }}">
+        <input type="hidden" name="filter_id" value="{ filter_row.id }">
+        <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
         <button type="submit" class="button ghost sm">Delete</button>
       </form>
       {% endif %}

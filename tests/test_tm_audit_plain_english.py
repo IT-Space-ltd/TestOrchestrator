@@ -74,7 +74,8 @@ def test_project_member_add_detail_names_member_project_and_role(client, app):
     response = client.post(
         f"/tm/projects/{project_id}/members",
         data={"action": "add", "username": "tester2",
-              "project_role": "tester"}, follow_redirects=True)
+              "project_role": "tester",
+              "reason": "test coverage membership"}, follow_redirects=True)
     assert response.status_code == 200
 
     with app.app_context():

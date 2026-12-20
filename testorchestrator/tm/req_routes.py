@@ -28,6 +28,8 @@ from .template_svc import default_content
 from .version_compare import (compare_requirement_versions,
                               requested_version_numbers, requested_view_mode)
 from .versioning import (allocate_next_requirement_version,
+                         requirement_version_content_hash,
+                         requirement_version_content_reference,
                          delete_requirement_version,
                          requirement_content_copy_required,
                          requirement_version_delete_blocker,
@@ -127,8 +129,7 @@ def _spec_from_form(project, key="specification_id"):
     spec_id = (request.form.get(key) or "").strip()
     if spec_id:
         return _get_spec_or_404(project, spec_id)
-    spec, created = ensure_default_requirement_specification(project)
-    _commit_if_created(created)
+    spec, _created = ensure_default_requirement_specification(project)
     return spec
 
 
@@ -329,7 +330,6 @@ def req_spec_new(project_id):
                 flash("Unknown specification type or status.", "error")
             else:
                 db.session.add(spec)
-                db.session.commit()
                 record_audit(current_user.username,
                              "tm.requirement_specification.created",
                              f"{project.code}: {spec.title}")
@@ -360,7 +360,6 @@ def req_spec_edit(project_id, spec_id):
             except ValueError:
                 flash("Unknown specification type or status.", "error")
             else:
-                db.session.commit()
                 record_audit(current_user.username,
                              "tm.requirement_specification.updated",
                              f"{project.code}: {spec.title}")
@@ -506,7 +505,6 @@ def group_new(project_id):
         db.session.add(TMRequirementGroup(
             project_id=project.id, specification_id=spec.id,
             parent_id=parent, name=name[:255]))
-        db.session.commit()
         record_audit(current_user.username, "tm.requirement_group.created",
                      f"{project.code}: {name}")
         flash(f"Group {name} created.", "info")
@@ -567,17 +565,21 @@ def _create_requirement_from_form(project):
         created_by=current_user.username)
     db.session.add(req)
     db.session.flush()
-    db.session.add(TMRequirementVersion(
+    version = TMRequirementVersion(
         requirement_id=req.id, version=1, title=title[:255],
         description=(request.form.get("description") or ""),
-        author=current_user.username, change_note="created"))
-    db.session.commit()
+        author=current_user.username, change_note="created")
+    db.session.add(version)
+    db.session.flush()
+    record_audit(
+        current_user.username, "tm.requirement.created", req.identifier,
+        object_type="requirement", object_id=req.id, project_id=project.id,
+        content_reference=requirement_version_content_reference(version),
+        content_hash=requirement_version_content_hash(version))
     from .extension_svc import notify_after_save
     notify_after_save("requirement", project.id, req.id,
                       actor_username=current_user.username,
                       summary=f"created {req.identifier}")
-    record_audit(current_user.username, "tm.requirement.created",
-                 req.identifier)
     flash(f"Requirement {req.identifier} created.", "info")
     return redirect(url_for(TM_REQ_DETAIL_ENDPOINT, project_id=project.id,
                             req_id=req.id))
@@ -728,13 +730,12 @@ def _save_unlocked_requirement_edit(req, version, values, content_changed):
     if content_changed:
         version.title = values["title"][:255]
         version.description = values["description"]
-    db.session.commit()
+    record_audit(current_user.username, "tm.requirement.updated",
+                 f"{req.identifier} v{version.version}")
     from .extension_svc import notify_after_save
     notify_after_save("requirement", req.project_id, req.id,
                       actor_username=current_user.username,
                       summary=f"saved {req.identifier} v{version.version}")
-    record_audit(current_user.username, "tm.requirement.updated",
-                 f"{req.identifier} v{version.version}")
     flash("Requirement updated.", "info")
 
 
@@ -777,18 +778,24 @@ def _version_requirement_from_form(project, req, values):
                                 req_id=req.id))
     source_number = req.current_version
     number = allocate_next_requirement_version(req)
-    db.session.add(TMRequirementVersion(
+    version = TMRequirementVersion(
         requirement_id=req.id, version=number,
         title=values["title"][:255],
         description=values["description"],
-        author=current_user.username, change_note=note[:512]))
-    db.session.commit()
+        author=current_user.username, change_note=note[:512])
+    db.session.add(version)
+    db.session.flush()
+    record_audit(
+        current_user.username, "tm.requirement.version_created",
+        f"{req.identifier} v{source_number} -> v{number}",
+        object_type="requirement", object_id=req.id,
+        project_id=req.project_id,
+        content_reference=requirement_version_content_reference(version),
+        content_hash=requirement_version_content_hash(version))
     from .extension_svc import notify_after_save
     notify_after_save("requirement", req.project_id, req.id,
                       actor_username=current_user.username,
                       summary=f"saved {req.identifier} v{number}")
-    record_audit(current_user.username, "tm.requirement.version_created",
-                 f"{req.identifier} v{source_number} -> v{number}")
     flash(f"New version v{number} created.", "info")
     return None
 
@@ -810,10 +817,25 @@ def req_version_delete(project_id, req_id, version_number):
         flash(f"Version {version_number} cannot be deleted: {blocker}.", "error")
         return redirect(url_for(TM_REQ_DETAIL_ENDPOINT,
                                 project_id=project.id, req_id=req.id))
+    from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
+                                    write_audit_record)
+    try:
+        reason = require_valid_reason(
+            "tm.object_deleted", request.form.get("reason"))
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(TM_REQ_DETAIL_ENDPOINT,
+                                project_id=project.id, req_id=req.id))
+    identifier = req.identifier
     delete_requirement_version(version)
+    write_audit_record(
+        current_user.username, "tm.requirement.version_deleted",
+        f"{identifier} v{version_number}", actor_user=current_user,
+        object_type="requirement_version", object_id=f"{req_id}:{version_number}",
+        project_id=project.id, reason=reason,
+        changes={"requirement_version": {"old": version_number, "new": ""}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_user.username, "tm.requirement.version_deleted",
-                 f"{req.identifier} v{version_number}")
     flash(f"Requirement version {version_number} deleted; its number is never reused.",
           "info")
     return redirect(url_for(TM_REQ_DETAIL_ENDPOINT,
@@ -886,7 +908,6 @@ def req_relation_new(project_id, req_id):
         related_requirement_id=other.id, relation_type=rel_type,
         created_by=current_user.username)
     db.session.add(rel)
-    db.session.commit()
     record_audit(current_user.username, "tm.requirement.relation_created",
                  f"{req.identifier} {rel_type.value} {other.identifier}")
     flash("Requirement relation added.", "info")
@@ -911,7 +932,6 @@ def req_relation_delete(project_id, relation_id):
              f"{rel.relation_type.value} "
              f"{target.identifier if target else '?'}")
     db.session.delete(rel)
-    db.session.commit()
     record_audit(current_user.username, "tm.requirement.relation_deleted",
                  label)
     flash("Requirement relation removed.", "info")
@@ -949,7 +969,6 @@ def req_links(project_id, req_id):
         db.session.add(TMReqCaseLink(
             requirement_id=req.id, case_id=cid,
             requirement_version=req.current_version))
-    db.session.commit()
     record_audit(current_user.username, "tm.requirement.linked",
                  f"{req.identifier}: {len(want)} cases")
     flash("Linked cases updated.", "info")
@@ -988,7 +1007,6 @@ def case_reqs(project_id, case_id):
         db.session.add(TMReqCaseLink(
             requirement_id=rid, case_id=case.id,
             requirement_version=requirements[rid].current_version))
-    db.session.commit()
     record_audit(current_user.username, "tm.case.requirements_linked",
                  f"{case.identifier}: {len(want)} requirements")
     flash("Requirements updated.", "info")
@@ -1035,7 +1053,6 @@ def req_generate(project_id):
             requirement_id=req.id, case_id=case.id,
             requirement_version=req.current_version))
         created += 1
-    db.session.commit()
     record_audit(current_user.username, "tm.requirement.generated",
                  f"{project.code}: {created} placeholder cases")
     flash(f"{created} placeholder case{'s' if created != 1 else ''} "

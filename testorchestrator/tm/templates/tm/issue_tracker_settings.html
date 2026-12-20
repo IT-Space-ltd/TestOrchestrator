@@ -98,6 +98,8 @@
     </div>
   </section>
 
+  <div class="field"><label for="{{ prefix }}-reason">Configuration-change reason</label>
+    <input id="{{ prefix }}-reason" type="text" name="reason" required minlength="10" maxlength="500" size="42" placeholder="At least 10 characters"></div>
   <div class="form-actions"><button type="submit" class="button primary">{{ submit_label }}</button></div>
 </form>
 {% endmacro %}
@@ -138,6 +140,7 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="toggle">
             <input type="hidden" name="connection_id" value="{{ connection.id }}">
+            <input type="text" name="reason" required minlength="10" maxlength="500" size="18" placeholder="Reason (10+ chars)" aria-label="Mandatory connection state reason">
             <button type="submit" class="button secondary sm">{{ 'Deactivate' if connection.active else 'Activate' }}</button>
           </form>
         </td>
@@ -165,6 +168,8 @@
         <small class="muted" id="sync-cache-help">The existing worker scheduler refreshes due links with exponential backoff, honours tracker rate-limit replies and reuses successful lookups for this period.</small>
       </div>
     </div>
+    <div class="field"><label for="sync-settings-reason">Configuration-change reason</label>
+      <input id="sync-settings-reason" type="text" name="reason" required minlength="10" maxlength="500" size="42" placeholder="At least 10 characters"></div>
     <div class="form-actions"><button type="submit" class="button secondary">Save synchronisation settings</button></div>
   </form>
 </section>

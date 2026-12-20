@@ -43,6 +43,14 @@ def _bearer_token_row():
         token_hash=hashlib.sha256(token.encode()).hexdigest()).first()
 
 
+def _token_owner(row):
+    from ..models import User
+    created_by = (row.created_by or "").strip()
+    if not created_by:
+        return None
+    return User.query.filter_by(username=created_by).first()
+
+
 def _expired_token_error(row):
     exp = row.expires_at
     if exp is not None and exp.tzinfo is None:
@@ -84,6 +92,10 @@ def api_token_required(write: bool = False):
         @functools.wraps(view)
         def wrapped(*args, **kwargs):
             row = _bearer_token_row()
+            owner = _token_owner(row) if row is not None else None
+            if row is not None:
+                g.api_token = row
+                g.api_token_owner = owner
             if row is None or row.revoked_at is not None:
                 record_audit("api", API_AUTH_DENIED,
                              request.path[:128])
@@ -91,9 +103,6 @@ def api_token_required(write: bool = False):
             error = _expired_token_error(row)
             if error is not None:
                 return error
-            from ..models import User
-            owner = User.query.filter_by(
-                username=row.created_by).first()
             error = _owner_scope_error(owner, write)
             if error is not None:
                 return error
@@ -102,8 +111,6 @@ def api_token_required(write: bool = False):
                               "token scope 'read' cannot mutate")
             row.last_used_at = utcnow()
             db.session.commit()
-            g.api_token = row
-            g.api_token_owner = owner
             return view(*args, **kwargs)
         return wrapped
     return decorator
@@ -271,7 +278,7 @@ def _create_item_execution(body, run_config):
                     or (binding.last_synced_sha if binding
                         else "")),
         run_config=run_config, source_item=item,
-        trigger_origin="api")
+        trigger_origin="api", commit=False)
     return ex, None
 
 
@@ -289,7 +296,7 @@ def _create_suite_execution(body, run_config):
         source_sha=(body.get("source_sha")
                     or (binding.last_synced_sha if binding
                         else "")),
-        run_config=run_config, trigger_origin="api")
+        run_config=run_config, trigger_origin="api", commit=False)
     return ex, None
 
 
@@ -319,7 +326,6 @@ def create():
         return _error(400, "dispatch", str(exc))
     if client_ref:
         ex.client_ref = client_ref
-        db.session.commit()
     record_audit(f"api:{g.api_token.name}", "api.execution.queued",
                  ex.id)
     return jsonify(execution=_exec_json(ex, detail=True)), 201
@@ -442,14 +448,14 @@ def get_manifest(execution_id):
 @api_token_required(write=True)
 def cancel(execution_id):
     ex = _scope_execution(db.session.get(Execution, execution_id))
+    actor = f"api:{g.api_token.name}"
     ok = dispatch.request_cancel(
-        ex.id, f"api:{g.api_token.name}",
+        ex.id, actor,
         reason=str((request.get_json(silent=True) or {})
-                   .get("reason") or ""))
+                   .get("reason") or ""),
+        extra_audit=("api.execution.cancelled", ex.id))
     if not ok:
         return _error(409, "state", "execution is not cancellable")
-    record_audit(f"api:{g.api_token.name}", "api.execution.cancelled",
-                 ex.id)
     return jsonify(execution=_exec_json(
         db.session.get(Execution, ex.id), detail=True))
 
@@ -461,11 +467,11 @@ def retry(execution_id):
     never a mutation of the original (same contract as the UI)."""
     ex = _scope_execution(db.session.get(Execution, execution_id))
     try:
-        new_ex = dispatch.retry_execution(f"api:{g.api_token.name}", ex)
+        actor = f"api:{g.api_token.name}"
+        new_ex = dispatch.retry_execution(
+            actor, ex, extra_audit_event="api.execution.retried")
     except dispatch.DispatchError as exc:
         return _error(400, "dispatch", str(exc))
-    record_audit(f"api:{g.api_token.name}", "api.execution.retried",
-                 f"{ex.id} -> {new_ex.id}")
     return jsonify(execution=_exec_json(new_ex, detail=True),
                    previous_attempt=ex.id), 201
 

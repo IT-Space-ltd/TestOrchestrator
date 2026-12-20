@@ -922,22 +922,33 @@ def _correctable_execution(latest, correct):
 def _correct_latest_execution(project, plan, entry, build, platform_id,
                               case_id, latest, status, notes, duration,
                               dependency_comment=""):
-    # EXE-08: in-place correction, audited with old and new value
+    # EXE-08/GX-AUD-03: in-place correction, atomically audited with old/new
+    # values and a mandatory independent reason.
+    from ..audit_foundation import write_audit_record
+    reason = (request.form.get("reason") or "").strip()
     old = latest.status.value
+    old_notes = latest.notes
+    old_duration = latest.duration_seconds
     latest.status = TMResultStatus(status)
     latest.notes = notes
     latest.duration_seconds = duration
     latest.corrections += 1
-    db.session.commit()
-    from .extension_svc import notify_after_result
-    notify_after_result(latest, actor_username=current_user.username)
-    record_audit(current_user.username, "tm.execution.corrected",
-                 f"{plan.identifier}/{entry.case_id[:8]}: "
-                 f"{old} -> {status}")
+    write_audit_record(
+        current_user.username, "tm.execution.corrected",
+        f"{plan.identifier}/{entry.case_id[:8]}: {old} -> {status}",
+        object_type="execution_result", object_id=latest.id,
+        project_id=project.id, reason=reason,
+        changes={"status": {"old": old, "new": status},
+                 "notes": {"old": old_notes, "new": notes},
+                 "duration_seconds": {"old": old_duration, "new": duration}},
+        enforce_reason=True)
     if dependency_comment:
         case = db.session.get(TMTestCase, case_id)
         if case is not None:
             _dependency_override_audit(plan, case, dependency_comment)
+    db.session.commit()
+    from .extension_svc import notify_after_result
+    notify_after_result(latest, actor_username=current_user.username)
     flash(f"Result corrected ({old} → {status}).", "info")
     return _execute_redirect(project, plan, build, platform_id,
                              case=case_id, recorded=case_id)
@@ -1178,7 +1189,6 @@ def _new_manual_execution(project, plan, build, entry, case_id, platform_id,
         flash(error, "error")
         return None
     _write_execution_steps(execution)
-    db.session.commit()
     return execution
 
 
@@ -1201,29 +1211,39 @@ def _dependency_override_request(project, plan, form):
     if form.get("dependency_override") != "1":
         return False, ""
     comment = (form.get("dependency_override_comment") or "").strip()
-    if not comment:
+    if len(comment) < 10:
         return False, ""
     return can_in_plan(
         current_user, project, plan, "dependencies.override"), comment
 
 
 def _dependency_override_audit(plan, case, comment):
-    record_audit(current_user.username, "tm.execution.dependency_override",
-                 f"{plan.identifier}: {case.identifier}; {comment}")
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_user.username, "tm.execution.dependency_override",
+        f"{plan.identifier}: {case.identifier}; {comment}",
+        actor_user=current_user, object_type="test_case", object_id=case.id,
+        project_id=plan.project_id, reason=comment, enforce_reason=True)
 
 
 def _finish_result_recording(project, plan, build, platform_id, case_id,
                              execution, status, dependency_comment):
     if execution is None:
         return _execute_redirect(project, plan, build, platform_id)
-    from .extension_svc import notify_after_result
-    notify_after_result(execution, actor_username=current_user.username)
-    record_audit(current_user.username, "tm.execution.recorded",
-                 f"{plan.identifier}: {status}")
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_user.username, "tm.execution.recorded",
+        f"{plan.identifier}: {status}", actor_user=current_user,
+        object_type="execution_result", object_id=execution.id,
+        project_id=project.id,
+        changes={"status": {"old": "", "new": status}})
     if dependency_comment:
         case = db.session.get(TMTestCase, case_id)
         if case is not None:
             _dependency_override_audit(plan, case, dependency_comment)
+    db.session.commit()
+    from .extension_svc import notify_after_result
+    notify_after_result(execution, actor_username=current_user.username)
     flash(f"Result recorded: {status}.", "info")
     selected_case_id = case_id
     if request.form.get("next_not_run") == "1":
@@ -1275,6 +1295,13 @@ def record_result(project_id, plan_id, case_id):
                                  case=case_id)
     dependency_comment = override_comment if blockers and override_approved else ""
     if _correctable_execution(latest, correct):
+        from ..audit_foundation import AuditReasonRequired, require_valid_reason
+        try:
+            require_valid_reason("result.corrected", request.form.get("reason"))
+        except AuditReasonRequired as exc:
+            flash(str(exc), "error")
+            return _execute_redirect(project, plan, build, platform_id,
+                                     case=case_id)
         _store_run_panel_evidence(project, latest)
         return _correct_latest_execution(
             project, plan, entry, build, platform_id, case_id, latest,
@@ -1283,11 +1310,12 @@ def record_result(project_id, plan_id, case_id):
     execution = _new_manual_execution(
         project, plan, build, entry, case_id, platform_id,
         inventory_item, status, duration, notes)
-    if execution is not None:
-        _store_run_panel_evidence(project, execution)
-    return _finish_result_recording(
+    response = _finish_result_recording(
         project, plan, build, platform_id, case_id, execution, status,
         dependency_comment)
+    if execution is not None:
+        _store_run_panel_evidence(project, execution)
+    return response
 
 
 @tm_bp.route(
@@ -1313,19 +1341,36 @@ def delete_result(project_id, plan_id, execution_id):
                                 platform=row.platform_id or ""))
     if not can_in_plan(current_user, project, plan, "results.delete"):
         abort(403)
+    from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
+                                     write_audit_record)
+    try:
+        reason = require_valid_reason("result.deleted", request.form.get("reason"))
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,
+                                plan_id=plan.id, build=row.build_id,
+                                platform=row.platform_id or ""))
     before = (f"{row.status.value} case {row.case_id[:8]}, "
               f"build {row.build_id[:8]}, sequence {row.sequence}")
     build_id = row.build_id
     platform_id = row.platform_id or ""
+    before_state = {"status": row.status.value, "case_id": row.case_id,
+                    "build_id": row.build_id, "sequence": row.sequence,
+                    "executor": row.executor, "notes": row.notes}
     from .issue_models import TMIssueLink
     TMIssueLink.query.filter_by(execution_id=row.id).delete(
         synchronize_session=False)
     for step in row.step_results[:]:
         db.session.delete(step)
     db.session.delete(row)
+    write_audit_record(
+        current_user.username, "tm.execution.deleted",
+        f"{plan.identifier}: {before} -> deleted",
+        object_type="execution_result", object_id=execution_id,
+        project_id=project.id, reason=reason,
+        changes={"result": {"old": before_state, "new": ""}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_user.username, "tm.execution.deleted",
-                 f"{plan.identifier}: {before} -> deleted")
     flash("Result deleted. All result figures now exclude it.", "info")
     return redirect(url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,
                             plan_id=plan.id, build=build_id,
@@ -1388,13 +1433,23 @@ def _record_bulk_executions(project, plan, build, case_ids, platform_id,
     return count, blocked_count, blocked_details, override_cases, executions
 
 
-def _audit_bulk_result(plan, status, count, override_cases, override_comment):
-    record_audit(current_user.username, "tm.execution.bulk",
-                 f"{plan.identifier}: {count}x {status}")
+def _write_bulk_result_audit(plan, status, count, override_cases,
+                             override_comment):
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_user.username, "tm.execution.bulk",
+        f"{plan.identifier}: {count}x {status}", actor_user=current_user,
+        object_type="test_plan", object_id=plan.id, project_id=plan.project_id,
+        outcome="success" if count else "denied",
+        changes={"status": {"old": "", "new": status},
+                 "recorded_count": {"old": 0, "new": count}})
     for identifier in override_cases:
-        record_audit(current_user.username,
-                     "tm.execution.dependency_override",
-                     f"{plan.identifier}: {identifier}; {override_comment}")
+        write_audit_record(
+            current_user.username, "tm.execution.dependency_override",
+            f"{plan.identifier}: {identifier}; {override_comment}",
+            actor_user=current_user, object_type="test_plan", object_id=plan.id,
+            project_id=plan.project_id, reason=override_comment,
+            enforce_reason=True)
 
 
 def _flash_bulk_result(count, blocked_count, blocked_details):
@@ -1442,11 +1497,12 @@ def bulk_record(project_id, plan_id):
         _record_bulk_executions(
             project, plan, build, request.form.getlist("case_ids"),
             platform_id, inventory_item, status, notes, override_approved))
+    _write_bulk_result_audit(plan, status, count, override_cases,
+                             override_comment)
     db.session.commit()
     from .extension_svc import notify_after_result
     for execution in executions:
         notify_after_result(execution, actor_username=current_user.username)
-    _audit_bulk_result(plan, status, count, override_cases, override_comment)
     _flash_bulk_result(count, blocked_count, blocked_details)
     return redirect(url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,
                             plan_id=plan.id, build=build.id,

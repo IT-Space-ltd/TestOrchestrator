@@ -650,7 +650,7 @@ def _add_import_candidate(session, project_id, seq, pi, base):
 
 def create_preview(project: Project, binding: GitBinding,
                    revision: str, result_dir: str,
-                   user: str) -> ImportSession:
+                   user: str, *, commit: bool = True) -> ImportSession:
     """Resolve revision -> isolated checkout -> detect + parse +
     classify. Creates bookkeeping rows only — no executions."""
     cleanup_stale_staging()
@@ -682,7 +682,8 @@ def create_preview(project: Project, binding: GitBinding,
     groups, ordered = _group_collection_runs(parsed)
     for i, key in enumerate(ordered):
         _add_import_candidate(session, project.id, i, groups[key], base)
-    db.session.commit()
+    if commit:
+        db.session.commit()
     return session
 
 
@@ -794,7 +795,7 @@ def _create_execution(project, session, cand, pi, user) -> Execution:
     db.session.flush()
     try:
         from . import reporting
-        reporting.refresh_report_status(ex)
+        reporting.refresh_report_status(ex, commit=False)
     except Exception:
         pass
     return ex

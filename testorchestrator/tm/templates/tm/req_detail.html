@@ -86,6 +86,7 @@
     <td>{{ row.relation.relation_type.label }}</td>
     {% if editable %}<td><form method="post" action="{{ url_for('tm.req_relation_delete', project_id=project.id, relation_id=row.relation.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
       <button type="submit" class="button secondary sm">Remove</button></form></td>{% endif %}
   </tr>{% endfor %}
   </tbody></table>
@@ -128,6 +129,8 @@
       <form method="post" action="{{ url_for('tm.req_version_delete', project_id=project.id, req_id=req.id, version_number=v.version) }}" class="inline"
             data-confirm="Delete requirement version {{ v.version }}? Its number is never reused.">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="text" name="reason" required minlength="10" maxlength="512"
+               placeholder="Reason for deletion" aria-label="Reason for version deletion">
         <button type="submit" class="button danger sm">Delete version</button>
       </form>
     {% elif state.delete_blocker %}<span class="muted">{{ state.delete_blocker }}</span>{% endif %}</td></tr>{% endfor %}

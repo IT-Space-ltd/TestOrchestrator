@@ -23,9 +23,13 @@ from flask import Blueprint, current_app, g, jsonify, request
 from sqlalchemy.orm import selectinload
 from werkzeug.exceptions import HTTPException
 
+from ..audit_foundation import (AuditReasonRequired, AuditWriteError,
+                                changed_object_fields, created_object_fields,
+                                snapshot_object_fields, write_audit_record)
+from .. import audit_catalogue as audit_events
 from ..extensions import db
 from ..logs import redact
-from ..models import User, record_audit
+from ..models import AuditEvent, AuditReasonPolicy, User, record_audit
 from ..modules import effective_tm_access
 from ..settings import get as get_setting
 from .api_models import TMAPIToken, TOKEN_PREFIX
@@ -92,7 +96,7 @@ from .ers_svc import (RequirementSourceError,
 from .issue_adapter_base import TrackerConfigError, TrackerSyncError
 from .repo_svc import (RepositoryError, apply_connection_values,
                        bound_connections, check_script_link,
-                       create_script_link_with_version,
+                       create_script_link_with_version, emit_script_link_check,
                        delete_script_link_with_version,
                        replace_script_links, replace_script_links_with_version,
                        script_link_json, test_connection,
@@ -104,6 +108,10 @@ from .template_svc import (TEMPLATE_NOT_FOUND_MESSAGE, TemplateError,
                            template_json, update_template, validate_scope,
                            validate_target_field)
 from .versioning import (allocate_next_requirement_version,
+                         case_version_content_hash,
+                         case_version_content_reference,
+                         requirement_version_content_hash,
+                         requirement_version_content_reference,
                          case_content_signature, case_version_delete_blocker,
                          case_version_locked, copy_case_version,
                          delete_case_version,
@@ -143,6 +151,7 @@ EXECUTION_SCHEMA_REF = "#/components/schemas/Execution"
 TEMPLATES_PATH = "/templates"
 SCRIPT_LINKS_OPENAPI_PATH = "/cases/{case_id}/versions/{version_number}/script-links"
 ADMIN_PERMISSION_REQUIRED_MESSAGE = "administrator permission required"
+API_DEPENDENCY_OVERRIDE_EVENT = "tm.api.execution.dependency_override"
 
 tm_api_bp = Blueprint("tm_api", __name__, url_prefix=API_V1_PREFIX)
 
@@ -164,6 +173,20 @@ def error_response(status: int, kind: str, message: str, details=None):
 @tm_api_bp.errorhandler(APIError)
 def _api_error(exc: APIError):
     return error_response(exc.status, exc.kind, exc.message, exc.details)
+
+
+@tm_api_bp.errorhandler(AuditReasonRequired)
+def _audit_reason_error(exc: AuditReasonRequired):
+    db.session.rollback()
+    return error_response(400, "audit_reason_required", str(exc))
+
+
+@tm_api_bp.errorhandler(AuditWriteError)
+def _audit_write_error(exc: AuditWriteError):
+    db.session.rollback()
+    return error_response(
+        500, "audit_write_failed",
+        str(exc) or "Action refused because the audit record could not be written.")
 
 
 @tm_api_bp.errorhandler(HTTPException)
@@ -283,6 +306,19 @@ def json_body() -> dict:
     if not isinstance(data, dict):
         raise APIError(400, "validation", "request body must be a JSON object")
     return data
+
+
+def mandatory_api_reason(event_code=audit_events.AUDIT_EVENT_TM_OBJECT_DELETED):
+    """Read the mandatory GX-AUD-03 reason from a JSON body or query string."""
+    from ..audit_foundation import require_valid_reason
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
+    try:
+        return require_valid_reason(
+            event_code, data.get("reason") or request.args.get("reason"))
+    except AuditReasonRequired as exc:
+        raise APIError(400, "validation", str(exc)) from exc
 
 
 def pagination_args():
@@ -710,6 +746,221 @@ def execution_json(row, detail=False):
     return data
 
 
+# ---------- installation audit trail (Delta-3 foundation) ----------
+
+
+def _require_audit_admin():
+    if not getattr(current_api_user(), "is_admin", False):
+        raise APIError(403, "permission", ADMIN_PERMISSION_REQUIRED_MESSAGE)
+
+
+def _audit_event_json(row, detail=False):
+    identity = row.identity
+    payload = {
+        "id": row.id,
+        "sequence_no": row.sequence_no,
+        "occurred_at": iso(row.occurred_at),
+        "actor_user_id": row.actor_user_id,
+        "actor_key": row.actor_key,
+        "actor_display": {
+            "username": identity.username if identity is not None else row.username,
+            "display_name": (identity.display_name if identity is not None
+                             else row.username),
+            "pseudonymised": bool(identity.pseudonymised) if identity is not None else False,
+        },
+        "event": row.event,
+        "event_code": row.event_code,
+        "object_type": row.object_type,
+        "object_id": row.object_id,
+        "project_id": row.project_id,
+        "outcome": row.outcome,
+        "source": row.source,
+        "request_id": row.request_id,
+        "session_id": row.session_id,
+        "token_id": row.token_id,
+        "reason": row.reason,
+        "content_reference": row.content_reference,
+        "content_hash": row.content_hash,
+        "legacy_pre_chain": bool(row.is_legacy),
+        "detail": row.detail_full or row.detail,
+    }
+    if detail:
+        from ..audit_foundation import expanded_changes
+        payload["changes"] = expanded_changes(row)
+    return payload
+
+
+def _audit_date_bound(value, end=False):
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        raise APIError(400, "validation", "from/to must be ISO dates or datetimes")
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    if end and len(value) == 10:
+        parsed = parsed.replace(hour=23, minute=59, second=59,
+                                microsecond=999999)
+    return parsed
+
+
+def _filtered_audit_query():
+    query = AuditEvent.query
+    text = (request.args.get("q") or "").strip()
+    if text:
+        like = f"%{text}%"
+        query = query.filter(db.or_(AuditEvent.detail.like(like),
+                                    AuditEvent.detail_full.like(like),
+                                    AuditEvent.event.like(like),
+                                    AuditEvent.event_code.like(like),
+                                    AuditEvent.actor_key.like(like)))
+    exact_filters = {
+        "event_code": AuditEvent.event_code,
+        "project_id": AuditEvent.project_id,
+        "outcome": AuditEvent.outcome,
+        "source": AuditEvent.source,
+        "request_id": AuditEvent.request_id,
+        "object_type": AuditEvent.object_type,
+        "object_id": AuditEvent.object_id,
+    }
+    for argument, column in exact_filters.items():
+        value = (request.args.get(argument) or "").strip()
+        if value:
+            query = query.filter(column == value)
+    actor = (request.args.get("actor") or "").strip()
+    if actor:
+        query = query.filter(db.or_(AuditEvent.actor_key == actor,
+                                    AuditEvent.username == actor))
+    start = _audit_date_bound((request.args.get("from") or "").strip())
+    end = _audit_date_bound((request.args.get("to") or "").strip(), end=True)
+    if start is not None:
+        query = query.filter(AuditEvent.occurred_at >= start)
+    if end is not None:
+        query = query.filter(AuditEvent.occurred_at <= end)
+    return query.order_by(AuditEvent.sequence_no.desc().nullslast(),
+                          AuditEvent.id.desc())
+
+
+def _audit_read(filters_description=""):
+    detail = "audit trail read through REST"
+    if filters_description:
+        detail += f"; filters: {filters_description}"[:180]
+    record_audit(current_api_user().username, "audit.trail_read", detail,
+                 actor_user=current_api_user(), object_type="audit_trail")
+
+
+@tm_api_bp.get("/audit/events")
+@tm_api_required
+def api_audit_events_list():
+    """Read the installation audit trail with administrator-only parity."""
+    _require_audit_admin()
+    query = _filtered_audit_query()
+    response = paginated(query, _audit_event_json)
+    filter_bits = ",".join(sorted(
+        key for key in ("q", "event_code", "project_id", "outcome", "source",
+                        "request_id", "object_type", "object_id", "actor",
+                        "from", "to") if request.args.get(key)))
+    _audit_read(filter_bits)
+    return response
+
+
+@tm_api_bp.get("/audit/events/<int:event_id>")
+@tm_api_required
+def api_audit_event_get(event_id):
+    _require_audit_admin()
+    row = db.session.get(AuditEvent, event_id)
+    if row is None:
+        raise APIError(404, "not_found", "audit event not found")
+    payload = _audit_event_json(row, detail=True)
+    _audit_read(f"id:{event_id}")
+    return jsonify(payload)
+
+
+@tm_api_bp.get("/audit/catalogue")
+@tm_api_required
+def api_audit_catalogue():
+    """Return the fixed documented audit-event catalogue."""
+    _require_audit_admin()
+    from ..audit_catalogue import catalogue_rows
+    rows = catalogue_rows()
+    _audit_read("catalogue")
+    return jsonify(items=rows, total=len(rows))
+
+
+@tm_api_bp.get("/audit/reason-policies")
+@tm_api_required
+def api_audit_reason_policies():
+    _require_audit_admin()
+    from ..audit_catalogue import BASE_MANDATORY_REASON_CODES
+    rows = AuditReasonPolicy.query.order_by(AuditReasonPolicy.event_code).all()
+    _audit_read("reason-policies")
+    return jsonify(
+        mandatory_baseline=sorted(BASE_MANDATORY_REASON_CODES),
+        administrator_added=[row.event_code for row in rows])
+
+
+@tm_api_bp.post("/audit/reason-policies")
+@tm_api_required
+def api_audit_reason_policy_save():
+    """Administrator-extension reason policy with one atomic audit row."""
+    _require_audit_admin()
+    from ..audit_catalogue import valid_catalogue_code
+    from ..audit_foundation import require_valid_reason, write_audit_record
+    data = json_body()
+    action = str(data.get("action") or "").strip()
+    code = str(data.get("event_code") or "").strip()
+    if action not in {"add", "remove"} or not valid_catalogue_code(code):
+        raise APIError(400, "validation",
+                       "action must be add/remove and event_code must be in the audit catalogue")
+    try:
+        reason = require_valid_reason(
+            "audit.configuration_changed", data.get("reason"))
+    except AuditReasonRequired as exc:
+        raise APIError(400, "validation", str(exc)) from exc
+    row = db.session.get(AuditReasonPolicy, code)
+    if action == "add":
+        if row is None:
+            row = AuditReasonPolicy(event_code=code,
+                                    created_by_user_id=current_api_user().id)
+            db.session.add(row)
+        change = {"event_code": {"old": "", "new": code}}
+        detail = f"mandatory reason added for {code}"
+    else:
+        if row is None:
+            raise APIError(404, "not_found",
+                           "that event code is not an administrator-added policy")
+        db.session.delete(row)
+        change = {"event_code": {"old": code, "new": ""}}
+        detail = f"mandatory reason addition removed for {code}"
+    write_audit_record(
+        current_api_user().username, "audit.configuration", detail,
+        actor_user=current_api_user(), event_code="audit.configuration_changed",
+        object_type="audit_configuration", object_id="mandatory-reasons",
+        reason=reason, changes=change, enforce_reason=True)
+    db.session.commit()
+    return api_audit_reason_policies()
+
+
+@tm_api_bp.post("/users/<int:user_id>/pseudonymise")
+@tm_api_required
+def api_user_pseudonymise(user_id):
+    """Lawful-erasure identity pseudonymisation with administrator parity."""
+    _require_audit_admin()
+    from ..audit_foundation import pseudonymise_audit_identity
+    user = db.session.get(User, user_id)
+    if user is None:
+        raise APIError(404, "not_found", "user not found")
+    data = json_body()
+    updated = pseudonymise_audit_identity(
+        user, actor_username=current_api_user().username,
+        reason=str(data.get("reason") or ""))
+    db.session.commit()
+    return jsonify(user_id=user.id, pseudonymised=True,
+                   deactivated=not user.is_active,
+                   identity_snapshots_updated=updated)
+
+
 # ---------- projects ----------
 
 
@@ -803,7 +1054,6 @@ def api_project_create():
     db.session.add(TMProjectMember(
         project_id=project.id, user_id=current_api_user().id,
         project_role="test_manager", added_by=current_api_user().username))
-    db.session.commit()
     record_audit(current_api_user().username, "tm.api.project.created",
                  f"{project.code} {project.name}")
     return jsonify(project_json(project, detail=True)), 201
@@ -854,10 +1104,35 @@ def api_project_update(project_id):
     project = project_or_404(project_id)
     data = json_body()
     _validate_project_update_access(project, data)
+    from ..audit_foundation import require_valid_reason, write_audit_record
+    old_status = project.status
+    status_change = "status" in data and \
+        _enum(TMProjectStatus, data["status"], "status") != old_status
+    reason = ""
+    if status_change:
+        try:
+            reason = require_valid_reason(
+                audit_events.AUDIT_EVENT_TM_OBJECT_STATUS_CHANGED, data.get("reason"))
+        except AuditReasonRequired as exc:
+            raise APIError(400, "validation", str(exc)) from exc
     _apply_project_update(project, data)
+    if status_change:
+        write_audit_record(
+            current_api_user().username, "tm.api.project.status",
+            f"{project.code}: {old_status.value} -> {project.status.value}",
+            actor_user=current_api_user(), object_type="project",
+            object_id=project.id, project_id=project.id, reason=reason,
+            changes={"status": {"old": old_status.value,
+                                "new": project.status.value}},
+            enforce_reason=True)
+    else:
+        write_audit_record(current_api_user().username,
+                           "tm.api.project.updated",
+                           f"{project.code} {project.name}",
+                           actor_user=current_api_user(),
+                           object_type="project", object_id=project.id,
+                           project_id=project.id)
     db.session.commit()
-    record_audit(current_api_user().username, "tm.api.project.updated",
-                 f"{project.code} {project.name}")
     return jsonify(project_json(project, detail=True))
 
 
@@ -870,10 +1145,20 @@ def api_project_delete(project_id):
     if project.status != TMProjectStatus.ARCHIVED:
         raise APIError(409, "conflict", "only archived projects can be deleted")
     confirm = request.args.get("confirm_code") or ""
-    if not confirm and request.data:
-        confirm = json_body().get("confirm_code", "")
+    body = {}
+    if request.data:
+        body = json_body()
+    if not confirm:
+        confirm = body.get("confirm_code", "")
     if (confirm or "").strip().upper() != project.code:
         raise APIError(400, "validation", "confirm_code must exactly match the project code")
+    from ..audit_foundation import require_valid_reason, write_audit_record
+    try:
+        reason = require_valid_reason(
+            audit_events.AUDIT_EVENT_TM_OBJECT_DELETED,
+            body.get("reason") or request.args.get("reason"))
+    except AuditReasonRequired as exc:
+        raise APIError(400, "validation", str(exc)) from exc
     from .attachment_models import TMAttachment
     from .baseline_models import BASELINE_STORAGE_OBJECT, TMBaseline
     from .document_models import TMGeneratedDocument
@@ -891,9 +1176,14 @@ def api_project_delete(project_id):
     delete_requirement_source_state(project_id=project.id)
     code, name = project.code, project.name
     db.session.delete(project)
+    write_audit_record(
+        current_api_user().username, "tm.api.project.deleted",
+        f"{code} {name}", actor_user=current_api_user(),
+        object_type="project", object_id=project_id, project_id=project_id,
+        reason=reason,
+        changes={"project": {"old": {"code": code, "name": name}, "new": ""}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_api_user().username, "tm.api.project.deleted",
-                 f"{code} {name}")
     return jsonify(deleted=True, id=project_id, code=code)
 
 
@@ -939,9 +1229,14 @@ def api_suite_create(project_id):
                   details=_text(data, "details"),
                   order=_int(data, "order"))
     db.session.add(row)
-    db.session.commit()
+    db.session.flush()
     record_audit(current_api_user().username, "tm.api.suite.created",
-                 f"{project.code}: {name}")
+                 f"{project.code}: {name}",
+                 object_type="test_suite", object_id=row.id,
+                 project_id=project.id,
+                 changes=created_object_fields(
+                     row, ("parent_id", "name", "description", "details",
+                           "order")))
     return jsonify(suite_json(row)), 201
 
 
@@ -1004,15 +1299,19 @@ def api_suite_update(suite_id):
     project = project_or_404(row.project_id)
     require_project_write(project, SPEC_EDIT_PERMISSION)
     data = json_body()
+    suite_fields = ("name", "description", "details", "order", "parent_id")
+    before = snapshot_object_fields(row, suite_fields)
     _apply_suite_name(row, data)
     for key in ("description", "details"):
         if key in data:
             setattr(row, key, _text(data, key))
     _apply_suite_order(row, data)
     _apply_suite_parent(row, project, data)
-    db.session.commit()
     record_audit(current_api_user().username, "tm.api.suite.updated",
-                 f"{project.code}: {row.name}")
+                 f"{project.code}: {row.name}",
+                 object_type="test_suite", object_id=row.id,
+                 project_id=project.id,
+                 changes=changed_object_fields(row, before, suite_fields))
     return jsonify(suite_json(row))
 
 
@@ -1029,10 +1328,26 @@ def api_suite_delete(suite_id):
     if children or cases:
         raise APIError(409, "conflict",
                        "suite is not empty; move or delete its contents first")
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
+    from ..audit_foundation import require_valid_reason, write_audit_record
+    try:
+        reason = require_valid_reason(
+            audit_events.AUDIT_EVENT_TM_OBJECT_DELETED,
+            data.get("reason") or request.args.get("reason"))
+    except AuditReasonRequired as exc:
+        raise APIError(400, "validation", str(exc)) from exc
+    name = row.name
     db.session.delete(row)
+    write_audit_record(
+        current_api_user().username, "tm.api.suite.deleted",
+        f"{project.code}: {name}",
+        actor_user=current_api_user(), object_type="test_suite",
+        object_id=suite_id, project_id=project.id, reason=reason,
+        changes={"test_suite": {"old": name, "new": ""}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_api_user().username, "tm.api.suite.deleted",
-                 f"{project.code}: {row.name}")
     return jsonify(deleted=True, id=suite_id)
 
 
@@ -1308,12 +1623,15 @@ def api_case_create(project_id):
             raise APIError(400, "validation", exc.message, exc.details)
     steps = _steps_payload(data) or []
     _write_case_steps(version, steps)
-    db.session.commit()
+    record_audit(
+        current_api_user().username, "tm.api.case.created", case.identifier,
+        object_type="test_case", object_id=case.id, project_id=project.id,
+        content_reference=case_version_content_reference(version),
+        content_hash=case_version_content_hash(version))
     from .extension_svc import notify_after_save
     notify_after_save("case", project.id, case.id,
                       actor_username=current_api_user().username,
                       summary=f"created {case.identifier}")
-    record_audit(current_api_user().username, "tm.api.case.created", case.identifier)
     return jsonify(case_json(case, detail=True)), 201
 
 
@@ -1359,14 +1677,13 @@ def api_case_relation_create(case_id):
     try:
         row = create_relation(project, case, other, relation_type,
                               current_api_user().username)
-        db.session.commit()
+        record_audit(current_api_user().username,
+                     "tm.api.case_relation.created",
+                     f"{case.identifier} {relation_type.value} {other.identifier}")
     except RelationError as exc:
         db.session.rollback()
         raise APIError(409, "relation_invalid", exc.message,
                        {"chain": exc.chain})
-    record_audit(current_api_user().username,
-                 "tm.api.case_relation.created",
-                 f"{case.identifier} {relation_type.value} {other.identifier}")
     return jsonify(case_relation_json(row, case.id)), 201
 
 
@@ -1385,7 +1702,6 @@ def api_case_relation_delete(case_id, relation_id):
               f"{row.relation_type.value} "
               f"{row.related_case.identifier if row.related_case else row.related_case_id[:8]}")
     db.session.delete(row)
-    db.session.commit()
     record_audit(current_api_user().username,
                  "tm.api.case_relation.deleted", detail)
     return jsonify(deleted=True, id=relation_id)
@@ -1404,7 +1720,7 @@ def api_case_transition(case_id):
     try:
         outcome = perform_case_transition(
             current_api_user(), project, case, action,
-            str(data.get("comment") or ""))
+            str(data.get("comment") or ""), reason=data.get("reason"))
     except WorkflowError as exc:
         if exc.status_code == 400:
             kind = "validation"
@@ -1413,6 +1729,9 @@ def api_case_transition(case_id):
         else:
             kind = "permission"
         raise APIError(exc.status_code, kind, exc.message)
+    except AuditReasonRequired as exc:
+        db.session.rollback()
+        raise APIError(400, "validation", str(exc))
     return jsonify(
         case=case_json(case, detail=True),
         transition={"action": outcome.action,
@@ -1521,34 +1840,59 @@ def _write_api_case_update_version(case, current, data, steps,
     return current
 
 
+def _script_link_values(rows) -> list[str]:
+    return sorted(
+        f"{row.path}@{row.ref_type}:{row.ref_value}" for row in rows)
+
+
 def _replace_api_case_script_links(project, case, version, data):
     if "script_links" not in data:
         return None, version, False
+    before = _script_link_values(list(version.script_links))
     try:
-        return replace_script_links_with_version(
+        rows, target, copied = replace_script_links_with_version(
             project, case, version, data.get("script_links"),
             current_api_user().username,
             str(data.get("change_note") or ""))
     except RepositoryError as exc:
         raise APIError(400, "validation", exc.message, exc.details)
+    change = {"before": before, "after": _script_link_values(rows)}
+    return change, target, copied
 
 
 def _audit_api_case_update(case, version, source_number, needs_new_version,
                            keyword_change, script_link_change) -> None:
+    """Write every audit record for one case edit in its one transaction."""
     username = current_api_user().username
     event = "tm.api.case.version_created" if needs_new_version else "tm.api.case.updated"
     detail = (f"{case.identifier} v{source_number} -> v{version.version}"
               if needs_new_version else f"{case.identifier} v{version.version}")
-    record_audit(username, event, detail)
+    write_audit_record(
+        username, event, detail, object_type="test_case", object_id=case.id,
+        project_id=case.project_id,
+        content_reference=case_version_content_reference(version),
+        content_hash=case_version_content_hash(version))
     if keyword_change is not None:
         added, removed, remaining = keyword_change
-        record_audit(username, "tm.api.case.keywords_updated",
-                     _api_keyword_audit_detail(
-                         case, version, added, removed, remaining))
+        before = sorted(keyword.name for keyword in list(removed) + list(remaining))
+        after = sorted(keyword.name for keyword in list(added) + list(remaining))
+        write_audit_record(
+            username, "tm.api.case.keywords_updated",
+            _api_keyword_audit_detail(case, version, added, removed, remaining),
+            object_type="test_case", object_id=case.id,
+            project_id=case.project_id,
+            changes={"keywords": {"old": before, "new": after}})
     if script_link_change is not None:
-        record_audit(username, "tm.api.case.script_links_updated",
-                     f"{case.identifier} v{version.version}: "
-                     f"{len(script_link_change)} links")
+        write_audit_record(
+            username, "tm.api.case.script_links_updated",
+            f"{case.identifier} v{version.version}: "
+            f"{len(script_link_change['after'])} links",
+            object_type="test_case", object_id=case.id,
+            project_id=case.project_id,
+            changes={"script_links": {
+                "old": script_link_change["before"],
+                "new": script_link_change["after"]}})
+    db.session.commit()
 
 
 @tm_api_bp.patch("/cases/<case_id>")
@@ -1576,13 +1920,12 @@ def api_case_update(case_id):
     needs_new_version = needs_new_version or script_copied
     if needs_new_version:
         case.status = initial_status_for_copied_case_version(project)
-    db.session.commit()
+    _audit_api_case_update(case, version, source_number, needs_new_version,
+                           keyword_change, script_link_change)
     from .extension_svc import notify_after_save
     notify_after_save("case", project.id, case.id,
                       actor_username=current_api_user().username,
                       summary=f"saved {case.identifier} v{version.version}")
-    _audit_api_case_update(case, version, source_number, needs_new_version,
-                           keyword_change, script_link_change)
     return jsonify(case_json(case, detail=True))
 
 
@@ -1601,6 +1944,16 @@ def api_case_delete(case_id):
     if planned or executed:
         raise APIError(409, "conflict",
                        "executed or planned cases cannot be hard-deleted; set status obsolete")
+    from ..audit_foundation import require_valid_reason, write_audit_record
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
+    try:
+        reason = require_valid_reason(
+            audit_events.AUDIT_EVENT_TM_OBJECT_DELETED,
+            data.get("reason") or request.args.get("reason"))
+    except AuditReasonRequired as exc:
+        raise APIError(400, "validation", str(exc)) from exc
     identifier = case.identifier
     relations_removed = delete_relations_for_case(case)
     version_ids = [version.id for version in case.versions]
@@ -1611,11 +1964,16 @@ def api_case_delete(case_id):
     for version in case.versions:
         db.session.delete(version)
     db.session.delete(case)
-    db.session.commit()
     detail = identifier
     if relations_removed:
         detail += f"; {relations_removed} relations removed"
-    record_audit(current_api_user().username, "tm.api.case.deleted", detail)
+    write_audit_record(
+        current_api_user().username, "tm.api.case.deleted", detail,
+        actor_user=current_api_user(), object_type="test_case",
+        object_id=case_id, project_id=project.id, reason=reason,
+        changes={"test_case": {"old": identifier, "new": ""}},
+        enforce_reason=True)
+    db.session.commit()
     return jsonify(deleted=True, id=case_id, identifier=identifier)
 
 
@@ -1639,7 +1997,6 @@ def api_case_version_keywords_put(case_id, version_number):
     if change is None:
         raise APIError(400, "validation",
                        "keyword_ids or keywords is required")
-    db.session.commit()
     added, removed, remaining = change
     record_audit(current_api_user().username,
                  "tm.api.case.keywords_updated",
@@ -1677,11 +2034,19 @@ def api_case_version_delete(case_id, version_number):
     if blocker:
         raise APIError(409, "conflict",
                        f"version {version_number} cannot be deleted: {blocker}")
+    reason = mandatory_api_reason()
+    identifier = case.identifier
     retire_version_step_attachment_files(project.id, version)
     delete_case_version(version)
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_api_user().username, "tm.api.case.version_deleted",
+        f"{identifier} v{version_number}", actor_user=current_api_user(),
+        object_type="test_case_version", object_id=f"{case_id}:{version_number}",
+        project_id=project.id, reason=reason,
+        changes={"test_case_version": {"old": version_number, "new": ""}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_api_user().username, "tm.api.case.version_deleted",
-                 f"{case.identifier} v{version_number}")
     return jsonify(deleted=True, case_id=case.id, version=version_number,
                    current_version=case.current_version,
                    version_seq=case.version_seq)
@@ -1766,7 +2131,6 @@ def api_req_spec_create(project_id):
         order=_int(data, "order"),
         created_by=current_api_user().username)
     db.session.add(row)
-    db.session.commit()
     record_audit(current_api_user().username,
                  "tm.api.requirement_specification.created",
                  f"{project.code}: {title}")
@@ -1809,7 +2173,6 @@ def api_req_spec_update(spec_id):
         row.status = _enum(TMRequirementSpecificationStatus, data["status"], "status")
     if "order" in data:
         row.order = _int(data, "order")
-    db.session.commit()
     record_audit(current_api_user().username,
                  "tm.api.requirement_specification.updated",
                  f"{project.code}: {row.title}")
@@ -1828,12 +2191,20 @@ def api_req_spec_delete(spec_id):
     if TMRequirementGroup.query.filter_by(specification_id=row.id).count() or \
             TMRequirement.query.filter_by(specification_id=row.id).count():
         raise APIError(409, "conflict", "requirement specification is not empty")
+    reason = mandatory_api_reason()
+    title = row.title
     delete_requirement_source_state(specification_id=row.id)
     db.session.delete(row)
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_api_user().username,
+        "tm.api.requirement_specification.deleted",
+        f"{project.code}: {title}", actor_user=current_api_user(),
+        object_type="requirement_specification", object_id=spec_id,
+        project_id=project.id, reason=reason,
+        changes={"requirement_specification": {"old": title, "new": ""}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_api_user().username,
-                 "tm.api.requirement_specification.deleted",
-                 f"{project.code}: {row.title}")
     return jsonify(deleted=True, id=spec_id)
 
 
@@ -1870,7 +2241,6 @@ def api_req_group_create(project_id):
                              parent_id=parent_id, name=name,
                              order=_int(data, "order"))
     db.session.add(row)
-    db.session.commit()
     record_audit(current_api_user().username, "tm.api.requirement_group.created",
                  f"{project.code}: {name}")
     return jsonify(requirement_group_json(row)), 201
@@ -1935,7 +2305,6 @@ def api_req_group_update(group_id):
     if "order" in data:
         row.order = _int(data, "order")
     _apply_req_group_relationship(row, project, data)
-    db.session.commit()
     record_audit(current_api_user().username, "tm.api.requirement_group.updated",
                  f"{project.code}: {row.name}")
     return jsonify(requirement_group_json(row))
@@ -1953,10 +2322,18 @@ def api_req_group_delete(group_id):
     if TMRequirementGroup.query.filter_by(parent_id=row.id).count() or \
             TMRequirement.query.filter_by(group_id=row.id).count():
         raise APIError(409, "conflict", "requirement group is not empty")
+    reason = mandatory_api_reason()
+    name = row.name
     db.session.delete(row)
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_api_user().username, "tm.api.requirement_group.deleted",
+        f"{project.code}: {name}", actor_user=current_api_user(),
+        object_type="requirement_group", object_id=group_id,
+        project_id=project.id, reason=reason,
+        changes={"requirement_group": {"old": name, "new": ""}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_api_user().username, "tm.api.requirement_group.deleted",
-                 f"{project.code}: {row.name}")
     return jsonify(deleted=True, id=group_id)
 
 
@@ -2027,17 +2404,23 @@ def api_requirement_create(project_id):
         order=_int(data, "order"), created_by=current_api_user().username)
     db.session.add(row)
     db.session.flush()
-    db.session.add(TMRequirementVersion(
+    version = TMRequirementVersion(
         requirement_id=row.id, version=1, title=title,
         description=_text(data, "description"),
         author=current_api_user().username,
-        change_note=_text(data, "change_note", "created", 512) or "created"))
-    db.session.commit()
+        change_note=_text(data, "change_note", "created", 512) or "created")
+    db.session.add(version)
+    db.session.flush()
+    record_audit(
+        current_api_user().username, "tm.api.requirement.created",
+        row.identifier, object_type="requirement", object_id=row.id,
+        project_id=project.id,
+        content_reference=requirement_version_content_reference(version),
+        content_hash=requirement_version_content_hash(version))
     from .extension_svc import notify_after_save
     notify_after_save("requirement", project.id, row.id,
                       actor_username=current_api_user().username,
                       summary=f"created {row.identifier}")
-    record_audit(current_api_user().username, "tm.api.requirement.created", row.identifier)
     return jsonify(requirement_json(row, detail=True)), 201
 
 
@@ -2184,6 +2567,7 @@ def _new_api_requirement_version(row, title, description, note):
         description=description, author=current_api_user().username,
         change_note=note)
     db.session.add(version)
+    db.session.flush()
     return version
 
 
@@ -2204,7 +2588,13 @@ def _audit_api_requirement_update(row, source_number, version, needs_new_version
     else:
         event = "tm.api.requirement.updated"
         detail = f"{row.identifier} v{version.version}"
-    record_audit(current_api_user().username, event, detail)
+    write_audit_record(
+        current_api_user().username, event, detail,
+        object_type="requirement", object_id=row.id,
+        project_id=row.project_id,
+        content_reference=requirement_version_content_reference(version),
+        content_hash=requirement_version_content_hash(version))
+    db.session.commit()
 
 
 @tm_api_bp.patch("/requirements/<req_id>")
@@ -2226,12 +2616,11 @@ def api_requirement_update(req_id):
     _apply_requirement_update(row, data, changes)
     source_number = version.version
     version = _write_api_requirement_update(row, version, changes)
-    db.session.commit()
+    _audit_api_requirement_update(row, source_number, version, needs_new_version)
     from .extension_svc import notify_after_save
     notify_after_save("requirement", project.id, row.id,
                       actor_username=current_api_user().username,
                       summary=f"saved {row.identifier} v{version.version}")
-    _audit_api_requirement_update(row, source_number, version, needs_new_version)
     return jsonify(requirement_json(row, detail=True))
 
 
@@ -2253,12 +2642,19 @@ def api_requirement_delete(req_id):
     if requirement_has_baseline_versions(row):
         raise APIError(409, "conflict",
                        "requirements contained in a baseline cannot be hard-deleted; set status obsolete")
+    reason = mandatory_api_reason()
     for version in TMRequirementVersion.query.filter_by(requirement_id=row.id).all():
         db.session.delete(version)
     identifier = row.identifier
     db.session.delete(row)
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_api_user().username, "tm.api.requirement.deleted", identifier,
+        actor_user=current_api_user(), object_type="requirement",
+        object_id=req_id, project_id=project.id, reason=reason,
+        changes={"requirement": {"old": identifier, "new": ""}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_api_user().username, "tm.api.requirement.deleted", identifier)
     return jsonify(deleted=True, id=req_id, identifier=identifier)
 
 
@@ -2280,11 +2676,19 @@ def api_requirement_version_delete(req_id, version_number):
     if blocker:
         raise APIError(409, "conflict",
                        f"version {version_number} cannot be deleted: {blocker}")
+    reason = mandatory_api_reason()
+    identifier = row.identifier
     delete_requirement_version(version)
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_api_user().username,
+        "tm.api.requirement.version_deleted",
+        f"{identifier} v{version_number}", actor_user=current_api_user(),
+        object_type="requirement_version", object_id=f"{req_id}:{version_number}",
+        project_id=project.id, reason=reason,
+        changes={"requirement_version": {"old": version_number, "new": ""}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_api_user().username,
-                 "tm.api.requirement.version_deleted",
-                 f"{row.identifier} v{version_number}")
     return jsonify(deleted=True, requirement_id=row.id, version=version_number,
                    current_version=row.current_version,
                    version_seq=row.version_seq)
@@ -2360,12 +2764,11 @@ def api_plan_create(project_id):
     db.session.flush()
     for platform in _platforms_for_project(project, data.get("platform_ids")):
         db.session.add(TMPlanPlatform(plan_id=plan.id, platform_id=platform.id))
-    db.session.commit()
+    record_audit(current_api_user().username, "tm.api.plan.created", plan.identifier)
     from .extension_svc import notify_after_save
     notify_after_save("plan", project.id, plan.id,
                       actor_username=current_api_user().username,
                       summary=f"created {plan.identifier}")
-    record_audit(current_api_user().username, "tm.api.plan.created", plan.identifier)
     return jsonify(plan_json(plan, detail=True)), 201
 
 
@@ -2390,7 +2793,7 @@ def _validate_plan_update_access(project, plan, data) -> None:
         return
     # PLAN-06 reopen transitions remain possible on a read-only plan;
     # all other fields stay locked.
-    if set(data.keys()) != {"status"}:
+    if not set(data.keys()).issubset({"status", "reason"}):
         raise APIError(409, "read_only_plan",
                        "completed and archived plans are read-only except reopening")
     if not can_in_plan(current_api_user(), project, plan, PLANS_EDIT_PERMISSION):
@@ -2469,6 +2872,10 @@ def api_plan_update(plan_id):
     data = json_body()
     _validate_plan_update_access(project, plan, data)
     before_status = plan.status
+    status_reason = ""
+    if "status" in data and \
+            _enum(TMPlanStatus, data["status"], "status") != before_status:
+        status_reason = mandatory_api_reason(audit_events.AUDIT_EVENT_TM_OBJECT_STATUS_CHANGED)
     _apply_plan_name(plan, data)
     if "description" in data:
         plan.description = _text(data, "description")
@@ -2485,15 +2892,30 @@ def api_plan_update(plan_id):
             plan.status == TMPlanStatus.COMPLETED:
         baseline = _automatic_plan_baseline_or_raise(
             current_api_user(), plan, "plan_completion")
+    audit_changes = {}
+    if plan.status != before_status:
+        audit_changes["status"] = {"old": before_status.value,
+                                   "new": plan.status.value}
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_api_user().username, "tm.api.plan.updated", plan.identifier,
+        actor_user=current_api_user(), object_type="test_plan",
+        object_id=plan.id, project_id=project.id, reason=status_reason,
+        event_code=(audit_events.AUDIT_EVENT_TM_OBJECT_STATUS_CHANGED if plan.status != before_status
+                    else None),
+        changes=audit_changes,
+        enforce_reason=bool(status_reason or plan.status != before_status))
+    if baseline is not None:
+        write_audit_record(
+            current_api_user().username, "tm.baseline.created",
+            f"{project.code}: automatic plan baseline {baseline.name}",
+            actor_user=current_api_user(), object_type="baseline",
+            object_id=baseline.id, project_id=project.id)
     db.session.commit()
     from .extension_svc import notify_after_save
     notify_after_save("plan", project.id, plan.id,
                       actor_username=current_api_user().username,
                       summary=f"saved {plan.identifier}")
-    record_audit(current_api_user().username, "tm.api.plan.updated", plan.identifier)
-    if baseline is not None:
-        record_audit(current_api_user().username, "tm.baseline.created",
-                     f"{project.code}: automatic plan baseline {baseline.name}")
     return jsonify(plan_json(plan, detail=True))
 
 
@@ -2551,8 +2973,6 @@ def api_plan_adopt_versions(plan_id):
         run = persist_adoption_run(
             plan, project, changes, current_api_user().username, "api")
         audit_detail = adoption_audit_detail(plan, changes, run)
-    db.session.commit()
-    if changes:
         record_audit(current_api_user().username,
                      "tm.plan.version_adoption", audit_detail)
     return jsonify(dry_run=False, count=len(changes), changes=changes,
@@ -2574,10 +2994,17 @@ def api_plan_delete(plan_id):
     if TMBaseline.query.filter_by(plan_id=plan.id).count():
         raise APIError(409, "conflict",
                        "plans referenced by baselines cannot be hard-deleted; delete the baseline first")
+    reason = mandatory_api_reason()
     identifier = plan.identifier
     db.session.delete(plan)
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_api_user().username, "tm.api.plan.deleted", identifier,
+        actor_user=current_api_user(), object_type="test_plan",
+        object_id=plan_id, project_id=project.id, reason=reason,
+        changes={"test_plan": {"old": identifier, "new": ""}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_api_user().username, "tm.api.plan.deleted", identifier)
     return jsonify(deleted=True, id=plan_id, identifier=identifier)
 
 
@@ -2616,7 +3043,6 @@ def api_plan_entry_create(plan_id):
                       pinned_version_id=version.id, position=position,
                       urgency=urgency)
     db.session.add(row)
-    db.session.commit()
     record_audit(current_api_user().username, "tm.api.plan_entry.added",
                  f"{plan.identifier}: {case.identifier}")
     return jsonify(plan_entry_json(row)), 201
@@ -2642,7 +3068,6 @@ def api_plan_entry_delete(entry_id):
         row.detached = True
     else:
         db.session.delete(row)
-    db.session.commit()
     record_audit(current_api_user().username, "tm.api.plan_entry.removed",
                  f"{plan.identifier}: {row.case_id[:8]}{' detached' if has_results else ''}")
     return jsonify(deleted=not has_results, detached=has_results, id=entry_id)
@@ -2700,7 +3125,6 @@ def api_build_create(plan_id):
                   active=_bool(data, "active", True),
                   created_by=current_api_user().username)
     db.session.add(row)
-    db.session.commit()
     record_audit(current_api_user().username, "tm.api.build.created",
                  f"{plan.identifier}: {name}")
     return jsonify(build_json(row)), 201
@@ -2742,6 +3166,77 @@ def _apply_build_text_fields(row, data) -> None:
                                     128 if key == "product_version" else None))
 
 
+def _build_status_change_reason(data, before_state):
+    if ("state" in data and
+            _enum(TMBuildState, data["state"], "state") != before_state):
+        return mandatory_api_reason(audit_events.AUDIT_EVENT_TM_OBJECT_STATUS_CHANGED)
+    return ""
+
+
+def _apply_build_update_fields(plan, row, data) -> None:
+    _apply_build_name(plan, row, data)
+    _apply_build_text_fields(row, data)
+    if "state" in data:
+        row.state = _enum(TMBuildState, data["state"], "state")
+    for key in ("carry_forward", "active"):
+        if key in data:
+            setattr(row, key, _bool(data, key))
+
+
+def _closed_build_baseline(plan, row, before_state):
+    if before_state == TMBuildState.OPEN and row.state == TMBuildState.CLOSED:
+        return _automatic_plan_baseline_or_raise(
+            current_api_user(), plan, "build_close")
+    return None
+
+
+def _build_update_flag_changes(row, before_state, before_active):
+    changes = []
+    if row.state != before_state:
+        changes.append(f"state {before_state.value} -> {row.state.value}")
+    if row.active != before_active:
+        changes.append(f"active {before_active} -> {row.active}")
+    return changes
+
+
+def _build_update_audit_changes(row, before_state, before_active):
+    changes = {}
+    if row.state != before_state:
+        changes["state"] = {"old": before_state.value,
+                            "new": row.state.value}
+    if row.active != before_active:
+        changes["active"] = {"old": before_active, "new": row.active}
+    return changes
+
+
+def _write_build_update_audit(project, plan, row, before_state, before_active,
+                              status_reason):
+    from ..audit_foundation import write_audit_record
+    flag_changes = _build_update_flag_changes(row, before_state, before_active)
+    detail = f"{plan.identifier}: {row.name}"
+    if flag_changes:
+        detail += " (" + "; ".join(flag_changes) + ")"
+    write_audit_record(
+        current_api_user().username, "tm.api.build.updated", detail,
+        actor_user=current_api_user(), object_type="build", object_id=row.id,
+        project_id=project.id, reason=status_reason,
+        event_code=(audit_events.AUDIT_EVENT_TM_OBJECT_STATUS_CHANGED if row.state != before_state
+                    else None),
+        changes=_build_update_audit_changes(row, before_state, before_active),
+        enforce_reason=bool(status_reason or row.state != before_state))
+
+
+def _write_closed_build_baseline_audit(project, baseline):
+    if baseline is None:
+        return
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_api_user().username, "tm.baseline.created",
+        f"{project.code}: automatic plan baseline {baseline.name}",
+        actor_user=current_api_user(), object_type="baseline",
+        object_id=baseline.id, project_id=project.id)
+
+
 @tm_api_bp.patch("/builds/<build_id>")
 @tm_api_required
 def api_build_update(build_id):
@@ -2754,30 +3249,13 @@ def api_build_update(build_id):
     data = json_body()
     before_state = row.state
     before_active = row.active
-    _apply_build_name(plan, row, data)
-    _apply_build_text_fields(row, data)
-    if "state" in data:
-        row.state = _enum(TMBuildState, data["state"], "state")
-    for key in ("carry_forward", "active"):
-        if key in data:
-            setattr(row, key, _bool(data, key))
-    baseline = None
-    if before_state == TMBuildState.OPEN and row.state == TMBuildState.CLOSED:
-        baseline = _automatic_plan_baseline_or_raise(
-            current_api_user(), plan, "build_close")
-    flag_changes = []
-    if row.state != before_state:
-        flag_changes.append(f"state {before_state.value} -> {row.state.value}")
-    if row.active != before_active:
-        flag_changes.append(f"active {before_active} -> {row.active}")
+    status_reason = _build_status_change_reason(data, before_state)
+    _apply_build_update_fields(plan, row, data)
+    baseline = _closed_build_baseline(plan, row, before_state)
+    _write_build_update_audit(
+        project, plan, row, before_state, before_active, status_reason)
+    _write_closed_build_baseline_audit(project, baseline)
     db.session.commit()
-    detail = f"{plan.identifier}: {row.name}"
-    if flag_changes:
-        detail += " (" + "; ".join(flag_changes) + ")"
-    record_audit(current_api_user().username, "tm.api.build.updated", detail)
-    if baseline is not None:
-        record_audit(current_api_user().username, "tm.baseline.created",
-                     f"{project.code}: automatic plan baseline {baseline.name}")
     return jsonify(build_json(row))
 
 
@@ -2792,10 +3270,17 @@ def api_build_delete(build_id):
     require_plan_write(project, plan, PLANS_EDIT_PERMISSION)
     if TMExecution.query.filter_by(build_id=row.id).count():
         raise APIError(409, "conflict", "builds with execution history cannot be deleted")
+    reason = mandatory_api_reason()
+    name = row.name
     db.session.delete(row)
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_api_user().username, "tm.api.build.deleted",
+        f"{plan.identifier}: {name}",
+        actor_user=current_api_user(), object_type="build", object_id=build_id,
+        project_id=project.id, reason=reason,
+        changes={"build": {"old": name, "new": ""}}, enforce_reason=True)
     db.session.commit()
-    record_audit(current_api_user().username, "tm.api.build.deleted",
-                 f"{plan.identifier}: {row.name}")
     return jsonify(deleted=True, id=build_id)
 
 
@@ -2961,16 +3446,25 @@ def api_execution_create(plan_id):
     db.session.add(row)
     db.session.flush()
     _write_api_execution_steps(row, data.get("steps") or [])
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_api_user().username, "tm.api.execution.recorded",
+        f"{plan.identifier}: {status.value} ({origin.value})",
+        actor_user=current_api_user(), object_type="execution_result",
+        object_id=row.id, project_id=project.id,
+        changes={"status": {"old": "", "new": status.value},
+                 "origin": {"old": "", "new": origin.value}})
+    if dependency_comment:
+        write_audit_record(
+            current_api_user().username,
+            API_DEPENDENCY_OVERRIDE_EVENT,
+            f"{plan.identifier}: {case.identifier}; {dependency_comment}",
+            actor_user=current_api_user(), object_type="test_case",
+            object_id=case.id, project_id=project.id,
+            reason=dependency_comment, enforce_reason=True)
     db.session.commit()
     from .extension_svc import notify_after_result
     notify_after_result(row, actor_username=current_api_user().username)
-    record_audit(current_api_user().username, "tm.api.execution.recorded",
-                 f"{plan.identifier}: {status.value} ({origin.value})")
-    if dependency_comment:
-        record_audit(current_api_user().username,
-                     "tm.api.execution.dependency_override",
-                     f"{plan.identifier}: {case.identifier}; "
-                     f"{dependency_comment}")
     return jsonify(execution_json(row, detail=True)), 201
 
 
@@ -3097,7 +3591,7 @@ def _audit_api_execution_correction(user, plan, row, old, dependency_comment):
         return
     case = db.session.get(TMTestCase, row.case_id)
     identifier = case.identifier if case else row.case_id[:8]
-    record_audit(user.username, "tm.api.execution.dependency_override",
+    record_audit(user.username, API_DEPENDENCY_OVERRIDE_EVENT,
                  f"{plan.identifier}: {identifier}; {dependency_comment}")
 
 
@@ -3119,15 +3613,38 @@ def api_execution_correct(execution_id):
     user = current_api_user()
     if not _api_execution_correction_allowed(user, project, plan, row):
         raise APIError(403, "permission", "the token owner cannot correct this result")
+    from ..audit_foundation import require_valid_reason, write_audit_record
+    try:
+        reason = require_valid_reason("result.corrected", data.get("reason"))
+    except AuditReasonRequired as exc:
+        raise APIError(400, "validation", str(exc)) from exc
     old = row.status.value
+    old_notes = row.notes
+    old_duration = row.duration_seconds
     dependency_comment = _apply_api_execution_correction(
         project, plan, row, data)
     row.corrections += 1
+    write_audit_record(
+        user.username, "tm.api.execution.corrected",
+        f"{plan.identifier}/{row.case_id[:8]}: {old} -> {row.status.value}",
+        actor_user=user, object_type="execution_result", object_id=row.id,
+        project_id=project.id, reason=reason,
+        changes={"status": {"old": old, "new": row.status.value},
+                 "notes": {"old": old_notes, "new": row.notes},
+                 "duration_seconds": {"old": old_duration,
+                                      "new": row.duration_seconds}},
+        enforce_reason=True)
+    if dependency_comment:
+        case = db.session.get(TMTestCase, row.case_id)
+        identifier = case.identifier if case else row.case_id[:8]
+        write_audit_record(
+            user.username, API_DEPENDENCY_OVERRIDE_EVENT,
+            f"{plan.identifier}: {identifier}; {dependency_comment}",
+            actor_user=user, object_type="test_case", object_id=row.case_id,
+            project_id=project.id)
     db.session.commit()
     from .extension_svc import notify_after_result
     notify_after_result(row, actor_username=user.username)
-    _audit_api_execution_correction(
-        user, plan, row, old, dependency_comment)
     return jsonify(execution_json(row, detail=True))
 
 
@@ -3144,16 +3661,33 @@ def api_execution_delete(execution_id):
                        PLAN_READ_ONLY_MESSAGE)
     if not can_in_plan(current_api_user(), project, plan, "results.delete"):
         raise APIError(403, "permission", "only administrators can delete results")
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
+    from ..audit_foundation import require_valid_reason, write_audit_record
+    try:
+        reason = require_valid_reason(
+            "result.deleted", data.get("reason") or request.args.get("reason"))
+    except AuditReasonRequired as exc:
+        raise APIError(400, "validation", str(exc)) from exc
     before = (f"{row.status.value} case {row.case_id[:8]}, "
               f"build {row.build_id[:8]}, sequence {row.sequence}")
+    before_state = {"status": row.status.value, "case_id": row.case_id,
+                    "build_id": row.build_id, "sequence": row.sequence,
+                    "executor": row.executor, "notes": row.notes}
     TMIssueLink.query.filter_by(execution_id=row.id).delete(
         synchronize_session=False)
     for step in row.step_results[:]:
         db.session.delete(step)
     db.session.delete(row)
+    write_audit_record(
+        current_api_user().username, "tm.api.execution.deleted",
+        f"{plan.identifier}: {before} -> deleted",
+        actor_user=current_api_user(), object_type="execution_result",
+        object_id=execution_id, project_id=project.id, reason=reason,
+        changes={"result": {"old": before_state, "new": ""}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_api_user().username, "tm.api.execution.deleted",
-                 f"{plan.identifier}: {before} -> deleted")
     return jsonify(deleted=True, id=execution_id)
 
 
@@ -3518,12 +4052,11 @@ def api_template_create():
             _text(data, "target_field"),
             _text(data, "content"),
             _bool(data, "is_default", False))
-        db.session.commit()
+        record_audit(current_api_user().username, "tm.api.template.created",
+                     _api_template_detail(row))
     except TemplateError as exc:
         db.session.rollback()
         raise _template_error(exc)
-    record_audit(current_api_user().username, "tm.api.template.created",
-                 _api_template_detail(row))
     return jsonify(template_json(row)), 201
 
 
@@ -3555,12 +4088,11 @@ def api_template_update(template_id):
     before = _api_template_detail(row)
     try:
         update_template(current_api_user(), row, values)
-        db.session.commit()
+        record_audit(current_api_user().username, "tm.api.template.updated",
+                     f"{before} -> {_api_template_detail(row)}")
     except TemplateError as exc:
         db.session.rollback()
         raise _template_error(exc)
-    record_audit(current_api_user().username, "tm.api.template.updated",
-                 f"{before} -> {_api_template_detail(row)}")
     return jsonify(template_json(row))
 
 
@@ -3572,7 +4104,6 @@ def api_template_delete(template_id):
     _template_manage_or_error(row)
     detail = _api_template_detail(row)
     db.session.delete(row)
-    db.session.commit()
     record_audit(current_api_user().username, "tm.api.template.deleted", detail)
     return jsonify(deleted=True, id=template_id)
 
@@ -3655,13 +4186,14 @@ def api_watch_create():
     try:
         row, changed = watch_object(
             current_api_user(), object_type, object_id)
-        db.session.commit()
+        if changed:
+            record_audit(current_api_user().username, "tm.api.watch.created",
+                         f"{object_type}:{object_id}")
+        else:
+            db.session.commit()
     except WatchError as exc:
         db.session.rollback()
         raise _watch_error(exc)
-    if changed:
-        record_audit(current_api_user().username, "tm.api.watch.created",
-                     f"{object_type}:{object_id}")
     return jsonify(watch_json(row)), 201 if changed else 200
 
 
@@ -3678,7 +4210,6 @@ def api_watch_delete(watch_id):
     """Stop watching one object."""
     row = _watch_row_or_404(watch_id)
     unwatch_row(current_api_user(), row)
-    db.session.commit()
     record_audit(current_api_user().username, "tm.api.watch.removed",
                  f"{row.object_type}:{row.object_id}")
     return jsonify(deleted=True, id=row.id, active=False)
@@ -3721,7 +4252,6 @@ def api_watched_change_read(entry_id):
     row = _feed_entry_or_404(entry_id)
     if not mark_entry_read(current_api_user(), row):
         raise APIError(404, "not_found", "watched change not found")
-    db.session.commit()
     record_audit(current_api_user().username, "tm.api.watch.feed_read",
                  f"{row.object_type}:{row.object_identifier}")
     return jsonify(feed_entry_json(row))
@@ -3747,7 +4277,6 @@ def api_watched_changes_read_all():
         raise APIError(400, "validation", "unread must be a boolean")
     filters["unread"] = "1" if unread_value else ""
     count = mark_all_read(current_api_user(), filters)
-    db.session.commit()
     record_audit(current_api_user().username, "tm.api.watch.feed_read_all",
                  f"{count} entries")
     return jsonify(marked_read=count)
@@ -3770,10 +4299,11 @@ def api_watch_preferences_put():
     user = current_api_user()
     before = bool(user.tm_auto_watch)
     user.tm_auto_watch = enabled
-    db.session.commit()
     if before != enabled:
         record_audit(user.username, "tm.api.watch.preference",
                      f"auto-watch {'on' if before else 'off'} -> {'on' if enabled else 'off'}")
+    else:
+        db.session.commit()
     return jsonify(auto_watch=enabled,
                    maximum_watches=MAX_WATCHES_PER_USER)
 
@@ -3801,7 +4331,6 @@ def api_watch_settings_put():
     before = watch_retention_days()
     from .models import tm_set_setting
     tm_set_setting("watch.retention_days", str(days))
-    db.session.commit()
     record_audit(current_api_user().username, "tm.api.settings.watching",
                  f"retention {before} -> {days} days")
     return jsonify(retention_days=days)
@@ -3851,7 +4380,7 @@ def api_copy(project_id):
         raise APIError(409, "copy_invalid", "copy dry-run contains errors",
                        {"preview": preview})
     if should_run_background(plan):
-        run = queue_copy_job(kind, plan, selection)
+        run = queue_copy_job(kind, plan, selection, commit=False)
         record_audit(user.username, "tm.api.copy.queued",
                      f"{kind}: {source.code} -> {target.code}")
         return jsonify(dry_run=False, queued=True, copy_run=copy_run_json(run)), 202
@@ -3962,7 +4491,6 @@ def api_copy_run_cancel(run_id):
         run.progress_message = "cancellation requested; rollback occurs before commit"
     else:
         raise APIError(409, "conflict", "copy operation cannot be cancelled in its current state")
-    db.session.commit()
     record_audit(user.username, "tm.api.copy.cancel_requested",
                  f"copy run {run.id}")
     return jsonify(copy_run_json(run, detail=True))
@@ -4024,6 +4552,37 @@ def _api_connection_values(data, existing=None):
         raise APIError(400, "validation", exc.message, exc.details)
 
 
+def _configuration_changes(before: dict, after: dict) -> dict:
+    return {key: {"old": before.get(key), "new": after.get(key)}
+            for key in sorted(set(before) | set(after))
+            if before.get(key) != after.get(key)}
+
+
+def _write_configuration_audit(username, event, detail, *, object_type,
+                               object_id, reason, changes, project_id=""):
+    """Write a mandatory-reason configuration audit and commit atomically."""
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        username, event, detail, event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED,
+        object_type=object_type, object_id=object_id, project_id=project_id,
+        reason=reason, changes=changes, enforce_reason=True)
+    db.session.commit()
+
+
+def _repository_connection_snapshot(row) -> dict:
+    keys = ("name", "repository_type", "repository_url", "default_ref",
+            "credential_ref", "firn_binding_id", "file_url_template",
+            "tls_verify", "allow_private_network", "active")
+    return {key: getattr(row, key) for key in keys}
+
+
+def _source_connection_snapshot(row) -> dict:
+    keys = ("name", "source_type", "base_url", "credential_ref",
+            "list_url_template", "field_mapping_json", "tls_verify",
+            "allow_private_network", "active")
+    return {key: getattr(row, key) for key in keys}
+
+
 def repository_connection_or_404(connection_id):
     row = db.session.get(TMRepositoryConnection, connection_id or "")
     if row is None:
@@ -4047,12 +4606,17 @@ def api_repository_connection_create():
     """Create a reusable code repository connection."""
     _require_connection_define()
     values = _api_connection_values(json_body())
+    reason = mandatory_api_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
     row = TMRepositoryConnection(created_by=current_api_user().username)
+    before = _repository_connection_snapshot(row)
     apply_connection_values(row, values)
     db.session.add(row)
-    db.session.commit()
-    record_audit(current_api_user().username,
-                 "tm.api.repository.connection_created", row.name)
+    db.session.flush()
+    _write_configuration_audit(
+        current_api_user().username, "tm.api.repository.connection_created",
+        row.name, object_type="repository_connection", object_id=row.id,
+        reason=reason,
+        changes=_configuration_changes(before, _repository_connection_snapshot(row)))
     return jsonify(repository_connection_json(row, detail=True)), 201
 
 
@@ -4072,10 +4636,14 @@ def api_repository_connection_update(connection_id):
     _require_connection_define()
     row = repository_connection_or_404(connection_id)
     values = _api_connection_values(json_body(), existing=row)
+    reason = mandatory_api_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+    before = _repository_connection_snapshot(row)
     apply_connection_values(row, values)
-    db.session.commit()
-    record_audit(current_api_user().username,
-                 "tm.api.repository.connection_updated", row.name)
+    _write_configuration_audit(
+        current_api_user().username, "tm.api.repository.connection_updated",
+        row.name, object_type="repository_connection", object_id=row.id,
+        reason=reason,
+        changes=_configuration_changes(before, _repository_connection_snapshot(row)))
     return jsonify(repository_connection_json(row, detail=True))
 
 
@@ -4128,7 +4696,6 @@ def api_repository_binding_create(project_id):
             project_id=project.id, connection_id=connection.id,
             created_by=current_api_user().username)
         db.session.add(row)
-        db.session.commit()
         record_audit(current_api_user().username,
                      "tm.api.repository.project_bound",
                      f"{project.code}: {connection.name}")
@@ -4147,7 +4714,6 @@ def api_repository_binding_delete(project_id, binding_id):
         raise APIError(404, "not_found", "repository project binding not found")
     name = row.connection.name if row.connection else row.connection_id
     db.session.delete(row)
-    db.session.commit()
     record_audit(current_api_user().username,
                  "tm.api.repository.project_unbound", f"{project.code}: {name}")
     return jsonify(deleted=True, id=binding_id)
@@ -4190,13 +4756,12 @@ def api_case_script_link_create(case_id, version_number):
         row, target, copied = create_script_link_with_version(
             project, case, version, data, current_api_user().username,
             str(data.get("change_note") or ""))
-        db.session.commit()
+        record_audit(current_api_user().username,
+                     "tm.api.repository.script_link_created",
+                     f"{case.identifier} v{target.version}: {row.path}@{row.ref_value}")
     except RepositoryError as exc:
         db.session.rollback()
         raise APIError(400, "validation", exc.message, exc.details)
-    record_audit(current_api_user().username,
-                 "tm.api.repository.script_link_created",
-                 f"{case.identifier} v{target.version}: {row.path}@{row.ref_value}")
     payload = script_link_json(row)
     payload["copied_to_version"] = target.version if copied else None
     return jsonify(payload), 201
@@ -4217,13 +4782,12 @@ def api_case_script_links_replace(case_id, version_number):
         rows, target, copied = replace_script_links_with_version(
             project, case, version, data.get("script_links"),
             current_api_user().username, str(data.get("change_note") or ""))
-        db.session.commit()
+        record_audit(current_api_user().username,
+                     "tm.api.case.script_links_updated",
+                     f"{case.identifier} v{target.version}: {len(rows)} links")
     except RepositoryError as exc:
         db.session.rollback()
         raise APIError(400, "validation", exc.message, exc.details)
-    record_audit(current_api_user().username,
-                 "tm.api.case.script_links_updated",
-                 f"{case.identifier} v{target.version}: {len(rows)} links")
     return jsonify(items=[script_link_json(row) for row in rows],
                    copied_to_version=target.version if copied else None)
 
@@ -4243,12 +4807,11 @@ def api_case_script_link_delete(case_id, version_number, link_id):
         target, copied = delete_script_link_with_version(
             project, case, version, row, current_api_user().username,
             str(data.get("change_note") or ""))
-        db.session.commit()
+        record_audit(current_api_user().username,
+                     "tm.api.repository.script_link_deleted", detail)
     except RepositoryError as exc:
         db.session.rollback()
         raise APIError(400, "validation", exc.message, exc.details)
-    record_audit(current_api_user().username,
-                 "tm.api.repository.script_link_deleted", detail)
     return jsonify(deleted=True, id=link_id,
                    copied_to_version=target.version if copied else None)
 
@@ -4263,10 +4826,10 @@ def api_case_script_link_check(case_id, version_number, link_id):
     version = _case_version_or_api_error(case, version_number)
     row = _script_link_or_api_error(version, link_id)
     state, _ = check_script_link(row)
-    db.session.commit()
     record_audit(current_api_user().username,
                  "tm.api.repository.script_link_checked",
                  f"{case.identifier} v{version.version}: {row.path} -> {state}")
+    emit_script_link_check(row, state)
     return jsonify(script_link_json(row))
 
 
@@ -4385,12 +4948,17 @@ def api_requirement_source_connection_create():
     """Create a reusable external requirement source connection."""
     _require_connection_define()
     values = _api_source_connection_values(json_body())
+    reason = mandatory_api_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
     row = TMRequirementSourceConnection(created_by=current_api_user().username)
+    before = _source_connection_snapshot(row)
     apply_source_connection_values(row, values)
     db.session.add(row)
-    db.session.commit()
-    record_audit(current_api_user().username,
-                 "tm.api.requirement_source.connection_created", row.name)
+    db.session.flush()
+    _write_configuration_audit(
+        current_api_user().username, "tm.api.requirement_source.connection_created",
+        row.name, object_type="requirement_source_connection", object_id=row.id,
+        reason=reason,
+        changes=_configuration_changes(before, _source_connection_snapshot(row)))
     return jsonify(requirement_source_connection_json(row, detail=True)), 201
 
 
@@ -4410,15 +4978,19 @@ def api_requirement_source_connection_update(connection_id):
     _require_connection_define()
     row = requirement_source_connection_or_404(connection_id)
     values = _api_source_connection_values(json_body(), existing=row)
+    reason = mandatory_api_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+    before = _source_connection_snapshot(row)
     before_shape = connection_shape(row)
     apply_source_connection_values(row, values)
     preview_resets = reset_binding_previews_for_source_change(row, before_shape)
-    db.session.commit()
     detail = row.name
     if preview_resets:
         detail += f"; source shape changed, {preview_resets} binding(s) require preview"
-    record_audit(current_api_user().username,
-                 "tm.api.requirement_source.connection_updated", detail)
+    _write_configuration_audit(
+        current_api_user().username, "tm.api.requirement_source.connection_updated",
+        detail, object_type="requirement_source_connection", object_id=row.id,
+        reason=reason,
+        changes=_configuration_changes(before, _source_connection_snapshot(row)))
     return jsonify(requirement_source_connection_json(row, detail=True))
 
 
@@ -4506,7 +5078,6 @@ def api_requirement_source_binding_create(project_id, specification_id):
         created_by=current_api_user().username)
     schedule_next(row)
     db.session.add(row)
-    db.session.commit()
     record_audit(current_api_user().username,
                  "tm.api.requirement_source.binding_created",
                  f"{project.code}/{spec.title}: {values['connection'].name}")
@@ -4537,7 +5108,6 @@ def api_requirement_source_binding_update(project_id, binding_id):
         row.unattended = False
         row.source_revision = int(row.source_revision or 0) + 1
     schedule_next(row)
-    db.session.commit()
     record_audit(current_api_user().username,
                  "tm.api.requirement_source.binding_updated",
                  f"{project.code}: {row.id}")
@@ -4554,14 +5124,17 @@ def api_requirement_source_binding_sync(project_id, binding_id):
     binding = _requirement_source_binding_or_api_error(project, binding_id)
     try:
         run = create_sync_preview(binding, trigger="api",
-                                  actor=current_api_user().username)
+                                  actor=current_api_user().username,
+                                  commit=False)
+        record_audit(current_api_user().username,
+                     "tm.api.requirement_source.sync_started",
+                     f"{binding.id}: {run.id}")
         if run.status == RUN_PREVIEW and binding.unattended and not binding.preview_required:
-            apply_sync_run(run, actor=current_api_user().username)
+            apply_sync_run(
+                run, actor=current_api_user().username,
+                reason="Unattended synchronization authorized by binding confirmation")
     except RequirementSourceError as exc:
         raise APIError(409, "conflict", exc.message, exc.details)
-    record_audit(current_api_user().username,
-                 "tm.api.requirement_source.sync_started",
-                 f"{binding.id}: {run.id}")
     status = 200 if run.status != RUN_PREVIEW else 202
     return jsonify(requirement_sync_run_json(run, detail=True)), status
 
@@ -4603,9 +5176,11 @@ def api_requirement_source_run_confirm(project_id, run_id):
     require_project_write(project, CONNECTIONS_BIND_PERMISSION)
     run = _requirement_sync_run_or_api_error(project, run_id)
     data = request.get_json(silent=True) or {}
+    reason = mandatory_api_reason(audit_events.AUDIT_EVENT_TM_OBJECT_STATUS_CHANGED)
     try:
         apply_sync_run(run, actor=current_api_user().username,
-                       choose_unattended=_bool(data, "unattended", False))
+                       choose_unattended=_bool(data, "unattended", False),
+                       reason=reason)
     except RequirementSourceError as exc:
         raise APIError(409, "conflict", exc.message, exc.details)
     return jsonify(requirement_sync_run_json(run, detail=True))
@@ -4679,15 +5254,21 @@ def api_extension_state(key):
         raise APIError(400, "validation", "enabled is required")
     if enabled and row.state == STATE_INCOMPATIBLE:
         raise APIError(409, "incompatible", row.incompatibility_reason)
+    reason = mandatory_api_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+    before = {"enabled": row.enabled, "state": row.state,
+              "failure_count": row.failure_count, "last_error": row.last_error}
     row.enabled = bool(enabled)
     row.state = STATE_ENABLED if enabled else STATE_DISABLED
     if enabled:
         row.failure_count = 0
         row.last_error = ""
-    db.session.commit()
-    record_audit(current_api_user().username,
-                 "tm.api.extension.enabled" if enabled else "tm.api.extension.disabled",
-                 row.key)
+    after = {"enabled": row.enabled, "state": row.state,
+             "failure_count": row.failure_count, "last_error": row.last_error}
+    _write_configuration_audit(
+        current_api_user().username,
+        "tm.api.extension.enabled" if enabled else "tm.api.extension.disabled",
+        row.key, object_type="extension", object_id=row.key, reason=reason,
+        changes=_configuration_changes(before, after))
     reset_extension_runtime()
     if enabled:
         active_extensions()
@@ -4725,9 +5306,14 @@ def api_extension_configuration_update(key):
             for item in row.settings_schema() if item["key"] in values}
     except ExtensionContractError as exc:
         raise APIError(400, "validation", str(exc))
-    save_extension_configuration(row, clean)
-    record_audit(current_api_user().username, "tm.api.extension.configured",
-                 row.key)
+    reason = mandatory_api_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+    from .extension_svc import extension_configuration
+    before = extension_configuration(row)
+    save_extension_configuration(row, clean, commit=False)
+    _write_configuration_audit(
+        current_api_user().username, "tm.api.extension.configured", row.key,
+        object_type="extension", object_id=row.key, reason=reason,
+        changes=_configuration_changes(before, clean))
     return jsonify(extension_json(row, detail=True))
 
 
@@ -4749,10 +5335,15 @@ def api_extension_failure_threshold_update():
     if not 1 <= value <= MAX_FAILURE_THRESHOLD:
         raise APIError(400, "validation",
                        f"failure_threshold must be 1..{MAX_FAILURE_THRESHOLD}")
+    reason = mandatory_api_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+    from .extension_svc import failure_threshold
+    before = failure_threshold()
     set_failure_threshold(value)
-    db.session.commit()
-    record_audit(current_api_user().username,
-                 "tm.api.extension.failure_threshold", str(value))
+    _write_configuration_audit(
+        current_api_user().username, "tm.api.extension.failure_threshold",
+        str(value), object_type="settings",
+        object_id="tm.extension.failure_threshold", reason=reason,
+        changes={"failure_threshold": {"old": before, "new": value}})
     return jsonify(failure_threshold=value)
 
 
@@ -4833,6 +5424,45 @@ def openapi_document():
                                 "details": {"type": "object"},
                             },
                         },
+                    },
+                },
+                "AuditEvent": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "integer"},
+                        "sequence_no": {"type": "integer", "nullable": True},
+                        "occurred_at": {"type": "string", "format": "date-time"},
+                        "actor_user_id": {"type": "integer", "nullable": True},
+                        "actor_key": {"type": "string"},
+                        "actor_display": {"type": "object"},
+                        "event": {"type": "string"},
+                        "event_code": {"type": "string"},
+                        "object_type": {"type": "string"},
+                        "object_id": {"type": "string"},
+                        "project_id": {"type": "string"},
+                        "outcome": {"type": "string", "enum": ["success", "denied", "failed"]},
+                        "source": {"type": "string", "enum": ["ui", "api", "import", "worker", "scheduler", "system"]},
+                        "request_id": {"type": "string"},
+                        "session_id": {"type": "string"},
+                        "token_id": {"type": "string"},
+                        "reason": {"type": "string"},
+                        "content_reference": {"type": "string"},
+                        "content_hash": {"type": "string"},
+                        "legacy_pre_chain": {"type": "boolean"},
+                        "detail": {"type": "string"},
+                        "changes": {"type": "array", "items": {"type": "object"}},
+                    },
+                },
+                "AuditCatalogueEntry": {
+                    "type": "object",
+                    "properties": {
+                        "code": {"type": "string"},
+                        "category": {"type": "string"},
+                        "description": {"type": "string"},
+                        "mandatory_reason": {"type": "boolean"},
+                        "base_mandatory": {"type": "boolean"},
+                        "custom_mandatory": {"type": "boolean"},
+                        "effective_mandatory": {"type": "boolean"},
                     },
                 },
                 "CaseRelationInput": {
@@ -5021,20 +5651,25 @@ def _openapi_write_schemas():
                 "keywords": string_array,
             }},
         ("POST", "/extensions/{key}/state"): {
-            "type": "object", "required": ["enabled"],
-            "properties": {"enabled": {"type": "boolean"}}},
+            "type": "object", "required": ["enabled", "reason"],
+            "properties": {
+                "enabled": {"type": "boolean"},
+                "reason": {"type": "string", "minLength": 10, "maxLength": 500}}},
         ("PUT", "/extensions/{key}/configuration"): {
-            "type": "object", "required": ["values"],
-            "properties": {"values": {
-                "type": "object",
-                "description": "Declared extension setting values; secret_ref entries "
-                "are credential-reference names, never secret plaintext"}}},
+            "type": "object", "required": ["values", "reason"],
+            "properties": {
+                "values": {
+                    "type": "object",
+                    "description": "Declared extension setting values; secret_ref entries "
+                    "are credential-reference names, never secret plaintext"},
+                "reason": {"type": "string", "minLength": 10, "maxLength": 500}}},
         ("PUT", "/extension-management/failure-threshold"): {
-            "type": "object", "required": ["failure_threshold"],
-            "properties": {"failure_threshold": {
-                "type": "integer", "minimum": 1, "maximum": 20}}},
+            "type": "object", "required": ["failure_threshold", "reason"],
+            "properties": {
+                "failure_threshold": {"type": "integer", "minimum": 1, "maximum": 20},
+                "reason": {"type": "string", "minLength": 10, "maxLength": 500}}},
         ("POST", "/requirement-source-connections"): {
-            "type": "object", "required": ["name", "source_type", "base_url"],
+            "type": "object", "required": ["name", "source_type", "base_url", "reason"],
             "properties": {
                 "name": {"type": "string", "maxLength": 128},
                 "source_type": {"type": "string", "enum": list(SOURCE_TYPES),
@@ -5070,10 +5705,13 @@ def _openapi_write_schemas():
                 "schedule_interval_minutes": {"type": "integer", "minimum": 0, "maximum": 10080},
             }},
         ("POST", "/projects/{project_id}/requirement-source-runs/{run_id}/confirm"): {
-            "type": "object",
-            "properties": {"unattended": {"type": "boolean", "default": False}}},
+            "type": "object", "required": ["reason"],
+            "properties": {
+                "unattended": {"type": "boolean", "default": False},
+                "reason": {"type": "string", "minLength": 10, "maxLength": 500},
+            }},
         ("POST", "/repository-connections"): {
-            "type": "object", "required": ["name", "repository_type"],
+            "type": "object", "required": ["name", "repository_type", "reason"],
             "properties": {
                 "name": {"type": "string", "maxLength": 128},
                 "repository_type": {"type": "string", "enum": [
@@ -5143,6 +5781,16 @@ def _openapi_write_schemas():
                 "mapping_json": {"type": "object"},
                 "description": {"type": "string"},
             }},
+        ("POST", "/audit/reason-policies"): {
+            "type": "object", "required": ["action", "event_code", "reason"],
+            "properties": {
+                "action": {"type": "string", "enum": ["add", "remove"]},
+                "event_code": {"type": "string"},
+                "reason": {"type": "string", "minLength": 10, "maxLength": 500}}},
+        ("POST", "/users/{user_id}/pseudonymise"): {
+            "type": "object", "required": ["reason"],
+            "properties": {
+                "reason": {"type": "string", "minLength": 10, "maxLength": 500}}},
         ("POST", "/projects/{project_id}/xml-imports"): {
             "type": "object", "required": ["content_base64"],
             "properties": {
@@ -5212,7 +5860,7 @@ def _execution_page_response():
     }
 
 
-def _apply_openapi_success_schemas(operation, method, path):
+def _apply_baseline_openapi_success_schemas(operation, method, path):
     baseline_ref = {"$ref": "#/components/schemas/Baseline"}
     if method == "POST" and path == PROJECT_BASELINES_OPENAPI_PATH:
         operation["responses"]["201"] = {
@@ -5234,6 +5882,9 @@ def _apply_openapi_success_schemas(operation, method, path):
                     "pagination": {"type": "object"},
                 }}}},
         }
+
+
+def _apply_execution_openapi_success_schemas(operation, method, path):
     if method == "POST" and path == "/plans/{plan_id}/executions":
         operation["responses"]["201"] = _execution_schema_response(
             "Created execution")
@@ -5242,6 +5893,76 @@ def _apply_openapi_success_schemas(operation, method, path):
             "Execution detail")
     if method == "GET" and path == "/projects/{project_id}/executions":
         operation["responses"]["200"] = _execution_page_response()
+
+
+def _audit_events_openapi_page_schema(audit_ref):
+    return {
+        "description": "Paginated audit events in reverse sequence order",
+        "content": {JSON_MEDIA_TYPE: {"schema": {
+            "type": "object",
+            "properties": {
+                "items": {"type": "array", "items": audit_ref},
+                "pagination": {"type": "object"},
+            }}}},
+    }
+
+
+def _audit_catalogue_openapi_schema():
+    return {
+        "description": "Fixed audit-event catalogue",
+        "content": {JSON_MEDIA_TYPE: {"schema": {
+            "type": "object",
+            "properties": {
+                "items": {"type": "array", "items": {
+                    "$ref": "#/components/schemas/AuditCatalogueEntry"}},
+                "total": {"type": "integer"},
+            }}}},
+    }
+
+
+def _audit_reason_policies_openapi_schema():
+    return {
+        "description": "Fixed and administrator-added mandatory-reason policies",
+        "content": {JSON_MEDIA_TYPE: {"schema": {
+            "type": "object",
+            "properties": {
+                "mandatory_baseline": {"type": "array", "items": {"type": "string"}},
+                "administrator_added": {"type": "array", "items": {"type": "string"}},
+            }}}},
+    }
+
+
+def _apply_audit_openapi_success_schemas(operation, method, path):
+    audit_ref = {"$ref": "#/components/schemas/AuditEvent"}
+    if method == "GET" and path == "/audit/events":
+        operation["responses"]["200"] = _audit_events_openapi_page_schema(audit_ref)
+    if method == "GET" and path == "/audit/events/{event_id}":
+        operation["responses"]["200"] = {
+            "description": "Audit event detail with expanded old/new values",
+            "content": {JSON_MEDIA_TYPE: {"schema": audit_ref}},
+        }
+    if method == "GET" and path == "/audit/catalogue":
+        operation["responses"]["200"] = _audit_catalogue_openapi_schema()
+    if method in ("GET", "POST") and path == "/audit/reason-policies":
+        operation["responses"]["200"] = _audit_reason_policies_openapi_schema()
+    if method == "POST" and path == "/users/{user_id}/pseudonymise":
+        operation["responses"]["200"] = {
+            "description": "Audit identity snapshots pseudonymised and user deactivated",
+            "content": {JSON_MEDIA_TYPE: {"schema": {
+                "type": "object",
+                "properties": {
+                    "user_id": {"type": "integer"},
+                    "pseudonymised": {"type": "boolean"},
+                    "deactivated": {"type": "boolean"},
+                    "identity_snapshots_updated": {"type": "integer"},
+                }}}},
+        }
+
+
+def _apply_openapi_success_schemas(operation, method, path):
+    _apply_baseline_openapi_success_schemas(operation, method, path)
+    _apply_execution_openapi_success_schemas(operation, method, path)
+    _apply_audit_openapi_success_schemas(operation, method, path)
 
 
 def _is_version_compare_operation(method, path):
@@ -5313,15 +6034,7 @@ def _apply_xml_export_openapi_parameters(operation, method, path):
         ])
 
 
-def _apply_openapi_parameter_shape(operation, method, path, path_params):
-    if path_params:
-        operation["parameters"] = list(path_params)
-    version_compare = _is_version_compare_operation(method, path)
-    if version_compare:
-        _extend_query_parameters(operation, _version_compare_parameters())
-        return
-    _apply_baseline_openapi_parameters(operation, method, path)
-    _apply_xml_export_openapi_parameters(operation, method, path)
+def _apply_case_openapi_parameters(operation, method, path):
     if method == "GET" and path == "/projects/{project_id}/cases":
         _extend_query_parameters(operation, [{
             "name": "relation_type", "in": "query", "required": False,
@@ -5329,6 +6042,9 @@ def _apply_openapi_parameter_shape(operation, method, path, path_params):
             "schema": {"type": "string", "enum": [
                 "related_to", "depends_on", "blocks", "duplicate_of"]},
         }])
+
+
+def _apply_template_openapi_parameters(operation, method, path):
     if method == "GET" and path == TEMPLATES_PATH:
         _extend_query_parameters(operation, [
             {"name": "scope", "in": "query", "required": False,
@@ -5347,6 +6063,9 @@ def _apply_openapi_parameter_shape(operation, method, path, path_params):
             {"name": "identifier", "in": "query", "required": False,
              "schema": {"type": "string"}},
         ])
+
+
+def _apply_watch_openapi_parameters(operation, method, path):
     if method == "GET" and path == "/watches":
         _extend_query_parameters(operation, [{
             "name": "object_type", "in": "query", "required": False,
@@ -5364,6 +6083,26 @@ def _apply_openapi_parameter_shape(operation, method, path, path_params):
             {"name": "unread", "in": "query", "required": False,
              "schema": {"type": "boolean"}},
         ])
+
+
+def _apply_audit_events_openapi_parameters(operation, method, path):
+    if method != "GET" or path != "/audit/events":
+        return
+    query_schema = {"type": "string"}
+    _extend_query_parameters(operation, [
+        {"name": key, "in": "query", "required": False, "schema": dict(query_schema)}
+        for key in ("q", "event_code", "project_id", "outcome", "source",
+                    "request_id", "object_type", "object_id", "actor")
+    ] + [
+        {"name": "from", "in": "query", "required": False,
+         "schema": {"type": "string", "format": "date"}},
+        {"name": "to", "in": "query", "required": False,
+         "schema": {"type": "string", "format": "date"}},
+    ])
+    _extend_query_parameters(operation, _pagination_parameters())
+
+
+def _apply_generic_pagination_openapi_parameter(operation, method, path):
     paginated = _openapi_paginated_path(path) or path == TEMPLATES_PATH
     non_paginated = {
         "/cases/{case_id}/relations",
@@ -5374,6 +6113,22 @@ def _apply_openapi_parameter_shape(operation, method, path, path_params):
     }
     if method == "GET" and paginated and path not in non_paginated:
         _extend_query_parameters(operation, _pagination_parameters())
+
+
+def _apply_openapi_parameter_shape(operation, method, path, path_params):
+    if path_params:
+        operation["parameters"] = list(path_params)
+    version_compare = _is_version_compare_operation(method, path)
+    if version_compare:
+        _extend_query_parameters(operation, _version_compare_parameters())
+        return
+    _apply_baseline_openapi_parameters(operation, method, path)
+    _apply_xml_export_openapi_parameters(operation, method, path)
+    _apply_case_openapi_parameters(operation, method, path)
+    _apply_template_openapi_parameters(operation, method, path)
+    _apply_watch_openapi_parameters(operation, method, path)
+    _apply_audit_events_openapi_parameters(operation, method, path)
+    _apply_generic_pagination_openapi_parameter(operation, method, path)
 
 
 def _openapi_operation(rule, method, path, path_params):

@@ -167,7 +167,6 @@ def validate_project(rt, project, actor: str = "system") -> list:
             f"{rt.runtime_kind} execution readiness: ready for "
             f"{project.name!r} — toolchain + project checks passed")
     rt.last_check_at = utcnow()
-    db.session.commit()
     from .models import record_audit
     record_audit(actor, "runtime.exec_validate",
                  f"{rt.id} x {project.id}: "

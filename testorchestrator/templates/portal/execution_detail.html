@@ -359,6 +359,7 @@
     <form method="post" action="{{ url_for('portal.delete_execution', execution_id=ex.id) }}" class="inline"
           data-confirm="Delete this execution AND its report from the repository branch? Git history is preserved — this is branch-removal only.">
       {{ plain_form.csrf_token }}
+      <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
       <button class="button danger" type="submit">Delete</button></form>
   </div>
   {% endif %}

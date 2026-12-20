@@ -104,14 +104,13 @@ def queue_document_job(user, project, kind, title, fmt, payload) -> TMGeneratedD
                     "user_id": getattr(user, "id", None)})
     document = _new_document(user, project, kind, title, fmt, payload,
                              status="queued")
-    db.session.commit()
     record_audit(user.username, "tm.document.queued",
                  f"{project.code}: {title} [{fmt}]")
     return document
 
 
 def store_completed_document(user, project, kind, title, fmt, payload,
-                             data: bytes) -> TMGeneratedDocument:
+                             data: bytes, *, commit: bool = True) -> TMGeneratedDocument:
     payload = dict(payload)
     payload.update({"kind": kind, "format": fmt,
                     "user_id": getattr(user, "id", None)})
@@ -123,7 +122,8 @@ def store_completed_document(user, project, kind, title, fmt, payload,
     document.started_at = utcnow()
     document.finished_at = utcnow()
     _store_bytes(document, data)
-    db.session.commit()
+    if commit:
+        db.session.commit()
     return document
 
 
@@ -155,7 +155,8 @@ def deliver_document(user, project, kind, title, fmt, payload, content,
     data = build_document_output(content, fmt, document_branding())
     if persist:
         if keep_generated_documents():
-            store_completed_document(user, project, kind, title, fmt, payload, data)
+            store_completed_document(user, project, kind, title, fmt,
+                                     payload, data, commit=False)
         record_audit(user.username, "tm.document.exported",
                      f"{project.code}: {title} [{fmt}] rows={estimate}")
     return safe_document_response(data, document_filename(content, fmt),
@@ -233,7 +234,6 @@ def _process_document_candidate(candidate) -> bool:
         document.error = ""
         document.finished_at = utcnow()
         _store_bytes(document, data)
-        db.session.commit()
         record_audit(document.created_by, "tm.document.generated",
                      f"{document.project_id}: {document.title} [{fmt}]")
     except Exception as exc:
@@ -284,7 +284,7 @@ def read_generated_document(document: TMGeneratedDocument) -> bytes:
             pass
 
 
-def remove_generated_file(document: TMGeneratedDocument) -> bool:
+def remove_generated_file(document: TMGeneratedDocument, *, report_failure: bool = True) -> bool:
     """Best-effort generated-file deletion with honest operational logging.
     Returns True when the object is gone (or already absent); False means
     the destination rejected/failed deletion and a later cleanup pass must
@@ -295,8 +295,10 @@ def remove_generated_file(document: TMGeneratedDocument) -> bool:
     except TMStorageObjectMissing:
         return True
     except (OSError, ValueError, TMStorageError) as exc:
-        record_storage_failure(
-            "generated-file-delete",
-            getattr(document, "storage_destination", "local"),
-            PURPOSE_DOCUMENT, exc)
+        document._storage_delete_error = exc
+        if report_failure:
+            record_storage_failure(
+                "generated-file-delete",
+                getattr(document, "storage_destination", "local"),
+                PURPOSE_DOCUMENT, exc)
         return False

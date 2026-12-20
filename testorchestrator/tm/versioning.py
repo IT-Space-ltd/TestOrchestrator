@@ -10,6 +10,50 @@ from .models import (TMCaseVersionKeyword, TMPlanEntry, TMReqCaseLink,
                      TMMainStatus)
 
 
+def _content_hash_payload(payload) -> str:
+    import hashlib
+    import json
+    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                           separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def case_version_content_reference(version) -> str:
+    return f"tm.test_case_version/{version.id}"
+
+
+def case_version_content_hash(version) -> str:
+    """Hash the immutable case-version content referenced by an audit row."""
+    return _content_hash_payload({
+        "case_id": version.case_id,
+        "version": version.version,
+        "title": version.title,
+        "summary": version.summary,
+        "preconditions": version.preconditions,
+        "postconditions": version.postconditions,
+        "execution_type": getattr(version.execution_type, "value",
+                                  version.execution_type),
+        "importance": getattr(version.importance, "value", version.importance),
+        "steps": [{"order": step.order, "action": step.action,
+                   "expected": step.expected}
+                  for step in sorted(version.steps, key=lambda row: row.order)],
+    })
+
+
+def requirement_version_content_reference(version) -> str:
+    return f"tm.requirement_version/{version.id}"
+
+
+def requirement_version_content_hash(version) -> str:
+    """Hash the immutable requirement-version content referenced by audit."""
+    return _content_hash_payload({
+        "requirement_id": version.requirement_id,
+        "version": version.version,
+        "title": version.title,
+        "description": version.description,
+    })
+
+
 def case_version_has_results(version) -> bool:
     if version is None or not version.id:
         return False

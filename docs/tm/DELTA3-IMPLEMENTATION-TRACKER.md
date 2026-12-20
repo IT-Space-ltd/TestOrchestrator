@@ -5,7 +5,7 @@ Queue rows: T78–T86 in `.devin/TestOrchestrator-Task.md`. Every requirement is
 
 | Row | Spec sections | Scope | Status |
 |---|---|---|---|
-| T78 | GX-AUD, GX-ATM, GX-MIG baseline | Audit record foundation: schema, event catalogue, identity table, mandatory reasons, atomic concurrent-safe writes | pending |
+| T78 | GX-AUD, GX-ATM, GX-MIG baseline | Audit record foundation: schema, event catalogue, identity table, mandatory reasons, atomic concurrent-safe writes | done |
 | T79 | GX-INT, GX-MIG chain start | Hash chain, seals with external anchoring, database barriers, verification engine | pending |
 | T80 | GX-TIM | UTC discipline, local-time display with zone, clock drift monitoring | pending |
 | T81 | GX-LOG | Operational log enrichment, chaining, retention floors, archive-before-removal, legal hold, store-and-forward | pending |

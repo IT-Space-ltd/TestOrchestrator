@@ -246,7 +246,8 @@ def _actor_name() -> str:
 
 
 def _audit_adapter_call(connection, action: str, success: bool,
-                        detail: str = "", *, operational=True) -> None:
+                        detail: str = "", *, operational=True,
+                        commit=True) -> None:
     """ITG-07 connection-level audit + operational record.
 
     Details deliberately contain only the connection/action/outcome and a
@@ -257,7 +258,8 @@ def _audit_adapter_call(connection, action: str, success: bool,
     safe_detail = redact(detail)[:160]
     record_audit(_actor_name(), "tm.issue_tracker.adapter_call",
                  f"{connection.name}: {action} {outcome}"
-                 + (f" — {safe_detail}" if safe_detail else ""))
+                 + (f" — {safe_detail}" if safe_detail else ""),
+                 commit=commit)
     if operational:
         emit(ISSUE_TRACKER_LOG_COMPONENT,
              f"Adapter call {action} {outcome} on connection {connection.name}"
@@ -501,34 +503,38 @@ def _set_next_sync(link: TMIssueLink, now, seconds: int) -> None:
     link.next_sync_at = now + timedelta(seconds=seconds)
 
 
-def _sync_failure(link: TMIssueLink, message: str, retry_after=None) -> None:
+def _sync_failure(link: TMIssueLink, message: str, retry_after=None,
+                  *, commit=True) -> None:
     now = utcnow()
     link.sync_state = SYNC_FAILED
     link.sync_error = redact(message)[:512]
     link.last_sync_at = now
     _set_next_sync(link, now, _sync_backoff_seconds(
         link.sync_attempts, retry_after))
-    db.session.commit()
-    emit(ISSUE_TRACKER_LOG_COMPONENT,
-         f"Issue sync failed for {link.external_id}: {link.sync_error}",
-         severity="warning", category="system", project_id=link.project_id,
-         execution_id=link.execution_id)
+    if commit:
+        db.session.commit()
+        emit(ISSUE_TRACKER_LOG_COMPONENT,
+             f"Issue sync failed for {link.external_id}: {link.sync_error}",
+             severity="warning", category="system", project_id=link.project_id,
+             execution_id=link.execution_id)
 
 
-def _link_only_sync(link: TMIssueLink, adapter, connection) -> bool:
+def _link_only_sync(link: TMIssueLink, adapter, connection, *,
+                    commit=True) -> bool:
     try:
         project = db.session.get(TMProject, link.project_id)
         link.url = adapter.issue_url(connection, link.external_id,
                                      project=project)
     except ValueError as exc:
         link.sync_attempts += 1
-        _sync_failure(link, str(exc))
+        _sync_failure(link, str(exc), commit=commit)
         return False
     link.sync_state = SYNC_NOT_REQUIRED
     link.sync_error = ""
     link.last_sync_at = utcnow()
     link.next_sync_at = None
-    db.session.commit()
+    if commit:
+        db.session.commit()
     return True
 
 
@@ -559,7 +565,45 @@ def _apply_lookup_result(link: TMIssueLink, adapter, connection,
     _set_next_sync(link, now, issue_sync_cache_seconds())
 
 
-def sync_issue_link(link: TMIssueLink, *, force=True) -> bool:
+def _use_fresh_lookup_cache(link: TMIssueLink, *, commit=True) -> bool:
+    cache_until = _aware(link.last_sync_at) + timedelta(
+        seconds=issue_sync_cache_seconds())
+    if _aware(link.next_sync_at) != cache_until:
+        link.next_sync_at = cache_until
+        if commit:
+            db.session.commit()
+    return True
+
+
+def _lookup_sync_failure(link: TMIssueLink, connection, exc,
+                         *, commit=True) -> bool:
+    retry_after = (exc.retry_after
+                   if isinstance(exc, TrackerRateLimitError) else None)
+    _audit_adapter_call(connection, "status-sync", False,
+                        exc.__class__.__name__, operational=False,
+                        commit=commit)
+    _sync_failure(link, str(exc), retry_after, commit=commit)
+    return False
+
+
+def _complete_lookup_sync(link: TMIssueLink, connection, *,
+                          commit=True) -> bool:
+    if commit:
+        db.session.commit()
+    _audit_adapter_call(connection, "status-sync", True, link.external_id,
+                        operational=False, commit=commit)
+    message = (f"Issue sync retry succeeded for {link.external_id} "
+               f"after {link.sync_attempts} attempts"
+               if link.sync_attempts > 1 else
+               f"Issue sync succeeded for {link.external_id}")
+    if commit:
+        emit(ISSUE_TRACKER_LOG_COMPONENT, message, severity="info",
+             category="system", project_id=link.project_id,
+             execution_id=link.execution_id)
+    return True
+
+
+def sync_issue_link(link: TMIssueLink, *, force=True, commit=True) -> bool:
     """Best-effort display-metadata sync for one stored link.
 
     Failures are persisted and logged instead of raised into the execution
@@ -569,45 +613,24 @@ def sync_issue_link(link: TMIssueLink, *, force=True) -> bool:
     connection = link.connection or db.session.get(
         TMIssueTrackerConnection, link.connection_id)
     if connection is None or not connection.active:
-        _sync_failure(link, "the assigned tracker connection is inactive or missing")
+        _sync_failure(link, "the assigned tracker connection is inactive or missing",
+                      commit=commit)
         return False
     adapter = adapter_for(connection)
     capabilities = adapter.capability_map(connection)
     if not capabilities.get("issue_lookup"):
-        return _link_only_sync(link, adapter, connection)
+        return _link_only_sync(link, adapter, connection, commit=commit)
     if not force and _lookup_cache_fresh(link):
-        cache_until = _aware(link.last_sync_at) + timedelta(
-            seconds=issue_sync_cache_seconds())
-        if _aware(link.next_sync_at) != cache_until:
-            link.next_sync_at = cache_until
-            db.session.commit()
-        return True
+        return _use_fresh_lookup_cache(link, commit=commit)
 
     project = db.session.get(TMProject, link.project_id)
     link.sync_attempts += 1
     try:
         data = adapter.lookup(connection, link.external_id, project=project)
-    except TrackerRateLimitError as exc:
-        _audit_adapter_call(connection, "status-sync", False,
-                            exc.__class__.__name__, operational=False)
-        _sync_failure(link, str(exc), exc.retry_after)
-        return False
     except (TrackerSyncError, TrackerConfigError, TrackerUnsupported) as exc:
-        _audit_adapter_call(connection, "status-sync", False,
-                            exc.__class__.__name__, operational=False)
-        _sync_failure(link, str(exc))
-        return False
+        return _lookup_sync_failure(link, connection, exc, commit=commit)
     _apply_lookup_result(link, adapter, connection, data)
-    db.session.commit()
-    _audit_adapter_call(connection, "status-sync", True, link.external_id,
-                        operational=False)
-    message = (f"Issue sync retry succeeded for {link.external_id} "
-               f"after {link.sync_attempts} attempts"
-               if link.sync_attempts > 1 else
-               f"Issue sync succeeded for {link.external_id}")
-    emit(ISSUE_TRACKER_LOG_COMPONENT, message, severity="info", category="system",
-         project_id=link.project_id, execution_id=link.execution_id)
-    return True
+    return _complete_lookup_sync(link, connection, commit=commit)
 
 
 def _sync_candidate(link: TMIssueLink, now) -> bool:

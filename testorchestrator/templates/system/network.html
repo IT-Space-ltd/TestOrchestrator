@@ -74,6 +74,8 @@
       scheme). Required when external access is enabled; affects the
       generated certificate and links, applies on next save/apply.</small>
     </div>
+    <div class="field"><label for="network-address-reason">Configuration-change reason</label>
+      <input id="network-address-reason" type="text" name="reason" required minlength="10" maxlength="500" size="42" placeholder="At least 10 characters"></div>
     <button type="submit" class="button primary">Save address</button>
   </form>
 </section>
@@ -100,6 +102,8 @@
       <div class="checkbox">{{ sub() }} {{ sub.label }}</div>
       {% endfor %}
     </fieldset>
+    <div class="field"><label for="network-ports-reason">Configuration-change reason</label>
+      <input id="network-ports-reason" type="text" name="reason" required minlength="10" maxlength="500" size="42" placeholder="At least 10 characters"></div>
     <button type="submit" class="button primary">Save ports</button>
   </form>
 </section>
@@ -139,6 +143,8 @@
           <p class="muted">Hold Ctrl/Cmd to select multiple. A unique per-install
              CA signs a leaf for these SANs; clients must trust the CA.</p>
         </div>
+        <div class="field"><label for="network-generate-reason">Configuration-change reason</label>
+          <input id="network-generate-reason" type="text" name="reason" required minlength="10" maxlength="500" size="38" placeholder="At least 10 characters"></div>
         <button type="submit" class="button">Generate local certificate</button>
       </form>
     </div>
@@ -155,6 +161,8 @@
            cover the advertised host; the chain must be complete. Keys are stored
            with restrictive permissions and never appear in logs or exports.
            PKCS#12/PFX is not supported.</p>
+        <div class="field"><label for="network-import-reason">Configuration-change reason</label>
+          <input id="network-import-reason" type="text" name="reason" required minlength="10" maxlength="500" size="38" placeholder="At least 10 characters"></div>
         <button type="submit" class="button">Validate &amp; import</button>
       </form>
     </div>
@@ -169,10 +177,12 @@
   <div class="form-actions">
     <form method="post" action="{{ url_for('system.apply') }}" class="inline">
       {{ apply_form.csrf_token }}
+      <input type="text" name="reason" required minlength="10" maxlength="500" size="22" placeholder="Reason (10+ chars)" aria-label="Mandatory network apply reason">
       <button type="submit" class="button primary">Apply network configuration</button>
     </form>
     <form method="post" action="{{ url_for('system.rollback') }}" class="inline">
       {{ apply_form.csrf_token }}
+      <input type="text" name="reason" required minlength="10" maxlength="500" size="22" placeholder="Reason (10+ chars)" aria-label="Mandatory network rollback reason">
       <button type="submit" class="button secondary"
               {% if not settings.previous_good_config %}disabled{% endif %}>
         Roll back to last known good

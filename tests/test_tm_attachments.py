@@ -170,6 +170,7 @@ def test_upload_rejects_executables_unknown_types_and_size_limit(
         assert TMAttachment.query.count() == 1
 
     resp = client.post("/tm/settings/attachments", data={
+        "reason": "test configuration change",
         "action": "settings", "allowed_types": "text/plain, image/*",
         "max_mib": "1", "evidence_retention_days": "30"},
         follow_redirects=True)
@@ -278,7 +279,7 @@ def test_permission_matrix_and_private_project_download_rules(
     # Testers may delete evidence they uploaded themselves.
     delete = client.post(
         f"/tm/projects/{project}/attachments/{evidence_id}/delete",
-        follow_redirects=True)
+        data={"reason": "test coverage deletion"}, follow_redirects=True)
     assert delete.status_code == 200
     with app.app_context():
         assert db.session.get(TMAttachment, evidence_id) is None
@@ -340,6 +341,7 @@ def test_evidence_retention_prunes_bytes_but_keeps_metadata(
     page = client.get("/tm/settings/attachments").get_data(as_text=True)
     assert "1</strong> stored execution-evidence" in page
     resp = client.post("/tm/settings/attachments", data={
+        "reason": "test configuration change",
         "action": "prune", "confirm": "1"}, follow_redirects=True)
     assert "1 files pruned" in resp.get_data(as_text=True)
     with app.app_context():
@@ -371,6 +373,7 @@ def test_object_deletion_tombstones_metadata_and_queues_byte_removal(
         aid = attachment.id
     resp = client.post(
         f"/tm/projects/{project}/cases/{ids['case']}/delete",
+        data={"reason": "obsolete test case removal"},
         follow_redirects=True)
     assert resp.status_code == 200
     with app.app_context():

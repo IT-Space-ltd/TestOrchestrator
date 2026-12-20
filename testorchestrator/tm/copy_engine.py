@@ -1841,6 +1841,7 @@ def _complete_atomic_copy_run(plan, run, worker, written_files, cancel_checker):
     run.progress_done = run.progress_total or run.progress_done
     run.progress_message = "completed"
     run.finished_at = utcnow()
+    _write_copy_completion_audit(plan, run)
     db.session.commit()
     clear_copy_progress(run.id)
 
@@ -1858,7 +1859,6 @@ def _mark_run_cancelled(cancelled):
     cancelled.error = ""
     cancelled.progress_message = "cancelled before commit; no partial result"
     cancelled.finished_at = utcnow()
-    db.session.commit()
 
 
 def _handle_copy_cancelled(exc, run, plan, existing_run, written_files):
@@ -1870,12 +1870,12 @@ def _handle_copy_cancelled(exc, run, plan, existing_run, written_files):
                  if existing_run is not None else None)
     if cancelled is not None:
         _mark_run_cancelled(cancelled)
+        record_audit(user.username, "tm.copy.cancelled",
+                     f"{source_project.code}->{target_project.code}: no partial result")
         emit_operational(
             TM_COPY_PERMISSION, "copy cancelled before commit; no partial result",
             severity="warning", category="system",
             project_id=target_project.id)
-        record_audit(user.username, "tm.copy.cancelled",
-                     f"{source_project.code}->{target_project.code}: no partial result")
         return cancelled
     emit_operational(
         TM_COPY_PERMISSION, "copy cancelled before commit; no partial result",
@@ -1921,7 +1921,7 @@ def _handle_copy_failure(exc, run, plan, content_mode, existing_run,
     raise CopyExecutionError(str(exc)) from exc
 
 
-def _audit_copy_completion(plan, run):
+def _write_copy_completion_audit(plan, run):
     source_project = plan["source_project"]
     target_project = plan["target_project"]
     user = plan["user"]
@@ -1933,11 +1933,21 @@ def _audit_copy_completion(plan, run):
     # The audit store is global rather than project-keyed; the source and
     # target halves of a cross-project operation are therefore explicit,
     # separate entries (CPY-52).
-    record_audit(user.username, "tm.copy.completed",
-                 f"source {detail}")
+    from ..audit_foundation import write_audit_record
+    changes={"copied": {"old": 0, "new": copied},
+             "reused": {"old": 0, "new": reused},
+             "skipped_or_dropped": {"old": 0, "new": skipped}}
+    write_audit_record(
+        user.username, "tm.copy.completed", f"source {detail}",
+        actor_user=user, event_code="tm.object_copied",
+        object_type="copy_run", object_id=run.id,
+        project_id=source_project.id, changes=changes)
     if source_project.id != target_project.id:
-        record_audit(user.username, "tm.copy.completed",
-                     f"target {detail}")
+        write_audit_record(
+            user.username, "tm.copy.completed", f"target {detail}",
+            actor_user=user, event_code="tm.object_copied",
+            object_type="copy_run", object_id=run.id,
+            project_id=target_project.id, changes=changes)
 
 
 def _execute_atomic_copy(plan, content_mode: str, worker,
@@ -1962,7 +1972,6 @@ def _execute_atomic_copy(plan, content_mode: str, worker,
     except Exception as exc:
         _handle_copy_failure(
             exc, run, plan, content_mode, existing_run, written_files, now)
-    _audit_copy_completion(plan, run)
     return run
 
 

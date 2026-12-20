@@ -154,6 +154,7 @@ def test_default_precedence_and_new_object_prefill(client, app):
 def test_browser_management_scope_permissions_sanitising_and_audit(client, app):
     login(client, "admin")
     response = client.post("/tm/settings/templates", data={
+        "reason": "test configuration change",
         "action": "create", "name": "Global execution note",
         "target_field": "execution_notes",
         "content": "line\x00control\n**bold**", "is_default": "1"},
@@ -184,6 +185,7 @@ def test_browser_management_scope_permissions_sanitising_and_audit(client, app):
 
     login(client, "admin")
     response = client.post("/tm/settings/templates", data={
+        "reason": "test configuration change",
         "action": "create", "name": "Replacement execution note",
         "target_field": "execution_notes", "content": "replacement",
         "is_default": "1"}, follow_redirects=True)
@@ -361,7 +363,8 @@ def test_template_rest_api_crud_resolution_and_openapi(client, app):
     assert global_row["id"] not in project_ids
 
     response = client.delete(
-        f"/tm/api/v1/templates/{global_row['id']}", headers=headers)
+        f"/tm/api/v1/templates/{global_row['id']}", headers=headers,
+        json={"reason": "obsolete shared template"})
     assert response.status_code == 200
     assert response.get_json()["deleted"] is True
 

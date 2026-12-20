@@ -179,12 +179,13 @@ def _decode_setting(key: str, raw: str):
         raise
 
 
-def update(values: dict) -> None:
+def update(values: dict, *, commit: bool = True) -> None:
     for key, value in values.items():
         if key not in DEFAULTS:
             raise KeyError(f"unknown setting: {key}")
         set(key, value)
-    db.session.commit()
+    if commit:
+        db.session.commit()
 
 
 def setup_completed() -> bool:

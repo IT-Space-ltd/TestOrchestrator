@@ -20,12 +20,15 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="role">
           <input type="hidden" name="member_id" value="{{ row.member.id }}">
-          <select name="project_role" data-submit-on-change>
+          <select name="project_role">
             <option value=""{% if not row.member.project_role %} selected{% endif %}>Default role</option>
             {% for value, label in role_choices %}
             <option value="{{ value }}"{% if row.member.project_role == value %} selected{% endif %}>{{ label }}</option>
             {% endfor %}
           </select>
+          <input type="text" name="reason" required minlength="10"
+                 placeholder="Reason for change" aria-label="Reason for role change">
+          <button type="submit" class="button secondary sm">Save</button>
         </form>
       </td>
       <td>
@@ -49,6 +52,7 @@
               {% endfor %}
             </tbody></table>
             {% else %}<p class="muted">No plans in this project yet.</p>{% endif %}
+            <div class="field"><label>Reason for change <input type="text" name="reason" required minlength="10"></label></div>
             <div class="form-actions"><button type="submit" class="button secondary sm">Save plan access</button></div>
           </form>
         </details>
@@ -56,6 +60,8 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="remove">
           <input type="hidden" name="member_id" value="{{ row.member.id }}">
+          <input type="text" name="reason" required minlength="10"
+                 placeholder="Reason for removal" aria-label="Reason for removal">
           <button type="submit" class="button secondary sm">Remove</button>
         </form>
       </td>
@@ -80,6 +86,10 @@
         <option value="{{ value }}">{{ label }}</option>
         {% endfor %}
       </select>
+    </div>
+    <div class="field">
+      <label for="add-member-reason">Reason for adding member</label>
+      <input type="text" id="add-member-reason" name="reason" required minlength="10">
     </div>
     <div class="form-actions"><button type="submit" class="button primary">Add</button></div>
   </form>

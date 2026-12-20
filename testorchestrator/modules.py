@@ -107,10 +107,12 @@ def only_module() -> str | None:
     return None
 
 
-def set_enabled(module: str, enabled: bool, username: str) -> None:
+def set_enabled(module: str, enabled: bool, username: str,
+                reason: str | None = None) -> None:
     """Validated state change (SET-03/04/05). Raises ValueError when the
     change would switch off the last active module. Writes Audit trail
-    and Operational log entries."""
+    and Operational log entries. When the administrator-supplied reason is
+    present, the settings change and strict audit row share one commit."""
     from .logs import emit
     from .models import record_audit
 
@@ -125,12 +127,23 @@ def set_enabled(module: str, enabled: bool, username: str) -> None:
             "at least one module must remain active — the last active "
             "module cannot be switched off")
     _settings.set(ENABLED_KEY[module], enabled)
-    db.session.commit()
-    invalidate_cache()
     name = MODULES[module]["name"]
     old_new = "off->on" if enabled else "on->off"
-    record_audit(username, f"module.{module}.toggled",
-                 f"{name} {old_new}")
+    if reason is None:
+        # Internal legacy callers retain the compatibility path; the helper
+        # commit still covers the setting mutation because it is already pending.
+        record_audit(username, f"module.{module}.toggled",
+                     f"{name} {old_new}")
+    else:
+        from .audit_foundation import write_audit_record
+        write_audit_record(
+            username, f"module.{module}.toggled", f"{name} {old_new}",
+            event_code="settings.module_switched", object_type="module",
+            object_id=module, reason=reason,
+            changes={"enabled": {"old": not enabled, "new": enabled}},
+            enforce_reason=True)
+        db.session.commit()
+    invalidate_cache()
     emit("modules", f"{name} module switched {'on' if enabled else 'off'} "
                     f"by {username}",
          severity="info" if enabled else "warning")

@@ -105,6 +105,29 @@
     saved filters.
   - REST API with self-service expiring tokens, stable external result
     intake, generated OpenAPI documentation and mandatory-dry-run copying.
+- **Structured installation audit records.** Audit entries now carry a
+  gap-free sequence number, stable actor identity snapshot, fixed event
+  catalogue code, object/project correlation, outcome, source and request,
+  session or API-token identifiers. Changed-field old/new values are retained
+  without truncation, with oversize values linked by hash and secret-shaped
+  values redacted. Object mutations made through older audit entry points are
+  correlated with their stable object identity, project lineage and scalar
+  old/new changes from the same database transaction; compare-and-set
+  execution/schedule transitions and composite case, requirement, membership,
+  report, ingestion, runtime-credential, cancellation, execution-queueing,
+  network-configuration, database-target and storage/evidence-cleanup writes
+  keep their audit rows atomic with the business change. Deletions,
+  corrections, workflow transitions, membership,
+  module and configuration changes, retention actions, baseline deletion and
+  administrator overrides now require a reason of at least ten characters;
+  administrators can extend but never reduce that mandatory list in Audit
+  settings. Pre-upgrade entries remain unchanged and are visibly marked
+  "legacy, pre-chain" in the audit page and exports. Administrator audit
+  reads, the event catalogue, reason policies and lawful-erasure
+  pseudonymisation are also available through the REST API and OpenAPI
+  document. Legacy automation API and ingestion audit rows record the token
+  id and, for user-owned tokens, the owning individual; the administrator
+  manual documents the stable catalogue codes and fixed reason baseline.
 - **Version-scoped keyword data hardening.** Obsolete case-level keyword
   assignments left by pre-versioned data or external seed scripts are copied
   onto each case's current version during upgrade, after which their invisible

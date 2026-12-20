@@ -71,7 +71,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from .dbcompat import (datetime_bound, is_lock_contention_error,
                        json_text)
 from .extensions import db
-from .models import record_audit
+from .models import commit_audit_records, record_audit
 from .results import aggregate_outcome, entry_state, parse_junit
 from . import results as results_mod
 
@@ -790,7 +790,8 @@ def create_execution(username: str, suite: Suite | None = None,  # NOSONAR — s
     return execution
 
 
-def create_unit_run(username: str, units: list[dict], **kw) -> tuple:
+def create_unit_run(username: str, units: list[dict], commit: bool = True,
+                    **kw) -> tuple:
     """Partitioned parallel run: a durable "parent" execution plus N
     identifiable "unit" children. Each unit dict is the frozen child
     assignment — {"index": i, "key": "shard 1/2", "shard": "1/2",
@@ -819,7 +820,8 @@ def create_unit_run(username: str, units: list[dict], **kw) -> tuple:
             extra_snapshot={"parent_id": parent.id,
                             "unit": u}, **kw))
     parent.unit_count = len(exs)
-    db.session.commit()
+    if commit:
+        db.session.commit()
     return parent, exs
 
 
@@ -1099,7 +1101,8 @@ def queue_plan_executions(username: str, plan: Plan,
                           plan_run_id: str = "",
                           schedule_id: str = "",
                           trigger_origin: str = "",
-                          run_config: dict = None) -> tuple:
+                          run_config: dict = None,
+                          commit: bool = True) -> tuple:
     """Queue one execution per plan entry under a shared plan_run_id —
     the durable handle that lets summaries, stop-on-failure and
     rerun-failed group attempts of the same run (§10)."""
@@ -1110,7 +1113,10 @@ def queue_plan_executions(username: str, plan: Plan,
             username, entry.suite, binding=binding, source_sha=source_sha,
             plan_id=plan.id, run_config=run_config,
             extra_snapshot={"plan_run_id": run_id},
-            schedule_id=schedule_id, trigger_origin=trigger_origin))
+            schedule_id=schedule_id, trigger_origin=trigger_origin,
+            commit=False))
+    if commit:
+        db.session.commit()
     return run_id, exs
 
 
@@ -1143,7 +1149,8 @@ def _retry_run_config(rc):
     return rc
 
 
-def retry_execution(username: str, ex: Execution) -> Execution:
+def retry_execution(username: str, ex: Execution, *,
+                    extra_audit_event: str | None = None) -> Execution:
     """Queue the NEXT attempt as a new immutable execution (§10):
     retry_of links the chain, attempt increments, plan_run_id is kept so
     plan aggregation counts the latest attempt — never a rerun/mutation
@@ -1168,10 +1175,17 @@ def retry_execution(username: str, ex: Execution) -> Execution:
             "retry_of": ex.id,
             "attempt": int(snap.get("attempt") or 1) + 1,
         },
-        trigger_origin=("api" if username.startswith("api:") else "manual"))
-    record_audit(username, "execution.retry_queued",
-                 f"{new_ex.id} (retry of {ex.id}, attempt "
-                 f"{int(snap.get('attempt') or 1) + 1})")
+        trigger_origin=("api" if username.startswith("api:") else "manual"),
+        commit=False)
+    audit_rows = [record_audit(
+        username, "execution.retry_queued",
+        f"{new_ex.id} (retry of {ex.id}, attempt "
+        f"{int(snap.get('attempt') or 1) + 1})", commit=False)]
+    if extra_audit_event is not None:
+        audit_rows.append(record_audit(
+            username, extra_audit_event, f"{ex.id} -> {new_ex.id}",
+            commit=False))
+    commit_audit_records(audit_rows)
     return new_ex
 
 
@@ -1284,15 +1298,15 @@ def _append_ssh_cancel_reason(reason: str, ssh_kill) -> str:
     return reason
 
 
-def _cancel_unit_children(ex: Execution, username: str) -> None:
+def _cancel_unit_children(ex: Execution, username: str, audit_rows) -> None:
     for c in Execution.query.filter_by(parent_id=ex.id).all():
         if c.state not in _UNIT_TERMINAL:
-            request_cancel(c.id, username, "parent run cancelled")
+            _request_cancel_in_transaction(
+                c.id, username, "parent run cancelled", audit_rows)
 
 
-def request_cancel(execution_id: str, username: str, reason: str = "") -> bool:
-    """Cancel targets the actual process tree (§6); stays CANCEL_REQUESTED
-    until termination is acknowledged — uncertainty is surfaced."""
+def _request_cancel_in_transaction(execution_id: str, username: str,
+                                   reason: str, audit_rows) -> bool:
     ex = db.session.get(Execution, execution_id)
     if ex is None:
         return False
@@ -1307,15 +1321,35 @@ def request_cancel(execution_id: str, username: str, reason: str = "") -> bool:
     reason = _append_ssh_cancel_reason(reason, _ssh_remote_cancel(ex))
     ex.state = ExecutionState.CANCEL_REQUESTED
     ex.cancel_reason = reason[:256]
-    db.session.commit()
-    record_audit(username, "execution.cancel_requested", execution_id)
+    audit_rows.append(record_audit(
+        username, "execution.cancel_requested", execution_id, commit=False))
     # Parent cancellation owns the whole unit tree: every non-terminal
     # child — running AND queued — is cancelled (queued children are
     # blocked from ever launching). aggregate_parent_runs repeats this
     # sweep each tick, so propagation is restart-safe.
     if ex.role == "parent":
-        _cancel_unit_children(ex, username)
+        _cancel_unit_children(ex, username, audit_rows)
     return True
+
+
+def request_cancel(execution_id: str, username: str, reason: str = "", *,
+                   extra_audit: tuple[str, str] | None = None) -> bool:
+    """Cancel targets the actual process tree (§6); stays CANCEL_REQUESTED
+    until termination is acknowledged — uncertainty is surfaced."""
+    audit_rows = []
+    try:
+        ok = _request_cancel_in_transaction(
+            execution_id, username, reason, audit_rows)
+        if ok and extra_audit is not None:
+            event, detail = extra_audit
+            audit_rows.append(record_audit(username, event, detail,
+                                           commit=False))
+        if audit_rows:
+            commit_audit_records(audit_rows)
+        return ok
+    except Exception:
+        db.session.rollback()
+        raise
 
 
 # ---------- runner selection (§6) ----------
@@ -1933,7 +1967,8 @@ def _dispatch_prechecks(ex) -> bool:
         _fail(ex, "access",
               "submitter no longer has access to this project "
               "(membership removed, account deactivated, or token "
-              "revoked) — pending work blocked at dispatch")
+              "revoked) — pending work blocked at dispatch",
+              commit=False)
         record_audit("system", "execution.access_blocked",
                      f"{ex.id}: created_by={ex.created_by}")
         return False
@@ -1971,14 +2006,15 @@ def _prepare_attempt_workspace(ex, runner, attempt_dir: Path,
     return project_dir
 
 
-def _register_gating_log(ex, gating_log: Path) -> None:
+def _register_gating_log(ex, gating_log: Path, *, commit: bool = True) -> None:
     db.session.add(Artifact(
         execution_id=ex.id, kind="log",
         rel_path="logs/kre-gating.log",
         sha256=results_mod.sha256_file(gating_log),
         size=gating_log.stat().st_size,
         mime="text/plain", mapped=False))
-    db.session.commit()
+    if commit:
+        db.session.commit()
 
 
 def _apply_kre_option_gating(ex, runtime, rc, log_dir: Path):
@@ -2006,11 +2042,8 @@ def _apply_kre_option_gating(ex, runtime, rc, log_dir: Path):
         f"decision: {decision}")
     (log_dir / "kre-gating.log").write_text(note + "\n",
                                           encoding="utf-8")
-    record_audit(
-        "system",
-        "kre.options_gated" if allow else "kre.options_rejected",
-        f"{ex.id}: {note}")
     if allow:
+        record_audit("system", "kre.options_gated", f"{ex.id}: {note}")
         return flags, True
     _fail(ex, "infrastructure",
           f"KRE option gating rejected {len(dropped)} "
@@ -2018,10 +2051,11 @@ def _apply_kre_option_gating(ex, runtime, rc, log_dir: Path):
           f"{runtime.detected_version or 'unknown'}: "
           + ", ".join(dropped)
           + " — launch aborted before dispatch; acknowledge "
-            "in run config to proceed without them")
+            "in run config to proceed without them", commit=False)
     # The rejection record is registered evidence — _fail
     # skips _collect, so the gating log is filed here.
-    _register_gating_log(ex, log_dir / "kre-gating.log")
+    _register_gating_log(ex, log_dir / "kre-gating.log", commit=False)
+    record_audit("system", "kre.options_rejected", f"{ex.id}: {note}")
     return flags, False
 
 
@@ -2426,13 +2460,14 @@ def _redact_values(runtime: RuntimeConnection) -> list:
         raise err from exc
 
 
-def _fail(ex: Execution, kind: str, text: str) -> None:
+def _fail(ex: Execution, kind: str, text: str, *, commit: bool = True) -> None:
     ex.state = ExecutionState.FAILED
     ex.error_kind = kind
     ex.error_text = text[:2000]
     ex.finished_at = utcnow()
     ex.outcome = Outcome.INCOMPLETE
-    db.session.commit()
+    if commit:
+        db.session.commit()
 
 
 def _collect_framework(ex: Execution) -> str:
@@ -2688,15 +2723,15 @@ def _collect_manifest_items(ex: Execution, manifest, policy):
 def _record_artifact_conflicts(ex: Execution, artifact_conflicts) -> None:
     if not artifact_conflicts:
         return
+    ex.error_text = ((ex.error_text + "\n") if ex.error_text else "") + (
+        "artifact content conflict on re-collection — stored "
+        "originals kept for: " + ", ".join(artifact_conflicts[:5]))
     record_audit(
         "system", "artifacts.content_conflict",
         f"{ex.id}: {len(artifact_conflicts)} artifact row(s) already "
         "existed with DIFFERENT content — stored originals kept, "
         "conflicting re-collection discarded: "
         + ", ".join(artifact_conflicts[:5]))
-    ex.error_text = ((ex.error_text + "\n") if ex.error_text else "") + (
-        "artifact content conflict on re-collection — stored "
-        "originals kept for: " + ", ".join(artifact_conflicts[:5]))
 
 
 def _store_durable_artifacts(ex: Execution, report_dir: Path) -> None:
@@ -2704,12 +2739,14 @@ def _store_durable_artifacts(ex: Execution, report_dir: Path) -> None:
     # — workspace cleanup may only drop confirmed `stored` copies.
     try:
         from .storage import store_execution_artifacts
-        out = store_execution_artifacts(ex, report_dir)
+        out = store_execution_artifacts(ex, report_dir, commit=False)
         if out["failed"]:
             record_audit("system", "artifacts.store_failed",
                          f"{ex.id}: {out['failed']} artifact(s) "
                          "failed durable storage — staging kept, "
                          "retry via artifact re-transfer")
+        else:
+            db.session.commit()
     except Exception as exc:                        # noqa: BLE001
         try:
             record_audit("system", "artifacts.store_failed",
@@ -2753,11 +2790,12 @@ def _collect(ex: Execution, report_dir: Path, log_dir: Path,
     excluded, artifact_conflicts = _collect_manifest_items(
         ex, manifest, policy)
     _record_artifact_conflicts(ex, artifact_conflicts)
-    db.session.commit()
     if excluded:
         record_audit("system", "artifacts.capture_excluded",
                      f"{ex.id}: {len(excluded)} generated file(s) "
                      "excluded by capture policy")
+    else:
+        db.session.commit()
     _write_evidence_manifest(ex, report_dir, excluded)
     _store_durable_artifacts(ex, report_dir)
     _refresh_local_report_status(ex)
@@ -3053,14 +3091,14 @@ def _insert_case_results(ex: Execution, cases):
 def _record_result_conflicts(ex: Execution, result_conflicts) -> bool:
     if not result_conflicts:
         return False
+    ex.error_text = ((ex.error_text + "\n") if ex.error_text else "") + (
+        "result content conflict on re-collection — stored "
+        "originals kept for: " + ", ".join(result_conflicts[:5]))
     record_audit(
         "system", "results.content_conflict",
         f"{ex.id}: {len(result_conflicts)} result row(s) conflicted "
         "with different content — stored originals kept: "
         + ", ".join(result_conflicts[:5]))
-    ex.error_text = ((ex.error_text + "\n") if ex.error_text else "") + (
-        "result content conflict on re-collection — stored "
-        "originals kept for: " + ", ".join(result_conflicts[:5]))
     return True
 
 
@@ -3084,25 +3122,21 @@ def _apply_engine_termination(ex: Execution) -> None:
             + ", ".join(termination_logs[:3])
             + " — collected results do not establish a complete pass")
     ex.error_text = ((ex.error_text + "\n") if ex.error_text else "") + note
-    record_audit(
-        "system", "execution.engine_termination",
-        f"{ex.id}: premature suite termination evidence in "
-        + ", ".join(termination_logs[:5]))
     if ex.outcome == Outcome.PASSED:
         # A passing prefix of a suite is only a partial report when the
         # engine says the suite ended unexpectedly. Never convert it to
         # a green execution merely because KRE exited zero.
         ex.outcome = Outcome.INCOMPLETE
+    record_audit(
+        "system", "execution.engine_termination",
+        f"{ex.id}: premature suite termination evidence in "
+        + ", ".join(termination_logs[:5]))
 
 
 def _apply_unparsable_reports(ex: Execution, unparsable) -> None:
     if not unparsable:
         return
     detail = "; ".join(f"{rel}: {err}" for rel, err in unparsable[:5])
-    record_audit(
-        "system", "execution.unparsable_report",
-        f"{ex.id}: {len(unparsable)} report artifact(s) could not be "
-        f"parsed — {detail}")
     note = (f"{len(unparsable)} report artifact(s) unparsable — "
             "their results are missing: " + detail)
     ex.error_text = ((ex.error_text + "\n") if ex.error_text else "") + note
@@ -3110,6 +3144,10 @@ def _apply_unparsable_reports(ex: Execution, unparsable) -> None:
         # Missing evidence cannot prove a pass: the dropped report may
         # have carried failures. Incomplete, never a silent green.
         ex.outcome = Outcome.INCOMPLETE
+    record_audit(
+        "system", "execution.unparsable_report",
+        f"{ex.id}: {len(unparsable)} report artifact(s) could not be "
+        f"parsed — {detail}")
 
 
 def _audit_interrupted_partial(ex: Execution, cases) -> None:
@@ -3513,7 +3551,6 @@ def _submit_buildbot(ex: Execution, runner: Runner,
     outcome, conn, info = _submit_grant_begin(ex.id)
     if outcome == "adopt":
         ex.dispatch_id = "bb:" + info
-        db.session.commit()
         record_audit("system", EXECUTION_BUILDBOT_ADOPTED,
                      f"{ex.id}: brid {ex.dispatch_id} (grant ledger)")
         return
@@ -3528,7 +3565,6 @@ def _submit_buildbot(ex: Execution, runner: Runner,
         if live:
             brid = str(live[0]["buildrequestid"])
             ex.dispatch_id = "bb:" + brid
-            db.session.commit()
             conn2 = _open_grant_db()
             conn2.execute(
                 "UPDATE submit_grant SET state = 'submitted',"
@@ -3600,7 +3636,6 @@ def _submit_buildbot_spec(ctx, spec, builder: str,
          "exec_timeout": str(ctx.timeout_s)})
     ex.dispatch_id = "bb:" + str(brid)
     ex.bb_slot = ctx.slot
-    db.session.commit()
     record_audit("system", EXECUTION_BUILDBOT_DISPATCHED,
                  f"{ex.id}: {builder}{audit_detail} brid {brid}")
 
@@ -4599,7 +4634,6 @@ def _adopt_live_buildrequest(adapter: BuildbotAdapter,
     if not live:
         return False
     ex.dispatch_id = "bb:" + str(live[0]["buildrequestid"])
-    db.session.commit()
     record_audit("system", EXECUTION_BUILDBOT_ADOPTED,
                  f"{ex.id}: brid {ex.dispatch_id}")
     return True
@@ -5256,7 +5290,8 @@ def _expire_queue_deadlines() -> int:
         _fail(ex, "queue",
               f"queue deadline exceeded — still waiting "
               f"({ex.wait_reason or 'no eligible runner'}); "
-              "increase runner capacity or queue_timeout_seconds")
+              "increase runner capacity or queue_timeout_seconds",
+              commit=False)
         record_audit("system", "execution.queue_deadline_expired",
                      ex.id)
     return len(due)
@@ -5308,39 +5343,52 @@ def reconcile_stale() -> int:
             continue
         ex.state = ExecutionState.UNKNOWN
         ex.error_kind = "infrastructure"
-        # Durable audit trail for ambiguous resolution (§18): every
-        # UNKNOWN is attributable, never silent or auto-rerun.
-        record_audit("system", "execution.reconciled_unknown", ex.id)
         ex.error_text = (
             ex.error_text + " | lease expired; state uncertain "
             "(reconciled, not re-run)").strip(" |")[:2000]
-        db.session.commit()
+        # Durable audit trail for ambiguous resolution (§18): every
+        # UNKNOWN is attributable, never silent or auto-rerun. The whole
+        # reconciliation mutation is still pending, so the compatibility
+        # write's commit is the same transaction as the business change.
+        record_audit("system", "execution.reconciled_unknown", ex.id)
     return len(stale)
 
 
 # ---------- schedules & plan policies (§10) ----------
 
 def _claim_schedule_fire(sched, now):
+    """Atomically claim one schedule occurrence and expose its exact diff.
+
+    The compare-and-set UPDATE bypasses the ORM unit-of-work snapshotter, so
+    callers must pass the returned structured diff to their audit event rather
+    than letting the compatibility writer infer a related execution row.
+    """
+    if sched.kind == "once":
+        updates = {"enabled": False, "next_run_at": None}
+    else:
+        updates = {"next_run_at": now + timedelta(
+            minutes=sched.interval_minutes or 60)}
+    changes = {field: {"old": getattr(sched, field), "new": value}
+               for field, value in updates.items()
+               if getattr(sched, field) != value}
     try:
-        if sched.kind == "once":
-            return db.session.query(Schedule).filter(
-                Schedule.id == sched.id,
-                Schedule.enabled.is_(True),
-                Schedule.next_run_at == sched.next_run_at,
-            ).update({"enabled": False, "next_run_at": None},
-                     synchronize_session=False)
-        return db.session.query(Schedule).filter(
+        claimed = db.session.query(Schedule).filter(
             Schedule.id == sched.id,
             Schedule.enabled.is_(True),
             Schedule.next_run_at == sched.next_run_at,
-        ).update({"next_run_at": now + timedelta(
-                     minutes=sched.interval_minutes or 60)},
-                 synchronize_session=False)
+        ).update(updates, synchronize_session=False)
+        return claimed, changes
     except OperationalError as exc:
         if not is_lock_contention_error(exc):
             raise
         db.session.rollback()
-        return 0
+        return 0, {}
+
+
+def _schedule_audit_context(sched, changes=None):
+    return {"object_type": "schedule", "object_id": sched.id,
+            "project_id": sched.project_id,
+            "changes": changes or {}}
 
 
 def _schedule_overdue_seconds(sched, now):
@@ -5353,7 +5401,7 @@ def _schedule_overdue_seconds(sched, now):
     return max(0.0, (now - next_run).total_seconds())
 
 
-def _misfire_skipped(sched, overdue_s):
+def _misfire_skipped(sched, overdue_s, audit_context=None):
     if not (sched.kind == "interval"
             and sched.misfire_policy == "skip"
             and sched.interval_minutes
@@ -5363,12 +5411,12 @@ def _misfire_skipped(sched, overdue_s):
         "system", "schedule.misfire_skipped",
         f"{sched.id}: overdue {int(overdue_s)}s > "
         f"interval {sched.interval_minutes}m — occurrence dropped "
-        "(misfire_policy=skip)")
+        "(misfire_policy=skip)", **(audit_context or {}))
     db.session.commit()
     return True
 
 
-def _overlap_skipped(sched):
+def _overlap_skipped(sched, audit_context=None):
     if not (sched.kind == "interval"
             and sched.overlap_policy == "skip"):
         return False
@@ -5378,19 +5426,21 @@ def _overlap_skipped(sched):
     if not active:
         return False
     record_audit("system", "schedule.overlap_skipped",
-                 f"{sched.id}: {active} active")
+                 f"{sched.id}: {active} active", **(audit_context or {}))
     db.session.commit()
     return True
 
 
 def _fire_discovered_targets(sched, targets, default_binding, default_sha,
-                             config):
+                             config, audit_context=None):
     fired = False
     for target in targets:
         item = db.session.get(DiscoveredItem,
                               target.get("source_item_id"))
         if item is None or item.project_id != sched.project_id:
-            record_audit("worker", "schedule.target_unavailable", sched.id)
+            from .audit_foundation import write_audit_record
+            write_audit_record("worker", "schedule.target_unavailable",
+                               sched.id, **(audit_context or {}))
             continue
         binding = (db.session.get(GitBinding, target.get("binding_id"))
                    or default_binding)
@@ -5398,17 +5448,19 @@ def _fire_discovered_targets(sched, targets, default_binding, default_sha,
         create_execution(sched.created_by, None, binding=binding,
                          source_sha=sha, run_config=config,
                          schedule_id=sched.id,
-                         trigger_origin="schedule", source_item=item)
+                         trigger_origin="schedule", source_item=item,
+                         commit=False)
         fired = True
     return fired
 
 
-def _fire_schedule_target(sched, config):
+def _fire_schedule_target(sched, config, audit_context=None):
     binding = GitBinding.query.filter_by(project_id=sched.project_id).first()
     sha = binding.last_synced_sha if binding else ""
     targets = sched.targets()
     if targets:
-        _fire_discovered_targets(sched, targets, binding, sha, config)
+        _fire_discovered_targets(sched, targets, binding, sha, config,
+                                 audit_context)
         return
     if sched.target_type == "plan" and sched.plan_id:
         plan = db.session.get(Plan, sched.plan_id)
@@ -5416,7 +5468,8 @@ def _fire_schedule_target(sched, config):
             raise DispatchError("scheduled plan no longer exists")
         queue_plan_executions(sched.created_by, plan, binding=binding,
                               source_sha=sha, schedule_id=sched.id,
-                              trigger_origin="schedule", run_config=config)
+                              trigger_origin="schedule", run_config=config,
+                              commit=False)
         return
     if sched.target_type == "suite" and sched.suite_id:
         suite = db.session.get(Suite, sched.suite_id)
@@ -5424,18 +5477,26 @@ def _fire_schedule_target(sched, config):
             raise DispatchError("scheduled suite no longer exists")
         create_execution(sched.created_by, suite, binding=binding,
                          source_sha=sha, run_config=config,
-                         schedule_id=sched.id, trigger_origin="schedule")
+                         schedule_id=sched.id, trigger_origin="schedule",
+                         commit=False)
         return
     raise DispatchError(f"invalid schedule target {sched.target_type!r}")
 
 
-def _fire_claimed_schedule(sched, overdue_s):
+def _fire_claimed_schedule(sched, overdue_s, claim_changes, fired_at):
+    audit_context = _schedule_audit_context(sched, claim_changes)
     db.session.refresh(sched)
     config = sched.run_config()
-    if _misfire_skipped(sched, overdue_s) or _overlap_skipped(sched):
+    if (_misfire_skipped(sched, overdue_s, audit_context)
+            or _overlap_skipped(sched, audit_context)):
         return False
-    _fire_schedule_target(sched, config)
-    record_audit(sched.created_by, "schedule.fired", sched.id)
+    _fire_schedule_target(sched, config, audit_context)
+    fired_changes = dict(claim_changes)
+    fired_changes["last_run_at"] = {"old": sched.last_run_at,
+                                    "new": fired_at}
+    sched.last_run_at = fired_at
+    record_audit(sched.created_by, "schedule.fired", sched.id,
+                 **_schedule_audit_context(sched, fired_changes))
     return True
 
 
@@ -5449,20 +5510,20 @@ def fire_due_schedules(now=None) -> int:
     fired = 0
     for sched in due:
         overdue_s = _schedule_overdue_seconds(sched, now)
-        claimed = _claim_schedule_fire(sched, now)
+        claimed, claim_changes = _claim_schedule_fire(sched, now)
         if not claimed:
             db.session.rollback()
             continue
         try:
-            if _fire_claimed_schedule(sched, overdue_s):
+            if _fire_claimed_schedule(sched, overdue_s, claim_changes, now):
                 fired += 1
         except Exception as exc:
             db.session.rollback()
             record_audit("system", "schedule.fire_failed",
-                         f"{sched.id}: {type(exc).__name__}: {exc}")
+                         f"{sched.id}: {type(exc).__name__}: {exc}",
+                         **_schedule_audit_context(sched))
             db.session.commit()
         else:
-            sched.last_run_at = now
             db.session.commit()
     return fired
 
@@ -5501,16 +5562,24 @@ def _stop_order_threshold(latest, entries):
 
 
 def _cancel_plan_sibling(sibling, threshold):
+    before = {
+        "state": sibling.state,
+        "cancel_reason": sibling.cancel_reason,
+        "outcome": sibling.outcome,
+        "finished_at": sibling.finished_at,
+    }
+    finished_at = utcnow()
+    cancel_reason = (f"plan stop-on-failure: entry order {threshold} "
+                     "ended non-passed")
     updated = db.session.query(Execution).filter(
         Execution.id == sibling.id,
         Execution.state.in_([ExecutionState.QUEUED,
                              ExecutionState.DISPATCHED]),
     ).update({
         "state": ExecutionState.CANCELED,
-        "cancel_reason": (f"plan stop-on-failure: entry order {threshold} "
-                          "ended non-passed"),
+        "cancel_reason": cancel_reason,
         "outcome": Outcome.INCOMPLETE,
-        "finished_at": utcnow(),
+        "finished_at": finished_at,
     }, synchronize_session=False)
     if not updated:
         return False
@@ -5519,7 +5588,19 @@ def _cancel_plan_sibling(sibling, threshold):
             BuildbotAdapter.from_settings().cancel(_bb_brid(sibling))
         except Exception:
             pass
-    record_audit("system", "plan.stop_on_failure_cancel", sibling.id)
+    record_audit("system", "plan.stop_on_failure_cancel", sibling.id,
+                 object_type="execution", object_id=sibling.id,
+                 project_id=sibling.project_id,
+                 changes={
+                     "state": {"old": before["state"],
+                               "new": ExecutionState.CANCELED},
+                     "cancel_reason": {"old": before["cancel_reason"],
+                                       "new": cancel_reason},
+                     "outcome": {"old": before["outcome"],
+                                 "new": Outcome.INCOMPLETE},
+                     "finished_at": {"old": before["finished_at"],
+                                     "new": finished_at},
+                 })
     return True
 
 
@@ -6250,6 +6331,7 @@ def _record_buildbot_attempts(adapter: BuildbotAdapter,
         return
     snap = ex.snapshot()
     attempts = snap.setdefault("bb_attempts", [])
+    retry_attempts = []
     for b in sorted(builds, key=lambda x: x.get("number", 0)):
         entry = next(
             (a for a in attempts
@@ -6262,17 +6344,22 @@ def _record_buildbot_attempts(adapter: BuildbotAdapter,
                      "workerid": b.get("workerid")}
             attempts.append(entry)
             if b.get("number") and len(attempts) > 1:
-                record_audit(
-                    "system", "execution.buildbot_retry_attempt",
-                    f"{ex.id}: attempt build #{b.get('number')} "
-                    f"(buildid {b.get('buildid')}) started under "
-                    "the same buildrequest — prior attempt "
-                    "interrupted (worker loss)")
+                retry_attempts.append((b.get("number"), b.get("buildid")))
         entry["complete"] = bool(b.get("complete"))
         if b.get("complete"):
             entry["results"] = b.get("results")
             entry["complete_at"] = b.get("complete_at")
     ex.snapshot_json = json.dumps(snap)
+    audit_rows = [
+        record_audit(
+            "system", "execution.buildbot_retry_attempt",
+            f"{ex.id}: attempt build #{number} "
+            f"(buildid {buildid}) started under "
+            "the same buildrequest — prior attempt "
+            "interrupted (worker loss)", commit=False)
+        for number, buildid in retry_attempts]
+    if audit_rows:
+        commit_audit_records(audit_rows)
 
 
 def _reconcile_buildbot_execution(adapter, ex) -> bool:

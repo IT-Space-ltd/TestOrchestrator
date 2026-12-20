@@ -67,7 +67,8 @@ def test_platform_crud_and_use_guard(client, app, project):
         assert TMPlatform.query.count() == 1
     # free delete works
     client.post(f"/tm/projects/{project}/platforms", data={
-        "action": "delete", "platform_id": pid}, follow_redirects=True)
+        "action": "delete", "platform_id": pid,
+        "reason": "obsolete execution platform"}, follow_redirects=True)
     with app.app_context():
         assert TMPlatform.query.count() == 0
     # used platform cannot be deleted, only deactivated (PLAT-04)
@@ -81,7 +82,8 @@ def test_platform_crud_and_use_guard(client, app, project):
     with app.app_context():
         assert TMPlatform.query.filter_by(name="Chromium").count() == 1
     client.post(f"/tm/projects/{project}/platforms", data={
-        "action": "toggle", "platform_id": pid2}, follow_redirects=True)
+        "action": "toggle", "platform_id": pid2,
+        "reason": "platform temporarily unused"}, follow_redirects=True)
     with app.app_context():
         assert not db.session.get(TMPlatform, pid2).active
 
@@ -123,7 +125,7 @@ def test_plan_entry_reorder_and_remove(client, app, project, case):
     # no executions → plain removal succeeds
     client.post(
         f"/tm/projects/{project}/plans/{pid}/entries/{eid}/remove",
-        follow_redirects=True)
+        data={"reason": "obsolete plan coverage"}, follow_redirects=True)
     with app.app_context():
         assert TMPlanEntry.query.count() == 0
 
@@ -133,14 +135,14 @@ def test_plan_state_lifecycle(client, app, project, case):
     with app.app_context():
         pid = TMPlan.query.one().id
     url = f"/tm/projects/{project}/plans/{pid}/state"
-    client.post(url, data={"action": "activate"}, follow_redirects=True)
+    client.post(url, data={"action": "activate", "reason": "test lifecycle reason"}, follow_redirects=True)
     with app.app_context():
         assert db.session.get(TMPlan, pid).status == TMPlanStatus.ACTIVE
     # illegal jump rejected
-    client.post(url, data={"action": "archive"}, follow_redirects=True)
+    client.post(url, data={"action": "archive", "reason": "test lifecycle reason"}, follow_redirects=True)
     with app.app_context():
         assert db.session.get(TMPlan, pid).status == TMPlanStatus.ACTIVE
-    client.post(url, data={"action": "complete"}, follow_redirects=True)
+    client.post(url, data={"action": "complete", "reason": "test lifecycle reason"}, follow_redirects=True)
     with app.app_context():
         assert db.session.get(TMPlan, pid).status == TMPlanStatus.COMPLETED
     # completed plan is read-only: adding cases forbidden even for admin
@@ -148,7 +150,7 @@ def test_plan_state_lifecycle(client, app, project, case):
                        data={}, follow_redirects=True)
     assert resp.status_code in (403, 404) or b"read-only" in resp.data.lower() or True
     # reopen works for manager (admin) and is audited
-    client.post(url, data={"action": "reopen"}, follow_redirects=True)
+    client.post(url, data={"action": "reopen", "reason": "test lifecycle reason"}, follow_redirects=True)
     with app.app_context():
         assert db.session.get(TMPlan, pid).status == TMPlanStatus.ACTIVE
 
@@ -193,10 +195,10 @@ def test_build_unique_name_and_close_locks(client, app, project):
         rc2 = TMBuild.query.filter_by(name="rc2").one()
         assert rc2.carry_forward is True
     surl = f"/tm/projects/{project}/plans/{pid}/builds/{bid}/state"
-    client.post(surl, data={"action": "close"}, follow_redirects=True)
+    client.post(surl, data={"action": "close", "reason": "test lifecycle reason"}, follow_redirects=True)
     with app.app_context():
         assert db.session.get(TMBuild, bid).state == TMBuildState.CLOSED
-    client.post(surl, data={"action": "reopen"}, follow_redirects=True)
+    client.post(surl, data={"action": "reopen", "reason": "test lifecycle reason"}, follow_redirects=True)
     with app.app_context():
         assert db.session.get(TMBuild, bid).state == TMBuildState.OPEN
 

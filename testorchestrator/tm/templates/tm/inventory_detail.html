@@ -14,10 +14,13 @@
       <a class="button secondary" href="{{ url_for('tm.inventory_edit', project_id=project.id, item_id=item.id) }}">Edit</a>
       <form method="post" action="{{ url_for('tm.inventory_toggle', project_id=project.id, item_id=item.id) }}" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="text" name="reason" required minlength="10" maxlength="512" size="14" placeholder="Reason (10+)" aria-label="Mandatory inventory state reason">
         <button type="submit" class="button secondary">{% if item.active %}Deactivate{% else %}Reactivate{% endif %}</button>
       </form>
       <form method="post" action="{{ url_for('tm.inventory_delete', project_id=project.id, item_id=item.id) }}" class="inline" data-confirm="Delete this inventory item?">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="text" name="reason" required minlength="10" maxlength="512"
+               placeholder="Reason for deletion" aria-label="Reason for deletion">
         <button type="submit" class="button danger">Delete</button>
       </form>
       {% endif %}

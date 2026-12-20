@@ -417,7 +417,7 @@ def non_guessable_key(project_id: str, object_id: str) -> str:
     return f"{safe_project}/tm/{safe_object}"
 
 
-def retry_downloaded_document_cleanup(limit: int = 50) -> dict:
+def retry_downloaded_document_cleanup(limit: int = 50, *, commit: bool = True) -> dict:
     """Retry removal of one-shot generated documents whose first download
     happened but byte deletion previously failed. This is the TM part of
     STO-09's next-cleanup-run semantics; metadata/checksum rows remain."""
@@ -428,7 +428,8 @@ def retry_downloaded_document_cleanup(limit: int = 50) -> dict:
         TMGeneratedDocument.storage_path.isnot(None),
         TMGeneratedDocument.storage_path != "").order_by(
         TMGeneratedDocument.downloaded_at).limit(limit).all()
-    out = {"eligible": len(rows), "removed": 0, "errors": 0}
+    out = {"eligible": len(rows), "removed": 0, "errors": 0,
+           "failure_details": []}
     for row in rows:
         try:
             delete_object(row, PURPOSE_DOCUMENT)
@@ -437,9 +438,9 @@ def retry_downloaded_document_cleanup(limit: int = 50) -> dict:
             missing = True
         except Exception as exc:
             out["errors"] += 1
-            record_storage_failure(
-                "generated-file-delete-retry", row.storage_destination,
-                PURPOSE_DOCUMENT, exc)
+            out["failure_details"].append({
+                "destination": row.storage_destination,
+                "message": str(exc)[:420]})
             continue
         # Filesystem delete returns False only when the object was already
         # absent; object stores either succeed or raise. Both terminal
@@ -448,8 +449,15 @@ def retry_downloaded_document_cleanup(limit: int = 50) -> dict:
         if missing:
             row.error = "downloaded; byte object was already absent"
         out["removed"] += 1
-    if rows:
+    if rows and commit:
         db.session.commit()
+    if commit:
+        # Operational failure bookkeeping owns a separate transaction and
+        # must not commit successful cleanup rows ahead of a caller's audit.
+        for failure in out["failure_details"]:
+            record_storage_failure(
+                "generated-file-delete-retry", failure["destination"],
+                PURPOSE_DOCUMENT, failure["message"])
     return out
 
 

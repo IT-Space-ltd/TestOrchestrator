@@ -82,7 +82,8 @@ def test_keyword_create_rename_delete(client, app, project):
     with app.app_context():
         assert db.session.get(TMKeyword, kid).name == "smoke-v2"
     client.post(f"/tm/projects/{project}/keywords", data={
-        "action": "delete", "keyword_id": kid}, follow_redirects=True)
+        "action": "delete", "keyword_id": kid,
+        "reason": "obsolete test keyword"}, follow_redirects=True)
     with app.app_context():
         assert TMKeyword.query.count() == 0
 
@@ -124,7 +125,8 @@ def test_delete_used_keyword_needs_confirmation(client, app, project, case):
     with app.app_context():
         assert TMKeyword.query.count() == 1  # usage not confirmed
     client.post(f"/tm/projects/{project}/keywords", data={
-        "action": "delete", "keyword_id": kid, "confirm_uses": "1"},
+        "action": "delete", "keyword_id": kid, "confirm_uses": "1",
+        "reason": "obsolete test keyword"},
         follow_redirects=True)
     with app.app_context():
         assert TMKeyword.query.count() == 0
@@ -590,7 +592,7 @@ def test_version_keywords_removed_when_version_or_case_deleted(
         copied_id = copied.id
     response = client.post(
         f"/tm/projects/{project}/cases/{case}/versions/{first_number + 1}/delete",
-        follow_redirects=True)
+        data={"reason": "test coverage deletion"}, follow_redirects=True)
     assert response.status_code == 200
     with app.app_context():
         assert TMCaseVersionKeyword.query.filter_by(
@@ -598,7 +600,8 @@ def test_version_keywords_removed_when_version_or_case_deleted(
         assert TMCaseVersionKeyword.query.filter_by(
             version_id=first_id).count() == 1
         headers = _write_token()
-    deleted = client.delete(f"/tm/api/v1/cases/{case}", headers=headers)
+    deleted = client.delete(f"/tm/api/v1/cases/{case}", headers=headers,
+                           json={"reason": "test coverage deletion"})
     assert deleted.status_code == 200, deleted.get_json()
     with app.app_context():
         assert TMCaseVersionKeyword.query.count() == 0

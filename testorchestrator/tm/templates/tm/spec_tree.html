@@ -144,6 +144,8 @@
       <select id="spec-bulk-suite" name="suite_id"><option value="">— root —</option>
         {% for row in tree %}<option value="{{ row.suite.id }}">{{ row.suite.name }}</option>{% endfor %}
       </select></div>
+    <div class="field"><label for="spec-bulk-reason">Reason for status changes/deletion</label>
+      <input type="text" id="spec-bulk-reason" name="reason" maxlength="512" placeholder="Mandatory, 10+ characters"></div>
     <div class="form-actions"><button type="submit" class="button primary">Apply to selected cases</button></div>
   </form>
 </section>
@@ -435,6 +437,8 @@
     <form method="post" action="{{ url_for('tm.suite_delete', project_id=project.id, suite_id=selected_suite.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label class="muted"><input type="checkbox" name="with_contents" value="1"> delete with contents</label>
+      <div class="field"><label for="delete-suite-reason">Reason for deletion</label>
+        <input type="text" id="delete-suite-reason" name="reason" required minlength="10" maxlength="512"></div>
       <div class="form-actions"><button type="submit" class="button danger">Delete suite</button></div>
     </form>
   </div>

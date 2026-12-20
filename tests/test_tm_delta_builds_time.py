@@ -48,7 +48,7 @@ def scenario(client, app):
     client.post(f"/tm/projects/{pid}/plans/{ids['plan']}/entries/add",
                 data={"case_ids": [ids["case"]]}, follow_redirects=True)
     client.post(f"/tm/projects/{pid}/plans/{ids['plan']}/state",
-                data={"action": "activate"}, follow_redirects=True)
+                data={"action": "activate", "reason": "test lifecycle reason"}, follow_redirects=True)
     client.post(f"/tm/projects/{pid}/plans/{ids['plan']}/builds/new",
                 data={"name": "b1"}, follow_redirects=True)
     with app.app_context():
@@ -64,13 +64,15 @@ def scenario(client, app):
 def test_build_active_toggle(client, app, scenario):
     r = client.post(
         f"/tm/projects/{scenario['project']}/plans/{scenario['plan']}"
-        f"/builds/{scenario['build']}/active", follow_redirects=True)
+        f"/builds/{scenario['build']}/active",
+            data={"reason": "build visibility review"}, follow_redirects=True)
     assert r.status_code == 200
     with app.app_context():
         assert db.session.get(TMBuild, scenario["build"]).active is False
     client.post(
         f"/tm/projects/{scenario['project']}/plans/{scenario['plan']}"
-        f"/builds/{scenario['build']}/active", follow_redirects=True)
+        f"/builds/{scenario['build']}/active",
+            data={"reason": "build visibility review"}, follow_redirects=True)
     with app.app_context():
         assert db.session.get(TMBuild, scenario["build"]).active is True
 
@@ -129,11 +131,12 @@ def test_build_flags_ui_explanations_closed_recording_and_audit(
         client, app, scenario):
     response = client.post(
         f"/tm/projects/{scenario['project']}/plans/{scenario['plan']}"
-        f"/builds/{scenario['build']}/active", follow_redirects=True)
+        f"/builds/{scenario['build']}/active",
+            data={"reason": "build visibility review"}, follow_redirects=True)
     assert response.status_code == 200
     response = client.post(
         f"/tm/projects/{scenario['project']}/plans/{scenario['plan']}"
-        f"/builds/{scenario['build']}/state", data={"action": "close"},
+        f"/builds/{scenario['build']}/state", data={"action": "close", "reason": "test lifecycle reason"},
         follow_redirects=True)
     assert response.status_code == 200
 

@@ -87,15 +87,14 @@ def api_baseline_create(project_id):
             current_api_user(), project, str(data.get("kind") or ""),
             name=str(data.get("name") or ""),
             description=str(data.get("description") or ""), plan=plan)
-        db.session.commit()
+        record_audit(current_api_user().username, "tm.api.baseline.created",
+                     f"{project.code}: {row.kind} {row.name}")
     except BaselineError as exc:
         db.session.rollback()
         raise APIError(exc.status, "validation", str(exc)) from exc
     except TMStorageError as exc:
         db.session.rollback()
         raise APIError(502, "storage", str(exc)) from exc
-    record_audit(current_api_user().username, "tm.api.baseline.created",
-                 f"{project.code}: {row.kind} {row.name}")
     return jsonify(baseline_descriptor(row)), 201
 
 
@@ -124,19 +123,28 @@ def api_baseline_delete(baseline_id):
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         data = {}
-    reason = str(data.get("reason") or request.args.get("reason") or "").strip()
-    if not reason:
-        raise APIError(400, "validation",
-                       "a mandatory audited deletion reason is required")
+    from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
+                                    write_audit_record)
+    try:
+        reason = require_valid_reason(
+            "tm.baseline_deleted",
+            data.get("reason") or request.args.get("reason"))
+    except AuditReasonRequired as exc:
+        raise APIError(400, "validation", str(exc)) from exc
     label = f"{project.code}: {row.kind} {row.name}"
     try:
         delete_baseline(row)
+        write_audit_record(
+            current_api_user().username, "tm.api.baseline.deleted",
+            f"{label}; reason: {reason}",
+            actor_user=current_api_user(), object_type="baseline",
+            object_id=baseline_id, project_id=project.id, reason=reason,
+            changes={"baseline": {"old": label, "new": ""}},
+            enforce_reason=True)
         db.session.commit()
     except BaselineError as exc:
         db.session.rollback()
         raise APIError(exc.status, "conflict", str(exc)) from exc
-    record_audit(current_api_user().username, "tm.api.baseline.deleted",
-                 f"{label}; reason: {reason}"[:256])
     return jsonify({"deleted": True})
 
 

@@ -1633,7 +1633,6 @@ def _handle_report_filter_post(project, plan):
                 name=name, created_by=current_user.username)
             db.session.add(preset)
         preset.filters_json = json.dumps(payload, sort_keys=True)
-        db.session.commit()
         record_audit(current_user.username, "tm.report_filter.saved",
                      f"{project.code}/{plan.identifier}: {name}")
         flash(f"Report filter set '{name}' saved.", "info")
@@ -1644,7 +1643,6 @@ def _handle_report_filter_post(project, plan):
         preset = _preset_or_404(project, request.form.get("preset_id"))
         name = preset.name
         db.session.delete(preset)
-        db.session.commit()
         record_audit(current_user.username, "tm.report_filter.deleted",
                      f"{project.code}/{plan.identifier}: {name}")
         flash(f"Report filter set '{name}' deleted.", "info")

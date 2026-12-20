@@ -225,7 +225,7 @@
           <form method="post" action="{{ url_for('portal.duplicate_report_definition', definition_id=rd.id) }}" class="inline">
             {{ plain_form.csrf_token }}<button class="button ghost sm" type="submit">Save a copy</button></form>
           <form method="post" action="{{ url_for('portal.delete_report_definition', definition_id=rd.id) }}" class="inline" data-confirm="Delete this report definition?">
-            {{ plain_form.csrf_token }}<button class="button secondary sm" type="submit">Delete</button></form></td>
+            {{ plain_form.csrf_token }}<input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason"><button class="button secondary sm" type="submit">Delete</button></form></td>
       </tr>{% endfor %}
     </tbody></table>
     {% else %}<p class="muted">No private or shared reports owned by you yet.</p>{% endif %}
@@ -241,7 +241,7 @@
           {% if current_user.role.value == 'admin' %}
           <a class="button ghost sm" href="{{ url_for('portal.edit_report_definition', definition_id=rd.id) }}">Rename/edit</a>
           <form method="post" action="{{ url_for('portal.delete_report_definition', definition_id=rd.id) }}" class="inline" data-confirm="Delete this report definition?">
-            {{ plain_form.csrf_token }}<button class="button secondary sm" type="submit">Delete</button></form>
+            {{ plain_form.csrf_token }}<input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason"><button class="button secondary sm" type="submit">Delete</button></form>
           {% endif %}</td>
       </tr>{% endfor %}
     </tbody></table>

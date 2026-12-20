@@ -50,7 +50,7 @@ def scenario(client, app):
     client.post(f"/tm/projects/{pid}/plans/{ids['plan']}/entries/add",
                 data={"case_ids": [ids["case"]]}, follow_redirects=True)
     client.post(f"/tm/projects/{pid}/plans/{ids['plan']}/state",
-                data={"action": "activate"}, follow_redirects=True)
+                data={"action": "activate", "reason": "test lifecycle reason"}, follow_redirects=True)
     client.post(f"/tm/projects/{pid}/plans/{ids['plan']}/builds/new",
                 data={"name": "b1"}, follow_redirects=True)
     with app.app_context():
@@ -93,7 +93,7 @@ def test_closed_build_rejects(client, app, scenario):
     client.post(
         f"/tm/projects/{scenario['project']}/plans/{scenario['plan']}"
         f"/builds/{scenario['build']}/state",
-        data={"action": "close"}, follow_redirects=True)
+        data={"action": "close", "reason": "test lifecycle reason"}, follow_redirects=True)
     _record(client, scenario, "passed")
     with app.app_context():
         assert TMExecution.query.count() == 0
@@ -103,7 +103,7 @@ def test_correction_within_grace_updates_in_place(client, app, scenario):
     _record(client, scenario, "failed")
     with app.app_context():
         exe_id = TMExecution.query.one().id
-    _record(client, scenario, "passed", correct="1")
+    _record(client, scenario, "passed", correct="1", reason="correcting an entry error")
     with app.app_context():
         assert TMExecution.query.count() == 1  # no new record
         exe = db.session.get(TMExecution, exe_id)
@@ -262,14 +262,16 @@ def test_entry_removal_blocked_with_executions(client, app, scenario):
     # plain removal blocked
     client.post(
         f"/tm/projects/{scenario['project']}/plans/{scenario['plan']}"
-        f"/entries/{eid}/remove", follow_redirects=True)
+        f"/entries/{eid}/remove",
+        data={"reason": "obsolete plan coverage"}, follow_redirects=True)
     with app.app_context():
         from testorchestrator.tm.models import TMPlanEntry
         assert TMPlanEntry.query.filter_by(id=eid).count() == 1
     # detach works for admin and keeps history
     client.post(
         f"/tm/projects/{scenario['project']}/plans/{scenario['plan']}"
-        f"/entries/{eid}/remove", data={"detach": "1"},
+        f"/entries/{eid}/remove",
+        data={"detach": "1", "reason": "obsolete plan coverage"},
         follow_redirects=True)
     with app.app_context():
         from testorchestrator.tm.models import TMPlanEntry

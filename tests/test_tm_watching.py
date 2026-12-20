@@ -216,6 +216,7 @@ def test_watch_unwatch_and_requirement_specification_removal(client, app):
     page = client.get(f"/tm/projects/{pid}/requirements/specifications/{spec_id}")
     assert b"Watching" in page.data
     client.post(f"/tm/projects/{pid}/unwatch/requirement_specification/{spec_id}",
+                data={"reason": "watch no longer needed"},
                 follow_redirects=True)
     with app.app_context():
         assert TMWatch.query.filter_by(active=True).count() == 0
@@ -250,6 +251,7 @@ def test_case_delete_with_link_and_relation_projects_bulk_removal_events(client,
 
     _watch_post(client, pid, "case", case_id)
     response = client.post(f"/tm/projects/{pid}/cases/{case_id}/delete",
+                           data={"reason": "obsolete test case removal"},
                            follow_redirects=True)
     assert response.status_code == 200
     with app.app_context():
@@ -410,14 +412,14 @@ def test_retention_sweep_and_watch_cap(client, app):
 
 def test_watch_settings_page(client, app):
     login(client, "admin")
-    response = client.post("/tm/settings/watching", data={"retention_days": "45"},
+    response = client.post("/tm/settings/watching", data={"retention_days": "45", "reason": "retention window adjustment"},
                            follow_redirects=True)
     assert response.status_code == 200
     assert b"45" in response.data
     with app.app_context():
         assert AuditEvent.query.filter_by(
             event="tm.settings.watching").first() is not None
-    response = client.post("/tm/settings/watching", data={"retention_days": "0"},
+    response = client.post("/tm/settings/watching", data={"retention_days": "0", "reason": "retention window adjustment"},
                            follow_redirects=True)
     assert b"between 1 and 3650" in response.data
 
@@ -463,14 +465,15 @@ def test_watching_rest_api_and_openapi(client, app):
     assert response.status_code == 200
     assert response.get_json()["auto_watch"] is True
     response = client.put("/tm/api/v1/watching/settings", headers=headers,
-                          json={"retention_days": 30})
+                          json={"retention_days": 30, "reason": "retention window adjustment"})
     assert response.status_code == 200
     assert response.get_json()["retention_days"] == 30
 
     response = client.get("/tm/api/v1/watches", headers=headers)
     assert response.get_json()["pagination"]["total"] == 1
     response = client.delete(f"/tm/api/v1/watches/{watch['id']}",
-                             headers=headers)
+                             headers=headers,
+                             json={"reason": "watch no longer needed"})
     assert response.status_code == 200
     assert response.get_json()["deleted"] is True
 

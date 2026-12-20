@@ -80,7 +80,6 @@ def plan_adopt_versions(project_id, plan_id):
         run = persist_adoption_run(
             plan, project, changes, current_user.username, "browser")
         audit_detail = adoption_audit_detail(plan, changes, run)
-        db.session.commit()
         record_audit(current_user.username, "tm.plan.version_adoption",
                      audit_detail)
         flash(f"Adopted newer versions for {len(changes)} plan entries; "

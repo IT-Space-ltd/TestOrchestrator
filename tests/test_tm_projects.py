@@ -130,19 +130,19 @@ def test_status_lifecycle_and_readonly(client, app):
         db.session.commit()
         pid = p.id
     login(client, "admin")
-    client.post(f"/tm/projects/{pid}/status", data={"status": "closed"},
+    client.post(f"/tm/projects/{pid}/status", data={"status": "closed", "reason": "project lifecycle test reason"},
                 follow_redirects=True)
     with app.app_context():
         assert db.session.get(TMProject, pid).status == TMProjectStatus.CLOSED
     resp = client.get(f"/tm/projects/{pid}/edit", follow_redirects=True)
     assert b"read-only" in resp.data
-    client.post(f"/tm/projects/{pid}/status", data={"status": "archived"},
+    client.post(f"/tm/projects/{pid}/status", data={"status": "archived", "reason": "project lifecycle test reason"},
                 follow_redirects=True)
     resp = client.get("/tm/projects")
     assert b"Webshop" not in resp.data
     resp = client.get("/tm/projects?archived=1")
     assert b"Webshop" in resp.data
-    client.post(f"/tm/projects/{pid}/status", data={"status": "active"},
+    client.post(f"/tm/projects/{pid}/status", data={"status": "active", "reason": "project lifecycle test reason"},
                 follow_redirects=True)
     with app.app_context():
         assert db.session.get(TMProject, pid).status == TMProjectStatus.ACTIVE
@@ -158,12 +158,12 @@ def test_delete_requires_archive_and_code(client, app):
     resp = client.post(f"/tm/projects/{pid}/delete",
                        data={"confirm_code": "SHOP"}, follow_redirects=True)
     assert b"archived" in resp.data
-    client.post(f"/tm/projects/{pid}/status", data={"status": "archived"})
+    client.post(f"/tm/projects/{pid}/status", data={"status": "archived", "reason": "project lifecycle test reason"})
     resp = client.post(f"/tm/projects/{pid}/delete",
                        data={"confirm_code": "WRONG"}, follow_redirects=True)
     assert b"Type the project code" in resp.data
     resp = client.post(f"/tm/projects/{pid}/delete",
-                       data={"confirm_code": "SHOP"}, follow_redirects=True)
+                       data={"confirm_code": "SHOP", "reason": "permanent deletion test reason"}, follow_redirects=True)
     with app.app_context():
         assert db.session.get(TMProject, pid) is None
         assert AuditEvent.query.filter_by(
@@ -184,7 +184,8 @@ def test_membership_management(client, app):
     login(client, "test_manager")
     # tester has no TM access yet — refused with guidance
     resp = client.post(f"/tm/projects/{pid}/members",
-                       data={"action": "add", "username": "tester"},
+                       data={"action": "add", "username": "tester",
+                             "reason": "test coverage membership"},
                        follow_redirects=True)
     assert b"no Arktos Drumlin access" in resp.data
     with app.app_context():
@@ -193,7 +194,8 @@ def test_membership_management(client, app):
         db.session.commit()
     resp = client.post(f"/tm/projects/{pid}/members",
                        data={"action": "add", "username": "tester",
-                             "project_role": "tester"},
+                             "project_role": "tester",
+                             "reason": "test coverage membership"},
                        follow_redirects=True)
     assert b"added to the project" in resp.data
     with app.app_context():
@@ -204,7 +206,8 @@ def test_membership_management(client, app):
         assert row is not None
         mid = row.id
     resp = client.post(f"/tm/projects/{pid}/members",
-                       data={"action": "remove", "member_id": mid},
+                       data={"action": "remove", "member_id": mid,
+                             "reason": "test coverage removal"},
                        follow_redirects=True)
     with app.app_context():
         assert db.session.get(TMProjectMember, mid) is None
@@ -231,6 +234,7 @@ def test_readonly_project_blocks_mutations(client, app):
         pid = p.id
     login(client, "admin")
     resp = client.post(f"/tm/projects/{pid}/members",
-                       data={"action": "add", "username": "tester"},
+                       data={"action": "add", "username": "tester",
+                             "reason": "test coverage membership"},
                        follow_redirects=True)
     assert b"frozen" in resp.data

@@ -3,6 +3,7 @@
 from flask import abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
+from .. import audit_catalogue as audit_events
 from ..extensions import db
 from ..models import record_audit
 from . import tm_bp
@@ -11,12 +12,14 @@ from .storage_jobs import queue_storage_migration
 from .storage_models import TMStorageMigration, TMStorageMigrationItem
 from .storage_svc import (ALL_SOURCES, DATABASE_DESTINATION, LOCAL_DESTINATION,
                           configured_destination, configured_storage_health,
-                          probe_destination, selectable_destinations,
+                          destination_label, probe_destination,
+                          selectable_destinations,
                           validate_baseline_destination_choice,
                           validate_destination_choice)
 
 TM_STORAGE_SETTINGS_ENDPOINT = "tm.storage_settings"
 TM_STORAGE_MIGRATION_DETAIL_ENDPOINT = "tm.storage_migration_detail"
+DOCUMENT_STORAGE_DESTINATION_SETTING = "document.storage_destination"
 
 
 def _admin_or_403():
@@ -40,13 +43,33 @@ def _save_destination_settings():
         for error in errors:
             flash(error, "error")
     else:
+        from ..audit_foundation import (AuditReasonRequired,
+                                        require_submitted_reason,
+                                        write_audit_record)
+        try:
+            reason = require_submitted_reason(audit_events.AUDIT_EVENT_SETTINGS_STORAGE_CHANGED)
+        except AuditReasonRequired as exc:
+            flash(str(exc), "error")
+            return redirect(url_for(TM_STORAGE_SETTINGS_ENDPOINT))
+        before = {
+            "attachment": tm_setting("attachment.storage_destination", LOCAL_DESTINATION),
+            "document": tm_setting(DOCUMENT_STORAGE_DESTINATION_SETTING, ""),
+            "baseline": tm_setting("baseline.storage_destination", DATABASE_DESTINATION),
+        }
         tm_set_setting("attachment.storage_destination", attachment_dest)
-        tm_set_setting("document.storage_destination", document_dest)
+        tm_set_setting(DOCUMENT_STORAGE_DESTINATION_SETTING, document_dest)
         tm_set_setting("baseline.storage_destination", baseline_dest)
-        db.session.commit()
-        record_audit(
+        write_audit_record(
             current_user.username, "tm.storage.settings",
-            f"attachments={attachment_dest} documents={document_dest or 'same as attachments'} baselines={baseline_dest}")
+            f"attachments={attachment_dest} documents={document_dest or 'same as attachments'} baselines={baseline_dest}",
+            event_code=audit_events.AUDIT_EVENT_SETTINGS_STORAGE_CHANGED, object_type="settings",
+            object_id="tm.storage", reason=reason,
+            changes={
+                "attachment_destination": {"old": before["attachment"], "new": attachment_dest},
+                "document_destination": {"old": before["document"], "new": document_dest},
+                "baseline_destination": {"old": before["baseline"], "new": baseline_dest},
+            }, enforce_reason=True)
+        db.session.commit()
         flash("Storage destination settings saved. Existing files stay "
               "where they are; new files use the selected destination.",
               "info")
@@ -81,7 +104,7 @@ def _start_storage_migration():
             include_attachments=include_attachments,
             include_documents=include_documents,
             include_baselines=include_baselines,
-            remove_after_verification=remove_after)
+            remove_after_verification=remove_after, commit=False)
     except ValueError as exc:
         flash(str(exc), "error")
         return redirect(url_for(TM_STORAGE_SETTINGS_ENDPOINT))
@@ -90,6 +113,11 @@ def _start_storage_migration():
         f"{migration.id} -> {target}; attachments={include_attachments} "
         f"documents={include_documents} baselines={include_baselines} "
         f"remove={remove_after}")
+    from ..logs import emit as emit_operational
+    emit_operational(
+        "tm.storage",
+        f"storage migration {migration.id} queued to {destination_label(target)}",
+        severity="info", category="storage")
     flash("Storage migration queued. The worker moves files in bounded "
           "batches and verifies every checksum before changing metadata.",
           "info")
@@ -116,7 +144,7 @@ def storage_settings():
         "tm/storage_settings.html",
         destinations=selectable_destinations(),
         attachment_destination=configured_destination("attachment"),
-        document_setting=(tm_setting("document.storage_destination", "") or ""),
+        document_setting=(tm_setting(DOCUMENT_STORAGE_DESTINATION_SETTING, "") or ""),
         document_destination=configured_destination("document"),
         baseline_destination=configured_destination("baseline"),
         migrations=migrations,
@@ -164,7 +192,6 @@ def storage_migration_resume(migration_id):
     migration.error = ""
     migration.finished_at = None
     migration.resume_count += 1
-    db.session.commit()
     record_audit(current_user.username, "tm.storage_migration.resumed",
                  migration.id)
     flash("Storage migration requeued; already verified files are not copied again.",
@@ -187,7 +214,6 @@ def storage_migration_cancel(migration_id):
         migration.status = "cancelled"
         migration.error = "cancelled by administrator; already verified files remain at the target"
         migration.finished_at = migration.finished_at or utcnow()
-        db.session.commit()
         record_audit(current_user.username, "tm.storage_migration.cancelled",
                      migration.id)
         flash("Migration cancelled at the next file boundary. Files already "

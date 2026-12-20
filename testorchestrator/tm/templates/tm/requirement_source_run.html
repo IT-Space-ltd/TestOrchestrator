@@ -19,6 +19,8 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <p><strong>Preview confirmation required.</strong> Applying creates new requirement versions for changed source items, marks removed or closed items obsolete, and never deletes requirements or local links, keywords or custom fields.</p>
     <label class="check"><input type="checkbox" name="unattended" value="1"> Allow this binding to synchronise unattended after this confirmed first run</label>
+    <div class="field"><label for="sync-confirm-reason">Mandatory reason for applying source changes</label>
+      <input id="sync-confirm-reason" type="text" name="reason" required minlength="10" maxlength="500" size="42" placeholder="At least 10 characters"></div>
     <div class="form-actions"><button type="submit" class="button primary">Confirm and apply synchronisation</button></div>
   </form>
   {% elif run.status == 'preview' and preview_stale %}<p class="flash flash-warning" role="alert">The binding or connection changed after this preview. Run synchronization again before confirming.</p>{% elif run.status == 'preview' %}<p class="muted">This preview is waiting for confirmation by an Administrator or Test Manager.</p>{% endif %}

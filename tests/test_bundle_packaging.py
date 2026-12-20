@@ -87,6 +87,7 @@ def test_integrations_page_sections(client, login_as, app):
 def test_integrations_save_persists(client, login_as, app):
     login_as("admin")
     client.post("/system/integrations/save", data={
+        "reason": "test configuration change",
         "git_export_repo": "/srv/evidence/repo",
         "git_export_credential_ref": "",
         "git_export_ref": "main"})
@@ -131,7 +132,8 @@ def test_hidden_buildbot_keys_rejected_not_updated(app, client, login_as):
         except Exception: pass
         before = sm.get("buildbot_endpoint")
     r = client.post("/system/integrations/save",
-                    data={"bogus_endpoint": "https://evil:1",
+                    data={
+        "reason": "test configuration change","bogus_endpoint": "https://evil:1",
                           "bogus_username": "attacker",
                           "git_export_repo": "/tmp/exp"},
                     follow_redirects=True)

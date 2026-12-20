@@ -63,7 +63,7 @@
   </form>
   {% if schedules %}<table class="data-table"><thead><tr><th>Interval</th><th>Next run</th><th>Format</th><th>Actions</th></tr></thead><tbody>
   {% for sched in schedules %}<tr><td>{{ sched.interval_minutes }} min</td><td>{{ sched.next_run_at|localtime_short }}</td><td>{{ sched.format }}</td>
-  <td><form method="post" action="{{ url_for('portal.delete_report_schedule', schedule_id=sched.id) }}" class="inline" data-confirm="Delete this report schedule?">{{ plain_form.csrf_token }}<button class="button secondary sm" type="submit">Delete</button></form></td></tr>{% endfor %}
+  <td><form method="post" action="{{ url_for('portal.delete_report_schedule', schedule_id=sched.id) }}" class="inline" data-confirm="Delete this report schedule?">{{ plain_form.csrf_token }}<input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason"><button class="button secondary sm" type="submit">Delete</button></form></td></tr>{% endfor %}
   </tbody></table>{% else %}<p class="muted">No schedules.</p>{% endif %}
   {% if report_runs %}<h3>Recent generated reports</h3><table class="data-table"><thead><tr><th>Created</th><th>Status</th><th>Rows</th><th>Error</th><th>Download</th></tr></thead><tbody>
   {% for run in report_runs %}<tr><td>{{ run.created_at|localtime_short }}</td><td>{{ run.status }}</td><td>{{ run.row_count }}</td><td>{{ run.error_text }}</td>

@@ -5,6 +5,7 @@ from flask import Response, abort, flash, redirect, render_template, request, \
 from flask_login import current_user, login_required
 
 from ..execution import SecretRef
+from .. import audit_catalogue as audit_events
 from ..extensions import db
 from ..models import record_audit
 from ..modules import effective_tm_access
@@ -54,10 +55,24 @@ def _save_failure_threshold():
         flash(f"Failure threshold must be between 1 and {MAX_FAILURE_THRESHOLD}.",
               "error")
         return
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason,
+                                    write_audit_record)
+    try:
+        reason = require_submitted_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return
+    before = failure_threshold()
     set_failure_threshold(value)
+    write_audit_record(
+        current_user.username, "tm.extension.failure_threshold",
+        f"threshold -> {value}", event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED,
+        object_type="settings", object_id="tm.extension.failure_threshold",
+        reason=reason,
+        changes={"failure_threshold": {"old": str(before), "new": str(value)}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_user.username, "tm.extension.failure_threshold",
-                 f"threshold -> {value}")
     flash("Extension fault threshold saved.", "info")
 
 
@@ -71,10 +86,23 @@ def _change_extension_state(row, enable: bool):
     if enable:
         row.failure_count = 0
         row.last_error = ""
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason,
+                                    write_audit_record)
+    try:
+        reason = require_submitted_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+    except AuditReasonRequired as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return
+    write_audit_record(
+        current_user.username,
+        "tm.extension.enabled" if enable else "tm.extension.disabled",
+        row.key, event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED, object_type="extension",
+        object_id=row.key, reason=reason,
+        changes={"enabled": {"old": not enable, "new": enable}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_user.username,
-                 "tm.extension.enabled" if enable else "tm.extension.disabled",
-                 row.key)
     reset_extension_runtime()
     # Load immediately when enabling so registration faults are visible in
     # the entry right after the admin action rather than on an unrelated page.
@@ -101,8 +129,24 @@ def _save_extension_configuration(row):
     except Exception as exc:
         flash(str(exc), "error")
         return
-    save_extension_configuration(row, values)
-    record_audit(current_user.username, "tm.extension.configured", row.key)
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason,
+                                    write_audit_record)
+    try:
+        reason = require_submitted_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return
+    before = extension_configuration(row)
+    save_extension_configuration(row, values, commit=False)
+    write_audit_record(
+        current_user.username, "tm.extension.configured", row.key,
+        event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED, object_type="extension",
+        object_id=row.key, reason=reason,
+        changes={key: {"old": before.get(key), "new": values[key]}
+                 for key in values},
+        enforce_reason=True)
+    db.session.commit()
     flash(f"Extension {row.display_name or row.key} configuration saved.", "info")
 
 

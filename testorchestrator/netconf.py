@@ -31,7 +31,7 @@ _SNAPSHOT_KEYS = (
 )
 
 
-def apply_config(_app, settings: dict) -> dict:
+def apply_config(_app, settings: dict, *, commit: bool = True) -> dict:
     """Record the new network configuration as applied.
 
     Returns a result dict for the UI/audit log. ``restart_required``
@@ -56,7 +56,8 @@ def apply_config(_app, settings: dict) -> dict:
         "network_config_version",
         int(settings.get("network_config_version", 0)) + 1,
     )
-    settings_mod.db.session.commit()
+    if commit:
+        settings_mod.db.session.commit()
     return {
         "status": "applied",
         "restart_required": True,
@@ -64,7 +65,7 @@ def apply_config(_app, settings: dict) -> dict:
     }
 
 
-def rollback_config(_app) -> dict:
+def rollback_config(_app, *, commit: bool = True) -> dict:
     """Restore the last known good snapshot — takes effect on the next
     service start, same as any other network change."""
     prev = settings_mod.get("previous_good_config") or {}
@@ -79,5 +80,6 @@ def rollback_config(_app) -> dict:
         "network_config_version",
         int(settings_mod.get("network_config_version", 0)) + 1,
     )
-    settings_mod.db.session.commit()
+    if commit:
+        settings_mod.db.session.commit()
     return {"status": "rolled-back", "restored": prev}

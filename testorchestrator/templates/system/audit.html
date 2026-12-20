@@ -51,16 +51,33 @@
 {% if events %}
 <table class="audit-table audit-events">
   <thead>
-    <tr><th scope="col">Time (UTC)</th><th scope="col">User</th>
-        <th scope="col">Event</th><th scope="col">Detail</th></tr>
+    <tr><th scope="col">Seq.</th><th scope="col">Time (UTC)</th><th scope="col">Actor</th>
+        <th scope="col">Event</th><th scope="col">Object</th><th scope="col">Outcome / source</th>
+        <th scope="col">Detail</th></tr>
   </thead>
   <tbody>
     {% for event in events %}
     <tr>
+      <td>{% if event.sequence_no is not none %}<code>{{ event.sequence_no }}</code>{% else %}<span class="badge warn">legacy, pre-chain</span>{% endif %}</td>
       <td>{{ event.occurred_at|localtime }}</td>
-      <td>{{ event.username }}</td>
-      <td>{{ event.event }}</td>
-      <td>{{ event.detail }}</td>
+      <td>
+        {% if event.actor_user_id is not none %}<code>user {{ event.actor_user_id }}</code><br>{% endif %}
+        {% if event.identity %}
+          {{ event.identity.display_name }}{% if event.identity.username %}<br><small class="muted">{{ event.identity.username }}</small>{% endif %}
+        {% else %}
+          {{ event.username }}
+        {% endif %}
+      </td>
+      <td><code>{{ event.event_code or event.event }}</code>
+        {% if event.event_code and event.event != event.event_code %}<br><small class="muted">{{ event.event }}</small>{% endif %}
+        {% if event.is_legacy %}<br><span class="badge warn">legacy, pre-chain</span>{% endif %}
+      </td>
+      <td>{% if event.object_type or event.object_id %}<code>{{ event.object_type or "object" }}</code><br><small>{{ event.object_id or "—" }}</small>{% else %}<span class="muted">—</span>{% endif %}
+        {% if event.project_id %}<br><small class="muted">project {{ event.project_id }}</small>{% endif %}</td>
+      <td><span class="badge {{ 'danger' if event.outcome in ['denied', 'failed'] else 'success' }}">{{ event.outcome }}</span><br>
+        <small class="muted">{{ event.source }}{% if event.request_id %} · request {{ event.request_id[:12] }}{% endif %}</small></td>
+      <td>{% if event.is_legacy %}<strong class="warn-text">legacy, pre-chain</strong> — {% endif %}{{ event.detail_full or event.detail }}
+        {% if event.reason %}<br><small class="muted">Reason: {{ event.reason }}</small>{% endif %}</td>
     </tr>
     {% endfor %}
   </tbody>

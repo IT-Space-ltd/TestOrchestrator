@@ -86,7 +86,8 @@ def _set_status(app, ids, status):
 def _transition(client, ids, action, comment=""):
     return client.post(
         f"/tm/projects/{ids['project']}/cases/{ids['case']}/transition",
-        data={"action": action, "comment": comment})
+        data={"action": action, "comment": comment,
+              "reason": "workflow test justification"})
 
 
 @pytest.mark.parametrize(("start", "action", "end"), [

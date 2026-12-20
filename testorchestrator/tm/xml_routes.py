@@ -113,13 +113,12 @@ def xml_import(project_id):
             project, payload, upload.filename, current_user,
             request.form.get("policy"), request.form.get("unmatched_policy"),
             mapping_profile=profile)
-        db.session.commit()
+        record_audit(current_user.username, "tm.xml_import.previewed",
+                     f"{project.code}: {row.filename} ({row.format_kind})")
     except XMLExchangeError as exc:
         db.session.rollback()
         flash(exc.located_message(), "error")
         return redirect(url_for(XML_EXCHANGE_ENDPOINT, project_id=project.id))
-    record_audit(current_user.username, "tm.xml_import.previewed",
-                 f"{project.code}: {row.filename} ({row.format_kind})")
     return render_template("tm/xml_import_preview.html", project=project,
                            import_session=row, preview=preview)
 
@@ -140,7 +139,6 @@ def xml_import_confirm(project_id, session_id):
     row = _import_session_or_404(project, session_id)
     try:
         report = confirm_import_session(row, current_user)
-        db.session.commit()
     except XMLExchangeError as exc:
         db.session.rollback()
         mark_import_session_failed(row.id, exc.located_message())
@@ -156,12 +154,12 @@ def xml_import_confirm(project_id, session_id):
         flash("XML import failed — nothing was imported (atomic).", "error")
         return redirect(url_for(XML_IMPORT_DETAIL_ENDPOINT, project_id=project.id,
                                 session_id=row.id))
-    from .xml_sessions import notify_imported_results
-    notify_imported_results(row, actor_username=current_user.username)
     counts = report.get("counts") or {}
     detail = ", ".join(f"{key}: {value}" for key, value in sorted(counts.items()))
     record_audit(current_user.username, "tm.xml_import.applied",
                  f"{project.code}: {row.filename}; {detail}")
+    from .xml_sessions import notify_imported_results
+    notify_imported_results(row, actor_username=current_user.username)
     flash("XML import complete — " + (detail or "no object changes") + ".",
           "info")
     return redirect(url_for(XML_IMPORT_DETAIL_ENDPOINT, project_id=project.id,
@@ -192,7 +190,8 @@ def xml_mapping_profiles(project_id):
                                       created_by=current_user.username,
                                       **values)
             db.session.add(row)
-            db.session.commit()
+            record_audit(current_user.username, "tm.xml_mapping.created",
+                         f"{project.code}: {row.name}")
         except XMLExchangeError as exc:
             db.session.rollback()
             flash(exc.located_message(), "error")
@@ -201,8 +200,6 @@ def xml_mapping_profiles(project_id):
             db.session.rollback()
             flash("A mapping profile with this name already exists.", "error")
             return redirect(url_for(XML_PROFILES_ENDPOINT, project_id=project.id))
-        record_audit(current_user.username, "tm.xml_mapping.created",
-                     f"{project.code}: {row.name}")
         flash("Mapping profile saved.", "info")
         return redirect(url_for(XML_PROFILES_ENDPOINT, project_id=project.id))
     profiles = TMXMLMappingProfile.query.filter_by(project_id=project.id).order_by(
@@ -233,7 +230,8 @@ def xml_mapping_profile_edit(project_id, profile_id):
             values = validate_mapping_profile_payload(request.form)
             for key, value in values.items():
                 setattr(row, key, value)
-            db.session.commit()
+            record_audit(current_user.username, "tm.xml_mapping.updated",
+                         f"{project.code}: {before} -> {row.name}")
         except XMLExchangeError as exc:
             db.session.rollback()
             flash(exc.located_message(), "error")
@@ -244,8 +242,6 @@ def xml_mapping_profile_edit(project_id, profile_id):
             flash("A mapping profile with this name already exists.", "error")
             return redirect(url_for("tm.xml_mapping_profile_edit",
                                     project_id=project.id, profile_id=row.id))
-        record_audit(current_user.username, "tm.xml_mapping.updated",
-                     f"{project.code}: {before} -> {row.name}")
         flash("Mapping profile updated.", "info")
         return redirect(url_for(XML_PROFILES_ENDPOINT, project_id=project.id))
     profiles = TMXMLMappingProfile.query.filter_by(project_id=project.id).order_by(
@@ -268,7 +264,6 @@ def xml_mapping_profile_delete(project_id, profile_id):
     TMXMLImportSession.query.filter_by(mapping_profile_id=row.id).update(
         {"mapping_profile_id": None}, synchronize_session=False)
     db.session.delete(row)
-    db.session.commit()
     record_audit(current_user.username, "tm.xml_mapping.deleted",
                  f"{project.code}: {name}")
     flash("Mapping profile deleted.", "info")

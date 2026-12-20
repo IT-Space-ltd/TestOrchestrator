@@ -63,7 +63,7 @@ def scenario(client, app):
     client.post(f"/tm/projects/{pid}/plans/{ids['plan']}/entries/add",
                 data={"case_ids": [ids["case"]]}, follow_redirects=True)
     client.post(f"/tm/projects/{pid}/plans/{ids['plan']}/state",
-                data={"action": "activate"}, follow_redirects=True)
+                data={"action": "activate", "reason": "test lifecycle reason"}, follow_redirects=True)
     client.post(f"/tm/projects/{pid}/plans/{ids['plan']}/builds/new",
                 data={"name": "b1"}, follow_redirects=True)
     with app.app_context():
@@ -112,6 +112,7 @@ def _issue_post_url(ids, execution_id):
 
 def test_admin_configures_and_assigns_connection(client, app, scenario):
     response = client.post("/tm/settings/issue-trackers", data={
+        "reason": "test configuration change",
         "action": "create", "name": "Tracker",
         "tracker_type": "link_only",
         "base_url": "https://tracker.example",
@@ -490,7 +491,8 @@ def test_execution_delete_removes_only_local_issue_links(client, app,
         "external_id"] == "ABC-127"
 
     response = client.delete(f"/tm/api/v1/executions/{execution_id}",
-                             headers={"Authorization": f"Bearer {secret}"})
+                             headers={"Authorization": f"Bearer {secret}"},
+                             json={"reason": "execution cleanup test reason"})
     assert response.status_code == 200
     with app.app_context():
         assert db.session.get(TMExecution, execution_id) is None
@@ -762,7 +764,8 @@ def test_native_mapping_is_saved_only_after_successful_test_call(
     response = client.post(url, data={
         "action": "save", "connection_id": connection_id,
         "tracker_project": "ABC", "issue_type": "Bug",
-        "field_mapping_json": "{}"}, follow_redirects=True)
+        "field_mapping_json": "{}", "reason": "test configuration change"},
+        follow_redirects=True)
     assert response.status_code == 200
     assert b"mapping saved after a successful test call" in response.data
     assert ("GET", "https://jira.example/rest/api/3/project/ABC") in calls
@@ -782,7 +785,8 @@ def test_native_mapping_is_saved_only_after_successful_test_call(
     response = client.post(url, data={
         "action": "save", "connection_id": connection_id,
         "tracker_project": "BAD", "issue_type": "Bug",
-        "field_mapping_json": "{}"}, follow_redirects=True)
+        "field_mapping_json": "{}", "reason": "test configuration change"},
+        follow_redirects=True)
     assert response.status_code == 200
     assert b"mapping was not saved because the test call failed" in response.data
     with app.app_context():
@@ -846,11 +850,11 @@ def test_project_delete_removes_issue_tracker_mapping(client, app, scenario):
         db.session.commit()
 
     client.post(f"/tm/projects/{scenario['project']}/status",
-                data={"status": "closed"}, follow_redirects=True)
+                data={"status": "closed", "reason": "test lifecycle reason"}, follow_redirects=True)
     client.post(f"/tm/projects/{scenario['project']}/status",
-                data={"status": "archived"}, follow_redirects=True)
+                data={"status": "archived", "reason": "test lifecycle reason"}, follow_redirects=True)
     response = client.post(f"/tm/projects/{scenario['project']}/delete",
-                           data={"confirm_code": "ISS"}, follow_redirects=True)
+                           data={"confirm_code": "ISS", "reason": "test lifecycle reason"}, follow_redirects=True)
     assert response.status_code == 200
     with app.app_context():
         assert TMIssueTrackerProjectMapping.query.count() == 0
@@ -909,6 +913,7 @@ def test_private_targets_require_explicit_admin_allowance_and_tls_is_default(
         client, app):
     login(client, "admin")
     response = client.post("/tm/settings/issue-trackers", data={
+        "reason": "test configuration change",
         "action": "create", "name": "Malformed tracker",
         "tracker_type": "rest", "base_url": "http://[::1",
         "credential_ref": "", "issue_url_template": "/browse/{issue_id}",
@@ -919,6 +924,7 @@ def test_private_targets_require_explicit_admin_allowance_and_tls_is_default(
     assert b"not a valid URL" in response.data
 
     response = client.post("/tm/settings/issue-trackers", data={
+        "reason": "test configuration change",
         "action": "create", "name": "Internal tracker",
         "tracker_type": "rest", "base_url": "http://127.0.0.1:9000",
         "credential_ref": "", "issue_url_template": "/browse/{issue_id}",
@@ -931,6 +937,7 @@ def test_private_targets_require_explicit_admin_allowance_and_tls_is_default(
         assert TMIssueTrackerConnection.query.count() == 0
 
     response = client.post("/tm/settings/issue-trackers", data={
+        "reason": "test configuration change",
         "action": "create", "name": "Internal tracker",
         "tracker_type": "rest", "base_url": "http://127.0.0.1:9000",
         "credential_ref": "", "issue_url_template": "/browse/{issue_id}",
@@ -944,6 +951,7 @@ def test_private_targets_require_explicit_admin_allowance_and_tls_is_default(
         assert connection.tls_verify is True
 
     response = client.post("/tm/settings/issue-trackers", data={
+        "reason": "test configuration change",
         "action": "create", "name": "TLS-disabled tracker",
         "tracker_type": "rest", "base_url": "https://tracker.example",
         "credential_ref": "", "issue_url_template": "/browse/{issue_id}",

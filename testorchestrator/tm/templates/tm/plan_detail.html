@@ -54,14 +54,14 @@
   {% endif %}
   {% if manager %}
   {% if plan.status.value == 'draft' %}
-  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="activate"><button class="button primary sm">Activate</button></form>
+  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="activate"><input type="text" name="reason" required minlength="10" maxlength="512" placeholder="Reason" aria-label="Reason for plan status change"><button class="button primary sm">Activate</button></form>
   {% elif plan.status.value == 'active' %}
-  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline" data-confirm="Close the plan? It becomes read-only."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="complete"><button class="button secondary sm">Complete</button></form>
+  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline" data-confirm="Close the plan? It becomes read-only."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="complete"><input type="text" name="reason" required minlength="10" maxlength="512" placeholder="Reason" aria-label="Reason for plan status change"><button class="button secondary sm">Complete</button></form>
   {% elif plan.status.value == 'completed' %}
-  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="archive"><button class="button secondary sm">Archive</button></form>
-  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline" data-confirm="Reopen this plan? This is audited."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reopen"><button class="button secondary sm">Reopen</button></form>
+  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="archive"><input type="text" name="reason" required minlength="10" maxlength="512" placeholder="Reason" aria-label="Reason for plan status change"><button class="button secondary sm">Archive</button></form>
+  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline" data-confirm="Reopen this plan? This is audited."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reopen"><input type="text" name="reason" required minlength="10" maxlength="512" placeholder="Reason" aria-label="Reason for plan status change"><button class="button secondary sm">Reopen</button></form>
   {% elif plan.status.value == 'archived' %}
-  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline" data-confirm="Reopen this archived plan? This is audited."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reopen"><button class="button secondary sm">Reopen</button></form>
+  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline" data-confirm="Reopen this archived plan? This is audited."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reopen"><input type="text" name="reason" required minlength="10" maxlength="512" placeholder="Reason" aria-label="Reason for plan status change"><button class="button secondary sm">Reopen</button></form>
   {% endif %}
   {% if copy_available %}<a class="button secondary sm" href="{{ url_for('tm.copy_plan_wizard', project_id=project.id, plan_id=plan.id) }}">Copy plan to…</a>{% endif %}
   {% endif %}
@@ -142,6 +142,8 @@
           </details>
           <form method="post" action="{{ url_for('tm.milestone_delete', project_id=project.id, plan_id=plan.id, milestone_id=m.id) }}" class="inline" data-confirm="Delete this milestone?">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="text" name="reason" required minlength="10" maxlength="512"
+                   placeholder="Reason for deletion" aria-label="Reason for milestone deletion">
             <button type="submit" class="button danger sm">Delete</button>
           </form>
         </td>
@@ -200,7 +202,7 @@
         <td>
           <form method="post" action="{{ url_for('tm.plan_entry_move', project_id=project.id, plan_id=plan.id, entry_id=row.entry.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="direction" value="up"><button class="button secondary sm" {% if loop.first %}disabled{% endif %}>↑</button></form>
           <form method="post" action="{{ url_for('tm.plan_entry_move', project_id=project.id, plan_id=plan.id, entry_id=row.entry.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="direction" value="down"><button class="button secondary sm" {% if loop.last %}disabled{% endif %}>↓</button></form>
-          <form method="post" action="{{ url_for('tm.plan_entry_remove', project_id=project.id, plan_id=plan.id, entry_id=row.entry.id) }}" class="inline" data-confirm="Remove this case from the plan?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button danger sm">Remove</button></form>
+          <form method="post" action="{{ url_for('tm.plan_entry_remove', project_id=project.id, plan_id=plan.id, entry_id=row.entry.id) }}" class="inline" data-confirm="Remove this case from the plan?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason"><button class="button danger sm">Remove</button></form>
         </td>
         {% endif %}
       </tr>
@@ -229,12 +231,12 @@
         {% if manager or editable %}
         <td>
           {% if b.state.value == 'open' and editable %}
-          <form method="post" action="{{ url_for('tm.build_state', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline" data-confirm="Close this build? Results become locked."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="close"><button class="button secondary sm">Close</button></form>
+          <form method="post" action="{{ url_for('tm.build_state', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline" data-confirm="Close this build? Results become locked."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="close"><input type="text" name="reason" required minlength="10" maxlength="512" placeholder="Reason" aria-label="Reason for build status change"><button class="button secondary sm">Close</button></form>
           {% elif b.state.value == 'closed' and manager %}
-          <form method="post" action="{{ url_for('tm.build_state', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline" data-confirm="Reopen this closed build? This is audited."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reopen"><button class="button secondary sm">Reopen</button></form>
+          <form method="post" action="{{ url_for('tm.build_state', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline" data-confirm="Reopen this closed build? This is audited."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reopen"><input type="text" name="reason" required minlength="10" maxlength="512" placeholder="Reason" aria-label="Reason for build status change"><button class="button secondary sm">Reopen</button></form>
           {% endif %}
           {% if editable %}
-          <form method="post" action="{{ url_for('tm.build_active', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button secondary sm">{{ 'Deactivate' if b.active else 'Activate' }}</button></form>
+          <form method="post" action="{{ url_for('tm.build_active', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="text" name="reason" required minlength="10" maxlength="512" size="14" placeholder="Reason (10+)" aria-label="Mandatory build state reason"><button class="button secondary sm">{{ 'Deactivate' if b.active else 'Activate' }}</button></form>
           {% endif %}
         </td>
         {% endif %}

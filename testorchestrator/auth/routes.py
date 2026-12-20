@@ -132,17 +132,26 @@ def change_password():
             bootstrap = current_user.must_change_password
             current_user.set_password(form.new_password.data)
             current_user.must_change_password = False
+            from ..audit_foundation import write_audit_record
             from ..extensions import db
-            db.session.commit()
+            if bootstrap:
+                write_audit_record(
+                    current_user.username, "password.bootstrap_replaced",
+                    actor_user=current_user, object_type="user",
+                    object_id=str(current_user.id))
+            write_audit_record(
+                current_user.username, "password.changed",
+                actor_user=current_user, object_type="user",
+                object_id=str(current_user.id),
+                changes={"password": {"old": "•••", "new": "•••"}})
 
             if bootstrap:
                 # Invalidate the bootstrap credential, rotate the session,
-                # and mark setup complete durably (v1.8 §2).
+                # and mark setup complete durably (v1.8 §2). Its commit is
+                # also the atomic commit for the password change and audit rows.
                 mark_setup_complete()
-                record_audit(
-                    current_user.username, "password.bootstrap_replaced"
-                )
-            record_audit(current_user.username, "password.changed")
+            else:
+                db.session.commit()
 
             # Session rotation: drop the old session cookie entirely, then
             # issue a fresh authenticated one.
@@ -187,13 +196,19 @@ def _preference_on_off(value) -> str:
 
 
 def _audit_account_updates(timezone_audit, watch_changed, old_watch, new_watch):
+    from ..audit_foundation import write_audit_record
     if timezone_audit:
         event, detail = timezone_audit
-        record_audit(current_user.username, event, detail)
+        write_audit_record(current_user.username, event, detail,
+                           actor_user=current_user, object_type="user",
+                           object_id=str(current_user.id))
     if watch_changed:
-        record_audit(
+        write_audit_record(
             current_user.username, "user.tm_auto_watch",
-            f"self: {_preference_on_off(old_watch)} -> {_preference_on_off(new_watch)}")
+            f"self: {_preference_on_off(old_watch)} -> {_preference_on_off(new_watch)}",
+            actor_user=current_user, object_type="user",
+            object_id=str(current_user.id),
+            changes={"tm_auto_watch": {"old": old_watch, "new": new_watch}})
 
 
 def _save_account_preferences(form) -> bool:
@@ -202,8 +217,8 @@ def _save_account_preferences(form) -> bool:
     watch_changed, old_watch, new_watch = _account_watch_update(form)
     if not timezone_changed and not watch_changed:
         return False
-    db.session.commit()
     _audit_account_updates(timezone_audit, watch_changed, old_watch, new_watch)
+    db.session.commit()
     return True
 
 

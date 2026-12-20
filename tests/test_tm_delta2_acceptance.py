@@ -130,7 +130,8 @@ def test_delta2_assignment_notification_options_are_in_app_only(client, app):
     response = client.post(
         f"/system/users/{user_id}/tm-settings",
         data={"tm_access": "1", "to_access": "1",
-              "notify_assignments": "in-app+email"},
+              "notify_assignments": "in-app+email",
+              "reason": "workspace access review"},
         follow_redirects=True)
     assert response.status_code == 200
     with app.app_context():

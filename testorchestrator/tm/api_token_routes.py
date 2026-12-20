@@ -19,6 +19,11 @@ from .models import TMProjectMember, tm_set_setting, tm_setting, utcnow
 from .permissions import MATRIX
 
 
+API_ENABLED_SETTING = "api.enabled"
+API_TOKEN_DEFAULT_EXPIRY_DAYS_SETTING = "api.token_default_expiry_days"
+API_RATE_LIMIT_PER_MINUTE_SETTING = "api.rate_limit_per_minute"
+
+
 def _setting_int(key: str, default: int, minimum: int, maximum: int) -> int:
     try:
         value = int(tm_setting(key, str(default)) or default)
@@ -28,15 +33,15 @@ def _setting_int(key: str, default: int, minimum: int, maximum: int) -> int:
 
 
 def api_enabled() -> bool:
-    return (tm_setting("api.enabled", "1") or "1") != "0"
+    return (tm_setting(API_ENABLED_SETTING, "1") or "1") != "0"
 
 
 def api_default_expiry_days() -> int:
-    return _setting_int("api.token_default_expiry_days", 90, 1, 3650)
+    return _setting_int(API_TOKEN_DEFAULT_EXPIRY_DAYS_SETTING, 90, 1, 3650)
 
 
 def api_rate_limit_per_minute() -> int:
-    return _setting_int("api.rate_limit_per_minute", 120, 1, 100000)
+    return _setting_int(API_RATE_LIMIT_PER_MINUTE_SETTING, 120, 1, 100000)
 
 
 def can_use_tm_api(user) -> bool:
@@ -85,7 +90,6 @@ def _create_api_token_from_form():
         read_only=request.form.get("read_only") == "1",
         expires_at=utcnow() + timedelta(days=days))
     db.session.add(row)
-    db.session.commit()
     record_audit(current_user.username, "tm.api_token.created",
                  f"{name} ({'read-only' if row.read_only else 'read/write'}, expires {row.expires_at.date().isoformat()})")
     return None, secret, name
@@ -121,7 +125,6 @@ def api_token_revoke(token_id):
         abort(404)  # other users' credentials are indistinguishable
     if row.revoked_at is None:
         row.revoked_at = utcnow()
-        db.session.commit()
         record_audit(current_user.username, "tm.api_token.revoked", row.name)
         flash(f"Token {row.name} revoked.", "info")
     return redirect(url_for("tm.api_tokens"))
@@ -144,12 +147,34 @@ def _save_api_settings_from_form():
         for error in errors:
             flash(error, "error")
         return None
-    tm_set_setting("api.enabled", "1" if enabled else "0")
-    tm_set_setting("api.token_default_expiry_days", str(expiry))
-    tm_set_setting("api.rate_limit_per_minute", str(rate))
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason,
+                                    write_audit_record)
+    try:
+        reason = require_submitted_reason("settings.changed")
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return None
+    before = {
+        "enabled": tm_setting(API_ENABLED_SETTING, "0"),
+        "token_default_expiry_days": tm_setting(API_TOKEN_DEFAULT_EXPIRY_DAYS_SETTING, "90"),
+        "rate_limit_per_minute": tm_setting(API_RATE_LIMIT_PER_MINUTE_SETTING, "120"),
+    }
+    enabled_value = "1" if enabled else "0"
+    tm_set_setting(API_ENABLED_SETTING, enabled_value)
+    tm_set_setting(API_TOKEN_DEFAULT_EXPIRY_DAYS_SETTING, str(expiry))
+    tm_set_setting(API_RATE_LIMIT_PER_MINUTE_SETTING, str(rate))
+    write_audit_record(
+        current_user.username, "tm.api_settings.updated",
+        f"enabled={enabled} expiry={expiry} rate={rate}",
+        event_code="settings.changed", object_type="settings",
+        object_id="tm.api", reason=reason,
+        changes={
+            "enabled": {"old": before["enabled"], "new": enabled_value},
+            "token_default_expiry_days": {"old": before["token_default_expiry_days"], "new": str(expiry)},
+            "rate_limit_per_minute": {"old": before["rate_limit_per_minute"], "new": str(rate)},
+        }, enforce_reason=True)
     db.session.commit()
-    record_audit(current_user.username, "tm.api_settings.updated",
-                 f"enabled={enabled} expiry={expiry} rate={rate}")
     flash("API settings saved.", "info")
     return redirect(url_for("tm.api_settings"))
 

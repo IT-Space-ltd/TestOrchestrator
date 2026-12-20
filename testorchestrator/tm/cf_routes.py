@@ -314,7 +314,6 @@ def _handle_custom_field_admin_post() -> None:
         _edit_custom_field(field)
     elif action == "retire" and field is not None:
         field.retired = True
-        db.session.commit()
         record_audit(current_user.username, "tm.cf.retired", field.name)
         flash(f"Field {field.name} retired — values stay visible in "
               "history.", "info")
@@ -341,7 +340,6 @@ def _create_custom_field() -> None:
         [:512],
         options=(request.form.get("options") or "").strip(),
         **_cf_delta_kwargs(request.form)))
-    db.session.commit()
     record_audit(current_user.username, "tm.cf.created", name)
     flash(f"Field {name} created.", "info")
 
@@ -366,7 +364,7 @@ def _edit_custom_field(field) -> None:
     for key, val in _cf_delta_kwargs(request.form).items():
         setattr(field, key, val)
     field.options = (request.form.get("options") or "").strip()
-    db.session.commit()
+    record_audit(current_user.username, "tm.cf.updated", field.name)
     flash("Field updated.", "info")
 
 
@@ -383,9 +381,21 @@ def cf_project(project_id):
             or project.is_readonly:
         abort(403)
     if request.method == "POST":
+        from ..audit_foundation import (AuditReasonRequired,
+                                        require_submitted_reason,
+                                        write_audit_record)
+        try:
+            reason = require_submitted_reason("settings.changed")
+        except AuditReasonRequired as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("tm.cf_project", project_id=project.id))
         want = set(request.form.getlist("field_ids"))
         valid = {f.id for f in
                  TMCustomField.query.filter_by(retired=False)}
+        before = sorted(r.field_id for r in
+                        TMCustomFieldProject.query.filter_by(
+                            project_id=project.id).all())
+        after = sorted(want & valid)
         for row in TMCustomFieldProject.query.filter_by(
                 project_id=project.id).all():
             if row.field_id not in want:
@@ -395,9 +405,14 @@ def cf_project(project_id):
         for fid in (want & valid) - have:
             db.session.add(TMCustomFieldProject(field_id=fid,
                                                 project_id=project.id))
+        write_audit_record(
+            current_user.username, "tm.cf.project",
+            f"{project.code}: {len(after)} fields",
+            event_code="settings.changed", object_type="project_configuration",
+            object_id=project.id, project_id=project.id, reason=reason,
+            changes={"enabled_custom_fields": {"old": before, "new": after}},
+            enforce_reason=True)
         db.session.commit()
-        record_audit(current_user.username, "tm.cf.project",
-                     f"{project.code}: {len(want & valid)} fields")
         flash("Project custom fields updated.", "info")
         return redirect(url_for("tm.cf_project", project_id=project.id))
     fields = TMCustomField.query.filter_by(retired=False).order_by(
@@ -433,7 +448,6 @@ def cf_case_save(project_id, case_id):
     if error:
         flash(error, "error")
     else:
-        db.session.commit()
         record_audit(current_user.username, "tm.case.custom_fields_updated",
                      case.identifier)
         flash("Custom fields saved.", "info")

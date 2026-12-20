@@ -17,6 +17,9 @@ from flask import (abort, flash, jsonify, redirect, render_template, request,
 from flask_login import current_user, login_required
 from sqlalchemy.orm import selectinload
 
+from .. import audit_catalogue as audit_events
+from ..audit_foundation import (changed_object_fields, created_object_fields,
+                                snapshot_object_fields)
 from ..extensions import db
 from ..models import record_audit
 from ..settings import get as get_setting
@@ -34,6 +37,8 @@ from .template_svc import default_contents
 from .version_compare import (compare_case_versions,
                               requested_version_numbers, requested_view_mode)
 from .versioning import (case_content_signature,
+                         case_version_content_hash,
+                         case_version_content_reference,
                          case_version_delete_blocker, case_version_locked,
                          copy_case_version, delete_case_version,
                          initial_status_for_copied_case_version,
@@ -45,6 +50,7 @@ from .workflow import (WorkflowError, apply_case_transition,
 SPEC_EDIT_PERMISSION = "spec.edit"
 TM_SPEC_TREE_ENDPOINT = "tm.spec_tree"
 TM_CASE_DETAIL_ENDPOINT = "tm.case_detail"
+UNKNOWN_SUITE_LABEL = "unknown suite"
 
 
 # ---------- helpers ----------
@@ -647,13 +653,19 @@ def suite_new(project_id):
         parent = db.session.get(TMSuite, parent_id)
         if parent is None or parent.project_id != project.id:
             abort(400)
-    db.session.add(TMSuite(
+    suite = TMSuite(
         project_id=project.id, parent_id=parent_id, name=name[:255],
         description=(request.form.get("description") or "").strip(),
-        details=(request.form.get("details") or "").strip()))
-    db.session.commit()
+        details=(request.form.get("details") or "").strip())
+    db.session.add(suite)
+    db.session.flush()
     record_audit(current_user.username, "tm.suite.created",
-                 f"{project.code}: {name}")
+                 f"{project.code}: {name}",
+                 object_type="test_suite", object_id=suite.id,
+                 project_id=project.id,
+                 changes=created_object_fields(
+                     suite, ("parent_id", "name", "description", "details",
+                             "order")))
     flash(f"Suite {name} created.", "info")
     return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
 
@@ -716,6 +728,53 @@ def _move_target_suite(project, raw_suite_id):
     return suite, None
 
 
+def _cases_requested_for_move(project):
+    case_ids = list(dict.fromkeys(
+        request.form.getlist("case_ids") + request.form.getlist("case_id")))
+    if not case_ids:
+        return [], _move_response(
+            project, "Choose at least one test case to move.", 400)
+    cases = []
+    for case_id in case_ids:
+        case = db.session.get(TMTestCase, case_id)
+        if case is None or case.project_id != project.id:
+            return [], _move_response(
+                project, "Every moved test case must belong to this project.",
+                400)
+        cases.append(case)
+    return cases, None
+
+
+def _apply_case_move(project, cases, target_id):
+    moved = [(case, case.suite_id) for case in cases
+             if case.suite_id != target_id]
+    labels = _suite_location_labels(
+        [target_id] + [old_suite for _case, old_suite in moved])
+    for case, _old_suite in moved:
+        case.suite_id = target_id
+    if not moved:
+        return 0, labels
+    from ..audit_foundation import write_audit_record
+    for case, old_suite in moved:
+        write_audit_record(
+            current_user.username, "tm.case.moved",
+            f"{project.code}: {case.identifier}: "
+            f"{labels.get(old_suite, UNKNOWN_SUITE_LABEL)} -> "
+            f"{labels.get(target_id, UNKNOWN_SUITE_LABEL)}",
+            actor_user=current_user, object_type="test_case",
+            object_id=case.id, project_id=project.id,
+            changes={"suite_id": {"old": old_suite or "",
+                                  "new": target_id or ""}})
+    return len(moved), labels
+
+
+def _move_result_message(count, labels, target_id):
+    if not count:
+        return "Selected test cases are already in that location."
+    return (f"Moved {count} test case{'s' if count != 1 else ''} "
+            f"to {labels.get(target_id, 'the selected location')}.")
+
+
 @tm_bp.route("/projects/<project_id>/spec/cases/move", methods=["POST"])
 @login_required
 def spec_cases_move(project_id):
@@ -730,19 +789,9 @@ def spec_cases_move(project_id):
     if not _editable(project):
         return _move_permission_denied(
             project, "You do not have permission to move test cases.")
-    case_ids = list(dict.fromkeys(
-        request.form.getlist("case_ids") + request.form.getlist("case_id")))
-    if not case_ids:
-        return _move_response(
-            project, "Choose at least one test case to move.", 400)
-    cases = []
-    for case_id in case_ids:
-        case = db.session.get(TMTestCase, case_id)
-        if case is None or case.project_id != project.id:
-            return _move_response(
-                project, "Every moved test case must belong to this project.",
-                400)
-        cases.append(case)
+    cases, error_response = _cases_requested_for_move(project)
+    if error_response is not None:
+        return error_response
     raw_target_suite = (request.form.get("target_suite_id")
                         if "target_suite_id" in request.form
                         else request.form.get("suite_id"))
@@ -751,26 +800,9 @@ def spec_cases_move(project_id):
     if target_error:
         return _move_response(project, target_error, 400)
     target_id = target_suite.id if target_suite is not None else None
-
-    moved = [(case, case.suite_id) for case in cases
-             if case.suite_id != target_id]
-    labels = _suite_location_labels(
-        [target_id] + [old_suite for _case, old_suite in moved])
-    for case, _old_suite in moved:
-        case.suite_id = target_id
+    count, labels = _apply_case_move(project, cases, target_id)
     db.session.commit()
-    for case, old_suite in moved:
-        record_audit(
-            current_user.username, "tm.case.moved",
-            f"{project.code}: {case.identifier}: "
-            f"{labels.get(old_suite, 'unknown suite')} -> "
-            f"{labels.get(target_id, 'unknown suite')}")
-    count = len(moved)
-    if count:
-        message = (f"Moved {count} test case{'s' if count != 1 else ''} "
-                   f"to {labels.get(target_id, 'the selected location')}.")
-    else:
-        message = "Selected test cases are already in that location."
+    message = _move_result_message(count, labels, target_id)
     return _move_response(project, message, 200,
                           {"moved": count, "target_suite_id": target_id})
 
@@ -810,12 +842,11 @@ def suite_move(project_id, suite_id):
             {"moved": 0, "parent_id": new_parent})
     labels = _suite_location_labels((old_parent, new_parent))
     suite.parent_id = new_parent
-    db.session.commit()
     record_audit(
         current_user.username, "tm.suite.moved",
         f"{project.code}: {suite.name}: "
-        f"{labels.get(old_parent, 'unknown suite')} -> "
-        f"{labels.get(new_parent, 'unknown suite')}")
+        f"{labels.get(old_parent, UNKNOWN_SUITE_LABEL)} -> "
+        f"{labels.get(new_parent, UNKNOWN_SUITE_LABEL)}")
     return _move_response(
         project,
         f"Moved suite {suite.name} to "
@@ -832,6 +863,8 @@ def suite_edit(project_id, suite_id):
     suite = db.session.get(TMSuite, suite_id)
     if suite is None or suite.project_id != project.id:
         abort(404)
+    suite_fields = ("name", "description", "details", "parent_id")
+    before = snapshot_object_fields(suite, suite_fields)
     name = (request.form.get("name") or "").strip()
     if name:
         suite.name = name[:255]
@@ -846,11 +879,59 @@ def suite_edit(project_id, suite_id):
             return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
         _validate_suite_parent(project, new_parent)
         suite.parent_id = new_parent
-    db.session.commit()
     record_audit(current_user.username, "tm.suite.updated",
-                 f"{project.code}: {suite.name}")
+                 f"{project.code}: {suite.name}",
+                 object_type="test_suite", object_id=suite.id,
+                 project_id=project.id,
+                 changes=changed_object_fields(suite, before, suite_fields))
     flash("Suite saved.", "info")
     return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
+
+
+def _suite_subtree_ids(suite_id):
+    ids = [suite_id]
+    for child in TMSuite.query.filter_by(parent_id=suite_id).all():
+        ids.extend(_suite_subtree_ids(child.id))
+    return ids
+
+
+def _suite_delete_reason():
+    from ..audit_foundation import (AuditReasonRequired, require_valid_reason)
+    try:
+        return require_valid_reason(
+            audit_events.AUDIT_EVENT_TM_OBJECT_DELETED, request.form.get("reason"))
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return None
+
+
+def _delete_suite_contents(ids, cases):
+    relations_removed = 0
+    for case in cases:
+        relations_removed += _delete_case_dependent_rows(case)
+        for version in case.versions:
+            db.session.delete(version)
+        db.session.delete(case)
+    for sid in reversed(ids):
+        row = db.session.get(TMSuite, sid)
+        if row:
+            db.session.delete(row)
+    return relations_removed
+
+
+def _write_suite_delete_audit(project, suite, suite_id, cases, child_suites,
+                              relations_removed, reason):
+    from ..audit_foundation import write_audit_record
+    audit_detail = (f"{project.code}: {suite.name} "
+                    f"({len(cases)} cases, {child_suites} child suites)")
+    if relations_removed:
+        audit_detail += f"; {relations_removed} relations removed"
+    write_audit_record(
+        current_user.username, "tm.suite.deleted", audit_detail,
+        actor_user=current_user, object_type="test_suite", object_id=suite_id,
+        project_id=project.id, reason=reason,
+        changes={"test_suite": {"old": suite.name, "new": ""}},
+        enforce_reason=True)
 
 
 @tm_bp.route("/projects/<project_id>/suites/<suite_id>/delete",
@@ -868,13 +949,7 @@ def suite_delete(project_id, suite_id):
     if suite is None or suite.project_id != project.id:
         abort(404)
 
-    def subtree_ids(sid):
-        ids = [sid]
-        for child in TMSuite.query.filter_by(parent_id=sid).all():
-            ids.extend(subtree_ids(child.id))
-        return ids
-
-    ids = subtree_ids(suite.id)
+    ids = _suite_subtree_ids(suite.id)
     child_suites = len(ids) - 1
     cases = TMTestCase.query.filter(TMTestCase.suite_id.in_(ids)).all()
     if (cases or child_suites) and request.form.get("with_contents") != "1":
@@ -882,24 +957,15 @@ def suite_delete(project_id, suite_id):
               "child suites) — confirm delete-with-contents explicitly.",
               "error")
         return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
+    reason = _suite_delete_reason()
+    if reason is None:
+        return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
     _retire_specification_attachment_files(project.id, suite_ids=ids,
                                            cases=cases)
-    relations_removed = 0
-    for c in cases:
-        relations_removed += _delete_case_dependent_rows(c)
-        for v in c.versions:
-            db.session.delete(v)
-        db.session.delete(c)
-    for sid in reversed(ids):
-        row = db.session.get(TMSuite, sid)
-        if row:
-            db.session.delete(row)
+    relations_removed = _delete_suite_contents(ids, cases)
+    _write_suite_delete_audit(project, suite, suite_id, cases, child_suites,
+                              relations_removed, reason)
     db.session.commit()
-    audit_detail = (f"{project.code}: {suite.name} "
-                    f"({len(cases)} cases, {child_suites} child suites)")
-    if relations_removed:
-        audit_detail += f"; {relations_removed} relations removed"
-    record_audit(current_user.username, "tm.suite.deleted", audit_detail)
     flash("Suite deleted.", "info")
     return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
 
@@ -960,13 +1026,16 @@ def case_new(project_id):
             db.session.add(version)
             db.session.flush()
             _write_steps(version, _parse_steps(request.form))
-            db.session.commit()
+            record_audit(
+                current_user.username, "tm.case.created", case.identifier,
+                object_type="test_case", object_id=case.id,
+                project_id=project.id,
+                content_reference=case_version_content_reference(version),
+                content_hash=case_version_content_hash(version))
             from .extension_svc import notify_after_save
             notify_after_save("case", project.id, case.id,
                               actor_username=current_user.username,
                               summary=f"created {case.identifier}")
-            record_audit(current_user.username, "tm.case.created",
-                         case.identifier)
             flash(f"Test case {case.identifier} created.", "info")
             return redirect(url_for(TM_CASE_DETAIL_ENDPOINT, project_id=project.id,
                                     case_id=case.id))
@@ -1283,15 +1352,18 @@ def _save_case_edit(project, case, version, form, needs_new_version, note,
         project, case, version, form, needs_new_version, note, content_changed)
     _apply_case_unlocked_fields(case, form, include_status=False)
     _validate_case_edit_suite(project, case, form)
-    db.session.commit()
+    event = "tm.case.version_created" if needs_new_version else "tm.case.updated"
+    detail = (f"{case.identifier} v{source_number} -> v{target.version}"
+              if needs_new_version else f"{case.identifier} v{target.version}")
+    record_audit(
+        current_user.username, event, detail,
+        object_type="test_case", object_id=case.id, project_id=project.id,
+        content_reference=case_version_content_reference(target),
+        content_hash=case_version_content_hash(target))
     from .extension_svc import notify_after_save
     notify_after_save("case", project.id, case.id,
                       actor_username=current_user.username,
                       summary=f"saved {case.identifier} v{target.version}")
-    event = "tm.case.version_created" if needs_new_version else "tm.case.updated"
-    detail = (f"{case.identifier} v{source_number} -> v{target.version}"
-              if needs_new_version else f"{case.identifier} v{target.version}")
-    record_audit(current_user.username, event, detail)
     if needs_new_version:
         flash(f"Version {source_number} is locked or approved, so version "
               f"{target.version} was created as a copy and opened for editing.",
@@ -1350,11 +1422,26 @@ def case_version_delete(project_id, case_id, version_number):
         flash(f"Version {version_number} cannot be deleted: {blocker}.", "error")
         return redirect(url_for(TM_CASE_DETAIL_ENDPOINT,
                                 project_id=project.id, case_id=case.id))
+    from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
+                                    write_audit_record)
+    try:
+        reason = require_valid_reason(
+            audit_events.AUDIT_EVENT_TM_OBJECT_DELETED, request.form.get("reason"))
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(TM_CASE_DETAIL_ENDPOINT,
+                                project_id=project.id, case_id=case.id))
+    identifier = case.identifier
     retire_version_step_attachment_files(project.id, version)
     delete_case_version(version)
+    write_audit_record(
+        current_user.username, "tm.case.version_deleted",
+        f"{identifier} v{version_number}", actor_user=current_user,
+        object_type="test_case_version", object_id=f"{case_id}:{version_number}",
+        project_id=project.id, reason=reason,
+        changes={"test_case_version": {"old": version_number, "new": ""}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_user.username, "tm.case.version_deleted",
-                 f"{case.identifier} v{version_number}")
     flash(f"Version {version_number} deleted; its number is never reused.",
           "info")
     return redirect(url_for(TM_CASE_DETAIL_ENDPOINT,
@@ -1387,17 +1474,31 @@ def case_delete(project_id, case_id):
               "Set it to Obsolete instead; it stays in history.", "error")
         return redirect(url_for(TM_CASE_DETAIL_ENDPOINT, project_id=project.id,
                                 case_id=case.id))
+    from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
+                                    write_audit_record)
+    try:
+        reason = require_valid_reason(
+            audit_events.AUDIT_EVENT_TM_OBJECT_DELETED, request.form.get("reason"))
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(TM_CASE_DETAIL_ENDPOINT, project_id=project.id,
+                                case_id=case.id))
     _retire_specification_attachment_files(project.id, cases=[case])
     relations_removed = _delete_case_dependent_rows(case)
     for v in case.versions:
         db.session.delete(v)
     identifier = case.identifier
     db.session.delete(case)
-    db.session.commit()
     detail = identifier
     if relations_removed:
         detail += f"; {relations_removed} relations removed"
-    record_audit(current_user.username, "tm.case.deleted", detail)
+    write_audit_record(
+        current_user.username, "tm.case.deleted", detail,
+        actor_user=current_user, object_type="test_case", object_id=case_id,
+        project_id=project.id, reason=reason,
+        changes={"test_case": {"old": identifier, "new": ""}},
+        enforce_reason=True)
+    db.session.commit()
     flash(f"Test case {identifier} deleted.", "info")
     return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
 
@@ -1603,38 +1704,52 @@ def _apply_delete_bulk(project, cases):
     return changed, 0, [], relations_removed
 
 
+def _normalise_bulk_operation_result(result):
+    if not isinstance(result, tuple):
+        return result, 0, [], 0
+    if len(result) == 4:
+        return result
+    if len(result) == 3:
+        return result[0], result[1], result[2], 0
+    return result[0], result[1], [], 0
+
+
 def _apply_spec_bulk_operation(project, cases, operation, form, keyword,
                                target_suite):
-    outcomes = []
-    if operation in {"importance", "status", "execution_type"}:
-        result = _set_enum_bulk_value(project, cases, form, operation)
-    elif operation == "owner":
-        result = _set_owner_bulk_value(cases, form)
-    elif operation in {"add_keyword", "remove_keyword"}:
-        result = _apply_keyword_bulk(cases, operation, keyword)
-    elif operation == "move":
-        result = _apply_move_bulk(cases, target_suite)
-    elif operation == "delete":
-        result = _apply_delete_bulk(project, cases)
-    else:
-        result = 0
-    relation_count = 0
-    if isinstance(result, tuple) and len(result) == 4:
-        changed, copied, outcomes, relation_count = result
-    elif isinstance(result, tuple) and len(result) == 3:
-        changed, copied, outcomes = result
-    else:
-        changed, copied = result if isinstance(result, tuple) else (result, 0)
-    return changed, copied, outcomes, relation_count
+    handlers = {
+        "importance": lambda: _set_enum_bulk_value(
+            project, cases, form, operation),
+        "status": lambda: _set_enum_bulk_value(
+            project, cases, form, operation),
+        "execution_type": lambda: _set_enum_bulk_value(
+            project, cases, form, operation),
+        "owner": lambda: _set_owner_bulk_value(cases, form),
+        "add_keyword": lambda: _apply_keyword_bulk(cases, operation, keyword),
+        "remove_keyword": lambda: _apply_keyword_bulk(cases, operation, keyword),
+        "move": lambda: _apply_move_bulk(cases, target_suite),
+        "delete": lambda: _apply_delete_bulk(project, cases),
+    }
+    result = handlers.get(operation, lambda: 0)()
+    return _normalise_bulk_operation_result(result)
 
 
-def _record_bulk_transition_audits(transition_outcomes):
+def _record_bulk_transition_audits(transition_outcomes, project, reason):
+    from ..audit_foundation import write_audit_record
     for outcome in transition_outcomes:
-        record_audit(current_user.username, "tm.case.transition",
-                     outcome.audit_detail)
+        write_audit_record(
+            current_user.username, "tm.case.transition", outcome.audit_detail,
+            actor_user=current_user, object_type="test_case",
+            object_id=outcome.case.id, project_id=project.id, reason=reason,
+            changes={"status": {"old": outcome.old_status.value,
+                                "new": outcome.new_status.value}},
+            enforce_reason=True)
         for run in outcome.adoption_runs:
-            record_audit(current_user.username, "tm.plan.version_adoption",
-                         run["audit_detail"])
+            write_audit_record(
+                current_user.username, "tm.plan.version_adoption",
+                run["audit_detail"], actor_user=current_user,
+                object_type="test_plan",
+                object_id=run["plan"].id if run.get("plan") is not None else "",
+                project_id=project.id)
 
 
 def _bulk_audit_identifiers(cases, operation):
@@ -1650,6 +1765,75 @@ def _bulk_audit_detail(project, operation, cases, keyword, copied_versions):
     return (f"{project.code}: {operation}{keyword_text} "
             f"on {len(cases)} cases "
             f"({identifiers}); {copied_versions} copy versions")
+
+
+def _bulk_reason_or_error(project, operation):
+    if operation not in {"status", "delete"}:
+        return "", None
+    from ..audit_foundation import AuditReasonRequired, require_valid_reason
+    reason_code = (audit_events.AUDIT_EVENT_TM_OBJECT_STATUS_CHANGED if operation == "status"
+                   else audit_events.AUDIT_EVENT_TM_OBJECT_DELETED)
+    try:
+        return require_valid_reason(
+            reason_code, request.form.get("reason")), None
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        response = redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
+        return None, response
+
+
+def _bulk_delete_protection_error(project, cases, operation):
+    if operation != "delete":
+        return None
+    protected = _protected_bulk_delete_cases(cases)
+    if not protected:
+        return None
+    names = ", ".join(case.identifier for case, _used in protected[:5])
+    flash(f"Bulk delete left {len(cases)} cases unchanged: "
+          f"{len(protected)} selected cases have plan or execution "
+          f"history ({names}). Set them Obsolete instead.", "error")
+    return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
+
+
+def _apply_bulk_operation_or_error(project, cases, operation, keyword,
+                                   target_suite):
+    try:
+        return _apply_spec_bulk_operation(
+            project, cases, operation, request.form, keyword, target_suite), None
+    except WorkflowError as exc:
+        db.session.rollback()
+        flash(f"Bulk status change left every selected case unchanged: "
+              f"{exc.message}.", "error")
+        response = redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
+        return None, response
+
+
+def _write_spec_bulk_audit(project, operation, cases, keyword,
+                           copied_versions, relation_count, audit_reason,
+                           transition_outcomes):
+    from ..audit_foundation import write_audit_record
+    audit_detail = _bulk_audit_detail(
+        project, operation, cases, keyword, copied_versions)
+    if operation == "delete" and relation_count:
+        audit_detail += f"; {relation_count} relations removed"
+    write_audit_record(
+        current_user.username, "tm.spec.bulk", audit_detail,
+        actor_user=current_user, object_type="test_case",
+        object_id=",".join(case.id for case in cases[:10]),
+        project_id=project.id, reason=audit_reason,
+        enforce_reason=operation in {"status", "delete"})
+    _record_bulk_transition_audits(transition_outcomes, project, audit_reason)
+
+
+def _flash_spec_bulk_result(operation, cases, changed, copied_versions):
+    if operation == "delete":
+        flash(f"Bulk operation applied: deleted {changed} test cases.", "info")
+        return
+    copy_text = (f"; {copied_versions} locked or approved cases moved to "
+                 "new copy versions" if copied_versions else "")
+    flash(f"Bulk operation {operation.replace('_', ' ')} applied to "
+          f"{len(cases)} selected test cases ({changed} changed)"
+          f"{copy_text}.", "info")
 
 
 @tm_bp.route("/projects/<project_id>/spec/bulk", methods=["POST"])
@@ -1676,47 +1860,27 @@ def spec_bulk(project_id):
         flash("Select at least one test case first.", "error")
         return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
     cases = _bulk_selected_cases(project, case_ids)
-
+    audit_reason, error_response = _bulk_reason_or_error(project, operation)
+    if error_response is not None:
+        return error_response
     keyword, keyword_error = _bulk_operation_keyword(
         project, operation, request.form)
     if keyword_error is not None:
         return keyword_error
     target_suite = _bulk_target_suite(project, operation, request.form)
-
-    if operation == "delete":
-        protected = _protected_bulk_delete_cases(cases)
-        if protected:
-            names = ", ".join(case.identifier for case, _used in protected[:5])
-            flash(f"Bulk delete left {len(cases)} cases unchanged: "
-                  f"{len(protected)} selected cases have plan or execution "
-                  f"history ({names}). Set them Obsolete instead.", "error")
-            return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
-
-    try:
-        changed, copied_versions, transition_outcomes, relation_count = \
-            _apply_spec_bulk_operation(
-                project, cases, operation, request.form, keyword, target_suite)
-    except WorkflowError as exc:
-        db.session.rollback()
-        flash(f"Bulk status change left every selected case unchanged: "
-              f"{exc.message}.", "error")
-        return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
-
+    protection_error = _bulk_delete_protection_error(project, cases, operation)
+    if protection_error is not None:
+        return protection_error
+    outcome, error_response = _apply_bulk_operation_or_error(
+        project, cases, operation, keyword, target_suite)
+    if error_response is not None:
+        return error_response
+    changed, copied_versions, transition_outcomes, relation_count = outcome
+    _write_spec_bulk_audit(
+        project, operation, cases, keyword, copied_versions, relation_count,
+        audit_reason, transition_outcomes)
     db.session.commit()
-    audit_detail = _bulk_audit_detail(
-        project, operation, cases, keyword, copied_versions)
-    if operation == "delete" and relation_count:
-        audit_detail += f"; {relation_count} relations removed"
-    record_audit(current_user.username, "tm.spec.bulk", audit_detail)
-    _record_bulk_transition_audits(transition_outcomes)
-    if operation == "delete":
-        flash(f"Bulk operation applied: deleted {changed} test cases.", "info")
-    else:
-        copy_text = (f"; {copied_versions} locked or approved cases moved to "
-                     "new copy versions" if copied_versions else "")
-        flash(f"Bulk operation {operation.replace('_', ' ')} applied to "
-              f"{len(cases)} selected test cases ({changed} changed)"
-              f"{copy_text}.", "info")
+    _flash_spec_bulk_result(operation, cases, changed, copied_versions)
     return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
 
 

@@ -35,7 +35,8 @@ from ..execution import (ApiToken, Artifact, CiIntegration, Collection, Artifact
                          Schedule, Suite, SuiteEntry, utcnow)
 from ..extensions import db
 from ..models import (Role, ReportDefinition, ReportSchedule, ReportRun, ReportShareLink,
-                      SavedReportFilter, User, record_audit)
+                      SavedReportFilter, User, commit_audit_records,
+                      record_audit)
 from ..security import role_required
 from . import portal_bp
 from .. import results as results_mod
@@ -1017,12 +1018,14 @@ def save_report_definition():
     definition.scope = scope
     definition.config_json = json.dumps(config, sort_keys=True)
     db.session.add(definition)
-    db.session.commit()
-    record_audit(current_user.username, "report_definition.created",
-                 f"{definition.id} scope={scope}")
+    audit_rows = [record_audit(
+        current_user.username, "report_definition.created",
+        f"{definition.id} scope={scope}", commit=False)]
     if scope == "shared":
-        record_audit(current_user.username, "report_definition.published",
-                     definition.id)
+        audit_rows.append(record_audit(
+            current_user.username, "report_definition.published",
+            definition.id, commit=False))
+    commit_audit_records(audit_rows)
     if dropped:
         flash("Some unsupported saved filters were dropped: " +
               ", ".join(dropped[:8]), "warning")
@@ -1065,7 +1068,6 @@ def update_report_definition(definition_id):
         return redirect(url_for(PORTAL_REPORTS))
     definition.report_type = config["report_type"]
     definition.config_json = json.dumps(config, sort_keys=True)
-    db.session.commit()
     record_audit(current_user.username, "report_definition.edited",
                  definition.id)
     if dropped:
@@ -1097,12 +1099,13 @@ def _update_report_definition(definition):
     definition.name = name
     definition.description = (request.form.get("description") or "").strip()[:1000]
     definition.scope = scope
-    db.session.commit()
+    from ..audit_foundation import write_audit_record
     if scope == "shared" and not was_shared:
-        record_audit(current_user.username,
-                     "report_definition.published", definition.id)
-    record_audit(current_user.username, "report_definition.edited",
-                 definition.id)
+        write_audit_record(current_user.username,
+                           "report_definition.published", definition.id)
+    write_audit_record(current_user.username, "report_definition.edited",
+                       definition.id)
+    db.session.commit()
     flash("Report definition updated.", "success")
     return redirect(url_for(PORTAL_REPORTS))
 
@@ -1162,7 +1165,6 @@ def create_report_share_link(definition_id):
         token_hash=_share_token_hash(token),
         expires_at=utcnow() + timedelta(hours=hours))
     db.session.add(link)
-    db.session.commit()
     record_audit(current_user.username, "report_share_link.created",
                  f"{link.id} definition={definition.id}")
     flash("Share link (shown once): " +
@@ -1197,7 +1199,6 @@ def open_report_share_link(token):
         abort(404)
     link.last_accessed_at = now
     link.access_count = (link.access_count or 0) + 1
-    db.session.commit()
     record_audit(current_user.username, "report_share_link.accessed",
                  f"{link.id} definition={definition.id}")
     return redirect(url_for(PORTAL_REPORTS) + "?" +
@@ -1218,7 +1219,6 @@ def revoke_report_share_link(link_id):
         abort(404)
     if link.revoked_at is None:
         link.revoked_at = utcnow()
-        db.session.commit()
     record_audit(current_user.username, "report_share_link.revoked", link.id)
     flash("Share link revoked.", "info")
     return redirect(url_for(PORTAL_EDIT_REPORT_DEFINITION,
@@ -1246,7 +1246,8 @@ def create_report_schedule(definition_id):
                            interval_minutes=minutes,
                            next_run_at=utcnow() + timedelta(minutes=minutes),
                            format=output_format)
-    db.session.add(sched); db.session.commit()
+    db.session.add(sched)
+    db.session.flush()
     record_audit(current_user.username, "report_schedule.created", sched.id)
     flash(f"{output_format.upper()} report schedule created.", "success")
     return redirect(url_for(PORTAL_EDIT_REPORT_DEFINITION, definition_id=definition.id))
@@ -1271,7 +1272,7 @@ def delete_report_schedule(schedule_id):
             if root in path.parents and path.is_file():
                 path.unlink()
         db.session.delete(run)
-    db.session.delete(sched); db.session.commit()
+    db.session.delete(sched)
     record_audit(current_user.username, "report_schedule.deleted", schedule_id)
     return redirect(url_for(PORTAL_EDIT_REPORT_DEFINITION, definition_id=did))
 
@@ -1329,7 +1330,6 @@ def duplicate_report_definition(definition_id):
         scope="private",
         config_json=source.config_json or "{}")
     db.session.add(copy)
-    db.session.commit()
     record_audit(current_user.username, "report_definition.created",
                  f"{copy.id} duplicate_of={source.id}")
     flash(f"Saved a private copy '{copy.name}'.", "success")
@@ -1356,7 +1356,6 @@ def delete_report_definition(definition_id):
     ReportRun.query.filter_by(definition_id=rid).delete(synchronize_session=False)
     ReportSchedule.query.filter_by(definition_id=rid).delete(synchronize_session=False)
     db.session.delete(definition)
-    db.session.commit()
     record_audit(current_user.username, "report_definition.deleted", rid)
     flash("Report definition deleted.", "info")
     return redirect(url_for(PORTAL_REPORTS))
@@ -1385,7 +1384,6 @@ def save_report_filter():
         saved = SavedReportFilter(username=current_user.username, name=name)
         db.session.add(saved)
     saved.filters_json = json.dumps(clean, sort_keys=True)
-    db.session.commit()
     record_audit(current_user.username, "report_filter.saved", name)
     flash(f"Saved filter '{name}'.", "success")
     return redirect(url_for(PORTAL_REPORTS, **clean))
@@ -1411,7 +1409,6 @@ def delete_report_filter(filter_id):
         abort(404)
     name = saved.name
     db.session.delete(saved)
-    db.session.commit()
     record_audit(current_user.username, "report_filter.deleted", name)
     flash(f"Deleted saved filter '{name}'.", "success")
     return redirect(url_for(PORTAL_REPORTS))
@@ -1479,7 +1476,6 @@ def create_project():
         project = Project(name=form.name.data.strip(),
                           description=form.description.data or "")
         db.session.add(project)
-        db.session.commit()
         record_audit(current_user.username, "project.created", project.id)
     return redirect(url_for("portal.projects"))
 
@@ -1492,7 +1488,6 @@ def edit_project(project_id):
     if form.validate_on_submit():
         project.name = form.name.data.strip()
         project.description = form.description.data or ""
-        db.session.commit()
         record_audit(current_user.username, "project.edited", project.id)
     return redirect(url_for("portal.projects"))
 
@@ -1902,11 +1897,13 @@ def _create_new_tm_project_link(project):
         project_role="test_manager", added_by=current_user.username))
     _, _restored, _count = create_project_link(
         current_user, tm_project, project.id)
-    db.session.commit()
-    record_audit(current_user.username, "tm.project.created",
-                 f"{tm_project.code} {tm_project.name} (from Arktos Firn link)")
-    record_audit(current_user.username, "tm.link.project.created",
-                 f"TO {project.name}: created TM {tm_project.code}")
+    commit_audit_records([
+        record_audit(current_user.username, "tm.project.created",
+                     f"{tm_project.code} {tm_project.name} (from Arktos Firn link)",
+                     commit=False),
+        record_audit(current_user.username, "tm.link.project.created",
+                     f"TO {project.name}: created TM {tm_project.code}",
+                     commit=False)])
     from ..logs import emit
     emit("tm-links",
          f"Project link created for {tm_project.code} from Arktos Firn",
@@ -1928,7 +1925,6 @@ def _link_existing_tm_project(project):
     _, restored, restored_count = create_project_link(
         current_user, tm_project, project.id,
         restore_detached=request.form.get("restore_detached") == "1")
-    db.session.commit()
     record_audit(current_user.username, "tm.link.project.created",
                  f"TO {project.name} -> TM {tm_project.code}")
     from ..logs import emit
@@ -2003,14 +1999,25 @@ def save_project_access(project_id):
             after.discard(project.id)
         if after != before:
             u.set_assigned_projects(after)
-            changes.append(
-                f"{u.username}: {sorted(before)} -> {sorted(after)}")
+            changes.append({
+                "user": u,
+                "before": sorted(before),
+                "after": sorted(after),
+            })
     if changes:
+        from ..audit_foundation import write_audit_record
+        for item in changes:
+            user = item["user"]
+            write_audit_record(
+                current_user.username, "user.project_access",
+                f"{project.name}: {user.username}: "
+                f"{item['before']} -> {item['after']}",
+                object_type="user", object_id=str(user.id),
+                project_id=project.id,
+                changes={"assigned_project_ids": {
+                    "old": item["before"], "new": item["after"]}},
+                enforce_reason=True)
         db.session.commit()
-        for c in changes:
-            record_audit(current_user.username,
-                         "user.project_access",
-                         f"{project.name}: {c}")
         flash(f"Access updated ({len(changes)} change(s)).", "info")
     else:
         flash("No changes.", "info")
@@ -2247,7 +2254,6 @@ def create_binding(project_id):
         db.session.add(OutboxEvent(
             kind="git-sync",
             payload_json=json.dumps({"binding_id": binding.id})))
-        db.session.commit()
         record_audit(current_user.username, "binding.created", binding.id)
     else:
         # Validation failure: preserve the submitted selection + errors so
@@ -2282,7 +2288,6 @@ def edit_binding(binding_id):
         binding.credential_ref = (form.credential_ref.data or "").strip()
         binding.authoring_writable = form.authoring_writable.data
         binding.report_writable = form.report_writable.data
-        db.session.commit()
         record_audit(current_user.username, "binding.edited", binding.id)
         flash("Binding updated.", "info")
     return redirect(url_for(PORTAL_PROJECT_DETAIL,
@@ -2300,7 +2305,6 @@ def sync_binding(binding_id):
     db.session.add(OutboxEvent(
         kind="git-sync",
         payload_json=json.dumps({"binding_id": binding.id})))
-    db.session.commit()
     record_audit(current_user.username, "binding.sync_queued", binding.id)
     return redirect(url_for(PORTAL_PROJECT_DETAIL,
                           project_id=binding.project_id))
@@ -2380,7 +2384,6 @@ def fp_new(binding_id):
         fp.project_id = binding.project_id
         fp.discovery_status = "draft"
         db.session.add(fp)
-        db.session.commit()
         record_audit(current_user.username,
                      "framework_project.created", fp.id)
         flash(f"Framework project {fp.name!r} saved as draft — "
@@ -2432,7 +2435,6 @@ def fp_edit(fp_id):
         if fp.discovery_status == "ok" and \
                 fp.discovery_fingerprint != fingerprint(fp):
             fp.discovery_status = "stale"
-        db.session.commit()
         record_audit(current_user.username,
                      "framework_project.edited", fp.id)
         flash("Framework project updated "
@@ -2476,7 +2478,7 @@ def fp_discover(fp_id):
         abort(404)
     binding = _binding_or_404(fp.binding_id)
     PlainForm().validate_on_submit()
-    out = gitsync.sync_framework_project(fp, binding)
+    out = gitsync.sync_framework_project(fp, binding, commit=False)
     record_audit(current_user.username,
                  "framework_project.discovered", fp.id)
     if out.get("error"):
@@ -2523,7 +2525,8 @@ def fp_collect(fp_id):
             try:
                 from ..gitsync import request_native_collection
                 ex = request_native_collection(
-                    fp, binding, runtime, current_user.username)
+                    fp, binding, runtime, current_user.username,
+                    commit=False)
             except Exception as exc:
                 flash(f"Collection queue failed: {exc}", "error")
             else:
@@ -2699,7 +2702,6 @@ def capture_policy_update(project_id):
     raw = {k: bool(request.form.get(f"cat_{k}"))
            for k, _, req, _ in CAPTURE_CATEGORIES if not req}
     project.capture_policy_json = json.dumps(normalize_policy(raw))
-    db.session.commit()
     record_audit(current_user.username,
                  "capture_policy.updated",
                  f"{project.id}: {project.capture_policy()}")
@@ -2734,10 +2736,25 @@ def retention_update(project_id):
         pol["artifact_days"] = a_days
     if m_days is not None:
         pol["metadata_days"] = m_days
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason,
+                                    write_audit_record)
+    try:
+        reason = require_submitted_reason("settings.retention_changed")
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(PORTAL_PROJECT_DETAIL,
+                                project_id=project.id, tab="storage"))
+    old_policy = project.retention_json or "{}"
     project.retention_json = json.dumps(pol)
+    write_audit_record(
+        current_user.username, "retention.policy", f"{project.id}: {pol}",
+        actor_user=current_user, event_code="settings.retention_changed",
+        object_type="project_retention_policy", object_id=project.id,
+        project_id=project.id, reason=reason,
+        changes={"retention_policy": {"old": old_policy, "new": project.retention_json}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_user.username, "retention.policy",
-                 f"{project.id}: {pol}")
     flash("Retention policy saved — it applies to existing eligible "
           "records at the next cleanup run, not only new runs. "
           "Saving a policy never deletes anything by itself.", "info")
@@ -2782,9 +2799,16 @@ def retention_run(project_id):
               "shown before deletion is allowed.", "error")
         return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                 project_id=project.id, tab="storage"))
+    from ..audit_foundation import AuditReasonRequired, require_submitted_reason
+    try:
+        reason = require_submitted_reason("system.retention_swept")
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(PORTAL_PROJECT_DETAIL,
+                                project_id=project.id, tab="storage"))
     from .. import retention
     out = retention.sweep(project_id=project.id,
-                          actor=current_user.username)
+                          actor=current_user.username, reason=reason)
     if out["artifact_errors"]:
         flash(f"Cleanup finished with PARTIAL failures: "
               f"{out['artifacts_expired']} artifact file(s) expired, "
@@ -2828,7 +2852,6 @@ def store_new(project_id):
     store.validated_at = utcnow() if ok else None
     store.last_error = "" if ok else msg[:512]
     db.session.add(store)
-    db.session.commit()
     record_audit(current_user.username, "artifact_store.created",
                  f"{store.id} {kind} probe={'ok' if ok else 'FAIL'}")
     flash(f"Store {name!r} saved — probe "
@@ -2857,7 +2880,6 @@ def store_probe(store_id):
         "write/read/delete verified"
     store.validated_at = utcnow() if ok else None
     store.last_error = "" if ok else msg[:512]
-    db.session.commit()
     record_audit(current_user.username, "artifact_store.probed",
                  f"{store.id} -> {'ok' if ok else 'FAIL'}")
     _flash_probe_steps(steps)
@@ -2904,7 +2926,6 @@ def store_edit(store_id):
     submitted = request.form.get("credential_ref")
     if submitted is not None and submitted.strip():
         store.credential_ref = submitted.strip()
-    db.session.commit()
     record_audit(current_user.username, "artifact_store.edited",
                  f"{store.id} {store.kind}/{saved_provider}")
     flash(f"Store {store.name!r} updated — run Test connection to "
@@ -2934,7 +2955,6 @@ def store_toggle(store_id):
                                 project_id=store.project_id,
                                 tab="storage"))
     store.active = not store.active
-    db.session.commit()
     record_audit(current_user.username, "artifact_store.toggled",
                  f"{store.id} active={store.active}")
     return redirect(url_for(PORTAL_PROJECT_DETAIL,
@@ -2960,7 +2980,6 @@ def store_delete(store_id):
     if in_use:
         store.retired = True
         store.active = False
-        db.session.commit()
         record_audit(current_user.username, "artifact_store.retired",
                      f"{store.id} ({in_use} stored artifacts keep "
                      "retrieval access)")
@@ -2970,7 +2989,6 @@ def store_delete(store_id):
               "info")
     else:
         db.session.delete(store)
-        db.session.commit()
         record_audit(current_user.username, "artifact_store.deleted",
                      store_id)
         flash("Destination removed — no stored artifacts referenced "
@@ -2991,7 +3009,6 @@ def fp_delete(fp_id):
     PlainForm().validate_on_submit()
     DiscoveredItem.query.filter_by(framework_project_id=fp.id).delete()
     db.session.delete(fp)
-    db.session.commit()
     record_audit(current_user.username,
                  "framework_project.deleted", fp_id)
     return redirect(url_for(PORTAL_PROJECT_DETAIL,
@@ -3072,7 +3089,6 @@ def create_suite(project_id):
             db.session.add(SuiteEntry(
                 suite_id=suite.id, order=i, case_ref=ref))
         suite.content_hash = _suite_hash(suite)
-        db.session.commit()
         record_audit(current_user.username, "suite.created", suite.id)
     else:
         errs = "; ".join(
@@ -3174,7 +3190,6 @@ def save_suite(suite_id):
     suite.description = description
     suite.version += 1
     suite.content_hash = _suite_hash(suite)
-    db.session.commit()
     record_audit(current_user.username, "suite.saved", suite.id)
     flash("Suite saved.", "info")
     return redirect(url_for(PORTAL_SUITE_DETAIL, suite_id=suite.id))
@@ -3358,7 +3373,6 @@ def collection_new(project_id):
             description=request.form.get("description", ""),
             run_mode=request.form.get("run_mode", "sequential"),
             created_by=current_user.username)
-        db.session.commit()
     except collections_svc.CollectionError as exc:
         db.session.rollback()
         flash(str(exc), "error")
@@ -3509,8 +3523,8 @@ def collection_delete(coll_id):
     coll = _collection_or_404(coll_id)
     PlainForm().validate_on_submit()
     pid = coll.project_id
-    record_audit(current_user.username, "collection.deleted", coll.id)
     db.session.delete(coll)
+    record_audit(current_user.username, "collection.deleted", coll.id)
     db.session.commit()
     flash("Collection deleted.", "info")
     return redirect(url_for(PORTAL_PROJECT_DETAIL, project_id=pid,
@@ -3571,7 +3585,7 @@ def run_discovered(item_id):
             release_id=(request.form.get("release_id") or None),
             source_sha=binding.last_synced_sha if binding else "",
             run_config=run_config, source_item=item,
-            trigger_origin="manual")
+            trigger_origin="manual", commit=False)
     except dispatch.DispatchError as exc:
         flash(str(exc), "error")
         return redirect(url_for(PORTAL_DISCOVERED_DETAIL,
@@ -3646,7 +3660,7 @@ def partition_discovered(item_id):
         run_config.update({
             "release_id": request.form.get("release_id") or None})
         parent, exs = dispatch.create_unit_run(
-            current_user.username, units, binding=binding,
+            current_user.username, units, commit=False, binding=binding,
             release_id=(request.form.get("release_id") or None),
             source_sha=binding.last_synced_sha if binding else "",
             run_config=run_config, source_item=item)
@@ -3672,7 +3686,6 @@ def delete_execution(execution_id):
     db.session.add(OutboxEvent(
         kind="report-delete",
         payload_json=json.dumps({"execution_id": ex.id})))
-    db.session.commit()
     record_audit(current_user.username, "execution.delete_queued",
                  ex.id)
     flash("Deletion queued — the repository report will be removed "
@@ -3691,7 +3704,6 @@ def publish_execution_report(execution_id):
     db.session.add(OutboxEvent(
         kind="report-publish",
         payload_json=json.dumps({"execution_id": ex.id})))
-    db.session.commit()
     record_audit(current_user.username, "execution.publish_queued",
                  ex.id)
     return redirect(url_for(PORTAL_EXECUTION_DETAIL,
@@ -3718,11 +3730,10 @@ def sync_suite_to_repo(suite_id):
     name = suite.name.replace(" ", "_")
     d = authoring.open_new_draft(
         current_user.username, binding, "suite",
-        f"Test Suites/{name}.ts", suite.name)
+        f"Test Suites/{name}.ts", suite.name, commit=False)
     refs = [e.case_ref for e in
             sorted(suite.entries, key=lambda e: e.order)]
     d.members_json = json.dumps(refs)
-    db.session.commit()
     record_audit(current_user.username, "suite.sync_to_repo", suite.id)
     flash("Draft created — review the diff and publish.", "info")
     return redirect(url_for(PORTAL_AUTHOR_ITEM,
@@ -3882,7 +3893,6 @@ def author_save(draft_id):
         draft.name = name
     _save_author_member_cfg(draft)
     _save_author_settings(draft)
-    db.session.commit()
     record_audit(current_user.username, "author.draft_saved", draft.id)
     item = _draft_item(draft)
     return redirect(url_for(PORTAL_AUTHOR_ITEM,
@@ -3901,20 +3911,20 @@ def author_publish(draft_id):
     _project_or_404(draft.project_id)
     PlainForm().validate_on_submit()
     res = authoring.publish_draft(
-        draft, request.form.get("review_sig", ""))
+        draft, request.form.get("review_sig", ""), commit=False)
     if res.get("error"):
         flash(f"Publish failed: {res['error']}", "error")
     else:
         flash("Published to the authoring branch — syncing "
               "inventory.", "info")
-        record_audit(current_user.username, "author.published",
-                     draft.id)
         # publish -> auto-sync: the new/edited definition appears
         # under Repository Suites without a manual Sync click.
         db.session.add(OutboxEvent(
             kind="git-sync",
             payload_json=json.dumps(
                 {"binding_id": draft.binding_id})))
+        record_audit(current_user.username, "author.published",
+                     draft.id)
         db.session.commit()
     item = _draft_item(draft)
     return redirect(url_for(PORTAL_AUTHOR_ITEM,
@@ -3932,7 +3942,6 @@ def author_abandon(draft_id):
     _project_or_404(draft.project_id)
     PlainForm().validate_on_submit()
     draft.status = "abandoned"
-    db.session.commit()
     record_audit(current_user.username, "author.abandoned", draft.id)
     return redirect(url_for(PORTAL_PROJECT_DETAIL,
                           project_id=draft.project_id))
@@ -4259,9 +4268,17 @@ def prune_orphan_evidence():
     touch application-owned roots."""
     PlainForm().validate_on_submit()
     from .. import evidence
-    res = evidence.prune_orphans(dry_run=False)
+    res = evidence.prune_orphans(dry_run=False, commit=False)
     record_audit(current_user.username, "evidence.orphans_pruned",
                  json.dumps({"removed": res["removed"]}))
+    cleanup = (res.get("tm_storage") or {}).get(
+        "downloaded_document_cleanup") or {}
+    if cleanup.get("failure_details"):
+        from ..tm.storage_svc import PURPOSE_DOCUMENT, record_storage_failure
+        for failure in cleanup["failure_details"]:
+            record_storage_failure(
+                "generated-file-delete-retry", failure["destination"],
+                PURPOSE_DOCUMENT, failure["message"])
     if res["removed"]:
         flash(f"Removed {len(res['removed'])} orphaned evidence "
               f"dir(s).", "info")
@@ -4349,7 +4366,6 @@ def create_release(project_id):
             return redirect(url_for(PORTAL_PROJECT_DETAIL,
                                   project_id=project.id))
         db.session.add(rel)
-        db.session.commit()
         record_audit(current_user.username, "release.created",
                      rel.id)
         return redirect(url_for(PORTAL_RELEASE_DETAIL,
@@ -4607,7 +4623,6 @@ def release_sync(release_id):
     release.synced_sha = git_backend.run(
         "resolve", wt, "HEAD") or ""
     release.sync_dirty = False
-    db.session.commit()
     record_audit(current_user.username, "release.synced", release.id)
     flash(f"Synced {release.name} -> {path}", "info")
     return redirect(url_for(PORTAL_RELEASE_DETAIL,
@@ -4670,7 +4685,6 @@ def link_execution_release(execution_id):
         if release is None or release.project_id != ex.project_id:
             abort(404)
     ex.release_id = rel
-    db.session.commit()
     record_audit(current_user.username, "execution.link_release",
                  ex.id)
     return redirect(url_for(PORTAL_EXECUTION_DETAIL,
@@ -4693,7 +4707,6 @@ def release_status(release_id):
             release.released_at = utcnow()
         elif release.released_at:
             release.released_at = None   # reopened — re-release restamps
-        db.session.commit()
         record_audit(current_user.username, "release.status", release.id)
     return redirect(url_for(PORTAL_RELEASE_DETAIL,
                           release_id=release.id))
@@ -4737,7 +4750,6 @@ def run_release(release_id):
         db.session.add(OutboxEvent(
             kind="local-dispatch",
             payload_json=json.dumps({"execution_id": ex.id})))
-    db.session.commit()
     record_audit(current_user.username, "release.run", release.id)
     flash(f"Queued {n} execution{'s' if n != 1 else ''} for "
           f"{release.name}.", "info")
@@ -4766,7 +4778,6 @@ def edit_release(release_id):
         release.start_date = sd
         release.end_date = ed
         release.sync_dirty = True
-        db.session.commit()
         record_audit(current_user.username, "release.edited",
                      release.id)
     return redirect(url_for(PORTAL_PROJECT_DETAIL,
@@ -4852,7 +4863,7 @@ def launch_execution(suite_id):
         run_config["collection"] = (item.kind == "collection")
     ex = dispatch.create_execution(
         current_user.username, suite, binding=binding, source_sha=sha,
-        run_config=run_config, trigger_origin="manual")
+        run_config=run_config, trigger_origin="manual", commit=False)
     record_audit(current_user.username, "execution.queued", ex.id)
     flash(f"Execution {ex.id[:8]} queued.", "info")
     return redirect(url_for(PORTAL_EXECUTION_DETAIL, execution_id=ex.id))
@@ -4925,12 +4936,10 @@ def artifact_retry(artifact_id):
         abort(404)
     ex = _execution_or_404(a.execution_id)
     PlainForm().validate_on_submit()
-    from ..storage import store_execution_artifacts, run_bounded, \
-        StoreError
+    from ..storage import store_execution_artifacts_bounded, StoreError
     try:
-        out = run_bounded(
-            lambda: store_execution_artifacts(
-                ex, Path(ex.report_dir or "")), timeout=120)
+        out = store_execution_artifacts_bounded(
+            ex, Path(ex.report_dir or ""), timeout=120, commit=False)
     except StoreError as exc:
         flash(f"Storage retry could not run: {exc}", "error")
         return redirect(url_for(PORTAL_EXECUTION_DETAIL,
@@ -4998,25 +5007,38 @@ def resolve_unknown(execution_id):
     # CAS: only an execution still UNKNOWN can be resolved — a
     # concurrent terminal transition or double-resolve cannot
     # overwrite a newer state.
+    finished_at = utcnow()
     n = db.session.query(Execution).filter(
         Execution.id == ex.id,
         Execution.state == ExecutionState.UNKNOWN,
     ).update({"state": ExecutionState.FAILED,
               "outcome": Outcome.INCOMPLETE,
-              "finished_at": utcnow(),
+              "finished_at": finished_at,
               "error_text": (db.func.substr(Execution.error_text, 1, 1400) +
                              " | ADMIN-RESOLVED by " +
                              current_user.username + ": " + reason[:500])},
              synchronize_session=False)
-    db.session.commit()
     if not n:
         db.session.rollback()
         flash("Execution is no longer UNKNOWN — its state already "
               "resolved elsewhere.", "info")
         return redirect(url_for(PORTAL_EXECUTION_DETAIL,
                               execution_id=execution_id))
+    from ..audit_catalogue import AUDIT_EVENT_SECURITY_ADMIN_OVERRIDE
     record_audit(current_user.username, "execution.unknown_resolved",
-                 f"{ex.id}: {reason[:400]}")
+                 f"{ex.id}: {reason[:400]}",
+                 event_code=AUDIT_EVENT_SECURITY_ADMIN_OVERRIDE,
+                 object_type="execution", object_id=ex.id,
+                 project_id=ex.project_id, reason=reason,
+                 changes={
+                     "state": {"old": ExecutionState.UNKNOWN,
+                               "new": ExecutionState.FAILED},
+                     "outcome": {"old": ex.outcome,
+                                 "new": Outcome.INCOMPLETE},
+                     "finished_at": {"old": ex.finished_at,
+                                     "new": finished_at},
+                 },
+                 enforce_reason=True)
     flash("Execution resolved — capacity released. Retry only when "
           "safe.", "info")
     return redirect(url_for(PORTAL_EXECUTION_DETAIL,
@@ -5870,7 +5892,6 @@ def _store_validated_schedule(project, form, data):
         misfire_policy=form.misfire_policy.data or "late",
         run_config_json=json.dumps(data["run_config"]),
         created_by=current_user.username))
-    db.session.commit()
     record_audit(current_user.username, "schedule.created", project.id)
 
 @portal_bp.route("/projects/<project_id>/schedules", methods=["POST"])
@@ -5911,7 +5932,6 @@ def toggle_schedule(schedule_id):
     sched.enabled = not sched.enabled
     if sched.enabled and sched.next_run_at is None:
         sched.next_run_at = utcnow()
-    db.session.commit()
     record_audit(current_user.username, "schedule.toggled", sched.id)
     return redirect(url_for(PORTAL_PROJECT_DETAIL,
                           project_id=sched.project_id))
@@ -5990,7 +6010,6 @@ def edit_schedule(schedule_id):
     error = _apply_schedule_targets(sched)
     if error is not None:
         return error
-    db.session.commit()
     record_audit(current_user.username, "schedule.edited", sched.id)
     return redirect(url_for(PORTAL_PROJECT_DETAIL,
                           project_id=sched.project_id))
@@ -6044,7 +6063,7 @@ def _create_manual_schedule_execution(sched, cfg):
         return dispatch.create_execution(
             current_user.username, suite, binding=binding,
             source_sha=sha, run_config=cfg, schedule_id=sched.id,
-            trigger_origin="manual")
+            trigger_origin="manual", commit=False)
     if sched.target_type == "plan" and sched.plan_id:
         plan = db.session.get(Plan, sched.plan_id)
         if plan is None:
@@ -6052,7 +6071,7 @@ def _create_manual_schedule_execution(sched, cfg):
         _, exs = dispatch.queue_plan_executions(
             current_user.username, plan, binding=binding,
             source_sha=sha, schedule_id=sched.id,
-            trigger_origin="manual")
+            trigger_origin="manual", commit=False)
         return exs[0] if exs else None
     raise dispatch.DispatchError(
         f"invalid schedule target {sched.target_type!r}")
@@ -6066,7 +6085,7 @@ def _record_schedule_submit_token(sched, tok, ex):
         db.session.add(SubmitToken(
             schedule_id=sched.id, username=current_user.username,
             token=tok, execution_id=ex.id))
-        db.session.commit()
+        db.session.flush()
         return None
     except Exception:
         db.session.rollback()
@@ -6113,7 +6132,9 @@ def run_schedule_now(schedule_id):
     token_response = _record_schedule_submit_token(sched, tok, ex)
     if token_response is not None:
         return token_response
-    record_audit(current_user.username, "schedule.run_now", sched.id)
+    record_audit(current_user.username, "schedule.run_now", sched.id,
+                 object_type="schedule", object_id=sched.id,
+                 project_id=sched.project_id, changes={})
     flash("Schedule triggered manually — execution queued. The next "
           "scheduled fire is unchanged.", "info")
     return redirect(url_for(PORTAL_EXECUTION_DETAIL,
@@ -6130,7 +6151,6 @@ def delete_schedule(schedule_id):
     PlainForm().validate_on_submit()
     project_id = sched.project_id
     db.session.delete(sched)
-    db.session.commit()
     record_audit(current_user.username, "schedule.deleted", schedule_id)
     return redirect(url_for(PORTAL_PROJECT_DETAIL,
                           project_id=project_id))
@@ -6182,7 +6202,7 @@ def import_preview(project_id):
             project, binding,
             request.form.get("revision", "").strip(),
             request.form.get("result_dir", "").strip(),
-            current_user.username)
+            current_user.username, commit=False)
     except importer.ImportFailure as exc:
         flash(str(exc), "error")
         return redirect(url_for("portal.import_new",

@@ -138,7 +138,8 @@ def api_xml_mapping_profile_create(project_id):
                                   created_by=current_api_user().username,
                                   **values)
         db.session.add(row)
-        db.session.commit()
+        record_audit(current_api_user().username, "tm.api.xml_mapping.created",
+                     f"{project.code}: {row.name}")
     except XMLExchangeError as exc:
         db.session.rollback()
         raise _xml_error(exc) from exc
@@ -146,8 +147,6 @@ def api_xml_mapping_profile_create(project_id):
         db.session.rollback()
         raise APIError(409, "conflict",
                        "a mapping profile with this name already exists") from exc
-    record_audit(current_api_user().username, "tm.api.xml_mapping.created",
-                 f"{project.code}: {row.name}")
     return jsonify(profile_json(row)), 201
 
 
@@ -171,7 +170,8 @@ def api_xml_mapping_profile_update(profile_id):
         values = validate_mapping_profile_payload(_mapping_input(data, row))
         for key, value in values.items():
             setattr(row, key, value)
-        db.session.commit()
+        record_audit(current_api_user().username, "tm.api.xml_mapping.updated",
+                     f"{project.code}: {before} -> {row.name}")
     except XMLExchangeError as exc:
         db.session.rollback()
         raise _xml_error(exc) from exc
@@ -179,8 +179,6 @@ def api_xml_mapping_profile_update(profile_id):
         db.session.rollback()
         raise APIError(409, "conflict",
                        "a mapping profile with this name already exists") from exc
-    record_audit(current_api_user().username, "tm.api.xml_mapping.updated",
-                 f"{project.code}: {before} -> {row.name}")
     return jsonify(profile_json(row))
 
 
@@ -194,7 +192,6 @@ def api_xml_mapping_profile_delete(profile_id):
     TMXMLImportSession.query.filter_by(mapping_profile_id=row.id).update(
         {"mapping_profile_id": None}, synchronize_session=False)
     db.session.delete(row)
-    db.session.commit()
     record_audit(current_api_user().username, "tm.api.xml_mapping.deleted",
                  f"{project.code}: {name}")
     return jsonify({"deleted": True})
@@ -244,12 +241,11 @@ def api_xml_import_create(project_id):
             project, payload, filename, current_api_user(), policy,
             unmatched_policy,
             mapping_profile=_api_profile_for_import(project, data))
-        db.session.commit()
+        record_audit(current_api_user().username, "tm.api.xml_import.previewed",
+                     f"{project.code}: {row.filename} ({row.format_kind})")
     except XMLExchangeError as exc:
         db.session.rollback()
         raise _xml_error(exc) from exc
-    record_audit(current_api_user().username, "tm.api.xml_import.previewed",
-                 f"{project.code}: {row.filename} ({row.format_kind})")
     return jsonify(session_json(row, detail=True)), 201
 
 
@@ -280,7 +276,6 @@ def api_xml_import_confirm(session_id):
     require_project_write(project, XML_PERMISSION)
     try:
         report = confirm_import_session(row, current_api_user())
-        db.session.commit()
     except XMLExchangeError as exc:
         db.session.rollback()
         mark_import_session_failed(row.id, exc.located_message())
@@ -291,10 +286,10 @@ def api_xml_import_confirm(session_id):
         mark_import_session_failed(row.id, "unexpected import failure")
         db.session.commit()
         raise APIError(500, "internal", "XML import failed atomically") from exc
-    from .xml_sessions import notify_imported_results
-    notify_imported_results(row, actor_username=current_api_user().username)
     counts = report.get("counts") or {}
     detail = ", ".join(f"{key}: {value}" for key, value in sorted(counts.items()))
     record_audit(current_api_user().username, "tm.api.xml_import.applied",
                  f"{project.code}: {row.filename}; {detail}")
+    from .xml_sessions import notify_imported_results
+    notify_imported_results(row, actor_username=current_api_user().username)
     return jsonify(session_json(row, detail=True))

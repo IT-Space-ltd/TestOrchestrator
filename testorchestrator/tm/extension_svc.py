@@ -583,13 +583,15 @@ def _record_extension_failure(key: str, operation: str, exc: Exception) -> None:
             auto_disabled = True
         elif row.state != STATE_INCOMPATIBLE:
             row.state = STATE_ERROR
-        db.session.commit()
+        if auto_disabled:
+            record_audit("system", "tm.extension.auto_disabled",
+                         f"{key}: failure threshold {threshold} reached")
+        else:
+            db.session.commit()
         emit(LOG_COMPONENT,
              f"extension {key} failed during {operation}: {message}",
              severity="error", category="system")
         if auto_disabled:
-            record_audit("system", "tm.extension.auto_disabled",
-                         f"{key}: failure threshold {threshold} reached")
             reset_extension_runtime()
     except Exception:
         try:
@@ -858,14 +860,16 @@ def extension_configuration(row: TMExtension) -> dict:
     return values
 
 
-def save_extension_configuration(row: TMExtension, values: dict) -> None:
+def save_extension_configuration(row: TMExtension, values: dict, *,
+                                 commit: bool = True) -> None:
     for item in row.settings_schema():
         key = item["key"]
         if key not in values:
             continue
         value = validate_setting_value(row, key, values[key])
         settings_store.set(_settings_storage_key(row.key, key), value)
-    db.session.commit()
+    if commit:
+        db.session.commit()
 
 
 class ExtensionService:

@@ -266,7 +266,7 @@ def draft_signature(draft: AuthoringDraft) -> str:
 
 
 def publish_draft(draft: AuthoringDraft,
-                  reviewed_sig: str = "") -> dict:
+                  reviewed_sig: str = "", *, commit: bool = True) -> dict:
     """Apply the draft's members to the real file, commit+push to the
     authoring branch — upstream conflict blocks visibly."""
     binding = db.session.get(GitBinding, draft.binding_id)
@@ -312,7 +312,8 @@ def publish_draft(draft: AuthoringDraft,
         return {"error": str(exc)[:200]}
     draft.status = "published"
     draft.published_sha = sha
-    db.session.commit()
+    if commit:
+        db.session.commit()
     return {"published": True, "sha": sha}
 
 
@@ -345,7 +346,8 @@ def cleanup_abandoned(owner: str = "") -> int:
 
 
 def open_new_draft(username: str, binding: GitBinding,
-                   kind: str, path: str, name: str) -> AuthoringDraft:
+                   kind: str, path: str, name: str,
+                   *, commit: bool = True) -> AuthoringDraft:
     """Create a draft for a NEW .ts file — no existing
     DiscoveredItem required; the artifact is authored from a
     template on publish."""
@@ -353,7 +355,9 @@ def open_new_draft(username: str, binding: GitBinding,
                        project_id=binding.project_id, owner=username,
                        kind=kind, path=path, base_sha="",
                        name=name, members_json="[]")
-    db.session.add(d); db.session.commit()
+    db.session.add(d)
+    if commit:
+        db.session.commit()
     return d
 
 

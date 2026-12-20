@@ -50,6 +50,9 @@
         {% endif %}
       </tbody>
     </table>
+    <div class="field"><label for="access-reason">Reason for membership change</label>
+      <input type="text" id="access-reason" name="reason" required minlength="10" maxlength="500">
+      <p class="muted">At least 10 characters; required before access changes are saved.</p></div>
     <button type="submit" class="button">Save project access</button>
   </form>
   {% if not assigned %}
@@ -102,6 +105,8 @@
         {% endfor %}
       </select>
     </div>
+    <div class="field"><label for="tm-settings-reason">Reason for access or role change</label>
+      <input type="text" id="tm-settings-reason" name="reason" required minlength="10" maxlength="500"></div>
     <button type="submit" class="button">Save {{ product_display_name }} settings</button>
   </form>
 </section>

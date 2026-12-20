@@ -18,6 +18,7 @@ from flask import g, has_app_context, has_request_context
 from flask_login import current_user
 
 from ..execution import SecretRef
+from .. import audit_catalogue as audit_events
 from ..extensions import db
 from ..logs import emit, redact
 from ..models import record_audit
@@ -995,7 +996,8 @@ def _new_run(binding, trigger: str, actor: str) -> TMRequirementSyncRun:
     return run
 
 
-def create_sync_preview(binding, trigger="manual", actor=None) -> TMRequirementSyncRun:
+def create_sync_preview(binding, trigger="manual", actor=None,
+                        *, commit: bool = True) -> TMRequirementSyncRun:
     """Fetch one source snapshot and store its preview run, even on failure."""
     actor = actor or actor_name()
     if not binding.active or not binding.connection or not binding.connection.active:
@@ -1012,7 +1014,8 @@ def create_sync_preview(binding, trigger="manual", actor=None) -> TMRequirementS
         run.error = redact(str(exc))[:MAX_ERROR_TEXT]
         run.counts_json = json.dumps({"total": 0, OUTCOME_ERROR: 1}, sort_keys=True)
         run.finished_at = utcnow()
-        db.session.commit()
+        if commit:
+            db.session.commit()
         return run
 
     run = _new_run(binding, trigger, actor)
@@ -1027,7 +1030,8 @@ def create_sync_preview(binding, trigger="manual", actor=None) -> TMRequirementS
             requirement_id=row.get("requirement_id")))
     run.counts_json = json.dumps(_counts(rows), sort_keys=True)
     run.status = RUN_PREVIEW
-    db.session.commit()
+    if commit:
+        db.session.commit()
     return run
 
 
@@ -1061,8 +1065,17 @@ def _apply_create(binding, row, actor, audits):
     db.session.flush()
     row.requirement_id = requirement.id
     row.message = f"created {requirement.identifier}"
-    audits.append((actor, "tm.requirement_source.requirement_created",
-                   f"{requirement.identifier} <- {binding.connection.name} {item['external_id']}"))
+    audits.append({
+        "actor": actor, "event": "tm.requirement_source.requirement_created",
+        "detail": f"{requirement.identifier} <- {binding.connection.name} {item['external_id']}",
+        "event_code": "tm.object_created", "object_type": "requirement",
+        "object_id": requirement.id, "project_id": binding.project_id,
+        "changes": {
+            "status": {"old": "", "new": str(requirement.status)},
+            "type": {"old": "", "new": str(requirement.type)},
+            "priority": {"old": "", "new": requirement.priority},
+        },
+    })
 
 
 def _add_source_version(binding, requirement, item: dict, actor: str,
@@ -1104,6 +1117,12 @@ def _apply_change(binding, row, actor, audits):
     if requirement is None or link is None:
         _missing_apply_link(row)
         return
+    before = {
+        "status": str(requirement.status),
+        "type": str(requirement.type),
+        "priority": requirement.priority,
+        "current_version": requirement.current_version,
+    }
     number = _add_source_version(
         binding, requirement, item, actor, "synchronized")
     requirement.type = TMRequirementType(item.get("type_local") or "other")
@@ -1116,7 +1135,24 @@ def _apply_change(binding, row, actor, audits):
     row.message = f"created {requirement.identifier} v{number}"
     detail = (f"{requirement.identifier} v{number} <- "
               f"{binding.connection.name} {item['external_id']}")
-    audits.append((actor, "tm.requirement_source.requirement_versioned", detail))
+    after = {
+        "status": str(requirement.status),
+        "type": str(requirement.type),
+        "priority": requirement.priority,
+        "current_version": requirement.current_version,
+    }
+    audits.append({
+        "actor": actor, "event": "tm.requirement_source.requirement_versioned",
+        "detail": detail,
+        "event_code": (audit_events.AUDIT_EVENT_TM_OBJECT_STATUS_CHANGED
+                       if before["status"] != after["status"]
+                       else "tm.version_created"),
+        "object_type": "requirement", "object_id": requirement.id,
+        "project_id": binding.project_id,
+        "changes": {key: {"old": before[key], "new": after[key]}
+                    for key in before if before[key] != after[key]},
+        "content_reference": f"requirement-version/{requirement.id}/{number}",
+    })
 
 
 def _version_closed_item(binding, requirement, link, item, actor):
@@ -1145,6 +1181,7 @@ def _apply_obsolete(binding, row, actor, audits):
     if requirement is None or link is None:
         _missing_apply_link(row)
         return
+    before_status = str(requirement.status)
     version_number = _version_closed_item(
         binding, requirement, link, item, actor)
     requirement.status = TMRequirementStatus.OBSOLETE
@@ -1153,8 +1190,16 @@ def _apply_obsolete(binding, row, actor, audits):
     row.message = f"marked {requirement.identifier} obsolete; the requirement was not deleted"
     if version_number is not None:
         row.message += f" after creating v{version_number}"
-    audits.append((actor, "tm.requirement_source.requirement_obsolete",
-                   f"{requirement.identifier} <- {binding.connection.name} {item['external_id']}"))
+    audits.append({
+        "actor": actor, "event": "tm.requirement_source.requirement_obsolete",
+        "detail": f"{requirement.identifier} <- {binding.connection.name} {item['external_id']}",
+        "event_code": audit_events.AUDIT_EVENT_TM_OBJECT_STATUS_CHANGED, "object_type": "requirement",
+        "object_id": requirement.id, "project_id": binding.project_id,
+        "changes": {"status": {"old": before_status,
+                               "new": str(requirement.status)}},
+        "content_reference": (f"requirement-version/{requirement.id}/{version_number}"
+                              if version_number is not None else ""),
+    })
 
 
 def sync_preview_stale(run) -> bool:
@@ -1164,7 +1209,8 @@ def sync_preview_stale(run) -> bool:
         binding.source_revision or 0)
 
 
-def apply_sync_run(run, actor=None, choose_unattended=False) -> TMRequirementSyncRun:
+def apply_sync_run(run, actor=None, choose_unattended=False,
+                   reason=None) -> TMRequirementSyncRun:
     """Apply one stored preview atomically and complete its durable log."""
     if run.status != RUN_PREVIEW:
         raise RequirementSourceError("Only a preview synchronization run can be confirmed.")
@@ -1175,6 +1221,8 @@ def apply_sync_run(run, actor=None, choose_unattended=False) -> TMRequirementSyn
     if sync_preview_stale(run):
         raise RequirementSourceError(
             "The binding or connection changed after this preview; run synchronization again.")
+    from ..audit_foundation import require_valid_reason, write_audit_record
+    reason_text = require_valid_reason(audit_events.AUDIT_EVENT_TM_OBJECT_STATUS_CHANGED, reason)
     audits = []
     try:
         for row in run.items:
@@ -1195,6 +1243,21 @@ def apply_sync_run(run, actor=None, choose_unattended=False) -> TMRequirementSyn
         if choose_unattended:
             binding.unattended = True
         schedule_next(binding, now)
+        for audit in audits:
+            write_audit_record(
+                audit.pop("actor"), audit.pop("event"), audit.pop("detail"),
+                reason=reason_text, enforce_reason=True, **audit)
+        completion_detail = (
+            f"{binding.connection.name} -> {binding.specification.title}: "
+            + ", ".join(f"{key}={value}" for key, value in sorted(run.counts().items())))
+        if choose_unattended:
+            completion_detail += "; unattended synchronization enabled"
+        write_audit_record(
+            actor, "tm.requirement_source.sync_completed", completion_detail,
+            event_code="tm.object_imported", object_type="requirement_sync_run",
+            object_id=run.id, project_id=run.project_id, reason=reason_text,
+            changes={"status": {"old": RUN_PREVIEW, "new": RUN_COMPLETED}},
+            enforce_reason=True)
         db.session.commit()
     except Exception as exc:
         db.session.rollback()
@@ -1206,14 +1269,6 @@ def apply_sync_run(run, actor=None, choose_unattended=False) -> TMRequirementSyn
         raise RequirementSourceError(
             "The synchronization preview could not be applied atomically; "
             "no partial changes were kept.") from exc
-    for audit_actor, event, detail in audits:
-        record_audit(audit_actor, event, detail)
-    completion_detail = (
-        f"{binding.connection.name} -> {binding.specification.title}: "
-        + ", ".join(f"{key}={value}" for key, value in sorted(run.counts().items())))
-    if choose_unattended:
-        completion_detail += "; unattended synchronization enabled"
-    record_audit(actor, "tm.requirement_source.sync_completed", completion_detail)
     return run
 
 
@@ -1273,7 +1328,9 @@ def process_requirement_source_sync(limit=2) -> int:
         try:
             run = create_sync_preview(binding, trigger="schedule", actor="system")
             if run.status == RUN_PREVIEW:
-                apply_sync_run(run, actor="system")
+                apply_sync_run(
+                    run, actor="system",
+                    reason="Unattended synchronization authorized by binding confirmation")
             elif run.status == RUN_FAILED:
                 # A remote outage must not spin every worker tick on the same
                 # overdue row. Keep the failed run log and retry at the next

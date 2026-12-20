@@ -61,7 +61,8 @@ def test_workspace_settings_save_message_uses_suite_product_name(client, app):
         f"/system/users/{user_id}/tm-settings",
         data={"tm_access": "1", "to_access": "1",
               "tm_role": "", "default_workspace": "",
-              "notify_assignments": "in-app"},
+              "notify_assignments": "in-app",
+              "reason": "workspace settings review"},
         follow_redirects=True)
 
     assert response.status_code == 200

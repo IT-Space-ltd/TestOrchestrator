@@ -41,6 +41,8 @@
       </div>
     </div>
   </section>
-  <div class="form-actions"><button type="submit" class="button primary">Save document settings</button></div>
+    <div class="field"><label for="document-settings-reason-1">Configuration-change reason</label>
+    <input id="document-settings-reason-1" type="text" name="reason" required minlength="10" maxlength="500" size="42" placeholder="At least 10 characters"></div>
+<div class="form-actions"><button type="submit" class="button primary">Save document settings</button></div>
 </form>
 {% endblock %}

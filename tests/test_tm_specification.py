@@ -156,7 +156,7 @@ def test_suite_delete_protection(client, app, project):
     with app.app_context():
         assert db.session.get(TMSuite, sid) is not None
     client.post(f"/tm/projects/{project}/suites/{sid}/delete",
-                data={"with_contents": "1"}, follow_redirects=True)
+                data={"with_contents": "1", "reason": "test coverage deletion"}, follow_redirects=True)
     with app.app_context():
         assert db.session.get(TMSuite, sid) is None
         assert TMTestCase.query.filter_by(project_id=project).count() == 0
@@ -324,7 +324,7 @@ def test_spec_bulk_delete_refused_atomically_for_planned_cases(client, app, proj
     login(client, "tester")
     response = client.post(f"/tm/projects/{project}/spec/bulk", data={
         "operation": "delete", "case_ids": case_ids,
-    }, follow_redirects=True)
+        "reason": "obsolete specification cases"}, follow_redirects=True)
     assert response.status_code == 200
     assert b"left 2 cases unchanged" in response.data
     with app.app_context():
@@ -380,7 +380,7 @@ def test_spec_bulk_delete_removes_case_owned_association_rows(client, app, proje
 
     response = client.post(f"/tm/projects/{project}/spec/bulk", data={
         "operation": "delete", "case_ids": [case_id],
-    }, follow_redirects=True)
+        "reason": "obsolete specification case"}, follow_redirects=True)
     assert response.status_code == 200
     assert b"deleted 1 test cases" in response.data
     with app.app_context():

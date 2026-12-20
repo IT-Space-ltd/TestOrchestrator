@@ -170,6 +170,7 @@ def _set_branding(app):
 def test_document_settings_and_specification_html_options(client, app, scenario):
     login(client, "admin")
     response = client.post("/tm/settings/documents", data={
+        "reason": "test configuration change",
         "company_name": "Example Corp",
         "copyright_text": "Copyright 2026 Example Corp",
         "confidentiality_statement": "Internal use only",

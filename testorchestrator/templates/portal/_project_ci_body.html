@@ -38,6 +38,7 @@
             action="{{ url_for('portal.ci_integration_delete', project_id=project.id, integration_id=i.id) }}"
             data-confirm="Delete this connection and revoke its credential?">
         {{ plain_form.csrf_token }}
+        <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
         <button class="button danger sm" type="submit">Delete</button>
       </form>
       {% endif %}

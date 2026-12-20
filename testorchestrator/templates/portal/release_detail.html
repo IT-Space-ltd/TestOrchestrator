@@ -61,6 +61,7 @@
       {% else %}<span class="muted">not yet executed</span>{% endif %}</td>
     <td><form method="post" class="inline" action="{{ url_for('portal.release_scope_remove', release_id=release.id, item_id=s.item.id) }}">
       {{ plain_form.csrf_token }}
+      <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
       <button type="submit" class="button danger sm">Remove</button></form></td></tr>
   {% endfor %}</tbody></table>
 <p class="muted">{{ runs|length }} executions in history — the scope list shows current intent, not results.</p>

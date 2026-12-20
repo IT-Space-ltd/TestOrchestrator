@@ -94,6 +94,7 @@ def test_priority_calculation(app):
 def test_class_limits_configurable(client, app):
     login(client, "admin")
     r = client.post("/tm/settings/project-options", data={
+        "reason": "test configuration change",
         "form": "limits", "high_min": "8", "medium_min": "4"},
         follow_redirects=True)
     assert r.status_code == 200
@@ -111,6 +112,7 @@ def test_class_limits_configurable(client, app):
         assert cls == "medium"
     # invalid ranges rejected
     r = client.post("/tm/settings/project-options", data={
+        "reason": "test configuration change",
         "form": "limits", "high_min": "2", "medium_min": "8"},
         follow_redirects=True)
     assert "2 ≤" in r.get_data(as_text=True) or "limits" in \

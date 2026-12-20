@@ -436,9 +436,9 @@
             <button class="button" type="submit">Run now</button></form>
           {% endif %}
           <form method="post" action="{{ url_for('portal.toggle_schedule', schedule_id=s.id) }}" class="inline">
-            {{ plain_form.csrf_token }}<button class="button secondary" type="submit">{{ "Disable" if s.enabled else "Enable" }}</button></form>
+            {{ plain_form.csrf_token }}<input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason"><button class="button secondary" type="submit">{{ "Disable" if s.enabled else "Enable" }}</button></form>
           <form method="post" action="{{ url_for('portal.delete_schedule', schedule_id=s.id) }}" class="inline">
-            {{ plain_form.csrf_token }}<button class="button secondary" type="submit">Delete</button></form>
+            {{ plain_form.csrf_token }}<input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason"><button class="button secondary" type="submit">Delete</button></form>
           <details class="inline-details">
             <summary class="button secondary">Edit</summary>
             <form method="post" action="{{ url_for('portal.edit_schedule', schedule_id=s.id) }}" class="edit-form">
@@ -972,6 +972,7 @@
         <form method="post" class="inline"
               action="{{ url_for('portal.store_toggle', store_id=s.id) }}">
           {{ plain_form.csrf_token }}
+          <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
           <button class="button sm secondary">
             {{ "Deactivate" if s.active else "Activate" }}</button></form>
         {% endif %}
@@ -1053,6 +1054,7 @@
               action="{{ url_for('portal.store_delete', store_id=s.id) }}"
               data-confirm="Remove or retire this destination? If stored artifacts still reference it, the destination is retired — configuration kept for retrieval, no new writes. Otherwise it is removed.">
           {{ plain_form.csrf_token }}
+          <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
           <button class="button sm danger">Remove</button></form>
         {% endif %}</td>
     </tr>
@@ -1363,6 +1365,8 @@
     <p class="muted"><em>Example:</em> keep artifact files for 30
     days and execution summaries for 180 days — example values only,
     not defaults.</p>
+    <div class="field"><label for="retention-policy-reason">Configuration-change reason</label><br>
+      <input id="retention-policy-reason" type="text" name="reason" required minlength="10" maxlength="500" size="42" placeholder="At least 10 characters"></div>
     <div class="btn-row">
       <button class="button secondary" type="submit">Save retention policy</button>
     </div>
@@ -1379,6 +1383,7 @@
                            project_id=project.id) }}"
         data-confirm="Run retention cleanup now? This deletes expired artifact files and eligible execution records under the current policy.">
     {{ plain_form.csrf_token }}
+      <input type="text" name="reason" required minlength="10" maxlength="500" size="32" placeholder="Retention-action reason" aria-label="Mandatory retention-action reason">
       <button class="button" type="submit">Run cleanup now</button>
   </form>
   {% endif %}

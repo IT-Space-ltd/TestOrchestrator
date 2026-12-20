@@ -24,11 +24,12 @@ from .exec_models import TMExecution, TMExecutionStep
 from .models import (TMBuild, TMBuildState, TMPlan, TMPlanEntry,
                      TMRequirement, TMRequirementSpecification, TMStep,
                      TMSuite, TMTestCase, TMTestCaseVersion, plan_visible_to,
-                     role_in_plan, tm_set_setting)
+                     role_in_plan, tm_set_setting, tm_setting)
 from .permissions import MATRIX, can, role_in_project
 from .routes import _get_project_or_404
 
 SPEC_EDIT_PERMISSION = "spec.edit"
+ATTACHMENT_MANAGER_ENDPOINT = "tm.attachment_manager"
 
 OBJECT_CAPABILITIES = {
     "suite": SPEC_EDIT_PERMISSION,
@@ -361,14 +362,22 @@ def save_attachment_upload(project, object_type, object_id, upload,
     attachment.storage_destination = destination
     db.session.add(attachment)
     try:
+        from ..audit_foundation import write_audit_record
+        db.session.flush()
+        write_audit_record(
+            current_user.username, "tm.attachment.uploaded",
+            f"{project.code}: {object_type}/{object_id} {filename} "
+            f"({size} bytes, {content_type})",
+            actor_user=current_user, object_type="attachment",
+            object_id=attachment.id, project_id=project.id,
+            changes={"attachment": {"old": "", "new": filename},
+                     "size_bytes": {"old": 0, "new": size},
+                     "content_type": {"old": "", "new": content_type}})
         db.session.commit()
     except Exception:
         db.session.rollback()
         delete_stored_file(attachment)
         raise
-    record_audit(current_user.username, "tm.attachment.uploaded",
-                 f"{project.code}: {object_type}/{object_id} {filename} "
-                 f"({size} bytes, {content_type})")
     return attachment, ""
 
 
@@ -411,7 +420,7 @@ def attachment_upload(project_id, object_type, object_id):
     if not can_modify_attachment(current_user, project, object_type, obj):
         abort(403)
     redirect_target = _safe_redirect_target(
-        "tm.attachment_manager", project_id=project.id,
+        ATTACHMENT_MANAGER_ENDPOINT, project_id=project.id,
         object_type=object_type, object_id=object_id)
     upload = request.files.get("file")
     if upload is None or not (upload.filename or "").strip():
@@ -520,6 +529,16 @@ def attachment_delete(project_id, attachment_id):
             deleting=True)
     if not allowed:
         abort(403)
+    from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
+                                    write_audit_record)
+    try:
+        reason = require_valid_reason(
+            "tm.object_deleted", request.form.get("reason"))
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(_safe_redirect_target(
+            ATTACHMENT_MANAGER_ENDPOINT, project_id=project.id,
+            object_type=attachment.object_type, object_id=attachment.object_id))
     filename = attachment.filename
     object_type = attachment.object_type
     object_id = attachment.object_id
@@ -529,12 +548,17 @@ def attachment_delete(project_id, attachment_id):
         # and retried from this durable row if the destination is down.
         queue_storage_deletion(attachment, "attachment")
     db.session.delete(attachment)
+    write_audit_record(
+        current_user.username, "tm.attachment.deleted",
+        f"{project.code}: {object_type}/{object_id} {filename}",
+        actor_user=current_user, object_type="attachment",
+        object_id=attachment_id, project_id=project.id, reason=reason,
+        changes={"attachment": {"old": filename, "new": ""}},
+        enforce_reason=True)
     db.session.commit()
-    record_audit(current_user.username, "tm.attachment.deleted",
-                 f"{project.code}: {object_type}/{object_id} {filename}")
     flash(f"Attachment {filename} deleted.", "info")
     return redirect(_safe_redirect_target(
-        "tm.attachment_manager", project_id=project.id,
+        ATTACHMENT_MANAGER_ENDPOINT, project_id=project.id,
         object_type=object_type, object_id=object_id))
 
 
@@ -572,14 +596,35 @@ def _save_attachment_settings():
         flash("Evidence retention must be between 0 and 36500 days.",
               "error")
     else:
-        tm_set_setting("attachment.allowed_types", ",".join(parts))
-        tm_set_setting("attachment.max_bytes",
-                       str(max_mib * 1024 * 1024))
+        from ..audit_foundation import (AuditReasonRequired,
+                                        require_submitted_reason,
+                                        write_audit_record)
+        try:
+            reason = require_submitted_reason("settings.changed")
+        except AuditReasonRequired as exc:
+            flash(str(exc), "error")
+            return
+        before = {
+            "allowed_types": tm_setting("attachment.allowed_types", ""),
+            "max_bytes": tm_setting("attachment.max_bytes", ""),
+            "evidence_retention_days": tm_setting("attachment.evidence_retention_days", ""),
+        }
+        max_bytes = str(max_mib * 1024 * 1024)
+        allowed_types = ",".join(parts)
+        tm_set_setting("attachment.allowed_types", allowed_types)
+        tm_set_setting("attachment.max_bytes", max_bytes)
         tm_set_setting("attachment.evidence_retention_days",
                        str(retention_days))
+        write_audit_record(
+            current_user.username, "tm.attachments.settings", "updated",
+            event_code="settings.changed", object_type="settings",
+            object_id="tm.attachments", reason=reason,
+            changes={
+                "allowed_types": {"old": before["allowed_types"], "new": allowed_types},
+                "max_bytes": {"old": before["max_bytes"], "new": max_bytes},
+                "evidence_retention_days": {"old": before["evidence_retention_days"], "new": str(retention_days)},
+            }, enforce_reason=True)
         db.session.commit()
-        record_audit(current_user.username,
-                     "tm.attachments.settings", "updated")
         flash("Attachment settings saved.", "info")
 
 
@@ -588,11 +633,24 @@ def _prune_attachment_evidence():
     if request.form.get("confirm") != "1":
         flash("Confirm evidence pruning explicitly.", "error")
         return
-    result = prune_expired_evidence()
-    record_audit(
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason,
+                                    write_audit_record)
+    try:
+        reason = require_submitted_reason("system.retention_swept")
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return
+    result = prune_expired_evidence(commit=False)
+    write_audit_record(
         current_user.username, "tm.attachments.pruned",
         f"eligible={result['eligible']} pruned={result['pruned']} "
-        f"errors={result['errors']}")
+        f"errors={result['errors']}",
+        event_code="system.retention_swept", object_type="attachment_evidence",
+        object_id="expired", reason=reason,
+        changes={"pruned_count": {"old": 0, "new": result["pruned"]}},
+        enforce_reason=True)
+    db.session.commit()
     flash(f"Evidence pruning finished: {result['pruned']} files "
           f"pruned, {result['errors']} errors.", "info")
 

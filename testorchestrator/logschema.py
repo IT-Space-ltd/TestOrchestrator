@@ -171,12 +171,35 @@ def to_json_line(ev: dict) -> str:
 
 def audit_event(row) -> dict:
     """Map an ``audit_events`` row onto the schema."""
+    identity = getattr(row, "identity", None)
+    full_detail = getattr(row, "detail_full", "") or row.detail
+    details = {
+        "detail": full_detail,
+        "legacy_event_key": row.event,
+        "legacy_pre_chain": bool(getattr(row, "is_legacy", False)),
+        "object_type": getattr(row, "object_type", ""),
+        "object_id": getattr(row, "object_id", ""),
+        "sequence_no": getattr(row, "sequence_no", None),
+        "session_id": getattr(row, "session_id", ""),
+        "token_id": getattr(row, "token_id", ""),
+        "reason": getattr(row, "reason", ""),
+        "content_reference": getattr(row, "content_reference", ""),
+        "content_hash": getattr(row, "content_hash", ""),
+    }
     return event(
-        log_type="audit", event_id=f"audit-{row.id}",
-        occurred_at=row.occurred_at, event_name=row.event,
+        log_type="audit",
+        event_id=(f"audit-{row.sequence_no}" if getattr(row, "sequence_no", None)
+                  else f"audit-legacy-{row.id}"),
+        occurred_at=row.occurred_at,
+        event_name=getattr(row, "event_code", "") or row.event,
         severity="info", category="audit", component="audit-trail",
-        actor_name=row.username, message=row.detail,
-        details={"detail": row.detail} if row.detail else {})
+        actor_id=getattr(row, "actor_user_id", "") or "",
+        actor_name=(identity.display_name if identity is not None else row.username),
+        project_id=getattr(row, "project_id", "") or "",
+        request_id=getattr(row, "request_id", "") or "",
+        outcome=getattr(row, "outcome", "") or "",
+        message=full_detail,
+        details={key: value for key, value in details.items() if value not in ("", None)})
 
 
 def operational_event(row) -> dict:
