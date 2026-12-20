@@ -27,7 +27,7 @@ import re
 import threading
 import uuid
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import cast
 
 from flask import g, has_request_context, session
@@ -186,10 +186,10 @@ def _pack_change_side(row: AuditEvent, field: str, side: str, value) -> dict:
     else:
         packed["inline"] = False
         linked = AuditEventValue(
-            audit_event=row, field_name=field[:128], value_side=side,
+            id=uuid.uuid4().hex, audit_event=row,
+            field_name=field[:128], value_side=side,
             value_hash=digest, value_text=text_value)
         db.session.add(linked)
-        db.session.flush()  # assigns the linked id inside the same transaction
         packed["value_id"] = linked.id
     return packed
 
@@ -428,7 +428,8 @@ _AUDIT_TRACK_COUNTER = "delta3_audit_object_snapshot_counter"
 _AUDIT_TRACKING_INSTALLED = False
 _AUDIT_INTERNAL_TABLES = frozenset({
     "audit_events", "audit_event_values", "audit_actor_identities",
-    "audit_reason_policies", "audit_sequence_state", "operational_logs",
+    "audit_reason_policies", "audit_sequence_state", "audit_seals",
+    "audit_integrity_runs", "operational_logs",
 })
 _PROJECT_TABLES = frozenset({"projects", "tm_projects"})
 
@@ -1157,8 +1158,10 @@ def _validated_outcome(event: str, outcome: str | None) -> str:
 def _new_audit_event(username: str, event: str, detail: str,
                      spec: AuditRecordSpec, code: str, reason_text: str,
                      outcome_value: str, source_value: str, user: User | None,
-                     sequence: int, full_detail: str) -> AuditEvent:
+                     sequence: int, full_detail: str,
+                     occurred_at) -> AuditEvent:
     return AuditEvent(
+        occurred_at=occurred_at,
         username=_limited_or_value(username, "", 64),
         event=_limited_or_value(event, "", 64),
         detail=full_detail[:256], detail_full=full_detail,
@@ -1190,7 +1193,7 @@ def _add_actor_identity(row: AuditEvent, username: str,
                     or getattr(user, "username", None)
                     or (username or "system"))
     identity = AuditActorIdentity(
-        audit_event_id=row.id,
+        audit_event=row,
         user_id=getattr(user, "id", None),
         actor_key=_limited_or_system(username),
         username=_limited_or_value(
@@ -1199,9 +1202,63 @@ def _add_actor_identity(row: AuditEvent, username: str,
     db.session.add(identity)
 
 
+def _apply_chain_hash(row: AuditEvent) -> None:
+    """Link and hash one complete record before its first INSERT flush."""
+    from .audit_integrity import compute_record_hash, previous_hash_for
+    with db.session.no_autoflush:
+        previous = previous_hash_for(int(row.sequence_no))
+    if not previous:
+        raise AuditWriteError("audit chain starting record is missing")
+    row.previous_hash = previous
+    row.record_hash = compute_record_hash(row, previous)
+
+
+def _queue_clock_anomaly(sequence: int, occurred_at, actual_now,
+                         last_recorded) -> None:
+    """Insert the GX-INT-09 anomaly record before the triggering event."""
+    from .audit_integrity import CLOCK_ANOMALY_EVENT_CODE, canonical_json
+    from .logs import OperationalLog
+    detail = (f"Server clock moved backwards during audit writing; server time "
+              f"{actual_now.isoformat()} was earlier than the last recorded audit "
+              f"timestamp {last_recorded.isoformat()}. Sequence order remains authoritative.")
+    row = AuditEvent(
+        occurred_at=occurred_at, username="system",
+        event=CLOCK_ANOMALY_EVENT_CODE, detail=detail[:256],
+        detail_full=detail, sequence_no=sequence, actor_user_id=None,
+        actor_key="system", event_code=CLOCK_ANOMALY_EVENT_CODE,
+        object_type="audit_clock", object_id="server-clock", project_id="",
+        outcome="failed", source="system", request_id=_request_id(),
+        session_id=_session_id(), token_id=_token_id(), reason="",
+        changes_json=canonical_json({
+            "server_clock_utc": actual_now.isoformat(),
+            "last_recorded_utc": last_recorded.isoformat(),
+            "sequence_order": "authoritative"}),
+        content_reference="", content_hash="", is_legacy=False)
+    row.identity = AuditActorIdentity(
+        user_id=None, actor_key="system", username="system",
+        display_name="System")
+    _apply_chain_hash(row)
+    db.session.add(row)
+    db.session.add(OperationalLog(
+        component="audit-trail", severity="critical", category="config",
+        source="audit-system", message=detail[:512],
+        details="clock_anomaly", correlation_id=row.request_id))
+    db.session.flush()  # the anomaly becomes the ordinary row's chain predecessor
+
+
+def _monotonic_audit_time() -> tuple[object, bool, object, object | None]:
+    """Return (write timestamp, backwards-clock flag, actual now, last time)."""
+    from .audit_integrity import latest_chain_occurred_at
+    actual = utcnow()
+    last = latest_chain_occurred_at()
+    if last is not None and actual <= last:
+        return last + timedelta(microseconds=1), True, actual, last
+    return actual, False, actual, last
+
+
 def _write_audit_record(username: str, event: str, detail: str = "", *,
                         spec: AuditRecordSpec) -> AuditEvent:
-    """Write one structured audit row in the current transaction.
+    """Write one structured hash-chained row in the current transaction.
 
     This function flushes but never commits. The caller's business change and
     this row therefore share the caller's transaction boundary. Set
@@ -1209,6 +1266,7 @@ def _write_audit_record(username: str, event: str, detail: str = "", *,
     compatibility call sites are progressively migrated to that strict path.
     """
     from .audit import plain_audit_detail
+    from .audit_integrity import ensure_chain_start
     from .logs import redact
 
     install_audit_change_tracking()
@@ -1219,16 +1277,36 @@ def _write_audit_record(username: str, event: str, detail: str = "", *,
     outcome_value = _validated_outcome(event, spec.outcome)
     source_value = infer_source(spec.source)
     user = _actor_user(username, spec.actor_user)
+
+    # Allocation takes the sequence-row lock before the chain-start probe.
+    # That serialization is load-bearing: exactly one first writer can create
+    # the documented starting record, and no allocated ordinary sequence is
+    # burned while competing writers wait.
     sequence = allocate_sequence()
+    from .audit_integrity import chain_start
+    start_preexisted = chain_start() is not None
+    start_row = ensure_chain_start()
+    occurred_at, clock_backwards, actual_now, last_recorded = _monotonic_audit_time()
+    if clock_backwards and not start_preexisted and start_row is not None:
+        # The migration/bootstrap starting record is created by this very
+        # first write. Ordering it one microsecond earlier is chain formatting,
+        # not a server-clock anomaly alarm.
+        occurred_at = start_row.occurred_at + timedelta(microseconds=1)
+        clock_backwards = False
+    if clock_backwards and code != "audit.clock_anomaly":
+        _queue_clock_anomaly(sequence, occurred_at, actual_now, last_recorded)
+        sequence = allocate_sequence()
+        occurred_at = last_recorded + timedelta(microseconds=2)
+
     spec = _apply_tracked_object_context(event, detail, spec)
     full_detail = redact(plain_audit_detail(username, event, detail))
     row = _new_audit_event(
         username, event, detail, spec, code, reason_text, outcome_value,
-        source_value, user, sequence, full_detail)
-    db.session.add(row)
-    db.session.flush()  # assigns row.id for identity/values in this transaction
-    _add_actor_identity(row, username, user)
+        source_value, user, sequence, full_detail, occurred_at)
     row.changes_json = _normalise_changes(row, spec.changes)
+    _apply_chain_hash(row)
+    db.session.add(row)
+    _add_actor_identity(row, username, user)
     db.session.flush()
     return row
 

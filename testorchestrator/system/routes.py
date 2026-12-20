@@ -429,8 +429,16 @@ def _audit_catalogue_context():
 @role_required(Role.ADMIN)
 def audit_settings():
     rows, custom_codes = _audit_catalogue_context()
+    try:
+        from ..audit_integrity import integrity_display_status
+        integrity = integrity_display_status()
+    except Exception:
+        integrity = None
     return render_template("system/audit_settings.html", catalogue=rows,
-                           custom_codes=custom_codes, form=ApplyForm())
+                           custom_codes=custom_codes, form=ApplyForm(),
+                           integrity=integrity,
+                           seal_external_path=settings_mod.get(
+                               "audit_seal_external_path", ""))
 
 
 @system_bp.route("/audit-settings/reasons", methods=["POST"])
@@ -480,6 +488,77 @@ def audit_reason_policy_save():
         reason=reason, changes=change, enforce_reason=True)
     db.session.commit()
     flash("Audit reason configuration saved.", "info")
+    return redirect(url_for(SYSTEM_AUDIT_SETTINGS))
+
+
+@system_bp.route("/audit-settings/integrity", methods=["POST"])
+@role_required(Role.ADMIN)
+def audit_integrity_config_save():
+    """Configure the administrator-selected external seal file anchor."""
+    from pathlib import Path
+    from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
+                                    write_audit_record)
+    ApplyForm().validate_on_submit()
+    path = (request.form.get("external_file_path") or "").strip()
+    reason = (request.form.get("reason") or "").strip()
+    if path and not Path(path).is_absolute():
+        flash("The external seal path must be empty or an absolute file path.", "error")
+        return redirect(url_for(SYSTEM_AUDIT_SETTINGS))
+    try:
+        reason = require_valid_reason(
+            audit_events.AUDIT_EVENT_SETTINGS_STORAGE_CHANGED, reason)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(SYSTEM_AUDIT_SETTINGS))
+    old = str(settings_mod.get("audit_seal_external_path", "") or "")
+    settings_mod.set("audit_seal_external_path", path)
+    write_audit_record(
+        current_user.username, "settings.storage",
+        "audit external seal anchoring configured",
+        event_code=audit_events.AUDIT_EVENT_SETTINGS_STORAGE_CHANGED,
+        object_type="audit_configuration", object_id="external-seal-anchor",
+        reason=reason, changes={"external_file_path": {"old": old, "new": path}},
+        enforce_reason=True)
+    db.session.commit()
+    flash("Audit external anchoring configuration saved.", "info")
+    return redirect(url_for(SYSTEM_AUDIT_SETTINGS))
+
+
+@system_bp.route("/audit-settings/integrity/seal", methods=["POST"])
+@role_required(Role.ADMIN)
+def audit_integrity_seal_now():
+    """Write an on-demand database seal and configured external anchor."""
+    from ..audit_integrity import create_audit_seal
+    ApplyForm().validate_on_submit()
+    try:
+        seal = create_audit_seal(
+            seal_type="on_demand", actor_user=current_user,
+            actor_key=current_user.username, commit=True)
+    except Exception as exc:
+        db.session.rollback()
+        flash(f"Audit seal could not be written: {exc}", "error")
+        return redirect(url_for(SYSTEM_AUDIT_SETTINGS))
+    if seal.external_status == "failed":
+        flash(f"Database seal written, but external anchoring failed: "
+              f"{seal.external_error}", "error")
+    elif seal.external_status == "not_configured":
+        flash("On-demand audit seal written. External anchoring not configured.", "info")
+    else:
+        flash("On-demand audit seal written and externally anchored.", "info")
+    return redirect(url_for(SYSTEM_AUDIT_SETTINGS))
+
+
+@system_bp.route("/audit-settings/integrity/verify", methods=["POST"])
+@role_required(Role.ADMIN)
+def audit_integrity_verify_now():
+    """Start a non-blocking on-demand audit-chain verification."""
+    from ..audit_integrity import start_integrity_verification
+    ApplyForm().validate_on_submit()
+    _run_id, started = start_integrity_verification(
+        current_app._get_current_object(), trigger_source="manual",
+        actor_user_id=current_user.id, actor_key=current_user.username)
+    flash("Audit integrity verification started in the background." if started
+          else "An audit integrity verification is already running.", "info")
     return redirect(url_for(SYSTEM_AUDIT_SETTINGS))
 
 
@@ -1901,12 +1980,21 @@ def system_health():
                 TMStorageMigration.created_at.desc()).first()
     except Exception as exc:
         tm_storage_error = str(exc)[:500]
+    audit_integrity = None
+    audit_integrity_error = ""
+    try:
+        from ..audit_integrity import integrity_display_status
+        audit_integrity = integrity_display_status()
+    except Exception as exc:
+        audit_integrity_error = str(exc)[:500]
     return render_template(
         "system/health.html", status=status, healthy=healthy,
         active_work=_active_work_count(), last_restart=last_restart,
         restart_form=ApplyForm(), report_files=report_files,
         tm_storage_rows=tm_storage_rows, tm_storage_error=tm_storage_error,
-        tm_storage_jobs=tm_storage_jobs)
+        tm_storage_jobs=tm_storage_jobs,
+        audit_integrity=audit_integrity,
+        audit_integrity_error=audit_integrity_error)
 
 
 @system_bp.route("/services/restart", methods=["POST"])

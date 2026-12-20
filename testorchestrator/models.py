@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from flask_login import UserMixin
+from sqlalchemy import DDL
+from sqlalchemy import event as sqlalchemy_event
 
 from .extensions import db
 
@@ -272,6 +274,152 @@ class AuditSequenceState(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     next_sequence = db.Column(db.Integer, nullable=False, default=1,
                               server_default="1")
+
+
+class AuditSeal(db.Model):
+    """Immutable database copy of one audit-chain seal.
+
+    A seal covers the chain exactly up to ``last_sequence``. ``seal_hash`` is
+    the SHA-256 of the canonical seal content; the same canonical JSON object
+    is appended to the configured external anchor when one exists.
+    """
+
+    __tablename__ = "audit_seals"
+
+    id = db.Column(db.Integer, primary_key=True)
+    seal_type = db.Column(db.String(16), nullable=False, index=True)  # daily | on_demand | migration
+    last_sequence = db.Column(db.Integer, nullable=False, index=True)
+    last_hash = db.Column(db.String(64), nullable=False)
+    record_count = db.Column(db.Integer, nullable=False)
+    sealed_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    external_status = db.Column(db.String(32), nullable=False,
+                                default="not_configured")
+    external_reference = db.Column(db.String(512), nullable=False, default="")
+    external_error = db.Column(db.Text, nullable=False, default="")
+    seal_hash = db.Column(db.String(64), nullable=False, unique=True, index=True)
+    created_by_user_id = db.Column(db.Integer, nullable=True, index=True)
+    created_by_key = db.Column(db.String(64), nullable=False, default="system")
+
+
+class AuditIntegrityRun(db.Model):
+    """Immutable completed audit-chain verification report.
+
+    Running invocations are held in process memory so this table only ever
+    receives a terminal row; that keeps the database barrier simple and means
+    every persisted report is immutable evidence.
+    """
+
+    __tablename__ = "audit_integrity_runs"
+
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    trigger_source = db.Column(db.String(16), nullable=False, index=True)
+    started_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    finished_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    status = db.Column(db.String(16), nullable=False, index=True)  # verified | failed | error
+    first_failing_sequence = db.Column(db.Integer, nullable=True, index=True)
+    failure_nature = db.Column(db.String(32), nullable=False, default="")
+    failure_message = db.Column(db.Text, nullable=False, default="")
+    checked_count = db.Column(db.Integer, nullable=False, default=0)
+    last_sequence = db.Column(db.Integer, nullable=True)
+    last_hash = db.Column(db.String(64), nullable=False, default="")
+    seal_count = db.Column(db.Integer, nullable=False, default=0)
+    external_status = db.Column(db.String(32), nullable=False,
+                                default="not_configured")
+    created_by_user_id = db.Column(db.Integer, nullable=True)
+    created_by_key = db.Column(db.String(64), nullable=False, default="system")
+
+
+def _sqlite_barrier_ddl(table_name: str, trigger_name: str,
+                        operation: str, when: str = "") -> DDL:
+    condition = f" WHEN {when}" if when else ""
+    return DDL(
+        f"CREATE TRIGGER {trigger_name} BEFORE {operation} ON {table_name}"
+        f" FOR EACH ROW{condition} BEGIN"
+        " SELECT RAISE(ABORT, 'audit records are immutable');"
+        " END")
+
+
+def _install_sqlite_audit_barriers() -> None:
+    immutable = (
+        (AuditEvent.__table__, "audit_events"),
+        (AuditEventValue.__table__, "audit_event_values"),
+        (AuditSeal.__table__, "audit_seals"),
+        (AuditIntegrityRun.__table__, "audit_integrity_runs"),
+    )
+    for table, table_name in immutable:
+        for operation in ("UPDATE", "DELETE"):
+            ddl = _sqlite_barrier_ddl(
+                table_name,
+                f"audit_{table_name}_no_{operation.lower()}",
+                operation)
+            sqlalchemy_event.listen(
+                table, "after_create", ddl.execute_if(dialect="sqlite"))
+    # Lawful-erasure pseudonymisation is the single permitted identity update:
+    # only presentation columns may change. Every ownership/link column and
+    # every delete remains rejected by the database itself.
+    sqlalchemy_event.listen(
+        AuditActorIdentity.__table__, "after_create",
+        _sqlite_barrier_ddl(
+            "audit_actor_identities", "audit_actor_identities_no_delete",
+            "DELETE").execute_if(dialect="sqlite"))
+    sqlalchemy_event.listen(
+        AuditActorIdentity.__table__, "after_create",
+        _sqlite_barrier_ddl(
+            "audit_actor_identities", "audit_actor_identities_no_update",
+            "UPDATE",
+            "OLD.id IS NOT NEW.id OR "
+            "OLD.audit_event_id IS NOT NEW.audit_event_id OR "
+            "OLD.user_id IS NOT NEW.user_id").execute_if(dialect="sqlite"))
+
+
+def _install_postgres_audit_barriers() -> None:
+    function = DDL("""
+CREATE OR REPLACE FUNCTION audit_reject_mutation() RETURNS trigger AS $$
+BEGIN
+    RAISE EXCEPTION 'audit records are immutable';
+END;
+$$ LANGUAGE plpgsql
+""").execute_if(dialect="postgresql")
+    identity_function = DDL("""
+CREATE OR REPLACE FUNCTION audit_reject_identity_mutation() RETURNS trigger AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'audit records are immutable';
+    END IF;
+    IF OLD.id IS DISTINCT FROM NEW.id
+       OR OLD.audit_event_id IS DISTINCT FROM NEW.audit_event_id
+       OR OLD.user_id IS DISTINCT FROM NEW.user_id THEN
+        RAISE EXCEPTION 'audit records are immutable';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql
+""").execute_if(dialect="postgresql")
+    immutable = (
+        (AuditEvent.__table__, "audit_events"),
+        (AuditEventValue.__table__, "audit_event_values"),
+        (AuditSeal.__table__, "audit_seals"),
+        (AuditIntegrityRun.__table__, "audit_integrity_runs"),
+    )
+    for table, table_name in immutable:
+        sqlalchemy_event.listen(table, "after_create", function)
+        sqlalchemy_event.listen(
+            table, "after_create",
+            DDL(f"CREATE TRIGGER audit_{table_name}_barrier BEFORE UPDATE OR DELETE "
+                f"ON {table_name} FOR EACH ROW EXECUTE FUNCTION "
+                "audit_reject_mutation()").execute_if(dialect="postgresql"))
+    sqlalchemy_event.listen(
+        AuditActorIdentity.__table__, "after_create", identity_function)
+    sqlalchemy_event.listen(
+        AuditActorIdentity.__table__, "after_create",
+        DDL("CREATE TRIGGER audit_actor_identities_barrier BEFORE UPDATE OR DELETE "
+            "ON audit_actor_identities FOR EACH ROW EXECUTE FUNCTION "
+            "audit_reject_identity_mutation()").execute_if(dialect="postgresql"))
+
+
+_install_sqlite_audit_barriers()
+_install_postgres_audit_barriers()
 
 
 def publish_audit_output(row: AuditEvent) -> None:

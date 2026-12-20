@@ -1331,6 +1331,56 @@ Audit rows made through legacy automation API or ingestion tokens retain
 the token id and, where the token has a user owner, the owning individual's
 stable actor id in addition to the token label.
 
+**Tamper-evident audit integrity chain (2.9.0)** — migration writes a
+documented `audit.chain_started` record that seals the complete pre-chain
+legacy range with a SHA-256 content hash. Every subsequent audit record
+carries a SHA-256 hash over its canonical content plus the preceding record's
+hash; the hash uses stable identifiers and event content, not display names,
+so lawful-erasure pseudonymisation does not rewrite or invalidate history.
+The canonical format version is embedded in the starting record and must not
+be changed in-place.
+
+Seals are written daily and on demand from **Administration → Settings →
+Audit settings**. A seal records the last chained sequence number, chain-tip
+hash, UTC timestamp and covered record count. It is always persisted in the
+database. Administrators can additionally configure an absolute JSON-lines
+file path in the **External seal anchoring** card; each seal is appended with
+an fsync and mode-0600 permissions where the operating system supports them.
+Put that file on independent storage with object-lock, immutability or
+equivalent organisational control when wholesale-replacement detection is
+required. The product setting implements the separate-file anchor type; it
+does not itself claim an object-storage or external-log-receiver integration.
+Leaving the path empty is supported but explicitly shown as **external
+anchoring not configured** on the health page, because database-only evidence
+cannot detect wholesale replacement of the chain.
+
+The verification engine recomputes the chain and validates database and
+external seals daily, on demand, and automatically after restore and upgrade.
+On-demand verification is started in the background from Audit settings or
+the REST API, and scheduled/restore/upgrade verification is performed by the
+background worker rather than blocking interactive users. A completed report
+states either `verified` or the exact first failing sequence number and the
+failure nature (`changed content`, `missing record`, `broken link` or `seal
+mismatch`); failures also write a critical operational-log alarm condition.
+The audit event created for a seal or verification necessarily belongs to the
+next chain segment rather than the seal/verification being written.
+
+SQLite databases use triggers that reject update and delete operations on the
+audit evidence tables. PostgreSQL migrations install equivalent triggers and
+also issue the nominal `PUBLIC` revocation; deployments must still operate
+the application with least-privilege database roles that have no audit-table
+UPDATE/DELETE grants, because ownership and role layout are customer-specific
+and PostgreSQL owners/superusers cannot be made tamper-proof by application
+SQL alone. Lawful-erasure pseudonymisation is the only permitted identity
+update and is limited to the separate display-snapshot columns; audit events,
+linked oversize values, seals and verification reports are immutable.
+
+Audit CSV exports state the integrity status current at generation time. The
+completion audit event records the exported file's SHA-256 hash. Inline and
+background exports follow the same rule; the exported rows themselves remain
+a bounded snapshot and do not include the completion event written after the
+file is produced.
+
 ### Fixed audit-event catalogue
 
 The event code is stable integration and validation evidence; legacy event

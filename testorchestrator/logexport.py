@@ -28,6 +28,7 @@ Semantics (docs/external-logging.md, Admin manual §Logging):
 """
 
 import csv
+import hashlib
 import io
 import json
 import threading
@@ -136,7 +137,19 @@ def audit_query(filters: dict):
                       AuditEvent.id.desc())
 
 
-def _audit_row(r, tz=None, tz_name="UTC") -> list:
+def _audit_integrity_status_for_export() -> str:
+    try:
+        from .models import AuditIntegrityRun
+        row = (AuditIntegrityRun.query
+               .order_by(AuditIntegrityRun.finished_at.desc(),
+                         AuditIntegrityRun.id.desc())
+               .first())
+        return row.status if row is not None else "unverified"
+    except Exception:
+        return "unavailable"
+
+
+def _audit_row(r, tz=None, tz_name="UTC", integrity_status="unverified") -> list:
     from .logschema import redact_text
     from . import usertz as _utz
     legacy = bool(getattr(r, "is_legacy", False))
@@ -150,7 +163,8 @@ def _audit_row(r, tz=None, tz_name="UTC") -> list:
                "event_code": getattr(r, "event_code", ""),
                "object_type": getattr(r, "object_type", ""),
                "object_id": getattr(r, "object_id", ""),
-               "reason": getattr(r, "reason", "")}
+               "reason": getattr(r, "reason", ""),
+               "integrity_status": integrity_status}
     return [f"audit-{r.sequence_no}" if getattr(r, "sequence_no", None)
             else f"audit-legacy-{r.id}", _utc_iso(r.occurred_at),
             "audit", "info", "audit", r.event,
@@ -159,7 +173,7 @@ def _audit_row(r, tz=None, tz_name="UTC") -> list:
             getattr(r, "request_id", "") or "",
             getattr(r, "outcome", "") or "", detail,
             json.dumps({k: v for k, v in details.items() if v not in ("", None)},
-                       ensure_ascii=False) if r.detail else "",
+                       ensure_ascii=False),
             _utz.fmt_local(r.occurred_at, tz or _utz.UTC), tz_name]
 
 
@@ -184,7 +198,11 @@ def query_for(kind: str, filters: dict):
 
 
 def _row_fn(kind: str):
-    return _audit_row if kind == "audit" else _operational_row
+    if kind == "audit":
+        integrity_status = _audit_integrity_status_for_export()
+        return lambda r, tz=None, tz_name="UTC": _audit_row(
+            r, tz, tz_name, integrity_status)
+    return _operational_row
 
 
 # ----------------------------------------------------------------- CSV
@@ -262,15 +280,30 @@ def bounded_query(kind: str, filters: dict, max_id: int):
 
 
 def stream_csv(app, kind: str, filters: dict, cutoff, max_id: int,
-               tz_name: str = "UTC"):
+               tz_name: str = "UTC", username: str = ""):
     """Streaming generator that keeps an app context alive — Response
     consumes it after the view returns and the request context is gone.
-    Query + iteration both happen inside."""
+    Query + iteration both happen inside. Completed audit exports record the
+    exact streamed file hash in the audit trail."""
     def gen():
+        digest = hashlib.sha256()
+        completed = False
         with app.app_context():
-            yield from csv_lines(kind, bounded_query(kind, filters,
-                                                     max_id), cutoff,
-                                 tz_name=tz_name)
+            for chunk in csv_lines(kind, bounded_query(kind, filters,
+                                                       max_id), cutoff,
+                                   tz_name=tz_name):
+                digest.update(chunk.encode("utf-8"))
+                yield chunk
+            completed = True
+            if kind == "audit" and completed and username:
+                from .models import record_audit
+                record_audit(
+                    username, "logs.export.completed",
+                    "audit csv export completed: sha256 "
+                    f"{digest.hexdigest()}, integrity "
+                    f"{_audit_integrity_status_for_export()}",
+                    object_type="audit_export", object_id="inline",
+                    content_hash=digest.hexdigest())
     return gen()
 
 
@@ -462,14 +495,16 @@ def _job_query(job, filters, max_id):
 def _write_job_export(job, query, job_tz):
     tmp = _export_dir() / (job.file_name + PARTIAL_FILE_SUFFIX)
     written = 0
+    digest = hashlib.sha256()
     with open(tmp, "w", encoding="utf-8", newline="") as fh:
         for chunk in csv_lines(job.kind, query, job.cutoff_utc,
                                hard_limit=job.row_count, tz_name=job_tz):
             fh.write(chunk)
+            digest.update(chunk.encode("utf-8"))
             written += 1
     protect_file(tmp)
     tmp.rename(_export_dir() / job.file_name)
-    return written
+    return written, digest.hexdigest()
 
 
 def _run_job(app, job_id: str) -> None:
@@ -483,14 +518,17 @@ def _run_job(app, job_id: str) -> None:
                 db.session.commit()
                 filters, max_id, job_tz = _stored_job_filters(job)
                 q = _job_query(job, filters, max_id)
-                written = _write_job_export(job, q, job_tz)
+                written, file_hash = _write_job_export(job, q, job_tz)
                 job.status = "done"
                 job.row_count = written - 1  # minus header chunk
                 from .models import record_audit
                 record_audit(
                     job.created_by, "logs.export.done",
                     f"{job.kind} export {job.id[:8]}: "
-                    f"{job.row_count} rows")
+                    f"{job.row_count} rows, sha256 {file_hash}, "
+                    f"integrity {_audit_integrity_status_for_export()}",
+                    object_type="audit_export", object_id=job.id,
+                    content_hash=file_hash)
             except Exception as exc:
                 db.session.rollback()
                 job = db.session.get(LogExportJob, job_id)

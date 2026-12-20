@@ -128,6 +128,28 @@
   document. Legacy automation API and ingestion audit rows record the token
   id and, for user-owned tokens, the owning individual; the administrator
   manual documents the stable catalogue codes and fixed reason baseline.
+- **Tamper-evident audit integrity chain.** Every new audit record is
+  hash-chained with SHA-256 over its canonical content plus the previous
+  record's hash, starting from a documented chain-start record that seals
+  the complete pre-upgrade legacy range with its own content hash. Seals
+  capturing the last chained sequence, hash, timestamp and record count are
+  written daily and on demand into the database and, when an administrator
+  configures one, an external file anchor; the health page honestly reports
+  when external anchoring is not configured. Database triggers reject any
+  update or deletion of audit rows on both SQLite and PostgreSQL. A
+  verification engine recomputes the chain and checks seals on a daily
+  schedule, on demand, and automatically after every restore or upgrade —
+  always in the background without blocking the interface — and reports
+  either a verified chain or the exact first failing sequence with the
+  failure nature, raising a critical operational-log alarm on failure.
+  Restores continue the chain with a restore event followed by automatic
+  verification, the audit clock never moves backwards (anomalies are
+  recorded as audit events), and every audit export records its own file
+  hash plus the current integrity status in the trail. Administrators can
+  configure anchoring, trigger seals and verifications, and inspect chain
+  health from Audit settings and the health page; identical integrity
+  status, seal and verification endpoints with the same permissions are
+  exposed through the REST API and OpenAPI document.
 - **Version-scoped keyword data hardening.** Obsolete case-level keyword
   assignments left by pre-versioned data or external seed scripts are copied
   onto each case's current version during upgrade, after which their invisible

@@ -105,7 +105,8 @@ EXCLUDED = [
      "live process state — meaningless on another host"),
     ("api_tokens/submit_tokens",
      "bearer credentials are revoked on restore, never resurrected"),
-    ("audit_events", "audit history is never rewritten by a restore"),
+    ("audit_events/audit_seals/audit_integrity_runs",
+     "audit history and integrity evidence are never rewritten by a restore"),
     ("TLS certificate files, exports, logs, session data, locks",
      "host-specific or temporary — regenerated on the new host"),
 ]
@@ -620,6 +621,11 @@ def apply_restore(app, payload: dict, mode: str,
 
     # secret.key last — only after the DB commit succeeded.
     _write_restored_secret_key(app, payload)
+    try:
+        from .audit_integrity import mark_restore_for_integrity_verification
+        mark_restore_for_integrity_verification()
+    except Exception:
+        db.session.rollback()
     _exit_maintenance(app)
     return report
 

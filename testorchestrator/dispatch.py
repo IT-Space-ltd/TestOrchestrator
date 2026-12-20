@@ -5843,6 +5843,13 @@ def worker_once() -> int:
         # derived-data refresh must never starve execution dispatch;
         # the watermark only advances on success, so a failed batch is
         # retried next tick rather than silently skipped
+    try:
+        from .audit_integrity import process_due_audit_integrity
+        process_due_audit_integrity()
+    except Exception:
+        db.session.rollback()
+        # Audit-chain maintenance is durable and retried on the next tick;
+        # it must never starve execution dispatch.
     return n
 
 

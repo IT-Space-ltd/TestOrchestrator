@@ -29,7 +29,8 @@ from ..audit_foundation import (AuditReasonRequired, AuditWriteError,
 from .. import audit_catalogue as audit_events
 from ..extensions import db
 from ..logs import redact
-from ..models import AuditEvent, AuditReasonPolicy, User, record_audit
+from ..models import (AuditEvent, AuditIntegrityRun, AuditReasonPolicy,
+                      AuditSeal, User, record_audit)
 from ..modules import effective_tm_access
 from ..settings import get as get_setting
 from .api_models import TMAPIToken, TOKEN_PREFIX
@@ -148,6 +149,11 @@ ERROR_RESPONSE_REF = "#/components/responses/Error"
 PLAN_READ_ONLY_MESSAGE = "completed and archived plans are read-only"
 JSON_MEDIA_TYPE = "application/json"
 EXECUTION_SCHEMA_REF = "#/components/schemas/Execution"
+AUDIT_REASON_POLICIES_PATH = "/audit/reason-policies"
+AUDIT_EVENT_SCHEMA_REF = "#/components/schemas/AuditEvent"
+AUDIT_SEAL_SCHEMA_REF = "#/components/schemas/AuditSeal"
+AUDIT_INTEGRITY_RUN_SCHEMA_REF = "#/components/schemas/AuditIntegrityRun"
+AUDIT_INTEGRITY_STATUS_SCHEMA_REF = "#/components/schemas/AuditIntegrityStatus"
 TEMPLATES_PATH = "/templates"
 SCRIPT_LINKS_OPENAPI_PATH = "/cases/{case_id}/versions/{version_number}/script-links"
 ADMIN_PERMISSION_REQUIRED_MESSAGE = "administrator permission required"
@@ -782,6 +788,8 @@ def _audit_event_json(row, detail=False):
         "content_reference": row.content_reference,
         "content_hash": row.content_hash,
         "legacy_pre_chain": bool(row.is_legacy),
+        "previous_hash": row.previous_hash,
+        "record_hash": row.record_hash,
         "detail": row.detail_full or row.detail,
     }
     if detail:
@@ -888,7 +896,7 @@ def api_audit_catalogue():
     return jsonify(items=rows, total=len(rows))
 
 
-@tm_api_bp.get("/audit/reason-policies")
+@tm_api_bp.get(AUDIT_REASON_POLICIES_PATH)
 @tm_api_required
 def api_audit_reason_policies():
     _require_audit_admin()
@@ -900,7 +908,7 @@ def api_audit_reason_policies():
         administrator_added=[row.event_code for row in rows])
 
 
-@tm_api_bp.post("/audit/reason-policies")
+@tm_api_bp.post(AUDIT_REASON_POLICIES_PATH)
 @tm_api_required
 def api_audit_reason_policy_save():
     """Administrator-extension reason policy with one atomic audit row."""
@@ -940,6 +948,122 @@ def api_audit_reason_policy_save():
         reason=reason, changes=change, enforce_reason=True)
     db.session.commit()
     return api_audit_reason_policies()
+
+
+@tm_api_bp.get("/audit/integrity")
+@tm_api_required
+def api_audit_integrity_status():
+    """Audit-chain integrity, latest seal and anchoring status."""
+    _require_audit_admin()
+    from ..audit_integrity import integrity_status
+    _audit_read("integrity-status")
+    return jsonify(integrity_status())
+
+
+@tm_api_bp.get("/audit/integrity/seals")
+@tm_api_required
+def api_audit_integrity_seals():
+    """List immutable audit-chain seals in reverse creation order."""
+    _require_audit_admin()
+    from ..audit_integrity import seal_json
+    query = AuditSeal.query.order_by(AuditSeal.id.desc())
+    response = paginated(query, seal_json)
+    _audit_read("integrity-seals")
+    return response
+
+
+@tm_api_bp.post("/audit/integrity/seals")
+@tm_api_required
+def api_audit_integrity_seal_create():
+    """Write an on-demand audit-chain seal and external anchor."""
+    _require_audit_admin()
+    from ..audit_integrity import create_audit_seal, seal_json
+    try:
+        row = create_audit_seal(
+            seal_type="on_demand", actor_user=current_api_user(),
+            actor_key=current_api_user().username, commit=True)
+    except Exception as exc:
+        db.session.rollback()
+        raise APIError(500, "seal_failed",
+                       f"audit seal could not be written: {exc}") from exc
+    return jsonify(seal_json(row)), 201
+
+
+@tm_api_bp.get("/audit/integrity/verifications")
+@tm_api_required
+def api_audit_integrity_verifications():
+    """List completed audit-chain verification reports."""
+    _require_audit_admin()
+    from ..audit_integrity import verification_json
+    query = AuditIntegrityRun.query.order_by(
+        AuditIntegrityRun.finished_at.desc(), AuditIntegrityRun.id.desc())
+    response = paginated(query, verification_json)
+    _audit_read("integrity-verifications")
+    return response
+
+
+@tm_api_bp.post("/audit/integrity/verifications")
+@tm_api_required
+def api_audit_integrity_verify_start():
+    """Start a non-blocking on-demand audit-chain verification."""
+    _require_audit_admin()
+    from ..audit_integrity import start_integrity_verification
+    run_id, started = start_integrity_verification(
+        current_app._get_current_object(), trigger_source="manual",
+        actor_user_id=current_api_user().id,
+        actor_key=current_api_user().username)
+    return jsonify({"id": run_id, "status": "running",
+                    "started": bool(started)}), 202
+
+
+@tm_api_bp.get("/audit/integrity/verifications/<run_id>")
+@tm_api_required
+def api_audit_integrity_verification_get(run_id):
+    """Read one running or completed audit-chain verification report."""
+    _require_audit_admin()
+    from ..audit_integrity import running_verification, verification_json
+    row = db.session.get(AuditIntegrityRun, run_id)
+    if row is not None:
+        _audit_read(f"integrity-verification:{run_id}")
+        return jsonify(verification_json(row))
+    state = running_verification(run_id)
+    if state is not None:
+        return jsonify({"id": run_id, **state})
+    raise APIError(404, "not_found", "audit integrity verification not found")
+
+
+@tm_api_bp.post("/audit/integrity/config")
+@tm_api_required
+def api_audit_integrity_config_save():
+    """Configure the separate file path used for external seal anchoring."""
+    _require_audit_admin()
+    from pathlib import Path
+    from .. import settings as settings_mod
+    from ..audit_foundation import require_valid_reason
+    data = json_body()
+    path = str(data.get("external_file_path") or "").strip()
+    if path and not Path(path).is_absolute():
+        raise APIError(400, "validation",
+                       "external_file_path must be empty or an absolute file path")
+    try:
+        reason = require_valid_reason(
+            audit_events.AUDIT_EVENT_SETTINGS_STORAGE_CHANGED,
+            data.get("reason"))
+    except AuditReasonRequired as exc:
+        raise APIError(400, "validation", str(exc)) from exc
+    old = str(settings_mod.get("audit_seal_external_path", "") or "")
+    settings_mod.set("audit_seal_external_path", path)
+    write_audit_record(
+        current_api_user().username, "settings.storage",
+        "audit external seal anchoring configured",
+        actor_user=current_api_user(),
+        event_code=audit_events.AUDIT_EVENT_SETTINGS_STORAGE_CHANGED,
+        object_type="audit_configuration", object_id="external-seal-anchor",
+        reason=reason, enforce_reason=True,
+        changes={"external_file_path": {"old": old, "new": path}})
+    db.session.commit()
+    from ..audit_integrity import integrity_status
+    return jsonify(integrity_status())
 
 
 @tm_api_bp.post("/users/<int:user_id>/pseudonymise")
@@ -5449,6 +5573,8 @@ def openapi_document():
                         "content_reference": {"type": "string"},
                         "content_hash": {"type": "string"},
                         "legacy_pre_chain": {"type": "boolean"},
+                        "previous_hash": {"type": "string"},
+                        "record_hash": {"type": "string"},
                         "detail": {"type": "string"},
                         "changes": {"type": "array", "items": {"type": "object"}},
                     },
@@ -5463,6 +5589,58 @@ def openapi_document():
                         "base_mandatory": {"type": "boolean"},
                         "custom_mandatory": {"type": "boolean"},
                         "effective_mandatory": {"type": "boolean"},
+                    },
+                },
+                "AuditSeal": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "integer"},
+                        "seal_type": {"type": "string", "enum": ["daily", "on_demand", "migration"]},
+                        "last_sequence": {"type": "integer"},
+                        "last_hash": {"type": "string"},
+                        "record_count": {"type": "integer"},
+                        "sealed_at": {"type": "string", "format": "date-time"},
+                        "external_status": {"type": "string", "enum": ["written", "not_configured", "failed"]},
+                        "external_reference": {"type": "string"},
+                        "external_error": {"type": "string"},
+                        "seal_hash": {"type": "string"},
+                        "created_by_user_id": {"type": "integer", "nullable": True},
+                        "created_by_key": {"type": "string"},
+                    },
+                },
+                "AuditIntegrityRun": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"},
+                        "trigger_source": {"type": "string", "enum": ["manual", "scheduled", "restore", "upgrade"]},
+                        "started_at": {"type": "string", "format": "date-time"},
+                        "finished_at": {"type": "string", "format": "date-time"},
+                        "status": {"type": "string", "enum": ["verified", "failed", "error", "running"]},
+                        "first_failing_sequence": {"type": "integer", "nullable": True},
+                        "failure_nature": {"type": "string"},
+                        "failure_message": {"type": "string"},
+                        "checked_count": {"type": "integer"},
+                        "last_sequence": {"type": "integer", "nullable": True},
+                        "last_hash": {"type": "string"},
+                        "seal_count": {"type": "integer"},
+                        "external_status": {"type": "string"},
+                    },
+                },
+                "AuditIntegrityStatus": {
+                    "type": "object",
+                    "properties": {
+                        "chain_started": {"type": "boolean"},
+                        "latest_verification": {"$ref": AUDIT_INTEGRITY_RUN_SCHEMA_REF},
+                        "latest_seal": {"$ref": AUDIT_SEAL_SCHEMA_REF},
+                        "external_anchoring": {"type": "object"},
+                    },
+                },
+                "AuditIntegrityConfig": {
+                    "type": "object",
+                    "required": ["reason"],
+                    "properties": {
+                        "external_file_path": {"type": "string"},
+                        "reason": {"type": "string", "minLength": 10, "maxLength": 500},
                     },
                 },
                 "CaseRelationInput": {
@@ -5637,6 +5815,8 @@ def _openapi_write_schemas():
             {"$ref": "#/components/schemas/ExecutionIntake"},
         ("POST", "/cases/{case_id}/relations"):
             {"$ref": "#/components/schemas/CaseRelationInput"},
+        ("POST", "/audit/integrity/config"):
+            {"$ref": "#/components/schemas/AuditIntegrityConfig"},
         ("POST", "/plans/{plan_id}/adopt-versions"): {
             "type": "object", "properties": {
                 "dry_run": {"type": "boolean", "default": True},
@@ -5781,7 +5961,7 @@ def _openapi_write_schemas():
                 "mapping_json": {"type": "object"},
                 "description": {"type": "string"},
             }},
-        ("POST", "/audit/reason-policies"): {
+        ("POST", AUDIT_REASON_POLICIES_PATH): {
             "type": "object", "required": ["action", "event_code", "reason"],
             "properties": {
                 "action": {"type": "string", "enum": ["add", "remove"]},
@@ -5895,68 +6075,158 @@ def _apply_execution_openapi_success_schemas(operation, method, path):
         operation["responses"]["200"] = _execution_page_response()
 
 
-def _audit_events_openapi_page_schema(audit_ref):
+def _audit_schema_ref(schema):
+    return {"$ref": schema}
+
+
+def _audit_openapi_response(description, schema):
     return {
-        "description": "Paginated audit events in reverse sequence order",
-        "content": {JSON_MEDIA_TYPE: {"schema": {
-            "type": "object",
-            "properties": {
-                "items": {"type": "array", "items": audit_ref},
-                "pagination": {"type": "object"},
-            }}}},
+        "description": description,
+        "content": {JSON_MEDIA_TYPE: {"schema": schema}},
     }
+
+
+def _audit_openapi_page_response(description, item_ref):
+    return _audit_openapi_response(description, {
+        "type": "object",
+        "properties": {
+            "items": {"type": "array", "items": item_ref},
+            "pagination": {"type": "object"},
+        }})
+
+
+def _audit_events_openapi_page_schema(audit_ref):
+    return _audit_openapi_page_response(
+        "Paginated audit events in reverse sequence order", audit_ref)
+
+
+def _audit_events_openapi_response():
+    return _audit_events_openapi_page_schema(
+        _audit_schema_ref(AUDIT_EVENT_SCHEMA_REF))
+
+
+def _audit_event_detail_openapi_response():
+    return _audit_openapi_response(
+        "Audit event detail with expanded old/new values",
+        _audit_schema_ref(AUDIT_EVENT_SCHEMA_REF))
 
 
 def _audit_catalogue_openapi_schema():
-    return {
-        "description": "Fixed audit-event catalogue",
-        "content": {JSON_MEDIA_TYPE: {"schema": {
-            "type": "object",
-            "properties": {
-                "items": {"type": "array", "items": {
-                    "$ref": "#/components/schemas/AuditCatalogueEntry"}},
-                "total": {"type": "integer"},
-            }}}},
-    }
+    return _audit_openapi_response("Fixed audit-event catalogue", {
+        "type": "object",
+        "properties": {
+            "items": {"type": "array", "items": {
+                "$ref": "#/components/schemas/AuditCatalogueEntry"}},
+            "total": {"type": "integer"},
+        }})
 
 
 def _audit_reason_policies_openapi_schema():
-    return {
-        "description": "Fixed and administrator-added mandatory-reason policies",
-        "content": {JSON_MEDIA_TYPE: {"schema": {
+    return _audit_openapi_response(
+        "Fixed and administrator-added mandatory-reason policies", {
             "type": "object",
             "properties": {
                 "mandatory_baseline": {"type": "array", "items": {"type": "string"}},
                 "administrator_added": {"type": "array", "items": {"type": "string"}},
-            }}}},
+            }})
+
+
+def _audit_integrity_status_openapi_response():
+    return _audit_openapi_response(
+        "Audit-chain integrity status",
+        _audit_schema_ref(AUDIT_INTEGRITY_STATUS_SCHEMA_REF))
+
+
+def _audit_seals_page_openapi_response():
+    return _audit_openapi_page_response(
+        "Paginated immutable audit seals",
+        _audit_schema_ref(AUDIT_SEAL_SCHEMA_REF))
+
+
+def _audit_seal_created_openapi_response():
+    return _audit_openapi_response(
+        "On-demand audit seal written",
+        _audit_schema_ref(AUDIT_SEAL_SCHEMA_REF))
+
+
+def _audit_verifications_page_openapi_response():
+    return _audit_openapi_page_response(
+        "Paginated completed audit verification reports",
+        _audit_schema_ref(AUDIT_INTEGRITY_RUN_SCHEMA_REF))
+
+
+def _audit_verification_started_openapi_response():
+    return _audit_openapi_response(
+        "Background audit verification started or already running", {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "status": {"type": "string", "enum": ["running"]},
+                "started": {"type": "boolean"},
+            }})
+
+
+def _audit_verification_detail_openapi_response():
+    return _audit_openapi_response(
+        "Running or completed audit verification report",
+        _audit_schema_ref(AUDIT_INTEGRITY_RUN_SCHEMA_REF))
+
+
+def _audit_integrity_config_openapi_response():
+    return _audit_openapi_response(
+        "Audit external anchoring configuration saved",
+        _audit_schema_ref(AUDIT_INTEGRITY_STATUS_SCHEMA_REF))
+
+
+def _audit_pseudonymise_openapi_response():
+    return _audit_openapi_response(
+        "Audit identity snapshots pseudonymised and user deactivated", {
+            "type": "object",
+            "properties": {
+                "user_id": {"type": "integer"},
+                "pseudonymised": {"type": "boolean"},
+                "deactivated": {"type": "boolean"},
+                "identity_snapshots_updated": {"type": "integer"},
+            }})
+
+
+def _audit_openapi_response_builders():
+    return {
+        ("GET", "/audit/events"):
+            ("200", _audit_events_openapi_response),
+        ("GET", "/audit/events/{event_id}"):
+            ("200", _audit_event_detail_openapi_response),
+        ("GET", "/audit/catalogue"):
+            ("200", _audit_catalogue_openapi_schema),
+        ("GET", AUDIT_REASON_POLICIES_PATH):
+            ("200", _audit_reason_policies_openapi_schema),
+        ("POST", AUDIT_REASON_POLICIES_PATH):
+            ("200", _audit_reason_policies_openapi_schema),
+        ("GET", "/audit/integrity"):
+            ("200", _audit_integrity_status_openapi_response),
+        ("GET", "/audit/integrity/seals"):
+            ("200", _audit_seals_page_openapi_response),
+        ("POST", "/audit/integrity/seals"):
+            ("201", _audit_seal_created_openapi_response),
+        ("GET", "/audit/integrity/verifications"):
+            ("200", _audit_verifications_page_openapi_response),
+        ("POST", "/audit/integrity/verifications"):
+            ("202", _audit_verification_started_openapi_response),
+        ("GET", "/audit/integrity/verifications/{run_id}"):
+            ("200", _audit_verification_detail_openapi_response),
+        ("POST", "/audit/integrity/config"):
+            ("200", _audit_integrity_config_openapi_response),
+        ("POST", "/users/{user_id}/pseudonymise"):
+            ("200", _audit_pseudonymise_openapi_response),
     }
 
 
 def _apply_audit_openapi_success_schemas(operation, method, path):
-    audit_ref = {"$ref": "#/components/schemas/AuditEvent"}
-    if method == "GET" and path == "/audit/events":
-        operation["responses"]["200"] = _audit_events_openapi_page_schema(audit_ref)
-    if method == "GET" and path == "/audit/events/{event_id}":
-        operation["responses"]["200"] = {
-            "description": "Audit event detail with expanded old/new values",
-            "content": {JSON_MEDIA_TYPE: {"schema": audit_ref}},
-        }
-    if method == "GET" and path == "/audit/catalogue":
-        operation["responses"]["200"] = _audit_catalogue_openapi_schema()
-    if method in ("GET", "POST") and path == "/audit/reason-policies":
-        operation["responses"]["200"] = _audit_reason_policies_openapi_schema()
-    if method == "POST" and path == "/users/{user_id}/pseudonymise":
-        operation["responses"]["200"] = {
-            "description": "Audit identity snapshots pseudonymised and user deactivated",
-            "content": {JSON_MEDIA_TYPE: {"schema": {
-                "type": "object",
-                "properties": {
-                    "user_id": {"type": "integer"},
-                    "pseudonymised": {"type": "boolean"},
-                    "deactivated": {"type": "boolean"},
-                    "identity_snapshots_updated": {"type": "integer"},
-                }}}},
-        }
+    selected = _audit_openapi_response_builders().get((method, path))
+    if selected is None:
+        return
+    status, build_response = selected
+    operation["responses"][status] = build_response()
 
 
 def _apply_openapi_success_schemas(operation, method, path):

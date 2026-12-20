@@ -10,6 +10,78 @@
 {% endwith %}
 
 <section class="card">
+  <h2>Integrity chain and sealing</h2>
+  {% if integrity %}
+  <table class="audit-table">
+    <tbody>
+      <tr><th scope="row">Chain</th><td>{% if integrity.chain_started %}<span class="badge ok">started</span>{% else %}<span class="badge danger">starting record missing</span>{% endif %}</td></tr>
+      <tr><th scope="row">Latest verification</th><td>
+        {% if integrity.latest_verification %}
+          <span class="badge {{ 'ok' if integrity.latest_verification.status == 'verified' else 'danger' }}">{{ integrity.latest_verification.status }}</span>
+          {{ integrity.latest_verification.finished_at|localtime }}
+          · {{ integrity.latest_verification.checked_count }} record(s)
+          {% if integrity.latest_verification.status != 'verified' %}
+            <br><small class="error">first failing sequence {{ integrity.latest_verification.first_failing_sequence }}:
+            {{ integrity.latest_verification.failure_nature }} — {{ integrity.latest_verification.failure_message }}</small>
+          {% endif %}
+        {% else %}<span class="muted">no verification has completed yet</span>{% endif %}
+      </td></tr>
+      <tr><th scope="row">Latest seal</th><td>
+        {% if integrity.latest_seal %}
+          sequence <code>{{ integrity.latest_seal.last_sequence }}</code> ·
+          {{ integrity.latest_seal.record_count }} record(s) ·
+          hash <code>{{ integrity.latest_seal.last_hash[:16] }}…</code><br>
+          <small class="muted">{{ integrity.latest_seal.seal_type }} · {{ integrity.latest_seal.sealed_at|localtime }}</small>
+        {% else %}<span class="muted">no seal written yet</span>{% endif %}
+      </td></tr>
+      <tr><th scope="row">External anchoring</th><td>
+        {% if not integrity.external_anchoring.configured %}
+          <span class="badge warn">external anchoring not configured</span>
+        {% elif integrity.external_anchoring.status == 'failed' %}
+          <span class="badge danger">external anchoring failed</span>
+        {% else %}
+          <span class="badge ok">configured</span>
+        {% endif %}
+        <br><small class="muted">{{ integrity.external_anchoring.message }}</small>
+      </td></tr>
+    </tbody>
+  </table>
+  {% else %}
+  <p class="error">Audit integrity tables are unavailable. Run database migrations before using this page.</p>
+  {% endif %}
+  <div class="form-actions">
+    <form method="post" action="{{ url_for('system.audit_integrity_seal_now') }}" class="inline-form">
+      {{ form.csrf_token }}
+      <button type="submit" class="button secondary">Write seal now</button>
+    </form>
+    <form method="post" action="{{ url_for('system.audit_integrity_verify_now') }}" class="inline-form">
+      {{ form.csrf_token }}
+      <button type="submit" class="button">Verify integrity now</button>
+    </form>
+  </div>
+</section>
+
+<section class="card">
+  <h2>External seal anchoring</h2>
+  <p class="muted">Seals are always written to the database. Configure an
+    absolute append-only file path on separate storage to allow detection of a
+    wholesale replacement of the chain. Without a destination the health page
+    honestly reports <strong>external anchoring not configured</strong>; object-locked
+    storage is integration-dependent and is not implied by this setting.</p>
+  <form method="post" action="{{ url_for('system.audit_integrity_config_save') }}" class="add-form">
+    {{ form.csrf_token }}
+    <div class="field"><label for="external_file_path">External seal file path</label>
+      <input type="text" id="external_file_path" name="external_file_path"
+             value="{{ seal_external_path }}" maxlength="500"
+             placeholder="/secure/audit-seals/seals.jsonl">
+      <p class="muted">Leave empty to disable external anchoring. The file is appended as JSON lines with mode 0600 where supported.</p></div>
+    <div class="field"><label for="integrity-reason">Configuration-change reason</label>
+      <input type="text" id="integrity-reason" name="reason" required minlength="10" maxlength="500"></div>
+    <button type="submit" class="button">Save anchoring</button>
+  </form>
+</section>
+
+<section class="card">
   <h2>Mandatory audit reasons</h2>
   <p class="muted">Actions in the fixed baseline always require a free-text
     reason of at least 10 characters. Administrators may extend the list;

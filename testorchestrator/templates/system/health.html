@@ -52,6 +52,44 @@
     </tbody>
   </table>
 </section>
+<section class="card" aria-label="Audit integrity health">
+  <h2>Audit integrity</h2>
+  {% if audit_integrity_error %}
+  <p class="error">Audit integrity status unavailable: {{ audit_integrity_error }}</p>
+  {% elif audit_integrity %}
+  <table class="audit-table health-table">
+    <tbody>
+      <tr><th scope="row">Chain verification</th><td>
+        {% if audit_integrity.latest_verification %}
+          <span class="badge {{ 'ok' if audit_integrity.latest_verification.status == 'verified' else 'danger' }}">{{ audit_integrity.latest_verification.status }}</span>
+          {{ audit_integrity.latest_verification.finished_at|localtime }}
+          · {{ audit_integrity.latest_verification.checked_count }} record(s)
+          {% if audit_integrity.latest_verification.status != 'verified' %}
+          <br><small class="error">first failing sequence {{ audit_integrity.latest_verification.first_failing_sequence }}:
+            {{ audit_integrity.latest_verification.failure_nature }} — {{ audit_integrity.latest_verification.failure_message }}</small>
+          {% endif %}
+        {% else %}<span class="badge warn">no verification completed yet</span>{% endif %}
+      </td></tr>
+      <tr><th scope="row">External anchoring</th><td>
+        {% if not audit_integrity.external_anchoring.configured %}
+          <span class="badge warn">external anchoring not configured</span>
+        {% elif audit_integrity.external_anchoring.status == 'failed' %}
+          <span class="badge danger">external anchoring failed</span>
+        {% else %}<span class="badge ok">configured</span>{% endif %}
+        <br><small class="muted">{{ audit_integrity.external_anchoring.message }}</small>
+      </td></tr>
+      <tr><th scope="row">Latest seal</th><td>
+        {% if audit_integrity.latest_seal %}
+          sequence <code>{{ audit_integrity.latest_seal.last_sequence }}</code>,
+          {{ audit_integrity.latest_seal.record_count }} record(s),
+          {{ audit_integrity.latest_seal.sealed_at|localtime }}
+        {% else %}<span class="muted">no seal written yet</span>{% endif %}
+      </td></tr>
+    </tbody>
+  </table>
+  <p class="muted"><a href="{{ url_for('system.audit_settings') }}">Audit settings</a></p>
+  {% endif %}
+</section>
 {% if module_states.tm %}
 <section class="card" aria-label="Arktos Drumlin storage health">
   <h2>Arktos Drumlin storage</h2>

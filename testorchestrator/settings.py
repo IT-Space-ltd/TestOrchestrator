@@ -105,6 +105,15 @@ DEFAULTS = {
     "logs_json_max_bytes": 10485760,
     "logs_json_max_files": 5,
     "logs_stdout_enabled": False,
+    # Audit-chain integrity (Delta-3): administrator-configured separate
+    # append-only file destination for seal anchoring. Empty means honestly
+    # unconfigured; object-lock storage is integration-dependent and not
+    # implied. The remaining keys are scheduler bookkeeping, not user tuning.
+    "audit_seal_external_path": "",
+    "audit_last_daily_seal_date": "",
+    "audit_last_scheduled_verification_date": "",
+    "audit_integrity_schema_version": "",
+    "audit_verify_after_restore_pending": False,
     "git_export_repo": "",
     "git_export_credential_ref": "",
     "git_export_ref": "main",

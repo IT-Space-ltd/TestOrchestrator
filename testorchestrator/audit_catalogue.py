@@ -100,6 +100,8 @@ AUDIT_EVENT_CATALOGUE: dict[str, str] = {
     "audit.configuration_changed": "audit configuration changed",
     "audit.integrity_verified": "audit integrity verification performed",
     "audit.sealed": "audit seal written",
+    "audit.chain_started": "audit integrity chain starting record",
+    "audit.clock_anomaly": "server clock moved backwards or audit time was clamped",
     "audit.reviewed": "audit review performed",
     "audit.exported": "audit trail exported",
     "audit.alarm_acknowledged": "audit or log alarm acknowledged",

@@ -455,9 +455,9 @@ def audit_export():
     fname = logexport.export_filename("audit", "inline", cutoff)
     app = current_app._get_current_object()
     from .. import usertz as _utz
-    return Response(logexport.stream_csv(app, "audit", filters, cutoff,
-                                         max_id,
-                                         tz_name=_utz.request_tz_name()),
+    return Response(logexport.stream_csv(
+        app, "audit", filters, cutoff, max_id,
+        tz_name=_utz.request_tz_name(), username=current_user.username),
                     mimetype="text/csv; charset=utf-8",
                     headers={"Content-Disposition":
                              f"attachment; filename={fname}"})

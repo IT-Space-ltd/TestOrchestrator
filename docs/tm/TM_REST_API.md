@@ -89,11 +89,31 @@ reverse sequence order and supports text search `q` plus equality filters for
 Responses expose the gap-free `sequence_no` when present, stable actor id and
 snapshot display identity, canonical `event_code`, object/project correlation,
 outcome/source, request/session/token identifiers, mandatory reason,
-content reference/hash, untruncated detail and the `legacy_pre_chain` marker.
-`GET /audit/events/{event_id}` returns one event with expanded old/new change
+content reference/hash, untruncated detail, hash-chain `previous_hash` and
+`record_hash`, and the `legacy_pre_chain` marker. `GET
+/audit/events/{event_id}` returns one event with expanded old/new change
 values. Legacy rows remain unchanged and are explicitly marked
 `legacy_pre_chain:true`. Reading the audit trail through these endpoints is
 itself audited; audit rows are read-only through every interface.
+
+`GET /audit/integrity` returns chain-start state, the latest completed
+verification report, latest seal and external-anchoring status. `GET
+/audit/integrity/seals` paginates immutable seal records; `POST
+/audit/integrity/seals` writes one on-demand database seal and appends the
+same canonical seal to the configured external JSON-lines file anchor. `GET
+/audit/integrity/verifications` paginates completed verification reports.
+`POST /audit/integrity/verifications` starts a non-blocking background
+verification and returns `202` with its id (`started:false` means an already
+running verification id was returned); `GET
+/audit/integrity/verifications/{run_id}` returns either the running in-process
+state or the immutable completed report. Verification reports state
+`verified` or the exact first failing sequence number and failure nature.
+`POST /audit/integrity/config` accepts `{"external_file_path":"...",
+"reason":"..."}`; the path must be empty or absolute, the reason is at least
+10 characters, and the audited configuration change is atomic. The supported
+product-managed external destination is the separate append-only file path;
+object-locking or independent retention of that file is a deployment control,
+and no object-storage or external-log-receiver integration is implied.
 
 `GET /audit/catalogue` returns the fixed documented event catalogue. `GET
 /audit/reason-policies` returns the non-removable mandatory-reason baseline
