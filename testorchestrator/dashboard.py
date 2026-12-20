@@ -78,7 +78,7 @@ def _project_dashboard_row(project, executions, schedules, since, tz, usertz):
         "latest_finished_at":
             terminal[0].finished_at.isoformat() if terminal else None,
         "latest_finished_at_local":
-            usertz.fmt_local(terminal[0].finished_at, tz, seconds=False)
+            usertz.fmt_instant(terminal[0].finished_at, tz, seconds=False)
             if terminal else None,
         "latest_outcome": terminal[0].outcome.value if terminal else None,
         "active": len(active),
@@ -90,8 +90,8 @@ def _project_dashboard_row(project, executions, schedules, since, tz, usertz):
         "next_run_at": (next_schedule[0].next_run_at.isoformat()
                         if next_schedule else None),
         "next_run_at_local":
-            (usertz.fmt_local(next_schedule[0].next_run_at, tz,
-                              seconds=False) if next_schedule else None),
+            (usertz.fmt_instant(next_schedule[0].next_run_at, tz,
+                                seconds=False) if next_schedule else None),
     }
 
 
@@ -162,12 +162,12 @@ def _recent_execution_row(execution, tz, usertz):
         "outcome": execution.outcome.value,
         "created_at": execution.created_at.isoformat()
                       if execution.created_at else None,
-        "created_at_local": usertz.fmt_local(execution.created_at, tz,
-                                             seconds=False),
+        "created_at_local": usertz.fmt_instant(execution.created_at, tz,
+                                               seconds=False),
         "finished_at": execution.finished_at.isoformat()
                        if execution.finished_at else None,
-        "finished_at_local": usertz.fmt_local(execution.finished_at, tz,
-                                              seconds=False),
+        "finished_at_local": usertz.fmt_instant(execution.finished_at, tz,
+                                                seconds=False),
     }
 
 
@@ -195,7 +195,7 @@ def _dashboard_metrics(projects, active, terminal_period, runners,
         "next_schedule_at": (upcoming[0].next_run_at.isoformat()
                              if upcoming else None),
         "next_schedule_at_local":
-            (usertz.fmt_local(upcoming[0].next_run_at, tz)
+            (usertz.fmt_instant(upcoming[0].next_run_at, tz)
              if upcoming else None),
     }
 
@@ -240,7 +240,7 @@ def snapshot(user, period_days: int = DEFAULT_PERIOD_DAYS) -> dict:
         reverse=True)[:10]
     return {
         "generated_at": now.isoformat(),
-        "generated_at_local": usertz.fmt_local(now, tz),
+        "generated_at_local": usertz.fmt_instant(now, tz),
         "timezone": getattr(tz, "key", str(tz)),
         "period_days": period_days,
         "metrics": _dashboard_metrics(

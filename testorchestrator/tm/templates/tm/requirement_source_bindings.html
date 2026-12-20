@@ -14,7 +14,7 @@
   <section class="card">
     <h3>{{ binding.connection.name if binding.connection else 'Missing connection' }} <span class="badge{% if binding.active %} success{% endif %}">{{ 'active' if binding.active else 'inactive' }}</span></h3>
     <p><span class="mono">{{ binding.source_query }}</span><br>
-      <span class="muted">{% if binding.preview_required %}first preview confirmation required{% elif binding.unattended %}unattended runs allowed{% else %}each run requires confirmation{% endif %}{% if binding.schedule_interval_minutes %} · every {{ binding.schedule_interval_minutes }} minutes{% if binding.next_sync_at %} · next {{ binding.next_sync_at }}{% endif %}{% endif %}{% if binding.last_sync_at %} · last {{ binding.last_sync_at }}{% endif %}</span></p>
+      <span class="muted">{% if binding.preview_required %}first preview confirmation required{% elif binding.unattended %}unattended runs allowed{% else %}each run requires confirmation{% endif %}{% if binding.schedule_interval_minutes %} · every {{ binding.schedule_interval_minutes }} minutes{% if binding.next_sync_at %} · next {{ binding.next_sync_at|localtime_short }}{% endif %}{% endif %}{% if binding.last_sync_at %} · last {{ binding.last_sync_at|localtime_short }}{% endif %}</span></p>
     <form method="post" action="{{ url_for('tm.requirement_source_sync', project_id=project.id, binding_id=binding.id) }}" class="inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button type="submit" class="button primary sm"{% if not binding.active or project.is_readonly %} disabled{% endif %}>Synchronise now</button>
@@ -49,7 +49,7 @@
     <h4>Recent runs</h4>
     {% set runs = runs_by_binding.get(binding.id, []) %}
     {% if runs %}<table class="data-table"><thead><tr><th>When</th><th>Trigger</th><th>Status</th><th>Counts</th><th></th></tr></thead><tbody>
-      {% for run in runs %}<tr><td class="muted">{{ run.created_at }}</td><td>{{ run.trigger }}</td><td><span class="badge{% if run.status == 'completed' %} success{% elif run.status == 'failed' %} danger{% endif %}">{{ run.status }}</span></td><td class="muted">{% for key, value in run.counts().items() %}{{ key }} {{ value }}{% if not loop.last %} · {% endif %}{% endfor %}</td><td><a class="button secondary sm" href="{{ url_for('tm.requirement_source_run', project_id=project.id, run_id=run.id) }}">Open log</a></td></tr>{% endfor %}
+      {% for run in runs %}<tr><td class="muted">{{ run.created_at|localtime_short }}</td><td>{{ run.trigger }}</td><td><span class="badge{% if run.status == 'completed' %} success{% elif run.status == 'failed' %} danger{% endif %}">{{ run.status }}</span></td><td class="muted">{% for key, value in run.counts().items() %}{{ key }} {{ value }}{% if not loop.last %} · {% endif %}{% endfor %}</td><td><a class="button secondary sm" href="{{ url_for('tm.requirement_source_run', project_id=project.id, run_id=run.id) }}">Open log</a></td></tr>{% endfor %}
     </tbody></table>{% else %}<p class="muted">No synchronization runs yet.</p>{% endif %}
   </section>
   {% endfor %}

@@ -163,7 +163,7 @@
   {% if review_comments %}
   <table class="data-table"><thead><tr><th>When</th><th>Author</th><th>Comment</th></tr></thead>
   <tbody>{% for cm in review_comments %}<tr>
-    <td class="muted">{{ cm.created_at }}</td><td>{{ cm.author }}</td><td>{{ cm.text }}</td></tr>{% endfor %}
+    <td class="muted">{{ cm.created_at|localtime }}</td><td>{{ cm.author }}</td><td>{{ cm.text }}</td></tr>{% endfor %}
   </tbody></table>
   {% else %}<p class="muted">No review comments yet.</p>{% endif %}
   {% if editable %}

@@ -70,7 +70,7 @@
             <td>{% if row.plan %}<span class="mono">{{ row.plan.identifier }}</span> — {{ row.plan.name }}{% else %}—{% endif %}</td>
             <td>{{ row.build.name if row.build else '—' }}</td>
             <td>{{ row.execution.executor }}</td>
-            <td class="muted">{{ row.execution.executed_at }}</td>
+            <td class="muted">{{ row.execution.executed_at|localtime_short }}</td>
           </tr>
           {% endfor %}
         </tbody>

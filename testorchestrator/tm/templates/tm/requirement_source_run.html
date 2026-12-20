@@ -11,7 +11,7 @@
 <section class="card">
   <h2>{{ binding.connection.name if binding and binding.connection else 'Requirement source' }} → {{ binding.specification.title if binding and binding.specification else 'specification' }}</h2>
   <p><span class="badge{% if run.status == 'completed' %} success{% elif run.status == 'failed' %} danger{% endif %}">{{ run.status }}</span>
-    <span class="badge">{{ run.trigger }}</span> · started {{ run.started_at or run.created_at }}{% if run.finished_at %} · finished {{ run.finished_at }}{% endif %}{% if run.confirmed_by %} · confirmed by {{ run.confirmed_by }}{% endif %}</p>
+    <span class="badge">{{ run.trigger }}</span> · started {{ (run.started_at or run.created_at)|localtime }}{% if run.finished_at %} · finished {{ run.finished_at|localtime }}{% endif %}{% if run.confirmed_by %} · confirmed by {{ run.confirmed_by }}{% endif %}</p>
   <p>{% for key, value in run.counts().items() %}<span class="badge">{{ key }}: {{ value }}</span> {% endfor %}</p>
   {% if run.error %}<p class="flash flash-error" role="alert">{{ run.error }}</p>{% endif %}
   {% if can_confirm %}

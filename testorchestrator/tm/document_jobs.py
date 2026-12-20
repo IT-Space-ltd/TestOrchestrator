@@ -60,6 +60,19 @@ def validate_format(fmt) -> str:
     return fmt
 
 
+def _capture_timezone(payload, user):
+    from .. import usertz
+    payload.setdefault("timezone", usertz.zone_name(user))
+
+
+def _apply_content_timezone(content, user, payload):
+    from .. import usertz
+    content = dict(content)
+    content.setdefault("timezone", payload.get("timezone") or
+                       usertz.zone_name(user))
+    return content
+
+
 def _store_bytes(document: TMGeneratedDocument, payload: bytes) -> None:
     root = generated_document_root()
     root.mkdir(parents=True, exist_ok=True)
@@ -102,6 +115,7 @@ def queue_document_job(user, project, kind, title, fmt, payload) -> TMGeneratedD
     payload = dict(payload)
     payload.update({"kind": kind, "format": fmt,
                     "user_id": getattr(user, "id", None)})
+    _capture_timezone(payload, user)
     document = _new_document(user, project, kind, title, fmt, payload,
                              status="queued")
     record_audit(user.username, "tm.document.queued",
@@ -114,6 +128,7 @@ def store_completed_document(user, project, kind, title, fmt, payload,
     payload = dict(payload)
     payload.update({"kind": kind, "format": fmt,
                     "user_id": getattr(user, "id", None)})
+    _capture_timezone(payload, user)
     document = _new_document(user, project, kind, title, fmt, payload,
                              status="completed")
     document.filename = document_filename(
@@ -152,6 +167,7 @@ def deliver_document(user, project, kind, title, fmt, payload, content,
         return redirect(url_for("tm.generated_document_detail",
                                 project_id=project.id,
                                 document_id=document.id))
+    content = _apply_content_timezone(content, user, payload)
     data = build_document_output(content, fmt, document_branding())
     if persist:
         if keep_generated_documents():
@@ -188,6 +204,7 @@ def _build_report_content_for_payload(user, project, payload):
     data = compute_report(project, plan, report_kind, args, user=user)
     content = build_report_content(project, plan, report_kind,
                                    report_label(report_kind), data, args)
+    content = _apply_content_timezone(content, user, payload)
     return project, plan, content, content["title"]
 
 
@@ -198,6 +215,7 @@ def build_content_for_payload(payload):
         content = build_test_specification_content(
             project, payload.get("selection") or {},
             payload.get("options") or {})
+        content = _apply_content_timezone(content, user, payload)
         return project, None, content, content["title"]
     if kind == "requirement_specification":
         spec = db.session.get(TMRequirementSpecification,
@@ -205,6 +223,7 @@ def build_content_for_payload(payload):
         if spec is None or spec.project_id != project.id:
             raise ValueError("requirement specification no longer exists")
         content = build_requirement_specification_content(project, spec)
+        content = _apply_content_timezone(content, user, payload)
         return project, None, content, content["title"]
     if kind == "report":
         return _build_report_content_for_payload(user, project, payload)

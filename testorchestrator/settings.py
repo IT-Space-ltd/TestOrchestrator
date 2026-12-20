@@ -114,6 +114,11 @@ DEFAULTS = {
     "audit_last_scheduled_verification_date": "",
     "audit_integrity_schema_version": "",
     "audit_verify_after_restore_pending": False,
+    # Clock-drift monitoring (Delta-3): empty source honestly means
+    # "time not monitored". The source is an NTP host or host:port; the
+    # threshold is configurable with the specified 5-second default.
+    "time_monitor_source": "",
+    "time_drift_threshold_seconds": 5.0,
     "git_export_repo": "",
     "git_export_credential_ref": "",
     "git_export_ref": "main",

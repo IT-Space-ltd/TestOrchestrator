@@ -1090,7 +1090,7 @@ def operational_logs_tail():
     from .. import usertz as _utz
     _tzv = _utz.request_tz()
     rows = [{"id": r.id, "ts": r.occurred_at.isoformat(),
-             "ts_local": _utz.fmt_local(r.occurred_at, _tzv),
+             "ts_local": _utz.fmt_instant(r.occurred_at, _tzv),
              "severity": r.severity, "component": r.component,
              "category": r.category, "project": r.project_id,
              "execution": r.execution_id, "worker": r.worker_id,
@@ -1100,7 +1100,7 @@ def operational_logs_tail():
     return {"rows": rows,
             "timezone": _utz.request_tz_name(),
             "generated_at": datetime.now(timezone.utc).isoformat(),
-            "generated_at_local": _utz.fmt_local(
+            "generated_at_local": _utz.fmt_instant(
                 datetime.now(timezone.utc), _tzv)}
 
 
@@ -1146,7 +1146,7 @@ def operational_logs_export():
     if fmt == "jsonl":
         return Response(
             logexport.stream_jsonl(app, "operational", filters, cutoff,
-                                   max_id),
+                                   max_id, tz_name=_utz.request_tz_name()),
             mimetype="application/x-ndjson",
             headers={"Content-Disposition":
                      f"attachment; filename={fname}l"})
@@ -1987,6 +1987,16 @@ def system_health():
         audit_integrity = integrity_display_status()
     except Exception as exc:
         audit_integrity_error = str(exc)[:500]
+    time_monitoring = None
+    time_latest_check = None
+    time_monitor_error = ""
+    try:
+        from ..time_monitor import latest_check, time_status
+        time_monitoring = time_status()
+        time_latest_check = (latest_check(time_monitoring["source"])
+                             if time_monitoring["configured"] else None)
+    except Exception as exc:
+        time_monitor_error = str(exc)[:500]
     return render_template(
         "system/health.html", status=status, healthy=healthy,
         active_work=_active_work_count(), last_restart=last_restart,
@@ -1994,7 +2004,66 @@ def system_health():
         tm_storage_rows=tm_storage_rows, tm_storage_error=tm_storage_error,
         tm_storage_jobs=tm_storage_jobs,
         audit_integrity=audit_integrity,
-        audit_integrity_error=audit_integrity_error)
+        audit_integrity_error=audit_integrity_error,
+        time_monitoring=time_monitoring,
+        time_latest_check=time_latest_check,
+        time_monitor_error=time_monitor_error,
+        time_form=ApplyForm())
+
+
+@system_bp.route("/time-monitoring", methods=["POST"])
+@role_required(Role.ADMIN)
+def time_monitoring_config_save():
+    """Configure the NTP clock source and drift alarm threshold.
+
+    Validation happens before either settings row is staged; the settings
+    mutation and mandatory configuration audit record then share one commit.
+    """
+    from ..audit_foundation import AuditReasonRequired
+    from ..time_monitor import (TimeSourceError, save_time_configuration)
+    ApplyForm().validate_on_submit()
+    try:
+        save_time_configuration(
+            actor_key=current_user.username, actor_user=current_user,
+            source=request.form.get("time_source", ""),
+            threshold_seconds=request.form.get("drift_threshold_seconds", ""),
+            reason=request.form.get("reason", ""))
+        db.session.commit()
+    except (TimeSourceError, AuditReasonRequired) as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+    except Exception as exc:
+        db.session.rollback()
+        flash(f"Time monitoring configuration could not be saved: {exc}",
+              "error")
+    else:
+        flash("Time monitoring configuration saved.", "info")
+    return redirect(url_for(SYSTEM_SYSTEM_HEALTH))
+
+
+@system_bp.route("/time-monitoring/check", methods=["POST"])
+@role_required(Role.ADMIN)
+def time_monitoring_check_now():
+    """Administrator-triggered clock comparison, using the saved source."""
+    from ..time_monitor import perform_clock_check
+    ApplyForm().validate_on_submit()
+    try:
+        row = perform_clock_check(commit=True)
+    except Exception as exc:
+        db.session.rollback()
+        flash(f"Clock check could not be completed: {exc}", "error")
+    else:
+        if row is None:
+            flash("time not monitored — configure an NTP time source first.",
+                  "error")
+        elif row.status == "error":
+            flash(f"Clock check failed: {row.error}", "error")
+        elif row.status == "over_threshold":
+            flash(f"Clock drift {row.drift_seconds:+.3f}s exceeds the "
+                  f"{row.threshold_seconds:.3f}s threshold.", "error")
+        else:
+            flash(f"Clock drift is {row.drift_seconds:+.3f}s.", "info")
+    return redirect(url_for(SYSTEM_SYSTEM_HEALTH))
 
 
 @system_bp.route("/services/restart", methods=["POST"])

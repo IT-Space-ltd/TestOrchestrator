@@ -30,7 +30,7 @@ from .. import audit_catalogue as audit_events
 from ..extensions import db
 from ..logs import redact
 from ..models import (AuditEvent, AuditIntegrityRun, AuditReasonPolicy,
-                      AuditSeal, User, record_audit)
+                      AuditSeal, TimeDriftCheck, User, record_audit)
 from ..modules import effective_tm_access
 from ..settings import get as get_setting
 from .api_models import TMAPIToken, TOKEN_PREFIX
@@ -154,6 +154,7 @@ AUDIT_EVENT_SCHEMA_REF = "#/components/schemas/AuditEvent"
 AUDIT_SEAL_SCHEMA_REF = "#/components/schemas/AuditSeal"
 AUDIT_INTEGRITY_RUN_SCHEMA_REF = "#/components/schemas/AuditIntegrityRun"
 AUDIT_INTEGRITY_STATUS_SCHEMA_REF = "#/components/schemas/AuditIntegrityStatus"
+TIME_DRIFT_CHECK_SCHEMA_REF = "#/components/schemas/TimeDriftCheck"
 TEMPLATES_PATH = "/templates"
 SCRIPT_LINKS_OPENAPI_PATH = "/cases/{case_id}/versions/{version_number}/script-links"
 ADMIN_PERMISSION_REQUIRED_MESSAGE = "administrator permission required"
@@ -1064,6 +1065,66 @@ def api_audit_integrity_config_save():
     db.session.commit()
     from ..audit_integrity import integrity_status
     return jsonify(integrity_status())
+
+
+@tm_api_bp.get("/time/status")
+@tm_api_required
+def api_time_status():
+    """Server-clock monitoring state, latest comparison and threshold."""
+    _require_audit_admin()
+    from ..time_monitor import time_status
+    return jsonify(time_status())
+
+
+@tm_api_bp.get("/time/checks")
+@tm_api_required
+def api_time_checks():
+    """List persisted clock-drift comparisons in reverse check order."""
+    _require_audit_admin()
+    from ..time_monitor import check_json
+    query = TimeDriftCheck.query.order_by(
+        TimeDriftCheck.checked_at.desc(), TimeDriftCheck.id.desc())
+    return paginated(query, check_json)
+
+
+@tm_api_bp.post("/time/config")
+@tm_api_required
+def api_time_config_save():
+    """Configure the NTP time source and adjustable drift threshold."""
+    _require_audit_admin()
+    from ..time_monitor import (TimeSourceError, save_time_configuration,
+                                time_status)
+    data = json_body()
+    try:
+        save_time_configuration(
+            actor_key=current_api_user().username,
+            actor_user=current_api_user(),
+            source=str(data.get("time_source") or ""),
+            threshold_seconds=data.get("drift_threshold_seconds", 5.0),
+            reason=str(data.get("reason") or ""))
+        db.session.commit()
+    except (TimeSourceError, AuditReasonRequired) as exc:
+        db.session.rollback()
+        raise APIError(400, "validation", str(exc)) from exc
+    return jsonify(time_status())
+
+
+@tm_api_bp.post("/time/checks")
+@tm_api_required
+def api_time_check_create():
+    """Run one on-demand server-clock comparison against the saved source."""
+    _require_audit_admin()
+    from ..time_monitor import check_json, perform_clock_check
+    try:
+        row = perform_clock_check(commit=True)
+    except Exception as exc:
+        db.session.rollback()
+        raise APIError(500, "time_check_failed",
+                       f"clock check could not be completed: {exc}") from exc
+    if row is None:
+        raise APIError(400, "time_not_monitored",
+                       "time not monitored — configure an NTP time source first")
+    return jsonify(check_json(row)), 201
 
 
 @tm_api_bp.post("/users/<int:user_id>/pseudonymise")
@@ -3421,7 +3482,9 @@ def _parse_instant(value, field="executed_at"):
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
     # TM execution rows predate timezone-aware storage and use UTC-naive
-    # values across the module; keep the representation consistent.
+    # values across the module; keep the representation consistent. This is
+    # source-record content preserved under RES-04, not the server-side
+    # ingestion timestamp exposed separately as recorded_at.
     return parsed.astimezone(timezone.utc).replace(tzinfo=None)
 
 
@@ -3543,8 +3606,11 @@ def api_execution_create(plan_id):
     Required JSON: ``case_id``, ``build_id`` and ``status``. Optional:
     ``platform_id``, ``inventory_item_id``, ``origin`` (``manual`` or
     ``automated``), ``executed_at``, ``duration_seconds``, ``notes`` and a
-    ``steps`` list of ``{position,status,actual}``. Every call appends an
-    immutable execution row; effective-result calculation remains the
+    ``steps`` list of ``{position,status,actual}``. ``executed_at`` is
+    source-record content preserved under RES-04; the authoritative ingestion
+    instant is always server-assigned ``recorded_at`` and can never be
+    supplied. Every call appends an immutable execution row;
+    effective-result calculation remains the
     module's latest/precedence logic rather than an API-side overwrite.
     """
     plan, project = _execution_create_context(plan_id)
@@ -3560,6 +3626,9 @@ def api_execution_create(plan_id):
         project, plan, case, build, platform_id, data)
     inventory_id = _execution_inventory_id(project, data)
     duration = _execution_duration(data)
+    if "recorded_at" in data:
+        raise APIError(400, "validation",
+                       "recorded_at is server-assigned and cannot be supplied")
     row = TMExecution(
         plan_id=plan.id, case_id=case.id, build_id=build.id,
         platform_id=platform_id, inventory_item_id=inventory_id,
@@ -5512,16 +5581,17 @@ def openapi_document():
                 "use {error:{kind,message,details}}. The stable external result "
                 "intake contract is POST /plans/{plan_id}/executions with case_id, "
                 "build_id, status and optional platform, inventory item, origin, "
-                "timestamp, duration, notes and step results. Execution responses "
-                "include the immutable ingestion time (recorded_at) and strictly "
+                "source timestamp, duration, notes and step results. The ingestion "
+                "timestamp is always server-assigned. Execution responses include "
+                "the immutable ingestion time (recorded_at) and strictly "
                 "increasing sequence; repository endpoints manage administrator "
                 "connections, project bindings, per-version script links and bounded "
                 "existence checks with the same fixed permissions. Requirement-source endpoints manage administrator connections, "
                 "specification bindings, preview-confirm synchronization runs and per-item logs while blocking local edits "
                 "of externally mastered fields. Baseline endpoints create, read, compare and administrator-delete immutable "
                 "checksummed plan/specification snapshots with the fixed baseline permissions. Result ordering is recorded "
-                "time then sequence, while executed_at remains the source timestamp. "
-                "XML exchange endpoints expose the published schema, base64-encoded "
+                "time then sequence, while executed_at remains source-record content "
+                "rather than the server ingestion instant. XML exchange endpoints expose the published schema, base64-encoded "
                 "canonical exports, two-phase atomic imports and project-scoped "
                 "foreign-XML mapping profiles. Extension endpoints expose administrator discovery, health, "
                 "enablement, failure-threshold and reference-only configuration management."
@@ -5640,6 +5710,43 @@ def openapi_document():
                     "required": ["reason"],
                     "properties": {
                         "external_file_path": {"type": "string"},
+                        "reason": {"type": "string", "minLength": 10, "maxLength": 500},
+                    },
+                },
+                "TimeDriftCheck": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "integer"},
+                        "checked_at": {"type": "string", "format": "date-time"},
+                        "source": {"type": "string"},
+                        "status": {"type": "string", "enum": ["ok", "over_threshold", "error"]},
+                        "server_time_utc": {"type": "string", "format": "date-time", "nullable": True},
+                        "source_time_utc": {"type": "string", "format": "date-time", "nullable": True},
+                        "drift_seconds": {"type": "number", "nullable": True},
+                        "round_trip_seconds": {"type": "number", "nullable": True},
+                        "threshold_seconds": {"type": "number"},
+                        "error": {"type": "string"},
+                    },
+                },
+                "TimeDriftStatus": {
+                    "type": "object",
+                    "properties": {
+                        "configured": {"type": "boolean"},
+                        "state": {"type": "string"},
+                        "display_state": {"type": "string"},
+                        "source": {"type": "string"},
+                        "source_error": {"type": "string"},
+                        "threshold_seconds": {"type": "number"},
+                        "monitor_interval_seconds": {"type": "integer"},
+                        "latest_check": {"$ref": TIME_DRIFT_CHECK_SCHEMA_REF},
+                    },
+                },
+                "TimeDriftConfig": {
+                    "type": "object",
+                    "required": ["reason"],
+                    "properties": {
+                        "time_source": {"type": "string", "maxLength": 255},
+                        "drift_threshold_seconds": {"type": "number", "minimum": 0.1, "maximum": 86400, "default": 5.0},
                         "reason": {"type": "string", "minLength": 10, "maxLength": 500},
                     },
                 },
@@ -5817,6 +5924,8 @@ def _openapi_write_schemas():
             {"$ref": "#/components/schemas/CaseRelationInput"},
         ("POST", "/audit/integrity/config"):
             {"$ref": "#/components/schemas/AuditIntegrityConfig"},
+        ("POST", "/time/config"):
+            {"$ref": "#/components/schemas/TimeDriftConfig"},
         ("POST", "/plans/{plan_id}/adopt-versions"): {
             "type": "object", "properties": {
                 "dry_run": {"type": "boolean", "default": True},
@@ -6178,6 +6287,24 @@ def _audit_integrity_config_openapi_response():
         _audit_schema_ref(AUDIT_INTEGRITY_STATUS_SCHEMA_REF))
 
 
+def _time_status_openapi_response():
+    return _audit_openapi_response(
+        "Server-clock drift monitoring status",
+        {"$ref": "#/components/schemas/TimeDriftStatus"})
+
+
+def _time_checks_page_openapi_response():
+    return _audit_openapi_page_response(
+        "Paginated server-clock drift checks",
+        {"$ref": TIME_DRIFT_CHECK_SCHEMA_REF})
+
+
+def _time_check_created_openapi_response():
+    return _audit_openapi_response(
+        "On-demand server-clock drift check recorded",
+        {"$ref": TIME_DRIFT_CHECK_SCHEMA_REF})
+
+
 def _audit_pseudonymise_openapi_response():
     return _audit_openapi_response(
         "Audit identity snapshots pseudonymised and user deactivated", {
@@ -6216,6 +6343,14 @@ def _audit_openapi_response_builders():
             ("200", _audit_verification_detail_openapi_response),
         ("POST", "/audit/integrity/config"):
             ("200", _audit_integrity_config_openapi_response),
+        ("GET", "/time/status"):
+            ("200", _time_status_openapi_response),
+        ("GET", "/time/checks"):
+            ("200", _time_checks_page_openapi_response),
+        ("POST", "/time/config"):
+            ("200", _time_status_openapi_response),
+        ("POST", "/time/checks"):
+            ("201", _time_check_created_openapi_response),
         ("POST", "/users/{user_id}/pseudonymise"):
             ("200", _audit_pseudonymise_openapi_response),
     }

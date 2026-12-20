@@ -154,11 +154,16 @@ def dashboard_analytics():
         header, rows = rows_map[name]
         zone = d.get("timezone", "UTC")
         buf = io.StringIO()
-        w = csv.DictWriter(buf, fieldnames=header + ["tz"],
-                           extrasaction="ignore")
+        w = csv.DictWriter(
+            buf, fieldnames=header + ["tz", "generated_at_utc",
+                                      "generated_at_local"],
+            extrasaction="ignore")
         w.writeheader()
         for r in rows:
-            w.writerow({**r, "tz": zone})
+            w.writerow({
+                **r, "tz": zone,
+                "generated_at_utc": d.get("generated_at", ""),
+                "generated_at_local": d.get("generated_at_local", "")})
         return Response(buf.getvalue(), mimetype="text/csv",
                         headers={"Content-Disposition":
                                  f"attachment; filename={name}.csv"})

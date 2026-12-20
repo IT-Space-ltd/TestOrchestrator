@@ -14,7 +14,7 @@
   <p><strong>{{ project.code }} — {{ project.name }}</strong><br>
      Plan {{ plan.identifier }} — {{ plan.name }}<br>
      Build {{ build.name }}{% if platform_id %}{% for p in platforms %}{% if p.id == platform_id %} · Platform {{ p.name }}{% endif %}{% endfor %}{% endif %}<br>
-     Generated {{ generated_at.strftime('%Y-%m-%d %H:%M UTC') }} by {{ current_user.username }}</p>
+     Generated {{ generated_at|localtime }} by {{ current_user.username }}</p>
 
   <section class="exec-counterbar" aria-label="Current build result totals">
     <strong>Current build:</strong>

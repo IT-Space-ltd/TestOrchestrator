@@ -20,10 +20,9 @@
   function setStale(on) { if (staleEl) staleEl.hidden = !on; }
   function setUpdated(data) {
     if (!updatedEl) return;
-    var zone = data.timezone || "UTC";
     var local = data.generated_at_local ||
       data.generated_at.slice(0, 19).replace("T", " ") + " +00:00";
-    updatedEl.textContent = "Updated " + local + " (" + zone + ")";
+    updatedEl.textContent = "Updated " + local;
   }
 
   function setText(key, value) {

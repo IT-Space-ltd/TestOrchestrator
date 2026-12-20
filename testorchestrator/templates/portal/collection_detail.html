@@ -3,7 +3,7 @@
 <p><a class="muted" href="{{ url_for('portal.project_detail', project_id=project.id, tab='test', subtab='collections') }}">&larr; {{ project.name }} — Test Collections</a></p>
 <h2>{{ coll.name }} <span class="badge accent">product collection</span></h2>
 {% if coll.description %}<p class="muted">{{ coll.description }}</p>{% endif %}
-<p class="muted"><small>Run mode: {{ coll.run_mode }} · created {{ coll.created_at|localdate }} by {{ coll.created_by or '—' }}</small></p>
+<p class="muted"><small>Run mode: {{ coll.run_mode }} · created {{ coll.created_at|localtime_short }} by {{ coll.created_by or '—' }}</small></p>
 
 {% include "portal/_tm_link_panel.html" %}
 
@@ -72,7 +72,7 @@
         <td><a href="{{ url_for('portal.execution_detail', execution_id=ex.id) }}">{{ ex.id[:12] }}</a></td>
         <td>{{ ex.state.value if ex.state else ex.state }}</td>
         <td>{{ ex.outcome.value if ex.outcome else '—' }}</td>
-        <td>{{ ex.created_at.strftime('%Y-%m-%d %H:%M') if ex.created_at else '' }}</td>
+        <td>{{ ex.created_at|localtime_short }}</td>
       </tr>
     {% endfor %}
     </tbody>

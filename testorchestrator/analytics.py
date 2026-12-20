@@ -284,7 +284,7 @@ def main_analytics(user, days: int, tz=None) -> dict:
     from . import usertz
     return {
         "generated_at": now.isoformat(),
-        "generated_at_local": usertz.fmt_local(now, tz or usertz.UTC),
+        "generated_at_local": usertz.fmt_instant(now, tz or usertz.UTC),
         "timezone": _analytics_timezone_name(tz),
         "period_days": days,
         "project_outcomes": comparison_rows,
@@ -584,8 +584,10 @@ def _freshness_row(combo, suite_name, env, now, since, tz, usertz):
                   else "stale"),
         "last_execution_id": combo["exec"].id,
         "last_finished_at": combo["at"].isoformat(),
-        "last_finished_at_local": usertz.fmt_local(combo["at"],
-                                                   tz or usertz.UTC),
+        "last_finished_at_local": usertz.fmt_instant(combo["at"],
+                                                     tz or usertz.UTC),
+        "last_finished_at_display": usertz.fmt_instant(
+            combo["at"], tz or usertz.UTC),
         "outcome": combo["exec"].outcome.value,
         "age_s": round(age),
         "beyond_window": combo["at"] < since,
@@ -651,7 +653,7 @@ def project_analytics(project_id: str, days: int, suite: str = "",
     tz_local = tz or usertz.UTC
     return {
         "generated_at": now.isoformat(),
-        "generated_at_local": usertz.fmt_local(now, tz_local),
+        "generated_at_local": usertz.fmt_instant(now, tz_local),
         "timezone": _analytics_timezone_name(tz),
         "period_days": days,
         "history": history,

@@ -363,6 +363,34 @@ def _zone_name(tz):
         or str(tz or "UTC")
 
 
+def _report_tz(report):
+    from .. import usertz
+    return usertz.coerce_zone(report.get("timezone") or "UTC")
+
+
+def _report_instant_display(value, report):
+    """Local instant with zone name and the same instant in UTC.
+
+    Report CSV schemas are stable, so the additive local columns cannot
+    always be repositioned directly beside their pre-existing UTC columns.
+    Carrying the mandated dual form in the local column keeps the exported
+    human-facing representation self-contained while the separate UTC and
+    zone columns remain canonical machine-readable values.
+    """
+    if not value:
+        return ""
+    from .. import usertz
+    return usertz.fmt_instant(value, _report_tz(report))
+
+
+def _report_generated_display(report):
+    """Dual printout/header form for the export generation instant."""
+    if not report.get("generated_at"):
+        return ""
+    from .. import usertz
+    return usertz.fmt_instant(report.get("generated_at"), _report_tz(report))
+
+
 def _select_logical_runs(user, filters, tz=None):
     """Bounded terminal logical runs shared by logical-run report types."""
     base = {"project_id": filters.get("project_id", ""),
@@ -792,7 +820,7 @@ def failure_csv(report):
               "skipped", "failure_count", "failure_rate", "instability_score",
               "flaky_candidate", "top_failing_rank", "flaky_rank", "tz",
               "generated_at_utc", "report_type", "total_cases", "truncated",
-              "max_case_rows", "filters_json"]
+              "max_case_rows", "filters_json", "generated_at_local"]
     w = csv.DictWriter(out, fieldnames=fields)
     w.writeheader()
     generated = report["generated_at"].isoformat()
@@ -824,6 +852,7 @@ def failure_csv(report):
             "flaky_rank": r["flaky_rank"] or "",
             "tz": report["timezone"],
             "generated_at_utc": generated,
+            "generated_at_local": _report_generated_display(report),
             "report_type": "failures",
             "total_cases": report["total_cases"],
             "truncated": "true" if report["cases_truncated"] or report["truncated"] else "false",
@@ -918,7 +947,8 @@ def failure_analysis_csv(report):
     fields = ["kind", "logical_runs", "share_pct", "project_count",
               "latest_finished_at_utc", "example_execution_id", "tz",
               "generated_at_utc", "report_type", "analyzed_failures",
-              "total_logical_runs", "truncated", "max_rows", "filters_json"]
+              "total_logical_runs", "truncated", "max_rows", "filters_json",
+              "generated_at_local", "latest_finished_at_local"]
     w = csv.DictWriter(out, fieldnames=fields)
     w.writeheader()
     generated = report["generated_at"].isoformat()
@@ -931,9 +961,12 @@ def failure_analysis_csv(report):
             "project_count": r["project_count"],
             "latest_finished_at_utc": _aw(r["latest_finished"]).isoformat()
                                       if r["latest_finished"] else "",
+            "latest_finished_at_local": _report_instant_display(
+                r["latest_finished"], report),
             "example_execution_id": r["example_execution_id"],
             "tz": report["timezone"],
             "generated_at_utc": generated,
+            "generated_at_local": _report_generated_display(report),
             "report_type": "failure-analysis",
             "analyzed_failures": report["analyzed_failures"],
             "total_logical_runs": report["total"],
@@ -1150,7 +1183,8 @@ def traceability_csv(report):
               "case_pass_rate", "avg_duration_s", "latest_finished_at_utc",
               "latest_outcome", "tz", "generated_at_utc", "report_type",
               "total_release_items", "evidence_runs", "truncated",
-              "max_rows", "filters_json"]
+              "max_rows", "filters_json", "generated_at_local",
+              "latest_finished_at_local"]
     w = csv.DictWriter(out, fieldnames=fields)
     w.writeheader()
     generated = report["generated_at"].isoformat()
@@ -1174,8 +1208,12 @@ def traceability_csv(report):
             "avg_duration_s": r["avg_duration_s"],
             "latest_finished_at_utc": (_aw(r["latest_finished_at"]).isoformat()
                                        if r["latest_finished_at"] else ""),
+            "latest_finished_at_local": _report_instant_display(
+                r["latest_finished_at"], report),
             "latest_outcome": r["latest_outcome"], "tz": report["timezone"],
-            "generated_at_utc": generated, "report_type": "traceability",
+            "generated_at_utc": generated,
+            "generated_at_local": _report_generated_display(report),
+            "report_type": "traceability",
             "total_release_items": report["total"],
             "evidence_runs": report["evidence_runs"],
             "truncated": "true" if report["truncated"] else "false",
@@ -1249,7 +1287,8 @@ def audit_compliance_csv(report):
     out = io.StringIO()
     fields = ["audit_id", "occurred_at_utc", "username", "event", "detail",
               "tz", "generated_at_utc", "report_type", "total_events",
-              "truncated", "max_rows", "filters_json"]
+              "truncated", "max_rows", "filters_json", "generated_at_local",
+              "occurred_at_local"]
     w = csv.DictWriter(out, fieldnames=fields)
     w.writeheader()
     generated = report["generated_at"].isoformat()
@@ -1258,10 +1297,13 @@ def audit_compliance_csv(report):
         w.writerow({
             "audit_id": r["id"],
             "occurred_at_utc": _aw(r["occurred_at"]).isoformat(),
+            "occurred_at_local": _report_instant_display(
+                r["occurred_at"], report),
             "username": _csv_safe(r["username"]),
             "event": _csv_safe(r["event"]),
             "detail": _csv_safe(r["detail"]),
             "tz": report["timezone"], "generated_at_utc": generated,
+            "generated_at_local": _report_generated_display(report),
             "report_type": "audit-compliance",
             "total_events": report["total"],
             "truncated": "true" if report["truncated"] else "false",
@@ -1382,7 +1424,7 @@ def framework_comparison_csv(report):
               "case_error", "case_skipped", "case_pass_rate",
               "avg_duration_s", "project_count", "tz", "generated_at_utc",
               "report_type", "total_logical_runs", "excluded_collection_ops",
-              "truncated", "max_rows", "filters_json"]
+              "truncated", "max_rows", "filters_json", "generated_at_local"]
     w = csv.DictWriter(out, fieldnames=fields)
     w.writeheader()
     generated = report["generated_at"].isoformat()
@@ -1401,6 +1443,7 @@ def framework_comparison_csv(report):
             "avg_duration_s": r["avg_duration_s"],
             "project_count": r["project_count"],
             "tz": report["timezone"], "generated_at_utc": generated,
+            "generated_at_local": _report_generated_display(report),
             "report_type": "framework-comparison",
             "total_logical_runs": report["total"],
             "excluded_collection_ops": report["excluded_collection_ops"],
@@ -1527,7 +1570,8 @@ def target_results_csv(report):
               "member_pass_rate", "avg_duration_s", "last_finished_at_utc",
               "latest_outcome", "tz", "generated_at_utc", "report_type",
               "total_targets", "total_logical_runs", "omitted_logical_runs",
-              "truncated", "max_rows", "filters_json"]
+              "truncated", "max_rows", "filters_json", "generated_at_local",
+              "last_finished_at_local"]
     w = csv.DictWriter(out, fieldnames=fields)
     w.writeheader()
     generated = report["generated_at"].isoformat()
@@ -1545,9 +1589,12 @@ def target_results_csv(report):
             "avg_duration_s": r["avg_duration_s"],
             "last_finished_at_utc": (_aw(r["last_finished_at"]).isoformat()
                                      if r["last_finished_at"] else ""),
+            "last_finished_at_local": _report_instant_display(
+                r["last_finished_at"], report),
             "latest_outcome": r["latest_outcome"],
             "tz": report["timezone"],
             "generated_at_utc": generated,
+            "generated_at_local": _report_generated_display(report),
             "report_type": "target-results",
             "total_targets": report["total_targets"],
             "total_logical_runs": report["total"],
@@ -1714,7 +1761,8 @@ def utilization_csv(report):
               "utilization_pct", "last_finished_at_utc", "tz",
               "generated_at_utc", "report_type", "total_attempts",
               "analyzed_attempts", "unassigned_attempts", "truncated",
-              "max_rows", "filters_json"]
+              "max_rows", "filters_json", "generated_at_local",
+              "last_finished_at_local"]
     w = csv.DictWriter(out, fieldnames=fields)
     w.writeheader()
     generated = report["generated_at"].isoformat()
@@ -1736,8 +1784,11 @@ def utilization_csv(report):
             "utilization_pct": r["utilization_pct"],
             "last_finished_at_utc": (_aw(r["last_finished_at"]).isoformat()
                                      if r["last_finished_at"] else ""),
+            "last_finished_at_local": _report_instant_display(
+                r["last_finished_at"], report),
             "tz": report["timezone"],
             "generated_at_utc": generated,
+            "generated_at_local": _report_generated_display(report),
             "report_type": "utilization",
             "total_attempts": report["total"],
             "analyzed_attempts": report["analyzed_attempts"],
@@ -1874,7 +1925,8 @@ def schedule_reliability_csv(report):
               "overlap_skips", "target_unavailable", "last_run_at_utc",
               "next_run_at_utc", "latest_outcome", "tz", "generated_at_utc",
               "report_type", "total_schedules", "total_logical_runs",
-              "truncated", "max_rows", "filters_json"]
+              "truncated", "max_rows", "filters_json", "generated_at_local",
+              "last_run_at_local", "next_run_at_local"]
     w = csv.DictWriter(out, fieldnames=fields)
     w.writeheader()
     generated = report["generated_at"].isoformat()
@@ -1896,9 +1948,14 @@ def schedule_reliability_csv(report):
             "overlap_skips": r["overlap_skips"],
             "target_unavailable": r["target_unavailable"],
             "last_run_at_utc": iso(r["last_run_at"]),
+            "last_run_at_local": _report_instant_display(
+                r["last_run_at"], report),
             "next_run_at_utc": iso(r["next_run_at"]),
+            "next_run_at_local": _report_instant_display(
+                r["next_run_at"], report),
             "latest_outcome": r["latest_outcome"],
             "tz": report["timezone"], "generated_at_utc": generated,
+            "generated_at_local": _report_generated_display(report),
             "report_type": "schedule-reliability",
             "total_schedules": report["total_schedules"],
             "total_logical_runs": report["total"],
@@ -1918,7 +1975,8 @@ def trend_csv(report):
               "incomplete_runs", "none_runs", "case_passed", "case_failed",
               "case_error", "case_skipped", "case_pass_rate",
               "avg_duration_s", "tz", "generated_at_utc", "report_type",
-              "total_logical_runs", "truncated", "max_rows", "filters_json"]
+              "total_logical_runs", "truncated", "max_rows", "filters_json",
+              "generated_at_local"]
     w = csv.DictWriter(out, fieldnames=fields)
     w.writeheader()
     generated = report["generated_at"].isoformat()
@@ -1938,6 +1996,7 @@ def trend_csv(report):
                     "avg_duration_s": r["avg_duration_s"],
                     "tz": report["timezone"],
                     "generated_at_utc": generated,
+                    "generated_at_local": _report_generated_display(report),
                     "report_type": "trends",
                     "total_logical_runs": report["total"],
                     "truncated": "true" if report["truncated"] else "false",
@@ -1982,6 +2041,7 @@ def execution_summary(user, filters, tz=None):
     return {
         "generated_at": datetime.now(timezone.utc),
         "filters": _filter_snapshot(filters),
+        "timezone": _zone_name(tz),
         "days": days,
         "rows": rows,
         "total": total,
@@ -2016,7 +2076,8 @@ def execution_csv(report):
               "tag_snapshot_state", "trigger_origin_disclosure",
               "tag_snapshot_disclosure", "tz",
               "generated_at_utc", "report_type", "total_executions",
-              "truncated", "max_rows", "filters_json"]
+              "truncated", "max_rows", "filters_json", "generated_at_local",
+              "created_at_local", "started_at_local", "finished_at_local"]
     w = csv.DictWriter(out, fieldnames=fields)
     w.writeheader()
     def iso(dt):
@@ -2031,8 +2092,11 @@ def execution_csv(report):
             "state": getattr(e.state, "value", str(e.state)),
             "outcome": getattr(e.outcome, "value", str(e.outcome)),
             "created_at_utc": iso(e.created_at),
+            "created_at_local": _report_instant_display(e.created_at, report),
             "started_at_utc": iso(e.started_at),
+            "started_at_local": _report_instant_display(e.started_at, report),
             "finished_at_utc": iso(e.finished_at),
+            "finished_at_local": _report_instant_display(e.finished_at, report),
             "created_by": _csv_safe(e.created_by), "runner_id": e.runner_id or "",
             "schedule_id": e.schedule_id or "",
             "source_ref": _csv_safe(e.source_ref),
@@ -2043,8 +2107,9 @@ def execution_csv(report):
             "tag_snapshot_state": tag_snapshot_state(e),
             "trigger_origin_disclosure": UNKNOWN_TRIGGER_DISCLOSURE,
             "tag_snapshot_disclosure": TAG_SNAPSHOT_DISCLOSURE,
-            "tz": "UTC",
+            "tz": report["timezone"],
             "generated_at_utc": generated,
+            "generated_at_local": _report_generated_display(report),
             "report_type": "execution-summary",
             "total_executions": report["total"],
             "truncated": "true" if report["truncated"] else "false",
@@ -2160,7 +2225,7 @@ def comparison_csv(report):
     out = io.StringIO()
     fields = ["metric", "set_a", "set_b", "delta_b_minus_a", "tz",
               "generated_at_utc", "report_type", "truncated", "max_rows",
-              "filters_a_json", "filters_b_json"]
+              "filters_a_json", "filters_b_json", "generated_at_local"]
     w = csv.DictWriter(out, fieldnames=fields)
     w.writeheader()
     for row in report["rows"]:
@@ -2168,6 +2233,7 @@ def comparison_csv(report):
             "metric": row["key"], "set_a": row["a"], "set_b": row["b"],
             "delta_b_minus_a": row["delta"], "tz": report["timezone"],
             "generated_at_utc": report["generated_at"].isoformat(),
+            "generated_at_local": _report_generated_display(report),
             "report_type": "comparison",
             "truncated": "true" if report["truncated"] else "false",
             "max_rows": report["max_rows"],

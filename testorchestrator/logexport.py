@@ -44,7 +44,7 @@ COLUMNS = [
     "event_name", "actor_id", "actor_name", "project_id",
     "execution_id", "parent_execution_id", "unit_id", "attempt_id",
     "target_id", "request_id", "outcome", "message", "details_json",
-    # timestamp_utc stays canonical; the local columns carry the
+    # timestamp_utc stays canonical; the additive local columns carry the
     # numeric offset + the zone the requester had selected.
     "timestamp_local", "timezone",
 ]
@@ -307,13 +307,36 @@ def stream_csv(app, kind: str, filters: dict, cutoff, max_id: int,
     return gen()
 
 
-def stream_jsonl(app, kind: str, filters: dict, _cutoff, max_id: int):
+def event_with_local_fields(event: dict, occurred_at, tz_name="UTC") -> dict:
+    """JSON-lines event plus the requester-local timestamp directly after UTC.
+
+    The canonical ``timestamp_utc`` field remains unchanged; the two extra
+    fields are additive under the log-event schema and make file exports
+    self-describing for readers in the selected zone.
+    """
+    from . import usertz as _utz
+    tz = _utz.coerce_zone(tz_name)
+    out = {}
+    for key, value in event.items():
+        out[key] = value
+        if key == "timestamp_utc":
+            out["timestamp_local"] = _utz.fmt_local(occurred_at, tz)
+            out["timezone"] = _utz.zone_display_name(tz)
+    if "timestamp_local" not in out:
+        out["timestamp_local"] = _utz.fmt_local(occurred_at, tz)
+        out["timezone"] = _utz.zone_display_name(tz)
+    return out
+
+
+def stream_jsonl(app, kind: str, filters: dict, _cutoff, max_id: int,
+                 tz_name: str = "UTC"):
     def gen():
         with app.app_context():
             from . import logschema
             for r in bounded_query(kind, filters, max_id).yield_per(500):
                 ev = (logschema.audit_event(r) if kind == "audit"
                       else logschema.operational_event(r))
+                ev = event_with_local_fields(ev, r.occurred_at, tz_name)
                 yield logschema.to_json_line(ev) + "\n"
     return gen()
 

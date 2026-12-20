@@ -36,7 +36,8 @@ MAX_IMAGE_PIXELS = 12_000_000
 Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
 _METADATA_EXACT = {
-    "tz", "generated_at_utc", "report_type", "truncated", "max_rows",
+    "tz", "generated_at_utc", "generated_at_local", "report_type",
+    "truncated", "max_rows",
     "max_case_rows", "filters_json", "filters_a_json", "filters_b_json",
     "selected_sections_json", "trigger_origin_disclosure",
     "tag_snapshot_disclosure",
@@ -223,9 +224,14 @@ def _metadata_lines(report_type, table, report, viewer_tz, expected_charts,
     truncated = metadata.get("truncated")
     if truncated == "" and isinstance(report, dict):
         truncated = "true" if report.get("truncated") else "false"
+    from .. import usertz
+    display_zone = usertz.coerce_zone(zone)
+    generated_display = metadata.get("generated_at_local") or \
+        usertz.fmt_instant(generated, display_zone)
     lines = [
         f"Report type: {report_type}",
-        f"Generated at UTC: {generated}",
+        f"Generated: {generated_display}",
+        f"Canonical generated UTC: {generated}",
         f"Viewer time zone: {zone}",
         f"Rows in export table: {table['row_count']}",
         f"Truncated: {truncated or 'false'}",

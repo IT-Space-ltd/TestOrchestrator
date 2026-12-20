@@ -24,6 +24,7 @@ One line = one event = one JSON object (`logschema.py`).
 | `schema_version` | `to.log.event/1.0`. Additive fields may appear in patch releases — ignore unknown keys. Removing/retyping a field bumps the version. |
 | `event_id` | Unique per event (uuid4 hex; `audit-<id>`/`op-<id>` for DB rows). Preserved end-to-end — **deduplicate on this**. |
 | `timestamp_utc` | Event time, ISO-8601, explicit `Z`. |
+| `timestamp_local`, `timezone` | Additive export convenience fields: compact local time with numeric offset plus the requester's selected zone name. Canonical filtering/parsing remains `timestamp_utc`. |
 | `log_type` | `audit` \| `operational` — always distinguishable. |
 | `severity` | `debug` `info` `warning` `error` `critical` (audit = `info`). |
 | `category` | Category within the type's vocabulary (operational: system/dispatch/execution/report/worker/auth/config/storage; audit: `audit`). |
@@ -144,8 +145,13 @@ page shows filters, cutoff, row count, and expiry.
 Columns: `event_id, timestamp_utc, log_type, severity, category,
 event_name, actor_id, actor_name, project_id, execution_id,
 parent_execution_id, unit_id, attempt_id, target_id, request_id,
-outcome, message, details_json` — adjusted by category (fields a log
-type does not model are empty).
+outcome, message, details_json, timestamp_local, timezone` — adjusted by
+category (fields a log type does not model are empty). `timestamp_local`
+is the compact local rendering with numeric offset and `timezone` is the
+requester's selected zone name. They remain trailing additive convenience
+columns so the established positional schema stays stable while every row
+carries both the canonical UTC instant and its requester-local
+representation.
 
 ## 5. Security & privacy
 

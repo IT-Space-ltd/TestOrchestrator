@@ -90,6 +90,74 @@
   <p class="muted"><a href="{{ url_for('system.audit_settings') }}">Audit settings</a></p>
   {% endif %}
 </section>
+<section class="card" aria-label="Server clock drift health">
+  <h2>Server clock</h2>
+  {% if time_monitor_error %}
+  <p class="error">Clock monitoring status unavailable: {{ time_monitor_error }}</p>
+  {% elif time_monitoring %}
+  {% set check = time_latest_check %}
+  <table class="audit-table health-table">
+    <tbody>
+      <tr><th scope="row">Monitoring</th><td>
+        {% if not time_monitoring.configured %}
+          <span class="badge warn">time not monitored</span>
+        {% elif time_monitoring.source_error %}
+          <span class="badge danger">configuration error</span>
+          <br><small class="error">{{ time_monitoring.source_error }}</small>
+        {% elif not check %}
+          <span class="badge warn">no clock check completed yet</span>
+        {% elif check.status == 'ok' %}
+          <span class="badge ok">within threshold</span>
+        {% elif check.status == 'over_threshold' %}
+          <span class="badge danger">drift over threshold</span>
+        {% else %}
+          <span class="badge danger">time source error</span>
+        {% endif %}
+      </td></tr>
+      <tr><th scope="row">Time source</th><td>
+        {% if time_monitoring.source %}<code>{{ time_monitoring.source }}</code>
+        {% else %}<span class="muted">not configured</span>{% endif %}
+        <br><small class="muted">alarm threshold:
+          {{ '%.3f'|format(time_monitoring.threshold_seconds) }} seconds;
+          worker checks about every
+          {{ (time_monitoring.monitor_interval_seconds / 60)|round(0)|int }} minutes</small>
+      </td></tr>
+      {% if check %}
+      <tr><th scope="row">Latest check</th><td>
+        {{ check.checked_at|localtime }}
+        {% if check.status == 'error' %}
+          <br><small class="error">{{ check.error }}</small>
+        {% else %}
+          <br>drift <strong>{{ '%+.3f'|format(check.drift_seconds) }} seconds</strong>
+          (source time minus server time; positive means the source is ahead)
+          <br><small class="muted">server UTC {{ UTC_ISO(check.server_time_utc) }} · source UTC {{ UTC_ISO(check.source_time_utc) }} · round trip {{ '%.3f'|format(check.round_trip_seconds) }}s</small>
+        {% endif %}
+      </td></tr>
+      {% endif %}
+    </tbody>
+  </table>
+  <form method="post" action="{{ url_for('system.time_monitoring_config_save') }}" class="add-form">
+    {{ time_form.csrf_token }}
+    <div class="field"><label for="time_source">NTP time source</label>
+      <input type="text" id="time_source" name="time_source"
+             value="{{ time_monitoring.source }}" maxlength="255"
+             placeholder="pool.ntp.org or time.example.com:123">
+      <p class="muted">Leave empty to disable monitoring; the health state then honestly reads <strong>time not monitored</strong>.</p></div>
+    <div class="field"><label for="drift_threshold_seconds">Alarm threshold (seconds)</label>
+      <input type="number" id="drift_threshold_seconds" name="drift_threshold_seconds"
+             min="0.1" max="86400" step="0.1" required
+             value="{{ time_monitoring.threshold_seconds }}"></div>
+    <div class="field"><label for="time-config-reason">Configuration-change reason</label>
+      <input type="text" id="time-config-reason" name="reason" required minlength="10" maxlength="500"></div>
+    <button type="submit" class="button">Save clock monitoring</button>
+  </form>
+  <form method="post" action="{{ url_for('system.time_monitoring_check_now') }}" class="inline-form">
+    {{ time_form.csrf_token }}
+    <button type="submit" class="button secondary"
+      {{ 'disabled' if not time_monitoring.configured }}>Check clock now</button>
+  </form>
+  {% endif %}
+</section>
 {% if module_states.tm %}
 <section class="card" aria-label="Arktos Drumlin storage health">
   <h2>Arktos Drumlin storage</h2>

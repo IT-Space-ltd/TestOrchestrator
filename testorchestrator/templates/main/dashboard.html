@@ -5,7 +5,7 @@
 <h1>Dashboard</h1>
 <p class="muted" id="dash-status" role="status">
   Live view — updates ≈ every 5&nbsp;s (near-real-time poll).
-  <span id="dash-updated">Updated {{ data.generated_at|localtime }} ({{ data.timezone or "UTC" }})</span>
+  <span id="dash-updated">Updated {{ data.generated_at_local }}</span>
   <span id="dash-stale" class="badge warn" hidden>stale — reconnecting…</span>
 </p>
 <form method="get" class="dash-period">
@@ -138,7 +138,7 @@
     <h2>Advanced analytics</h2>
     <span>
       <span id="adv-updated" class="muted">Updated
-        {{ adv.data.generated_at|localtime }} ({{ adv.data.timezone or "UTC" }})</span>
+        {{ adv.data.generated_at|localtime }}</span>
       <button id="adv-refresh" class="button secondary sm"
               type="button">Refresh</button>
     </span>

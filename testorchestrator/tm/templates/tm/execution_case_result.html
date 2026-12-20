@@ -15,7 +15,7 @@
   <p><strong>{{ project.code }} — {{ project.name }}</strong><br>
      Plan {{ plan.identifier }} — {{ plan.name }}<br>
      Selected build {{ build.name }}{% if platform_name %} · Platform {{ platform_name }}{% endif %}<br>
-     Generated {{ generated_at.strftime('%Y-%m-%d %H:%M UTC') }} by {{ current_user.username }}</p>
+     Generated {{ generated_at|localtime }} by {{ current_user.username }}</p>
 
   <section class="card printable-card">
     <h2>{{ version.title if version else case.identifier }}</h2>
@@ -27,7 +27,7 @@
       <dt>Result build</dt><dd>{{ result_build.name if result_build else "—" }}</dd>
       <dt>Origin</dt><dd>{{ execution.origin.label }}</dd>
       <dt>Executor</dt><dd>{{ execution.executor }}</dd>
-      <dt>Executed at</dt><dd>{{ execution.executed_at }}</dd>
+      <dt>Executed at</dt><dd>{{ execution.executed_at|localtime }}</dd>
       {% if execution.duration_seconds is not none %}<dt>Duration</dt><dd>{{ execution.duration_seconds }} seconds</dd>{% endif %}
       {% if execution.inventory_item %}<dt>Run on</dt><dd>{{ execution.inventory_item.name }}</dd>{% endif %}
       <dt>Notes</dt><dd>{{ execution.notes or '—' }}</dd>

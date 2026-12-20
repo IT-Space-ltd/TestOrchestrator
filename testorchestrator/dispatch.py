@@ -5753,6 +5753,16 @@ def _redrive_queued_remote(limit: int = 10) -> int:
     return n
 
 
+def _process_due_time_monitor_safely() -> None:
+    try:
+        from .time_monitor import process_due_time_monitor
+        process_due_time_monitor()
+    except Exception:
+        db.session.rollback()
+        # Clock-source outages are recorded inside the monitor when possible;
+        # a maintenance failure must never starve execution dispatch.
+
+
 def worker_once() -> int:
     # Maintenance gate: a settings restore in progress must not have
     # scheduled work, dispatches, or reconciliation run against the
@@ -5850,6 +5860,7 @@ def worker_once() -> int:
         db.session.rollback()
         # Audit-chain maintenance is durable and retried on the next tick;
         # it must never starve execution dispatch.
+    _process_due_time_monitor_safely()
     return n
 
 

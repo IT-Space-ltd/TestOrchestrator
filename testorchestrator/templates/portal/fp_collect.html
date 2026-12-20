@@ -59,7 +59,7 @@
   <p><span class="badge">{{ fp.discovery_status }}</span>
     {% if fp.discovered_sha %}validated for
     <code>{{ fp.discovered_sha[:12] }}</code>{% endif %}
-    {% if fp.discovery_at %}at {{ fp.discovery_at }}{% endif %}</p>
+    {% if fp.discovery_at %}at {{ fp.discovery_at|localtime }}{% endif %}</p>
   <p class="muted">A validated inventory stays reusable while its
   source revision and configuration fingerprint match — re-running
   static discovery or re-selecting tests needs no new approval.

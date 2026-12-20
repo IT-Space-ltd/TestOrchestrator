@@ -2187,11 +2187,16 @@ def _project_analytics_csv(adv, name):
         return jsonify({"error": "unknown chart"}), 404
     header, rows = rows_map[name]
     buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=header + ["tz"],
-                            extrasaction="ignore")
+    writer = csv.DictWriter(
+        buf, fieldnames=header + ["tz", "generated_at_utc",
+                                  "generated_at_local"],
+        extrasaction="ignore")
     writer.writeheader()
     for row in rows:
-        writer.writerow({**row, "tz": data.get("timezone", "UTC")})
+        writer.writerow({
+            **row, "tz": data.get("timezone", "UTC"),
+            "generated_at_utc": data.get("generated_at", ""),
+            "generated_at_local": data.get("generated_at_local", "")})
     return Response(buf.getvalue(), mimetype=TEXT_CSV,
                     headers={"Content-Disposition":
                              f"attachment; filename={name}.csv"})

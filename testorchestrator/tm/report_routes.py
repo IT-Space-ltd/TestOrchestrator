@@ -1338,8 +1338,8 @@ class ReportComputation:
 
     @staticmethod
     def _execution_history_headers(inventory_enabled, issue_enabled):
-        headers = ["when", "identifier", "build", "result",
-                   "origin", "executor"]
+        headers = ["when_local", "when_utc", "timezone",
+                   "identifier", "build", "result", "origin", "executor"]
         if inventory_enabled:
             headers.append("inventory item")
         headers.append("notes")
@@ -1349,7 +1349,11 @@ class ReportComputation:
 
     @staticmethod
     def _execution_history_csv_row(row, inventory_enabled, issue_enabled):
-        out = [str(row["ex"].executed_at),
+        from .. import usertz
+        tz = usertz.request_tz()
+        out = [usertz.fmt_local(row["ex"].executed_at, tz),
+               usertz.utc_iso(row["ex"].executed_at),
+               usertz.zone_display_name(tz),
                row["case"].identifier if row["case"] else "",
                row["build"].name if row["build"] else "",
                row["ex"].status.value, row["ex"].origin.value,

@@ -181,7 +181,7 @@
               <code class="muted">{{ c.path }}</code>
               {% if c.last %}
               <span class="badge {{ 'ok' if c.last.outcome == 'passed' else 'warn' }}"
-                    title="Last result {{ c.last.outcome }} · {{ c.last.finished_at }}">{{ c.last.outcome or c.last.state }}</span>
+                    title="Last result {{ c.last.outcome }} · {{ c.last.finished_at|localtime_short }}">{{ c.last.outcome or c.last.state }}</span>
               {% else %}<span class="muted">—</span>{% endif %}
             </span>
           </li>
@@ -207,7 +207,7 @@
             {% endif %}
             {% if s.last %}
             <span class="badge {{ 'ok' if s.last.outcome == 'passed' else 'warn' }}"
-                  title="Last result {{ s.last.outcome }} · {{ s.last.finished_at }}">{{ s.last.outcome or s.last.state }}</span>
+                  title="Last result {{ s.last.outcome }} · {{ s.last.finished_at|localtime_short }}">{{ s.last.outcome or s.last.state }}</span>
             {% endif %}
             <code class="muted">{{ s.path }}</code>
             {% if s.cases %}
@@ -258,7 +258,7 @@
               title="{{ coll.stale_count }} member(s) no longer resolve in the current inventory">stale {{ coll.stale_count }}</span>{% endif %}
             {% if coll.last %}
             <span class="badge {{ 'ok' if coll.last.outcome == 'passed' else 'warn' }}"
-                  title="Last result {{ coll.last.outcome }} · {{ coll.last.finished_at }}">{{ coll.last.outcome or coll.last.state }}</span>
+                  title="Last result {{ coll.last.outcome }} · {{ coll.last.finished_at|localtime_short }}">{{ coll.last.outcome or coll.last.state }}</span>
             {% endif %}
             <code class="muted">{{ coll.path }}</code>
             {% if can_run %}
@@ -301,8 +301,8 @@
               <code class="muted">{{ c.item.path }}</code>
               <span class="muted">· {{ c.repo }}</span></td>
             <td>—</td>
-            <td>{{ c.stats.last|localdate if c.stats and c.stats.last else '—' }}</td>
-            <td>{{ c.item.created_at|localdate }}</td>
+            <td>{{ c.stats.last|localtime_short if c.stats and c.stats.last else '—' }}</td>
+            <td>{{ c.item.created_at|localtime_short }}</td>
             <td>{{ c.stats.execs if c.stats else '—' }}</td>
             <td>{{ c.stats.avg_dur ~ 's' if c.stats and c.stats.avg_dur is not none else '—' }}</td>
             <td>{{ c.stats.flakiness ~ '%' if c.stats else '—' }}</td>
@@ -329,7 +329,7 @@
             <td><a href="{{ url_for('portal.discovered_detail', item_id=i.id) }}"><strong>{{ i.name }}</strong></a>
               {% if i.dynamic %}<span class="badge warn">dynamic</span>{% endif %}</td>
             <td><code class="muted">{{ i.path }}</code></td>
-            <td>{{ i.created_at|localdate }}</td>
+            <td>{{ i.created_at|localtime_short }}</td>
             <td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
             <td>{% if can_author and not i.dynamic %}
               <a class="button ghost sm" href="{{ url_for('portal.author_item', item_id=i.id) }}">Edit</a>{% endif %}</td>
@@ -347,7 +347,7 @@
         <tr><td><a href="{{ url_for('portal.suite_detail', suite_id=s.id) }}">{{ s.name }}</a> v{{ s.version }}</td>
             <td><code class="muted">app</code></td>
             <td>—</td>
-            <td>{{ se.ex.finished_at|localdate if se and se.ex and se.ex.finished_at else '—' }}</td>
+            <td>{{ se.ex.finished_at|localtime_short if se and se.ex and se.ex.finished_at else '—' }}</td>
             <td>{% if se and se.ex %}<span class="st st-p">{{ se.cnt.passed }}</span>{% else %}—{% endif %}</td>
             <td>{% if se and se.ex %}<span class="st st-f">{{ se.cnt.failed }}</span>{% else %}—{% endif %}</td>
             <td>{% if se and se.ex %}<span class="st st-e">{{ se.cnt.error }}</span>{% else %}—{% endif %}</td>
@@ -371,7 +371,7 @@
               <span class="badge accent">product</span></td>
             <td>{{ pc.entries|length }}</td>
             <td>{{ pc.run_mode }}</td>
-            <td>{{ pc.created_at|localdate }}</td>
+            <td>{{ pc.created_at|localtime_short }}</td>
             <td></td>
           </tr>
           {% else %}<tr><td colspan="5" class="muted">No product collections yet.</td></tr>{% endfor %}
@@ -393,7 +393,7 @@
           <tr>
             <td><a href="{{ url_for('portal.discovered_detail', item_id=i.id) }}"><strong>{{ i.name }}</strong></a></td>
             <td><code class="muted">{{ i.path }}</code></td>
-            <td>{{ i.created_at|localdate }}</td>
+            <td>{{ i.created_at|localtime_short }}</td>
             <td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
             <td>{% if can_author %}
               <a class="button ghost sm" href="{{ url_for('portal.author_item', item_id=i.id) }}">Edit</a>{% endif %}</td>
@@ -412,7 +412,7 @@
   <h2>Schedules</h2>
   {% if project.schedules %}
   <table class="audit-table">
-    <thead><tr><th>Name</th><th>Target</th><th>Kind</th><th>Next run (UTC)</th><th>Enabled</th>{% if can_edit %}<th></th>{% endif %}</tr></thead>
+    <thead><tr><th>Name</th><th>Target</th><th>Kind</th><th>Next run</th><th>Enabled</th>{% if can_edit %}<th></th>{% endif %}</tr></thead>
     <tbody>
       {% for s in project.schedules %}
       <tr>
@@ -956,7 +956,7 @@
       {% if s.credential_ref %}<br><small class="muted">credential:
         <code>••••••</code> (reference
         <code>{{ s.credential_ref }}</code>)</small>{% endif %}</td>
-      <td>{% if s.validated_at %}{{ s.validated_at }}
+      <td>{% if s.validated_at %}{{ s.validated_at|localtime }}
         {% elif s.last_error %}<span class="warn">
           {{ s.last_error }}</span>{% else %}not checked{% endif %}</td>
       <td>{% if s.retired %}<span class="badge warn">retired</span>

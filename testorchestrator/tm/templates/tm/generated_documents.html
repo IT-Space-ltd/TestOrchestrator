@@ -11,7 +11,7 @@
       <td>{{ document.kind.replace('_', ' ') }}</td>
       <td>{{ formats[document.format][0] if document.format in formats else document.format }}</td>
       <td><span class="badge">{{ document.status }}</span></td>
-      <td>{{ document.created_at }}</td>
+      <td>{{ document.created_at|localtime_short }}</td>
       <td>{{ document.size_bytes if document.size_bytes is not none else '—' }}</td>
       <td>{% if document.status == 'completed' %}<a class="button secondary sm" href="{{ url_for('tm.generated_document_download', project_id=project.id, document_id=document.id) }}">Download</a>{% endif %}</td>
     </tr>

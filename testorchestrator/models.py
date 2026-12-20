@@ -330,6 +330,33 @@ class AuditIntegrityRun(db.Model):
     created_by_key = db.Column(db.String(64), nullable=False, default="system")
 
 
+class TimeDriftCheck(db.Model):
+    """One server-clock comparison against the configured time source.
+
+    These are operational measurements rather than audit records: the check
+    instants are produced only by the server/remote-source exchange and users
+    cannot edit them. A bounded recent history makes the health page honest
+    about whether monitoring is current, drifting, or unable to reach the
+    configured source.
+    """
+
+    __tablename__ = "time_drift_checks"
+
+    id = db.Column(db.Integer, primary_key=True)
+    checked_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc),
+                           index=True)
+    source = db.Column(db.String(255), nullable=False)
+    status = db.Column(db.String(24), nullable=False, index=True)  # ok | over_threshold | error
+    server_time_utc = db.Column(db.DateTime(timezone=True), nullable=True)
+    source_time_utc = db.Column(db.DateTime(timezone=True), nullable=True)
+    drift_seconds = db.Column(db.Float, nullable=True)
+    round_trip_seconds = db.Column(db.Float, nullable=True)
+    threshold_seconds = db.Column(db.Float, nullable=False, default=5.0,
+                                  server_default="5")
+    error = db.Column(db.Text, nullable=False, default="", server_default="")
+
+
 def _sqlite_barrier_ddl(table_name: str, trigger_name: str,
                         operation: str, when: str = "") -> DDL:
     condition = f" WHEN {when}" if when else ""

@@ -530,6 +530,16 @@ def _csv_cell(value):
     return s
 
 
+def _export_time_values(dt):
+    """Local/UTC/zone columns for user-facing timestamp exports."""
+    if not dt:
+        return ["", "", ""]
+    from .. import usertz
+    tz = usertz.request_tz()
+    return [usertz.fmt_local(dt, tz), usertz.utc_iso(dt),
+            usertz.zone_display_name(tz)]
+
+
 def _platform_name(platforms, platform_id):
     for platform in platforms:
         if platform.id == platform_id:
@@ -556,7 +566,7 @@ def _execution_export_values(row, platforms, platform_id):
         assignee,
         priority,
         eff.executor if eff else "",
-        eff.executed_at.isoformat(sep=" ") if eff and eff.executed_at else "",
+        *_export_time_values(eff.executed_at if eff else None),
         _platform_name(platforms, platform_id),
         eff.inventory_item.name if eff and eff.inventory_item else "",
         eff.notes if eff else "",
@@ -569,7 +579,8 @@ def _execution_list_csv(plan, entries, platforms, platform_id):
     writer.writerow([
         "identifier", "title", "suite", "current_result",
         "latest_result", "latest_earlier_result", "assignee", "priority", "executor",
-        "executed_at", "platform", "inventory_item", "notes"])
+        "executed_at_local", "executed_at_utc", "timezone",
+        "platform", "inventory_item", "notes"])
     for row in entries:
         writer.writerow([_csv_cell(value) for value in
                          _execution_export_values(row, platforms,
@@ -755,10 +766,9 @@ def _last_result_context_csv_values(case, version, suite_path, build,
 
 def _last_result_execution_csv_values(execution):
     if execution is None:
-        return [NOT_RUN_STATUS, "", "", "", "", "", ""]
-    executed_at = ""
-    if execution.executed_at:
-        executed_at = execution.executed_at.isoformat(sep=" ")
+        return [NOT_RUN_STATUS, "", "", "", "", "", "", "", ""]
+    executed_local, executed_utc, timezone_name = _export_time_values(
+        execution.executed_at)
     duration = ""
     if execution.duration_seconds is not None:
         duration = execution.duration_seconds
@@ -769,7 +779,9 @@ def _last_result_execution_csv_values(execution):
         execution.status.value,
         execution.origin.label,
         execution.executor,
-        executed_at,
+        executed_local,
+        executed_utc,
+        timezone_name,
         duration,
         inventory_name,
         execution.notes,
@@ -794,8 +806,8 @@ def _last_result_csv_response(case, version, suite_path, build, result_build,
     writer = csv.writer(buf, lineterminator="\n")
     writer.writerow([
         "identifier", "title", "suite", "context_build", "result_build",
-        "platform", "result", "origin", "executor", "executed_at",
-        "duration_seconds", "inventory_item", "notes",
+        "platform", "result", "origin", "executor", "executed_at_local",
+        "executed_at_utc", "timezone", "duration_seconds", "inventory_item", "notes",
         "step_position", "step_status", "step_actual"])
     execution_values = (
         _last_result_context_csv_values(

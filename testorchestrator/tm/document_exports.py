@@ -6,7 +6,6 @@ import csv
 import html
 import io
 import re
-from datetime import timezone
 from html.parser import HTMLParser
 
 from ..branding import PRODUCT_DISPLAY_NAME
@@ -283,14 +282,34 @@ def _html_toc_parts(content, sections) -> list[str]:
     return out
 
 
+def _content_tz(content):
+    from .. import usertz
+    configured = content.get("timezone")
+    return (usertz.coerce_zone(configured) if configured
+            else usertz.request_tz())
+
+
+def _generated_display(value, tz=None) -> str:
+    """Document/printout generated instant in the mandated dual form."""
+    from .. import usertz
+    return usertz.fmt_instant(value, tz or usertz.request_tz()) or \
+        str(value or "")
+
+
+def _generated_export_values(value, tz):
+    """Compact local, canonical UTC and zone cells for tabular CSV output."""
+    from .. import usertz
+    return [usertz.fmt_local(value, tz), usertz.utc_iso(value),
+            usertz.zone_display_name(tz)]
+
+
 def html_bytes(content: dict, branding: dict, mailable=False) -> bytes:
     title = str(content.get("title") or "Document")
     company = branding.get("company_name", "")
     confidentiality = branding.get("confidentiality", "")
     copyright_text = branding.get("copyright_text", "")
-    generated = content.get("generated_at") or utcnow()
-    if getattr(generated, "tzinfo", None) is not None:
-        generated = generated.astimezone(timezone.utc).isoformat()
+    generated = _generated_display(
+        content.get("generated_at") or utcnow(), _content_tz(content))
     header_text = _attrs_text((company, confidentiality))
     footer_text = _attrs_text((copyright_text, confidentiality))
     sections = content.get("sections", [])
@@ -340,6 +359,11 @@ def _populate_xlsx_metadata(meta, content, branding):
             meta.append([csv_safe(f"{label}: {branding[key]}")])
     for key, value in content.get("metadata", []):
         meta.append([csv_safe(f"{key}: {value}")])
+    generated = content.get("generated_at")
+    if generated is not None:
+        meta.append([csv_safe(
+            "Generated: " + _generated_display(
+                generated, _content_tz(content)))])
     meta.column_dimensions["A"].width = 120
 
 
@@ -474,6 +498,11 @@ def docx_bytes(content: dict, branding: dict) -> bytes:
     doc.add_heading(clean_text(content.get("title") or "Document"), level=1)
     for key, value in content.get("metadata", []):
         doc.add_paragraph(clean_text(f"{key}: {value}"))
+    generated = content.get("generated_at")
+    if generated is not None:
+        doc.add_paragraph(clean_text(
+            "Generated: " + _generated_display(
+                generated, _content_tz(content))))
     _add_docx_toc(doc, content)
     _add_docx_sections(doc, content.get("sections", []))
     out = io.BytesIO()
@@ -497,9 +526,8 @@ def _pdf_metadata_rows(content):
     metadata = list(content.get("metadata", []))
     generated = content.get("generated_at")
     if generated is not None:
-        if getattr(generated, "tzinfo", None) is not None:
-            generated = generated.astimezone(timezone.utc).isoformat()
-        metadata.append(("Generated", str(generated)))
+        metadata.append(("Generated", _generated_display(
+            generated, _content_tz(content))))
     return metadata
 
 
@@ -636,7 +664,13 @@ def pdf_bytes(content: dict, branding: dict) -> bytes:
 
 def export_table_csv(content: dict) -> bytes:
     table = content.get("export_table") or {}
-    return csv_bytes(table.get("headers", []), table.get("rows", []))
+    tz = _content_tz(content)
+    generated = content.get("generated_at") or utcnow()
+    headers = list(table.get("headers", [])) + [
+        "generated_at_local", "generated_at_utc", "timezone"]
+    generated_values = _generated_export_values(generated, tz)
+    rows = [list(row) + generated_values for row in table.get("rows", [])]
+    return csv_bytes(headers, rows)
 
 
 def build_document_output(content: dict, fmt: str, branding=None) -> bytes:

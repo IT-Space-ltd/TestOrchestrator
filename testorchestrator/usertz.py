@@ -154,6 +154,15 @@ def zone_name(user) -> str:
     return getattr(user, "timezone", None) or FALLBACK
 
 
+def zone_display_name(tz) -> str:
+    """Stable display name for a tzinfo object (IANA key where available)."""
+    key = getattr(tz, "key", None)
+    if key:
+        return key
+    text = str(tz or FALLBACK)
+    return "UTC" if text in {"UTC", "utc", "datetime.timezone.utc"} else text
+
+
 def _aware_utc(dt):
     if dt is None:
         return None
@@ -197,6 +206,24 @@ def fmt_local(dt, tz: ZoneInfo, seconds: bool = True) -> str:
     return f"{base} {_offset_str(local)}"
 
 
+def fmt_instant(dt, tz: ZoneInfo, seconds: bool = True) -> str:
+    """Compliance display form: local clock time, numeric offset and zone
+    name, immediately followed by the same instant in UTC.
+
+    ``fmt_local`` deliberately remains the compact local-only cell value for
+    export formats that already carry separate UTC and zone columns; interactive
+    screens and printouts use this dual form so neither representation is
+    implied or hidden in metadata.
+    """
+    local = to_local(dt, tz)
+    if local is None:
+        return ""
+    pattern = "%Y-%m-%d %H:%M:%S" if seconds else "%Y-%m-%d %H:%M"
+    utc = _aware_utc(dt).astimezone(timezone.utc)
+    return (f"{local.strftime(pattern)} {_offset_str(local)} "
+            f"{zone_display_name(tz)} · UTC {utc.strftime(pattern)} +00:00")
+
+
 def fmt_local_date(dt, tz: ZoneInfo) -> str:
     local = to_local(dt, tz)
     return local.strftime("%Y-%m-%d") if local is not None else ""
@@ -205,7 +232,8 @@ def fmt_local_date(dt, tz: ZoneInfo) -> str:
 def utc_iso(dt) -> str:
     """Machine/canonical form — aware-UTC ISO-8601 ('...+00:00')."""
     aware = _aware_utc(dt)
-    return aware.isoformat() if aware is not None else ""
+    return (aware.astimezone(timezone.utc).isoformat()
+            if aware is not None else "")
 
 
 def tz_choices(now: datetime | None = None) -> list[

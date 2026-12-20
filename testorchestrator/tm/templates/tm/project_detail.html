@@ -188,7 +188,7 @@
           <td><span class="result-chip result-{{ row.execution.status.value }}">{{ row.execution.status.label }}</span></td>
           <td><span class="badge">{{ row.execution.origin.label }}</span></td>
           <td>{% if row.build %}{{ row.build.name }}{% else %}—{% endif %}</td>
-          <td>{{ row.execution.executed_at.strftime("%Y-%m-%d %H:%M") if row.execution.executed_at else "—" }}</td>
+          <td>{{ row.execution.executed_at|localtime_short }}</td>
         </tr>
         {% endfor %}
       </tbody>

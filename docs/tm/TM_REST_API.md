@@ -128,6 +128,22 @@ at least 10 characters, pseudonymises every audit identity snapshot for the
 user, deactivates the account and audits `user.pseudonymised` atomically.
 Audit events and their future hash-chain content are never rewritten.
 
+## Server-clock monitoring
+
+Clock-monitoring endpoints have the same administrator-only permission as
+the health-page clock administration. `GET /time/status` returns the honest
+state (`time not monitored` when no source is configured), canonical NTP
+source, adjustable drift threshold, monitoring interval and latest check.
+`POST /time/config` accepts `{"time_source":"host[:port]",
+"drift_threshold_seconds":5.0, "reason":"..."}`; an empty source disables
+monitoring, the threshold is bounded to 0.1–86400 seconds, and the mandatory
+reason/configuration audit write is atomic. `GET /time/checks` paginates the
+persisted comparisons. `POST /time/checks` performs one on-demand check and
+returns `201`; with no configured source it fails honestly with
+`time_not_monitored`. Check responses carry server/source UTC instants,
+signed drift in seconds (positive means the source is ahead), round-trip
+time, applicable threshold, status and any source error.
+
 Delete, correction, workflow-status, role/membership, module-switch,
 configuration, retention, baseline-deletion and administrator-override
 operations require a free-text `reason` of at least 10 characters in their

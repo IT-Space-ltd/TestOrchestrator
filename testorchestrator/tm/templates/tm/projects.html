@@ -81,7 +81,7 @@
               <div class="projects-identity">
                 <span class="mono projects-code">{{ project.code }}</span>
                 <a class="projects-name" href="{{ url_for('tm.project_detail', project_id=project.id) }}">{{ project.name }}</a>
-                <span class="projects-created muted">Created {{ project.created_at|localdate }}</span>
+                <span class="projects-created muted">Created {{ project.created_at|localtime_short }}</span>
               </div>
             </td>
             <td>

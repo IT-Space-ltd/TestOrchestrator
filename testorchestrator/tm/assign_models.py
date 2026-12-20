@@ -1,9 +1,14 @@
 """Assignments (spec §7.11): plan entries assigned to users per build
 and platform."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from ..extensions import db
+
+
+def utcnow_naive():
+    """UTC server-clock value for the legacy timezone-naive column."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class TMAssignment(db.Model):
@@ -24,7 +29,7 @@ class TMAssignment(db.Model):
     due_date = db.Column(db.String(10), nullable=False, default="")
     assigned_by = db.Column(db.String(64), nullable=False)
     created_at = db.Column(db.DateTime, nullable=False,
-                           default=datetime.utcnow)
+                           default=utcnow_naive)
 
     __table_args__ = (
         db.UniqueConstraint("entry_id", "build_id", "platform_id",

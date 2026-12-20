@@ -20,7 +20,7 @@ from .models import (TMKeyword, TMPlan, TMReqCaseLink, TMRequirement,
                      TMRequirementSpecificationStatus,
                      TMRequirementSpecificationType, TMRequirementStatus,
                      TMRequirementType, TMRequirementVersion, TMSuite,
-                     TMTestCase, origin_reference_text)
+                     TMTestCase, origin_reference_text, utcnow)
 from .kw_routes import keywords_of_requirement
 from .permissions import can, can_any_active_project
 from .routes import _get_project_or_404
@@ -476,7 +476,7 @@ def req_spec_document(project_id, spec_id):
         "tm/req_spec_document.html", project=project, spec=spec, tree=tree,
         ungrouped=ungrouped, versions=versions, links=links,
         relations=relations, stats=stats, export_formats=OUTPUT_FORMATS,
-        branding=document_branding())
+        branding=document_branding(), generated_at=utcnow())
 
 
 # ---------- groups and requirements ----------

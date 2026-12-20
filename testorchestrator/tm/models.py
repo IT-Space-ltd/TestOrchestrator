@@ -55,6 +55,11 @@ def utcnow():
     return datetime.now(timezone.utc)
 
 
+def utcnow_naive():
+    """UTC server-clock value for legacy timezone-naive columns."""
+    return utcnow().replace(tzinfo=None)
+
+
 class TMProjectStatus(str, enum.Enum):
     """PRJ-03 — Closed is read-only, Archived is hidden by default and
     restorable."""
@@ -585,7 +590,7 @@ class TMPlan(db.Model):
                                           default=False)
     created_by = db.Column(db.String(64), nullable=False)
     created_at = db.Column(db.DateTime, nullable=False,
-                           default=datetime.utcnow)
+                           default=utcnow_naive)
     # CPY-31 origin reference for plan copies (phase 3 uses these columns).
     origin_project_code = db.Column(db.String(16), nullable=True)
     origin_identifier = db.Column(db.String(64), nullable=True)
@@ -679,7 +684,7 @@ class TMBuild(db.Model):
     active = db.Column(db.Boolean, nullable=False, default=True)
     created_by = db.Column(db.String(64), nullable=False)
     created_at = db.Column(db.DateTime, nullable=False,
-                           default=datetime.utcnow)
+                           default=utcnow_naive)
 
     __table_args__ = (
         db.UniqueConstraint("plan_id", "name",

@@ -570,6 +570,16 @@ journalctl -u arktos-cryosphere-web -u arktos-cryosphere-worker \
   tail), **Administration → Audit** (recorded administrative/security events),
   **Administration → Changelog** (upgrade history).
 - `toctl readiness` probes the health endpoint on the configured port.
+- The **Server clock** health card compares the server clock with an
+  administrator-configured plaintext NTP host or host:port. The drift alarm
+  threshold defaults to 5 seconds and can be adjusted between 0.1 and 86400
+  seconds; saving either value requires an audited configuration reason.
+  The worker checks the source about every 15 minutes, administrators can
+  run an immediate check, and the latest row reports server/source UTC
+  instants, signed drift (positive means the source is ahead), round trip
+  and reachability errors. Leaving the source empty deliberately disables
+  monitoring and the card honestly shows **time not monitored**. A
+  transition across the threshold emits a critical operational-log entry.
 
 ![Health and services](Screenshot-Doc/admin/health.png)
 

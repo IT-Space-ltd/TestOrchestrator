@@ -18,13 +18,13 @@
     <td>
       {% set t = tokens.get(i.token_id) %}
       {% if t is none %}missing
-      {% elif t.revoked_at is not none %}revoked {{ t.revoked_at.strftime('%Y-%m-%d %H:%M') }} UTC
-      {% else %}active — created {{ t.created_at.strftime('%Y-%m-%d') }} by {{ t.created_by }}{% endif %}
+      {% elif t.revoked_at is not none %}revoked {{ t.revoked_at|localtime_short }}
+      {% else %}active — created {{ t.created_at|localtime_short }} by {{ t.created_by }}{% endif %}
     </td>
     <td>
       {% if i.last_receipt_at %}
         {{ i.last_verdict }} — {{ i.last_job }} #{{ i.last_build }},
-        {{ i.last_receipt_at.strftime('%Y-%m-%d %H:%M') }} UTC
+        {{ i.last_receipt_at|localtime_short }}
       {% else %}nothing received yet{% endif %}
     </td>
     <td>

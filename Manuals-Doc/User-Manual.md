@@ -3544,8 +3544,10 @@ it discards nothing by itself; unsaved forms warn before closing.
 The account page (your name in the navigation) holds your
 preferences: display timezone, theme, and password change.
 **Use detected** fills the timezone from your browser; **Save
-preferences** stores them. Timezone affects every timestamp you see —
-the stored data is always UTC, the display zone is yours alone.
+preferences** stores them. Timezone affects every timestamp you see:
+instants are shown as your local time with its numeric offset and zone
+name, immediately followed by the same instant in UTC. The stored data is
+always UTC and the display zone is yours alone.
 
 ### B.18 Project access panel (admin)
 

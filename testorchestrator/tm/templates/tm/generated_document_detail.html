@@ -6,9 +6,9 @@
   <p><span class="badge">{{ document.status }}</span> {{ formats[document.format][0] if document.format in formats else document.format }}</p>
   <dl class="about-facts">
     <dt>Kind</dt><dd>{{ document.kind.replace('_', ' ') }}</dd>
-    <dt>Created</dt><dd>{{ document.created_at }} by {{ document.created_by }}</dd>
-    {% if document.started_at %}<dt>Started</dt><dd>{{ document.started_at }}</dd>{% endif %}
-    {% if document.finished_at %}<dt>Finished</dt><dd>{{ document.finished_at }}</dd>{% endif %}
+    <dt>Created</dt><dd>{{ document.created_at|localtime }} by {{ document.created_by }}</dd>
+    {% if document.started_at %}<dt>Started</dt><dd>{{ document.started_at|localtime }}</dd>{% endif %}
+    {% if document.finished_at %}<dt>Finished</dt><dd>{{ document.finished_at|localtime }}</dd>{% endif %}
     {% if document.size_bytes is not none %}<dt>Size</dt><dd>{{ document.size_bytes }} bytes</dd>{% endif %}
     {% if document.checksum_sha256 %}<dt>SHA-256</dt><dd class="mono">{{ document.checksum_sha256 }}</dd>{% endif %}
     <dt>Retention</dt><dd>{{ 'kept after download' if document.keep_file else 'stored only until first download' }}</dd>

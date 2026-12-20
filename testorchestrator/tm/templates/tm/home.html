@@ -211,7 +211,7 @@
             <td class="mono tm-nowrap">{{ row.build.name if row.build else '—' }}</td>
             <td><span class="result-chip result-{{ status_key }}">{{ row.execution.status.label }}</span></td>
             <td>{{ row.execution.origin.label }}</td>
-            <td class="tm-nowrap">{{ row.execution.executed_at.strftime('%Y-%m-%d %H:%M') }}</td>
+            <td class="tm-nowrap">{{ row.execution.executed_at|localtime_short }}</td>
           </tr>
           {% endfor %}
         </tbody>

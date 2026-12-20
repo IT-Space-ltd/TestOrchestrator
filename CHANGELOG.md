@@ -150,6 +150,19 @@
   health from Audit settings and the health page; identical integrity
   status, seal and verification endpoints with the same permissions are
   exposed through the REST API and OpenAPI document.
+- **UTC clock discipline and drift monitoring.** Event timestamps remain
+  stored in UTC from the server clock; result intake exposes the immutable
+  server-assigned ingestion time separately from any preserved source
+  execution timestamp. Screens and printouts now pair local time, numeric
+  offset and zone name with the same instant in UTC, while CSV/JSON log,
+  report and generated-document exports carry canonical UTC plus localized
+  time-zone fields. The health page can compare the server clock with an
+  administrator-configured NTP source using an adjustable threshold
+  (5 seconds by default), honestly reports “time not monitored” when no
+  source exists, supports periodic and on-demand checks, and raises a
+  critical operational-log entry when drift first crosses the threshold.
+  Equivalent status, history, configuration and check-now endpoints are
+  exposed through the REST API and OpenAPI document.
 - **Version-scoped keyword data hardening.** Obsolete case-level keyword
   assignments left by pre-versioned data or external seed scripts are copied
   onto each case's current version during upgrade, after which their invisible

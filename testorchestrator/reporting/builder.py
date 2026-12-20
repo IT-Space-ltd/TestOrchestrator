@@ -47,7 +47,8 @@ DEFAULT_CUSTOM_SECTIONS = (
     "summary-cards", "execution-table", "outcome-trend-chart", "trend-table")
 
 _METADATA_EXACT = {
-    "tz", "generated_at_utc", "report_type", "truncated", "max_rows",
+    "tz", "generated_at_utc", "generated_at_local", "report_type",
+    "truncated", "max_rows",
     "max_case_rows", "filters_json", "filters_a_json", "filters_b_json",
     "trigger_origin_disclosure", "tag_snapshot_disclosure",
 }
@@ -211,6 +212,8 @@ def _custom_csv_row(row, union_fields, timezone_name, generated_at,
     output.update({
         "tz": timezone_name,
         "generated_at_utc": generated_at.isoformat(),
+        "generated_at_local": q._report_generated_display({
+            "timezone": timezone_name, "generated_at": generated_at}),
         "report_type": "custom",
         "truncated": "true" if any_truncated else "false",
         "max_rows": max_rows,
@@ -240,7 +243,8 @@ def _custom_report_csv(composite_rows, union_fields, timezone_name,
                        generated_at, any_truncated, max_rows,
                        filters_json, selected_json):
     meta_fields = ["tz", "generated_at_utc", "report_type", "truncated",
-                   "max_rows", "filters_json", "selected_sections_json"]
+                   "max_rows", "filters_json", "selected_sections_json",
+                   "generated_at_local"]
     headers = ["section"] + union_fields + meta_fields
     out = io.StringIO()
     writer = csv.DictWriter(out, fieldnames=headers, extrasaction="ignore")
