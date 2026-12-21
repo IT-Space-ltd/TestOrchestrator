@@ -2097,3 +2097,15 @@ Required:
   layout for data screens.
 - Version history (T93) is already covered there — do not duplicate,
   but verify consistency once both land.
+
+
+Amendment 2026-12-21 (user feedback): requirement create/edit forms are
+also too narrow — "when editing or creating requirement also not using
+the width". The user direction is therefore explicit: object
+create/edit FORMS use the wide layout too, not just list/table pages.
+The rich requirement/specification forms from T70 already have
+substantial content (scope description, acceptance criteria, steps) —
+they must use the available width so editing is comfortable. Applies
+equally to test case forms and other object forms in the TM workspace.
+Do not classify object forms as narrow-reading pages; genuinely narrow
+screens are limited to simple confirmations and small dialogs.
