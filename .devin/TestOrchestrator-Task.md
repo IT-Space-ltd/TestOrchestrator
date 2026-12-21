@@ -104,6 +104,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T93 | UI: version history table redesign — full width, correct column alignment, fix doubled/duplicated timestamp rendering | pending | 0 |  |
 | T94 | UI: page width consistency audit — data-heavy pages (Test Plans and all similar list/table pages) must use the full content width instead of the narrow 60rem default | pending | 0 |  |
 | T95 | UI: move About into the Administration sidebar group under Licence — currently only reachable from the user menu, not where users expect product/compliance info | pending | 0 |  |
+| T96 | UI: System Users page redesign — actions column is a misaligned jumble of buttons and bare inline reason inputs; needs the wide table treatment and T91's confirmation pattern | pending | 0 |  |
 
 ## Task details
 
@@ -2142,3 +2143,40 @@ Required:
   the T90 settings-grouping work assumes, and coordinate if both rows
   touch base.html (T90 is earlier in the queue — this row inherits
   its end state).
+
+### T96
+
+User review feedback 2026-12-21 (screenshot): "not aligned, needs fix"
+on System → Users.
+
+Visible defects:
+
+- The Actions column is a jumble: Reset / Deactivate / Delete /
+  Pseudonymise buttons interleaved with bare inline "Reason (min. 10
+  chars)" and "Erasure reason" inputs, wrapping unpredictably and
+  misaligning the whole row.
+- The four inline reason/erasure inputs per row are the exact
+  anti-pattern T91 removes product-wide — this page is one of its
+  worst offenders and must adopt the shared confirmation-step pattern.
+- Column widths are unbalanced: PROJECT ACCESS and ACTIONS sprawl
+  while USERNAME/ROLE/STATUS/TIME ZONE squeeze.
+- The "Add from connected directory" button + explanation text and
+  "Create user" footer render as disconnected strips rather than a
+  coherent page toolbar.
+
+Required:
+
+- Redesign as a clean wide table: user identity (username + display
+  name), role, status, time zone, project access, actions — aligned
+  columns, each row one consistent height.
+- Row actions become compact buttons; destructive/reason-requiring
+  actions use T91's shared confirmation step. Depends on T91 landing
+  first or implements the shared pattern in coordination — T91 is
+  earlier in the queue, so use it, do not fork it.
+- Page-level actions (Create user, Add from connected directory)
+  consolidate into one coherent toolbar with the explanatory text
+  properly associated.
+- Follow the design system table conventions established in the
+  T65-T77 redesigns; regression-test structure per the T68-style pin.
+- Admin-only page, but check permission rendering states (the page
+  must degrade honestly for non-admins as it does today).
