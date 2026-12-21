@@ -19,6 +19,7 @@
   {% if can_publish %}
   <form method="post" action="{{ url_for('tm.intake_run_retry', project_id=project.id, run_id=run.id) }}" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% set signature_action = 'result_recording' %}{% include 'tm/_signature_fields.html' %}
     <button type="submit" class="button secondary">Retry / republish idempotently</button>
   </form>
   {% endif %}
@@ -47,6 +48,7 @@
       <form method="post" action="{{ url_for('tm.intake_unmapped_remediate', project_id=project.id, run_id=run.id, item_id=item.id) }}" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="link_existing">
+        {% set signature_action = 'result_recording' %}{% include 'tm/_signature_fields.html' %}
         <select name="case_id" required><option value="">Link existing case…</option>
           {% for case in cases %}<option value="{{ case.id }}">{{ case.identifier }}</option>{% endfor %}
         </select>
@@ -55,6 +57,7 @@
       <form method="post" action="{{ url_for('tm.intake_unmapped_remediate', project_id=project.id, run_id=run.id, item_id=item.id) }}" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="create_case">
+        {% set signature_action = 'result_recording' %}{% include 'tm/_signature_fields.html' %}
         <select name="suite_id"><option value="">No suite</option>
           {% for suite in suites %}<option value="{{ suite.id }}">{{ suite.name }}</option>{% endfor %}
         </select>

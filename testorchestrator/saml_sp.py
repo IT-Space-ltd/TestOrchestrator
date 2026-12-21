@@ -64,6 +64,7 @@ class ValidatedAssertion:
     attributes: dict = field(default_factory=dict)
     assertion_id: str = ""
     in_response_to: str = ""
+    authn_instant: datetime | None = None
 
 
 # --- replay cache (in-memory; per-process). A production deployment
@@ -211,6 +212,13 @@ def _assertion_attributes(assertion):
     return attributes
 
 
+def _authn_instant(assertion) -> datetime | None:
+    node = assertion.find(f"{{{SAML_NS}}}AuthnStatement")
+    if node is None or not node.get("AuthnInstant"):
+        return None
+    return _fmt_time(node.get("AuthnInstant"))
+
+
 def validate_response(payload: bytes, config: SamlConfig,
                       expected_in_response_to: str | None = None,
                       now: datetime | None = None) -> ValidatedAssertion:
@@ -234,4 +242,5 @@ def validate_response(payload: bytes, config: SamlConfig,
         attributes=_assertion_attributes(assertion),
         assertion_id=assertion_id,
         in_response_to=scd_irt,
+        authn_instant=_authn_instant(assertion),
     )

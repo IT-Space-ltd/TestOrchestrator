@@ -300,6 +300,7 @@
       {% if unit.platform %}<span class="muted">{{ unit.platform.name }}</span><br>{% endif %}
       <span class="badge">{{ unit.status }}</span>
       {% if unit.executor %}<br><span class="muted">{{ unit.executor }}</span>{% endif %}
+      {% for sig in unit.signatures %}<br><span class="badge success">{{ sig.meaning }}</span> <small class="muted">{{ sig.signer_printed_name }} · {{ sig.signed_at|localtime }}</small>{% endfor %}
       {% if unit.notes %}<br><span class="muted">{{ unit.notes }}</span>{% endif %}
       {% if not loop.last %}<hr>{% endif %}
     {% endfor %}
@@ -418,14 +419,14 @@
   {% if not data.grouped_inventory %}<tr><td colspan="6" class="muted">No executions match.</td></tr>{% endif %}
 </tbody></table></section>
 {% endif %}
-<table class="data-table"><thead><tr><th>When</th><th>Case</th><th>Build</th><th>Result</th><th>Origin</th><th>Executor</th>{% if data.inventory_enabled %}<th>Run on</th>{% endif %}<th>Notes</th>{% if data.issues_enabled %}<th>Linked issues</th>{% endif %}</tr></thead>
+<table class="data-table"><thead><tr><th>When</th><th>Case</th><th>Build</th><th>Result</th><th>Origin</th><th>Executor</th>{% if data.inventory_enabled %}<th>Run on</th>{% endif %}<th>Signatures</th><th>Notes</th>{% if data.issues_enabled %}<th>Linked issues</th>{% endif %}</tr></thead>
 <tbody>{% for r in data.history %}<tr>
   <td>{{ r.ex.executed_at|localtime_short }}</td><td class="mono">{{ r.case.identifier if r.case else '—' }}</td>
   <td>{{ r.build.name if r.build else '—' }}</td><td><span class="badge">{{ r.ex.status.value }}</span></td>
-  <td>{{ r.ex.origin.label }}</td><td>{{ r.ex.executor }}</td>{% if data.inventory_enabled %}<td>{{ r.item.name if r.item else '—' }}</td>{% endif %}<td class="muted">{{ r.ex.notes }}</td>
+  <td>{{ r.ex.origin.label }}</td><td>{{ r.ex.executor }}</td>{% if data.inventory_enabled %}<td>{{ r.item.name if r.item else '—' }}</td>{% endif %}<td>{% for sig in r.signatures %}<span class="badge success">{{ sig.meaning }}</span> <small class="muted">{{ sig.signer_printed_name }} · {{ sig.signed_at|localtime }}</small>{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</td><td class="muted">{{ r.ex.notes }}</td>
   {% if data.issues_enabled %}<td>{{ issue_ui.issue_list(project, r.issue_links, none, false, '') }}</td>{% endif %}
 </tr>{% endfor %}
-  {% if not data.history %}<tr><td colspan="{{ (8 if data.inventory_enabled else 7) + (1 if data.issues_enabled else 0) }}" class="muted">No executions recorded yet.</td></tr>{% endif %}
+  {% if not data.history %}<tr><td colspan="{{ (9 if data.inventory_enabled else 8) + (1 if data.issues_enabled else 0) }}" class="muted">No executions recorded yet.</td></tr>{% endif %}
 </tbody></table>
 {% endif %}
 {% if branding.copyright_text or branding.confidentiality %}

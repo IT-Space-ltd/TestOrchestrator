@@ -3820,7 +3820,47 @@ Extension developers must use the versioned service contract in
 `docs/tm/Extension-Service-Interface.md`; the minimal installable example is
 `examples/extensions/tm_example_extension/`.
 
-### 33.10 Automation links and result precedence
+### 33.10 Electronic-signature operations
+
+Electronic-signature requirements are per-project options and are off by
+default. There is no installation-wide master switch. Pilot the intended
+options before broad rollout: once applied, a signature is immutable evidence
+and the signed object becomes subject to the product's non-repudiation
+restrictions.
+
+Password and directory accounts re-authenticate with their current secret in
+the browser or with write-only `signature_password` in the REST API. Browser
+SSO accounts must complete a fresh identity-provider login within five
+minutes. OIDC signing sends `prompt=login` with `max_age=0` and requires a
+fresh `auth_time` claim; SAML signing sends `ForceAuthn` and requires a fresh
+authentication instant. If the provider cannot honour or prove either flow,
+signing is unavailable for that account and protected actions fail closed.
+Bearer-only OIDC/SAML API clients cannot mint browser proof, so they receive
+an authentication refusal rather than an unsigned mutation.
+
+Failed ceremonies are audited with the target object context and count toward
+the shared login lockout. Secrets are used only for authentication and are
+never written to signature rows, audit rows, logs or exports. Signature rows
+carry the signer snapshot, UTC instant, meaning, optional comment, exact
+object coordinates, content hash, authentication method and request id, and
+database update/delete triggers protect them on SQLite and PostgreSQL.
+Include the database in every backup/restore evidence plan; there is no
+supported edit, move, copy or removal path for a signature.
+
+Plan/build operation needs special attention during rollout. Signed
+non-lifecycle plan and build content cannot be edited, adopted or hard-deleted;
+even archived-project cascade deletion is refused when it would remove signed
+evidence. Automatic baselines created by plan completion or build closure are
+signed atomically in the same transition when baseline creation requires a
+signature. XML result imports authenticate at confirmation time and sign every
+execution created by that atomic import. Automatic Arktos Firn result
+projection cannot perform human re-authentication, so it is refused whenever
+result recording requires a signature; use the interactive manual-publish
+flow. Changed authoritative automated data never rewrites a signed row — it
+creates an audited successor correction and leaves the original signature
+visible.
+
+### 33.11 Automation links and result precedence
 
 An Arktos Drumlin project can link to an Arktos Firn automation project.
 Review the mapping after linking: unmapped inventory items cannot supply
@@ -3834,7 +3874,7 @@ displays evidence; it does not license KRE, execute automation itself, or
 stop remote automation processes. In particular, resolving an automated
 `UNKNOWN` result is only a record correction.
 
-### 33.11 Backup, restore, upgrade, and monitoring additions
+### 33.12 Backup, restore, upgrade, and monitoring additions
 
 For backup/restore, add Arktos Drumlin objects and destinations to the
 normal runbook rather than creating a separate procedure:
@@ -3869,7 +3909,7 @@ were never stored, so historical source execution time is the documented proxy
 for that backfill; new rows use their real ingestion time and sequence. Do not
 rewrite either backfill manually.
 
-### 33.12 Security notes for module administration
+### 33.13 Security notes for module administration
 
 - Never weaken the fixed permission matrix to satisfy a test or support
   request. Use membership and role assignment instead.

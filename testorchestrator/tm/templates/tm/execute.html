@@ -2,6 +2,7 @@
 {% import "tm/_attachments.html" as att %}
 {% import "tm/_issues.html" as issue_ui %}
 {% import "tm/_extension_panels.html" as extension_ui %}
+{% import "tm/_signature_list.html" as signature_ui %}
 {% macro result_chip(status, earlier=false) -%}
 <span class="result-chip result-{{ status.replace(' ', '-') }}{% if earlier %} result-earlier{% endif %}"><span class="result-icon" aria-hidden="true">{{ status_icons[status] }}</span> {{ status }}</span>
 {%- endmacro %}
@@ -149,6 +150,7 @@
     <div class="field checkbox-field"><label><input type="checkbox" name="dependency_override" value="1"> override enforced dependency blocks</label></div>
     <div class="field"><label for="bulk-dependency-override-comment">Override comment</label><input type="text" id="bulk-dependency-override-comment" name="dependency_override_comment" maxlength="512"></div>
     {% endif %}
+    {% set signature_action = 'result_recording' %}{% set signature_input_required = False %}{% include 'tm/_signature_fields.html' %}
     <div class="form-actions"><button type="submit" class="button primary">Apply to ticked cases</button></div>
   </form>
 </section>
@@ -347,6 +349,9 @@
         </fieldset>
         {% endif %}
       </section>
+      {% set signature_action = 'result_correction' if project.opt_sign_result_correction else 'result_recording' %}
+      {% set signature_input_required = False %}
+      {% include 'tm/_signature_fields.html' %}
       <div class="execution-sticky-bar no-print">
         <div class="execution-result-buttons" role="group" aria-label="Record result">
           <button type="submit" name="status" value="passed" class="button result-action-passed" data-result-shortcut="passed"><span class="result-icon" aria-hidden="true">✓</span><span>Passed</span><kbd class="result-action-key">P</kbd></button>
@@ -390,6 +395,7 @@
       <div class="execution-history-item">
         {{ result_chip(h.status.value) }}
         <span class="muted">{{ h.origin.label }} · {{ h.executor }} · {{ h.executed_at | localtime }}{% if h.sequence %} · #{{ h.sequence }}{% endif %}</span>
+        {% for sig in execution_signature_map.get(h.id, []) %}<span class="badge success">{{ sig.meaning }} signed</span> <small class="muted">{{ sig.signer_printed_name }} · {{ sig.signed_at|localtime }}</small>{% endfor %}
         {% if project.opt_inventory and h.inventory_item %}<span class="muted">on {{ h.inventory_item.name }}</span>{% endif %}
         {% if can_delete_results %}
         <form method="post" class="inline" action="{{ url_for('tm.delete_result', project_id=project.id, plan_id=plan.id, execution_id=h.id) }}" data-confirm="Delete this result? All result figures will be recalculated.">

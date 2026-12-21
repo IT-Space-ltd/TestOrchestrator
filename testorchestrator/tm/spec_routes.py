@@ -33,6 +33,9 @@ from .models import (TMCaseRelationType, TMCaseVersionKeyword,
 from .permissions import can, can_any_active_project
 from .relation_svc import delete_relations_for_case, relation_rows_for_case
 from .routes import _get_project_or_404
+from .signatures import (SignatureAuthenticationError,
+                         case_has_signed_execution, object_has_signature,
+                         prepare_signature, sign_object, signature_comment)
 from .template_svc import default_contents
 from .version_compare import (compare_case_versions,
                               requested_version_numbers, requested_view_mode)
@@ -957,6 +960,15 @@ def suite_delete(project_id, suite_id):
               "child suites) — confirm delete-with-contents explicitly.",
               "error")
         return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
+    signed_cases = [case.identifier for case in cases
+                    if object_has_signature("case", case.id) or
+                    case_has_signed_execution(case.id)]
+    if signed_cases:
+        flash("Suite delete-with-contents left everything unchanged: "
+              "signed test cases and results must remain available as evidence "
+              f"({', '.join(signed_cases[:5])}). Set them Obsolete instead.",
+              "error")
+        return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
     reason = _suite_delete_reason()
     if reason is None:
         return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
@@ -1099,6 +1111,14 @@ def case_detail(project_id, case_id):
         {"object_type": "case", "project_id": project.id,
          "case_id": case.id, "identifier": case.identifier},
         current_user)
+    from .signatures import signatures_for_object
+    signature_map = {}
+    for signature in signatures_for_object("case", case.id):
+        try:
+            version_number = int(signature.object_version)
+        except (TypeError, ValueError):
+            continue
+        signature_map.setdefault(version_number, []).append(signature)
     return render_template("tm/case_detail.html", project=project,
                            case=case, version=version,
                            extension_panels=extension_panels,
@@ -1130,6 +1150,9 @@ def case_detail(project_id, case_id):
                                    "locked": case_version_locked(row),
                                    "delete_blocker": case_version_delete_blocker(row),
                                } for row in case.versions},
+                           signature_map=signature_map,
+                           current_signatures=signature_map.get(
+                               case.current_version, []),
                            issue_links=issue_links,
                            relation_rows=relation_rows_for_case(case),
                            relation_candidates=TMTestCase.query.filter(
@@ -1468,6 +1491,13 @@ def case_delete(project_id, case_id):
               "error")
         return redirect(url_for(TM_CASE_DETAIL_ENDPOINT, project_id=project.id,
                                 case_id=case.id))
+    if object_has_signature("case", case.id) or \
+            case_has_signed_execution(case.id):
+        flash(f"{case.identifier} has electronic signatures — it cannot be "
+              "deleted because signed versions and results must remain "
+              "available. Set it to Obsolete instead.", "error")
+        return redirect(url_for(TM_CASE_DETAIL_ENDPOINT, project_id=project.id,
+                                case_id=case.id))
     used = _case_in_use(case)
     if used and not current_user.is_admin:
         flash(f"{case.identifier} has {used} — it cannot be deleted. "
@@ -1581,6 +1611,10 @@ def _protected_bulk_delete_cases(cases):
     from .baseline_svc import case_has_baseline_versions
     protected = []
     for case in cases:
+        if object_has_signature("case", case.id) or \
+                case_has_signed_execution(case.id):
+            protected.append((case, "electronic signatures"))
+            continue
         used = "a baseline" if case_has_baseline_versions(case) \
             else _case_in_use(case)
         if used == "a baseline" or (used and not current_user.is_admin):
@@ -1619,12 +1653,7 @@ def _set_content_enum_bulk_value(project, cases, form, operation):
     return changed, copied
 
 
-def _set_status_bulk_value(project, cases, form):
-    """Apply WFL-controlled status transitions as one validated bulk step."""
-    try:
-        value = TMMainStatus(form.get("status") or "")
-    except ValueError:
-        abort(400)
+def _planned_status_transitions(project, cases, value):
     planned = []
     for case in cases:
         if case.status == value:
@@ -1636,13 +1665,52 @@ def _set_status_bulk_value(project, cases, form):
                 f"{case.status.value} -> {value.value}", 409)
         validate_case_transition(current_user, project, case, action)
         planned.append((case, action))
+    return planned
+
+
+def _bulk_approval_signature_auth(project, planned):
+    if any(action == "approve" for _case, action in planned):
+        return prepare_signature(
+            current_user, project, "case_approval",
+            object_type="project", object_id=project.id)
+    return None
+
+
+def _sign_bulk_case_approval(project, case, signature_auth):
+    version = case.version_row()
+    sign_object(
+        current_user, signature_auth, action="case_approval",
+        object_type="case", object_id=case.id,
+        object_version=version.version if version is not None else "",
+        object_identifier=case.identifier,
+        content_hash=case_version_content_hash(version),
+        project_id=project.id, comment=signature_comment(),
+        content_reference=case_version_content_reference(version)
+        if version is not None else "")
+
+
+def _apply_planned_status_transitions(project, planned, signature_auth):
     outcomes = []
     copied = 0
     for case, action in planned:
         outcome = apply_case_transition(current_user, project, case, action)
         copied += 1 if outcome.created_version_number is not None else 0
+        if action == "approve" and signature_auth is not None:
+            _sign_bulk_case_approval(project, case, signature_auth)
         outcomes.append(outcome)
     return len(outcomes), copied, outcomes
+
+
+def _set_status_bulk_value(project, cases, form):
+    """Apply WFL-controlled status transitions as one validated bulk step."""
+    try:
+        value = TMMainStatus(form.get("status") or "")
+    except ValueError:
+        abort(400)
+    planned = _planned_status_transitions(project, cases, value)
+    signature_auth = _bulk_approval_signature_auth(project, planned)
+    return _apply_planned_status_transitions(
+        project, planned, signature_auth)
 
 
 def _set_enum_bulk_value(project, cases, form, operation):
@@ -1790,8 +1858,9 @@ def _bulk_delete_protection_error(project, cases, operation):
         return None
     names = ", ".join(case.identifier for case, _used in protected[:5])
     flash(f"Bulk delete left {len(cases)} cases unchanged: "
-          f"{len(protected)} selected cases have plan or execution "
-          f"history ({names}). Set them Obsolete instead.", "error")
+          f"{len(protected)} selected cases have protected history or "
+          f"electronic signatures ({names}). Set them Obsolete instead.",
+          "error")
     return redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
 
 
@@ -1800,6 +1869,12 @@ def _apply_bulk_operation_or_error(project, cases, operation, keyword,
     try:
         return _apply_spec_bulk_operation(
             project, cases, operation, request.form, keyword, target_suite), None
+    except SignatureAuthenticationError as exc:
+        db.session.rollback()
+        flash(f"Bulk status change left every selected case unchanged: {exc}",
+              "error")
+        response = redirect(url_for(TM_SPEC_TREE_ENDPOINT, project_id=project.id))
+        return None, response
     except WorkflowError as exc:
         db.session.rollback()
         flash(f"Bulk status change left every selected case unchanged: "

@@ -24,6 +24,8 @@ from .models import (TMKeyword, TMPlan, TMReqCaseLink, TMRequirement,
 from .kw_routes import keywords_of_requirement
 from .permissions import can, can_any_active_project
 from .routes import _get_project_or_404
+from .signatures import (SignatureAuthenticationError, prepare_signature,
+                         sign_object, signature_comment)
 from .template_svc import default_content
 from .version_compare import (compare_requirement_versions,
                               requested_version_numbers, requested_view_mode)
@@ -634,6 +636,14 @@ def req_detail(project_id, req_id):
         {"object_type": "requirement", "project_id": project.id,
          "requirement_id": req.id, "identifier": req.identifier},
         current_user)
+    from .signatures import signatures_for_object
+    signature_map = {}
+    for signature in signatures_for_object("requirement", req.id):
+        try:
+            version_number = int(signature.object_version)
+        except (TypeError, ValueError):
+            continue
+        signature_map.setdefault(version_number, []).append(signature)
     return render_template(
         "tm/req_detail.html", project=project, req=req, version=version,
         extension_panels=extension_panels,
@@ -643,6 +653,8 @@ def req_detail(project_id, req_id):
                 "locked": requirement_version_locked(row),
                 "delete_blocker": requirement_version_delete_blocker(row),
             } for row in versions},
+        signature_map=signature_map,
+        current_signatures=signature_map.get(req.current_version, []),
         copy_available=can_any_active_project(
             current_user, REQUIREMENTS_MANAGE_PERMISSION),
         origin_text=origin_reference_text(req),
@@ -726,12 +738,31 @@ def _apply_requirement_form_fields(req, values):
     req.external_ref = values["external_ref"]
 
 
+def _requirement_approval_transition(previous_status, new_status) -> bool:
+    return previous_status != new_status and new_status == TMRequirementStatus.VALID
+
+
+def _sign_requirement_approval(project, req, version, auth):
+    if auth is None:
+        return None
+    return sign_object(
+        current_user, auth, action="requirement_approval",
+        object_type="requirement", object_id=req.id,
+        object_version=version.version, object_identifier=req.identifier,
+        content_hash=requirement_version_content_hash(version),
+        project_id=project.id, comment=signature_comment(),
+        content_reference=requirement_version_content_reference(version))
+
+
 def _save_unlocked_requirement_edit(req, version, values, content_changed):
     if content_changed:
         version.title = values["title"][:255]
         version.description = values["description"]
+    # Keep the normally compatibility-committed audit row inside the caller's
+    # transaction. Approval signing happens immediately after this helper and
+    # must commit or roll back together with the status/content mutation.
     record_audit(current_user.username, "tm.requirement.updated",
-                 f"{req.identifier} v{version.version}")
+                 f"{req.identifier} v{version.version}", commit=False)
     from .extension_svc import notify_after_save
     notify_after_save("requirement", req.project_id, req.id,
                       actor_username=current_user.username,
@@ -753,11 +784,31 @@ def _update_requirement_from_form(project, req, version):
     content_changed = _requirement_form_content_changed(values, version)
     needs_new_version = requirement_content_copy_required(
         version, previous_status, values["status"], content_changed)
+    approval = _requirement_approval_transition(previous_status, values["status"])
+    signature_auth = None
+    if approval:
+        try:
+            signature_auth = prepare_signature(
+                current_user, project, "requirement_approval",
+                object_type="requirement", object_id=req.id)
+        except SignatureAuthenticationError as exc:
+            db.session.rollback()
+            flash(str(exc), "error")
+            return redirect(url_for(TM_REQ_EDIT_ENDPOINT,
+                                    project_id=project.id, req_id=req.id))
     _apply_requirement_form_fields(req, values)
     if not needs_new_version:
         _save_unlocked_requirement_edit(req, version, values, content_changed)
+        if approval:
+            # The hash must bind the post-edit bytes even when the unlocked
+            # draft row is updated in place rather than copied forward.
+            db.session.flush()
+            _sign_requirement_approval(project, req, version, signature_auth)
+        db.session.commit()
     else:
-        response = _version_requirement_from_form(project, req, values)
+        response = _version_requirement_from_form(
+            project, req, values, signature_auth=signature_auth,
+            sign_approval=approval)
         if response is not None:
             return response
     if needs_new_version:
@@ -767,7 +818,8 @@ def _update_requirement_from_form(project, req, version):
                             req_id=req.id))
 
 
-def _version_requirement_from_form(project, req, values):
+def _version_requirement_from_form(project, req, values, *,
+                                   signature_auth=None, sign_approval=False):
     note = values["note"]
     if not note:
         db.session.rollback()
@@ -785,6 +837,8 @@ def _version_requirement_from_form(project, req, values):
         author=current_user.username, change_note=note[:512])
     db.session.add(version)
     db.session.flush()
+    if sign_approval:
+        _sign_requirement_approval(project, req, version, signature_auth)
     record_audit(
         current_user.username, "tm.requirement.version_created",
         f"{req.identifier} v{source_number} -> v{number}",

@@ -6,8 +6,9 @@ from flask import jsonify, request
 
 from ..extensions import db
 from ..models import record_audit
-from .api_routes import (APIError, current_api_user, json_body, paginated,
-                         project_or_404, tm_api_bp, tm_api_required)
+from .api_routes import (APIError, _api_signature_auth, current_api_user,
+                         json_body, paginated, project_or_404, tm_api_bp,
+                         tm_api_required)
 from .baseline_models import (BASELINE_KIND_PLAN,
                               BASELINE_KIND_SPECIFICATION, TMBaseline)
 from .baseline_svc import (BaselineError, TARGET_CURRENT, baseline_descriptor,
@@ -15,6 +16,8 @@ from .baseline_svc import (BaselineError, TARGET_CURRENT, baseline_descriptor,
                            snapshot_for_comparison)
 from .models import TMPlan, plan_visible_to
 from .permissions import can
+from .signatures import (baseline_content_hash, object_has_signature,
+                         sign_object, signature_comment)
 from .storage_svc import TMStorageError
 
 BASELINE_NOT_FOUND_MESSAGE = "baseline not found"
@@ -73,6 +76,18 @@ def _baseline_plan_for_create(project, data):
     return plan
 
 
+def _sign_api_baseline_creation(user, project, baseline, auth):
+    if auth is None:
+        return None
+    return sign_object(
+        user, auth, action="baseline_creation", object_type="baseline",
+        object_id=baseline.id, object_version=baseline.checksum_sha256[:12],
+        object_identifier=baseline.name,
+        content_hash=baseline_content_hash(baseline), project_id=project.id,
+        comment=signature_comment(),
+        content_reference=f"tm.baseline/{baseline.id}")
+
+
 @tm_api_bp.post("/projects/<project_id>/baselines")
 @tm_api_required
 def api_baseline_create(project_id):
@@ -82,11 +97,15 @@ def api_baseline_create(project_id):
                        "the token owner does not have the baseline creation permission")
     data = json_body()
     plan = _baseline_plan_for_create(project, data)
+    signature_auth = _api_signature_auth(
+        project, "baseline_creation", object_type="project", object_id=project.id)
     try:
         row = create_baseline(
             current_api_user(), project, str(data.get("kind") or ""),
             name=str(data.get("name") or ""),
             description=str(data.get("description") or ""), plan=plan)
+        _sign_api_baseline_creation(current_api_user(), project, row,
+                                    signature_auth)
         record_audit(current_api_user().username, "tm.api.baseline.created",
                      f"{project.code}: {row.kind} {row.name}")
     except BaselineError as exc:
@@ -120,6 +139,9 @@ def api_baseline_delete(baseline_id):
     if not can(current_api_user(), project, "baselines.delete"):
         raise APIError(403, "permission",
                        "baseline deletion is administrator-only")
+    if object_has_signature("baseline", row.id):
+        raise APIError(409, "signed_record_immutable",
+                       "signed baselines are immutable evidence and cannot be deleted")
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         data = {}

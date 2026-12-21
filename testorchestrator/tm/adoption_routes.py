@@ -10,6 +10,7 @@ from .models import TMSuite
 from .permissions import can_in_plan
 from .plan_routes import TM_PLAN_DETAIL_ENDPOINT, _get_plan_or_404
 from .routes import _get_project_or_404
+from .signatures import object_has_signature
 from .version_adoption import (adoption_audit_detail, adoption_candidates,
                                apply_adoption, persist_adoption_run,
                                select_adoption_candidates)
@@ -43,6 +44,44 @@ def _selection_or_redirect(plan, project, scope):
         return None
 
 
+def _confirm_adoption(project, plan):
+    """Apply the reviewed adoption scope after POST confirmation."""
+    if request.form.get("action") != "confirm":
+        abort(400)
+    scope = _scope_from_values(request.form)
+    if not request.form.get("scope") and scope["entry_ids"]:
+        # Preview confirmations carry the exact reviewed entry ids as
+        # hidden fields rather than a mutable scope. Direct posts may
+        # alternatively name an explicit scope (entry/selection/suite/all).
+        scope["scope"] = "selection"
+    try:
+        candidates = select_adoption_candidates(plan, project, **scope)
+    except ValueError:
+        abort(400)
+    if object_has_signature("plan", plan.id):
+        flash("This test plan has electronic signatures. Its pinned "
+              "content is immutable; copy it before adopting newer "
+              "versions.", "error")
+        return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT,
+                                project_id=project.id, plan_id=plan.id))
+    changes = apply_adoption(candidates)
+    if not changes:
+        flash("No outdated entries remained eligible for adoption.",
+              "error")
+        db.session.rollback()
+        return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT,
+                                project_id=project.id, plan_id=plan.id))
+    run = persist_adoption_run(
+        plan, project, changes, current_user.username, "browser")
+    audit_detail = adoption_audit_detail(plan, changes, run)
+    record_audit(current_user.username, "tm.plan.version_adoption",
+                 audit_detail)
+    flash(f"Adopted newer versions for {len(changes)} plan entries; "
+          "assignments and recorded results were kept.", "info")
+    return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT,
+                            project_id=project.id, plan_id=plan.id))
+
+
 @tm_bp.route("/projects/<project_id>/plans/<plan_id>/adopt-versions",
              methods=["GET", "POST"])
 @login_required
@@ -58,34 +97,7 @@ def plan_adopt_versions(project_id, plan_id):
         abort(403)
 
     if request.method == "POST":
-        if request.form.get("action") != "confirm":
-            abort(400)
-        scope = _scope_from_values(request.form)
-        if not request.form.get("scope") and scope["entry_ids"]:
-            # Preview confirmations carry the exact reviewed entry ids as
-            # hidden fields rather than a mutable scope. Direct posts may
-            # alternatively name an explicit scope (entry/selection/suite/all).
-            scope["scope"] = "selection"
-        try:
-            candidates = select_adoption_candidates(plan, project, **scope)
-        except ValueError:
-            abort(400)
-        changes = apply_adoption(candidates)
-        if not changes:
-            flash("No outdated entries remained eligible for adoption.",
-                  "error")
-            db.session.rollback()
-            return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT,
-                                    project_id=project.id, plan_id=plan.id))
-        run = persist_adoption_run(
-            plan, project, changes, current_user.username, "browser")
-        audit_detail = adoption_audit_detail(plan, changes, run)
-        record_audit(current_user.username, "tm.plan.version_adoption",
-                     audit_detail)
-        flash(f"Adopted newer versions for {len(changes)} plan entries; "
-              "assignments and recorded results were kept.", "info")
-        return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT,
-                                project_id=project.id, plan_id=plan.id))
+        return _confirm_adoption(project, plan)
 
     scope = _scope_from_values(request.args)
     if request.args.get("preview") == "1":

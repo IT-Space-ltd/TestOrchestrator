@@ -31,6 +31,9 @@ COLUMNS = ["identifier", "suite", "title", "summary", "preconditions",
            "postconditions",
            "steps", "importance", "execution_type", "owner",
            "estimated_minutes", "keywords", "relations", "script_links"]
+SIGNATURE_EXPORT_COLUMNS = ["signature_meanings", "signature_signers",
+                            "signature_signed_at_utc", "signature_content_hashes"]
+EXPORT_COLUMNS = COLUMNS + SIGNATURE_EXPORT_COLUMNS
 TEMPLATE_NOTE = ("steps: one per line as 'action | expected'. "
                  "importance: low/medium/high. execution_type: "
                  "manual/automated/both. keywords: comma-separated names "
@@ -113,6 +116,23 @@ def extension_export_formats() -> dict:
         return {}
 
 
+def _case_signature_export_values(case):
+    version = case.version_row()
+    if version is None:
+        return ["", "", "", ""]
+    from .signatures import signatures_for_object
+    rows = [row for row in signatures_for_object("case", case.id)
+            if row.object_version == str(version.version)]
+    if not rows:
+        return ["", "", "", ""]
+    return ["; ".join(row.meaning for row in rows),
+            "; ".join(f"{row.signer_printed_name} ({row.signer_username})"
+                      for row in rows),
+            "; ".join(row.signed_at.isoformat() if row.signed_at else ""
+                      for row in rows),
+            "; ".join(row.content_hash for row in rows)]
+
+
 def _case_export_dicts(project, suite_id=None):
     cases = TMTestCase.query.filter_by(project_id=project.id).all()
     rows = []
@@ -120,16 +140,19 @@ def _case_export_dicts(project, suite_id=None):
         if suite_id and case.suite_id != suite_id:
             continue
         values = _case_export_row(case)
-        rows.append(dict(zip(COLUMNS, values)))
+        row = dict(zip(COLUMNS, values))
+        row.update(dict(zip(SIGNATURE_EXPORT_COLUMNS,
+                            _case_signature_export_values(case))))
+        rows.append(row)
     return rows
 
 
 def _csv_export_response(project, suite_id=None):
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(COLUMNS)
+    writer.writerow(EXPORT_COLUMNS)
     for row in _case_export_dicts(project, suite_id):
-        writer.writerow([row.get(column, "") for column in COLUMNS])
+        writer.writerow([row.get(column, "") for column in EXPORT_COLUMNS])
     return Response(buf.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition":
                              f"attachment; filename={project.code}"

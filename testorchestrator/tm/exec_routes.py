@@ -27,6 +27,10 @@ from .plan_routes import _get_plan_or_404, plan_progress  # noqa: F401
 from .relation_svc import (dependency_blocker_text, dependency_execution_rows,
                            unpassed_dependencies)
 from .routes import _get_project_or_404
+from .signatures import (SignatureAuthenticationError,
+                         execution_content_hash, object_has_signature,
+                         prepare_signature, result_signature_action, sign_object, signature_comment,
+                         signatures_for_objects)
 from .template_svc import default_content
 from .version_adoption import (entry_adoption_state,
                                entry_result_needs_retest)
@@ -547,7 +551,20 @@ def _platform_name(platforms, platform_id):
     return ""
 
 
-def _execution_export_values(row, platforms, platform_id):
+def _signature_export_values(rows):
+    rows = list(rows or [])
+    if not rows:
+        return ["", "", "", ""]
+    signer_text = "; ".join(
+        f"{row.signer_printed_name} ({row.signer_username})" for row in rows)
+    meanings = "; ".join(row.meaning for row in rows)
+    times = "; ".join(row.signed_at.isoformat() if row.signed_at else ""
+                      for row in rows)
+    hashes = "; ".join(row.content_hash for row in rows)
+    return [meanings, signer_text, times, hashes]
+
+
+def _execution_export_values(row, platforms, platform_id, signature_map=None):
     eff = row.get("effective")
     latest = row.get("latest_previous")
     priority = ""
@@ -570,21 +587,25 @@ def _execution_export_values(row, platforms, platform_id):
         _platform_name(platforms, platform_id),
         eff.inventory_item.name if eff and eff.inventory_item else "",
         eff.notes if eff else "",
+        *_signature_export_values(
+            (signature_map or {}).get(eff.id, []) if eff else []),
     ]
 
 
-def _execution_list_csv(plan, entries, platforms, platform_id):
+def _execution_list_csv(plan, entries, platforms, platform_id,
+                        signature_map=None):
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator="\n")
     writer.writerow([
         "identifier", "title", "suite", "current_result",
         "latest_result", "latest_earlier_result", "assignee", "priority", "executor",
         "executed_at_local", "executed_at_utc", "timezone",
-        "platform", "inventory_item", "notes"])
+        "platform", "inventory_item", "notes", "signature_meanings",
+        "signature_signers", "signature_signed_at_utc", "signature_content_hashes"])
     for row in entries:
         writer.writerow([_csv_cell(value) for value in
                          _execution_export_values(row, platforms,
-                                                  platform_id)])
+                                                  platform_id, signature_map)])
     return Response(
         buf.getvalue(), content_type="text/csv; charset=utf-8",
         headers={"Content-Disposition":
@@ -671,15 +692,19 @@ def execute_view(project_id, plan_id):
     build = data["build"]
     platform_id = data["platform_id"]
     entries = data["entries"]
+    execution_ids = [h.id for row in entries for h in row.get("history", [])]
+    execution_signature_map = signatures_for_objects(
+        "execution", execution_ids)
 
     if request.args.get("format") == "csv" and build is not None:
         return _execution_list_csv(plan, entries, data["platforms"],
-                                   platform_id)
+                                   platform_id, execution_signature_map)
     if (request.args.get("print") == "1"
             or request.args.get("format") == "html") and build is not None:
         return render_template(
             "tm/execute_print.html", project=project, plan=plan,
             generated_at=datetime.now(timezone.utc),
+            execution_signature_map=execution_signature_map,
             args=request.args, **data)
 
     inventory_items = _execution_inventory_items(project)
@@ -710,6 +735,7 @@ def execute_view(project_id, plan_id):
         cf_exec=cf_exec, inventory_items=inventory_items,
         execution_attachment_map=execution_attachment_map,
         execution_step_attachment_map=execution_step_attachment_map,
+        execution_signature_map=execution_signature_map,
         issue_link_map=issue_link_map,
         can_link_issues=can_link_issues,
         current_return_to=current_return_to,
@@ -808,11 +834,16 @@ def _last_result_csv_response(case, version, suite_path, build, result_build,
         "identifier", "title", "suite", "context_build", "result_build",
         "platform", "result", "origin", "executor", "executed_at_local",
         "executed_at_utc", "timezone", "duration_seconds", "inventory_item", "notes",
+        "signature_meanings", "signature_signers", "signature_signed_at_utc",
+        "signature_content_hashes",
         "step_position", "step_status", "step_actual"])
+    signature_values = _signature_export_values(
+        signatures_for_objects("execution", [execution.id]).get(execution.id, [])
+        if execution else [])
     execution_values = (
         _last_result_context_csv_values(
             case, version, suite_path, build, result_build, platform_name)
-        + _last_result_execution_csv_values(execution))
+        + _last_result_execution_csv_values(execution) + signature_values)
     step_rows = list(execution.step_results) if execution else []
     if not step_rows:
         _write_csv_row(writer, execution_values + ["", "", ""])
@@ -874,6 +905,8 @@ def case_last_result(project_id, plan_id, case_id):
         case=case, version=version, entry=entry, build=build,
         platform_name=platform_name, suite_path=suite_path,
         execution=execution, result_build=result_build,
+        execution_signatures=(signatures_for_objects("execution", [execution.id])
+                              .get(execution.id, []) if execution else []),
         step_result_map=step_result_map,
         generated_at=datetime.now(timezone.utc), status_icons=STATUS_ICONS)
 
@@ -895,6 +928,33 @@ def _inventory_from_form(project):
     if not item.active:
         return None, "Inactive inventory items cannot be selected for new executions."
     return item, None
+
+
+def _sign_execution_if_needed(user, project, execution, action, auth):
+    if auth is None or execution is None:
+        return None
+    db.session.flush()
+    return sign_object(
+        user, auth, action=action, object_type="execution",
+        object_id=execution.id, object_version=execution.sequence,
+        object_identifier=f"execution #{execution.sequence}",
+        content_hash=execution_content_hash(execution),
+        project_id=project.id, comment=signature_comment(),
+        content_reference=f"tm.execution/{execution.id}")
+
+
+def _signature_auth_or_redirect(project, action, plan, build, platform_id,
+                                case_id=None, object_type="test_plan",
+                                object_id=None):
+    try:
+        return prepare_signature(
+            current_user, project, action, object_type=object_type,
+            object_id=object_id if object_id is not None else plan.id), None
+    except SignatureAuthenticationError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return None, _execute_redirect(project, plan, build, platform_id,
+                                       case=case_id)
 
 
 def _validate_recordable(project, plan, build):
@@ -926,14 +986,16 @@ def _execute_redirect(project, plan, build, platform_id, **extra):
 
 def _correctable_execution(latest, correct):
     return bool(correct and latest is not None
+                and not object_has_signature("execution", latest.id)
                 and latest.executor == current_user.username
                 and latest.origin == TMResultOrigin.MANUAL
                 and within_grace(latest))
 
 
-def _correct_latest_execution(project, plan, entry, build, platform_id,
+def _correct_latest_execution(project, plan, build, platform_id,
                               case_id, latest, status, notes, duration,
-                              dependency_comment=""):
+                              dependency_comment="", signature_auth=None,
+                              signature_action="result_recording"):
     # EXE-08/GX-AUD-03: in-place correction, atomically audited with old/new
     # values and a mandatory independent reason.
     from ..audit_foundation import write_audit_record
@@ -947,13 +1009,15 @@ def _correct_latest_execution(project, plan, entry, build, platform_id,
     latest.corrections += 1
     write_audit_record(
         current_user.username, "tm.execution.corrected",
-        f"{plan.identifier}/{entry.case_id[:8]}: {old} -> {status}",
+        f"{plan.identifier}/{case_id[:8]}: {old} -> {status}",
         object_type="execution_result", object_id=latest.id,
         project_id=project.id, reason=reason,
         changes={"status": {"old": old, "new": status},
                  "notes": {"old": old_notes, "new": notes},
                  "duration_seconds": {"old": old_duration, "new": duration}},
         enforce_reason=True)
+    _sign_execution_if_needed(current_user, project, latest,
+                              signature_action, signature_auth)
     if dependency_comment:
         case = db.session.get(TMTestCase, case_id)
         if case is not None:
@@ -1017,7 +1081,7 @@ def _display_filename(upload):
 
 
 def _save_evidence_files(project, object_type, object_id, obj, uploads,
-                         label):
+                         label, *, commit=True):
     """Store run-panel files through the central attachment permission and
     validation gates.
 
@@ -1039,7 +1103,7 @@ def _save_evidence_files(project, object_type, object_id, obj, uploads,
     for upload in uploads:
         filename = _display_filename(upload)
         attachment, error = save_attachment_upload(
-            project, object_type, object_id, upload)
+            project, object_type, object_id, upload, commit=commit)
         if error:
             errors.append(f"{label} {filename}: {error}")
         else:
@@ -1133,22 +1197,24 @@ def _canonicalize_pending_upload_images(text, attachments):
     return "".join(parts)
 
 
-def _store_run_panel_evidence(project, execution):
+def _store_run_panel_evidence(project, execution, *, commit=True):
     """Attach multipart files submitted with a result to its new immutable
     execution and nullable-status step rows.
 
-    Evidence is additive and optional: an invalid or temporarily unstorable
-    file is reported by filename and can be retried from the evidence panel,
-    while the execution result itself is not rolled back after it has been
-    validly recorded.
+    Evidence is additive and optional: an invalid file is reported by
+    filename and can be retried from the evidence panel. Valid evidence rows
+    share the result transaction so editor-inserted image references are
+    canonical before any required signature hash is bound.
     """
     total = 0
     errors = []
-    saved, new_errors, _ = _save_evidence_files(
+    saved, new_errors, execution_attachments = _save_evidence_files(
         project, "execution", execution.id, execution,
-        _uploaded_files("execution_files"), "Execution evidence")
+        _uploaded_files("execution_files"), "Execution evidence",
+        commit=commit)
     total += saved
     errors.extend(new_errors)
+    stored_attachments = list(execution_attachments)
     step_positions = set()
     for field_name in request.files:
         match = re.fullmatch(r"step_files_(\d+)", field_name)
@@ -1167,21 +1233,42 @@ def _store_run_panel_evidence(project, execution):
             continue
         saved, new_errors, step_attachments = _save_evidence_files(
             project, "execution_step", step.id, step,
-            _uploaded_files(f"step_files_{position}"), label)
+            _uploaded_files(f"step_files_{position}"), label,
+            commit=commit)
         total += saved
         errors.extend(new_errors)
+        stored_attachments.extend(step_attachments)
         canonical_actual = _canonicalize_pending_upload_images(
             step.actual, step_attachments)
         if canonical_actual != step.actual:
             step.actual = canonical_actual
             image_references_changed = True
-    if image_references_changed:
+    if image_references_changed and commit:
         db.session.commit()
     if total:
         noun = "file" if total == 1 else "files"
         flash(f"{total} evidence {noun} attached.", "info")
     for error in errors:
         flash(error, "error")
+    return stored_attachments
+
+
+def _discard_uncommitted_evidence_files(attachments):
+    """Best-effort object cleanup when the shared DB transaction rolls back.
+
+    Object storage cannot participate in a database transaction. The normal
+    success path keeps every uploaded object; this cleanup only covers the
+    failure path so a refused signed action does not leave user-visible bytes
+    behind even though the database rows were rolled back.
+    """
+    if not attachments:
+        return
+    from .attachment_models import delete_stored_file
+    for attachment in attachments:
+        try:
+            delete_stored_file(attachment)
+        except Exception:
+            pass
 
 
 def _new_manual_execution(project, plan, build, entry, case_id, platform_id,
@@ -1239,16 +1326,35 @@ def _dependency_override_audit(plan, case, comment):
 
 
 def _finish_result_recording(project, plan, build, platform_id, case_id,
-                             execution, status, dependency_comment):
+                             execution, status, dependency_comment,
+                             signature_auth=None, corrected_from=None,
+                             correction_reason="",
+                             signature_action="result_recording"):
     if execution is None:
         return _execute_redirect(project, plan, build, platform_id)
     from ..audit_foundation import write_audit_record
-    write_audit_record(
-        current_user.username, "tm.execution.recorded",
-        f"{plan.identifier}: {status}", actor_user=current_user,
-        object_type="execution_result", object_id=execution.id,
-        project_id=project.id,
-        changes={"status": {"old": "", "new": status}})
+    if corrected_from is not None:
+        write_audit_record(
+            current_user.username, "tm.execution.corrected",
+            f"{plan.identifier}/{case_id[:8]}: correction supersedes "
+            f"execution #{corrected_from.sequence} with {status}",
+            actor_user=current_user,
+            object_type="execution_result", object_id=execution.id,
+            project_id=project.id, reason=correction_reason,
+            changes={"status": {"old": corrected_from.status.value,
+                                "new": status},
+                     "superseded_execution": {
+                         "old": corrected_from.id, "new": execution.id}},
+            enforce_reason=True)
+    else:
+        write_audit_record(
+            current_user.username, "tm.execution.recorded",
+            f"{plan.identifier}: {status}", actor_user=current_user,
+            object_type="execution_result", object_id=execution.id,
+            project_id=project.id,
+            changes={"status": {"old": "", "new": status}})
+    _sign_execution_if_needed(
+        current_user, project, execution, signature_action, signature_auth)
     if dependency_comment:
         case = db.session.get(TMTestCase, case_id)
         if case is not None:
@@ -1265,19 +1371,11 @@ def _finish_result_recording(project, plan, build, platform_id, case_id,
                              case=selected_case_id, recorded=case_id)
 
 
-@tm_bp.route(
-    "/projects/<project_id>/plans/<plan_id>/execute/<case_id>/record",
-    methods=["POST"])
-@login_required
-def record_result(project_id, plan_id, case_id):
-    """EXE-05/07: record a result — always a new row unless it corrects
-    the executor's own latest record inside the grace window (EXE-08)."""
-    project = _get_project_or_404(project_id)
-    plan = _get_plan_or_404(project, plan_id)
+def _record_request_context(project, plan, case_id):
     build = db.session.get(TMBuild, request.form.get("build_id"))
     if not _validate_recordable(project, plan, build):
-        return redirect(url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,
-                                plan_id=plan.id))
+        return None, redirect(url_for(
+            TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id, plan_id=plan.id))
     entry = TMPlanEntry.query.filter_by(plan_id=plan.id,
                                         case_id=case_id).first()
     if entry is None or entry.detached:
@@ -1289,11 +1387,12 @@ def record_result(project_id, plan_id, case_id):
     inventory_item, inventory_error = _inventory_from_form(project)
     if inventory_error:
         flash(inventory_error, "error")
-        return _execute_redirect(project, plan, build, platform_id)
-    notes = (request.form.get("notes") or "").strip()
-    duration = _execution_duration_from_form()
-    correct = request.form.get("correct") == "1"
-    latest = effective_execution(plan.id, case_id, build.id, platform_id)
+        return None, _execute_redirect(project, plan, build, platform_id)
+    return (build, entry, status, platform_id, inventory_item), None
+
+
+def _dependency_override_or_response(project, plan, build, entry,
+                                     platform_id, case_id):
     blockers = _dependency_enforcement_state(
         project, plan, build, entry, platform_id)
     override_approved, override_comment = _dependency_override_request(
@@ -1303,31 +1402,103 @@ def record_result(project_id, plan_id, case_id):
               "is blocked because " + dependency_blocker_text(blockers) +
               ". An Admin or Test Manager may override with a mandatory comment.",
               "error")
-        return _execute_redirect(project, plan, build, platform_id,
-                                 case=case_id)
-    dependency_comment = override_comment if blockers and override_approved else ""
-    if _correctable_execution(latest, correct):
-        from ..audit_foundation import AuditReasonRequired, require_valid_reason
-        try:
-            require_valid_reason("result.corrected", request.form.get("reason"))
-        except AuditReasonRequired as exc:
-            flash(str(exc), "error")
-            return _execute_redirect(project, plan, build, platform_id,
+        return "", _execute_redirect(project, plan, build, platform_id,
                                      case=case_id)
-        _store_run_panel_evidence(project, latest)
+    if blockers and override_approved:
+        return override_comment, None
+    return "", None
+
+
+def _correction_reason_or_response(project, plan, build, platform_id, case_id,
+                                   correction_requested):
+    if not correction_requested:
+        return "", None
+    from ..audit_foundation import AuditReasonRequired, require_valid_reason
+    try:
+        return require_valid_reason(
+            "result.corrected", request.form.get("reason")), None
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return "", _execute_redirect(project, plan, build, platform_id,
+                                     case=case_id)
+
+
+def _corrected_execution_response(project, plan, build, platform_id,
+                                  case_id, latest, correct, status, notes,
+                                  duration, dependency_comment,
+                                  signature_auth, signature_action):
+    if not _correctable_execution(latest, correct):
+        return None
+    stored_attachments = _store_run_panel_evidence(
+        project, latest, commit=False)
+    try:
         return _correct_latest_execution(
-            project, plan, entry, build, platform_id, case_id, latest,
-            status, notes, duration, dependency_comment)
+            project, plan, build, platform_id, case_id, latest,
+            status, notes, duration, dependency_comment,
+            signature_auth=signature_auth,
+            signature_action=signature_action)
+    except Exception:
+        _discard_uncommitted_evidence_files(stored_attachments)
+        raise
+
+
+@tm_bp.route(
+    "/projects/<project_id>/plans/<plan_id>/execute/<case_id>/record",
+    methods=["POST"])
+@login_required
+def record_result(project_id, plan_id, case_id):
+    """EXE-05/07: record a result — always a new row unless it corrects
+    the executor's own latest record inside the grace window (EXE-08)."""
+    project = _get_project_or_404(project_id)
+    plan = _get_plan_or_404(project, plan_id)
+    context, response = _record_request_context(project, plan, case_id)
+    if response is not None:
+        return response
+    build, entry, status, platform_id, inventory_item = context
+    notes = (request.form.get("notes") or "").strip()
+    duration = _execution_duration_from_form()
+    correct = request.form.get("correct") == "1"
+    latest = effective_execution(plan.id, case_id, build.id, platform_id)
+    dependency_comment, response = _dependency_override_or_response(
+        project, plan, build, entry, platform_id, case_id)
+    if response is not None:
+        return response
+    correction_requested = bool(correct and latest is not None)
+    correction_reason, response = _correction_reason_or_response(
+        project, plan, build, platform_id, case_id, correction_requested)
+    if response is not None:
+        return response
+    signature_action = result_signature_action(project, correction_requested)
+    signature_auth, response = _signature_auth_or_redirect(
+        project, signature_action, plan, build, platform_id, case_id=case_id,
+        object_type="execution" if correction_requested else "test_plan",
+        object_id=latest.id if correction_requested and latest is not None else plan.id)
+    if response is not None:
+        return response
+    response = _corrected_execution_response(
+        project, plan, build, platform_id, case_id, latest, correct,
+        status, notes, duration, dependency_comment, signature_auth,
+        signature_action)
+    if response is not None:
+        return response
     _warn_correction_window_if_needed(project, correct, latest)
     execution = _new_manual_execution(
         project, plan, build, entry, case_id, platform_id,
         inventory_item, status, duration, notes)
-    response = _finish_result_recording(
-        project, plan, build, platform_id, case_id, execution, status,
-        dependency_comment)
+    stored_attachments = []
     if execution is not None:
-        _store_run_panel_evidence(project, execution)
-    return response
+        stored_attachments = _store_run_panel_evidence(
+            project, execution, commit=False)
+    try:
+        return _finish_result_recording(
+            project, plan, build, platform_id, case_id, execution, status,
+            dependency_comment, signature_auth=signature_auth,
+            corrected_from=latest if correction_requested else None,
+            correction_reason=correction_reason,
+            signature_action=signature_action)
+    except Exception:
+        _discard_uncommitted_evidence_files(stored_attachments)
+        raise
 
 
 @tm_bp.route(
@@ -1353,6 +1524,13 @@ def delete_result(project_id, plan_id, execution_id):
                                 platform=row.platform_id or ""))
     if not can_in_plan(current_user, project, plan, "results.delete"):
         abort(403)
+    if object_has_signature("execution", row.id):
+        flash("Signed test results are immutable and cannot be deleted. "
+              "Record a correction instead; the original result and its "
+              "signature remain visible.", "error")
+        return redirect(url_for(TM_EXECUTE_VIEW_ENDPOINT, project_id=project.id,
+                                plan_id=plan.id, build=row.build_id,
+                                platform=row.platform_id or ""))
     from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
                                      write_audit_record)
     try:
@@ -1505,10 +1683,18 @@ def bulk_record(project_id, plan_id):
                                 platform=platform_id or ""))
     override_approved, override_comment = _dependency_override_request(
         project, plan, request.form)
+    signature_auth, response = _signature_auth_or_redirect(
+        project, "result_recording", plan, build, platform_id)
+    if response is not None:
+        return response
     count, blocked_count, blocked_details, override_cases, executions = (
         _record_bulk_executions(
             project, plan, build, request.form.getlist("case_ids"),
             platform_id, inventory_item, status, notes, override_approved))
+    db.session.flush()
+    for execution in executions:
+        _sign_execution_if_needed(current_user, project, execution,
+                                  "result_recording", signature_auth)
     _write_bulk_result_audit(plan, status, count, override_cases,
                              override_comment)
     db.session.commit()

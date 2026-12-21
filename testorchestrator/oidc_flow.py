@@ -42,7 +42,8 @@ def generate_nonce() -> str:
 def build_authorization_url(authorization_endpoint: str, client_id: str,
                             redirect_uri: str, state: str, nonce: str,
                             pkce_challenge: str,
-                            scopes: str = "openid profile email") -> str:
+                            scopes: str = "openid profile email",
+                            force_fresh: bool = False) -> str:
     from urllib.parse import urlencode
     if not pkce_challenge:
         raise OidcError("PKCE challenge is mandatory")
@@ -56,6 +57,14 @@ def build_authorization_url(authorization_endpoint: str, client_id: str,
         "code_challenge": pkce_challenge,
         "code_challenge_method": "S256",
     }
+    if force_fresh:
+        # OpenID Connect Core: max_age=0 requires the IdP to authenticate the
+        # end user afresh; prompt=login is the interoperable explicit hint for
+        # providers that otherwise reuse an existing SSO session. The callback
+        # still requires auth_time proof — a provider that cannot honour or
+        # prove freshness cannot produce a signing-capable session.
+        params["max_age"] = "0"
+        params["prompt"] = "login"
     return f"{authorization_endpoint}?{urlencode(params)}"
 
 

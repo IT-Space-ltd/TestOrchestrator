@@ -197,6 +197,13 @@ def initial_status_for_copied_case_version(_project):
     return TMMainStatus.DRAFT
 
 
+def _version_signature_exists(object_type, object_id, version_number) -> bool:
+    from ..models import ElectronicSignature
+    return db.session.query(ElectronicSignature.id).filter_by(
+        object_type=object_type, object_id=str(object_id),
+        object_version=str(version_number)).first() is not None
+
+
 def case_version_delete_blocker(version) -> str:
     if version is None:
         return "missing version"
@@ -204,6 +211,8 @@ def case_version_delete_blocker(version) -> str:
         return "execution results"
     if case_version_in_baseline(version):
         return "a baseline"
+    if _version_signature_exists("case", version.case_id, version.version):
+        return "an electronic signature"
     if TMPlanEntry.query.filter_by(pinned_version_id=version.id).count():
         return "a plan entry reference"
     case = db.session.get(TMTestCase, version.case_id)
@@ -227,6 +236,9 @@ def requirement_version_delete_blocker(version) -> str:
         return "the external requirement source is the master"
     if requirement_version_locked(version):
         return "coverage links or a baseline"
+    if _version_signature_exists(
+            "requirement", version.requirement_id, version.version):
+        return "an electronic signature"
     requirement = db.session.get(TMRequirement, version.requirement_id)
     versions = TMRequirementVersion.query.filter_by(
         requirement_id=version.requirement_id).all()

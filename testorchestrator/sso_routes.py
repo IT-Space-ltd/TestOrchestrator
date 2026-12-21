@@ -7,7 +7,7 @@ Local login is untouched — break-glass always available at /login.
 """
 from __future__ import annotations
 
-from flask import Blueprint, abort, redirect, request, session, url_for
+from flask import Blueprint, abort, flash, redirect, request, session, url_for
 
 from .extensions import db
 from .oidc_client import (discover, exchange_code, fetch_jwks,
@@ -19,9 +19,61 @@ from .sso import SsoProvider
 AUTH_LDAP_LOGIN_HTML = 'auth/ldap_login.html'
 LOGIN_SSO_SAML = '/login/sso/saml'
 MAIN_DASHBOARD = 'main.dashboard'
+SSO_CALLBACK = 'sso.callback'
 SSO_SAML_ACS = 'sso.saml_acs'
 
 bp = Blueprint("sso", __name__, url_prefix="/login/sso")
+
+
+def _safe_signing_next() -> str:
+    value = (request.args.get("next") or request.form.get("next") or "").strip()
+    if value.startswith("/") and not value.startswith("//"):
+        return value
+    return ""
+
+
+def _signing_fresh_instant(value, now=None) -> bool:
+    from datetime import datetime, timedelta, timezone
+    now = now or datetime.now(timezone.utc)
+    if value is None:
+        return False
+    if isinstance(value, (int, float)):
+        instant = datetime.fromtimestamp(value, tz=timezone.utc)
+    elif isinstance(value, datetime):
+        instant = (value if value.tzinfo is not None
+                   else value.replace(tzinfo=timezone.utc))
+    else:
+        return False
+    instant = instant.astimezone(timezone.utc)
+    return (instant <= now + timedelta(seconds=60)
+            and now - instant <= timedelta(minutes=5))
+
+
+def _store_signing_proof(method: str, provider_id: str, instant, user_id=None) -> None:
+    from datetime import timezone
+    if instant.tzinfo is None:
+        instant = instant.replace(tzinfo=timezone.utc)
+    session["signature_auth_method"] = method
+    session["signature_auth_provider_id"] = provider_id
+    session["signature_auth_user_id"] = user_id
+    session["signature_auth_time"] = instant.astimezone(timezone.utc).isoformat()
+
+
+def _clear_signing_proof() -> None:
+    for key in ("signature_auth_method", "signature_auth_provider_id",
+                "signature_auth_user_id", "signature_auth_time"):
+        session.pop(key, None)
+
+
+def _signing_unavailable_flash() -> None:
+    flash("The identity provider did not prove a fresh authentication within "
+          "the last five minutes. Electronic signing is unavailable for this "
+          "provider session; the action was not performed unsigned.", "error")
+
+
+def _signing_redirect_target(fallback_endpoint=MAIN_DASHBOARD) -> str:
+    target = _safe_signing_next()
+    return target or url_for(fallback_endpoint)
 
 
 def _provider(provider_id: str) -> SsoProvider:
@@ -41,36 +93,53 @@ def initiate(provider_id: str):
         "provider_id": p.id, "verifier": verifier,
         "state": state, "nonce": nonce,
     }
-    redirect_uri = url_for("sso.callback", _external=True)
+    redirect_uri = url_for(SSO_CALLBACK, _external=True)
     return redirect(build_authorization_url(
         doc["authorization_endpoint"], p.client_id, redirect_uri,
         state, nonce, challenge))
 
 
-@bp.route("/callback", methods=["GET"])
-def callback():
-    pending = session.pop("sso_pending", None)
-    if pending is None:
-        abort(400)
-    p = _provider(pending["provider_id"])
-    doc = discover(p.issuer)
-    error = request.args.get("error")
-    if error:
-        abort(401)
-    code = request.args.get("code", "")
-    if not code:
-        abort(400)
+@bp.route("/signing/oidc/<provider_id>", methods=["GET"])
+def signing_oidc_initiate(provider_id: str):
+    """Start a forced-fresh OIDC authentication solely for signing.
 
+    The normal login route remains unchanged. This flow carries a marker in
+    the server-side pending state so the callback stores provider auth_time
+    proof for at most one subsequent signing ceremony instead of treating an
+    ordinary SSO session as sufficient.
+    """
+    from flask_login import current_user
+    if not current_user.is_authenticated:
+        abort(401)
+    p = _provider(provider_id)
+    doc = discover(p.issuer)
+    verifier, challenge = generate_pkce()
+    state, nonce = generate_state(), generate_nonce()
+    session["sso_pending"] = {
+        "provider_id": p.id, "verifier": verifier,
+        "state": state, "nonce": nonce,
+        "signing_reauth": True,
+        "signing_user_id": current_user.id,
+        "signing_next": _safe_signing_next(),
+    }
+    redirect_uri = url_for(SSO_CALLBACK, _external=True)
+    return redirect(build_authorization_url(
+        doc["authorization_endpoint"], p.client_id, redirect_uri,
+        state, nonce, challenge, force_fresh=True))
+
+
+def _oidc_client_secret(p) -> str:
     from .secrets_store import read_secret
     try:
-        client_secret = read_secret(_flask_app(), p.secret_ref) \
-            if p.secret_ref else ""
+        return read_secret(_flask_app(), p.secret_ref) if p.secret_ref else ""
     except Exception:
-        client_secret = ""
+        return ""
 
+
+def _validated_oidc_identity(doc, p, pending, code):
     tokens = exchange_code(doc["token_endpoint"], code, p.client_id,
-                           client_secret,
-                           url_for("sso.callback", _external=True),
+                           _oidc_client_secret(p),
+                           url_for(SSO_CALLBACK, _external=True),
                            pending["verifier"])
     id_token = tokens.get("id_token", "")
     if not id_token:
@@ -84,11 +153,16 @@ def callback():
                                    doc["issuer"])
     except OidcError:
         abort(401)
+    return identity, claims
 
+
+def _oidc_user(identity, signing_reauth=False, signing_user_id=None):
     from .models import Role
     from .sso_linking import (find_user_by_identity, provision_user,
                               update_profile)
     user = find_user_by_identity(identity.issuer, identity.subject)
+    if signing_reauth and (user is None or user.id != signing_user_id):
+        abort(403)
     if user is None:
         user = provision_user(identity.issuer, identity.subject,
                               identity.email, identity.display_name,
@@ -98,7 +172,10 @@ def callback():
         ei = user.external_identities[0]
         update_profile(ei, identity.email, identity.display_name)
     db.session.commit()
+    return user
 
+
+def _establish_sso_session(user, p) -> None:
     from flask_login import login_user
     login_user(user)
     # session revocation control: load_user rejects sessions without the
@@ -108,7 +185,51 @@ def callback():
     from .models import record_audit
     record_audit(user.username, "login.saml_success", f"provider {p.name}")
     db.session.commit()
-    resp = redirect(url_for(MAIN_DASHBOARD))
+
+
+def _oidc_signing_target(signing_reauth, claims, p, user, signing_next) -> str:
+    target = url_for(MAIN_DASHBOARD)
+    if not signing_reauth:
+        return target
+    raw_auth_time = claims.get("auth_time")
+    if _signing_fresh_instant(raw_auth_time):
+        from datetime import datetime, timezone
+        _store_signing_proof(
+            "oidc", p.id,
+            datetime.fromtimestamp(float(raw_auth_time), tz=timezone.utc),
+            user_id=user.id)
+        flash("Fresh identity-provider authentication captured for one "
+              "electronic signature.", "info")
+    else:
+        _clear_signing_proof()
+        _signing_unavailable_flash()
+    if signing_next.startswith("/") and not signing_next.startswith("//"):
+        target = signing_next
+    return target
+
+
+@bp.route("/callback", methods=["GET"])
+def callback():
+    pending = session.pop("sso_pending", None)
+    if pending is None:
+        abort(400)
+    signing_reauth = bool(pending.get("signing_reauth"))
+    signing_user_id = pending.get("signing_user_id")
+    signing_next = pending.get("signing_next") or ""
+    p = _provider(pending["provider_id"])
+    doc = discover(p.issuer)
+    if request.args.get("error"):
+        abort(401)
+    code = request.args.get("code", "")
+    if not code:
+        abort(400)
+
+    identity, claims = _validated_oidc_identity(doc, p, pending, code)
+    user = _oidc_user(identity, signing_reauth, signing_user_id)
+    _establish_sso_session(user, p)
+    target = _oidc_signing_target(
+        signing_reauth, claims, p, user, signing_next)
+    resp = redirect(target)
     resp.delete_cookie("saml_flow", path=LOGIN_SSO_SAML)
     return resp
 
@@ -150,6 +271,37 @@ def saml_initiate(provider_id: str):
     return resp
 
 
+@bp.route("/signing/saml/<provider_id>", methods=["GET"])
+def signing_saml_initiate(provider_id: str):
+    """Start a ForceAuthn SAML authentication solely for signing."""
+    from flask_login import current_user
+    if not current_user.is_authenticated:
+        abort(401)
+    p = db.session.get(SsoProvider, provider_id)
+    if p is None or p.type != "saml" or not p.enabled:
+        abort(404)
+    if not p.saml_idp_sso_url or not p.saml_sp_entity_id:
+        abort(503)
+    from .saml_authn import (build_authn_request_xml, build_redirect_url,
+                             generate_request_id)
+    request_id = generate_request_id()
+    acs_url = url_for(SSO_SAML_ACS, _external=True)
+    xml = build_authn_request_xml(request_id, p.saml_sp_entity_id, acs_url,
+                                  force_fresh=True)
+    import json as _json  # noqa: F401 — parity with the normal flow payload
+    from itsdangerous import URLSafeSerializer
+    signer = URLSafeSerializer(_flask_app().secret_key, salt="saml-flow")
+    flow = signer.dumps({
+        "provider_id": p.id, "rid": request_id,
+        "signing": True, "signing_user_id": current_user.id,
+        "next": _safe_signing_next(),
+    })
+    resp = redirect(build_redirect_url(p.saml_idp_sso_url, xml))
+    resp.set_cookie("saml_flow", flow, max_age=600, httponly=True,
+                    secure=True, samesite="None", path=LOGIN_SSO_SAML)
+    return resp
+
+
 def _pending_saml_flow():
     import json as _json  # noqa: F401 — retained for parity with the flow payload
     from itsdangerous import URLSafeSerializer, BadSignature
@@ -160,7 +312,10 @@ def _pending_saml_flow():
     try:
         data = signer.loads(raw_flow, max_age=600)
         return {"provider_id": data.get("provider_id"),
-                "saml_request_id": data.get("rid")}
+                "saml_request_id": data.get("rid"),
+                "signing_reauth": bool(data.get("signing")),
+                "signing_user_id": data.get("signing_user_id"),
+                "signing_next": data.get("next") or ""}
     except BadSignature:
         return None
 
@@ -239,6 +394,10 @@ def saml_acs():
         abort(404)
     assertion = _validated_saml_assertion(p, pending)
     user = _saml_user(p, assertion)
+    if (pending.get("signing_reauth")
+            and user.id != pending.get("signing_user_id")):
+        db.session.rollback()
+        abort(403)
     db.session.commit()
     from flask_login import login_user
     login_user(user)
@@ -249,7 +408,20 @@ def saml_acs():
     from .models import record_audit
     record_audit(user.username, "login.saml_success", f"provider {p.name}")
     db.session.commit()
-    resp = redirect(url_for(MAIN_DASHBOARD))
+    target = url_for(MAIN_DASHBOARD)
+    if pending.get("signing_reauth"):
+        if _signing_fresh_instant(assertion.authn_instant):
+            _store_signing_proof("saml", p.id, assertion.authn_instant,
+                                 user_id=user.id)
+            flash("Fresh identity-provider authentication captured for one "
+                  "electronic signature.", "info")
+        else:
+            _clear_signing_proof()
+            _signing_unavailable_flash()
+        signing_next = pending.get("signing_next") or ""
+        if signing_next.startswith("/") and not signing_next.startswith("//"):
+            target = signing_next
+    resp = redirect(target)
     resp.delete_cookie("saml_flow", path=LOGIN_SSO_SAML)
     return resp
 

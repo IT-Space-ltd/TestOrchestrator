@@ -32,7 +32,8 @@ def generate_request_id() -> str:
 
 
 def build_authn_request_xml(request_id: str, sp_entity_id: str,
-                            acs_url: str, now: datetime | None = None) -> str:
+                            acs_url: str, now: datetime | None = None,
+                            force_fresh: bool = False) -> str:
     """Minimal spec-correct AuthnRequest. NameIDPolicy requests the
     persistent format because linkage requires a stable subject
     (design §4.3); AllowCreate permits the IdP to materialize one."""
@@ -45,7 +46,8 @@ def build_authn_request_xml(request_id: str, sp_entity_id: str,
         f' Version="2.0"'
         f' IssueInstant="{instant}"'
         f' AssertionConsumerServiceURL="{escape(acs_url)}"'
-        f' ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST">'
+        f' ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"'
+        + (' ForceAuthn="true"' if force_fresh else '') + '>'
         f'<saml:Issuer>{escape(sp_entity_id)}</saml:Issuer>'
         f'<samlp:NameIDPolicy'
         f' Format="urn:oasis:names:tc:SAML:2.0:nameid-format:persistent"'

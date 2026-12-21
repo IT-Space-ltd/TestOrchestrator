@@ -516,36 +516,63 @@ def _query_metrics_report(project, plan, entries, build_id, args):
             "headers": headers, "rows": csv_rows}
 
 
-def _full_report_build_cell(plan, case, build, notes_parts):
+def _unit_execution_details(execution, signature_map):
+    if execution is None:
+        return "", "", []
+    return (execution.notes, execution.executor,
+            (signature_map or {}).get(execution.id, []))
+
+
+def _signature_report_text(sig):
+    signed_at = sig.signed_at.isoformat() if sig.signed_at else ""
+    return (f"{sig.meaning} by {sig.signer_printed_name} at "
+            f"{signed_at}")
+
+
+def _signature_report_label(signatures):
+    if not signatures:
+        return ""
+    return " — " + "; ".join(
+        _signature_report_text(sig) for sig in signatures)
+
+
+def _full_report_unit_cell(unit, build, notes_parts, signature_map):
+    execution = unit["execution"]
+    note, executor, signatures = _unit_execution_details(
+        execution, signature_map)
+    item = {"platform": unit["platform"],
+            "status": unit["status"], "notes": note,
+            "executor": executor, "signatures": signatures}
+    label = unit["status"] + _signature_report_label(signatures)
+    if unit["platform"] is not None:
+        label = f"{unit['platform'].name}: {label}"
+    if note:
+        label = f"{label} — {note}"
+        notes_parts.append(f"{build.name}: {note}")
+    return item, label
+
+
+def _full_report_build_cell(plan, case, build, notes_parts,
+                            signature_map=None):
     units = []
     unit_labels = []
     for unit in _platform_units(plan, case.id, build.id):
-        execution = unit["execution"]
-        note = execution.notes if execution else ""
-        executor = execution.executor if execution else ""
-        item = {"platform": unit["platform"],
-                "status": unit["status"], "notes": note,
-                "executor": executor}
+        item, label = _full_report_unit_cell(
+            unit, build, notes_parts, signature_map)
         units.append(item)
-        label = unit["status"]
-        if unit["platform"] is not None:
-            label = f"{unit['platform'].name}: {label}"
-        if note:
-            label = f"{label} — {note}"
-            notes_parts.append(f"{build.name}: {note}")
         unit_labels.append(label)
     return {"build": build, "units": units}, "; ".join(unit_labels)
 
 
 def _full_report_case_row(plan, row, ordered_builds, issue_map,
-                          issue_enabled):
+                          issue_enabled, signature_map=None):
     case = row["case"]
     cells = []
     notes_parts = []
     csv_cells = []
     for build in ordered_builds:
         cell, csv_cell = _full_report_build_cell(
-            plan, case, build, notes_parts)
+            plan, case, build, notes_parts, signature_map)
         csv_cells.append(csv_cell)
         cells.append(cell)
     case_issues = issue_map.get(case.id, [])
@@ -570,13 +597,18 @@ def _full_test_report(plan, entries, builds, issue_enabled=True,
     build_ids = [build.id for build in ordered_builds]
     issue_map = _issue_map_by_case(plan, issue_enabled, build_ids,
                                     user=user)
+    from .signatures import signatures_for_objects
+    execution_ids = [row.id for row in TMExecution.query.filter_by(
+        plan_id=plan.id).all()]
+    signature_map = signatures_for_objects("execution", execution_ids)
     matrix = []
     csv_rows = []
     for row in entries:
         if row["case"] is None:
             continue
         matrix_row, csv_row = _full_report_case_row(
-            plan, row, ordered_builds, issue_map, issue_enabled)
+            plan, row, ordered_builds, issue_map, issue_enabled,
+            signature_map)
         matrix.append(matrix_row)
         csv_rows.append(csv_row)
     headers = ["identifier", "title"] + [build.name for build in
@@ -1319,6 +1351,11 @@ class ReportComputation:
             rows.append({"ex": ex, "case": case, "build": build,
                          "item": ex.inventory_item,
                          "issue_links": links, "issues": _issue_text(links)})
+        from .signatures import signatures_for_objects
+        signature_map = signatures_for_objects(
+            "execution", [row["ex"].id for row in rows])
+        for row in rows:
+            row["signatures"] = signature_map.get(row["ex"].id, [])
         return rows
 
     @staticmethod
@@ -1342,7 +1379,8 @@ class ReportComputation:
                    "identifier", "build", "result", "origin", "executor"]
         if inventory_enabled:
             headers.append("inventory item")
-        headers.append("notes")
+        headers.extend(["notes", "signature meanings", "signature signers",
+                        "signature signed at utc"])
         if issue_enabled:
             headers.append(LINKED_ISSUES_LABEL)
         return headers
@@ -1361,6 +1399,13 @@ class ReportComputation:
         if inventory_enabled:
             out.append(row["item"].name if row["item"] else "")
         out.append(row["ex"].notes)
+        signatures = row.get("signatures") or []
+        out.extend([
+            "; ".join(sig.meaning for sig in signatures),
+            "; ".join(f"{sig.signer_printed_name} ({sig.signer_username})"
+                      for sig in signatures),
+            "; ".join(sig.signed_at.isoformat() if sig.signed_at else ""
+                      for sig in signatures)])
         if issue_enabled:
             out.append(row["issues"])
         return out

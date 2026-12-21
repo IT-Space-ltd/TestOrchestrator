@@ -18,14 +18,18 @@ from ..branding import TO_DISPLAY_NAME
 from ..execution import (Artifact, ArtifactStore, CaseStatus, DiscoveredItem,
                          Execution, ExecutionState, TestResult)
 from ..extensions import db
+from ..models import User
 from ..modules import both_enabled
 from .attachment_models import (AttachmentValidationError, TMAttachment,
                                 delete_stored_file, store_upload)
 from .exec_models import TMExecution, TMResultOrigin, TMResultStatus
 from .intake_models import TMResultIntakeItem, TMResultIntakeRun
 from .link_models import LINK_ACTIVE, TMObjectLink, TMProjectLink
-from .models import (TMBuild, TMBuildState, TMPlan, TMPlanEntry, TMTestCase,
-                     new_id, utcnow)
+from .models import (TMBuild, TMBuildState, TMPlan, TMPlanEntry, TMProject,
+                     TMTestCase, new_id, utcnow)
+from .signatures import (SignatureAuthenticationError, execution_content_hash,
+                         object_has_signature, prepare_signature, sign_object,
+                         signature_comment, signature_required)
 
 
 class IntakeError(ValueError):
@@ -355,11 +359,13 @@ def _write_item(run, execution: Execution, result: TestResult, item,
 def _execution_rows_for_key(case_id: str, build_id: str, key: str,
                             legacy_key: str = ""):
     rows = TMExecution.query.filter_by(
-        case_id=case_id, build_id=build_id, automation_key=key).all()
+        case_id=case_id, build_id=build_id, automation_key=key).order_by(
+        TMExecution.sequence, TMExecution.recorded_at, TMExecution.id).all()
     if not rows and legacy_key:
         rows = TMExecution.query.filter_by(
             case_id=case_id, build_id=build_id,
-            automation_key=legacy_key).all()
+            automation_key=legacy_key).order_by(
+            TMExecution.sequence, TMExecution.recorded_at, TMExecution.id).all()
     return rows
 
 
@@ -515,13 +521,30 @@ def _update_projection_row(row, entry, status, executor, executed_at,
     row.automation_json = payload_json
 
 
+def _correction_projection_row(plan, build, entry, case, platform_id,
+                               previous, status, executor, executed_at,
+                               duration, notes, key, payload_json):
+    """Append the authoritative successor for a changed signed projection."""
+    row = _new_projection_execution(
+        plan, build, entry, case, platform_id, status, executor,
+        executed_at, duration, notes, key, payload_json)
+    row.corrections = int(previous.corrections or 0) + 1
+    return row
+
+
 def _upsert_projection_rows(plan, build, entry, case, existing, status,
                             executor, executed_at, duration, notes, key,
                             payload_json):
-    by_platform = {row.platform_id: row for row in existing}
+    # Republication may already have produced correction successors with the
+    # same stable automation key. Iterating in ascending sequence and letting
+    # later rows overwrite the platform slot selects the current successor.
+    by_platform = {}
+    for existing_row in existing:
+        by_platform[existing_row.platform_id] = existing_row
     ids = []
     touched_rows = []
     created_rows = []
+    mutated_rows = []
     changed = False
     created = False
     for platform_id in _projection_targets(plan):
@@ -532,16 +555,24 @@ def _upsert_projection_rows(plan, build, entry, case, existing, status,
                 executed_at, duration, notes, key, payload_json)
             created = True
             created_rows.append(row)
+            mutated_rows.append(row)
         elif _projection_row_changed(
                 row, entry, status, executor, executed_at, duration,
                 notes, key, payload_json):
-            _update_projection_row(
-                row, entry, status, executor, executed_at, duration,
-                notes, key, payload_json)
+            if object_has_signature("execution", row.id):
+                row = _correction_projection_row(
+                    plan, build, entry, case, platform_id, row, status,
+                    executor, executed_at, duration, notes, key, payload_json)
+                created_rows.append(row)
+            else:
+                _update_projection_row(
+                    row, entry, status, executor, executed_at, duration,
+                    notes, key, payload_json)
             changed = True
+            mutated_rows.append(row)
         ids.append(row.id)
         touched_rows.append(row)
-    return ids, touched_rows, created, changed, created_rows
+    return ids, touched_rows, created, changed, created_rows, mutated_rows
 
 
 def _copy_projection_artifacts(plan, touched_rows, execution, result,
@@ -560,7 +591,8 @@ def _copy_projection_artifacts(plan, touched_rows, execution, result,
         row_payload["artifact_copy_failures"] = failed_rows
         row_payloads[tm_row.id] = row_payload
         row_payload_json = json.dumps(row_payload, sort_keys=True)
-        if tm_row.automation_json != row_payload_json:
+        if tm_row.automation_json != row_payload_json and \
+                not object_has_signature("execution", tm_row.id):
             tm_row.automation_json = row_payload_json
             changed = changed or not created
     if len(row_payloads) == 1:
@@ -570,10 +602,50 @@ def _copy_projection_artifacts(plan, touched_rows, execution, result,
     return payload, changed
 
 
+SIGNED_PROJECTION_CORRECTION_REASON = (
+    "authoritative automated source data changed; the signed original "
+    "execution remains immutable")
+
+
+def _audit_signed_projection_correction(project_id, row, signature_auth):
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        signature_auth.user.username, "tm.execution.corrected",
+        f"execution #{row.sequence}: signed automated projection superseded "
+        "because authoritative source data changed",
+        actor_user=signature_auth.user, object_type="execution_result",
+        object_id=row.id, project_id=project_id,
+        reason=SIGNED_PROJECTION_CORRECTION_REASON,
+        changes={"corrections": {"old": max(0, int(row.corrections or 0) - 1),
+                                 "new": int(row.corrections or 0)}},
+        enforce_reason=True)
+
+
+def _sign_projection_executions(project_id, rows, signature_auth,
+                                created_rows=None):
+    if signature_auth is None:
+        return
+    correction_ids = {row.id for row in (created_rows or [])
+                      if int(row.corrections or 0) > 0}
+    for row in rows:
+        db.session.flush()
+        if row.id in correction_ids:
+            _audit_signed_projection_correction(project_id, row, signature_auth)
+        sign_object(
+            signature_auth.user, signature_auth, action="result_recording",
+            object_type="execution", object_id=row.id,
+            object_version=row.sequence,
+            object_identifier=f"execution #{row.sequence}",
+            content_hash=execution_content_hash(row), project_id=project_id,
+            comment=signature_comment(),
+            content_reference=f"tm.execution/{row.id}")
+
+
 def _create_or_update_tm_executions(plan, build, entry, case, execution,
                                     result, attempts, item, status,
                                     executor: str, *, every_attempt: bool,
-                                    copy_key_artifacts: bool):
+                                    copy_key_artifacts: bool,
+                                    signature_auth=None):
     key = _automation_key(execution, result, every_attempt)
     payload = _automation_payload(execution, result, attempts, item)
     payload_json = json.dumps(payload, sort_keys=True)
@@ -582,13 +654,16 @@ def _create_or_update_tm_executions(plan, build, entry, case, execution,
     duration = int(round(result.duration_s or 0))
     existing = _execution_rows_for_key(
         case.id, build.id, key, _legacy_automation_key(execution, result))
-    ids, touched_rows, created, changed, created_rows = _upsert_projection_rows(
-        plan, build, entry, case, existing, status, executor, executed_at,
-        duration, notes, key, payload_json)
+    ids, touched_rows, created, changed, created_rows, mutated_rows = \
+        _upsert_projection_rows(
+            plan, build, entry, case, existing, status, executor, executed_at,
+            duration, notes, key, payload_json)
     if copy_key_artifacts:
         payload, changed = _copy_projection_artifacts(
             plan, touched_rows, execution, result, executor, payload,
             created, changed)
+    _sign_projection_executions(plan.project_id, mutated_rows, signature_auth,
+                                created_rows=created_rows)
     payload["tm_execution_ids"] = ids
     return ids, created, changed, payload, created_rows
 
@@ -675,7 +750,8 @@ def _project_case_result(run, execution, result, attempts, item, case,
             ctx["plan"], ctx["build"], entry, case, execution, result,
             attempts, item, status, ctx["executor"],
             every_attempt=ctx["every_attempt"],
-            copy_key_artifacts=bool(ctx["settings"].get("copy_key_artifacts")))
+            copy_key_artifacts=bool(ctx["settings"].get("copy_key_artifacts")),
+            signature_auth=ctx.get("signature_auth"))
     ctx["created_executions"].extend(created_rows)
     action, message = _projection_action(created, changed)
     _record_projection_count(run, created, changed)
@@ -709,6 +785,36 @@ def _project_one_result(run, execution, result, attempts, state, ctx):
             payload, ctx)
 
 
+def _projection_signature_auth(plan, actor, mode):
+    """Authenticate interactive publication when result signatures are required.
+
+    Automatic intake has no person who can freshly re-authenticate, so a
+    signature-required project fails closed instead of silently accepting
+    unsigned automated evidence. Manual publication uses the normal signing
+    ceremony immediately before the intake transaction mutates anything.
+    """
+    project = db.session.get(TMProject, plan.project_id)
+    if not signature_required(project, "result_recording"):
+        return None
+    if mode != "manual":
+        raise IntakeError(
+            "This project requires an electronic signature for test result "
+            "recording; automatic result intake is refused because it cannot "
+            "perform a fresh user signing ceremony. Publish the result "
+            "interactively or disable the project signature requirement.")
+    user = User.query.filter_by(username=actor).first()
+    if user is None:
+        raise IntakeError(
+            "This project requires an electronic signature for test result "
+            "recording, but the publishing user could not be resolved.")
+    try:
+        return prepare_signature(
+            user, project, "result_recording",
+            object_type="test_plan", object_id=plan.id)
+    except SignatureAuthenticationError as exc:
+        raise IntakeError(str(exc)) from exc
+
+
 def project_to_execution(project_link: TMProjectLink, execution: Execution,
                          plan: TMPlan, build: TMBuild, *, actor: str,
                          mode: str = "manual") -> TMResultIntakeRun:
@@ -719,6 +825,7 @@ def project_to_execution(project_link: TMProjectLink, execution: Execution,
     not block the rest of the intake (LNK-46/49).
     """
     validate_projection_target(project_link, execution, plan, build)
+    signature_auth = _projection_signature_auth(plan, actor, mode)
     settings = project_link.settings()
     run = TMResultIntakeRun(
         id=new_id(), project_link_id=project_link.id,
@@ -741,7 +848,7 @@ def project_to_execution(project_link: TMProjectLink, execution: Execution,
         "build": build, "inventory": inventory,
         "linked_by_item": linked_by_item, "executor": executor,
         "settings": settings, "every_attempt": every_attempt,
-        "created_executions": [],
+        "created_executions": [], "signature_auth": signature_auth,
     }
     for result, attempts in selected:
         state = {"item": None, "payload": {}}

@@ -15,6 +15,12 @@ from .models import (TMBuild, TMBuildState, TMCaseVersionKeyword, TMKeyword,
 from .permissions import (MATRIX, can, can_any_active_project,
                          can_in_plan, role_in_project)
 from .routes import _get_project_or_404
+from .signatures import (SignatureAuthenticationError,
+                         automatic_baseline_signature_auth,
+                         build_content_hash, object_has_signature,
+                         plan_content_hash, prepare_signature,
+                         sign_baseline_creation, sign_object,
+                         signature_comment)
 from .template_svc import default_content
 from .version_adoption import (entry_adoption_state, newest_eligible_version,
                                outdated_count, plan_health_rows)
@@ -268,6 +274,10 @@ def plan_detail(project_id, plan_id):
         {"object_type": "plan", "project_id": project.id,
          "plan_id": plan.id, "identifier": plan.identifier},
         current_user)
+    from .signatures import signatures_for_object, signatures_for_objects
+    plan_signatures = signatures_for_object("plan", plan.id)
+    build_signature_map = signatures_for_objects(
+        "build", [build.id for build in build_rows])
     return render_template(
         "tm/plan_detail.html", project=project, plan=plan,
         include_tiptap=True,
@@ -277,6 +287,8 @@ def plan_detail(project_id, plan_id):
         health_rows=plan_health_rows(plan, project),
         adoption_count=outdated_count(plan, project),
         builds=build_rows, plan_origin=origin_reference_text(plan),
+        plan_signatures=plan_signatures,
+        build_signature_map=build_signature_map,
         copy_available=can_any_active_project(current_user, PLANS_EDIT_PERMISSION),
         plan_attachments=attachment_rows(current_user, project,
                                          "plan", plan.id),
@@ -475,6 +487,8 @@ def milestone_delete(project_id, plan_id, milestone_id):
 
 def _update_plan_from_form(project, plan):
     """Apply plan fields and platform membership changes from the edit form."""
+    if _signed_plan_content_locked(plan):
+        return _signed_plan_content_response(project, plan)
     plan.name = (request.form.get("name") or "").strip()[:255] \
         or plan.name
     plan.description = (request.form.get("description") or "").strip()
@@ -538,16 +552,74 @@ def _platform_has_executions(platform_id, plan_id) -> bool:
         return False
 
 
-@tm_bp.route("/projects/<project_id>/plans/<plan_id>/state",
-             methods=["POST"])
-@login_required
-def plan_state(project_id, plan_id):
-    """PLAN-06: closing makes the plan read-only; reopening requires
-    Test Manager rights and is audited."""
-    project = _get_project_or_404(project_id)
-    plan = _get_plan_or_404(project, plan_id)
-    if not can(current_user, project, PLANS_EDIT_PERMISSION):
-        abort(403)
+SIGNABLE_OBJECT_TYPES = {
+    "plan_approval": "test_plan",
+    "plan_completion": "test_plan",
+    "build_closure": "build",
+}
+
+
+def _signed_plan_content_response(project, plan):
+    flash("This test plan has electronic signatures. Its signed content is "
+          "immutable; lifecycle state transitions remain available, and a "
+          "copy may be edited as a new unsigned draft.", "error")
+    return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT,
+                            project_id=project.id, plan_id=plan.id))
+
+
+def _signed_plan_content_locked(plan) -> bool:
+    return object_has_signature("plan", plan.id)
+
+
+def _plan_signature_action(action):
+    return {"activate": "plan_approval",
+            "complete": "plan_completion"}.get(action)
+
+
+def _sign_plan_state(project, plan, action, auth):
+    if auth is None:
+        return None
+    return sign_object(
+        current_user, auth, action=action, object_type="plan",
+        object_id=plan.id, object_version=plan.status.value,
+        object_identifier=plan.identifier,
+        content_hash=plan_content_hash(plan), project_id=project.id,
+        comment=signature_comment(),
+        content_reference=f"tm.test_plan/{plan.id}/{plan.status.value}")
+
+
+def _prepare_signature_or_redirect(project, action, plan, *,
+                                   object_type="", object_id=""):
+    try:
+        return prepare_signature(
+            current_user, project, action,
+            object_type=object_type or SIGNABLE_OBJECT_TYPES.get(action, ""),
+            object_id=object_id), None
+    except SignatureAuthenticationError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return None, redirect(url_for(
+            TM_PLAN_DETAIL_ENDPOINT, project_id=project.id, plan_id=plan.id))
+
+
+def _sign_build_closure(project, build, auth):
+    if auth is None:
+        return None
+    return sign_object(
+        current_user, auth, action="build_closure", object_type="build",
+        object_id=build.id, object_version=build.state.value,
+        object_identifier=build.name,
+        content_hash=build_content_hash(build), project_id=project.id,
+        comment=signature_comment(),
+        content_reference=f"tm.build/{build.id}/{build.state.value}")
+
+
+def _plan_detail_redirect(project, plan):
+    return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT,
+                            project_id=project.id, plan_id=plan.id))
+
+
+def _plan_transition_request(project):
     action = request.form.get("action")
     transitions = {
         "activate": (TMPlanStatus.DRAFT, TMPlanStatus.ACTIVE),
@@ -562,53 +634,94 @@ def plan_state(project_id, plan_id):
             current_user, project.id) not in ("admin", "test_manager"):
         abort(403)
     src, dst = transitions[action]
+    return action, src, dst
+
+
+def _apply_valid_plan_transition(project, plan, action, dst):
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_valid_reason,
+                                    write_audit_record)
+    try:
+        reason = require_valid_reason(
+            "tm.object_status_changed", request.form.get("reason"))
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return _plan_detail_redirect(project, plan)
+    signature_action = _plan_signature_action(action)
+    signature_auth = None
+    if signature_action:
+        signature_auth, response = _prepare_signature_or_redirect(
+            project, signature_action, plan,
+            object_type="test_plan", object_id=plan.id)
+        if response is not None:
+            return response
+    baseline_signature_auth = None
+    if action == "complete":
+        try:
+            baseline_signature_auth = automatic_baseline_signature_auth(
+                current_user, project, signature_auth,
+                object_type="test_plan", object_id=plan.id)
+        except SignatureAuthenticationError as exc:
+            db.session.rollback()
+            flash(str(exc), "error")
+            return _plan_detail_redirect(project, plan)
+    old = plan.status
+    plan.status = dst
+    baseline = None
+    try:
+        if action == "complete":
+            from .baseline_svc import automatic_plan_baseline
+            baseline = automatic_plan_baseline(
+                current_user, plan, "plan_completion")
+            if baseline is not None:
+                sign_baseline_creation(
+                    current_user, baseline_signature_auth, project, baseline,
+                    comment=signature_comment())
+        if signature_action:
+            _sign_plan_state(project, plan, signature_action,
+                             signature_auth)
+        write_audit_record(
+            current_user.username, f"tm.plan.{action}",
+            f"{plan.identifier}: {old.value} -> {dst.value}",
+            actor_user=current_user, object_type="test_plan",
+            object_id=plan.id, project_id=project.id, reason=reason,
+            changes={"status": {"old": old.value, "new": dst.value}},
+            enforce_reason=True)
+        if baseline is not None:
+            write_audit_record(
+                current_user.username, "tm.baseline.created",
+                f"{project.code}: automatic plan baseline {baseline.name}",
+                actor_user=current_user, object_type="baseline",
+                object_id=baseline.id, project_id=project.id)
+        db.session.commit()
+    except _baseline_write_errors() as exc:
+        db.session.rollback()
+        flash(f"Plan {dst.label.lower()} was not applied because the "
+              f"automatic baseline could not be written: {exc}", "error")
+        return _plan_detail_redirect(project, plan)
+    flash(f"Plan {dst.label.lower()}.", "info")
+    return _plan_detail_redirect(project, plan)
+
+
+@tm_bp.route("/projects/<project_id>/plans/<plan_id>/state",
+             methods=["POST"])
+@login_required
+def plan_state(project_id, plan_id):
+    """PLAN-06: closing makes the plan read-only; reopening requires
+    Test Manager rights and is audited."""
+    project = _get_project_or_404(project_id)
+    plan = _get_plan_or_404(project, plan_id)
+    if not can(current_user, project, PLANS_EDIT_PERMISSION):
+        abort(403)
+    action, src, dst = _plan_transition_request(project)
     valid = plan.status in src if isinstance(src, tuple) \
         else plan.status == src
     if not valid:
         flash(f"Cannot {action} a plan in state {plan.status.label}.",
               "error")
-    else:
-        from ..audit_foundation import (AuditReasonRequired,
-                                        require_valid_reason,
-                                        write_audit_record)
-        try:
-            reason = require_valid_reason(
-                "tm.object_status_changed", request.form.get("reason"))
-        except AuditReasonRequired as exc:
-            flash(str(exc), "error")
-            return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT,
-                                    project_id=project.id, plan_id=plan.id))
-        old = plan.status
-        plan.status = dst
-        baseline = None
-        try:
-            if action == "complete":
-                from .baseline_svc import automatic_plan_baseline
-                baseline = automatic_plan_baseline(
-                    current_user, plan, "plan_completion")
-            write_audit_record(
-                current_user.username, f"tm.plan.{action}",
-                f"{plan.identifier}: {old.value} -> {dst.value}",
-                actor_user=current_user, object_type="test_plan",
-                object_id=plan.id, project_id=project.id, reason=reason,
-                changes={"status": {"old": old.value, "new": dst.value}},
-                enforce_reason=True)
-            if baseline is not None:
-                write_audit_record(
-                    current_user.username, "tm.baseline.created",
-                    f"{project.code}: automatic plan baseline {baseline.name}",
-                    actor_user=current_user, object_type="baseline",
-                    object_id=baseline.id, project_id=project.id)
-            db.session.commit()
-        except _baseline_write_errors() as exc:
-            db.session.rollback()
-            flash(f"Plan {dst.label.lower()} was not applied because the "
-                  f"automatic baseline could not be written: {exc}", "error")
-            return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT,
-                                    project_id=project.id, plan_id=plan.id))
-        flash(f"Plan {dst.label.lower()}.", "info")
-    return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
-                            plan_id=plan.id))
+        return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT,
+                                project_id=project.id, plan_id=plan.id))
+    return _apply_valid_plan_transition(project, plan, action, dst)
 
 
 # ---------- plan entries (PLAN-02/03/04) ----------
@@ -788,6 +901,8 @@ def _render_plan_entry_picker(project, plan, rows, args,
 
 
 def _plan_entries_add_post(project, plan):
+    if _signed_plan_content_locked(plan):
+        return _signed_plan_content_response(project, plan)
     filters = _plan_entry_filters(request.form)
     filtered_rows = _filtered_plan_entry_cases(project, plan, filters)
     filtered_ids = {row["case"].id for row in filtered_rows}
@@ -853,6 +968,8 @@ def plan_entry_urgency(project_id, plan_id, entry_id):
     urg = (request.form.get("urgency") or "").lower()
     if urg not in ("low", "medium", "high"):
         abort(400)
+    if _signed_plan_content_locked(plan):
+        return _signed_plan_content_response(project, plan)
     entry.urgency = urg
     db.session.commit()
     flash(f"Urgency set to {urg}.", "info")
@@ -875,6 +992,8 @@ def plan_urgency_bulk(project_id, plan_id):
     urg = (request.form.get("urgency") or "").lower()
     if urg not in ("low", "medium", "high"):
         abort(400)
+    if _signed_plan_content_locked(plan):
+        return _signed_plan_content_response(project, plan)
     ids = set(request.form.getlist("entry_ids"))
     count = 0
     for e in plan.entries:
@@ -901,6 +1020,8 @@ def plan_entry_remove(project_id, plan_id, entry_id):
     entry = db.session.get(TMPlanEntry, entry_id)
     if entry is None or entry.plan_id != plan.id:
         abort(404)
+    if _signed_plan_content_locked(plan):
+        return _signed_plan_content_response(project, plan)
     has_exec = _entry_has_executions(entry)
     if has_exec:
         if request.form.get("detach") == "1" and role_in_project(
@@ -944,6 +1065,8 @@ def plan_entry_move(project_id, plan_id, entry_id):
     entry = db.session.get(TMPlanEntry, entry_id)
     if entry is None or entry.plan_id != plan.id:
         abort(404)
+    if _signed_plan_content_locked(plan):
+        return _signed_plan_content_response(project, plan)
     direction = request.form.get("direction")
     ordered = [e for e in plan.entries if not e.detached]
     idx = next((i for i, e in enumerate(ordered) if e.id == entry.id),
@@ -1069,31 +1192,34 @@ def build_new(project_id, plan_id):
                             plan_id=plan.id))
 
 
-@tm_bp.route("/projects/<project_id>/plans/<plan_id>/builds/<build_id>/state",
-             methods=["POST"])
-@login_required
-def build_state(project_id, plan_id, build_id):
-    """BLD-02: closing locks results; reopening requires Test Manager."""
-    project = _get_project_or_404(project_id)
-    plan = _get_plan_or_404(project, plan_id)
-    build = db.session.get(TMBuild, build_id)
-    if build is None or build.plan_id != plan.id:
-        abort(404)
-    if not can(current_user, project, PLANS_EDIT_PERMISSION):
-        abort(403)
+def _validated_build_action(project, plan, build):
     action = request.form.get("action")
-    before = build.state
-    baseline = None
     valid_close = action == "close" and build.state == TMBuildState.OPEN
     valid_reopen = action == "reopen" and build.state == TMBuildState.CLOSED
     if not (valid_close or valid_reopen):
         flash(f"Cannot {action} a build in state {build.state.label}.",
               "error")
-        return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
-                                plan_id=plan.id))
+        return action, False, _plan_detail_redirect(project, plan)
     if valid_reopen and role_in_project(current_user, project.id) not in \
             ("admin", "test_manager"):
         abort(403)
+    return action, valid_close, None
+
+
+def _close_build_with_baseline(project, plan, build):
+    build.state = TMBuildState.CLOSED
+    try:
+        from .baseline_svc import automatic_plan_baseline
+        return automatic_plan_baseline(
+            current_user, plan, "build_close"), None
+    except _baseline_write_errors() as exc:
+        db.session.rollback()
+        flash(f"Build close was not applied because the automatic "
+              f"baseline could not be written: {exc}", "error")
+        return None, _plan_detail_redirect(project, plan)
+
+
+def _apply_valid_build_transition(project, plan, build, action, valid_close):
     from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
                                     write_audit_record)
     try:
@@ -1101,23 +1227,39 @@ def build_state(project_id, plan_id, build_id):
             "tm.object_status_changed", request.form.get("reason"))
     except AuditReasonRequired as exc:
         flash(str(exc), "error")
-        return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
-                                plan_id=plan.id))
+        return _plan_detail_redirect(project, plan)
+    signature_auth = None
     if valid_close:
-        build.state = TMBuildState.CLOSED
+        signature_auth, response = _prepare_signature_or_redirect(
+            project, "build_closure", plan,
+            object_type="build", object_id=build.id)
+        if response is not None:
+            return response
+    baseline_signature_auth = None
+    if valid_close:
         try:
-            from .baseline_svc import automatic_plan_baseline
-            baseline = automatic_plan_baseline(
-                current_user, plan, "build_close")
-        except _baseline_write_errors() as exc:
+            baseline_signature_auth = automatic_baseline_signature_auth(
+                current_user, project, signature_auth,
+                object_type="build", object_id=build.id)
+        except SignatureAuthenticationError as exc:
             db.session.rollback()
-            flash(f"Build close was not applied because the automatic "
-                  f"baseline could not be written: {exc}", "error")
-            return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT,
-                                    project_id=project.id, plan_id=plan.id))
+            flash(str(exc), "error")
+            return _plan_detail_redirect(project, plan)
+    before = build.state
+    baseline = None
+    if valid_close:
+        baseline, response = _close_build_with_baseline(project, plan, build)
+        if response is not None:
+            return response
+        if baseline is not None:
+            sign_baseline_creation(
+                current_user, baseline_signature_auth, project, baseline,
+                comment=signature_comment())
     else:
         build.state = TMBuildState.OPEN
     after = build.state
+    if valid_close:
+        _sign_build_closure(project, build, signature_auth)
     write_audit_record(
         current_user.username, f"tm.build.{action}",
         f"{plan.identifier}: {build.name} state "
@@ -1134,8 +1276,27 @@ def build_state(project_id, plan_id, build_id):
             object_id=baseline.id, project_id=project.id)
     db.session.commit()
     flash(f"Build {build.state.label.lower()}.", "info")
-    return redirect(url_for(TM_PLAN_DETAIL_ENDPOINT, project_id=project.id,
-                            plan_id=plan.id))
+    return _plan_detail_redirect(project, plan)
+
+
+@tm_bp.route("/projects/<project_id>/plans/<plan_id>/builds/<build_id>/state",
+             methods=["POST"])
+@login_required
+def build_state(project_id, plan_id, build_id):
+    """BLD-02: closing locks results; reopening requires Test Manager."""
+    project = _get_project_or_404(project_id)
+    plan = _get_plan_or_404(project, plan_id)
+    build = db.session.get(TMBuild, build_id)
+    if build is None or build.plan_id != plan.id:
+        abort(404)
+    if not can(current_user, project, PLANS_EDIT_PERMISSION):
+        abort(403)
+    action, valid_close, response = _validated_build_action(
+        project, plan, build)
+    if response is not None:
+        return response
+    return _apply_valid_build_transition(
+        project, plan, build, action, valid_close)
 
 
 @tm_bp.route("/projects/<project_id>/plans/<plan_id>/builds/<build_id>/active",
@@ -1151,6 +1312,11 @@ def build_active(project_id, plan_id, build_id):
         abort(404)
     if not can(current_user, project, PLANS_EDIT_PERMISSION):
         abort(403)
+    if object_has_signature("build", build.id):
+        flash("This build has electronic signatures. Its signed content is "
+              "immutable; lifecycle state transitions remain available.",
+              "error")
+        return _plan_detail_redirect(project, plan)
     before = build.active
     build.active = not build.active
     record_audit(current_user.username,

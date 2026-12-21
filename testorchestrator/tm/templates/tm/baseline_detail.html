@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "tm/_signature_list.html" as signature_ui %}
 {% block title %}{{ baseline.name }} · Baseline · {{ project.name }}{% endblock %}
 {% block content %}
 <h1>{{ baseline.name }}</h1>
@@ -28,6 +29,10 @@
     </tbody>
   </table>
   <p class="muted">There is deliberately no edit operation. Contained exact versions are locked by the central versioning rules while this baseline exists.</p>
+</section>
+<section class="card">
+  <h2>Electronic signatures</h2>
+  {{ signature_ui.signature_table(signature_rows) }}
 </section>
 {% if metrics %}
 <section class="card">

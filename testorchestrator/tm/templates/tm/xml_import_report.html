@@ -33,6 +33,9 @@
 <p class="muted">This preview expires at {{ import_session.expires_at | localtime }}.</p>
 <form method="post" action="{{ url_for('tm.xml_import_confirm', project_id=project.id, session_id=import_session.id) }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if session_data.preview.rows | selectattr('object_type', 'equalto', 'execution result') | list %}
+    {% set signature_action = 'result_recording' %}{% include 'tm/_signature_fields.html' %}
+  {% endif %}
   <button type="submit" class="button primary">Confirm import</button>
   <a class="button secondary" href="{{ url_for('tm.xml_exchange', project_id=project.id) }}">Back</a>
 </form>

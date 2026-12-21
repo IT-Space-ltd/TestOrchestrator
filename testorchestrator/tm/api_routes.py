@@ -30,8 +30,8 @@ from .. import audit_catalogue as audit_events
 from ..extensions import db
 from ..logs import redact
 from ..models import (AuditEvent, AuditIntegrityRun, AuditReasonPolicy,
-                      AuditSeal, SystemAlarm, TimeDriftCheck, User,
-                      record_audit)
+                      AuditSeal, ElectronicSignature, SystemAlarm,
+                      TimeDriftCheck, User, record_audit)
 from ..modules import effective_tm_access
 from ..settings import get as get_setting
 from .api_models import TMAPIToken, TOKEN_PREFIX
@@ -63,6 +63,13 @@ from .models import (PROJECT_OPTIONS, TMBuild, TMBuildState,
                      TMTestCaseVersion, TMVisibility,
                      plan_visible_to, role_in_plan, utcnow)
 from .permissions import MATRIX, can, can_view_project, role_in_project
+from .signatures import (SignatureAuthenticationError,
+                         automatic_baseline_signature_auth, build_content_hash,
+                         execution_content_hash, object_has_signature,
+                         plan_content_hash, prepare_signature,
+                         result_signature_action, sign_baseline_creation,
+                         sign_object, signature_comment, signature_json_list,
+                         signatures_for_object)
 from .relation_svc import (RelationError, create_relation,
                            delete_relations_for_case, dependency_blocker_text,
                            relation_rows_for_case, relation_type_value,
@@ -177,6 +184,14 @@ TEMPLATES_PATH = "/templates"
 SCRIPT_LINKS_OPENAPI_PATH = "/cases/{case_id}/versions/{version_number}/script-links"
 ADMIN_PERMISSION_REQUIRED_MESSAGE = "administrator permission required"
 API_DEPENDENCY_OVERRIDE_EVENT = "tm.api.execution.dependency_override"
+SIGNED_RECORD_IMMUTABLE_MESSAGE = (
+    "signed content is immutable; copy or create a new unsigned record instead")
+PLAN_CONTENT_UPDATE_KEYS = {
+    "name", "description", "planned_start", "planned_end", "owner",
+    "auto_adopt_newer_versions", "platform_ids"}
+BUILD_CONTENT_UPDATE_KEYS = {
+    "name", "description", "release_date", "product_version",
+    "carry_forward", "active"}
 
 tm_api_bp = Blueprint("tm_api", __name__, url_prefix=API_V1_PREFIX)
 
@@ -524,6 +539,11 @@ def step_json(row):
             "expected": row.expected}
 
 
+def _signatures_json(object_type, object_id, object_version=None):
+    return signature_json_list(signatures_for_object(
+        object_type, object_id, object_version))
+
+
 def case_version_json(row, include_steps=True):
     keywords = keywords_of_version(row)
     data = {"id": row.id, "version": row.version, "title": row.title,
@@ -538,7 +558,9 @@ def case_version_json(row, include_steps=True):
                          for keyword in keywords],
             "content_locked": case_version_locked(row),
             "delete_blocker": case_version_delete_blocker(row),
-            "script_links": [script_link_json(link) for link in row.script_links]}
+            "script_links": [script_link_json(link) for link in row.script_links],
+            "signatures": _signatures_json(
+                "case", row.case_id, str(row.version))}
     if include_steps:
         data["steps"] = [step_json(step) for step in row.steps]
     return data
@@ -605,6 +627,8 @@ def case_json(row, detail=False):
                           "version": row.origin_version,
                           "copied_at": iso(row.origin_copied_at),
                           "copied_by": row.origin_copied_by}
+        data["signatures"] = _signatures_json(
+            "case", row.id, str(row.current_version))
         data["relations"] = [
             case_relation_json(item["relation"], row.id)
             for item in relation_rows_for_case(row)]
@@ -634,7 +658,9 @@ def requirement_version_json(version):
             "change_note": version.change_note,
             "created_at": iso(version.created_at),
             "content_locked": requirement_version_locked(version),
-            "delete_blocker": requirement_version_delete_blocker(version)}
+            "delete_blocker": requirement_version_delete_blocker(version),
+            "signatures": _signatures_json(
+                "requirement", version.requirement_id, str(version.version))}
 
 
 def requirement_external_source_json(source_link):
@@ -686,6 +712,8 @@ def requirement_json(row, detail=False):
             "title": version.title if version else ""}
     if detail:
         data.update(requirement_detail_json(row, version))
+        data["signatures"] = _signatures_json(
+            "requirement", row.id, str(row.current_version))
     return data
 
 
@@ -741,6 +769,7 @@ def plan_json(row, detail=False):
                           "identifier": row.origin_identifier,
                           "copied_at": iso(row.origin_copied_at),
                           "copied_by": row.origin_copied_by}
+        data["signatures"] = _signatures_json("plan", row.id)
     return data
 
 
@@ -749,7 +778,8 @@ def build_json(row):
             "description": row.description, "release_date": row.release_date,
             "state": row.state.value, "product_version": row.product_version,
             "carry_forward": row.carry_forward, "active": row.active,
-            "created_by": row.created_by, "created_at": iso(row.created_at)}
+            "created_by": row.created_by, "created_at": iso(row.created_at),
+            "signatures": _signatures_json("build", row.id)}
 
 
 def execution_json(row, detail=False):
@@ -762,7 +792,8 @@ def execution_json(row, detail=False):
             "recorded_at": iso(row.recorded_at), "sequence": row.sequence,
             "duration_seconds": row.duration_seconds, "notes": row.notes,
             "corrections": row.corrections,
-            "automation_key": row.automation_key}
+            "automation_key": row.automation_key,
+            "signatures": _signatures_json("execution", row.id)}
     if detail:
         data["steps"] = [{"id": s.id, "position": s.position,
                           "status": s.status.value if s.status else None,
@@ -1765,6 +1796,9 @@ def api_project_delete(project_id):
         confirm = body.get("confirm_code", "")
     if (confirm or "").strip().upper() != project.code:
         raise APIError(400, "validation", "confirm_code must exactly match the project code")
+    if ElectronicSignature.query.filter_by(project_id=project.id).first() is not None:
+        raise APIError(409, "signed_record_immutable",
+                       "projects containing electronic-signature evidence cannot be hard-deleted; keep the project archived")
     from ..audit_foundation import require_valid_reason, write_audit_record
     try:
         reason = require_valid_reason(
@@ -2334,6 +2368,9 @@ def api_case_transition(case_id):
         outcome = perform_case_transition(
             current_api_user(), project, case, action,
             str(data.get("comment") or ""), reason=data.get("reason"))
+    except SignatureAuthenticationError as exc:
+        db.session.rollback()
+        raise APIError(401, "authentication", str(exc))
     except WorkflowError as exc:
         if exc.status_code == 400:
             kind = "validation"
@@ -2552,6 +2589,9 @@ def api_case_delete(case_id):
     if case_has_baseline_versions(case):
         raise APIError(409, "conflict",
                        "cases contained in a baseline cannot be hard-deleted; set status obsolete")
+    if object_has_signature("case", case.id):
+        raise APIError(409, "signed_record_immutable",
+                       "cases with electronic signatures cannot be hard-deleted; set status obsolete")
     planned = TMPlanEntry.query.filter_by(case_id=case.id).count()
     executed = TMExecution.query.filter_by(case_id=case.id).count()
     if planned or executed:
@@ -3210,6 +3250,23 @@ def _audit_api_requirement_update(row, source_number, version, needs_new_version
     db.session.commit()
 
 
+def _requirement_approval_transition(changes) -> bool:
+    return (changes["previous_status"] != changes["status"]
+            and changes["status"] == TMRequirementStatus.VALID)
+
+
+def _sign_api_requirement_approval(user, project, row, version, auth):
+    if auth is None:
+        return None
+    return sign_object(
+        user, auth, action="requirement_approval",
+        object_type="requirement", object_id=row.id,
+        object_version=version.version, object_identifier=row.identifier,
+        content_hash=requirement_version_content_hash(version),
+        project_id=project.id, comment=signature_comment(),
+        content_reference=requirement_version_content_reference(version))
+
+
 @tm_api_bp.patch("/requirements/<req_id>")
 @tm_api_required
 def api_requirement_update(req_id):
@@ -3226,9 +3283,16 @@ def api_requirement_update(req_id):
         changes["content_changed"])
     changes["needs_new_version"] = needs_new_version
     changes["note"] = _requirement_change_note(data, needs_new_version)
+    approval = _requirement_approval_transition(changes)
+    signature_auth = _api_signature_auth(
+        project, "requirement_approval", object_type="requirement",
+        object_id=row.id) if approval else None
     _apply_requirement_update(row, data, changes)
     source_number = version.version
     version = _write_api_requirement_update(row, version, changes)
+    if approval:
+        _sign_api_requirement_approval(
+            current_api_user(), project, row, version, signature_auth)
     _audit_api_requirement_update(row, source_number, version, needs_new_version)
     from .extension_svc import notify_after_save
     notify_after_save("requirement", project.id, row.id,
@@ -3255,6 +3319,9 @@ def api_requirement_delete(req_id):
     if requirement_has_baseline_versions(row):
         raise APIError(409, "conflict",
                        "requirements contained in a baseline cannot be hard-deleted; set status obsolete")
+    if object_has_signature("requirement", row.id):
+        raise APIError(409, "signed_record_immutable",
+                       "requirements with electronic signatures cannot be hard-deleted; set status obsolete")
     reason = mandatory_api_reason()
     for version in TMRequirementVersion.query.filter_by(requirement_id=row.id).all():
         db.session.delete(version)
@@ -3473,6 +3540,98 @@ def _replace_plan_platforms(project, plan, data) -> None:
         db.session.add(TMPlanPlatform(plan_id=plan.id, platform_id=platform.id))
 
 
+def require_unsigned_plan_content(plan, data=None) -> None:
+    if not object_has_signature("plan", plan.id):
+        return
+    if data is None or PLAN_CONTENT_UPDATE_KEYS.intersection(data):
+        raise APIError(409, "signed_record_immutable",
+                       SIGNED_RECORD_IMMUTABLE_MESSAGE)
+
+
+def require_unsigned_build_content(row, data=None) -> None:
+    if not object_has_signature("build", row.id):
+        return
+    if data is None or BUILD_CONTENT_UPDATE_KEYS.intersection(data):
+        raise APIError(409, "signed_record_immutable",
+                       SIGNED_RECORD_IMMUTABLE_MESSAGE)
+
+
+def _api_plan_signature_action(before_status, desired_status):
+    if (before_status == TMPlanStatus.DRAFT
+            and desired_status == TMPlanStatus.ACTIVE):
+        return "plan_approval"
+    if (before_status == TMPlanStatus.ACTIVE
+            and desired_status == TMPlanStatus.COMPLETED):
+        return "plan_completion"
+    return None
+
+
+def _sign_api_plan_state(user, project, plan, action, auth):
+    if auth is None:
+        return None
+    return sign_object(
+        user, auth, action=action, object_type="plan", object_id=plan.id,
+        object_version=plan.status.value, object_identifier=plan.identifier,
+        content_hash=plan_content_hash(plan), project_id=project.id,
+        comment=signature_comment(),
+        content_reference=f"tm.test_plan/{plan.id}/{plan.status.value}")
+
+
+def _sign_api_build_closure(user, project, build, auth):
+    if auth is None:
+        return None
+    return sign_object(
+        user, auth, action="build_closure", object_type="build",
+        object_id=build.id, object_version=build.state.value,
+        object_identifier=build.name, content_hash=build_content_hash(build),
+        project_id=project.id, comment=signature_comment(),
+        content_reference=f"tm.build/{build.id}/{build.state.value}")
+
+
+def _apply_plan_update_fields(project, plan, data) -> None:
+    _apply_plan_name(plan, data)
+    if "description" in data:
+        plan.description = _text(data, "description")
+    _apply_plan_status(plan, data)
+    _apply_plan_schedule(plan, data)
+    if "owner" in data:
+        plan.owner = _text(data, "owner", "", 64)
+    if "auto_adopt_newer_versions" in data:
+        plan.auto_adopt_newer_versions = _bool(
+            data, "auto_adopt_newer_versions")
+    _replace_plan_platforms(project, plan, data)
+
+
+def _completion_baseline_for_plan_update(user, plan, before_status):
+    if (before_status != TMPlanStatus.COMPLETED
+            and plan.status == TMPlanStatus.COMPLETED):
+        return _automatic_plan_baseline_or_raise(
+            user, plan, "plan_completion")
+    return None
+
+
+def _write_api_plan_update_audit(user, project, plan, before_status,
+                                 status_reason, baseline) -> None:
+    audit_changes = {}
+    if plan.status != before_status:
+        audit_changes["status"] = {"old": before_status.value,
+                                   "new": plan.status.value}
+    write_audit_record(
+        user.username, "tm.api.plan.updated", plan.identifier,
+        actor_user=user, object_type="test_plan",
+        object_id=plan.id, project_id=project.id, reason=status_reason,
+        event_code=(audit_events.AUDIT_EVENT_TM_OBJECT_STATUS_CHANGED
+                    if plan.status != before_status else None),
+        changes=audit_changes,
+        enforce_reason=bool(status_reason or plan.status != before_status))
+    if baseline is not None:
+        write_audit_record(
+            user.username, "tm.baseline.created",
+            f"{project.code}: automatic plan baseline {baseline.name}",
+            actor_user=user, object_type="baseline",
+            object_id=baseline.id, project_id=project.id)
+
+
 @tm_api_bp.patch("/plans/<plan_id>")
 @tm_api_required
 def api_plan_update(plan_id):
@@ -3486,48 +3645,38 @@ def api_plan_update(plan_id):
     _validate_plan_update_access(project, plan, data)
     before_status = plan.status
     status_reason = ""
-    if "status" in data and \
-            _enum(TMPlanStatus, data["status"], "status") != before_status:
-        status_reason = mandatory_api_reason(audit_events.AUDIT_EVENT_TM_OBJECT_STATUS_CHANGED)
-    _apply_plan_name(plan, data)
-    if "description" in data:
-        plan.description = _text(data, "description")
-    _apply_plan_status(plan, data)
-    _apply_plan_schedule(plan, data)
-    if "owner" in data:
-        plan.owner = _text(data, "owner", "", 64)
-    if "auto_adopt_newer_versions" in data:
-        plan.auto_adopt_newer_versions = _bool(
-            data, "auto_adopt_newer_versions")
-    _replace_plan_platforms(project, plan, data)
-    baseline = None
-    if before_status != TMPlanStatus.COMPLETED and \
-            plan.status == TMPlanStatus.COMPLETED:
-        baseline = _automatic_plan_baseline_or_raise(
-            current_api_user(), plan, "plan_completion")
-    audit_changes = {}
-    if plan.status != before_status:
-        audit_changes["status"] = {"old": before_status.value,
-                                   "new": plan.status.value}
-    from ..audit_foundation import write_audit_record
-    write_audit_record(
-        current_api_user().username, "tm.api.plan.updated", plan.identifier,
-        actor_user=current_api_user(), object_type="test_plan",
-        object_id=plan.id, project_id=project.id, reason=status_reason,
-        event_code=(audit_events.AUDIT_EVENT_TM_OBJECT_STATUS_CHANGED if plan.status != before_status
-                    else None),
-        changes=audit_changes,
-        enforce_reason=bool(status_reason or plan.status != before_status))
+    desired_status = (_enum(TMPlanStatus, data["status"], "status")
+                      if "status" in data else before_status)
+    if "status" in data and desired_status != before_status:
+        status_reason = mandatory_api_reason(
+            audit_events.AUDIT_EVENT_TM_OBJECT_STATUS_CHANGED)
+    require_unsigned_plan_content(plan, data)
+    signature_action = _api_plan_signature_action(before_status, desired_status)
+    signature_auth = (_api_signature_auth(
+        project, signature_action, object_type="test_plan", object_id=plan.id)
+        if signature_action else None)
+    user = current_api_user()
+    try:
+        baseline_signature_auth = automatic_baseline_signature_auth(
+            user, project, signature_auth, object_type="test_plan",
+            object_id=plan.id) if signature_action == "plan_completion" else None
+    except SignatureAuthenticationError as exc:
+        db.session.rollback()
+        raise APIError(401, "authentication", str(exc)) from exc
+    _apply_plan_update_fields(project, plan, data)
+    baseline = _completion_baseline_for_plan_update(user, plan, before_status)
     if baseline is not None:
-        write_audit_record(
-            current_api_user().username, "tm.baseline.created",
-            f"{project.code}: automatic plan baseline {baseline.name}",
-            actor_user=current_api_user(), object_type="baseline",
-            object_id=baseline.id, project_id=project.id)
+        sign_baseline_creation(user, baseline_signature_auth, project, baseline,
+                               comment=signature_comment())
+    if signature_action:
+        _sign_api_plan_state(user, project, plan,
+                             signature_action, signature_auth)
+    _write_api_plan_update_audit(
+        user, project, plan, before_status, status_reason, baseline)
     db.session.commit()
     from .extension_svc import notify_after_save
     notify_after_save("plan", project.id, plan.id,
-                      actor_username=current_api_user().username,
+                      actor_username=user.username,
                       summary=f"saved {plan.identifier}")
     return jsonify(plan_json(plan, detail=True))
 
@@ -3579,6 +3728,7 @@ def api_plan_adopt_versions(plan_id):
     if dry_run:
         return jsonify(dry_run=True, count=len(preview), changes=preview,
                        mutated=False)
+    require_unsigned_plan_content(plan)
     changes = apply_adoption(candidates)
     run = None
     audit_detail = ""
@@ -3601,6 +3751,10 @@ def api_plan_delete(plan_id):
         raise APIError(404, "not_found", PLAN_NOT_FOUND_MESSAGE)
     project = project_or_404(plan.project_id)
     require_plan_write(project, plan, PLANS_EDIT_PERMISSION)
+    require_unsigned_plan_content(plan)
+    if any(object_has_signature("build", build.id) for build in plan.builds):
+        raise APIError(409, "signed_record_immutable",
+                       "plans containing signed builds cannot be hard-deleted")
     if TMExecution.query.filter_by(plan_id=plan.id).count():
         raise APIError(409, "conflict", "plans with execution history cannot be hard-deleted")
     from .baseline_models import TMBaseline
@@ -3633,6 +3787,7 @@ def api_plan_entry_create(plan_id):
     require_plan_write(project, plan, PLANS_EDIT_PERMISSION)
     if plan.is_readonly:
         raise APIError(409, "read_only_plan", PLAN_READ_ONLY_MESSAGE)
+    require_unsigned_plan_content(plan)
     data = json_body()
     case = case_or_404(data.get("case_id"), project)
     eligibility_error = plan_case_eligibility_error(case, project=project)
@@ -3672,6 +3827,7 @@ def api_plan_entry_delete(entry_id):
     if not plan_visible_to(current_api_user(), plan):
         raise APIError(404, "not_found", "plan entry not found")
     require_plan_write(project, plan, PLANS_EDIT_PERMISSION)
+    require_unsigned_plan_content(plan)
     has_results = TMExecution.query.filter_by(plan_id=plan.id, case_id=row.case_id).count() > 0
     detach = request.args.get("detach") == "1"
     if has_results and not detach:
@@ -3863,8 +4019,28 @@ def api_build_update(build_id):
     before_state = row.state
     before_active = row.active
     status_reason = _build_status_change_reason(data, before_state)
+    closing = before_state == TMBuildState.OPEN and "state" in data and \
+        _enum(TMBuildState, data["state"], "state") == TMBuildState.CLOSED
+    require_unsigned_build_content(row, data)
+    signature_auth = (_api_signature_auth(
+        project, "build_closure", object_type="build", object_id=row.id)
+        if closing else None)
+    user = current_api_user()
+    try:
+        baseline_signature_auth = automatic_baseline_signature_auth(
+            user, project, signature_auth, object_type="build", object_id=row.id) \
+            if closing else None
+    except SignatureAuthenticationError as exc:
+        db.session.rollback()
+        raise APIError(401, "authentication", str(exc)) from exc
     _apply_build_update_fields(plan, row, data)
     baseline = _closed_build_baseline(plan, row, before_state)
+    if baseline is not None:
+        sign_baseline_creation(user, baseline_signature_auth, project, baseline,
+                               comment=signature_comment())
+    if closing:
+        _sign_api_build_closure(user, project, row,
+                                signature_auth)
     _write_build_update_audit(
         project, plan, row, before_state, before_active, status_reason)
     _write_closed_build_baseline_audit(project, baseline)
@@ -3881,6 +4057,7 @@ def api_build_delete(build_id):
     plan = db.session.get(TMPlan, row.plan_id)
     project = project_or_404(plan.project_id)
     require_plan_write(project, plan, PLANS_EDIT_PERMISSION)
+    require_unsigned_build_content(row)
     if TMExecution.query.filter_by(build_id=row.id).count():
         raise APIError(409, "conflict", "builds with execution history cannot be deleted")
     reason = mandatory_api_reason()
@@ -4026,6 +4203,28 @@ def _api_dependency_override(project, plan, case, build, platform_id, data):
     return comment
 
 
+def _api_signature_auth(project, action, *, object_type="", object_id=""):
+    try:
+        return prepare_signature(current_api_user(), project, action,
+                                 object_type=object_type, object_id=object_id)
+    except SignatureAuthenticationError as exc:
+        db.session.rollback()
+        raise APIError(401, "authentication", str(exc)) from exc
+
+
+def _sign_api_execution_if_needed(user, project, row, action, auth):
+    if auth is None:
+        return None
+    db.session.flush()
+    return sign_object(
+        user, auth, action=action, object_type="execution",
+        object_id=row.id, object_version=row.sequence,
+        object_identifier=f"execution #{row.sequence}",
+        content_hash=execution_content_hash(row), project_id=project.id,
+        comment=signature_comment(),
+        content_reference=f"tm.execution/{row.id}")
+
+
 @tm_api_bp.post("/plans/<plan_id>/executions")
 @tm_api_required
 def api_execution_create(plan_id):
@@ -4057,6 +4256,8 @@ def api_execution_create(plan_id):
     if "recorded_at" in data:
         raise APIError(400, "validation",
                        "recorded_at is server-assigned and cannot be supplied")
+    signature_auth = _api_signature_auth(
+        project, "result_recording", object_type="test_plan", object_id=plan.id)
     row = TMExecution(
         plan_id=plan.id, case_id=case.id, build_id=build.id,
         platform_id=platform_id, inventory_item_id=inventory_id,
@@ -4083,6 +4284,8 @@ def api_execution_create(plan_id):
             actor_user=current_api_user(), object_type="test_case",
             object_id=case.id, project_id=project.id,
             reason=dependency_comment, enforce_reason=True)
+    _sign_api_execution_if_needed(current_api_user(), project, row,
+                                  "result_recording", signature_auth)
     db.session.commit()
     from .extension_svc import notify_after_result
     notify_after_result(row, actor_username=current_api_user().username)
@@ -4216,13 +4419,38 @@ def _audit_api_execution_correction(user, plan, row, old, dependency_comment):
                  f"{plan.identifier}: {identifier}; {dependency_comment}")
 
 
+def _corrected_api_execution_copy(user, row, data, project, plan):
+    """Build the immutable successor record for a signed execution."""
+    correction = TMExecution(
+        plan_id=row.plan_id, case_id=row.case_id, build_id=row.build_id,
+        platform_id=row.platform_id,
+        inventory_item_id=row.inventory_item_id,
+        case_version_id=row.case_version_id, status=row.status,
+        origin=TMResultOrigin.MANUAL, executor=user.username,
+        executed_at=utcnow_naive(),
+        duration_seconds=row.duration_seconds, notes=row.notes,
+        corrections=row.corrections)
+    db.session.add(correction)
+    db.session.flush()
+    for step in row.step_results:
+        db.session.add(TMExecutionStep(
+            execution_id=correction.id, position=step.position,
+            status=step.status, actual=step.actual))
+    dependency_comment = _apply_api_execution_correction(
+        project, plan, correction, data)
+    correction.corrections = row.corrections + 1
+    return correction, dependency_comment
+
+
 @tm_api_bp.patch("/executions/<execution_id>")
 @tm_api_required
 def api_execution_correct(execution_id):
     """Audited correction of a latest execution record.
 
-    This is intentionally not general mutable execution content: correction
-    rights and history semantics are identical to the browser surface.
+    Unsigned rows retain the existing in-place grace-window correction path.
+    A signed row is immutable evidence, so correction instead creates one
+    successor record with a mandatory reason while the original row and its
+    signature remain visible.
     """
     row, plan = execution_or_404(execution_id)
     project = project_or_404(plan.project_id)
@@ -4239,21 +4467,33 @@ def api_execution_correct(execution_id):
         reason = require_valid_reason("result.corrected", data.get("reason"))
     except AuditReasonRequired as exc:
         raise APIError(400, "validation", str(exc)) from exc
+    signature_action = result_signature_action(project, correction=True)
+    signature_auth = _api_signature_auth(
+        project, signature_action, object_type="execution", object_id=row.id)
+    signed_original = object_has_signature("execution", row.id)
+    original = row
     old = row.status.value
     old_notes = row.notes
     old_duration = row.duration_seconds
-    dependency_comment = _apply_api_execution_correction(
-        project, plan, row, data)
-    row.corrections += 1
+    if signed_original:
+        row, dependency_comment = _corrected_api_execution_copy(
+            user, original, data, project, plan)
+    else:
+        dependency_comment = _apply_api_execution_correction(
+            project, plan, row, data)
+        row.corrections += 1
+    changes = {"status": {"old": old, "new": row.status.value},
+               "notes": {"old": old_notes, "new": row.notes},
+               "duration_seconds": {"old": old_duration,
+                                    "new": row.duration_seconds}}
+    if signed_original:
+        changes["superseded_execution"] = {"old": original.id, "new": row.id}
     write_audit_record(
         user.username, "tm.api.execution.corrected",
         f"{plan.identifier}/{row.case_id[:8]}: {old} -> {row.status.value}",
         actor_user=user, object_type="execution_result", object_id=row.id,
         project_id=project.id, reason=reason,
-        changes={"status": {"old": old, "new": row.status.value},
-                 "notes": {"old": old_notes, "new": row.notes},
-                 "duration_seconds": {"old": old_duration,
-                                      "new": row.duration_seconds}},
+        changes=changes,
         enforce_reason=True)
     if dependency_comment:
         case = db.session.get(TMTestCase, row.case_id)
@@ -4263,6 +4503,8 @@ def api_execution_correct(execution_id):
             f"{plan.identifier}: {identifier}; {dependency_comment}",
             actor_user=user, object_type="test_case", object_id=row.case_id,
             project_id=project.id)
+    _sign_api_execution_if_needed(user, project, row,
+                                  signature_action, signature_auth)
     db.session.commit()
     from .extension_svc import notify_after_result
     notify_after_result(row, actor_username=user.username)
@@ -4282,6 +4524,11 @@ def api_execution_delete(execution_id):
                        PLAN_READ_ONLY_MESSAGE)
     if not can_in_plan(current_api_user(), project, plan, "results.delete"):
         raise APIError(403, "permission", "only administrators can delete results")
+    if object_has_signature("execution", row.id):
+        raise APIError(
+            409, "signed_result_immutable",
+            "signed test results are immutable and cannot be deleted; record "
+            "a correction instead")
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         data = {}
@@ -6385,6 +6632,39 @@ def openapi_document():
                         "change_note": {"type": "string", "maxLength": 512},
                     },
                 },
+                "ElectronicSignature": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"},
+                        "signer_user_id": {"type": "integer"},
+                        "signer_username": {"type": "string"},
+                        "signer_printed_name": {"type": "string"},
+                        "signed_at": {"type": "string", "format": "date-time"},
+                        "meaning": {"type": "string", "enum": [
+                            "Authored", "Reviewed", "Approved", "Verified"]},
+                        "action": {"type": "string"},
+                        "comment": {"type": "string"},
+                        "object_type": {"type": "string"},
+                        "object_id": {"type": "string"},
+                        "object_version": {"type": "string"},
+                        "object_identifier": {"type": "string"},
+                        "project_id": {"type": "string"},
+                        "content_reference": {"type": "string"},
+                        "content_hash": {"type": "string",
+                                         "description": "SHA-256 hash of the canonical signed content"},
+                        "auth_method": {"type": "string", "enum": [
+                            "local", "ldap", "oidc", "saml"]},
+                    },
+                },
+                "SignatureInput": {
+                    "type": "object",
+                    "properties": {
+                        "signature_password": {
+                            "type": "string", "writeOnly": True,
+                            "description": "Current local or directory password; required when the project enables a signature requirement for password-authenticated accounts"},
+                        "signature_comment": {"type": "string", "maxLength": 2000},
+                    },
+                },
                 "Baseline": {
                     "type": "object",
                     "properties": {
@@ -6400,6 +6680,8 @@ def openapi_document():
                         "automatic": {"type": "boolean"},
                         "checksum_sha256": {"type": "string"},
                         "size_bytes": {"type": "integer", "minimum": 0},
+                        "signatures": {"type": "array", "items": {
+                            "$ref": "#/components/schemas/ElectronicSignature"}},
                     },
                 },
                 "BaselineCreate": {
@@ -6411,6 +6693,10 @@ def openapi_document():
                         "plan_id": {"type": "string"},
                         "name": {"type": "string", "maxLength": 255},
                         "description": {"type": "string"},
+                        "signature_password": {
+                            "type": "string", "writeOnly": True,
+                            "description": "Current password when baseline creation requires a signature"},
+                        "signature_comment": {"type": "string", "maxLength": 2000},
                     },
                 },
                 "TextTemplate": {
@@ -6443,6 +6729,8 @@ def openapi_document():
                         "recorded_at": {"type": "string", "format": "date-time"},
                         "sequence": {"type": "integer", "minimum": 1},
                         "corrections": {"type": "integer", "minimum": 0},
+                        "signatures": {"type": "array", "items": {
+                            "$ref": "#/components/schemas/ElectronicSignature"}},
                     },
                 },
                 "ExecutionIntake": {
@@ -6463,6 +6751,10 @@ def openapi_document():
                         "dependency_override": {"type": "boolean", "default": False},
                         "dependency_override_comment": {"type": "string"},
                         "steps": {"type": "array", "items": {"type": "object"}},
+                        "signature_password": {
+                            "type": "string", "writeOnly": True,
+                            "description": "Current password when result recording requires a signature"},
+                        "signature_comment": {"type": "string", "maxLength": 2000},
                     },
                 },
             },
@@ -6531,6 +6823,44 @@ def _openapi_write_schemas():
             {"$ref": "#/components/schemas/BaselineCreate"},
         ("POST", "/plans/{plan_id}/executions"):
             {"$ref": "#/components/schemas/ExecutionIntake"},
+        ("POST", "/cases/{case_id}/transition"): {
+            "type": "object", "required": ["action"],
+            "properties": {
+                "action": {"type": "string"},
+                "comment": {"type": "string"},
+                "reason": {"type": "string"},
+                "signature_password": {"type": "string", "writeOnly": True},
+                "signature_comment": {"type": "string", "maxLength": 2000},
+            }},
+        ("PATCH", "/requirements/{req_id}"): {
+            "type": "object",
+            "properties": {
+                "signature_password": {"type": "string", "writeOnly": True},
+                "signature_comment": {"type": "string", "maxLength": 2000},
+            }},
+        ("PATCH", "/plans/{plan_id}"): {
+            "type": "object",
+            "properties": {
+                "signature_password": {"type": "string", "writeOnly": True},
+                "signature_comment": {"type": "string", "maxLength": 2000},
+            }},
+        ("PATCH", "/builds/{build_id}"): {
+            "type": "object",
+            "properties": {
+                "signature_password": {"type": "string", "writeOnly": True},
+                "signature_comment": {"type": "string", "maxLength": 2000},
+            }},
+        ("PATCH", "/executions/{execution_id}"): {
+            "type": "object",
+            "properties": {
+                "status": {"type": "string", "enum": [
+                    "passed", "failed", "blocked", "skipped"]},
+                "notes": {"type": "string"},
+                "duration_seconds": {"type": "integer", "minimum": 0},
+                "reason": {"type": "string", "minLength": 10},
+                "signature_password": {"type": "string", "writeOnly": True},
+                "signature_comment": {"type": "string", "maxLength": 2000},
+            }},
         ("POST", "/cases/{case_id}/relations"):
             {"$ref": "#/components/schemas/CaseRelationInput"},
         ("POST", "/audit/integrity/config"):
@@ -6721,6 +7051,13 @@ def _openapi_write_schemas():
                 "unmatched_policy": {"type": "string", "enum": ["skip", "report"]},
                 "mapping_profile_id": {"type": "string", "nullable": True},
             }},
+        ("POST", "/xml-imports/{session_id}/confirm"): {
+            "type": "object",
+            "description": "Optional signing ceremony for result-bearing imports; staged previews that create execution rows require fresh result-recording authentication at confirmation when the project enables that signature option.",
+            "properties": {
+                "signature_password": {"type": "string", "writeOnly": True},
+                "signature_comment": {"type": "string", "maxLength": 2000},
+            }},
         ("POST", "/watches"): {
             "type": "object", "required": ["object_type", "object_id"],
             "properties": {
@@ -6745,13 +7082,12 @@ def _openapi_write_schemas():
 def _apply_openapi_write_shape(operation, method, path):
     if method not in ("POST", "PATCH", "PUT"):
         return
-    if (method, path) in {
-            ("POST", "/watched-changes/{entry_id}/read"),
-            ("POST", "/xml-imports/{session_id}/confirm")}:
-        return  # these confirmations/marks have no request body
+    if (method, path) == ("POST", "/watched-changes/{entry_id}/read"):
+        return  # this mark has no request body
     schema = _openapi_write_schemas().get((method, path), {"type": "object"})
     operation["requestBody"] = {
-        "required": path != "/watched-changes/read-all",
+        "required": path not in {
+            "/watched-changes/read-all", "/xml-imports/{session_id}/confirm"},
         "content": {JSON_MEDIA_TYPE: {"schema": schema}},
     }
     operation["responses"]["201"] = {"description": "Created"}

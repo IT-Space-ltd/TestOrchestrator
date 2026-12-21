@@ -20,6 +20,10 @@ from .document_jobs import deliver_document
 from .models import TMPlan, plan_visible_to
 from .permissions import can
 from .routes import _get_project_or_404
+from .signatures import (SignatureAuthenticationError,
+                         baseline_content_hash, object_has_signature,
+                         prepare_signature,
+                         sign_object, signature_comment)
 from .storage_svc import TMStorageError
 
 TM_BASELINES_ENDPOINT = "tm.baselines"
@@ -104,6 +108,19 @@ def _create_form_context(project):
     }
 
 
+def _sign_baseline_creation(project, baseline, auth):
+    if auth is None:
+        return None
+    return sign_object(
+        current_user, auth, action="baseline_creation",
+        object_type="baseline", object_id=baseline.id,
+        object_version=baseline.checksum_sha256[:12],
+        object_identifier=baseline.name,
+        content_hash=baseline_content_hash(baseline), project_id=project.id,
+        comment=signature_comment(),
+        content_reference=f"tm.baseline/{baseline.id}")
+
+
 def _create_baseline_from_form(project):
     kind = (request.form.get("kind") or "").strip()
     plan = None
@@ -114,10 +131,19 @@ def _create_baseline_from_form(project):
             flash("Choose a visible test plan for the plan baseline.", "error")
             return None
     try:
+        signature_auth = prepare_signature(
+            current_user, project, "baseline_creation",
+            object_type="project", object_id=project.id)
+    except SignatureAuthenticationError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return None
+    try:
         baseline = create_baseline(
             current_user, project, kind,
             name=request.form.get("name") or "",
             description=request.form.get("description") or "", plan=plan)
+        _sign_baseline_creation(project, baseline, signature_auth)
         record_audit(current_user.username, "tm.baseline.created",
                      f"{project.code}: {baseline.kind} {baseline.name}")
     except (BaselineError, TMStorageError) as exc:
@@ -164,8 +190,10 @@ def baseline_detail(project_id, baseline_id):
     except BaselineError as exc:
         snapshot = {}
         checksum_error = str(exc)
+    from .signatures import signatures_for_object
     return render_template(
         "tm/baseline_detail.html", project=project, baseline=baseline,
+        signature_rows=signatures_for_object("baseline", baseline.id),
         descriptor=baseline_descriptor(baseline),
         kind_label=_baseline_kind_label(baseline.kind), snapshot=snapshot,
         metrics=_snapshot_metrics(snapshot), checksum_error=checksum_error,
@@ -181,6 +209,12 @@ def baseline_delete(project_id, baseline_id):
     baseline = _baseline_or_404(project, baseline_id)
     if not can(current_user, project, "baselines.delete"):
         abort(403)
+    if object_has_signature("baseline", baseline.id):
+        flash("Signed baselines are immutable evidence and cannot be deleted; "
+              "the signature and signed snapshot must remain available.",
+              "error")
+        return redirect(url_for(TM_BASELINE_DETAIL_ENDPOINT,
+                                project_id=project.id, baseline_id=baseline.id))
     reason = (request.form.get("reason") or "").strip()
     from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
                                      write_audit_record)

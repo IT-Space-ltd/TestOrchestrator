@@ -14,6 +14,8 @@ from .extensions import db
 
 _ph = PasswordHasher()  # Argon2id with library default parameters.
 
+USERS_ID_FK = "users.id"
+
 
 class Role(str, enum.Enum):
     """Authenticated human roles (spec v1.7: all four may open About)."""
@@ -153,7 +155,7 @@ class AuditEvent(db.Model):
                             server_default="")
 
     sequence_no = db.Column(db.Integer, nullable=True, unique=True, index=True)
-    actor_user_id = db.Column(db.Integer, db.ForeignKey("users.id"),
+    actor_user_id = db.Column(db.Integer, db.ForeignKey(USERS_ID_FK),
                               nullable=True, index=True)
     actor_key = db.Column(db.String(64), nullable=False, default="",
                           server_default="")
@@ -387,6 +389,51 @@ class TimeDriftCheck(db.Model):
     error = db.Column(db.Text, nullable=False, default="", server_default="")
 
 
+class ElectronicSignature(db.Model):
+    """Immutable electronic-signature evidence bound to exact signed content.
+
+    The row deliberately stores the signer identity as it was at signing time
+    in addition to the stable user id. ``content_hash`` is computed over the
+    canonical signed object/version representation by ``signatures.py`` and is
+    never copied when versioned content is copied: the object coordinates make
+    the signature inseparable from the exact record it attests.
+    """
+
+    __tablename__ = "electronic_signatures"
+
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    signer_user_id = db.Column(db.Integer, db.ForeignKey(USERS_ID_FK),
+                               nullable=False, index=True)
+    signer_username = db.Column(db.String(64), nullable=False)
+    signer_printed_name = db.Column(db.String(128), nullable=False)
+    signed_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                          default=lambda: datetime.now(timezone.utc),
+                          index=True)
+    meaning = db.Column(db.String(32), nullable=False, index=True)
+    action = db.Column(db.String(64), nullable=False, index=True)
+    comment = db.Column(db.Text, nullable=False, default="", server_default="")
+    object_type = db.Column(db.String(64), nullable=False, index=True)
+    object_id = db.Column(db.String(64), nullable=False, index=True)
+    object_version = db.Column(db.String(32), nullable=False, default="",
+                               server_default="")
+    object_identifier = db.Column(db.String(128), nullable=False, default="",
+                                  server_default="")
+    project_id = db.Column(db.String(32), nullable=True, index=True)
+    content_reference = db.Column(db.String(256), nullable=False, default="",
+                                  server_default="")
+    content_hash = db.Column(db.String(64), nullable=False)
+    auth_method = db.Column(db.String(32), nullable=False)
+    request_id = db.Column(db.String(64), nullable=False, default="",
+                           server_default="")
+
+    signer = db.relationship("User", lazy="joined")
+
+    __table_args__ = (
+        db.Index("ix_electronic_signatures_object", "object_type", "object_id"),
+    )
+
+
 class SystemAlarm(db.Model):
     """Operator-visible alarm state for audit, log, time and storage conditions.
 
@@ -416,7 +463,7 @@ class SystemAlarm(db.Model):
                                  default=lambda: datetime.now(timezone.utc))
     occurrence_count = db.Column(db.Integer, nullable=False, default=1,
                                  server_default="1")
-    acknowledged_by_user_id = db.Column(db.Integer, db.ForeignKey("users.id"),
+    acknowledged_by_user_id = db.Column(db.Integer, db.ForeignKey(USERS_ID_FK),
                                         nullable=True, index=True)
     acknowledged_by_key = db.Column(db.String(64), nullable=False, default="",
                                     server_default="")
@@ -471,6 +518,7 @@ def _install_sqlite_audit_barriers() -> None:
         (AuditEventValue.__table__, "audit_event_values"),
         (AuditSeal.__table__, "audit_seals"),
         (AuditIntegrityRun.__table__, "audit_integrity_runs"),
+        (ElectronicSignature.__table__, "electronic_signatures"),
     )
     for table, table_name in immutable:
         for operation in ("UPDATE", "DELETE"):
@@ -635,6 +683,7 @@ GRANT EXECUTE ON FUNCTION audit_archive_delete_batch(text, text, text, integer) 
         (AuditEventValue.__table__, "audit_event_values"),
         (AuditSeal.__table__, "audit_seals"),
         (AuditIntegrityRun.__table__, "audit_integrity_runs"),
+        (ElectronicSignature.__table__, "electronic_signatures"),
     )
     for table, table_name in immutable:
         sqlalchemy_event.listen(table, "after_create", function)

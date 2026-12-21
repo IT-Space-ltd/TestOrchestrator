@@ -91,6 +91,22 @@ def _case_requirements(case_ids) -> dict:
     return out
 
 
+def _signature_display_lines(rows) -> list[str]:
+    return [
+        f"{row.meaning} — {row.signer_printed_name} ({row.signer_username}), "
+        f"{row.signed_at.isoformat() if row.signed_at else ''}, "
+        f"SHA-256 {row.content_hash}"
+        for row in rows or []]
+
+
+def _versioned_signature_map(object_type, object_ids, version_attr) -> dict:
+    from .signatures import signatures_for_objects
+    grouped = signatures_for_objects(object_type, object_ids)
+    return {object_id: [row for row in rows
+                        if row.object_version == str(version_attr(object_id))]
+            for object_id, rows in grouped.items()}
+
+
 def _add_export_row(rows, section, case, field, value, version=None):
     if value in (None, "", []):
         return
@@ -173,6 +189,10 @@ def _spec_document_context(project, visible_cases, included_suite_ids, options):
             if options.get("attachments") else {},
         "custom_fields": custom_fields,
         "custom_values": _case_custom_values(case_ids) if custom_fields else {},
+        "signatures": _versioned_signature_map(
+            "case", case_ids,
+            lambda case_id: next((case.current_version for case in visible_cases
+                                  if case.id == case_id), "")),
     }
 
 
@@ -199,7 +219,7 @@ def _spec_add_export_row(ctx, export_rows, section, case, field, value):
     _add_export_row(export_rows, section, case, field, value, version=version)
 
 
-def _spec_case_base_rows(case):
+def _spec_case_base_rows(case, signature_rows=None):
     rows = [
         ["Status", case.status.label],
         ["Execution type", case.execution_type.label],
@@ -209,6 +229,8 @@ def _spec_case_base_rows(case):
     ]
     if case.estimated_minutes is not None:
         rows.append(["Estimated duration", f"{case.estimated_minutes} min"])
+    for line in _signature_display_lines(signature_rows):
+        rows.append(["Electronic signature", line])
     return rows
 
 
@@ -298,7 +320,8 @@ def _spec_case_section(ctx, export_rows, case, suite_name, depth):
     title_text = version.title if version is not None else "—"
     paragraphs = []
     tables = []
-    base_rows = _spec_case_base_rows(case)
+    base_rows = _spec_case_base_rows(
+        case, ctx["signatures"].get(case.id, []))
     tables.append({"headers": ["Attribute", "Value"], "rows": base_rows})
     for label, value in base_rows:
         _spec_add_export_row(ctx, export_rows, suite_name, case, label, value)
@@ -465,7 +488,11 @@ def _requirement_document_context(reqs):
                       f"current revision {req.current_version})")
         links.setdefault(link.requirement_id, []).append(label)
     return {"versions": versions, "links": links,
-            "relations": _relation_map(req_ids)}
+            "relations": _relation_map(req_ids),
+            "signatures": _versioned_signature_map(
+                "requirement", req_ids,
+                lambda req_id: next((req.current_version for req in reqs
+                                     if req.id == req_id), ""))}
 
 
 def _requirement_content_shell(project, spec, labels, stats):
@@ -504,6 +531,8 @@ def _requirement_attribute_rows(ctx, req):
     relation_text = "; ".join(ctx["relations"].get(req.id, []))
     if relation_text:
         rows.append(["Relations", relation_text])
+    for line in _signature_display_lines(ctx["signatures"].get(req.id, [])):
+        rows.append(["Electronic signature", line])
     return rows
 
 

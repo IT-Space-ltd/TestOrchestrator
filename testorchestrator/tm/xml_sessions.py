@@ -6,6 +6,7 @@ import json
 
 from ..extensions import db
 from .models import utcnow
+from .signatures import prepare_signature
 from .xml_format import XMLExchangeError, format_of_root
 from .xml_import import (compress_payload, decompress_payload,
                          execute_xml_import, normalize_policy,
@@ -114,12 +115,19 @@ def confirm_import_session(row, actor):
     payload = decompress_payload(row.payload_blob)
     _uploaded, root, _xml_bytes = parse_uploaded_exchange(
         payload, row.filename)
+    signature_auth = None
+    result_container = root.find("execution-results")
+    if result_container is not None and result_container.find("result") is not None:
+        signature_auth = prepare_signature(
+            actor, row.project, "result_recording",
+            object_type="xml_import_session", object_id=row.id)
     created_execution_ids = []
     report = execute_xml_import(
         row.project, root,
         payload if row.payload_kind == "zip" else None,
         actor, policy=row.policy, unmatched_policy=row.unmatched_policy,
-        created_execution_ids=created_execution_ids)
+        created_execution_ids=created_execution_ids,
+        signature_auth=signature_auth)
     row._extension_created_execution_ids = list(created_execution_ids)
     row.status = SESSION_APPLIED
     row.report_json = json.dumps(report, sort_keys=True)

@@ -1,4 +1,5 @@
 {% import "tm/_extension_panels.html" as extension_ui %}
+{% import "tm/_signature_list.html" as signature_ui %}
 {% macro result_chip(status, earlier=false) -%}
 <span class="result-chip result-{{ status.replace(' ', '-') }}{% if earlier %} result-earlier{% endif %}"><span class="result-icon" aria-hidden="true">{{ status_icons[status] }}</span> {{ status }}</span>
 {%- endmacro %}
@@ -36,6 +37,13 @@
     <p class="muted">No execution has been recorded for this case on the selected platform in any build.</p>
     {% endif %}
   </section>
+
+  {% if execution %}
+  <section class="card printable-card">
+    <h2>Electronic signatures</h2>
+    {{ signature_ui.signature_table(execution_signatures) }}
+  </section>
+  {% endif %}
 
   {{ extension_ui.extension_panels(extension_panels) }}
 

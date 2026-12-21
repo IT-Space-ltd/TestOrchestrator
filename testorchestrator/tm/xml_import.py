@@ -34,6 +34,8 @@ from .relation_svc import (create_relation, find_duplicate_relation,
 from .repo_models import TMCaseScriptLink, TMRepositoryConnection, \
     TMRepositoryProjectBinding
 from .repo_svc import RepositoryError, validate_ref, validate_script_path
+from .signatures import (execution_content_hash, sign_object,
+                         signature_comment)
 from .storage_svc import TMStorageError
 from .xml_format import (FORMAT_PROJECT, MAX_ARCHIVE_TOTAL_BYTES,
                          XMLExchangeError, archive_member_bytes, bool_attr,
@@ -115,10 +117,11 @@ def _limited(value, length):
 
 
 class XMLImportContext:
-    def __init__(self, project, archive_bytes, actor):
+    def __init__(self, project, archive_bytes, actor, signature_auth=None):
         self.project = project
         self.archive_bytes = archive_bytes
         self.actor = actor
+        self.signature_auth = signature_auth
         self.actor_name = getattr(actor, "username", str(actor))
         self.report = []
         self.warnings = []
@@ -1376,6 +1379,16 @@ def _import_result(element, ctx, unmatched_policy):
     execution = _create_result_execution(
         element, ctx, case, plan, build, platform, version)
     _import_result_steps(element, execution, ctx)
+    if ctx.signature_auth is not None:
+        db.session.flush()
+        sign_object(
+            ctx.actor, ctx.signature_auth, action="result_recording",
+            object_type="execution", object_id=execution.id,
+            object_version=execution.sequence,
+            object_identifier=f"execution #{execution.sequence}",
+            content_hash=execution_content_hash(execution),
+            project_id=ctx.project.id, comment=signature_comment(),
+            content_reference=f"tm.execution/{execution.id}")
     _import_custom_values(element, "execution", execution.id, ctx, label)
     _import_attachments(element, "execution", execution.id, ctx)
     ctx.created_execution_ids.append(execution.id)
@@ -1391,7 +1404,7 @@ def _import_results(root, ctx, unmatched_policy):
 def execute_xml_import(project, root, archive_bytes, actor,
                        policy=POLICY_RENAME,
                        unmatched_policy=UNMATCHED_REPORT,
-                       created_execution_ids=None):
+                       created_execution_ids=None, signature_auth=None):
     """Atomically import a validated canonical document.
 
     The caller owns commit/rollback. Object rows are transactional; attachment
@@ -1400,7 +1413,8 @@ def execute_xml_import(project, root, archive_bytes, actor,
     """
     policy = normalize_policy(policy)
     unmatched_policy = normalize_unmatched_policy(unmatched_policy)
-    ctx = XMLImportContext(project, archive_bytes, actor)
+    ctx = XMLImportContext(project, archive_bytes, actor,
+                           signature_auth=signature_auth)
     if created_execution_ids is not None:
         ctx.created_execution_ids = created_execution_ids
     try:

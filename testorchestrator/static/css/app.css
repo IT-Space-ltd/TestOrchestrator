@@ -4525,3 +4525,39 @@ a.tm-home-coverage-row:focus-visible .mono {
   }
   .inventory-detail-actions { justify-content: flex-start; }
 }
+
+/* Electronic signature ceremony and immutable evidence display. */
+.signature-ceremony {
+  min-width: 0;
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
+  border: 1px solid var(--accent);
+  border-left-width: 0.35rem;
+  border-radius: var(--radius-md);
+  background: var(--panel);
+}
+.signature-ceremony legend {
+  padding: 0 var(--space-1);
+  color: var(--accent);
+  font-weight: 700;
+}
+.signature-ceremony > .muted:first-of-type { margin-top: 0; }
+.signature-ceremony .field:last-child { margin-bottom: 0; }
+.signature-table {
+  table-layout: fixed;
+  font-size: var(--fs-sm);
+}
+.signature-table td {
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.signature-table th:nth-child(1),
+.signature-table td:nth-child(1) { width: 22%; }
+.signature-table th:nth-child(2),
+.signature-table td:nth-child(2) { width: 24%; }
+.signature-table th:nth-child(3),
+.signature-table td:nth-child(3) { width: 17%; }
+.signature-table th:nth-child(4),
+.signature-table td:nth-child(4) { width: 24%; }
+.signature-table th:nth-child(5),
+.signature-table td:nth-child(5) { width: 13%; }

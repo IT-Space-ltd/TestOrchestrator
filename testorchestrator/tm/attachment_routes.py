@@ -320,15 +320,18 @@ def attachment_map(user, project, object_type, object_ids):
 
 
 def save_attachment_upload(project, object_type, object_id, upload,
-                           description=""):
-    """Validate, store and commit one already permission-checked upload.
+                           description="", *, commit=True):
+    """Validate, store and write one already permission-checked upload.
 
     Returns ``(attachment, error)``. The helper deliberately performs no
     permission decision itself: web callers must first pass the object through
     ``can_modify_attachment`` so plan visibility, role overrides, read-only
     state and evidence rules remain centralized. Bytes are streamed through
     the normal ATT-02/04 storage validation and are never written to a silent
-    fallback destination.
+    fallback destination. By default the historical standalone-upload
+    transaction is committed here; execution recording passes ``commit=False``
+    so evidence, result, audit and signature rows share one database
+    transaction.
     """
     filename = upload.filename.split("\\")[-1].split("/")[-1].strip()[:255]
     if not filename:
@@ -373,7 +376,8 @@ def save_attachment_upload(project, object_type, object_id, upload,
             changes={"attachment": {"old": "", "new": filename},
                      "size_bytes": {"old": 0, "new": size},
                      "content_type": {"old": "", "new": content_type}})
-        db.session.commit()
+        if commit:
+            db.session.commit()
     except Exception:
         db.session.rollback()
         delete_stored_file(attachment)

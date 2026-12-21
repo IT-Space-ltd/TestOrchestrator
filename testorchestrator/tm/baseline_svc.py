@@ -777,6 +777,11 @@ def delete_baseline(baseline: TMBaseline) -> None:
     db.session.delete(baseline)
 
 
+def _baseline_signatures_json(baseline: TMBaseline) -> list[dict]:
+    from .signatures import signature_json_list, signatures_for_object
+    return signature_json_list(signatures_for_object("baseline", baseline.id))
+
+
 def baseline_descriptor(baseline: TMBaseline) -> dict:
     return {
         "id": baseline.id,
@@ -795,6 +800,7 @@ def baseline_descriptor(baseline: TMBaseline) -> dict:
         "size_bytes": int(baseline.size_bytes or 0),
         "version_count": TMBaselineVersion.query.filter_by(
             baseline_id=baseline.id).count(),
+        "signatures": _baseline_signatures_json(baseline),
     }
 
 

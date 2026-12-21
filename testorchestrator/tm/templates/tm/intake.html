@@ -57,6 +57,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="execution_id" value="{{ selected_execution.id }}">
     <input type="hidden" name="target" value="{{ selected_target }}">
+    {% set signature_action = 'result_recording' %}{% include 'tm/_signature_fields.html' %}
     <button type="submit" class="button primary">Publish to Arktos Drumlin</button>
   </form>
   {% else %}<p class="muted">Publishing requires Test Manager link rights and access to the linked Arktos Firn project.</p>{% endif %}

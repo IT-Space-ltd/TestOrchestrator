@@ -14,6 +14,7 @@ from ..models import record_audit
 from . import tm_bp
 from .permissions import can
 from .routes import _get_project_or_404
+from .signatures import SignatureAuthenticationError
 from .xml_export import ATTACHMENT_MODES, export_exchange_xml
 from .xml_format import (FORMAT_KINDS, MAX_ARCHIVE_BYTES, XMLExchangeError,
                          schema_bytes)
@@ -139,6 +140,11 @@ def xml_import_confirm(project_id, session_id):
     row = _import_session_or_404(project, session_id)
     try:
         report = confirm_import_session(row, current_user)
+    except SignatureAuthenticationError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for(XML_IMPORT_DETAIL_ENDPOINT, project_id=project.id,
+                                session_id=row.id))
     except XMLExchangeError as exc:
         db.session.rollback()
         mark_import_session_failed(row.id, exc.located_message())

@@ -2809,7 +2809,40 @@ the regenerated identifiers. Project-scoped mapping profiles can adapt
 restricted foreign XML shapes without executing arbitrary XPath. CSV and
 JSON exchange remain available unchanged.
 
-### 19.17 Extensions
+### 19.17 Electronic signatures
+
+A project can require an electronic signature separately for test-case
+approval, requirement approval, plan activation, plan completion, build
+closure, baseline creation and result recording or correction. When a
+signature is required, the action form shows an **Electronic signature
+required** block. Password and directory
+accounts re-enter their current secret. OIDC and SAML accounts use
+**Re-authenticate with identity provider**, return to the form, and submit it
+within five minutes. One fresh ceremony covers one user action, including a
+bulk result submission or one confirmed import. If the identity provider
+cannot force or prove a fresh login, the action is refused rather than
+performed unsigned. The signature comment is optional and limited to 2,000
+characters.
+
+The immutable signature evidence stores the signer snapshot, UTC signing
+time, fixed meaning, comment, exact object type/id/version and a SHA-256
+content hash. It is shown on the signed record, in version and execution
+history displays, on printouts, reports and exports, and through the REST
+API. XML exchange exports signature evidence for review, but importing XML
+never copies a signature onto a copied object; a result-bearing import asks
+for a new result-recording ceremony at confirmation time.
+
+A signature stays with the exact content it attests. Editing a signed test
+case or requirement creates a new unsigned version rather than moving the
+signature. Signed plan and build content is locked outside lifecycle state
+changes. A signed result cannot be edited or deleted: correction creates a
+successor result with a mandatory reason, while the original row and its
+signature remain visible. Copies of signed objects start unsigned.
+Signature-required automatic result projection cannot perform a human
+re-authentication ceremony and is refused; publish the result through the
+interactive manual-publish flow instead.
+
+### 19.18 Extensions
 
 Server-installed extension packages can add report kinds, tracker or
 requirement-source adapters, import/export formats, read-only panels and
@@ -2823,7 +2856,7 @@ administrator can install the Python package, and only an administrator can
 enable, disable or configure it. Packages without a verifiable signature
 are labelled as unsigned.
 
-### 19.18 Search, saved filters, CSV, and REST API
+### 19.19 Search, saved filters, CSV, and REST API
 
 Case search combines identifier, exact current version, content text,
 keywords, requirement, relation type, status, importance, execution type,
@@ -2847,7 +2880,7 @@ shapes and error payloads are documented in
 `docs/tm/TM_REST_API.md`; keep the raw token secret because
 only its hash is stored.
 
-### 19.19 Accessibility, themes, and browser support
+### 19.20 Accessibility, themes, and browser support
 
 Arktos Drumlin pages are server-rendered and follow the shared design
 system. They support light and dark themes, visible focus states,

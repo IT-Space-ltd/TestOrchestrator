@@ -1,0 +1,19 @@
+{% set sig = tm_signature_ui(project, signature_action) %}
+{% if sig.required %}
+<fieldset class="signature-ceremony">
+  <legend>Electronic signature required</legend>
+  <p class="muted">This action is signed in your name. The signature is bound to the exact record version and cannot be altered or removed.</p>
+  {% if signature_side_effect is defined and signature_side_effect %}<p class="muted">{{ signature_side_effect }}</p>{% endif %}
+  {% if sig.password_required %}
+  <div class="field"><label for="signature_password_{{ signature_action }}">{{ sig.password_label }}</label>
+    <input type="password" id="signature_password_{{ signature_action }}" name="signature_password" autocomplete="current-password"{% if signature_input_required is not defined or signature_input_required %} required{% endif %}>
+  </div>
+  {% else %}
+  <p class="muted">{{ sig.explanation }}</p>
+  {% if sig.reauth_url %}<p><a class="button secondary sm" href="{{ sig.reauth_url }}">Re-authenticate with identity provider</a></p>{% endif %}
+  {% endif %}
+  <div class="field"><label for="signature_comment_{{ signature_action }}">Signature comment <span class="muted">(optional)</span></label>
+    <input type="text" id="signature_comment_{{ signature_action }}" name="signature_comment" maxlength="2000">
+  </div>
+</fieldset>
+{% endif %}

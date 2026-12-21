@@ -16,6 +16,7 @@ from .api_routes import (APIError, current_api_user, json_body, paginated,
                          project_or_404, require_project_write, tm_api_bp,
                          tm_api_required)
 from .permissions import can
+from .signatures import SignatureAuthenticationError
 from .xml_export import export_exchange_xml
 from .xml_format import (MAX_ARCHIVE_BYTES, XMLExchangeError,
                          XML_FORMAT_VERSION, schema_bytes)
@@ -276,6 +277,9 @@ def api_xml_import_confirm(session_id):
     require_project_write(project, XML_PERMISSION)
     try:
         report = confirm_import_session(row, current_api_user())
+    except SignatureAuthenticationError as exc:
+        db.session.rollback()
+        raise APIError(401, "authentication", str(exc)) from exc
     except XMLExchangeError as exc:
         db.session.rollback()
         mark_import_session_failed(row.id, exc.located_message())

@@ -192,6 +192,24 @@
   legal hold blocks removal, and failures preserve the original rows. Optional
   JSON/stdout forwarding carries sequence numbers through a database-backed
   store-and-forward buffer with at-least-once delivery and health visibility.
+- **Electronic signatures.** Test-case and requirement approval, plan
+  activation and completion, build closure, baseline creation and result
+  recording or correction can require fresh re-authentication through
+  per-project options. Password and directory accounts re-enter their current
+  secret; browser SSO signing uses a forced fresh identity-provider login with
+  five-minute proof, and actions are refused unsigned when that proof is
+  unavailable. Immutable signer, UTC time, meaning, comment and content-hash
+  evidence is bound to the exact record version, shown on records, version and
+  execution histories, printouts, exports and the REST API, and protected
+  against direct database alteration. Failed ceremonies are audited with the
+  attempted object context and count toward login lockout. Signed plan and build content is immutable
+  outside lifecycle transitions, signed objects cannot be hard-deleted, and
+  automatic baselines are signed atomically with the completion or closure
+  that creates them. XML result imports and interactive automated-result
+  publication use the same ceremony; signature-required automatic projection
+  without a user ceremony is refused. Signed results cannot be edited or
+  deleted, so corrections and changed automated republications create
+  successor records while the original and its signature remain visible.
 - **Version-scoped keyword data hardening.** Obsolete case-level keyword
   assignments left by pre-versioned data or external seed scripts are copied
   onto each case's current version during upgrade, after which their invisible

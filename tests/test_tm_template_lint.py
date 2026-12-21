@@ -4,6 +4,8 @@ import ast
 import re
 from pathlib import Path
 
+from tests.spec_ids import SPEC_REQUIREMENT_ID_RE
+
 ROOT = Path(__file__).resolve().parents[1]
 TM_TEMPLATE_DIR = ROOT / "testorchestrator" / "tm" / "templates" / "tm"
 STYLESHEET = ROOT / "testorchestrator" / "static" / "css" / "app.css"
@@ -14,20 +16,6 @@ JINJA_STMT_RE = re.compile(r"\{%.*?%\}", re.DOTALL)
 CLASS_TOKEN_RE = re.compile(r"[A-Za-z_-][A-Za-z0-9_-]*\Z")
 DYNAMIC_PREFIX_RE = re.compile(r"([A-Za-z_-][A-Za-z0-9_-]*-)\s*\{\{.*?\}\}", re.DOTALL)
 
-# Internal requirement identifiers are useful in specifications and
-# implementation comments, but they are meaningless as product copy. Keep
-# the family explicit so legitimate user-facing examples such as SHA-256,
-# TC-0001 or PROJ-123 are not rejected.
-SPEC_REQUIREMENT_PREFIXES = (
-    "ACC", "API", "ARC", "ASG", "ATT", "BLD", "BSL", "CF", "CMP",
-    "CPY", "CTR", "DOC", "ERS", "EXE", "HOME", "IMP", "INF", "INV",
-    "ISS", "ITG", "KW", "KWV", "LNK", "MIL", "MOD", "MON", "OBS",
-    "OPT", "PLAN", "PLAT", "PLG", "PRI", "PRJ", "REL", "REP", "REQ",
-    "RES", "REV", "RTE", "SEC", "SET", "SPEC", "SRC", "STA", "STO",
-    "SYN", "TIM", "TPL", "UI", "UIX", "UX", "VER", "WFL", "WS", "XCH",
-)
-SPEC_REQUIREMENT_ID_RE = re.compile(
-    r"\b(?:" + "|".join(SPEC_REQUIREMENT_PREFIXES) + r")-\d+\b")
 JINJA_COMMENT_RE = re.compile(r"\{#.*?#\}", re.DOTALL)
 
 DYNAMIC_CLASS_PREFIXES = {

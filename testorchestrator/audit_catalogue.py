@@ -106,6 +106,7 @@ AUDIT_EVENT_CATALOGUE: dict[str, str] = {
     "audit.exported": "audit trail exported",
     "audit.alarm_acknowledged": "audit or log alarm acknowledged",
     "audit.signature_applied": "electronic-signature event recorded",
+    "audit.signature_failed": "electronic-signature attempt refused or failed",
     "audit.trail_read": "audit trail read",
     "audit.operational_log_read": "operational log read",
     "audit.signed_printout_read": "signed-record printout read",

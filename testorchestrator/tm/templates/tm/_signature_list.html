@@ -1,0 +1,18 @@
+{% macro signature_table(rows) %}
+{% if rows %}
+<table class="data-table signature-table">
+  <thead><tr><th>Meaning</th><th>Signer</th><th>UTC time</th><th>Comment</th><th>Content hash</th></tr></thead>
+  <tbody>
+  {% for sig in rows %}
+    <tr>
+      <td><span class="badge success">{{ sig.meaning }}</span><br><small class="muted">{{ sig.action.replace('_', ' ') }}</small></td>
+      <td>{{ sig.signer_printed_name }}<br><small class="muted">{{ sig.signer_username }} · {{ sig.auth_method }}</small></td>
+      <td>{{ sig.signed_at|localtime }}</td>
+      <td>{{ sig.comment or '—' }}</td>
+      <td><span class="mono" title="{{ sig.content_hash }}">{{ sig.content_hash[:16] }}…</span></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p class="muted">No electronic signatures.</p>{% endif %}
+{% endmacro %}

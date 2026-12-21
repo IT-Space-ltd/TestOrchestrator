@@ -88,6 +88,7 @@
     </div>
   </section>
 
+  {% if req %}{% set signature_action = 'requirement_approval' %}{% set signature_input_required = False %}{% include 'tm/_signature_fields.html' %}{% endif %}
   <div class="form-actions">
     <button type="submit" class="button primary">{% if req %}Save{% else %}Create requirement{% endif %}</button>
     <a class="button secondary" href="{{ url_for('tm.req_tree', project_id=project.id) }}">Cancel</a>

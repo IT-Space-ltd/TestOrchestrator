@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "tm/_attachments.html" as att %}
 {% import "tm/_watch_button.html" as watch_ui with context %}
+{% import "tm/_signature_list.html" as signature_ui %}
 {% import "tm/_extension_panels.html" as extension_ui %}
 {% block title %}{{ req.identifier }} · {{ project.name }}{% endblock %}
 {% block content %}
@@ -25,6 +26,11 @@
 </section>
 {% endif %}
 {% if version and version.description %}<div class="rich-text">{{ version.description | rich_text('requirement', req.id) }}</div>{% endif %}
+
+<section class="card" id="signatures">
+  <h2>Electronic signatures{% if version %} <span class="muted">for v{{ version.version }}</span>{% endif %}</h2>
+  {{ signature_ui.signature_table(current_signatures) }}
+</section>
 
 <section class="card">
   <h2>Keywords</h2>
@@ -123,7 +129,7 @@
   <table class="data-table"><thead><tr><th>Version</th><th>Title</th><th>Author</th><th>Note</th><th>When</th><th>Actions</th></tr></thead>
   <tbody>{% for v in versions %}
     {% set state = version_states.get(v.version, {}) %}
-    <tr><td>v{{ v.version }}{% if state.locked %} <span class="badge">content locked</span>{% endif %}</td><td>{{ v.title }}</td><td>{{ v.author }}</td>
+    <tr><td>v{{ v.version }}{% if state.locked %} <span class="badge">content locked</span>{% endif %}{% for sig in signature_map.get(v.version, []) %}<br><span class="badge success">{{ sig.meaning }} signed</span> <small class="muted">{{ sig.signer_printed_name }} · {{ sig.signed_at|localtime }}</small>{% endfor %}</td><td>{{ v.title }}</td><td>{{ v.author }}</td>
     <td class="muted">{{ v.change_note }}</td><td class="muted">{{ v.created_at|localtime }}</td>
     <td>{% if editable and not state.delete_blocker %}
       <form method="post" action="{{ url_for('tm.req_version_delete', project_id=project.id, req_id=req.id, version_number=v.version) }}" class="inline"

@@ -249,6 +249,73 @@ operations require a free-text `reason` of at least 10 characters in their
 JSON body (or the documented query parameter for baseline deletion). Missing
 or short reasons fail validation before the business change is attempted.
 
+## Electronic signatures
+
+Project detail JSON exposes the per-action signature switches in `options`
+(`opt_sign_case_approval`, `opt_sign_requirement_approval`,
+`opt_sign_plan_approval`, `opt_sign_plan_completion`,
+`opt_sign_build_closure`, `opt_sign_baseline_creation`,
+`opt_sign_result_recording` and `opt_sign_result_correction`); project create
+and update payloads accept the same flags. When a flag is enabled, the
+corresponding write operation requires a write-only `signature_password` or
+fresh identity-provider proof and accepts an optional `signature_comment` of
+up to 2000 characters. The affected operations are test-case approval through
+`POST /cases/{case_id}/transition`, requirement approval through
+`PATCH /requirements/{req_id}`, plan activation/completion through
+`PATCH /plans/{plan_id}`, build closure through `PATCH /builds/{build_id}`,
+baseline creation, result intake and result correction.
+
+For password and directory-authenticated accounts `signature_password` is the
+current account or directory password. OIDC/SAML accounts instead need the
+browser signing re-authentication flow within the same session; a bearer-only
+API client cannot mint that proof and receives an authentication refusal rather
+than an unsigned mutation. Refusals leave the business object unchanged, are
+audited, and count toward the shared login lockout. Successful responses expose
+immutable `signatures` arrays on signed case/requirement versions, plans,
+builds, baselines and executions. Each entry carries the signer snapshot, UTC
+signing time, fixed meaning, action, comment, exact object coordinates, content
+hash and authentication method; secrets are never returned.
+
+Plans and builds do not have independent numeric content versions. Once either
+object has a signature, its signed non-lifecycle content is immutable in both
+browser and REST flows: plan names, descriptions, dates, owner, adoption and
+platform/entry pins cannot be edited or adopted in place, and build names,
+descriptions, release/version metadata, carry-forward and active flags cannot
+be changed. Lifecycle state transitions remain available because the lifecycle
+state is the object's version label; copying a signed plan creates a new
+unsigned draft for further editing. Signed empty plans/builds cannot be
+hard-deleted (`signed_record_immutable`) because that would orphan the exact
+signed object evidence. The same refusal applies to hard-deleting an archived
+project that contains any electronic-signature evidence, since project cascade
+deletion would otherwise remove the signed records indirectly.
+
+When plan completion or build closure creates the project's automatic
+baseline and baseline creation requires a signature, the transition is refused
+unless the baseline side-effect is also authenticated before mutation. A fresh
+ceremony already performed for that same transition is reused for the baseline
+created atomically with it; otherwise the transition needs its own signing
+credentials. The baseline signature binds the baseline metadata and snapshot
+checksum.
+
+XML result imports perform the result-recording ceremony at confirmation time,
+not at staging time. The optional confirm body accepts `signature_password`
+and `signature_comment`; authentication failure returns 401, leaves the staged
+preview reusable and writes failed-signature evidence. One successful atomic
+confirmation signs every execution row created by that import. Arktos Firn
+automatic result projection cannot perform a human fresh re-authentication;
+when result recording requires signatures it is refused and the result must be
+published through the interactive manual-publish flow. Republication never
+rewrites a signed automated execution: changed authoritative source data
+creates a successor row with the same automation key and an incremented
+correction counter while the original row and signature remain visible; the
+successor correction is audited with the authoritative-source-change reason.
+
+A signed execution cannot be edited or deleted. `PATCH /executions/{id}` on a
+signed latest execution creates a successor correction record with the
+mandatory reason while the original row and signature remain visible; `DELETE`
+returns 409 with kind `signed_result_immutable`. Unsigned rows retain the
+existing grace-window correction semantics.
+
 ## Object surface
 
 The API exposes versioned JSON representations of the core TM objects:
@@ -280,7 +347,7 @@ The API exposes versioned JSON representations of the core TM objects:
   specification bindings, preview-confirm synchronization runs and per-item
   synchronization logs;
 - immutable checksum-protected plan/specification baselines and baseline
-  comparisons;
+  comparisons, with electronic-signature evidence where required;
 - schema-validated XML exchange exports, two-phase XML imports and
   project-scoped foreign-XML mapping profiles;
 - administrator extension discovery, health state, enablement, configuration
@@ -455,10 +522,12 @@ optional `kind=plan|specification` filtering and normal pagination. `POST` on
 the same URL creates one baseline and requires the Test Manager/administrator
 baseline-creation permission. The body requires `kind` and `name`; plan
 baselines also require a visible `plan_id`, while specification baselines
-capture the whole project specification. Responses expose metadata only:
-creator, timestamp, automatic/manual provenance, storage mode, compressed
-payload size, SHA-256 checksum and exact-version count. The payload itself is
-not mutable or exposed as editable JSON.
+capture the whole project specification. When baseline creation requires a
+signature, the body additionally requires `signature_password` and accepts
+`signature_comment`. Responses expose metadata only: creator, timestamp,
+automatic/manual provenance, storage mode, compressed payload size, SHA-256
+checksum, exact-version count and immutable signature evidence. The payload
+itself is not mutable or exposed as editable JSON.
 
 `GET /baselines/{baseline_id}` reads one baseline descriptor. `DELETE` on the
 same URL is administrator-only and requires a non-empty audited `reason`
@@ -635,7 +704,12 @@ The create body is:
 and previews; it does not mutate project content. The response is a session
 with a two-hour expiry, computed per-object preview rows and the detected
 format. Confirming a live preview applies the whole import in one
-transaction. On failure no partial project objects remain. Attachment bytes
+transaction. The optional confirmation JSON body may carry
+`signature_password` and `signature_comment`; result-bearing imports require
+those fresh credentials when the project's result-recording signature option
+is enabled. A signing refusal does not consume or fail the preview, so the
+caller can retry with correct credentials. On failure no partial project
+objects remain. Attachment bytes
 written before an import-time validation or storage error are removed on a
 best-effort basis; object storage cannot participate in the database
 transaction, so bytes orphaned by an abrupt post-write database failure can
@@ -724,7 +798,10 @@ Optional fields:
 `status` and step statuses are `passed`, `failed`, `blocked` or `skipped`.
 The case must be an active pinned entry in the plan and the build must be
 open. Inventory and platform references are validated against the project,
-plan and enabled feature switches.
+plan and enabled feature switches. When result recording requires a signature,
+include `signature_password` and optionally `signature_comment` as described in
+the electronic-signature section; the response then includes the bound
+signature evidence.
 
 When the project option `opt_enforce_dependencies` is enabled, result intake
 is blocked with `dependency_blocked` while any direct depends-on case is not

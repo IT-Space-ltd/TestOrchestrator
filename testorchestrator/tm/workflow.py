@@ -276,9 +276,15 @@ def apply_case_transition(user, project, case, action, comment=""):
 
 
 def perform_case_transition(user, project, case, action, comment="", reason=None):
-    """Apply, commit and atomically audit one workflow transition."""
+    """Apply, sign when configured, commit and audit one workflow transition."""
     from ..audit_foundation import require_valid_reason, write_audit_record
+    from .signatures import (case_version_content_hash, prepare_signature,
+                             sign_object, signature_comment)
     validate_case_transition(user, project, case, action)
+    signature_auth = prepare_signature(
+        user, project, "case_approval",
+        object_type="case", object_id=case.id) \
+        if action == "approve" else None
     reason_text = require_valid_reason(
         "tm.object_status_changed", reason if reason is not None else comment)
     outcome = apply_case_transition(user, project, case, action, comment)
@@ -289,6 +295,17 @@ def perform_case_transition(user, project, case, action, comment="", reason=None
         changes={"status": {"old": outcome.old_status.value,
                             "new": outcome.new_status.value}},
         enforce_reason=True)
+    if signature_auth is not None:
+        version = case.version_row()
+        outcome.signature = sign_object(
+            user, signature_auth, action="case_approval",
+            object_type="case", object_id=case.id,
+            object_version=version.version if version is not None else "",
+            object_identifier=case.identifier,
+            content_hash=case_version_content_hash(version),
+            project_id=project.id, comment=signature_comment(),
+            content_reference=f"tm.test_case_version/{version.id}"
+            if version is not None else "")
     for run in outcome.adoption_runs:
         write_audit_record(user.username, "tm.plan.version_adoption",
                            run["audit_detail"], actor_user=user,

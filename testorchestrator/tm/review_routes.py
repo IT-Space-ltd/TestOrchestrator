@@ -15,6 +15,7 @@ from .models import (TMReviewComment, TMTestCase,
                      tm_set_setting, tm_setting)
 from .permissions import can, role_in_project
 from .routes import _get_project_or_404
+from .signatures import SignatureAuthenticationError
 
 TM_PROJECT_OPTION_SETTINGS_ENDPOINT = "tm.project_option_settings"
 TM_CASE_DETAIL_ENDPOINT = "tm.case_detail"
@@ -50,6 +51,11 @@ def transition(project_id, case_id):
             current_user, project, case, action,
             request.form.get("comment") or "",
             reason=request.form.get("reason"))
+    except SignatureAuthenticationError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for(TM_CASE_DETAIL_ENDPOINT, project_id=project.id,
+                                case_id=case.id))
     except WorkflowError as exc:
         abort(exc.status_code)
     except AuditReasonRequired as exc:

@@ -151,6 +151,25 @@ class TMProject(db.Model):
     # when a build is closed or the plan is completed.
     opt_auto_baselines = db.Column(
         db.Boolean, nullable=False, default=False)
+    # GX-SIG-04: electronic signatures are opt-in per signable action,
+    # except audit review completion/exception resolution whose mandatory
+    # signature enforcement is independent of these record-workflow options.
+    opt_sign_case_approval = db.Column(
+        db.Boolean, nullable=False, default=False)
+    opt_sign_requirement_approval = db.Column(
+        db.Boolean, nullable=False, default=False)
+    opt_sign_plan_approval = db.Column(
+        db.Boolean, nullable=False, default=False)
+    opt_sign_plan_completion = db.Column(
+        db.Boolean, nullable=False, default=False)
+    opt_sign_build_closure = db.Column(
+        db.Boolean, nullable=False, default=False)
+    opt_sign_baseline_creation = db.Column(
+        db.Boolean, nullable=False, default=False)
+    opt_sign_result_recording = db.Column(
+        db.Boolean, nullable=False, default=False)
+    opt_sign_result_correction = db.Column(
+        db.Boolean, nullable=False, default=False)
 
     members = db.relationship("TMProjectMember", backref="project",
                               cascade=ALL_DELETE_ORPHAN, lazy="select")
@@ -1182,6 +1201,14 @@ PROJECT_OPTIONS = [
      "Authors may not approve their own version"),
     ("opt_enforce_dependencies", "Enforce test case dependencies"),
     ("opt_auto_baselines", "Automatic baselines on build close or plan completion"),
+    ("opt_sign_case_approval", "Require signature for test case approval"),
+    ("opt_sign_requirement_approval", "Require signature for requirement approval"),
+    ("opt_sign_plan_approval", "Require signature for test plan approval"),
+    ("opt_sign_plan_completion", "Require signature for test plan completion"),
+    ("opt_sign_build_closure", "Require signature for build closure"),
+    ("opt_sign_baseline_creation", "Require signature for baseline creation"),
+    ("opt_sign_result_recording", "Require signature for result recording"),
+    ("opt_sign_result_correction", "Require signature for result correction"),
 ]
 
 # OPT-02: administrator defaults for newly created projects
@@ -1194,6 +1221,14 @@ OPTION_DEFAULTS = {
     "opt_author_approval_disallowed": False,
     "opt_enforce_dependencies": False,
     "opt_auto_baselines": False,
+    "opt_sign_case_approval": False,
+    "opt_sign_requirement_approval": False,
+    "opt_sign_plan_approval": False,
+    "opt_sign_plan_completion": False,
+    "opt_sign_build_closure": False,
+    "opt_sign_baseline_creation": False,
+    "opt_sign_result_recording": False,
+    "opt_sign_result_correction": False,
 }
 
 

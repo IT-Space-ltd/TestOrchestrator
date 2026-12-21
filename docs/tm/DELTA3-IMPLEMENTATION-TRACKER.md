@@ -12,7 +12,7 @@ Queue rows: T78–T88 in `.devin/TestOrchestrator-Task.md`. Every requirement is
 | T87 | GX-INT-06/07, GX-MIG-02 | Operational chain verification hardening: documented chain-start enforcement, ordinary zero-link rejection, archive/live legacy reconstruction and tamper/deletion detection | done |
 | T88 | GX-LOG final slice | Operational-log acceptance closeout: regression sweep against final chain design plus documentation honesty pass | done |
 | T82 | GX-ALM | Alarm conditions, health page + banner, audited acknowledgement | done |
-| T83 | GX-SIG | Electronic signatures with fresh re-authentication | in_progress |
+| T83 | GX-SIG | Electronic signatures with fresh re-authentication | done |
 | T84 | GX-REV | Audit review, exceptions, coverage, record history tabs, search, exports | pending |
 | T85 | GX-VAL | Validation pack, ALCOA+, system info, install verification, config baseline, periodic report | pending |
 | T86 | section 12 | Final acceptance pass including performance evidence | pending |

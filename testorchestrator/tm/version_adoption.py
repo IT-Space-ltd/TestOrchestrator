@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from ..extensions import db
 from .adoption_models import TMAdoptionRun, TMAdoptionRunEntry
+from .signatures import object_has_signature
 from .models import (TMBuildState, TMMainStatus, TMPlan, TMPlanEntry,
                      TMPlanStatus, TMSuite, TMTestCase, TMTestCaseVersion)
 from .versioning import newest_case_version
@@ -216,6 +217,8 @@ def auto_adopt_case_version(project, case, actor_username) -> list[dict]:
         TMPlan.status.in_([TMPlanStatus.DRAFT, TMPlanStatus.ACTIVE])).all()
     runs = []
     for plan in plans:
+        if object_has_signature("plan", plan.id):
+            continue
         entries = TMPlanEntry.query.filter_by(
             plan_id=plan.id, case_id=case.id, detached=False).all()
         changes = apply_adoption(adoption_candidates(

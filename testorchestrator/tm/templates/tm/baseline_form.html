@@ -32,6 +32,7 @@
       <label for="baseline-description">Description</label>
       <textarea id="baseline-description" name="description" rows="4"></textarea>
     </div>
+    {% set signature_action = 'baseline_creation' %}{% include 'tm/_signature_fields.html' %}
     <div class="form-actions">
       <button type="submit" class="button primary">Create immutable baseline</button>
       <a class="button secondary" href="{{ url_for('tm.baselines', project_id=project.id) }}">Cancel</a>

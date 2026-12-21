@@ -17,6 +17,7 @@ from .models import (TMBuild, TMBuildState, TMExecutionType, TMImportance,
                      TMMainStatus, TMPlan, TMPlanEntry, TMProject, TMTestCase,
                      TMTestCaseVersion, TMSuite)
 from .permissions import can
+from .signatures import object_has_signature
 from .routes import _get_project_or_404
 
 TM_INTAKE_RUN_DETAIL_ENDPOINT = "tm.intake_run_detail"
@@ -217,7 +218,7 @@ def intake_run_retry(project_id, run_id):
     try:
         run = project_to_execution(
             link, execution, plan, build, actor=current_user.username,
-            mode=old_run.mode)
+            mode="manual")
         _finish_manual_publish(project, link, execution, plan, build, run)
     except IntakeError as exc:
         db.session.rollback()
@@ -234,6 +235,11 @@ def _ensure_plan_entry(plan, case):
     entry = TMPlanEntry.query.filter_by(plan_id=plan.id, case_id=case.id).first()
     if entry is not None:
         return entry
+    if object_has_signature("plan", plan.id):
+        raise IntakeError(
+            "The selected plan has electronic signatures; adding a remediation "
+            "case would alter signed plan content. Copy the plan or choose a "
+            "case already pinned in it.")
     from .workflow import plan_case_eligibility_error
     project = db.session.get(TMProject, plan.project_id)
     eligibility_error = plan_case_eligibility_error(case, project=project)
@@ -299,7 +305,7 @@ def _perform_intake_remediation(project, link, execution, result, plan, run, ite
         raise IntakeError("The original build no longer exists; publish manually instead.")
     new_run = project_to_execution(
         link, execution, plan, build, actor=current_user.username,
-        mode=run.mode)
+        mode="manual")
     _finish_manual_publish(project, link, execution, plan, build, new_run)
     return new_run
 

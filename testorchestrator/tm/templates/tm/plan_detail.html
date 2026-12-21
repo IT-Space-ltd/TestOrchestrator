@@ -2,6 +2,7 @@
 {% import "tm/_attachments.html" as att %}
 {% import "tm/_object_links.html" as object_links %}
 {% import "tm/_extension_panels.html" as extension_ui %}
+{% import "tm/_signature_list.html" as signature_ui %}
 {% block title %}{{ plan.identifier }} · {{ project.name }}{% endblock %}
 {% block content %}
 {% macro milestone_inputs(m=None) %}
@@ -35,6 +36,10 @@
 </p>
 {% if plan_origin %}<p class="muted">{{ plan_origin }}</p>{% endif %}
 {% if plan.description %}<div class="rich-text">{{ plan.description | rich_text('plan', plan.id) }}</div>{% endif %}
+<section class="card" id="signatures">
+  <h2>Electronic signatures</h2>
+  {{ signature_ui.signature_table(plan_signatures) }}
+</section>
 {% if adoption_count %}
 <p><span class="badge warning">{{ adoption_count }} newer version{{ 's' if adoption_count != 1 else '' }} available</span>
   {% if adopt_editable %}<a class="button secondary sm" href="{{ url_for('tm.plan_adopt_versions', project_id=project.id, plan_id=plan.id) }}">Review adoption</a>{% endif %}</p>
@@ -54,9 +59,9 @@
   {% endif %}
   {% if manager %}
   {% if plan.status.value == 'draft' %}
-  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="activate"><input type="text" name="reason" required minlength="10" maxlength="512" placeholder="Reason" aria-label="Reason for plan status change"><button class="button primary sm">Activate</button></form>
+  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="activate"><input type="text" name="reason" required minlength="10" maxlength="512" placeholder="Reason" aria-label="Reason for plan status change">{% set signature_action = 'plan_approval' %}{% include 'tm/_signature_fields.html' %}<button class="button primary sm">Activate</button></form>
   {% elif plan.status.value == 'active' %}
-  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline" data-confirm="Close the plan? It becomes read-only."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="complete"><input type="text" name="reason" required minlength="10" maxlength="512" placeholder="Reason" aria-label="Reason for plan status change"><button class="button secondary sm">Complete</button></form>
+  <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline" data-confirm="Close the plan? It becomes read-only."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="complete"><input type="text" name="reason" required minlength="10" maxlength="512" placeholder="Reason" aria-label="Reason for plan status change">{% set signature_action = 'plan_completion' if project.opt_sign_plan_completion else 'baseline_creation' %}{% set signature_side_effect = 'Completing the plan creates its automatic baseline; this ceremony also signs that baseline.' if project.opt_auto_baselines and project.opt_sign_baseline_creation else '' %}{% include 'tm/_signature_fields.html' %}<button class="button secondary sm">Complete</button></form>
   {% elif plan.status.value == 'completed' %}
   <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="archive"><input type="text" name="reason" required minlength="10" maxlength="512" placeholder="Reason" aria-label="Reason for plan status change"><button class="button secondary sm">Archive</button></form>
   <form method="post" action="{{ url_for('tm.plan_state', project_id=project.id, plan_id=plan.id) }}" class="inline" data-confirm="Reopen this plan? This is audited."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reopen"><input type="text" name="reason" required minlength="10" maxlength="512" placeholder="Reason" aria-label="Reason for plan status change"><button class="button secondary sm">Reopen</button></form>
@@ -223,7 +228,7 @@
       <tr>
         <td><strong>{{ b.name }}</strong>{% if b.carry_forward %} <span class="badge">carry-forward</span>{% endif %}{% if not b.active %} <span class="badge">inactive</span>{% endif %}
           {% if b.description %}<br><span class="muted">{{ b.description | rich_text_inline('build', b.id) }}</span>{% endif %}</td>
-        <td><strong>{{ b.state.label }}</strong><br><small class="muted">{{ "Open builds accept new results." if b.state.value == "open" else "Closed builds are locked against new results." }}</small></td>
+        <td><strong>{{ b.state.label }}</strong><br><small class="muted">{{ "Open builds accept new results." if b.state.value == "open" else "Closed builds are locked against new results." }}</small>{% for sig in build_signature_map.get(b.id, []) %}<br><span class="badge success">{{ sig.meaning }} signed</span> <small class="muted">{{ sig.signer_printed_name }} · {{ sig.signed_at|localtime }}</small>{% endfor %}</td>
         <td><strong>{{ "Active" if b.active else "Inactive" }}</strong><br><small class="muted">{{ "Active builds appear in execution pickers and latest-build defaults." if b.active else "Inactive builds are hidden from pickers and latest-build defaults; their data remains available in reports unless filtered out." }}</small></td>
         <td>{{ b.product_version }}</td>
         <td>{{ b.release_date }}</td>
@@ -231,7 +236,7 @@
         {% if manager or editable %}
         <td>
           {% if b.state.value == 'open' and editable %}
-          <form method="post" action="{{ url_for('tm.build_state', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline" data-confirm="Close this build? Results become locked."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="close"><input type="text" name="reason" required minlength="10" maxlength="512" placeholder="Reason" aria-label="Reason for build status change"><button class="button secondary sm">Close</button></form>
+          <form method="post" action="{{ url_for('tm.build_state', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline" data-confirm="Close this build? Results become locked."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="close"><input type="text" name="reason" required minlength="10" maxlength="512" placeholder="Reason" aria-label="Reason for build status change">{% set signature_action = 'build_closure' if project.opt_sign_build_closure else 'baseline_creation' %}{% set signature_side_effect = 'Closing the build creates the plan automatic baseline; this ceremony also signs that baseline.' if project.opt_auto_baselines and project.opt_sign_baseline_creation else '' %}{% include 'tm/_signature_fields.html' %}<button class="button secondary sm">Close</button></form>
           {% elif b.state.value == 'closed' and manager %}
           <form method="post" action="{{ url_for('tm.build_state', project_id=project.id, plan_id=plan.id, build_id=b.id) }}" class="inline" data-confirm="Reopen this closed build? This is audited."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reopen"><input type="text" name="reason" required minlength="10" maxlength="512" placeholder="Reason" aria-label="Reason for build status change"><button class="button secondary sm">Reopen</button></form>
           {% endif %}

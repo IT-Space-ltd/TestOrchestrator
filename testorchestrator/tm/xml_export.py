@@ -252,6 +252,34 @@ def _add_suite(parent, suite, mode, archive_files, archive_total):
                             archive_files, archive_total)
 
 
+def _add_signatures(parent, object_type, object_id, object_version=None):
+    """Append export-only immutable signature evidence.
+
+    XML import intentionally does not consume these elements: a signature can
+    never be copied onto a copied object. They exist so every exchange export
+    of a signed record carries the signer, UTC time, meaning and binding hash
+    required for human/audit review.
+    """
+    from .signatures import signatures_for_object
+    rows = signatures_for_object(object_type, object_id, object_version)
+    if not rows:
+        return
+    container = etree.SubElement(parent, "signatures")
+    for row in rows:
+        attrs = {
+            "meaning": row.meaning, "action": row.action,
+            "signer-user-id": row.signer_user_id,
+            "signer-username": row.signer_username,
+            "signer-printed-name": row.signer_printed_name,
+            "signed-at": _iso(row.signed_at),
+            "object-version": row.object_version,
+            "content-hash": row.content_hash,
+            "auth-method": row.auth_method,
+            "comment": row.comment,
+        }
+        _sub(container, "signature", **attrs)
+
+
 def _add_step(parent, step, mode, archive_files, archive_total):
     element = etree.SubElement(parent, "step")
     element.set("order", str(step.order or 0))
@@ -300,6 +328,7 @@ def _add_case_version(parent, version, mode, archive_files, archive_total):
         for name in names:
             _sub(keywords, "keyword-ref", name=name)
     _add_script_links(element, version)
+    _add_signatures(element, "case", version.case_id, str(version.version))
     return archive_total
 
 
@@ -411,6 +440,8 @@ def _add_requirement(parent, requirement, mode, archive_files, archive_total):
             ver.set(ATTR_CREATED_AT, _iso(version.created_at))
         _sub(ver, "title", version.title)
         _sub(ver, "description", version.description)
+        _add_signatures(ver, "requirement", requirement.id,
+                        str(version.version))
     _req_keywords(element, requirement)
     _add_custom_values(element, "requirement", requirement.id)
     return _add_attachments(element, "requirement", requirement.id, mode,
@@ -534,6 +565,7 @@ def _add_plan_builds(parent, plan, mode, archive_files, archive_total):
             if value not in (None, ""):
                 element.set(key, str(value))
         _sub(element, "description", build.description)
+        _add_signatures(element, "build", build.id)
         _add_custom_values(element, "build", build.id)
         archive_total = _add_attachments(
             element, "build", build.id, mode, archive_files, archive_total)
@@ -611,6 +643,7 @@ def _add_plan(parent, plan, mode, archive_files, archive_total):
         if value not in (None, ""):
             element.set(key, str(value))
     _sub(element, "description", plan.description)
+    _add_signatures(element, "plan", plan.id)
     if plan.platforms:
         platforms = etree.SubElement(element, "platforms")
         for platform in sorted(plan.platforms, key=lambda row: row.name):
@@ -681,6 +714,7 @@ def _add_result(parent, execution, mode, archive_files, archive_total):
     _sub(element, "notes", execution.notes)
     archive_total = _add_execution_steps(
         element, execution, mode, archive_files, archive_total)
+    _add_signatures(element, "execution", execution.id)
     _add_custom_values(element, "execution", execution.id)
     return _add_attachments(element, "execution", execution.id, mode,
                             archive_files, archive_total)
