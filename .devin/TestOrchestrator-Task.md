@@ -1951,6 +1951,23 @@ Required behavior:
   small number of redirects makes the structure honest.
 - No new front-end libraries; server-rendered, design system.
 
+
+Amendment 2026-12-21 (user feedback): "Within the overview the settings
+diversification [is] viewable, just not on the left side." — the
+Settings OVERVIEW page already groups everything into General / Arktos
+Drumlin / Arktos Firn sections (h2 anchors settings-section-general,
+settings-section-drumlin, settings-section-firn exist in the rendered
+page), but the left sidebar Settings submenu is still the old flat
+undifferentiated list.
+
+This makes the row sharper: the grouping taxonomy ALREADY EXISTS and is
+authoritative. Do not invent a new one — mirror the overview page's
+existing section structure and assignments into the sidebar navigation
+so both render the same grouping. Ideally both consume one shared
+grouping definition (template context or a small shared data
+structure) rather than maintaining two lists that can drift apart.
+The overview page already proves which entry belongs to which group.
+
 ### T91
 
 User review feedback 2026-12-21 (two screenshots): mandatory-reason
