@@ -102,6 +102,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T91 | UI: redesign mandatory-reason input UX product-wide — reason/comment collected in a proper confirmation step, never as bare inline inputs crammed next to action buttons | pending | 0 |  |
 | T92 | FIX: specification tree drag-and-drop does not work — handles render (draggable=true, correct data attributes, script loads 200) but the drag interaction produces no move | pending | 0 |  |
 | T93 | UI: version history table redesign — full width, correct column alignment, fix doubled/duplicated timestamp rendering | pending | 0 |  |
+| T94 | UI: page width consistency audit — data-heavy pages (Test Plans and all similar list/table pages) must use the full content width instead of the narrow 60rem default | pending | 0 |  |
 
 ## Task details
 
@@ -2062,3 +2063,37 @@ Redesign requirements:
 - Pin the timestamp rendering rules with tests: UTC-zone users never
   see duplicated timestamps; non-UTC users see exactly one local +
   one UTC presentation.
+
+### T94
+
+User review feedback 2026-12-21: "Test Plans also not using the entire
+width" — same complaint as the version history width issue in T93.
+
+Root cause identified: app.css line 141 sets .content { max-width:
+60rem } as the DEFAULT and pages must opt into .content.wide (96rem)
+or .content-wide (none). The pages redesigned in T65-T77 opted in;
+Test Plans and other pages never did. Fixing pages one at a time is
+whack-a-mole — this row is the systemic pass.
+
+Required:
+
+- Inventory every TM page (and the orchestration workspace equivalent
+  list/table pages) and classify: data-heavy list/table/tree/detail
+  pages vs genuinely narrow-reading pages (forms wizards, simple
+  confirmation screens). The user's established direction across
+  T65/T71/T77/T93 is that working data pages use the full available
+  width.
+- Apply the wide content class consistently to every data-heavy page;
+  consider whether the DEFAULT should flip so narrowness is the
+  explicit opt-in instead — implement whichever the design system
+  supports more honestly, but the end state must be: no data table or
+  list page renders in the narrow 60rem column.
+- While auditing, check pages do not merely stretch but use the width
+  well (tables expand, columns breathe, no giant empty gutter inside
+  the table itself).
+- Pin the outcome with a structural regression test: the wide class
+  present on the agreed page list (the T68-style never-regress
+  approach), so future pages cannot silently reintroduce the narrow
+  layout for data screens.
+- Version history (T93) is already covered there — do not duplicate,
+  but verify consistency once both land.
