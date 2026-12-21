@@ -103,6 +103,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T92 | FIX: specification tree drag-and-drop does not work — handles render (draggable=true, correct data attributes, script loads 200) but the drag interaction produces no move | pending | 0 |  |
 | T93 | UI: version history table redesign — full width, correct column alignment, fix doubled/duplicated timestamp rendering | pending | 0 |  |
 | T94 | UI: page width consistency audit — data-heavy pages (Test Plans and all similar list/table pages) must use the full content width instead of the narrow 60rem default | pending | 0 |  |
+| T95 | UI: move About into the Administration sidebar group under Licence — currently only reachable from the user menu, not where users expect product/compliance info | pending | 0 |  |
 
 ## Task details
 
@@ -2109,3 +2110,35 @@ they must use the available width so editing is comfortable. Applies
 equally to test case forms and other object forms in the TM workspace.
 Do not classify object forms as narrow-reading pages; genuinely narrow
 screens are limited to simple confirmations and small dialogs.
+
+### T95
+
+User review feedback 2026-12-21 (screenshot of the Administration
+sidebar group): "The about menu is not under the Licence menu."
+
+Current state: About exists only as a menuitem in the user/profile
+dropdown (base.html line ~140) opening the about dialog. The
+Administration sidebar group ends with Audit / Operational Logs /
+Third-party notices & licences / Changelog / Licence — and About is
+absent. Product, version and compliance information belongs with its
+siblings: the user expects About in that group, positioned after
+Licence.
+
+Required:
+
+- Add About to the Administration sidebar group directly after
+  Licence, opening the same about content (the existing dialog or a
+  page, whichever fits the sidebar navigation pattern honestly — a
+  sidebar entry that opens a dialog is acceptable only if that is
+  already an established pattern; otherwise prefer rendering the
+  about content as a proper page and linking it).
+- Decide deliberately whether the user-menu entry stays as a second
+  access path or is removed; either is acceptable if consistent, but
+  the sidebar entry is the canonical location. Document the choice.
+- T68 invariant: the exact sidebar entry regression test must be
+  updated deliberately to include the new entry — never reorder the
+  existing entries.
+- While touching this group: confirm the group ordering matches what
+  the T90 settings-grouping work assumes, and coordinate if both rows
+  touch base.html (T90 is earlier in the queue — this row inherits
+  its end state).
