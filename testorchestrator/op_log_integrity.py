@@ -827,6 +827,17 @@ def perform_operational_integrity_verification(
                 f"{type(exc).__name__}")
         except Exception:
             pass
+    if evaluation.status != "verified":
+        try:
+            from .audit_integrity import _raise_integrity_alarm
+            _raise_integrity_alarm(
+                "integrity_failure",
+                "Operational-log integrity verification failed at sequence "
+                f"{evaluation.first_failing_sequence}: {evaluation.failure_nature}. "
+                f"{evaluation.failure_message}",
+                source_key="operational_chain")
+        except Exception:
+            pass
     return row
 
 

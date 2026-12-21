@@ -580,6 +580,24 @@ journalctl -u arktos-cryosphere-web -u arktos-cryosphere-worker \
   and reachability errors. Leaving the source empty deliberately disables
   monitoring and the card honestly shows **time not monitored**. A
   transition across the threshold emits a critical operational-log entry.
+- The **System alarms** health card is the installation alarm centre. It
+  tracks the direct audit-write failure hook and evaluates evidence for
+  integrity verification failure, seal failure, an external seal destination outage beyond the configurable
+  limit (default 24 hours), clock drift or anomaly, nearly full log storage,
+  failing external structured-log output, archive/retention failure and
+  unreviewed audit entries older than the configurable limit (default 35
+  days). Active alarms also appear in a product-wide banner for
+  administrators, and every raise writes a critical operational-log entry.
+  Acknowledgement requires a comment and writes an audit record; a persistent
+  condition re-raises after the configurable acknowledgement period (default
+  24 hours), while a point-in-time occurrence stays resolved after
+  acknowledgement unless later evidence occurs. **Evaluate alarms now** runs
+  one detection pass, and the settings details control the acknowledgement,
+  seal-outage, storage and unreviewed-age thresholds with an audited reason.
+  No e-mail or new outbound channel is added. Webhook delivery uses the
+  existing durable webhook outbox only for endpoints whose event list contains
+  the explicit `alarm` token; project scoping does not apply to these
+  installation-level alarm posts.
 
 ![Health and services](Screenshot-Doc/admin/health.png)
 

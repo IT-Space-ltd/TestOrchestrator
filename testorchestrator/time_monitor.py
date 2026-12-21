@@ -232,17 +232,21 @@ def perform_clock_check(commit: bool = True) -> TimeDriftCheck | None:
         db.session.commit()
     if row.status == "over_threshold" and \
             (previous is None or previous.status != "over_threshold"):
-        # T82 owns the general alarm centre/acknowledgement lifecycle. Until
-        # then the required critical operational-log alarm is emitted on the
-        # transition into the over-threshold condition, without repeating it
-        # for every periodic measurement of the same persistent condition.
-        from .logs import emit
-        emit("time-monitor",
-             f"clock drift {row.drift_seconds:+.3f} seconds exceeds "
-             f"threshold {row.threshold_seconds:.3f} seconds using "
-             f"time source {row.source}",
-             severity="critical", category="system",
-             details="clock_drift_over_threshold")
+        # The alarm centre owns acknowledgement and re-raise; the periodic
+        # evaluator refreshes persistent drift, while this transition hook makes
+        # a newly measured breach visible without waiting for the worker sweep.
+        try:
+            from .alarms import raise_condition
+            raise_condition(
+                "clock_drift_over_threshold",
+                f"clock drift {row.drift_seconds:+.3f} seconds exceeds "
+                f"threshold {row.threshold_seconds:.3f} seconds using "
+                f"time source {row.source}")
+        except Exception:
+            db.session.rollback()
+            # A mid-upgrade alarm-table gap must not break clock measurements;
+            # the durable over-threshold row remains and the next evaluator
+            # pass raises the alarm once the schema is current.
     return row
 
 

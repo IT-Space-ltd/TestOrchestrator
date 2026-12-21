@@ -1337,18 +1337,20 @@ def write_audit_record(username: str, event: str, detail: str = "", **kwargs) ->
 
 
 def audit_write_failed(row: AuditEvent | None, exc: Exception) -> None:
-    """Raise the audit-write alarm condition after the action rolled back.
-
-    T82 owns the complete alarm subsystem. Until then the condition is made
-    visible through a critical operational-log entry, which is the existing
-    operator surface and deliberately uses a separate transaction after the
-    refused action's rollback.
-    """
+    """Raise the audit-write alarm after the refused action rolled back."""
+    message = ("Audit write failed; the action was refused and rolled back: "
+               f"{type(exc).__name__}")
+    try:
+        from .alarms import raise_condition
+        raise_condition(AUDIT_WRITE_ALARM, message,
+                        source_key="audit_write",
+                        details=getattr(row, "request_id", "") or "")
+        return
+    except Exception:
+        db.session.rollback()
     try:
         from .logs import emit
-        emit("audit-trail",
-             "Audit write failed; the action was refused and rolled back: "
-             f"{type(exc).__name__}", severity="critical", category="config",
+        emit("audit-trail", message, severity="critical", category="config",
              correlation_id=getattr(row, "request_id", "") or "",
              details=AUDIT_WRITE_ALARM, source="audit-system")
     except Exception:

@@ -387,6 +387,58 @@ class TimeDriftCheck(db.Model):
     error = db.Column(db.Text, nullable=False, default="", server_default="")
 
 
+class SystemAlarm(db.Model):
+    """Operator-visible alarm state for audit, log, time and storage conditions.
+
+    One row is the current state of a condition/source pair rather than an
+    editable evidence record. Every raise writes critical operational-log
+    evidence and every acknowledgement writes an immutable audit record; this
+    mutable row exists so the health page, administrator banner and re-raise
+    scheduler can cheaply answer what requires attention right now.
+    """
+
+    __tablename__ = "system_alarms"
+
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    condition = db.Column(db.String(64), nullable=False, index=True)
+    source_key = db.Column(db.String(128), nullable=False, default="",
+                           server_default="")
+    state = db.Column(db.String(16), nullable=False, default="active",
+                      server_default="active", index=True)
+    message = db.Column(db.Text, nullable=False, default="", server_default="")
+    details = db.Column(db.Text, nullable=False, default="", server_default="")
+    first_raised_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                                default=lambda: datetime.now(timezone.utc))
+    last_raised_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                               default=lambda: datetime.now(timezone.utc))
+    last_detected_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                                 default=lambda: datetime.now(timezone.utc))
+    occurrence_count = db.Column(db.Integer, nullable=False, default=1,
+                                 server_default="1")
+    acknowledged_by_user_id = db.Column(db.Integer, db.ForeignKey("users.id"),
+                                        nullable=True, index=True)
+    acknowledged_by_key = db.Column(db.String(64), nullable=False, default="",
+                                    server_default="")
+    acknowledged_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    acknowledgement_comment = db.Column(db.Text, nullable=False, default="",
+                                        server_default="")
+    acknowledgement_expires_at = db.Column(db.DateTime(timezone=True),
+                                           nullable=True)
+    resolved_at = db.Column(db.DateTime(timezone=True), nullable=True,
+                            index=True)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc),
+                           onupdate=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (
+        db.UniqueConstraint("condition", "source_key",
+                            name="uq_system_alarms_condition_source"),
+    )
+
+
 def _sqlite_barrier_ddl(table_name: str, trigger_name: str,
                         operation: str, when: str = "") -> DDL:
     condition = f" WHEN {when}" if when else ""

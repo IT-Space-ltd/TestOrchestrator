@@ -3524,8 +3524,11 @@ restricted to `project_ids`. `expires_days` sets the lifetime
 (default 90, range 1–3650); `never_expires` is the explicit opt-out
 and is visibly marked in the list. **Create webhook** registers an
 outbound event webhook; **Save integration settings** stores the
-integration-wide configuration. `submit_token` fields accept an
-existing token for verification.
+integration-wide configuration. Webhook event names are execution states; add
+the explicit `alarm` token when the receiver should also receive installation
+system-alarm posts. Alarm posts are installation-level and are not filtered by
+the endpoint's project scope. `submit_token` fields accept an existing token
+for verification.
 
 ### B.15 Dates and the report range selectors
 

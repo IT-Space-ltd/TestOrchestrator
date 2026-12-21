@@ -126,6 +126,14 @@ DEFAULTS = {
     # threshold is configurable with the specified 5-second default.
     "time_monitor_source": "",
     "time_drift_threshold_seconds": 5.0,
+    # Alarm centre (Delta-3): acknowledgement suppression lifetime,
+    # delayed external-anchor unreachable alarm, disk-use alarm threshold
+    # and the GX-REV-05 unreviewed-age input used until review coverage
+    # owns its dedicated settings page.
+    "alarm_acknowledgement_period_hours": 24.0,
+    "alarm_external_seal_unreachable_hours": 24.0,
+    "alarm_log_storage_threshold_percent": 90.0,
+    "alarm_unreviewed_audit_age_days": 35.0,
     "git_export_repo": "",
     "git_export_credential_ref": "",
     "git_export_ref": "main",

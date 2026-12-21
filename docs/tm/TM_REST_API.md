@@ -218,6 +218,31 @@ returns `201`; with no configured source it fails honestly with
 signed drift in seconds (positive means the source is ahead), round-trip
 time, applicable threshold, status and any source error.
 
+## Installation alarms
+
+Alarm endpoints have the same administrator-only permission as the health-page
+alarm centre. `GET /alarms` paginates current and historical alarm rows and
+supports exact `state` (`active`, `acknowledged` or `resolved`) and
+`condition` filters. Responses expose condition/source, state, evidence
+message, raise/detection timestamps, occurrence count, acknowledgement actor,
+comment and expiry, and resolution time. `POST
+/alarms/{alarm_id}/acknowledge` accepts a non-empty `comment` up to 1000
+characters; the state transition and immutable audit record are atomic. A
+persistent condition re-raises after the configured acknowledgement period,
+while acknowledged point-in-time occurrences remain resolved unless later
+evidence occurs.
+
+`GET /alarms/settings` returns the acknowledgement period, external-seal
+unreachable delay, log-storage percentage threshold and unreviewed-audit age
+limit. `POST` or `PUT` on the same path accepts any subset of those numeric
+fields plus a mandatory `reason` of at least 10 characters; the configuration
+change and audit write are atomic. `POST /alarms/evaluate` performs one
+evidence-backed detection pass immediately and returns open/active plus
+per-detector evaluation counts. Alarm raises write critical operational-log
+entries. They are also delivered through the existing durable webhook outbox
+only to enabled endpoints explicitly subscribed with the `alarm` event token;
+no e-mail or new outbound channel exists.
+
 Delete, correction, workflow-status, role/membership, module-switch,
 configuration, retention, baseline-deletion and administrator-override
 operations require a free-text `reason` of at least 10 characters in their

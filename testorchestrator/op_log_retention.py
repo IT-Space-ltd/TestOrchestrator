@@ -587,6 +587,17 @@ def _record_archive_failure(rows, category: str, exc: Exception) -> None:
              outcome="failed")
     except Exception:
         pass
+    try:
+        from .alarms import raise_condition
+        subject = ("Audit-trail" if category == "audit-trail"
+                   else "Operational-log")
+        raise_condition(
+            "archive_retention_failure",
+            f"{subject} archive or verified removal failed for category "
+            f"{category}: {exc}",
+            source_key=f"category:{category}")
+    except Exception:
+        db.session.rollback()
 
 
 def archive_and_remove_batch(rows: list[OperationalLog], category: str,

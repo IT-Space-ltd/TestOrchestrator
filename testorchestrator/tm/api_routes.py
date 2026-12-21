@@ -30,7 +30,8 @@ from .. import audit_catalogue as audit_events
 from ..extensions import db
 from ..logs import redact
 from ..models import (AuditEvent, AuditIntegrityRun, AuditReasonPolicy,
-                      AuditSeal, TimeDriftCheck, User, record_audit)
+                      AuditSeal, SystemAlarm, TimeDriftCheck, User,
+                      record_audit)
 from ..modules import effective_tm_access
 from ..settings import get as get_setting
 from .api_models import TMAPIToken, TOKEN_PREFIX
@@ -162,6 +163,10 @@ AUDIT_SEAL_SCHEMA_REF = "#/components/schemas/AuditSeal"
 AUDIT_INTEGRITY_RUN_SCHEMA_REF = "#/components/schemas/AuditIntegrityRun"
 AUDIT_INTEGRITY_STATUS_SCHEMA_REF = "#/components/schemas/AuditIntegrityStatus"
 TIME_DRIFT_CHECK_SCHEMA_REF = "#/components/schemas/TimeDriftCheck"
+SYSTEM_ALARM_SCHEMA_REF = "#/components/schemas/SystemAlarm"
+ALARM_SETTINGS_SCHEMA_REF = "#/components/schemas/AlarmSettings"
+ALARM_SETTINGS_WRITE_SCHEMA_REF = "#/components/schemas/AlarmSettingsWrite"
+ALARM_SETTINGS_PATH = "/alarms/settings"
 OPERATIONAL_EVENT_SCHEMA_REF = "#/components/schemas/OperationalLogEvent"
 OPERATIONAL_ARCHIVE_SCHEMA_REF = "#/components/schemas/OperationalLogArchive"
 OPERATIONAL_RETENTION_SCHEMA_REF = "#/components/schemas/OperationalLogRetentionStatus"
@@ -1470,6 +1475,84 @@ def api_time_check_create():
         raise APIError(400, "time_not_monitored",
                        "time not monitored — configure an NTP time source first")
     return jsonify(check_json(row)), 201
+
+
+# ---------- installation alarm centre (Delta-3 GX-ALM) ----------
+
+
+@tm_api_bp.get("/alarms")
+@tm_api_required
+def api_alarms_list():
+    """List current and historical installation alarm state."""
+    _require_audit_admin()
+    from ..alarms import CONDITION_LABELS, alarm_json, alarm_query
+    state = (request.args.get("state") or "").strip()
+    condition = (request.args.get("condition") or "").strip()
+    if state and state not in ("active", "acknowledged", "resolved"):
+        raise APIError(400, "validation", "bad alarm state filter")
+    if condition and condition not in CONDITION_LABELS:
+        raise APIError(400, "validation", "bad alarm condition filter")
+    return paginated(alarm_query(state=state, condition=condition), alarm_json)
+
+
+@tm_api_bp.post("/alarms/<alarm_id>/acknowledge")
+@tm_api_required
+def api_alarm_acknowledge(alarm_id):
+    """Acknowledge one alarm with mandatory audited comment."""
+    _require_audit_admin()
+    from ..alarms import AlarmError, acknowledge_alarm, alarm_json
+    row = db.session.get(SystemAlarm, alarm_id)
+    if row is None:
+        raise APIError(404, "not_found", "alarm not found")
+    data = json_body()
+    try:
+        acknowledge_alarm(
+            row, comment=str(data.get("comment") or ""),
+            actor_key=current_api_user().username,
+            actor_user=current_api_user())
+        db.session.commit()
+    except AlarmError as exc:
+        db.session.rollback()
+        raise APIError(400, "validation", str(exc)) from exc
+    return jsonify(alarm_json(row))
+
+
+@tm_api_bp.route(ALARM_SETTINGS_PATH, methods=["GET", "POST", "PUT"])
+@tm_api_required
+def api_alarm_settings():
+    """Read or save alarm acknowledgement and detection thresholds."""
+    _require_audit_admin()
+    from ..alarms import (AlarmConfigurationError, alarm_configuration,
+                          save_alarm_configuration)
+    if request.method == "GET":
+        return jsonify(alarm_configuration())
+    data = json_body()
+    current = alarm_configuration()
+    values = {key: data.get(key, current[key]) for key in current}
+    try:
+        save_alarm_configuration(
+            values, actor_key=current_api_user().username,
+            actor_user=current_api_user(),
+            reason=str(data.get("reason") or ""))
+        db.session.commit()
+    except (AlarmConfigurationError, AuditReasonRequired) as exc:
+        db.session.rollback()
+        raise APIError(400, "validation", str(exc)) from exc
+    return jsonify(alarm_configuration())
+
+
+@tm_api_bp.post("/alarms/evaluate")
+@tm_api_required
+def api_alarm_evaluate_now():
+    """Run one evidence-backed alarm detection pass on demand."""
+    _require_audit_admin()
+    from ..alarms import evaluate_alarms
+    try:
+        return jsonify(evaluate_alarms())
+    except Exception as exc:
+        db.session.rollback()
+        raise APIError(500, "alarm_evaluation_failed",
+                       f"alarm evaluation failed: {exc}") from exc
 
 
 @tm_api_bp.post("/users/<int:user_id>/pseudonymise")
@@ -6097,6 +6180,48 @@ def openapi_document():
                         "reason": {"type": "string", "minLength": 10, "maxLength": 500},
                     },
                 },
+                "SystemAlarm": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"},
+                        "condition": {"type": "string"},
+                        "condition_label": {"type": "string"},
+                        "source_key": {"type": "string"},
+                        "state": {"type": "string", "enum": ["active", "acknowledged", "resolved"]},
+                        "message": {"type": "string"},
+                        "details": {"type": "string"},
+                        "first_raised_at": {"type": "string", "format": "date-time"},
+                        "last_raised_at": {"type": "string", "format": "date-time"},
+                        "last_detected_at": {"type": "string", "format": "date-time"},
+                        "occurrence_count": {"type": "integer"},
+                        "acknowledged_by_user_id": {"type": "integer", "nullable": True},
+                        "acknowledged_by_key": {"type": "string"},
+                        "acknowledged_at": {"type": "string", "format": "date-time", "nullable": True},
+                        "acknowledgement_comment": {"type": "string"},
+                        "acknowledgement_expires_at": {"type": "string", "format": "date-time", "nullable": True},
+                        "resolved_at": {"type": "string", "format": "date-time", "nullable": True},
+                    },
+                },
+                "AlarmSettings": {
+                    "type": "object",
+                    "properties": {
+                        "acknowledgement_period_hours": {"type": "number", "minimum": 0, "exclusiveMinimum": True, "maximum": 720, "default": 24.0},
+                        "external_seal_unreachable_hours": {"type": "number", "minimum": 0, "exclusiveMinimum": True, "maximum": 720, "default": 24.0},
+                        "log_storage_threshold_percent": {"type": "number", "minimum": 50, "maximum": 100, "exclusiveMaximum": True, "default": 90.0},
+                        "unreviewed_audit_age_days": {"type": "number", "minimum": 0, "exclusiveMinimum": True, "maximum": 3650, "default": 35.0},
+                    },
+                },
+                "AlarmSettingsWrite": {
+                    "type": "object",
+                    "required": ["reason"],
+                    "properties": {
+                        "acknowledgement_period_hours": {"type": "number", "minimum": 0, "exclusiveMinimum": True, "maximum": 720, "default": 24.0},
+                        "external_seal_unreachable_hours": {"type": "number", "minimum": 0, "exclusiveMinimum": True, "maximum": 720, "default": 24.0},
+                        "log_storage_threshold_percent": {"type": "number", "minimum": 50, "maximum": 100, "exclusiveMaximum": True, "default": 90.0},
+                        "unreviewed_audit_age_days": {"type": "number", "minimum": 0, "exclusiveMinimum": True, "maximum": 3650, "default": 35.0},
+                        "reason": {"type": "string", "minLength": 10, "maxLength": 500},
+                    },
+                },
                 "OperationalLogEvent": {
                     "type": "object",
                     "properties": {
@@ -6423,6 +6548,14 @@ def _openapi_write_schemas():
             {"$ref": "#/components/schemas/OperationalLogLegalHoldConfig"},
         ("POST", "/time/config"):
             {"$ref": "#/components/schemas/TimeDriftConfig"},
+        ("POST", ALARM_SETTINGS_PATH):
+            {"$ref": ALARM_SETTINGS_WRITE_SCHEMA_REF},
+        ("PUT", ALARM_SETTINGS_PATH):
+            {"$ref": ALARM_SETTINGS_WRITE_SCHEMA_REF},
+        ("POST", "/alarms/{alarm_id}/acknowledge"): {
+            "type": "object", "required": ["comment"],
+            "properties": {
+                "comment": {"type": "string", "minLength": 1, "maxLength": 1000}}},
         ("POST", "/plans/{plan_id}/adopt-versions"): {
             "type": "object", "properties": {
                 "dry_run": {"type": "boolean", "default": True},
@@ -6802,6 +6935,35 @@ def _time_check_created_openapi_response():
         {"$ref": TIME_DRIFT_CHECK_SCHEMA_REF})
 
 
+def _alarms_page_openapi_response():
+    return _audit_openapi_page_response(
+        "Paginated installation alarm state",
+        {"$ref": SYSTEM_ALARM_SCHEMA_REF})
+
+
+def _alarm_openapi_response(description="Installation alarm state"):
+    return _audit_openapi_response(
+        description, {"$ref": SYSTEM_ALARM_SCHEMA_REF})
+
+
+def _alarm_settings_openapi_response():
+    return _audit_openapi_response(
+        "Alarm acknowledgement and detection settings",
+        {"$ref": ALARM_SETTINGS_SCHEMA_REF})
+
+
+def _alarm_evaluation_openapi_response():
+    return _audit_openapi_response(
+        "Evidence-backed alarm evaluation summary", {
+            "type": "object",
+            "properties": {
+                "active": {"type": "integer"},
+                "open": {"type": "integer"},
+            },
+            "additionalProperties": {"type": "integer"},
+        })
+
+
 def _audit_pseudonymise_openapi_response():
     return _audit_openapi_response(
         "Audit identity snapshots pseudonymised and user deactivated", {
@@ -6989,6 +7151,18 @@ def _audit_openapi_response_builders():
             ("200", _time_status_openapi_response),
         ("POST", "/time/checks"):
             ("201", _time_check_created_openapi_response),
+        ("GET", "/alarms"):
+            ("200", _alarms_page_openapi_response),
+        ("POST", "/alarms/{alarm_id}/acknowledge"):
+            ("200", _alarm_openapi_response),
+        ("GET", ALARM_SETTINGS_PATH):
+            ("200", _alarm_settings_openapi_response),
+        ("POST", ALARM_SETTINGS_PATH):
+            ("200", _alarm_settings_openapi_response),
+        ("PUT", ALARM_SETTINGS_PATH):
+            ("200", _alarm_settings_openapi_response),
+        ("POST", "/alarms/evaluate"):
+            ("200", _alarm_evaluation_openapi_response),
         ("POST", "/users/{user_id}/pseudonymise"):
             ("200", _audit_pseudonymise_openapi_response),
     }

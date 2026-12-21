@@ -164,6 +164,16 @@
   critical operational-log entry when drift first crosses the threshold.
   Equivalent status, history, configuration and check-now endpoints are
   exposed through the REST API and OpenAPI document.
+- **System alarm centre.** Audit-write, integrity, seal and external-anchor
+  failures, clock drift or anomalies, nearly full log storage, failing external
+  log output, archive/retention failures and aging unreviewed audit entries now
+  raise installation alarms. Administrators see them on the health page and in
+  a product-wide banner; raises write critical operational-log entries and can
+  be delivered through configured webhooks. Acknowledgement requires an
+  audited comment, and persistent conditions re-raise after a configurable
+  acknowledgement period. Equivalent alarm state, acknowledgement, settings
+  and evaluation endpoints are available through the REST API and OpenAPI
+  document.
 - **Tamper-evident operational evidence log.** Operational entries now carry
   stable sequence-backed event ids, product instance/version identity, fixed
   event codes, outcome, actor and request correlation, and bounded messages

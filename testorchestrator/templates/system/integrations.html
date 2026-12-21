@@ -127,7 +127,8 @@ git_export_ref: main</pre></details>
     Delivery is durable (outbox with backoff); payloads carry
     <code>X-TO-Event</code> and, when signed, an
     <code>X-TO-Signature: sha256=…</code> HMAC of the body. Event names
-    are execution states: completed, failed, canceled, unknown.</p>
+    are execution states (completed, failed, canceled, unknown); add the
+    explicit <code>alarm</code> token to receive installation alarm posts.</p>
   {% if webhooks %}
   <table>
     <tr><th>Name</th><th>URL</th><th>Events</th><th>Signed</th>
@@ -169,8 +170,8 @@ git_export_ref: main</pre></details>
     <div class="field"><label>Events<br>
       <input type="text" name="events" size="46"
              value="completed,failed,canceled"></label>
-      <small>Comma-separated states; add <code>unknown</code> to also
-        hear about reconciled-ambiguous runs.</small></div>
+      <small>Comma-separated states; add <code>unknown</code> for
+        reconciled-ambiguous runs or <code>alarm</code> for system alarms.</small></div>
     <div class="field"><label>Project scope <span class="muted">(none selected = all)</span><br>
       {% for p in projects %}
       <label class="inline"><input type="checkbox" name="project_ids"

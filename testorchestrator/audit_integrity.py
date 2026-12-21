@@ -460,24 +460,34 @@ def create_audit_seal(*, seal_type: str = "on_demand", actor_user=None,
         changes={"last_sequence": {"old": None, "new": int(tip.sequence_no)},
                  "external_status": {"old": None, "new": status}},
         content_reference=reference, content_hash=digest)
-    if status == EXTERNAL_FAILED:
-        _raise_integrity_alarm(
-            "seal_failure",
-            f"Audit seal could not be written to the external anchor: {error}")
+    # Seal failure rows are immutable evidence evaluated by the alarm centre.
+    # Do not emit the alarm inside this function: the caller owns the seal
+    # transaction, while alarm notification currently uses logs.emit's commit.
     if commit:
         db.session.commit()
     return row
 
 
-def _raise_integrity_alarm(condition: str, message: str) -> None:
-    """GX-ALM precursor surface used until T82 owns full alarms."""
+def _raise_integrity_alarm(condition: str, message: str,
+                           source_key: str | None = None) -> None:
+    """Raise an audit-integrity condition in the system alarm centre."""
+    if source_key is None:
+        source_key = {
+            "audit_write_failure": "audit_write",
+            "integrity_failure": "audit_chain",
+            "seal_failure": "audit_chain",
+        }.get(condition, condition)
+    try:
+        from .alarms import raise_condition
+        raise_condition(condition, message, source_key=source_key)
+        return
+    except Exception:
+        db.session.rollback()
     try:
         from .logs import emit
         emit("audit-trail", message, severity="critical", category="audit-system",
              details=condition, source="audit-system")
     except Exception:
-        # The category is new in Delta-3 and older schemas may reject it; the
-        # database verification report remains the authoritative evidence.
         try:
             from .logs import emit
             emit("audit-trail", message, severity="critical", category="config",

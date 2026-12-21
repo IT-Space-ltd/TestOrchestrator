@@ -52,6 +52,81 @@
     </tbody>
   </table>
 </section>
+<section class="card" id="system-alarms" aria-label="System alarms">
+  <h2>System alarms</h2>
+  {% if alarm_error %}
+  <p class="error">Alarm status unavailable: {{ alarm_error }}</p>
+  {% elif alarm_config %}
+  {% if alarm_rows %}
+  <table class="audit-table health-table">
+    <thead><tr><th>Alarm</th><th>State</th><th>Latest evidence</th><th>Acknowledgement</th></tr></thead>
+    <tbody>
+      {% for alarm in alarm_rows %}
+      <tr>
+        <td><strong>{{ alarm.condition.replace('_', ' ') }}</strong>
+          {% if alarm.occurrence_count > 1 %}<br><small class="muted">raised {{ alarm.occurrence_count }} times</small>{% endif %}
+        </td>
+        <td><span class="badge {{ 'danger' if alarm.state == 'active' else 'warn' }}">{{ alarm.state }}</span>
+          <br><small class="muted">last raised {{ alarm.last_raised_at|localtime }}</small>
+        </td>
+        <td>{{ alarm.message }}
+          {% if alarm.details %}<br><small class="muted">{{ alarm.details }}</small>{% endif %}
+        </td>
+        <td>
+          {% if alarm.state == 'acknowledged' %}
+          <small class="muted">acknowledged by {{ alarm.acknowledged_by_key }}
+            {{ alarm.acknowledged_at|localtime }}; re-raise after
+            {{ alarm.acknowledgement_expires_at|localtime }} if the condition persists.<br>
+            Comment: {{ alarm.acknowledgement_comment }}</small>
+          {% endif %}
+          <form method="post" action="{{ url_for('system.system_alarm_acknowledge', alarm_id=alarm.id) }}" class="inline-form">
+            {{ alarm_form.csrf_token }}
+            <label class="visually-hidden" for="ack-{{ alarm.id }}">Acknowledgement comment</label>
+            <input type="text" id="ack-{{ alarm.id }}" name="comment" required maxlength="1000"
+                   placeholder="Required acknowledgement comment" size="28">
+            <button type="submit" class="button secondary">
+              {{ 'Update acknowledgement' if alarm.state == 'acknowledged' else 'Acknowledge' }}</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p><span class="badge ok">no active alarms</span></p>
+  {% endif %}
+  <details class="block-details">
+    <summary>Alarm detection and acknowledgement settings</summary>
+    <form method="post" action="{{ url_for('system.system_alarm_settings_save') }}" class="add-form">
+      {{ alarm_form.csrf_token }}
+      <div class="field"><label for="acknowledgement_period_hours">Acknowledgement period (hours)</label>
+        <input type="number" id="acknowledgement_period_hours" name="acknowledgement_period_hours"
+               min="0.1" max="720" step="0.1" required
+               value="{{ alarm_config.acknowledgement_period_hours }}">
+        <p class="muted">A persistent condition raises the alarm again after this period.</p></div>
+      <div class="field"><label for="external_seal_unreachable_hours">External seal unreachable alarm after (hours)</label>
+        <input type="number" id="external_seal_unreachable_hours" name="external_seal_unreachable_hours"
+               min="0.1" max="720" step="0.1" required
+               value="{{ alarm_config.external_seal_unreachable_hours }}"></div>
+      <div class="field"><label for="log_storage_threshold_percent">Log storage nearly full threshold (%)</label>
+        <input type="number" id="log_storage_threshold_percent" name="log_storage_threshold_percent"
+               min="50" max="99.9" step="0.1" required
+               value="{{ alarm_config.log_storage_threshold_percent }}"></div>
+      <div class="field"><label for="unreviewed_audit_age_days">Unreviewed audit age alarm limit (days)</label>
+        <input type="number" id="unreviewed_audit_age_days" name="unreviewed_audit_age_days"
+               min="0.1" max="3650" step="0.1" required
+               value="{{ alarm_config.unreviewed_audit_age_days }}"></div>
+      <div class="field"><label for="alarm-config-reason">Configuration-change reason</label>
+        <input type="text" id="alarm-config-reason" name="reason" required minlength="10" maxlength="500"></div>
+      <button type="submit" class="button">Save alarm settings</button>
+    </form>
+  </details>
+  <form method="post" action="{{ url_for('system.system_alarm_evaluate_now') }}" class="inline-form">
+    {{ alarm_form.csrf_token }}
+    <button type="submit" class="button secondary">Evaluate alarms now</button>
+  </form>
+  {% endif %}
+</section>
 <section class="card" aria-label="Audit integrity health">
   <h2>Audit integrity</h2>
   {% if audit_integrity_error %}

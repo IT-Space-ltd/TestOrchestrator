@@ -359,6 +359,24 @@ def _assign_audit_request_context():
         session["audit_session_id"] = uuid.uuid4().hex
 
 
+def _alarm_banner_context():
+    """Active installation alarms for administrator shell rendering.
+
+    This context must fail closed before the alarm migration exists: setup,
+    backup/restore and upgrade paths cannot be made unrenderable by the very
+    alarm surface intended to report operational trouble.
+    """
+    empty = {"system_alarm_banner_items": [], "system_alarm_banner_count": 0}
+    try:
+        from flask_login import current_user as _cu
+        if not _cu.is_authenticated or not getattr(_cu, "is_admin", False):
+            return empty
+        from .alarms import alarm_banner_context
+        return alarm_banner_context()
+    except Exception:
+        return empty
+
+
 def _register_module_and_workspace_hooks(app):
     """Register module gates, workspace context and the health probe."""
     app.before_request(_assign_audit_request_context)
@@ -366,6 +384,7 @@ def _register_module_and_workspace_hooks(app):
     app.context_processor(_module_context)
     app.after_request(_remember_workspace)
     app.context_processor(_workspace_context)
+    app.context_processor(_alarm_banner_context)
     app.route("/healthz", methods=["GET"])(_healthz)
 
 

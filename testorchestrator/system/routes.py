@@ -48,6 +48,8 @@ SYSTEM_NETWORK = 'system.network'
 SYSTEM_SECRETS = 'system.secrets'
 SYSTEM_USERS = 'system.users'
 SYSTEM_AUDIT_SETTINGS = 'system.audit_settings'
+OPERATIONAL_CONFIG_EVENT = 'operational.config_event'
+SYSTEM_ALARMS_FRAGMENT = '#system-alarms'
 
 
 def _runtime_cred_ref_error(ref: str):
@@ -1215,7 +1217,7 @@ def operational_log_retention_save():
         return _oplog_retention_page()
     _emit_oplog_config_event(
         "Operational-log retention configuration saved",
-        "operational.config_event")
+        OPERATIONAL_CONFIG_EVENT)
     flash("Operational-log retention configuration saved and reviewed.", "success")
     return _oplog_retention_page()
 
@@ -1241,7 +1243,7 @@ def operational_log_retention_review():
         return _oplog_retention_page()
     _emit_oplog_config_event(
         "Operational-log retention configuration reviewed",
-        "operational.config_event")
+        OPERATIONAL_CONFIG_EVENT)
     flash("Operational-log retention review confirmed.", "success")
     return _oplog_retention_page()
 
@@ -2170,6 +2172,18 @@ def system_health():
         operational_log_health["integrity"] = operational_integrity_display_status()
     except Exception as exc:
         operational_log_error = str(exc)[:500]
+    alarm_rows = []
+    alarm_config = None
+    alarm_error = ""
+    try:
+        from ..alarms import (alarm_configuration, current_alarms,
+                              evaluate_alarms)
+        evaluate_alarms()
+        alarm_rows = current_alarms(include_acknowledged=True)
+        alarm_config = alarm_configuration()
+    except Exception as exc:
+        db.session.rollback()
+        alarm_error = str(exc)[:500]
     return render_template(
         "system/health.html", status=status, healthy=healthy,
         active_work=_active_work_count(), last_restart=last_restart,
@@ -2183,7 +2197,85 @@ def system_health():
         time_monitor_error=time_monitor_error,
         operational_log_health=operational_log_health,
         operational_log_error=operational_log_error,
+        alarm_rows=alarm_rows, alarm_config=alarm_config,
+        alarm_error=alarm_error,
+        alarm_form=ApplyForm(),
         time_form=ApplyForm())
+
+
+@system_bp.route("/alarms/<alarm_id>/acknowledge", methods=["POST"])
+@role_required(Role.ADMIN)
+def system_alarm_acknowledge(alarm_id):
+    """Acknowledge one active alarm with mandatory audited comment."""
+    from ..alarms import AlarmError, acknowledge_alarm
+    from ..models import SystemAlarm
+    ApplyForm().validate_on_submit()
+    row = db.session.get(SystemAlarm, alarm_id)
+    if row is None:
+        abort(404)
+    try:
+        acknowledge_alarm(
+            row, comment=request.form.get("comment", ""),
+            actor_key=current_user.username, actor_user=current_user)
+        db.session.commit()
+    except AlarmError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for(SYSTEM_SYSTEM_HEALTH) + SYSTEM_ALARMS_FRAGMENT)
+    except Exception as exc:
+        db.session.rollback()
+        flash(f"Alarm acknowledgement was refused: {exc}", "error")
+        return redirect(url_for(SYSTEM_SYSTEM_HEALTH) + SYSTEM_ALARMS_FRAGMENT)
+    flash("Alarm acknowledged; the condition is monitored for re-raise or resolution.", "success")
+    return redirect(url_for(SYSTEM_SYSTEM_HEALTH) + SYSTEM_ALARMS_FRAGMENT)
+
+
+@system_bp.route("/alarm-settings", methods=["POST"])
+@role_required(Role.ADMIN)
+def system_alarm_settings_save():
+    """Save alarm re-raise and detection thresholds with audit evidence."""
+    from ..alarms import AlarmConfigurationError, save_alarm_configuration
+    ApplyForm().validate_on_submit()
+    try:
+        save_alarm_configuration({
+            "acknowledgement_period_hours": request.form.get(
+                "acknowledgement_period_hours", ""),
+            "external_seal_unreachable_hours": request.form.get(
+                "external_seal_unreachable_hours", ""),
+            "log_storage_threshold_percent": request.form.get(
+                "log_storage_threshold_percent", ""),
+            "unreviewed_audit_age_days": request.form.get(
+                "unreviewed_audit_age_days", ""),
+        }, actor_key=current_user.username, actor_user=current_user,
+            reason=request.form.get("reason", ""))
+        db.session.commit()
+    except (AlarmConfigurationError, ValueError) as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for(SYSTEM_SYSTEM_HEALTH) + SYSTEM_ALARMS_FRAGMENT)
+    except Exception as exc:
+        db.session.rollback()
+        flash(f"Alarm settings were refused: {exc}", "error")
+        return redirect(url_for(SYSTEM_SYSTEM_HEALTH) + SYSTEM_ALARMS_FRAGMENT)
+    _emit_oplog_config_event("Alarm settings saved", OPERATIONAL_CONFIG_EVENT)
+    flash("Alarm settings saved.", "success")
+    return redirect(url_for(SYSTEM_SYSTEM_HEALTH) + SYSTEM_ALARMS_FRAGMENT)
+
+
+@system_bp.route("/alarms/evaluate", methods=["POST"])
+@role_required(Role.ADMIN)
+def system_alarm_evaluate_now():
+    """Run one explicit evidence-backed alarm evaluation pass."""
+    from ..alarms import evaluate_alarms
+    ApplyForm().validate_on_submit()
+    try:
+        result = evaluate_alarms()
+        flash(f"Alarm evaluation completed: {result.get('open', 0)} open, "
+              f"{result.get('active', 0)} active.", "success")
+    except Exception as exc:
+        db.session.rollback()
+        flash(f"Alarm evaluation failed: {exc}", "error")
+    return redirect(url_for(SYSTEM_SYSTEM_HEALTH) + SYSTEM_ALARMS_FRAGMENT)
 
 
 @system_bp.route("/time-monitoring", methods=["POST"])

@@ -151,6 +151,21 @@
   </aside>
   {% endif %}
   <main class="content {% block content_class %}{% endblock %}" id="main-content">
+    {% if current_user.is_authenticated and current_user.is_admin and system_alarm_banner_count %}
+    <section class="alarm-banner" role="alert" aria-label="Active system alarms">
+      <div class="alarm-banner-summary">
+        <strong>{{ system_alarm_banner_count }} active system alarm{{ 's' if system_alarm_banner_count != 1 }}</strong>
+        <a href="{{ url_for('system.system_health') }}#system-alarms">Review and acknowledge</a>
+      </div>
+      {% for alarm in system_alarm_banner_items %}
+      <p><span class="badge danger">{{ alarm.condition_label if alarm.condition_label is defined else alarm.condition.replace('_', ' ') }}</span>
+        {{ alarm.message }}</p>
+      {% endfor %}
+      {% if system_alarm_banner_count > system_alarm_banner_items|length %}
+      <p class="muted">and {{ system_alarm_banner_count - system_alarm_banner_items|length }} more</p>
+      {% endif %}
+    </section>
+    {% endif %}
     {% if tm_project_nav is defined and tm_project_nav %}
     {% include "tm/_project_header.html" %}
     {% endif %}

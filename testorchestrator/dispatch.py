@@ -41,6 +41,7 @@ CHROME_HEADLESS = 'Chrome (headless)'
 TO_COLLECT_PY = '.to_collect.py'
 TO_SSH_EXEC_PY = 'to_ssh_exec.py'
 MANIFEST_JSON = 'manifest.json'
+APPLICATION_JSON = 'application/json'
 PYTHON_EXE = 'python.exe'
 BUILD_SRC = 'build/src'
 FORMAT_V3 = 'format:v3'
@@ -2841,7 +2842,7 @@ def _write_evidence_manifest(ex: Execution, report_dir: Path,
             execution_id=ex.id, kind="manifest",
             rel_path=MANIFEST_JSON,
             sha256=results_mod.sha256_file(path),
-            size=path.stat().st_size, mime="application/json",
+            size=path.stat().st_size, mime=APPLICATION_JSON,
             mapped=False))
         db.session.commit()
     except Exception:
@@ -4924,6 +4925,8 @@ def _handle_event(event: OutboxEvent) -> None:
             db.session.commit()
     elif event.kind == "webhook":
         _deliver_webhook(payload["endpoint_id"], payload["execution_id"])
+    elif event.kind == "alarm-webhook":
+        _deliver_alarm_webhook(payload["endpoint_id"], payload["alarm_id"])
     else:
         raise DispatchError(f"unknown outbox kind {event.kind!r}")
 
@@ -5179,7 +5182,7 @@ def _deliver_webhook(endpoint_id: str, execution_id: str) -> None:
         "client_ref": ex.client_ref,
     }).encode("utf-8")
     headers = {
-        "Content-Type": "application/json",
+        "Content-Type": APPLICATION_JSON,
         "X-TO-Event": f"execution.{ex.state.value.lower()}",
         "X-TO-Execution": ex.id,
     }
@@ -5205,6 +5208,59 @@ def _deliver_webhook(endpoint_id: str, execution_id: str) -> None:
             f"webhook {ep.name!r} returned HTTP {status}")
     record_audit("system", "webhook.delivered",
                  f"{ep.name}: {ex.id} {ex.state.value}")
+
+
+def _webhook_signature_headers(endpoint, body: bytes) -> dict:
+    if not endpoint.secret_ref:
+        return {}
+    import hmac as _hmac
+    from flask import current_app
+    from . import secrets_store
+    try:
+        key = secrets_store.read_secret(current_app, endpoint.secret_ref)
+    except Exception:
+        key = ""
+    if not key:
+        return {}
+    return {"X-TO-Signature": "sha256=" + _hmac.new(
+        key.encode("utf-8"), body, hashlib.sha256).hexdigest()}
+
+
+def _webhook_delivery_deadline() -> float:
+    try:
+        from . import settings as _settings
+        return _webhook_deadline(_settings.get(
+            "webhook_delivery_deadline_s", WEBHOOK_DEADLINE_DEFAULT_S))
+    except Exception:
+        return WEBHOOK_DEADLINE_DEFAULT_S
+
+
+def _deliver_alarm_webhook(endpoint_id: str, alarm_id: str) -> None:
+    """POST one system alarm to an explicitly subscribed endpoint."""
+    from .alarms import alarm_json
+    from .execution import WebhookEndpoint
+    from .models import SystemAlarm
+    endpoint = db.session.get(WebhookEndpoint, endpoint_id)
+    alarm = db.session.get(SystemAlarm, alarm_id)
+    if endpoint is None or not endpoint.enabled or alarm is None:
+        return
+    body = json.dumps({
+        "event": "system.alarm",
+        "alarm": alarm_json(alarm),
+    }, sort_keys=True).encode("utf-8")
+    headers = {
+        "Content-Type": APPLICATION_JSON,
+        "X-TO-Event": "system.alarm",
+        "X-TO-Alarm": alarm.id,
+    }
+    headers.update(_webhook_signature_headers(endpoint, body))
+    status = _post_with_deadline(endpoint.url, body, headers,
+                                 _webhook_delivery_deadline())
+    if status >= 400:
+        raise DispatchError(
+            f"alarm webhook {endpoint.name!r} returned HTTP {status}")
+    record_audit("system", "webhook.delivered",
+                 f"{endpoint.name}: system alarm {alarm.condition}")
 
 
 def _enqueue_terminal_notifications() -> int:
@@ -5791,6 +5847,25 @@ def _process_operational_log_maintenance_safely() -> int:
     return processed
 
 
+def _process_due_audit_integrity_safely() -> None:
+    try:
+        from .audit_integrity import process_due_audit_integrity
+        process_due_audit_integrity()
+    except Exception:
+        db.session.rollback()
+        # Audit-chain maintenance is durable and retried on the next tick;
+        # it must never starve execution dispatch.
+
+
+def _process_due_alarms_safely() -> None:
+    try:
+        from .alarms import process_due_alarms
+        process_due_alarms()
+    except Exception:
+        db.session.rollback()
+        # Alarm evaluation is durable/periodic and must never starve dispatch.
+
+
 def worker_once() -> int:
     # Maintenance gate: a settings restore in progress must not have
     # scheduled work, dispatches, or reconciliation run against the
@@ -5881,15 +5956,10 @@ def worker_once() -> int:
         # derived-data refresh must never starve execution dispatch;
         # the watermark only advances on success, so a failed batch is
         # retried next tick rather than silently skipped
-    try:
-        from .audit_integrity import process_due_audit_integrity
-        process_due_audit_integrity()
-    except Exception:
-        db.session.rollback()
-        # Audit-chain maintenance is durable and retried on the next tick;
-        # it must never starve execution dispatch.
+    _process_due_audit_integrity_safely()
     n += _process_operational_log_maintenance_safely()
     _process_due_time_monitor_safely()
+    _process_due_alarms_safely()
     return n
 
 
