@@ -101,6 +101,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T90 | UI: divide administration settings into module groups — Settings/General, Settings/Drumlin, Settings/Firn instead of one flat mixed list | pending | 0 |  |
 | T91 | UI: redesign mandatory-reason input UX product-wide — reason/comment collected in a proper confirmation step, never as bare inline inputs crammed next to action buttons | pending | 0 |  |
 | T92 | FIX: specification tree drag-and-drop does not work — handles render (draggable=true, correct data attributes, script loads 200) but the drag interaction produces no move | pending | 0 |  |
+| T93 | UI: version history table redesign — full width, correct column alignment, fix doubled/duplicated timestamp rendering | pending | 0 |  |
 
 ## Task details
 
@@ -2023,3 +2024,41 @@ integration test on rendered markup; if in the endpoint, a server
 test; consider a minimal browser-level check if the harness exists).
 The T66 keyboard alternative and server-side cycle rejection must
 keep working.
+
+### T93
+
+User review feedback 2026-12-21 (screenshot): "Version history is not
+correctly aligned" and "not using the entire width".
+
+Visible defects in the case-detail version history table:
+
+- The Version cell crams the version number, the "content locked"
+  badge and the keyword badges (with a <br>) into one tall cell, so
+  every column in the row misaligns against the header.
+- The table renders narrow instead of using the available content
+  width.
+- The When column renders doubled/duplicated timestamps:
+  "2026-12-21 16:39:54 +00:00 UTC · UTC 2026-12-21 16:39:54 +00:00" —
+  the dual local+UTC presentation from T80 appears to concatenate
+  incorrectly when local time IS UTC (duplicate display) and possibly
+  double-applies formatting. Investigate the dual-time helper: when
+  the local zone is UTC the rendering must not repeat itself, and in
+  general the format should read once, cleanly (e.g. local time with
+  zone name + UTC once, per GX-TIM-02).
+- "execution results" as the row action reads low-quality; check
+  action labels while redesigning.
+
+Redesign requirements:
+
+- Full-width table using the available content area, proper column
+  alignment: version+state in one compact cell (badges inline, not
+  line-broken), keywords either inline-compact or in their own
+  column, single clean timestamp presentation, change note, actions.
+- Apply the same treatment to the requirement version history if it
+  shares the pattern (check requirement detail).
+- Follow the design system table conventions used in the redesigned
+  pages from T65-T77 — the row should look like it belongs to the
+  same product.
+- Pin the timestamp rendering rules with tests: UTC-zone users never
+  see duplicated timestamps; non-UTC users see exactly one local +
+  one UTC presentation.
